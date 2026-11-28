@@ -624,6 +624,9 @@ export class InviteFlow {
       this.status = 'missing';
     } else if (isApiError(error, 422, 'invalid')) {
       this.fieldsFailed(fieldsOf(error));
+    } else if (isApiError(error, 503, 'maintenance')) {
+      // Maintenance mode: only administrators sign in; the invitation stays.
+      this.hooks.error?.(m.login_maintenance());
     } else if (error instanceof NetworkError) {
       this.hooks.offline?.();
     } else {

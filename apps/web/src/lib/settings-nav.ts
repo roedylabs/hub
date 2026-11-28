@@ -28,6 +28,8 @@ export type PanelRoute =
   | '/admin/branding'
   | '/admin/stalwart'
   | '/admin/email'
+  | '/admin/maintenance'
+  | '/admin/banner'
   | '/admin/audit-log';
 
 /** Page of the navigation. */
@@ -94,6 +96,8 @@ function adminGroups(): PanelGroup[] {
       pages: [
         page('stalwart', '/admin/stalwart', m.nav_stalwart(), 'ti-server-2', m.nav_stalwart_desc()),
         page('email', '/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc()),
+        page('maintenance', '/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc()),
+        page('banner', '/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc()),
         page('audit-log', '/admin/audit-log', m.nav_audit(), 'ti-list-details', m.nav_audit_desc()),
       ],
     },

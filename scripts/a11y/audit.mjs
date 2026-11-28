@@ -124,6 +124,8 @@ function mock({ setup = false, signedIn = false, routes = {} } = {}) {
     'GET session': signedIn ? { body: SESSION } : { status: 401, body: { error: 'unauthorized' } },
     'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null, accent: null } } },
     'POST auth/logout': { status: 204 },
+    // The notice bar of the hub's pages; scenarios with notices override it.
+    'GET notices': { body: { maintenance: null, banner: null } },
     ...routes,
   };
 }

@@ -53,11 +53,16 @@ afterEach(() => {
 });
 
 /** The layout at `path` with the public configuration and, if given, a session. */
-function renderAt(path: string, signedIn: boolean, config: Partial<PublicConfig> = {}) {
+function renderAt(path: string, signedIn: boolean | 'admin', config: Partial<PublicConfig> = {}) {
   page.url = new URL(`http://localhost${path}`);
+  const signed =
+    signedIn === 'admin'
+      ? sessionOf({ id: '01A', email: 'ada@example.com', name: 'Ada Example', role: 'admin' })
+      : SESSION;
   const api = mockApi({
     'GET public/config': [{ body: { ...CONFIG, ...config } }],
-    'GET session': [signedIn ? { body: SESSION } : { status: 401, body: { error: 'unauthorized' } }],
+    'GET session': [signedIn ? { body: signed } : { status: 401, body: { error: 'unauthorized' } }],
+    'GET notices': [{ body: { maintenance: null, banner: null } }],
     'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark', accent: 'sage' } } }],
   });
   vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
@@ -140,7 +145,12 @@ describe('root layout', () => {
     await vi.waitFor(() => expect(document.documentElement.dataset.mode).toBe('dark'));
     expect(document.documentElement.dataset.accent).toBe('sage');
     expect(document.documentElement.lang).toBe('en');
-    expect(calls.map((c) => c.path)).toEqual(['public/config', 'session', 'settings']);
+    // The notice bar asks for itself.
+    expect(calls.map((c) => c.path).filter((path) => path !== 'notices')).toEqual([
+      'public/config',
+      'session',
+      'settings',
+    ]);
     expect(document.title).toBe('Example Org');
     // The apps read the shared settings before their first request.
     expect(JSON.parse(localStorage.getItem('roedy.hub.prefs') ?? '{}')).toMatchObject({
@@ -152,6 +162,76 @@ describe('root layout', () => {
     });
     // Font size, density and animations on `<html>`.
     expect(document.documentElement.dataset).toMatchObject({ fontSize: 'medium', density: 'normal' });
+  });
+
+  it.each([
+    ['/login', false],
+    ['/', true],
+    ['/account/profile', true],
+  ] as const)('puts the notice bar on top of %s', async (path, signedIn) => {
+    const { view } = renderAt(path, signedIn);
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    expect(view.container.querySelector('roedy-notice-bar')).not.toBeNull();
+  });
+
+  it('shows a signed-in account without administrator rights only the maintenance page', async () => {
+    const maintenance = {
+      message: { en: 'Moving to a new server.', de: 'Umzug auf einen neuen Server.' },
+      until: null,
+      manage: null,
+    };
+    const { view } = renderAt('/account/profile', true, { maintenance });
+    expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
+    expect(view.getByText('Moving to a new server.')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(view.queryByText('Page content')).toBeNull();
+    // Not twice: the page says it, the bar is not there.
+    expect(view.container.querySelector('roedy-notice-bar')).toBeNull();
+  });
+
+  it('loads the configuration again when the bar shows maintenance mode and it does not, until that works', async () => {
+    const { view, calls } = renderAt('/', true);
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    const configs = () => calls.filter((c) => c.path === 'public/config').length;
+    const before = configs();
+    const bar = view.container.querySelector('roedy-notice-bar')!;
+    const change = (maintenance: boolean) =>
+      bar.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance, banner: false } }));
+    // The same as the configuration: nothing to load.
+    change(false);
+    // A `change` of anything else is not the bar's.
+    view.container.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance: true } }));
+    expect(configs()).toBe(before);
+
+    // Maintenance mode began: the configuration again, and again after a failure.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const maintenance = { message: null, until: null, manage: null };
+    mockApi({
+      // Failed, then an answer from before the mode switched again, then the one that agrees.
+      'GET public/config': [
+        { status: 503, body: { error: 'busy' } },
+        { body: { ...CONFIG, maintenance: null } },
+        { body: { ...CONFIG, maintenance } },
+      ],
+      'GET notices': [{ body: { maintenance, banner: null } }],
+    }).calls.forEach(() => {});
+    change(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.queryByText('Page content')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(view.queryByText('Page content')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it('lets administrators work in maintenance mode, and guests reach the sign-in', async () => {
+    const maintenance = { message: null, until: null, manage: '/admin/maintenance' };
+    const admin = renderAt('/account/profile', 'admin', { maintenance });
+    expect(await admin.view.findByText('Page content')).toBeInTheDocument();
+    admin.view.unmount();
+    const guest = renderAt('/login', false, { maintenance });
+    expect(await guest.view.findByText('Page content')).toBeInTheDocument();
   });
 
   it('shows "No connection" with "Try again" when the hub does not answer', async () => {

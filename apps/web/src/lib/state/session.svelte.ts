@@ -5,12 +5,13 @@
  * at start; 401 from `session` means "not signed in".
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/session.svelte.ts`)
- * without the banner, maintenance mode, update hint, start copy, mail stores
+ * without the banner (the frame's notice bar shows it), update hint, start copy, mail stores
  * and the polling of the configuration; the account comes from `GET session`
  * instead of `GET auth/me`.
  */
 import { api, ApiError, BRAND0, mkLogo, type ApiOptions, type Branding, type HubPrefs } from '@roedy/ui';
 import { legalLinksOf } from '#lib/links.ts';
+import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** Organization (`instance::Org`); `null` means "not specified". */
@@ -31,6 +32,8 @@ export interface PublicConfig {
   branding: Branding;
   org: Org;
   setup_required: boolean;
+  /** Maintenance mode; `null` (or missing) while it is off. */
+  maintenance?: MaintenanceInfo | null;
 }
 
 /** Response of `GET session` (docs/app-contract.md › `GET /api/v1/session`). */
@@ -82,11 +85,15 @@ export class Session {
   authed = $derived(this.user !== null);
   isAdmin = $derived(this.user?.role === 'admin');
   setupRequired = $derived(this.config?.setup_required ?? false);
+  /** Maintenance mode is on: everyone but administrators sees the maintenance page. */
+  maintenance = $derived(this.config?.maintenance ?? null);
   userName = $derived(this.user?.name ?? '');
   initials = $derived(initialsOf(this.userName));
 
   /** Counts `load()`: only the most recent one writes its result (an older one may finish later). */
   #loadSeq = 0;
+  /** Counts requests and commits of the configuration: a response applies only if nothing newer started or landed. */
+  #configSeq = 0;
   #meSeq = 0;
   #ended: ((next: Me | null) => void) | null = null;
   /** `onEnd` is running: then this tab announces nothing; the others find out themselves or already know. */
@@ -111,6 +118,7 @@ export class Session {
       if (load !== this.#loadSeq) return;
       // Both at once, otherwise the layout would redirect in between after half the state.
       this.config = config;
+      this.#configSeq++;
       if (seq === this.#meSeq) this.#settle(info);
       this.status = 'ready';
       this.failure = null;
@@ -119,6 +127,22 @@ export class Session {
       if (load !== this.#loadSeq) return;
       this.failure = error instanceof ApiError ? '500' : 'offline';
       this.status = 'error';
+    }
+  }
+
+  /**
+   * Reloads the public configuration only (maintenance mode began or ended); a failure keeps the one there is. Its
+   * answer applies only if no newer refresh started and no `load()` started or landed meanwhile. `false` if it failed.
+   */
+  async refreshConfig(): Promise<boolean> {
+    const load = this.#loadSeq;
+    const own = ++this.#configSeq;
+    try {
+      const config = await api<PublicConfig>('GET', 'public/config');
+      if (load === this.#loadSeq && own === this.#configSeq && this.status === 'ready') this.config = config;
+      return true;
+    } catch {
+      return false;
     }
   }
 

@@ -16,6 +16,14 @@
   place of an administration page. Exactly one `main` per route: the shell's,
   otherwise the page's own (`#lib/landmark.ts`).
 
+  The frame's notice bar (`<roedy-notice-bar>`: maintenance mode, banner) sits
+  at the top of every page but the error pages. In maintenance mode a signed-in
+  account without administrator rights sees the maintenance page in place of
+  everything else, with the administrators' notice, "Try again" and "Sign out".
+  When the bar shows maintenance mode and the configuration does not (or the
+  other way round), the configuration is loaded again, every 30 s until both
+  agree; the maintenance page, which has no bar, asks every minute.
+
   Toasts, the confirmation (`ui.ask`), a page's dialog (`ui.pageDialog`) and
   select list (`ui.pick`, mobile), the account menu and tooltips sit above
   every page. A click outside a popover and Escape close it.
@@ -59,7 +67,10 @@
     Tooltip,
     ui,
   } from '@roedy/ui';
+  // Defines `<roedy-notice-bar>`, the same element the apps get from the frame.
+  import '../frame/notice-bar.ts';
   import { langChoices } from '#lib/language.ts';
+  import { maintenanceNote } from '#lib/maintenance-note.ts';
   import { logout } from '#lib/logout.ts';
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, loginHref, nextOf } from '#lib/next.ts';
@@ -199,18 +210,68 @@
   /** The page shows while nothing redirects; the error pages always. */
   const showPage = $derived(!!gatewayError || !!page.error || (ready && !target));
 
+  /** Maintenance mode for a signed-in account without administrator rights: the maintenance page only. */
+  const maintenancePage = $derived(
+    !gatewayError && !page.error && ready && session.authed && !session.isAdmin && session.maintenance !== null,
+  );
+  /** The notice bar: on every page but the error pages and the maintenance page. */
+  const noticeBar = $derived(!gatewayError && !page.error && !maintenancePage && session.status !== 'error');
+
+  /** Every so often on the maintenance page: whether maintenance mode has ended (the page has no notice bar). */
+  const MAINTENANCE_POLL_MS = 60_000;
+  $effect(() => {
+    if (!maintenancePage) return;
+    const timer = setInterval(() => void session.refreshConfig(), MAINTENANCE_POLL_MS);
+    return () => clearInterval(timer);
+  });
+
+  /**
+   * Whether the notice bar last showed maintenance mode (`null` before its first fetch). When it differs from the
+   * configuration – maintenance mode began or ended, also before the bar's first fetch – the configuration is loaded
+   * again, every 30 s until both agree.
+   */
+  let barMaintenance: boolean | null = null;
+  let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
+  const RECONCILE_RETRY_MS = 30_000;
+
+  async function reconcile(): Promise<void> {
+    if (reconcileTimer) clearTimeout(reconcileTimer);
+    reconcileTimer = null;
+    const agrees = () => barMaintenance === null || barMaintenance === (session.maintenance !== null);
+    if (agrees()) return;
+    await session.refreshConfig();
+    // Failed, or answered before the mode switched once more: again until both agree.
+    if (!agrees() && !reconcileTimer) reconcileTimer = setTimeout(() => void reconcile(), RECONCILE_RETRY_MS);
+  }
+
+  $effect(() => () => {
+    if (reconcileTimer) clearTimeout(reconcileTimer);
+  });
+
+  /** The notice bar fetched other notices (`change`, `detail.maintenance`). */
+  function onNoticesChange(event: Event) {
+    if (!(event instanceof CustomEvent) || !(event.target instanceof Element)) return;
+    if (event.target.localName !== 'roedy-notice-bar') return;
+    barMaintenance = (event.detail as { maintenance?: unknown } | null)?.maintenance === true;
+    void reconcile();
+  }
+
   // ---- Shell of settings and administration ----
 
   /** Area of the address (`/account/…`, `/admin/…`); `null` for the other pages and the guest pages. */
   const section = $derived(sectionOf(path));
   /** The shell: a signed-in account on a page of the area, no error page of the router or the gateway. */
-  const shell = $derived(!gatewayError && !page.error && ready && !target && session.authed && section !== null);
+  const shell = $derived(
+    !gatewayError && !page.error && ready && !target && !maintenancePage && session.authed && section !== null,
+  );
   /** An administration page for an account without administrator rights: "Access denied" (the server says 403 too). */
   const forbidden = $derived(shell && section === 'admin' && !session.isAdmin);
   /** Mobile: the area's list on its start (`/account`, `/admin`) instead of a page. */
   const panelList = $derived(shell && !forbidden && ui.isMobile && isSectionHome(path));
   /** The home page of a signed-in account: the shell's header above the page. */
-  const home = $derived(!gatewayError && !page.error && ready && !target && session.authed && path === HOME_PATH);
+  const home = $derived(
+    !gatewayError && !page.error && ready && !target && !maintenancePage && session.authed && path === HOME_PATH,
+  );
   // Exactly one `main` per route: the shell's around the page (`#lib/landmark.ts`).
   setInMain(() => shell || home);
 
@@ -343,7 +404,7 @@
   {#if !gatewayError && !page.error}<title>{title}</title>{/if}
 </svelte:head>
 
-<svelte:document onmousedown={onDocDown} />
+<svelte:document onmousedown={onDocDown} onchange={onNoticesChange} />
 <svelte:window onkeydown={onKey} />
 
 <!-- Page content; administration without admin rights "Access denied". -->
@@ -353,6 +414,10 @@
       appName={session.appName}
       support={session.config?.org.email ?? null}
     />{:else}{@render children()}{/if}
+{/snippet}
+
+{#snippet notices()}
+  {#if noticeBar}<roedy-notice-bar theme={ui.dark ? 'dark' : 'light'}></roedy-notice-bar>{/if}
 {/snippet}
 
 {#snippet accountPop(id: string)}<AccountMenu {...account} {id} />{/snippet}
@@ -390,9 +455,21 @@
     support={session.config?.org.email ?? null}
     retry={start}
   />
+{:else if maintenancePage}
+  <div class="page">
+    <ErrorView
+      code="maintenance"
+      appName={session.appName}
+      support={session.config?.org.email ?? null}
+      note={maintenanceNote(session.maintenance, prefs.lang)}
+      retry={start}
+      signOut={logout}
+    />
+  </div>
 {:else if shell}
   <!-- One tree for desktop and mobile: the page in `main` stays mounted across the breakpoint (unsaved inputs stay). -->
   <div class="app" class:mobile={ui.isMobile}>
+    {@render notices()}
     {#if !ui.isMobile}
       <Header
         {...header}
@@ -454,6 +531,7 @@
   </div>
 {:else if home}
   <div class="app" class:mobile={ui.isMobile}>
+    {@render notices()}
     {#if !ui.isMobile}
       <Header
         {...header}
@@ -477,7 +555,7 @@
     {@render overlays()}
   </div>
 {:else if showPage}
-  <div class="page">{@render children()}</div>
+  <div class="page">{@render notices()}{@render children()}</div>
 {/if}
 
 {#if !shell && !home}<div class="layer">{@render overlays()}</div>{/if}

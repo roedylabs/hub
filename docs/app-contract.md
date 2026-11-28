@@ -169,6 +169,10 @@ WebSocket ping).
 - **App switched off:** when an administrator switches the app off
   ([§ 3.7](#37-switched-off)) or removes it, the hub closes every open stream
   and WebSocket connection to it at once, with a session or without.
+- **Maintenance mode:** when an administrator turns maintenance mode on
+  ([§ 3.8](#38-maintenance-mode)), the hub closes the open streams and
+  WebSocket connections of everyone but the hub's administrators at once,
+  to every app, with a session or without.
 
 ### 3.6 Namespaces in the browser
 
@@ -233,6 +237,39 @@ An app needs nothing special for this: it sees no requests from browsers and
 no deliveries, and finds the events it missed in its stream as usual. Events
 older than the retention of 30 days are gone by then, which the app handles
 like any other gap ([§ 10.3](#103-catching-up)).
+
+### 3.8 Maintenance mode
+
+An administrator can turn maintenance mode on for the whole instance
+(Administration › Maintenance), with an optional notice in English and German
+and an optional expected end. It ends only when an administrator turns it
+off. While it is on:
+
+- **Browsers:** the hub answers every request under `/<slug>/` itself with
+  `503 {"error": "maintenance"}` and `Retry-After` (seconds until the
+  expected end, at least 30; 300 without one) – or its maintenance page for
+  page loads ([§ 12](#12-errors)) – for everyone except the hub's
+  administrators, signed in or not, the app's health paths included.
+  Requests of administrators reach the app as usual, with their identity.
+  The open streams and WebSockets of everyone else are closed
+  ([§ 3.5](#35-streaming-and-websocket)), also a request still waiting for
+  the app's response, which then gets the `503`.
+- **Sessions stay:** nobody is signed out. People without administrator
+  rights cannot sign in, and the hub's own pages show them the maintenance
+  page; once the mode is off, they go on where they were.
+- **Notice:** the notice bar of the hub's frame
+  ([§ 5.5](#55-the-hubs-frame)) shows maintenance mode, in the hub and in
+  every app's pages (administrators see it there with a link to manage it);
+  `GET /api/v1/notices` ([§ 6](#6-browser-api-of-the-hub)) names it.
+- **Backend:** the internal API ([§ 7](#7-internal-api)), the delivery of
+  events to the app ([§ 10](#10-events)) and health checks go on as
+  usual. There is no event about maintenance mode itself: the hub keeps
+  people out, and the app's background work (say sending scheduled mail)
+  continues.
+
+An app needs nothing special for this. Switching the app off
+([§ 3.7](#37-switched-off)) takes precedence: then everyone, administrators
+included, gets `503 app_disabled`.
 
 ## 4. Identity
 
@@ -416,13 +453,14 @@ the sign-in at the server the browser comes back to `next` – and goes on to
 What every app needs around its own content belongs to the hub, so that the
 apps look and behave alike and contain only what is their own. The hub serves
 these shared parts as web components in one dependency-free script, the
-**frame**. Including it defines the elements; the app places them in its
-header:
+**frame**. Including it defines the elements; the app places the notice bar
+at the very top of its page and the app switcher in its header:
 
 ```html
 <script type="module" src="/api/v1/frame.js"></script>
 …
-<roedy-app-switcher></roedy-app-switcher>
+<roedy-notice-bar></roedy-notice-bar>
+<header>… <roedy-app-switcher></roedy-app-switcher></header>
 ```
 
 For the frame as a whole:
@@ -474,6 +512,34 @@ account and, for administrators, the administration. Signed out, it offers
   (↑/↓ by row, ←/→ one by one), Home and End go to the ends, a letter to the
   next item starting with it, Escape closes it and puts focus back on the
   button, Tab or a click outside closes it.
+
+#### Notice bar: `<roedy-notice-bar>`
+
+A full-width bar for the top of the page with what the hub's administrators
+tell everyone, from `GET /api/v1/notices` ([§ 6](#6-browser-api-of-the-hub)):
+maintenance mode ([§ 3.8](#38-maintenance-mode)) and the banner (a title,
+optionally a text, a link opened in a new tab and an end; its colour and
+icon). Without notices it is empty and takes no room; the app's layout
+needs no gap for it. Each notice is one row, centred; on narrow screens its
+text wraps below the title.
+
+- **Attributes,** all optional: `theme` and `lang` as for the app switcher.
+- **Script interface:** the method `refresh()` (fetch the notices again; the
+  bar does so by itself every 2 minutes while the page is visible, and when
+  the page becomes visible again or the browser comes back online); the
+  events `change` (bubbles; `detail.maintenance` and `detail.banner` say
+  whether it shows them – a closed or ended banner does not count) when a fetch – the first one included – brought
+  other notices than before, and `dismiss` (bubbles, `detail.revision`)
+  when someone closes the banner.
+- **Parts:** `notice` (each row), `link`, `close`.
+- **Closing:** a banner the administrators allow to be closed has a close
+  button; it stays closed in this browser until the banner changes (the hub
+  keeps the banner's revision in `localStorage["roedy.hub.banner.closed"]`,
+  its own namespace; where storage is refused, for the rest of the page).
+  Maintenance mode cannot be closed.
+- **Accessibility:** a region landmark named "Notices" holds the rows; a
+  notice that appears or changes while the page is open is announced
+  politely, one that is there when the page loads is not.
 
 ## 6. Browser API of the hub
 
@@ -576,6 +642,43 @@ The hub's frame ([§ 5.5](#55-the-hubs-frame)), an ES module for
 `<script type="module">`. Public, `Content-Type: text/javascript;
 charset=utf-8`, `Cache-Control: no-cache` with an `ETag`,
 `Cross-Origin-Resource-Policy: same-origin`.
+
+### `GET /api/v1/notices`
+
+What the notice bar shows ([§ 5.5](#55-the-hubs-frame)); public, also
+without a session. Texts come in both languages; where the administrators
+wrote only one, both carry it.
+
+```json
+{
+  "maintenance": {
+    "message": { "en": "Upgrading the mail server.", "de": "Der Mailserver wird aktualisiert." },
+    "until": "2026-11-28T21:30:00Z",
+    "manage": null
+  },
+  "banner": {
+    "revision": 4,
+    "title": { "en": "New: Calendar", "de": "Neu: Kalender" },
+    "text": { "en": "Plan together.", "de": "Gemeinsam planen." },
+    "link": "https://example.com/calendar",
+    "link_label": null,
+    "tone": "soft",
+    "icon": "ti-calendar-event",
+    "closable": true,
+    "ends_at": null
+  }
+}
+```
+
+`maintenance` is `null` while maintenance mode is off; `message` is `null`
+without a notice of the administrators, `until` without an expected end or
+once it has passed, and `manage` is `"/admin/maintenance"` for the hub's
+administrators, else `null`. `banner` is `null` while the banner is off or
+past its end; `text`, `link`, `link_label` and `ends_at` are `null` when not
+given. `tone` is one of `accent`, `soft`, `dark`, `warning`; `icon` one of
+`ti-speakerphone`, `ti-info-circle`, `ti-alert-triangle`,
+`ti-calendar-event`, `ti-sparkles`, `ti-tool`, `ti-gift`, `ti-heart`
+(Tabler icons). `revision` grows with every change of the banner.
 
 ### `POST /api/v1/auth/logout`
 
@@ -1225,6 +1328,7 @@ page loads (`Sec-Fetch-Mode: navigate`, or `Accept` with `text/html` and no
 | 502 | `app_unreachable` | The app does not accept the connection |
 | 503 | `app_not_ready` | The app waits for pairing, and the user is not a hub administrator |
 | 503 | `app_disabled` | An administrator switched the app off ([§ 3.7](#37-switched-off)), for every user |
+| 503 | `maintenance` | Maintenance mode is on ([§ 3.8](#38-maintenance-mode)), for everyone but the hub's administrators; with `Retry-After` |
 | 504 | `app_timeout` | No response headers within 300 s after the request body ([§ 3.4](#34-limits-and-timeouts)) |
 
 Errors of the app itself (its 401, 403, 404, 5xx) reach the browser unchanged.
@@ -1250,7 +1354,7 @@ An app in hub mode MUST:
 
 It SHOULD:
 
-- [ ] use the app switcher of the hub's frame ([§ 5.5](#55-the-hubs-frame));
+- [ ] use the app switcher and the notice bar of the hub's frame ([§ 5.5](#55-the-hubs-frame));
 - [ ] apply the shared settings ([§ 6.2](#62-shared-settings)) and offer no
   settings of its own for them; write texts for a user in their time zone
   and formats (`prefs` of [§ 7](#7-internal-api));
@@ -1281,11 +1385,12 @@ It SHOULD:
   and access tokens are part of this document ([§ 6.1](#61-stalwart-accounts)).
   So are the shared settings and the directory ([§ 6.2](#62-shared-settings),
   [`GET /api/v1/directory`](#get-apiv1directory)), the app switcher
-  ([§ 5.5](#55-the-hubs-frame)) and switching an app off
-  ([§ 3.7](#37-switched-off)). Planned as compatible additions:
-  notifications with topics from the manifest; the notification bell and
-  the notice bar in the hub's frame. Until each is in this document,
-  nothing here depends on it.
+  and the notice bar ([§ 5.5](#55-the-hubs-frame)), switching an app off
+  ([§ 3.7](#37-switched-off)) and maintenance mode
+  ([§ 3.8](#38-maintenance-mode)). Planned as compatible additions:
+  notifications with topics from the manifest; the notification bell in
+  the hub's frame. Until each is in this document, nothing here depends on
+  it.
 
 ## 15. Examples
 

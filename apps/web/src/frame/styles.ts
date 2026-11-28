@@ -39,9 +39,12 @@ const USED = [
 /** Private name of a token: `--pop` → `--_pop`. */
 const own = (name: string) => `--_${name.slice(2)}`;
 
-/** The page's token if it sets one, else the tokens' value for `mode`. */
-function modeVars(mode: ModeName): string {
-  const vars: [string, string][] = USED.map((name) => [name, MODES[mode][name]]);
+/**
+ * The page's token if it sets one, else the tokens' value for `mode`, under
+ * private names: the `used` tokens of the mode plus the accent's mixes.
+ */
+export function modeVars(mode: ModeName, used: readonly (keyof (typeof MODES)[ModeName])[] = USED): string {
+  const vars: [string, string][] = used.map((name) => [name, MODES[mode][name]]);
   for (const [name, value] of Object.entries(derivedAccentVars(mode))) {
     if (name === '--toastacc') continue;
     // The mixes refer to the private accent and surface.

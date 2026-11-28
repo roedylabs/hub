@@ -165,6 +165,16 @@ describe('step password', () => {
     expect(flow.authErr).toBe(false);
   });
 
+  it('says that only administrators sign in during maintenance', async () => {
+    mockApi({ 'POST auth/login': [{ status: 503, body: { error: 'maintenance' } }] });
+    const { flow, h } = filled();
+    await flow.submit();
+    expect(h.error).toHaveBeenCalledWith(
+      'Maintenance is under way: only administrators can sign in right now. Please try again later.',
+    );
+    expect(flow.pw).toBe('Safe-enough1');
+  });
+
   it('reports a busy server as an error toast, the input stays', async () => {
     mockApi({ 'POST auth/login': [{ status: 503, body: { error: 'busy' } }] });
     const { flow, h } = filled();

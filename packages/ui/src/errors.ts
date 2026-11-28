@@ -5,8 +5,9 @@
  * and the gateway's (docs/app-contract.md › Errors): 403 `no_app_access`
  * (its own text: no access to the app), 403 `origin_mismatch`,
  * 502 `app_unreachable`, 503 `app_not_ready`, 503 `app_disabled` (its own
- * text: an administrator switched the app off), 504 `app_timeout`, and
- * "offline" when the hub itself does not answer.
+ * text: an administrator switched the app off), 503 `maintenance` (maintenance
+ * mode: only administrators get in), 504 `app_timeout`, and "offline" when
+ * the hub itself does not answer.
  *
  * Plus the environment of the app for bug reports (`ErrorEnv`): the rows of a
  * developer page, the text of "Copy details" and the debug bar.
@@ -56,6 +57,9 @@ const t = texts({
     act: 'That didn’t work. Please try again.',
     off_text: 'An administrator has switched this app off. Try again later or contact your administrator.',
     off_title: 'App switched off',
+    maint_kicker: 'Maintenance',
+    maint_text: 'Maintenance is under way, and only administrators can sign in right now. Please try again later.',
+    maint_title: 'Down for maintenance',
     app_text: 'You’re signed in, but you don’t have access to this app. Ask your administrator for access.',
     app_title: 'No access to this app',
     limit: ({ wait }: { wait: string }) => `Too many requests. Try again in ${wait}.`,
@@ -99,6 +103,10 @@ const t = texts({
     off_text:
       'Die Administration hat diese App ausgeschaltet. Versuchen Sie es später erneut oder wenden Sie sich an Ihre Administration.',
     off_title: 'App ausgeschaltet',
+    maint_kicker: 'Wartung',
+    maint_text:
+      'Gerade laufen Wartungsarbeiten, und nur Administratoren können sich anmelden. Bitte versuchen Sie es später erneut.',
+    maint_title: 'Gerade in Wartung',
     app_text:
       'Sie sind angemeldet, haben aber keinen Zugriff auf diese App. Bitten Sie Ihre Administration um Zugriff.',
     app_title: 'Kein Zugriff auf diese App',
@@ -166,6 +174,14 @@ export const ERRS = {
     text: t.off_text,
     retry: true,
   },
+  /** 503 `maintenance`: maintenance mode is on, only administrators get in. */
+  maintenance: {
+    icon: 'ti-tool',
+    kicker: t.maint_kicker,
+    title: t.maint_title,
+    text: t.maint_text,
+    retry: true,
+  },
   '504': {
     icon: 'ti-clock-exclamation',
     kicker: t.e504_kicker,
@@ -192,6 +208,7 @@ const GATEWAY: Readonly<Record<string, ErrorCode>> = {
   app_unreachable: '502',
   app_not_ready: '503',
   app_disabled: 'off',
+  maintenance: 'maintenance',
   app_timeout: '504',
 };
 

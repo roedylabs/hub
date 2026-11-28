@@ -7,7 +7,9 @@
 //!   (requests without a session per app). Ending a session
 //!   ([`Streams::end_session`], [`Streams::end_user`]) closes them, losing
 //!   the access to an app ([`Streams::end_user_app`]) those to that app,
-//!   switching an app off ([`Streams::end_app`]) all of the app's;
+//!   switching an app off ([`Streams::end_app`]) all of the app's,
+//!   maintenance mode ([`Streams::end_maintenance`]) all but those of
+//!   administrators;
 //!   the job `gateway_streams` ends those of sessions that ended without the
 //!   hub's API (expiry, `roedy-hub reset-admin`, the limit of sessions per
 //!   user) within seconds (contract § 3.5: within 5 s).
@@ -138,8 +140,9 @@ struct Open {
     ended: watch::Sender<bool>,
 }
 
-/// Session ID (empty without a session) and app ID of a stream.
-type Key = (String, String);
+/// Session ID (empty without a session), app ID, and whether maintenance
+/// mode leaves the stream open ([`Owner::exempt`]).
+type Key = (String, String, bool);
 
 /// Who a stream belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,16 +152,30 @@ pub struct Owner<'a> {
     /// The session's user; empty without a session.
     pub user_id: &'a str,
     pub app_id: &'a str,
+    /// Maintenance mode leaves it open ([`Streams::end_maintenance`]): a
+    /// session of an administrator, or the gateway's watch of the app
+    /// alone ([`Self::app`]).
+    pub exempt: bool,
 }
 
 impl<'a> Owner<'a> {
     /// A stream of a request without a session: it ends with the app
-    /// ([`Streams::end_app`]) or the server.
+    /// ([`Streams::end_app`]), maintenance mode or the server.
     pub fn anonymous(app_id: &'a str) -> Self {
         Self {
             sid: "",
             user_id: "",
             app_id,
+            exempt: false,
+        }
+    }
+
+    /// The app alone, for any request to it: ends only when the app is
+    /// switched off or removed ([`Streams::end_app`]) or the server stops.
+    pub fn app(app_id: &'a str) -> Self {
+        Self {
+            exempt: true,
+            ..Self::anonymous(app_id)
         }
     }
 }
@@ -191,7 +208,7 @@ impl Streams {
     /// [`Watch::ended`] does.
     pub fn watch(self: &Arc<Self>, owner: Owner<'_>) -> Watch {
         let shutdown = self.shutdown.subscribe();
-        let key = (owner.sid.to_owned(), owner.app_id.to_owned());
+        let key = (owner.sid.to_owned(), owner.app_id.to_owned(), owner.exempt);
         let (mut session_ended, guard) = {
             let mut open = self.lock();
             let entry = open.entry(key.clone()).or_insert_with(|| Open {
@@ -247,7 +264,7 @@ impl Streams {
         if sid.is_empty() {
             return;
         }
-        self.end(|(open_sid, _), _| open_sid == sid);
+        self.end(|(open_sid, _, _), _| open_sid == sid);
     }
 
     /// Ends the streams of every session of `user_id` except `keep`.
@@ -255,7 +272,7 @@ impl Streams {
         if user_id.is_empty() {
             return;
         }
-        self.end(|(sid, _), open| open.user_id == user_id && Some(sid.as_str()) != keep);
+        self.end(|(sid, _, _), open| open.user_id == user_id && Some(sid.as_str()) != keep);
     }
 
     /// Ends the streams of every session of `user_id` to the app `app_id`:
@@ -264,13 +281,21 @@ impl Streams {
         if user_id.is_empty() {
             return;
         }
-        self.end(|(_, app), open| open.user_id == user_id && app == app_id);
+        self.end(|(_, app, _), open| open.user_id == user_id && app == app_id);
     }
 
     /// Ends every stream to the app `app_id`, with a session or without:
     /// the app was switched off.
     pub fn end_app(&self, app_id: &str) {
-        self.end(|(_, app), _| app == app_id);
+        self.end(|(_, app, _), _| app == app_id);
+    }
+
+    /// Ends every stream that maintenance mode does not leave open
+    /// ([`Owner::exempt`]): those of sessions without administrator rights
+    /// and of requests without a session. Call after maintenance mode went
+    /// on in memory, so that a request registered later sees it.
+    pub fn end_maintenance(&self) {
+        self.end(|(_, _, exempt), _| !exempt);
     }
 
     /// Ends every stream (shutdown).
@@ -292,8 +317,8 @@ impl Streams {
         let mut sessions: Vec<String> = self
             .lock()
             .keys()
-            .filter(|(sid, _)| !sid.is_empty())
-            .map(|(sid, _)| sid.clone())
+            .filter(|(sid, _, _)| !sid.is_empty())
+            .map(|(sid, _, _)| sid.clone())
             .collect();
         sessions.sort();
         sessions.dedup();
@@ -425,6 +450,7 @@ mod tests {
             sid,
             user_id,
             app_id: "app",
+            exempt: false,
         }
     }
 
@@ -499,6 +525,25 @@ mod tests {
         assert!(ended(&mut a) && ended(&mut b) && ended(&mut anonymous));
         assert!(!ended(&mut other) && !ended(&mut other_anonymous));
         assert_eq!(streams.sessions(), ["s1"]);
+    }
+
+    #[test]
+    fn maintenance_ends_all_but_administrators_and_the_app_watch() {
+        let streams = Arc::new(Streams::default());
+        let mut user = streams.watch(owner("s1", "u1"));
+        let mut admin = streams.watch(Owner {
+            exempt: true,
+            ..owner("s2", "u2")
+        });
+        let mut anonymous = streams.watch(Owner::anonymous("app"));
+        let mut app = streams.watch(Owner::app("app"));
+        streams.end_maintenance();
+        assert!(ended(&mut user) && ended(&mut anonymous));
+        assert!(!ended(&mut admin) && !ended(&mut app));
+        assert_eq!(streams.sessions(), ["s2"]);
+        // The app's watch still ends with the app.
+        streams.end_app("app");
+        assert!(ended(&mut admin) && ended(&mut app));
     }
 
     #[test]

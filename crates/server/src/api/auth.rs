@@ -59,7 +59,7 @@ use crate::{
             audit_log::{self, Category, Entry},
             events::Reason,
             known_devices, recovery_codes, sessions, totp_devices,
-            users::{self, Credentials, Profile, Since},
+            users::{self, Credentials, Profile, Role, Since},
         },
     },
     notices::{self, Outbox, Security},
@@ -239,6 +239,7 @@ fn start_session(
     previous: Option<&AuthUser>,
     method: &Method,
     ticket: Option<&Ticket>,
+    maintenance: bool,
 ) -> anyhow::Result<Started> {
     // The intermediate step was discarded after its code was checked (the
     // account was locked, removed or reset meanwhile, perhaps unlocked
@@ -252,6 +253,11 @@ fn start_session(
         Since::PasswordChanged => return Ok(Started::Expired),
         Since::Inactive => return Ok(Started::Locked),
     };
+    // Maintenance mode: only administrators sign in, before the second
+    // factor is asked for.
+    if maintenance && profile.role != Role::Admin {
+        return Ok(Started::Maintenance);
+    }
     let mfa = totp_devices::has_confirmed(&tx, user_id)?;
     match method {
         Method::Password if mfa => return Ok(Started::Code),
@@ -331,6 +337,8 @@ enum Started {
     Code,
     Expired,
     Locked,
+    /// Maintenance mode is on, and the account is no administrator's.
+    Maintenance,
 }
 
 /// [`start_session`] on the database thread; an outdated state becomes
@@ -363,6 +371,7 @@ async fn sign_in(
             previous.as_ref(),
             &method,
             ticket.as_ref(),
+            worker.instance.maintenance_on(),
         )?;
         // Right after the commit, even if the request is gone by now.
         outbox.send(&worker);
@@ -393,6 +402,9 @@ async fn sign_in(
         (Started::Code, Some(cookie)) => Ok(SignedIn::Code(cookie)),
         (Started::Code, None) | (Started::Expired, _) => Err(login_expired()),
         (Started::Locked, _) => Err(rejected("invalid_credentials")),
+        (Started::Maintenance, _) => {
+            Err(state.instance.maintenance().error(jiff::Timestamp::now()))
+        }
     }
 }
 
@@ -779,6 +791,7 @@ mod tests {
             previous,
             method,
             None,
+            false,
         )
         .unwrap();
         (started, outbox.templates())
@@ -805,6 +818,35 @@ mod tests {
         let method = Method::Recovery { remaining: 9 };
         let (_, sent) = start_with(&mut conn, &other, &at, None, &method);
         assert_eq!(sent, ["security_recovery_used"]);
+    }
+
+    /// Maintenance mode: an account without administrator rights gets no
+    /// session (nor the step for its code), an administrator's does.
+    #[test]
+    fn only_administrators_sign_in_during_maintenance() {
+        let mut conn = conn();
+        let user = add(&conn, "max", "max@example.com", Role::User);
+        let admin = add(&conn, "ada", "ada@example.com", Role::Admin);
+        let mut outbox = Outbox::default();
+        for (id, expected) in [(&user, false), (&admin, true)] {
+            let at = checked_at(&conn, id);
+            let started = start_session(
+                &mut conn,
+                &mut outbox,
+                id,
+                &at,
+                &origin(),
+                true,
+                None,
+                &Method::Password,
+                None,
+                true,
+            )
+            .unwrap();
+            assert_eq!(matches!(started, Started::Done(..)), expected, "{id}");
+            assert_eq!(matches!(started, Started::Maintenance), !expected, "{id}");
+        }
+        assert_eq!(count(&conn, "sessions"), 1);
     }
 
     fn count(conn: &Connection, table: &str) -> i64 {
@@ -867,6 +909,7 @@ mod tests {
             None,
             &Method::Password,
             Some(&ticket),
+            false,
         )
         .unwrap();
         assert!(matches!(started, Started::Expired));

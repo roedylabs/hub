@@ -1570,3 +1570,314 @@ async fn switching_off_needs_an_administrator_and_a_body() {
     let (status, _, _) = hub.json("/example/whoami", Some(&hub.max)).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// `PUT /admin/maintenance` as Anna; the state as returned.
+async fn maintenance(hub: &Hub, body: Value) -> Value {
+    let reply = hub
+        .env
+        .as_user(&hub.anna, Method::PUT, "/admin/maintenance", Some(body))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.json()
+}
+
+/// `503 maintenance` with `Retry-After` between 30 s and the expected end.
+fn assert_maintenance(status: StatusCode, headers: &HeaderMap, body: &Value, what: &str) {
+    assert_eq!(
+        (status, body),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!({ "error": "maintenance" })
+        ),
+        "{what}"
+    );
+    let retry: u64 = headers[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((30..=3600).contains(&retry), "{what}: {retry}");
+    assert_eq!(all(headers, "cache-control"), ["no-store"], "{what}");
+}
+
+#[tokio::test]
+async fn maintenance_mode_keeps_everyone_but_administrators_out() {
+    let web = tempfile::tempdir().unwrap();
+    std::fs::write(
+        web.path().join("index.html"),
+        "<!doctype html><html><head><title>Roedy Hub</title></head><body></body></html>",
+    )
+    .unwrap();
+    let hub = hub_with(Limits::default(), Some(web.path())).await;
+    let within = Duration::from_secs(5);
+
+    // On: the streams and WebSockets of users and of requests without a
+    // session close at once, the administrator's stay open.
+    let mut stream = open_stream(&hub, &hub.max).await;
+    let mut socket = hub.websocket(&hub.max, ORIGIN).await.unwrap();
+    let response = hub.get("/example/sse?count=0&interval_ms=100", None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut anonymous = response.into_body();
+    next_frame(&mut anonymous, Duration::from_secs(2))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut admin_stream = open_stream(&hub, &hub.anna).await;
+    let mut admin_socket = hub.websocket(&hub.anna, ORIGIN).await.unwrap();
+    let until = (jiff::Timestamp::now() + jiff::SignedDuration::from_mins(30)).to_string();
+    let mode = maintenance(
+        &hub,
+        json!({ "on": true, "until": until, "message": { "en": "Back soon" } }),
+    )
+    .await;
+    assert_eq!(
+        (&mode["on"], mode["since"].is_string()),
+        (&json!(true), true)
+    );
+    let (stream_closed, socket_closed, anonymous_closed) = tokio::join!(
+        stream_ends(&mut stream, within),
+        socket_ends(&mut socket, within),
+        stream_ends(&mut anonymous, within)
+    );
+    assert!(stream_closed, "stream still open");
+    assert!(socket_closed, "WebSocket still open");
+    assert!(anonymous_closed, "stream without a session still open");
+    assert!(
+        next_frame(&mut admin_stream, Duration::from_secs(2))
+            .await
+            .unwrap()
+            .is_ok(),
+        "the administrator's stream ended"
+    );
+    admin_socket
+        .send(Message::text("still here"))
+        .await
+        .unwrap();
+    let echo = tokio::time::timeout(Duration::from_secs(2), admin_socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(echo, Message::text("still here"));
+
+    // Everyone else gets 503 with Retry-After on every path; the
+    // administrator goes through with an identity.
+    for (session, what) in [
+        (None, "without session"),
+        (Some(hub.max.as_str()), "user"),
+        (Some(hub.eva.as_str()), "user without access"),
+    ] {
+        for path in ["/example/whoami", "/example/", "/example/healthz"] {
+            let (status, headers, body) = hub.json(path, session).await;
+            assert_maintenance(status, &headers, &body, &format!("{what} {path}"));
+        }
+    }
+    let (status, _, me) = hub.json("/example/whoami", Some(&hub.anna)).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert!(me["app_role"].is_string(), "{me}");
+    let refused = hub.websocket(&hub.max, ORIGIN).await.unwrap_err();
+    let tungstenite::Error::Http(response) = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    hub.websocket(&hub.anna, ORIGIN).await.unwrap();
+    // A page load gets the hub's maintenance page.
+    let response = hub
+        .send(
+            Method::GET,
+            "/example/",
+            Some(&hub.max),
+            &[("sec-fetch-mode", "navigate")],
+            empty(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(response.headers().contains_key(header::RETRY_AFTER));
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&body).contains("content=\"maintenance\""));
+
+    // The hub's API: the user's session stays, but only what the
+    // maintenance page needs answers; the administrator's API works.
+    let reply = hub.env.as_user(&hub.max, Method::GET, "/apps", None).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.error(), "maintenance");
+    assert!(reply.header("retry-after").is_some());
+    let reply = hub
+        .env
+        .as_user(&hub.max, Method::GET, "/session", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = hub
+        .env
+        .as_user(&hub.max, Method::GET, "/notices", None)
+        .await;
+    assert_eq!(
+        reply.json()["maintenance"],
+        json!({
+            "message": { "en": "Back soon", "de": "Back soon" },
+            "until": until,
+            "manage": null,
+        })
+    );
+    let reply = hub
+        .env
+        .as_user(&hub.anna, Method::GET, "/notices", None)
+        .await;
+    assert_eq!(reply.json()["maintenance"]["manage"], "/admin/maintenance");
+    let reply = hub
+        .env
+        .request(Method::GET, "/public/config", None, &[])
+        .await;
+    assert_eq!(reply.json()["maintenance"]["until"], json!(until));
+    let reply = hub.env.as_user(&hub.anna, Method::GET, "/apps", None).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    // Only administrators sign in.
+    let reply = hub.env.login("max", common::PASSWORD).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.error(), "maintenance");
+    assert!(reply.set_cookies().is_empty());
+    let reply = hub.env.login("anna", common::PASSWORD).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // Off: the user's session goes on where it was.
+    let mode = maintenance(&hub, json!({ "on": false })).await;
+    assert_eq!(
+        (&mode["on"], &mode["since"], &mode["until"]),
+        (&json!(false), &Value::Null, &Value::Null)
+    );
+    let (status, _, me) = hub.json("/example/whoami", Some(&hub.max)).await;
+    assert_eq!((status, &me["app_role"]), (StatusCode::OK, &json!("user")));
+    let reply = hub
+        .env
+        .as_user(&hub.max, Method::GET, "/notices", None)
+        .await;
+    assert_eq!(reply.json()["maintenance"], Value::Null);
+
+    // A request that waits for the app when the mode goes on ends at once.
+    let started = Instant::now();
+    let (waiting, _) = tokio::join!(hub.get("/example/slow?ms=5000", Some(&hub.max)), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        maintenance(&hub, json!({ "on": true })).await
+    });
+    let (status, headers, body) = json_of(waiting).await;
+    assert_eq!(
+        (status, &body),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!({ "error": "maintenance" })
+        )
+    );
+    assert_eq!(headers[header::RETRY_AFTER], "300");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // A request whose session ends while it waits for the app is still
+    // stopped when maintenance mode goes on afterwards.
+    maintenance(&hub, json!({ "on": false })).await;
+    let late = hub.env.session_for("max").await;
+    let started = Instant::now();
+    let (waiting, _) = tokio::join!(hub.get("/example/slow?ms=5000", Some(&late)), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let reply = hub
+            .env
+            .as_user(&late, Method::POST, "/auth/logout", None)
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        maintenance(&hub, json!({ "on": true })).await
+    });
+    let (status, _, body) = json_of(waiting).await;
+    assert_eq!(
+        (status, &body),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!({ "error": "maintenance" })
+        )
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // Switched off wins over maintenance mode, for administrators too.
+    switch(&hub, false).await;
+    let (status, _, body) = hub.json("/example/whoami", Some(&hub.max)).await;
+    assert_eq!(
+        (status, &body),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!({ "error": "app_disabled" })
+        )
+    );
+
+    let actions: Vec<String> = hub
+        .env
+        .sql(|c| {
+            c.prepare("SELECT action FROM audit_log WHERE action LIKE 'maintenance.%' ORDER BY id")?
+                .query_map([], |r| r.get(0))?
+                .collect()
+        })
+        .await;
+    assert_eq!(
+        actions,
+        [
+            "maintenance.on",
+            "maintenance.off",
+            "maintenance.on",
+            "maintenance.off",
+            "maintenance.on"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn maintenance_needs_an_administrator_and_valid_fields() {
+    let hub = hub().await;
+    let reply = hub
+        .env
+        .as_user(
+            &hub.max,
+            Method::PUT,
+            "/admin/maintenance",
+            Some(json!({ "on": true })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+    let reply = hub
+        .env
+        .as_user(
+            &hub.anna,
+            Method::PUT,
+            "/admin/maintenance",
+            Some(json!({ "on": true, "until": "2020-01-01T00:00:00Z" })),
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.json()["fields"]["until"]["code"], "past");
+    let reply = hub
+        .env
+        .as_user(&hub.anna, Method::GET, "/admin/maintenance", None)
+        .await;
+    assert_eq!(reply.json()["on"], json!(false));
+    let (status, _, _) = hub.json("/example/whoami", Some(&hub.max)).await;
+    assert_eq!(status, StatusCode::OK);
+}

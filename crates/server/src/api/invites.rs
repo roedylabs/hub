@@ -40,7 +40,8 @@
 //!   codes, without it only the password. In one transaction the account,
 //!   the first app, the codes and the session; the invitation is gone
 //!   afterwards. 201 with the codes (`null` without an app) and the session
-//!   cookie.
+//!   cookie. In maintenance mode `503 maintenance` unless the invitation is
+//!   for an administrator.
 //! - `POST …/request`: "Request a new invitation" for an expired invitation
 //!   (otherwise 422 `invite_valid`); always 202. At most once per 24 hours
 //!   it is recorded (`requested_at` in the list, `users.invite_request` in
@@ -917,6 +918,10 @@ async fn accept(
     if invite.expired {
         return Err(expired());
     }
+    // Maintenance mode: only administrators sign in, new ones included.
+    if invite.role != Role::Admin && state.instance.maintenance_on() {
+        return Err(state.instance.maintenance().error(Timestamp::now()));
+    }
     let name = body.name.trim().to_owned();
     let code = body
         .code
@@ -969,6 +974,7 @@ async fn accept(
     let previous = previous.map(|CurrentUser(user)| user);
     let previous_sid = previous.as_ref().map(|user| user.session_id.clone());
 
+    let instance = state.instance.clone();
     let accepted = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Accepted, revoked, expired or a new secret created in the meantime:
@@ -985,6 +991,11 @@ async fn accept(
             return Ok(Err(auth::invalid_code()));
         }
         let invite = now.invitation;
+        // Again with the role the account gets: an administrator may have
+        // changed it, or turned maintenance mode on, while the hash ran.
+        if invite.role != Role::Admin && instance.maintenance_on() {
+            return Ok(Err(instance.maintenance().error(Timestamp::now())));
+        }
         let username = users::unique_username(&tx, &invite.email)?;
         // The access the invitation chose, the defaults for the other apps;
         // before the invitation (and its choices) go.

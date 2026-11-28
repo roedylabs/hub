@@ -775,6 +775,11 @@ the new Mail starts on the hub, and the mail itself stays in Stalwart.
   passes the hub's address and the pairing code as `ROEDY_HUB_INTERNAL_URL`
   and `ROEDY_PAIRING_CODE`, and the profile `mail` starts the new image
   instead of the standalone one once it exists.
+- **Maintenance mode per app:** maintenance mode covers the whole instance,
+  and switching one app off keeps its administrators out as well. If an
+  app's update ever needs checking in place before users return, a
+  maintenance mode per app (administrators in, everyone else `503
+  maintenance`) fits the same gateway check.
 - **Backups of the apps' data:** each app backs up its own database for now;
   the hub could trigger and list them (an internal endpoint or an event) so
   that Administration › Maintenance covers the whole installation.
@@ -889,7 +894,7 @@ its milestone. **Mail:** stays in the app.
 | Notifications: catalogue, bell, channels per topic, retention | `events/{mod,texts}`, `api/notifications`, `jobs/notification_cleanup`, `NotificationsMenu`, `routes/settings/notifications` | Shared, 10 |
 | Digest by email, quiet hours, sound | `events/schedule`, `jobs/notification_mailer`, `db/repo/notification_deliveries`, `lib/chime.ts` | Shared, 10 |
 | Web push: VAPID, encryption, subscriptions, the service worker's notifications | `push/*`, `api/push`, `jobs/push_sender`, `db/repo/push_subscriptions`, `service-worker`, `lib/push.svelte.ts`, `PushDialog` | Shared, 10 |
-| Maintenance mode, storage and "Compact", banner (notice bar) | `web/maintenance`, `api/maintenance`, `api/instance` (banner), `NoticeBar`, `admin/{maintenance,banner}` | Shared, 11 |
+| Maintenance mode, storage and "Compact", banner (notice bar) | `web/maintenance`, `api/maintenance`, `api/instance` (banner), `NoticeBar`, `admin/{maintenance,banner}` | Shared, 11 (done) |
 | Update check | `updates/*`, `jobs/update_check`, `api/updates`, `admin/updates` | Shared, 11 |
 | Backups in the app | `backups/*`, `api/backups`, `jobs/backup` | Shared, 11 (the hub's own data) |
 | GeoIP | `geoip`, `jobs/geoip_reload` | Shared, 11 |
@@ -974,7 +979,7 @@ reachable from the browsers for webmail anyway.
 - **Frame served by the hub (run time):** web components under a versioned
   path of the hub, which every app loads with one script: the app switcher
   (milestone 7, done), the notification bell (10) and the
-  notice bar for the banner and maintenance mode (11). They always match the
+  notice bar for the banner and maintenance mode (11, done). They always match the
   running hub, and apps need no new build when the hub changes them. They read
   the design tokens' custom properties, which reach into the shadow DOM.
 - **Packages (build time),** built and tested in this repository and
@@ -1149,8 +1154,35 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        `compose.test.yml`), the pattern for Calendar and Contacts in
        `compose.yml`; docs/ops.md › Switching apps on and off compares the
        switch with `COMPOSE_PROFILES`.
-    2. [ ] **Maintenance mode and banner** – for the hub and through the
+    2. [x] **Maintenance mode and banner** – for the hub and through the
        gateway for every app, the notice bar in the frame.
+       Done: maintenance mode for the whole instance (Administration ›
+       Maintenance; one app alone is switched off instead, 11.1) with a
+       notice per language and an expected end, in `app_settings` and in
+       memory. Everyone but the hub's administrators gets `503 maintenance`
+       with `Retry-After` from the gateway and from the hub's API, except
+       what the maintenance page, the notice bar and signing out need
+       (`public/config`, `notices`, `session`, `GET settings`, `auth/logout`;
+       the hub's maintenance page for page loads, contract § 3.8, § 12),
+       their open
+       streams and WebSockets close (`Streams::end_maintenance`; the
+       gateway's watch of the app alone is exempt), and only administrators
+       sign in or accept an invitation. Unlike Mail nobody is signed out:
+       sessions stay and go on afterwards. The internal API, events and
+       health checks go on, events are delivered as usual; there is no
+       event about maintenance mode itself (the hub keeps people out, the
+       app's background work continues). Storage and "Compact"
+       (`VACUUM`) on the same page, since the hub deletes events, sessions
+       and audit entries daily. The banner (Administration › Banner) as in
+       Mail with texts per language and an end time, `revision` for
+       closing. `GET /api/v1/notices` (public) and `<roedy-notice-bar>` in
+       the frame (Mail's full-width bar, chosen by the maintainer on
+       2026-11-28): a region landmark, new notices announced politely, a
+       closed banner remembered per browser (`roedy.hub.banner.closed`),
+       also on the hub's own pages; the example app places it. Audit
+       `maintenance.on`, `.off`, `.update`, `storage.compact`,
+       `banner.enable`, `.disable`, `.update`. docs/ops.md › Maintenance
+       mode and banner.
     3. [ ] **Update check** – the hub's releases, and the paired apps'
        versions.
     4. [ ] **Backups in the app** – the hub's database.

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { fromLocalInput, INVALID, timeError, timeErrorText, toLocalInput, whenText } from '#lib/datetime-input.ts';
+
+describe('datetime-input', () => {
+  it('turns RFC 3339 into the local field value and back', () => {
+    const iso = new Date(2026, 10, 28, 21, 30).toISOString();
+    expect(toLocalInput(iso)).toBe('2026-11-28T21:30');
+    expect(fromLocalInput('2026-11-28T21:30')).toBe(iso);
+    expect(toLocalInput(null)).toBe('');
+    expect(toLocalInput('soon')).toBe('');
+  });
+
+  it('reads only the field format', () => {
+    expect(fromLocalInput('')).toBeNull();
+    expect(fromLocalInput('  ')).toBeNull();
+    expect(fromLocalInput('tomorrow')).toBe('invalid');
+    expect(fromLocalInput('2026-13-40T99:99')).toBe('invalid');
+    // The exact instant, seconds included, in the machine's own time zone.
+    expect(fromLocalInput('2026-11-28T21:30:15')).toBe(new Date(2026, 10, 28, 21, 30, 15).toISOString());
+  });
+
+  it('checks like the server: readable and in the future', () => {
+    const now = new Date(2026, 10, 28, 18, 0).getTime();
+    expect(timeError('', now)).toBeNull();
+    expect(timeError('2026-11-28T18:01', now)).toBeNull();
+    expect(timeError('2026-11-28T18:00', now)).toBe('past');
+    expect(timeError('noon', now)).toBe('invalid');
+    expect(timeErrorText('past')).toBe('Choose a time in the future.');
+    expect(timeErrorText('invalid')).toBe('Please enter a valid date and time.');
+    expect(whenText(now)).toMatch(/2026/);
+  });
+
+  it('refuses a local time that does not exist (a change to daylight saving time)', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'Europe/Berlin';
+    try {
+      // 2027-03-28: clocks jump from 02:00 to 03:00.
+      expect(fromLocalInput('2027-03-28T02:30')).toBe(INVALID);
+      expect(fromLocalInput('2027-03-28T03:30')).toBe('2027-03-28T01:30:00.000Z');
+      expect(timeError('2027-03-28T02:30', 0)).toBe('invalid');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+});

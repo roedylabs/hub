@@ -1,6 +1,7 @@
 //! Administration via the API: users (role, lock, second factor, removal,
 //! bulk actions), invitations (role, "Extend", "Request a new invitation"),
-//! the audit log with its texts, organization and branding, `reset-admin`.
+//! the audit log with its texts, organization and branding, banner,
+//! maintenance mode's page and storage, `reset-admin`.
 //! Taken over from Roedy Mail's API tests (`crates/server/tests/users.rs`,
 //! `audit.rs`, `branding.rs`), trimmed to the hub.
 
@@ -94,6 +95,20 @@ async fn administration_needs_an_administrator() {
             "/admin/branding".into(),
             Some(json!({ "color": "sage" })),
         ),
+        (Method::GET, "/admin/banner".into(), None),
+        (
+            Method::PUT,
+            "/admin/banner".into(),
+            Some(json!({ "on": false })),
+        ),
+        (Method::GET, "/admin/maintenance".into(), None),
+        (
+            Method::PUT,
+            "/admin/maintenance".into(),
+            Some(json!({ "on": false })),
+        ),
+        (Method::GET, "/admin/storage".into(), None),
+        (Method::POST, "/admin/storage/compact".into(), None),
     ];
     for (method, path, body) in endpoints {
         let signed_out = t
@@ -800,6 +815,7 @@ async fn the_organization_names_the_hub() {
                 "userAccent": true,
             },
             "setup_required": false,
+            "maintenance": null,
         })
     );
 
@@ -1143,4 +1159,152 @@ async fn reset_admin_restores_the_sign_in() {
     assert_eq!(page["entries"][0]["act"], " reset access for Max Example");
     assert_eq!(page["entries"][0]["who"], "System");
     assert_eq!(page["entries"][0]["warn"], true);
+}
+
+/// `PUT /admin/banner` as the administrator.
+async fn banner(t: &Team, body: Value) -> common::Reply {
+    t.env
+        .as_user(&t.admin, Method::PUT, "/admin/banner", Some(body))
+        .await
+}
+
+#[tokio::test]
+async fn the_banner_for_everyone_until_it_is_off_or_ends() {
+    let t = team().await;
+    let notices = || async {
+        let reply = t.env.request(Method::GET, "/notices", None, &[]).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(reply.header("cache-control"), Some("no-store"));
+        reply.json()
+    };
+    assert_eq!(
+        notices().await,
+        json!({ "maintenance": null, "banner": null })
+    );
+
+    // On needs a title; fields are checked.
+    let reply = banner(&t, json!({ "on": true })).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.json()["fields"]["title"]["code"], "required");
+    let reply = banner(&t, json!({ "link": "http://example.com", "tone": "x" })).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        reply.json()["fields"],
+        json!({ "link": { "code": "invalid" }, "tone": { "code": "invalid" } })
+    );
+
+    let reply = banner(
+        &t,
+        json!({
+            "on": true,
+            "title": { "en": "Calendar is here", "de": "Der Kalender ist da" },
+            "text": { "en": "Plan together." },
+            "link": "https://example.com/calendar",
+            "tone": "soft",
+            "icon": "ti-calendar-event",
+        }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let saved = reply.json();
+    assert_eq!(
+        (&saved["on"], &saved["revision"]),
+        (&json!(true), &json!(1))
+    );
+    let shown = notices().await["banner"].clone();
+    assert_eq!(
+        shown,
+        json!({
+            "revision": 1,
+            "title": { "en": "Calendar is here", "de": "Der Kalender ist da" },
+            "text": { "en": "Plan together.", "de": "Plan together." },
+            "link": "https://example.com/calendar",
+            "link_label": null,
+            "tone": "soft",
+            "icon": "ti-calendar-event",
+            "closable": true,
+            "ends_at": null,
+        })
+    );
+    // The same for a signed-in user, and the administration reads it.
+    let reply = t.env.as_user(&t.user, Method::GET, "/notices", None).await;
+    assert_eq!(reply.json()["banner"], shown);
+    let reply = t
+        .env
+        .as_user(&t.admin, Method::GET, "/admin/banner", None)
+        .await;
+    assert_eq!(reply.json(), saved);
+
+    // Unchanged values keep the revision; a change raises it.
+    let reply = banner(&t, json!({ "tone": "soft" })).await;
+    assert_eq!(reply.json()["revision"], 1);
+    let ends = (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(2)).to_string();
+    let reply = banner(&t, json!({ "closable": false, "ends_at": ends })).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let shown = notices().await["banner"].clone();
+    assert_eq!(
+        (&shown["revision"], &shown["closable"], &shown["ends_at"]),
+        (&json!(2), &json!(false), &json!(ends))
+    );
+
+    // An end in the past is refused; off hides it.
+    let reply = banner(&t, json!({ "ends_at": "2020-01-01T00:00:00Z" })).await;
+    assert_eq!(reply.json()["fields"]["ends_at"]["code"], "past");
+    let reply = banner(&t, json!({ "on": false })).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(notices().await["banner"], Value::Null);
+
+    assert_eq!(
+        t.env
+            .audit_actions()
+            .await
+            .into_iter()
+            .filter(|a| a.starts_with("banner."))
+            .collect::<Vec<_>>(),
+        ["banner.enable", "banner.update", "banner.disable"]
+    );
+    let page = t
+        .env
+        .as_user(
+            &t.admin,
+            Method::GET,
+            "/admin/audit?category=settings",
+            None,
+        )
+        .await
+        .json();
+    assert_eq!(page["entries"][0]["act"], " turned off the banner");
+    assert_eq!(page["entries"][0]["meta"], "Calendar is here");
+}
+
+#[tokio::test]
+async fn storage_and_compact() {
+    let t = team().await;
+    let reply = t
+        .env
+        .as_user(&t.admin, Method::GET, "/admin/storage", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let before = reply.json();
+    assert!(before["database"].as_i64().unwrap() > 0, "{before}");
+    assert!(before["free"].as_i64().unwrap() >= 0, "{before}");
+    assert_eq!(before["compacted_at"], Value::Null);
+    assert!(before.get("freed").is_none(), "{before}");
+
+    let reply = t
+        .env
+        .as_user(&t.admin, Method::POST, "/admin/storage/compact", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let after = reply.json();
+    assert_eq!(after["free"], 0, "{after}");
+    assert!(after["freed"].as_i64().unwrap() >= 0, "{after}");
+    assert!(after["compacted_at"].is_string(), "{after}");
+    let actions = t.env.audit_actions().await;
+    assert_eq!(actions.last().map(String::as_str), Some("storage.compact"));
 }
