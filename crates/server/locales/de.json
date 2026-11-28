@@ -79,6 +79,8 @@
   "audit.tls.fail": ": TLS-Zertifikat für {domain} nicht erhalten",
   "audit.tls.issue": " hat ein TLS-Zertifikat für {domain} erhalten",
   "audit.tls.renew": " hat das TLS-Zertifikat für {domain} erneuert",
+  "audit.updates.available": ": Version {version} von {name} ist verfügbar",
+  "audit.updates.check": " hat nach Updates gesucht",
   "audit.users.delete_self": " hat das eigene Konto gelöscht",
   "audit.users.invite": " hat {email} als {role} eingeladen",
   "audit.users.invite_accept": " hat die Einladung angenommen",

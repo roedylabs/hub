@@ -61,6 +61,7 @@ use crate::{
     signing::{self, KeyStore},
     stalwart::Stalwart,
     tls::{self, Tls},
+    updates::Updates,
     web::{
         app_icons,
         branding::{
@@ -117,6 +118,8 @@ pub struct AppState {
     pub events: Arc<Events>,
     /// Clients and locks for the Stalwart servers and accounts (`stalwart`).
     pub stalwart: Arc<Stalwart>,
+    /// The update check (`updates`).
+    pub updates: Arc<Updates>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
     pub background: Background,
@@ -202,6 +205,7 @@ impl AppState {
             probe: apps::probe_client()?,
             events: Arc::new(Events::new()?),
             stalwart: Arc::new(Stalwart::new()?),
+            updates: Arc::new(Updates::new(config)?),
             tls: None,
             background: Background::default(),
         })
