@@ -129,7 +129,12 @@ describe('Maintenance page', () => {
   });
 
   it('compacts after a confirmation and names what was freed', async () => {
-    const compacted: StorageView = { database: 4 * 1024 * 1024, free: 0, compacted_at: new Date().toISOString() };
+    const compacted: StorageView = {
+      database: 4 * 1024 * 1024,
+      free: 0,
+      compacted_at: new Date().toISOString(),
+      freed: 1024 * 1024,
+    };
     const view = renderPage(OFF, { 'POST admin/storage/compact': [{ body: compacted }] });
     await loaded();
     await fireEvent.click(view.getByRole('button', { name: 'Compact' }));

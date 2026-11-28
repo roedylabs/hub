@@ -1160,14 +1160,18 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        Maintenance; one app alone is switched off instead, 11.1) with a
        notice per language and an expected end, in `app_settings` and in
        memory. Everyone but the hub's administrators gets `503 maintenance`
-       with `Retry-After` from the gateway and from the hub's API (the hub's
-       maintenance page for page loads, contract § 3.8, § 12), their open
+       with `Retry-After` from the gateway and from the hub's API, except
+       what the maintenance page, the notice bar and signing out need
+       (`public/config`, `notices`, `session`, `GET settings`, `auth/logout`;
+       the hub's maintenance page for page loads, contract § 3.8, § 12),
+       their open
        streams and WebSockets close (`Streams::end_maintenance`; the
        gateway's watch of the app alone is exempt), and only administrators
        sign in or accept an invitation. Unlike Mail nobody is signed out:
        sessions stay and go on afterwards. The internal API, events and
-       health checks go on; apps get no event (the hub keeps people out,
-       the app's background work continues). Storage and "Compact"
+       health checks go on, events are delivered as usual; there is no
+       event about maintenance mode itself (the hub keeps people out, the
+       app's background work continues). Storage and "Compact"
        (`VACUUM`) on the same page, since the hub deletes events, sessions
        and audit entries daily. The banner (Administration › Banner) as in
        Mail with texts per language and an end time, `revision` for

@@ -486,6 +486,7 @@
     min-width: 0;
     margin: 0;
     text-align: center;
+    overflow-wrap: anywhere;
   }
 
   .mobile .body {
@@ -525,6 +526,17 @@
     font-size: 12.5px;
     font-weight: 800;
     white-space: nowrap;
+  }
+
+  /* Narrow: a long label wraps within its share of the row, as in the notice bar */
+  .mobile .act {
+    flex-shrink: 1;
+    max-width: 40%;
+    height: auto;
+    min-height: 28px;
+    padding: 4px 12px;
+    white-space: normal;
+    text-align: center;
   }
 
   .close {

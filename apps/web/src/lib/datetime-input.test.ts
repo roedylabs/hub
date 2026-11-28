@@ -15,7 +15,8 @@ describe('datetime-input', () => {
     expect(fromLocalInput('  ')).toBeNull();
     expect(fromLocalInput('tomorrow')).toBe('invalid');
     expect(fromLocalInput('2026-13-40T99:99')).toBe('invalid');
-    expect(fromLocalInput('2026-11-28T21:30:15')).not.toBe('invalid');
+    // The exact instant, seconds included, in the machine's own time zone.
+    expect(fromLocalInput('2026-11-28T21:30:15')).toBe(new Date(2026, 10, 28, 21, 30, 15).toISOString());
   });
 
   it('checks like the server: readable and in the future', () => {

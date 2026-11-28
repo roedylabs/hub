@@ -13,10 +13,10 @@
 //!   (`maintenance.update`) – what people see.
 //! - `GET admin/storage`: the database's size and its free space in bytes,
 //!   and the last compaction.
-//! - `POST admin/storage/compact`: "Compact" (`VACUUM`), which gives the
-//!   free space back to the file system: the hub deletes delivered events,
-//!   ended sessions and old audit entries every day, and SQLite keeps their
-//!   pages for later.
+//! - `POST admin/storage/compact`: "Compact" (`VACUUM`), plus `freed`, the
+//!   bytes it gave back. It returns the free space to the file system: the
+//!   hub deletes delivered events, ended sessions and old audit entries
+//!   every day, and SQLite keeps their pages for later.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/maintenance.rs`) with
 //! texts per language and the expected end, without the backups (milestone
@@ -201,6 +201,9 @@ async fn update(
 /// Response of `storage` and `storage/compact`, sizes in bytes.
 #[derive(Debug, Serialize)]
 struct Storage {
+    /// Only after "Compact": what it gave back, measured right around it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    freed: Option<i64>,
     /// The database file, free pages included.
     database: i64,
     /// Free pages, which "Compact" gives back.
@@ -212,6 +215,7 @@ struct Storage {
 impl Storage {
     fn load(conn: &Connection) -> anyhow::Result<Self> {
         Ok(Self {
+            freed: None,
             database: db::size(conn)?,
             free: db::free(conn)?,
             compacted_at: instance::load(conn, COMPACTED_AT, |_| None)?.flatten(),
@@ -242,7 +246,10 @@ async fn compact(
             &entry("storage.compact", &user, ip).details(json!({ "freed": freed })),
         )?;
         tx.commit()?;
-        Storage::load(conn)
+        Ok(Storage {
+            freed: Some(freed),
+            ..Storage::load(conn)?
+        })
     })
     .await?;
     Ok(Json(storage))

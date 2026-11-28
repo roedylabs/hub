@@ -218,7 +218,10 @@ export class BannerPage {
   needTitle = $state(false);
   errors = $derived.by((): BnErrors => {
     const out: BnErrors = {};
+    // Without a link the label's fields are hidden and not sent: their errors do not count either.
+    const noLink = !trimWs(this.draft.link);
     for (const k of KEYS) {
+      if (noLink && (k === 'label_en' || k === 'label_de')) continue;
       // An unchanged end that passed meanwhile is the server's business (it hides the banner).
       const live = k === 'ends' && this.draft.ends === this.base.ends ? null : fieldError(k, this.draft[k], this.now);
       const code = live ?? this.serverErrors[k];
@@ -304,7 +307,8 @@ export class BannerPage {
     };
     pair('title', 'title_en', 'title_de');
     pair('text', 'text_en', 'text_de');
-    pair('link_label', 'label_en', 'label_de');
+    // The label belongs to a link; without one it stays as it was.
+    if (trimWs(d.link)) pair('link_label', 'label_en', 'label_de');
     if (changed(['link'])) {
       body.link = trimWs(d.link);
       sent.link = d.link;

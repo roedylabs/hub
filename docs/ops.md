@@ -225,7 +225,8 @@ is different: it ends the pairing and everyone's access and deletes its events.
 every app, for work such as moving the server, a restore or an app's update that users should not see half-done:
 
 - Turning it on takes effect at once: everyone else gets the maintenance page in the hub and under every app's
-  address (`503 maintenance` with `Retry-After`), their open streams and WebSockets close, and only administrators
+  address (`503 maintenance` with `Retry-After`; an app that is switched off keeps answering `503 app_disabled`, for
+  administrators too), their open streams and WebSockets close, and only administrators
   can sign in. Nobody is signed out; once it is off, people go on where they were.
 - Administrators keep using everything and see "Maintenance mode is on" at the top of every page. An optional notice
   in English and German and an expected end appear on the maintenance page and in the notice bar; the end also sets
@@ -240,8 +241,9 @@ administrators as well).
 
 **Storage** on the same page shows the size of the database and its free space. The hub deletes delivered events,
 ended sessions and old audit entries every day; SQLite keeps their space for later. "Compact" (`VACUUM`) gives it
-back to the file system. It rewrites the whole database: it needs free space for a second copy, and the hub's
-requests wait for it (seconds for a typical database). It is recorded as `storage.compact`.
+back to the file system. It rewrites the whole database: it needs free space of up to twice the database's size
+(a temporary copy plus the `-wal` file that replaces the original), and the hub's requests wait for it (seconds for a
+typical database). It is recorded as `storage.compact`.
 
 **Banner** (Administration › Banner): a notice for everyone at the top of the hub and of every app – say a new app,
 planned maintenance or a change in support hours. A title and an optional text in English and German (a missing

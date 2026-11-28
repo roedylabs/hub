@@ -49,6 +49,8 @@ export interface StorageView {
   database: number;
   free: number;
   compacted_at: string | null;
+  /** Only in the answer of "Compact": the bytes it gave back, measured around it on the server. */
+  freed?: number;
 }
 
 /** Inputs: the notice per language and the expected end as a `datetime-local` value. */
@@ -127,6 +129,8 @@ export class MaintenancePage {
   switching = $state(false);
   compacting = $state(false);
   serverErrors = $state.raw<MtErrors>({});
+  /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
+  untilBad = $state(false);
   /** Clock for the check of the end; set by the page. */
   now = $state(Date.now());
   errors = $derived.by((): MtErrors => {
@@ -139,7 +143,8 @@ export class MaintenancePage {
       this.draft.until === toLocalInput(this.saved.until) && this.saved.on
         ? this.serverErrors.until
         : (timeError(this.draft.until, this.now) ?? this.serverErrors.until);
-    if (until) out.until = until;
+    if (this.untilBad) out.until = 'invalid';
+    else if (until) out.until = until;
     return out;
   });
 
@@ -172,7 +177,9 @@ export class MaintenancePage {
     return this.load();
   }
 
-  set(key: MtKey, value: string): void {
+  /** An input; `bad` for the date field while its entry is incomplete (its value is empty then). */
+  set(key: MtKey, value: string, bad = false): void {
+    if (key === 'until') this.untilBad = bad;
     this.edits = { ...this.edits, [key]: value };
     if (this.serverErrors[key]) {
       const rest = { ...this.serverErrors };
@@ -183,6 +190,7 @@ export class MaintenancePage {
 
   discard(): void {
     if (this.saving) return;
+    this.untilBad = false;
     this.edits = {};
     this.serverErrors = {};
   }
@@ -239,7 +247,8 @@ export class MaintenancePage {
 
   /** "Save" in the bar. */
   async save(): Promise<void> {
-    if (!this.dirty || this.saving) return;
+    // Not while the switch runs: switched off meanwhile, the server would drop the end without a word.
+    if (!this.dirty || this.saving || this.switching) return;
     const withUntil = this.saved.on;
     if (this.#blocked(withUntil)) {
       ui.toasts.show(m.mt_check());
@@ -263,7 +272,8 @@ export class MaintenancePage {
 
   /** The switch: off at once, on after a confirmation with the unsaved notice and end. */
   toggle(): void {
-    if (this.switching) return;
+    // Not while a save runs: the confirmation compares the inputs with what is saved, which the save still changes.
+    if (this.switching || this.saving) return;
     if (this.saved.on) {
       void this.#switch(false);
       return;
@@ -278,7 +288,9 @@ export class MaintenancePage {
       text: Object.keys(body).length ? m.mt_on_text_save() : m.mt_on_text(),
       icon: 'ti-tool',
       ok: m.mt_on_ok(),
-      run: () => void this.#switch(true),
+      run: () => {
+        if (!this.saving && !this.switching) void this.#switch(true);
+      },
     });
   }
 
@@ -311,14 +323,12 @@ export class MaintenancePage {
   }
 
   async #compact(): Promise<void> {
-    const before = this.storage?.database ?? null;
     this.compacting = true;
     try {
       const storage = await queue(() => api<StorageView>('POST', 'admin/storage/compact'));
       if (this.#disposed) return;
       this.storage = storage;
-      const freed = before === null ? 0 : Math.max(0, before - storage.database);
-      ui.toasts.show(m.mt_st_compacted({ size: sizeText(freed) }));
+      ui.toasts.show(m.mt_st_compacted({ size: sizeText(storage.freed ?? 0) }));
     } catch (error) {
       if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
     } finally {

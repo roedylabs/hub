@@ -89,6 +89,14 @@ describe('admin banner', () => {
     bar.remove();
   });
 
+  it('leaves the label alone without a link: no error, nothing sent', () => {
+    const page = new BannerPage({ scrollTo: () => {} });
+    page.edits = { label_en: 'x'.repeat(30), link: '' };
+    expect(page.errors.label_en).toBeUndefined();
+    page.edits = { label_en: 'x'.repeat(30), link: 'https://example.com' };
+    expect(page.errors.label_en).toBe('too_long');
+  });
+
   it('drops “title required” from the server once a title was typed meanwhile', async () => {
     mockApi({
       'PUT admin/banner': [{ status: 422, body: { error: 'invalid', fields: { title: { code: 'required' } } } }],

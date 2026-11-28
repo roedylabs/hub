@@ -116,7 +116,11 @@
                     type="button"
                     class="reset"
                     aria-label={m.mt_msg_reset_label({ field: msgLabel(lang) })}
-                    onclick={() => p.set(lang, '')}
+                    onclick={() => {
+                      p.set(lang, '');
+                      // The button goes with the text: the field takes the focus.
+                      document.getElementById(id)?.focus();
+                    }}
                   >
                     {m.mt_msg_reset()}
                   </button>
@@ -149,14 +153,17 @@
               class:bad={!!p.errors.until}
               aria-invalid={p.errors.until ? 'true' : 'false'}
               aria-describedby={p.errors.until ? `${uid}-until-err` : undefined}
-              oninput={(e) => p.set('until', e.currentTarget.value)}
+              oninput={(e) => p.set('until', e.currentTarget.value, e.currentTarget.validity.badInput)}
             />
             {#if p.draft.until}
               <button
                 type="button"
                 class="clear"
                 aria-label={m.mt_until_clear_label()}
-                onclick={() => p.set('until', '')}
+                onclick={() => {
+                  p.set('until', '');
+                  document.getElementById(`${uid}-until`)?.focus();
+                }}
               >
                 <Icon name="ti-x" />
               </button>

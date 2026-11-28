@@ -1294,6 +1294,7 @@ async fn storage_and_compact() {
     assert!(before["database"].as_i64().unwrap() > 0, "{before}");
     assert!(before["free"].as_i64().unwrap() >= 0, "{before}");
     assert_eq!(before["compacted_at"], Value::Null);
+    assert!(before.get("freed").is_none(), "{before}");
 
     let reply = t
         .env
@@ -1302,6 +1303,7 @@ async fn storage_and_compact() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let after = reply.json();
     assert_eq!(after["free"], 0, "{after}");
+    assert!(after["freed"].as_i64().unwrap() >= 0, "{after}");
     assert!(after["compacted_at"].is_string(), "{after}");
     let actions = t.env.audit_actions().await;
     assert_eq!(actions.last().map(String::as_str), Some("storage.compact"));
