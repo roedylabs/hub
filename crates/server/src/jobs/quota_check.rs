@@ -140,12 +140,15 @@ fn record(conn: &Connection, account: &Account, outcome: Outcome) -> anyhow::Res
             return Ok(false);
         };
         let quota = storage.map(|Storage { used, total }| (used, total));
+        // As stored now: a check from the account's page may have stored
+        // one since the job loaded the account.
+        let before = accounts::get(conn, &account.user_id, &account.id)?
+            .and_then(|stored| notifications::percent(stored.quota_used, stored.quota_total));
         // `None`: removed in the meantime.
         let Some(stored) = accounts::store_check(conn, &account.user_id, &account.id, quota)?
         else {
             return Ok(false);
         };
-        let before = notifications::percent(account.quota_used, account.quota_total);
         let now = notifications::percent(stored.quota_used, stored.quota_total);
         notifications::account_quota(conn, &stored, before, now)
     })

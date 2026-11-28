@@ -199,6 +199,8 @@ export class RoedyNotificationBell extends HTMLElement {
   #loading: Promise<void> | null = null;
   #again = false;
   #open = false;
+  /** The pointer is down on the button. */
+  #pressing = false;
   #known: Set<string> | null = null;
   #unsubscribe: (() => void) | null = null;
   #scheme: MediaQueryList | null = null;
@@ -240,14 +242,22 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#root.append(this.#toggle, this.#pop, this.#live);
     this.#shadow.append(this.#root);
 
+    // A press on the button moves focus to it before its click: the click
+    // closes the panel then, not the focus change (which would reopen it).
+    this.#toggle.addEventListener('pointerdown', () => (this.#pressing = true));
+    for (const type of ['pointercancel', 'pointerleave'])
+      this.#toggle.addEventListener(type, () => (this.#pressing = false));
     this.#toggle.addEventListener('click', () => {
+      this.#pressing = false;
       if (this.#open) this.close();
       else this.#show();
     });
     this.#pop.addEventListener('keydown', (event) => this.#onKey(event));
     this.#pop.addEventListener('focusout', (event) => {
       const to = event.relatedTarget;
-      if (this.#open && to instanceof Node && !this.#shadow.contains(to) && !this.contains(to)) this.close();
+      if (!this.#open || !(to instanceof Node) || this.#pop.contains(to)) return;
+      // Tab out of the panel, also back to the button, closes it.
+      if (to === this.#toggle ? !this.#pressing : !this.contains(to)) this.close();
     });
   }
 
@@ -664,12 +674,18 @@ export class RoedyNotificationBell extends HTMLElement {
       this.#markRow(row);
       this.#setUnread(Math.max(0, this.#unread - 1));
       // `keepalive`: the request outlives the navigation the link starts.
+      // Failed: unread again, and the server's state.
+      const failed = () => {
+        item.read = false;
+        void this.refresh();
+      };
       void request(READ_URL, { method: 'POST', body: JSON.stringify({ ids: [item.id] }), keepalive: true })
         .then(async (response) => {
-          const unread = response.ok ? ((await response.json()) as { unread?: unknown }).unread : null;
+          if (!response.ok) return failed();
+          const unread = ((await response.json()) as { unread?: unknown }).unread;
           if (typeof unread === 'number') this.#setUnread(unread);
         })
-        .catch(() => {});
+        .catch(failed);
     }
     if (!item.link) return;
     this.close();
@@ -723,7 +739,9 @@ export class RoedyNotificationBell extends HTMLElement {
     if (view.kind !== 'ready') return;
     const last = view.items.at(-1);
     const page = await loadList(last?.id);
-    if (page.kind !== 'ready' || this.#view.kind !== 'ready') return;
+    // A refresh in between replaced the list: this page no longer follows
+    // it (the next "Show older" asks from the new end).
+    if (page.kind !== 'ready' || this.#view.kind !== 'ready' || this.#view.items.at(-1)?.id !== last?.id) return;
     const known = new Set(this.#view.items.map((n) => n.id));
     const first = page.items.find((n) => !known.has(n.id));
     this.#view = {

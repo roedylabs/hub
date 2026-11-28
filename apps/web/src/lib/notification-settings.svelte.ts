@@ -7,8 +7,9 @@
  *
  * A switch changes at once; the server answers with the whole settings,
  * which replace the shown ones. Changes go out one after the other, so that
- * a later answer never shows an earlier state; a failure toasts and loads
- * again.
+ * a later answer never shows an earlier state; a failure toasts, and once
+ * the last queued change is through the settings load again – not before,
+ * or the load could show a state from before a change still on its way.
  */
 import { api, loadFailText, Loading, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
@@ -39,6 +40,10 @@ export class NotificationSettings {
   readonly loading = new Loading();
 
   #queue: Promise<void> = Promise.resolve();
+  /** Changes sent or waiting. */
+  #pending = 0;
+  /** A change failed: load once the queue is empty. */
+  #failed = false;
   #seq = 0;
   #disposed = false;
 
@@ -82,6 +87,7 @@ export class NotificationSettings {
     // At once on the page; the answer replaces it.
     topic.channels = channels;
     const seq = ++this.#seq;
+    this.#pending += 1;
     this.#queue = this.#queue.then(async () => {
       try {
         const { sources } = await api<{ sources: NotificationSource[] }>('PUT', 'notifications/settings', {
@@ -93,7 +99,13 @@ export class NotificationSettings {
       } catch {
         if (this.#disposed) return;
         ui.toasts.show(m.notif_save_failed());
-        void this.load();
+        this.#failed = true;
+      } finally {
+        this.#pending -= 1;
+        if (this.#pending === 0 && this.#failed && !this.#disposed) {
+          this.#failed = false;
+          await this.load();
+        }
       }
     });
   }

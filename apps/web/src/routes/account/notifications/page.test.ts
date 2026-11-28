@@ -74,6 +74,33 @@ describe('Account › Notifications', () => {
     );
   });
 
+  it('after a failed change, loads again only once the queued changes are through', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: {
+        'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf(false) } }],
+        'PUT notifications/settings': [
+          { status: 500, body: { error: 'internal' } },
+          async () => {
+            await gate;
+            return { body: { sources: sourcesOf(false) } };
+          },
+        ],
+      },
+    });
+    await fireEvent.click(await view.findByRole('switch', { name: 'Accounts: at the bell' }));
+    await fireEvent.click(view.getByRole('switch', { name: 'Invitations: at the bell' }));
+    await waitFor(() => expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(view.calls.filter((c) => c.method === 'GET')).toHaveLength(1);
+    release();
+    await waitFor(() => expect(view.calls.filter((c) => c.method === 'GET')).toHaveLength(2));
+    await waitFor(() =>
+      expect(view.getByRole('switch', { name: 'Invitations: at the bell' })).toHaveAttribute('aria-checked', 'false'),
+    );
+  });
+
   it('says so when no app sends notifications, and when loading fails', async () => {
     const hubOnly = renderSignedIn(Page, {
       role: 'user',

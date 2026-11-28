@@ -920,7 +920,8 @@ An unknown or revoked secret gets `401 {"error": "invalid_app_credentials"}`.
 The app should then report "connection to the hub lost, pair again" in its
 logs and its admin area. A switched-off app ([§ 3.7](#37-switched-off)) keeps
 using the internal API with its secret; only the Stalwart access tokens of
-[§ 7.1](#71-stalwart-accounts-for-the-apps-backend) are refused then.
+[§ 7.1](#71-stalwart-accounts-for-the-apps-backend) and new notifications
+([§ 7.2](#72-notifications-for-a-user)) are refused then (`503 app_disabled`).
 
 | Method and path | Auth | Purpose |
 |---|---|---|

@@ -70,7 +70,11 @@ function mockHub(lists: Reply[], others: Record<string, Reply> = {}) {
       keepalive: init.keepalive,
     });
     const reply =
-      method === 'GET' && url.startsWith(LIST_URL) ? (lists.shift() ?? lists.at(-1)) : others[`${method} ${url}`];
+      method === 'GET' && url.startsWith(LIST_URL)
+        ? lists.length > 1
+          ? lists.shift()
+          : lists[0]
+        : others[`${method} ${url}`];
     if (!reply) return Promise.reject(new TypeError('unexpected request'));
     return Promise.resolve(
       new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status }),
@@ -213,6 +217,64 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.unread).toBe(1);
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ detail: { unread: 1 } }));
     expect(bell.open).toBe(false);
+  });
+
+  it('closes when focus leaves the panel, also back to the button, but not on a press of the button', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    toggle(bell).click();
+    const first = rows(bell)[0]!.querySelector<HTMLElement>('.open')!;
+    first.focus();
+    // Shift+Tab back to the button.
+    toggle(bell).focus();
+    expect(bell.open).toBe(false);
+    // A press on the button: focus moves first, the click closes it.
+    toggle(bell).click();
+    first.focus();
+    toggle(bell).dispatchEvent(new Event('pointerdown'));
+    toggle(bell).focus();
+    expect(bell.open).toBe(true);
+    toggle(bell).click();
+    expect(bell.open).toBe(false);
+  });
+
+  it('a failed "read" leaves the notification unread', async () => {
+    const calls = mockHub([{ status: 200, body: LIST }], { [`POST ${READ_URL}`]: { status: 500 } });
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[2]!.querySelector<HTMLElement>('.open')!.click();
+    // N1 was read already: no request. N2 has a link; stop the navigation.
+    const security = rows(bell)[1]!.querySelector<HTMLAnchorElement>('.open')!;
+    security.addEventListener('click', (event) => event.preventDefault());
+    security.click();
+    expect(bell.unread).toBe(1);
+    await settle();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    // Fetched again: the server's count, the row unread.
+    expect(bell.unread).toBe(2);
+    toggle(bell).click();
+    expect(rows(bell)[1]!.classList.contains('unread')).toBe(true);
+  });
+
+  it('drops an older page when the list changed meanwhile', async () => {
+    let answer: (reply: Response) => void = () => {};
+    const head = { ...LIST, notifications: LIST.notifications.slice(0, 2), more: true };
+    const fetch = vi.fn((url: string) => {
+      if (url.includes('before=')) return new Promise<Response>((resolve) => (answer = resolve));
+      return Promise.resolve(new Response(JSON.stringify(head), { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
+    // A new one arrives while the older page loads: the list starts anew.
+    head.notifications = [{ ...LIST.notifications[0]!, id: 'N9' }, ...head.notifications.slice(0, 1)];
+    for (const listener of live.listeners) listener(3);
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N9', 'N3']);
+    answer(new Response(JSON.stringify({ ...LIST, notifications: LIST.notifications.slice(2) }), { status: 200 }));
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N9', 'N3']);
   });
 
   it('marks all as read and removes a row, keeping focus in the list', async () => {

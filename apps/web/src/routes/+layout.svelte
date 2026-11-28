@@ -422,7 +422,8 @@
   {#if noticeBar}<roedy-notice-bar theme={ui.dark ? 'dark' : 'light'}></roedy-notice-bar>{/if}
 {/snippet}
 
-{#snippet bell()}<roedy-notification-bell theme={ui.dark ? 'dark' : 'light'}></roedy-notification-bell>{/snippet}
+{#snippet bell()}<roedy-notification-bell theme={ui.dark ? 'dark' : 'light'} lang={prefs.lang}
+  ></roedy-notification-bell>{/snippet}
 {#snippet accountPop(id: string)}<AccountMenu {...account} {id} />{/snippet}
 
 <!-- Toast and confirmation, in the shell and above the pages without it. -->

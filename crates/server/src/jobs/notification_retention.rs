@@ -1,7 +1,9 @@
 //! Notification retention (daily): deletes notifications older than
 //! [`KEEP_DAYS`], removed ones after [`KEY_DAYS`] (their key no longer
 //! counts) and, per user, those beyond the newest [`MAX_PER_USER`] – the
-//! bell shows no more than that anyway.
+//! bell shows no more than that anyway (one with a key younger than
+//! [`KEY_DAYS`] is only marked removed). Open bells of the users affected
+//! get the new count.
 //!
 //! Taken over from Roedy Mail (`jobs/notification_cleanup.rs`).
 
@@ -25,7 +27,7 @@ pub fn job() -> Job<AppState> {
 
 /// One run; returns the number of deleted notifications.
 pub async fn run(state: &AppState) -> anyhow::Result<usize> {
-    let deleted = db::call(&state.db, |conn| {
+    let retained = db::call(&state.db, |conn| {
         Ok(notifications::retain(
             conn,
             KEEP_DAYS,
@@ -34,6 +36,10 @@ pub async fn run(state: &AppState) -> anyhow::Result<usize> {
         )?)
     })
     .await?;
+    for user_id in &retained.users {
+        state.notifier.changed(user_id);
+    }
+    let deleted = retained.deleted;
     if deleted > 0 {
         tracing::info!(deleted, "old notifications deleted");
     }

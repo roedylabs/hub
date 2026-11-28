@@ -315,13 +315,14 @@ test('the example app sends a notification; the bell shows it live in every tab'
 
   // The hub's home page with the bell in its header.
   const hub = await newPage(context);
+  // The bell's first load: its count is the baseline (sign-ins from new
+  // devices put security notices on the bell before).
+  const loaded = hub.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/notifications');
   await hub.goto('/');
   await state(hub, 'Hello, Alex', 'home page with the bell');
   const hubBell = hub.getByRole('button', { name: /^Notifications/ });
-  await expect(hubBell).toBeVisible();
-  // Sign-ins from new devices put security notices on the bell before.
-  await expect.poll(() => hubBell.getAttribute('aria-label')).toMatch(/^Notifications/);
-  const before = await unread(hubBell);
+  const before = ((await (await loaded).json()) as { unread: number }).unread;
+  await expect.poll(() => unread(hubBell)).toBe(before);
 
   // The example app, under its strict CSP.
   const app = await newPage(context);

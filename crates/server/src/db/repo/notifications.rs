@@ -192,33 +192,86 @@ pub fn delete(conn: &Connection, user_id: &str, id: &str) -> rusqlite::Result<bo
     )? == 1)
 }
 
+/// What [`retain`] did.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Retained {
+    /// Rows deleted.
+    pub deleted: usize,
+    /// Users whose shown notifications changed (their bells need the new
+    /// count), sorted.
+    pub users: Vec<String>,
+}
+
 /// Deletes notifications removed more than `key_days` ago, those older than
 /// `keep_days` and, per user, those beyond the newest `max_per_user` not
-/// removed. Returns how many.
+/// removed. One beyond the limit whose sender gave a key and that is younger
+/// than `key_days` is only marked removed, so that its key still answers
+/// for `key_days`.
 pub fn retain(
     conn: &Connection,
     keep_days: u32,
     key_days: u32,
     max_per_user: usize,
-) -> rusqlite::Result<usize> {
+) -> rusqlite::Result<Retained> {
     let since = |days: u32| format!("strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{days} days')");
-    let mut deleted = conn.execute(
+    let mut users = std::collections::BTreeSet::new();
+    let mut collect = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> rusqlite::Result<usize> {
+        let rows = conn
+            .prepare(sql)?
+            .query_map(params, |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        // Removed ones were not shown any more: no change at the bell.
+        users.extend(
+            rows.iter()
+                .filter(|(_, shown)| *shown)
+                .map(|(u, _)| u.clone()),
+        );
+        Ok(rows.len())
+    };
+    let limit = i64::try_from(max_per_user).unwrap_or(i64::MAX);
+    let beyond = "SELECT id FROM ( \
+           SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY rowid DESC) AS n \
+           FROM notifications WHERE deleted_at IS NULL) \
+         WHERE n > ?1";
+    let mut deleted = collect(
         &format!(
-            "DELETE FROM notifications WHERE created_at < {} OR deleted_at < {}",
+            "DELETE FROM notifications WHERE created_at < {} OR deleted_at < {} \
+             RETURNING user_id, deleted_at IS NULL",
             since(keep_days),
             since(key_days)
         ),
-        [],
+        &[],
     )?;
-    deleted += conn.execute(
-        "DELETE FROM notifications WHERE id IN ( \
-           SELECT id FROM ( \
-             SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY rowid DESC) AS n \
-             FROM notifications WHERE deleted_at IS NULL) \
-           WHERE n > ?1)",
-        [i64::try_from(max_per_user).unwrap_or(i64::MAX)],
+    collect(
+        &format!(
+            "UPDATE notifications SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             WHERE key IS NOT NULL AND created_at >= {} AND id IN ({beyond}) \
+             RETURNING user_id, 1",
+            since(key_days)
+        ),
+        &[&limit],
     )?;
-    Ok(deleted)
+    deleted += collect(
+        &format!("DELETE FROM notifications WHERE id IN ({beyond}) RETURNING user_id, 1"),
+        &[&limit],
+    )?;
+    Ok(Retained {
+        deleted,
+        users: users.into_iter().collect(),
+    })
+}
+
+/// The users with notifications of the app that are not removed: their
+/// bells change when the app is switched on or off.
+pub fn users_of_app(conn: &Connection, app_id: &str) -> rusqlite::Result<Vec<String>> {
+    conn.prepare(
+        "SELECT DISTINCT user_id FROM notifications \
+         WHERE app_id = ?1 AND deleted_at IS NULL ORDER BY user_id",
+    )?
+    .query_map([app_id], |row| row.get(0))?
+    .collect()
 }
 
 /// Source of a topic in `notification_channels`: the app's ID, `""` for the
@@ -415,6 +468,7 @@ pub(crate) mod tests {
         conn.execute("UPDATE apps SET disabled_at = NULL WHERE id = ?1", [&app])
             .unwrap();
         assert_eq!(unread(&conn, &alex).unwrap(), 1);
+        assert_eq!(users_of_app(&conn, &app).unwrap(), vec![alex.clone()]);
         // Deleting the app deletes its notifications.
         conn.execute("DELETE FROM apps WHERE id = ?1", [&app])
             .unwrap();
@@ -470,7 +524,14 @@ pub(crate) mod tests {
         age("N2", "deleted_at", 6);
         // N0 too old, N1 removed long enough; of N2 (removed), N3 and N4 the
         // newest one not removed stays.
-        assert_eq!(retain(&conn, KEEP_DAYS, KEY_DAYS, 1).unwrap(), 3);
+        let alex2 = alex.clone();
+        assert_eq!(
+            retain(&conn, KEEP_DAYS, KEY_DAYS, 1).unwrap(),
+            Retained {
+                deleted: 3,
+                users: vec![alex2]
+            }
+        );
         let left: Vec<String> = conn
             .prepare("SELECT id FROM notifications ORDER BY id")
             .unwrap()
@@ -479,6 +540,29 @@ pub(crate) mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(left, ["N2", "N4"]);
+    }
+
+    #[test]
+    fn the_limit_keeps_recent_keys() {
+        let (conn, _) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        insert(&conn, new("K1", &alex, None, Some("k1"))).unwrap();
+        insert(&conn, new("N2", &alex, None, None)).unwrap();
+        insert(&conn, new("N3", &alex, None, None)).unwrap();
+        let retained = retain(&conn, KEEP_DAYS, KEY_DAYS, 1).unwrap();
+        assert_eq!(retained.deleted, 1);
+        assert_eq!(retained.users, vec![alex.clone()]);
+        // K1 is beyond the limit but its key still answers.
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N3"]);
+        assert_eq!(
+            insert(&conn, new("K2", &alex, None, Some("k1"))).unwrap(),
+            Inserted::Existing("K1".into())
+        );
+        // A second run changes nothing.
+        assert_eq!(
+            retain(&conn, KEEP_DAYS, KEY_DAYS, 1).unwrap(),
+            Retained::default()
+        );
     }
 
     #[test]

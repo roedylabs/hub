@@ -172,7 +172,7 @@ fn check(body: &Value, slug: &str, topics: &[&str]) -> Result<Checked, Errors> {
         Some(Value::String(key))
             if !key.is_empty()
                 && key.len() <= MAX_KEY_LEN
-                && key.bytes().all(|b| b.is_ascii_graphic()) =>
+                && key.bytes().all(|b| (0x20..=0x7e).contains(&b)) =>
         {
             Some(Some(key.clone()))
         }
@@ -348,13 +348,13 @@ mod tests {
         let ok = check(
             &json!({ "topic": "shared", "title": { "en": "Shared", "de": "Geteilt", "fr": "Partagé" },
                      "body": { "en": "Two\nlines", "de": "Zwei\nZeilen" }, "link": "/mail/x",
-                     "key": "share-1" }),
+                     "key": "share 1" }),
             "mail",
             &["shared"],
         )
         .unwrap();
         assert_eq!(ok.title["fr"], "Partagé");
-        assert_eq!(ok.key.as_deref(), Some("share-1"));
+        assert_eq!(ok.key.as_deref(), Some("share 1"));
         assert_eq!(
             fields(json!({})),
             [
@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(
             fields(
                 json!({ "topic": "other", "title": { "en": "x".repeat(121), "de": " " },
-                           "body": { "en": "a\tb" }, "link": "/other", "key": "a b" })
+                           "body": { "en": "a\tb" }, "link": "/other", "key": "a\u{7f}b" })
             ),
             [
                 ("body.de".to_owned(), "required".to_owned()),

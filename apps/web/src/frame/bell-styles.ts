@@ -22,6 +22,7 @@ const USED = [
   '--danger',
   '--sh1',
   '--sh3',
+  '--scrim',
 ] as const;
 
 export const BELL_CSS = `
@@ -47,7 +48,7 @@ button:disabled{cursor:default;opacity:.45}
 .pop[hidden]{display:none}
 .pop.sheet{left:0;right:0;bottom:0;top:auto;width:auto;max-height:85vh;border-radius:28px 28px 0 0;padding:8px 8px max(16px,env(safe-area-inset-bottom));animation:snSheet 280ms cubic-bezier(.2,.9,.3,1)}
 .pop::backdrop{background:transparent}
-.pop.sheet::backdrop{background:rgba(20,12,5,.35)}
+.pop.sheet::backdrop{background:var(--_scrim)}
 .grab{display:none;width:40px;height:5px;border-radius:3px;background:var(--_sunken);margin:4px auto 10px}
 .sheet .grab{display:block}
 @keyframes snPop{${KEYFRAMES.snPop}}
