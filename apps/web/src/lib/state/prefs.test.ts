@@ -87,6 +87,21 @@ describe('prefs', () => {
     expect(prefs.timeZone).toBe('Asia/Tokyo');
   });
 
+  it('shares a newer state from another tab that a conflict brings', async () => {
+    mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [
+        { status: 409, body: { error: 'version_conflict', ...stored({ region: 'US' }, 2) } },
+        { body: stored({ region: 'US', font_size: 'large' }, 3) },
+      ],
+    });
+    await prefs.load();
+    prefs.set({ font_size: 'large' });
+    await prefs.settled();
+    const copy = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
+    expect(copy).toMatchObject({ region: 'US', font_size: 'large', date_format: 'us', week_start: 'sunday' });
+  });
+
   it('reports no zone while the zone is chosen', async () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
       timeZone: 'Asia/Tokyo',

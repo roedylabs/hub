@@ -87,6 +87,8 @@ export function pickList<V extends string>(input: PickListInput<V>): PickList {
   const hi = open && input.hi !== null ? input.hi : idx;
   return {
     opts: opts.map((o, i) => ({
+      // The value: two formats can show the same example (`dmy` and `us` when day and month are equal).
+      key: o.v,
       label: o.l,
       sub: o.sub ?? '',
       hasSub: !!o.sub,

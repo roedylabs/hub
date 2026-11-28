@@ -89,6 +89,21 @@ describe('connectHub', () => {
     expect(hubPrefs().week_start).toBe('sunday');
   });
 
+  it('keeps a change from another tab that arrives while the session loads', async () => {
+    let answer: (value: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+    );
+    disconnect = connectHub({ root: null });
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ font_size: 'large' }));
+    window.dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    // The answer was read before that change.
+    answer(new Response(JSON.stringify({ prefs: { ...DEFAULT_PREFS, font_size: 'medium' } })));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(hubPrefs().font_size).toBe('large');
+  });
+
   it('keeps the copy when signed out and drops what it does not know', async () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ undo_delay: 3 }));
     const fetch = stubSession(null, 401);

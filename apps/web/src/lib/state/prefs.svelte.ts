@@ -264,7 +264,6 @@ export class Prefs {
     const zone = deviceZone();
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
     if (Object.keys(patch).length > 0) this.set(patch);
-    else this.share();
   }
 
   /** Back to the defaults without server (e.g. after sign-out). */
@@ -354,6 +353,8 @@ export class Prefs {
     this.#confirmed = { ...fresh(), ...knownSettings(stored.settings) };
     this.version = stored.version;
     this.values = { ...this.#confirmed, ...this.#inflight, ...this.#pending };
+    // A newer state from the server (another tab or device) reaches the apps' copy too.
+    this.share();
   }
 
   #assign<K extends keyof Settings>(key: K, value: Settings[K]): void {

@@ -118,7 +118,7 @@
         use:pickPop
         {@attach scrollbar}
       >
-        {#each s.opts as o, i (o.label)}
+        {#each s.opts as o, i (o.key ?? o.label)}
           <button
             type="button"
             role="option"

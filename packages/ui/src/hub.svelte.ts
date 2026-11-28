@@ -77,8 +77,13 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
   });
 
   let live = true;
+  /** Counts the copies taken from `storage` events: a session response older than one of them is stale. */
+  let fromStorage = 0;
   const onStorage = (event: StorageEvent) => {
-    if (event.key === PREFS_KEY || event.key === null) take(readHubPrefs(storage));
+    if (event.key === PREFS_KEY || event.key === null) {
+      fromStorage++;
+      take(readHubPrefs(storage));
+    }
   };
   const onLanguage = () => {
     state.browserLang = browserLang();
@@ -96,12 +101,15 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
     : () => {};
 
   if (options.session !== false) {
+    const before = fromStorage;
     const session = options.session
       ? Promise.resolve(options.session)
       : api<{ prefs?: unknown } | null>('GET', 'session');
     session.then(
       (body) => {
-        if (live && body && typeof body.prefs === 'object' && body.prefs !== null) take(knownPrefs(body.prefs));
+        // A change in another tab after the request started is newer than this answer.
+        if (!live || before !== fromStorage) return;
+        if (body && typeof body.prefs === 'object' && body.prefs !== null) take(knownPrefs(body.prefs));
       },
       // Signed out or no connection: the copy stays.
       () => {},
