@@ -570,7 +570,8 @@ Administration › Apps point to it; nobody else sees anything. Installing stays
 **What it contacts:**
 
 - **The hub's releases:** `GET https://api.github.com/repos/roedylabs/hub/releases` – the highest version that is
-  neither a draft nor a pre-release.
+  neither a draft nor a pre-release among the newest 20 releases (up to 60, one page of 20 per request, while those
+  hold no stable release).
 - **An app's releases**, if its manifest names a source ([app contract › Manifest](app-contract.md#8-manifest),
   `updates`): the releases of a public GitHub repository at `api.github.com` in the same way, or a release feed at an
   `https` address the app chose. Several installations of an app with the same source share one request. Apps that

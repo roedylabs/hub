@@ -43,7 +43,9 @@ struct RawRelease {
 
 /// The newest release of `repo` (`owner/name`); `None` if there is none
 /// yet. GitHub lists releases newest first: the next page is read only while
-/// the ones so far hold no stable version, up to [`MAX_PAGES`].
+/// the ones so far hold no stable version, up to [`MAX_PAGES`]. A higher
+/// version on a later page is not seen (contract § 8 says so); one request
+/// per check is the rule.
 pub async fn newest(http: &Client, api: &Url, repo: &str) -> Result<Option<Release>, Failure> {
     let mut releases = Vec::new();
     for number in 1..=MAX_PAGES {
