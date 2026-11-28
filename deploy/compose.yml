@@ -75,6 +75,10 @@ services:
       ROEDY_TRUST_PROXY: ${ROEDY_TRUST_PROXY:-}
       ROEDY_LOG: ${ROEDY_LOG:-}
       ROEDY_LOG_FORMAT: ${ROEDY_LOG_FORMAT:-}
+      # The update check (docs/ops.md › Update check): off sends no request
+      # for it; the interval as 12h or 7d, a day if empty.
+      ROEDY_UPDATE_CHECK: ${ROEDY_UPDATE_CHECK:-}
+      ROEDY_UPDATE_CHECK_INTERVAL: ${ROEDY_UPDATE_CHECK_INTERVAL:-}
       # If unset, the first start creates /data/secret.key (docs/ops.md ›
       # Instance key); ROEDY_SECRET_KEY_FILE e.g. for a Docker secret.
       ROEDY_SECRET_KEY: ${ROEDY_SECRET_KEY:-}

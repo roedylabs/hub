@@ -953,7 +953,8 @@ hub stay current.
       "description": { "en": "Also manages mail servers", "de": "Verwaltet auch die Mailserver" },
       "admin": true }
   ],
-  "stalwart": { "backend": true }
+  "stalwart": { "backend": true },
+  "updates": { "github": "roedylabs/mail" }
 }
 ```
 
@@ -967,6 +968,7 @@ hub stay current.
 | `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`. |
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `stalwart` | Optional object: the app uses the users' Stalwart accounts. With it the app gets the `stalwart.*` events ([§ 10.2](#102-event-types)) and may call the internal endpoints of [§ 7.1](#71-stalwart-accounts-for-the-apps-backend). `backend` (boolean, default `false`): the app's backend fetches access tokens without a request from the user. The browser API ([§ 6.1](#61-stalwart-accounts)) needs no manifest field. |
+| `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) of its releases that is neither a draft nor a pre-release and links that release's page; or `url`, an `https` address up to 512 bytes without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
 experiments.
@@ -984,7 +986,9 @@ default role), `admin_role` (more than one admin role); for `icon` also
 `viewBox`), `svg_text` (text elements: the hub draws icons without fonts)
 and `unreadable` (not an SVG the hub can sanitize, or nothing left to draw
 after sanitizing, such as only external images); `stalwart` and
-`stalwart.backend` get `invalid` when they are not an object or a boolean. The hub stores the icon
+`stalwart.backend` get `invalid` when they are not an object or a boolean;
+`updates` gets `invalid` when it is no object or names neither or both,
+`updates.github` and `updates.url` when they break their rules. The hub stores the icon
 as it sanitized it.
 
 **Changed roles:** when a manifest no longer contains a role, users who had it
