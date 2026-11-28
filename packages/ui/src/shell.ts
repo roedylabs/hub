@@ -205,6 +205,8 @@ export function confirmValues(
 
 /** Entry of a select list (`pick.opts[]`, `mkSel` of the shell). */
 export interface PickerOption {
+  /** Stable key of the row (its value); without one the label, which must then be unique. */
+  key?: string;
   label: string;
   sub: string;
   hasSub: boolean;

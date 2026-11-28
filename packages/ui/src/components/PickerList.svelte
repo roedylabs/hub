@@ -54,7 +54,7 @@
   </button>
 </div>
 <div role="listbox" aria-label={pick.title} class="opts" bind:this={list}>
-  {#each pick.opts as o, i (o.label)}
+  {#each pick.opts as o, i (o.key ?? o.label)}
     <button
       role="option"
       aria-selected={o.on}
