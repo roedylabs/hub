@@ -1,17 +1,21 @@
 //! Instance-wide details for everyone: organization and branding
-//! (Administration › Organization and Branding).
+//! (Administration › Organization and Branding), maintenance mode and banner
+//! (Administration › Maintenance and Banner).
 //!
-//! They live in `app_settings` (keys [`ORG`] and [`BRANDING`], the logo in
-//! `assets`) and in memory ([`Instance`], loaded at startup with the logos
-//! drawn, set after every change while still on the database thread). `GET session`, `GET public/config`, the issuer of
-//! authenticator apps and `AppState::brand` (mails) read from there – one
-//! source without a database query per request.
-//! Changed by: `api::organization` and `api::branding`.
+//! They live in `app_settings` (keys [`ORG`], [`BRANDING`],
+//! `maintenance::KEY` and `banner::KEY`, the logo in `assets`) and in memory
+//! ([`Instance`], loaded at startup with the logos drawn, set after every
+//! change while still on the database thread). `GET session`, `GET
+//! public/config`, `GET notices`, the gateway, the issuer of authenticator
+//! apps and `AppState::brand` (mails) read from there – one source without a
+//! database query per request.
+//! Changed by: `api::organization`, `api::branding`, `api::maintenance` and
+//! `api::banner`.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/instance.rs`) without the
-//! banner, the update hint, the browser cache version, the app name and the
-//! sign-in texts of the branding: the hub's name is the organization's name,
-//! which also gives the logo's initial.
+//! update hint, the browser cache version, the app name and the sign-in
+//! texts of the branding: the hub's name is the organization's name, which
+//! also gives the logo's initial.
 
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -20,9 +24,11 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
+    banner::Banner,
     db::repo::{app_settings, assets},
     logo::{Image, Logos},
     mailer::templates::APP_NAME,
+    maintenance::Mode,
 };
 
 /// Key of the organization in `app_settings`.
@@ -36,6 +42,33 @@ pub const KINDS: [&str; 4] = ["standard", "initial", "icon", "image"];
 pub const FITS: [&str; 2] = ["padded", "fill"];
 /// Plates behind the logo; the first is the default.
 pub const PLATES: [&str; 3] = ["accent", "light", "dark"];
+
+/// A text of the administrators in English and German; empty means "not
+/// given". Where one language is empty, people of that language read the
+/// other one's text ([`Self::filled`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Localized {
+    pub en: String,
+    pub de: String,
+}
+
+impl Localized {
+    /// Empty in both languages.
+    pub fn is_empty(&self) -> bool {
+        self.en.is_empty() && self.de.is_empty()
+    }
+
+    /// Both languages with a text where one has one: an empty one takes
+    /// the other's.
+    pub fn filled(&self) -> Self {
+        let pick = |own: &String, other: &String| if own.is_empty() { other } else { own }.clone();
+        Self {
+            en: pick(&self.en, &self.de),
+            de: pick(&self.de, &self.en),
+        }
+    }
+}
 
 /// Organization details; `None` means "not specified" (an empty field on the
 /// page).
@@ -171,7 +204,7 @@ impl BrandingState {
 /// does not fit (say a text instead of a number), `fallback` applies with a
 /// warning – otherwise the server would not start, and `PUT` could never
 /// replace the entry.
-fn load<T: DeserializeOwned>(
+pub(crate) fn load<T: DeserializeOwned>(
     conn: &Connection,
     key: &str,
     fallback: impl FnOnce(&Value) -> T,
@@ -218,6 +251,8 @@ pub fn load_branding(conn: &Connection) -> anyhow::Result<(Branding, Option<Imag
 pub struct Instance {
     org: RwLock<Org>,
     branding: RwLock<Arc<BrandingState>>,
+    maintenance: RwLock<Mode>,
+    banner: RwLock<Banner>,
 }
 
 impl Instance {
@@ -227,7 +262,45 @@ impl Instance {
         let (branding, image) = load_branding(conn)?;
         self.set_branding(BrandingState::new(branding, image, org.hub_name()));
         self.set_org(org);
+        self.set_maintenance(Mode::load(conn)?);
+        self.set_banner(Banner::load(conn)?);
         Ok(())
+    }
+
+    /// Maintenance mode (`crate::maintenance`).
+    pub fn maintenance(&self) -> Mode {
+        self.maintenance
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Whether maintenance mode is on, without copying its texts (every
+    /// request through the gateway asks).
+    pub fn maintenance_on(&self) -> bool {
+        self.maintenance
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .on
+    }
+
+    pub fn set_maintenance(&self, mode: Mode) {
+        *self
+            .maintenance
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = mode;
+    }
+
+    /// The banner (`crate::banner`).
+    pub fn banner(&self) -> Banner {
+        self.banner
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn set_banner(&self, banner: Banner) {
+        *self.banner.write().unwrap_or_else(PoisonError::into_inner) = banner;
     }
 
     pub fn org(&self) -> Org {

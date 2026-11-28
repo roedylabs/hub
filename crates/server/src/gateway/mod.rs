@@ -10,7 +10,9 @@
 //!    administrator switched off `503 app_disabled` – for everyone, before
 //!    the session is read;
 //! 2. reads the hub session from its cookie through the [`SessionCache`]
-//!    (10 s; ending a session clears it at once) and decides: a paired app
+//!    (10 s; ending a session clears it at once) and decides: in
+//!    maintenance mode everyone but the hub's administrators gets `503
+//!    maintenance` with `Retry-After` (`crate::maintenance`); a paired app
 //!    gets the request without identity when signed out, with
 //!    `X-Roedy-Identity` when the user has access (`app_access`), else
 //!    `403 no_app_access`; a pending app only from hub administrators,
@@ -36,7 +38,8 @@
 //! the app's response headers, which then gets `503 app_disabled`. A
 //! request registered while the app is being switched off is stopped by
 //! the check right after its registration (the app table is reloaded
-//! before the streams end).
+//! before the streams end). Maintenance mode does the same to everyone's
+//! but administrators' ([`Streams::end_maintenance`], `503 maintenance`).
 
 pub mod client;
 pub mod headers;
@@ -176,6 +179,7 @@ pub enum GatewayError {
     Unreachable,
     NotReady,
     Disabled,
+    Maintenance,
     Timeout,
     HeadersTooLarge,
     Internal,
@@ -187,7 +191,7 @@ impl GatewayError {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::NoAccess | Self::OriginMismatch => StatusCode::FORBIDDEN,
             Self::Unreachable => StatusCode::BAD_GATEWAY,
-            Self::NotReady | Self::Disabled => StatusCode::SERVICE_UNAVAILABLE,
+            Self::NotReady | Self::Disabled | Self::Maintenance => StatusCode::SERVICE_UNAVAILABLE,
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
             Self::HeadersTooLarge => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
@@ -202,6 +206,7 @@ impl GatewayError {
             Self::Unreachable => "app_unreachable",
             Self::NotReady => "app_not_ready",
             Self::Disabled => "app_disabled",
+            Self::Maintenance => "maintenance",
             Self::Timeout => "app_timeout",
             Self::HeadersTooLarge => "headers_too_large",
             Self::Internal => "internal",
@@ -287,20 +292,33 @@ fn media_types(accept: &[u8]) -> Vec<&[u8]> {
 }
 
 /// The gateway's own error: the web app's page for page loads, else JSON.
-/// `page_load`: [`is_page_load`] of the request.
+/// `page_load`: [`is_page_load`] of the request. `503 maintenance` carries
+/// `Retry-After`.
 pub async fn error_response(state: &AppState, page_load: bool, error: GatewayError) -> Response {
-    if error.has_page()
-        && page_load
-        && let Some(page) = static_files::error_page(state, error.status(), error.code()).await
-    {
-        return page;
+    let page = if error.has_page() && page_load {
+        static_files::error_page(state, error.status(), error.code()).await
+    } else {
+        None
+    };
+    let mut response = page.unwrap_or_else(|| {
+        (
+            error.status(),
+            [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+            Json(json!({ "error": error.code() })),
+        )
+            .into_response()
+    });
+    if error == GatewayError::Maintenance {
+        let retry = state
+            .instance
+            .maintenance()
+            .retry_after(jiff::Timestamp::now());
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            HeaderValue::from(crate::api::error::retry_secs(retry)),
+        );
     }
-    (
-        error.status(),
-        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
-        Json(json!({ "error": error.code() })),
-    )
-        .into_response()
+    response
 }
 
 /// The hub session of a request, as far as the gateway needs it.
@@ -447,6 +465,11 @@ async fn forward(
     let slug = app.slug.as_str();
     let gateway = &state.gateway;
     let signed = session.signed.as_deref();
+    let admin = signed.is_some_and(|signed| signed.user.is_admin());
+    let in_maintenance = || state.instance.maintenance_on() && !admin;
+    if in_maintenance() {
+        return Err(GatewayError::Maintenance);
+    }
     let role = match access(app, signed)? {
         Access::Anonymous => None,
         Access::As(role) => Some(role),
@@ -510,16 +533,19 @@ async fn forward(
             sid: &signed.user.session_id,
             user_id: &signed.user.id,
             app_id: &app.id,
+            exempt: admin,
         },
     ));
     // Until the app's response headers: the app alone, so that switching
     // it off still stops the request once its session has ended.
-    let mut app_watch = gateway.streams.watch(Owner::anonymous(&app.id));
-    // Switched off (or removed) since the app was looked up: its streams
-    // were ended before this one was registered, and the table says so.
+    let mut app_watch = gateway.streams.watch(Owner::app(&app.id));
+    // Switched off (or removed) since the app was looked up, or
+    // maintenance mode went on since it was checked: the streams were
+    // ended before this one was registered, and the state says so.
     let gone = || match state.apps.get(slug) {
         None => Some(GatewayError::NotFound),
         Some(now) if !now.enabled => Some(GatewayError::Disabled),
+        Some(_) if in_maintenance() => Some(GatewayError::Maintenance),
         Some(_) => None,
     };
     if let Some(error) = gone() {
@@ -549,7 +575,8 @@ async fn forward(
         tracing::debug!(
             slug,
             request_id = request_id.to_str().unwrap_or_default(),
-            "request stopped: app switched off or removed"
+            code = error.code(),
+            "request stopped: app switched off or removed, or maintenance mode"
         );
         Err(error)
     };
@@ -571,7 +598,8 @@ async fn forward(
             () = watch.ended(), if !session_ended => match gone() {
                 Some(error) => return stopped(error),
                 // The session ended: the response still goes out, and its
-                // body ends at once – unless the app is switched off first.
+                // body ends at once – unless the app is switched off or
+                // maintenance mode went on first.
                 None => session_ended = true,
             },
             answer = &mut respond => break answer,
@@ -721,7 +749,7 @@ async fn tunnel(
         // The end of the session first: a session that ended before the
         // tunnel started relays nothing.
         biased;
-        () = watch.ended() => tracing::debug!(slug, "WebSocket closed: session ended"),
+        () = watch.ended() => tracing::debug!(slug, "WebSocket closed: session ended, app off or maintenance"),
         relayed = tokio::io::copy_bidirectional(&mut client, &mut app) => {
             if let Err(error) = relayed {
                 tracing::debug!(slug, "WebSocket ended: {error}");

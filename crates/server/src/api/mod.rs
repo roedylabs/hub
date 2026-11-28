@@ -3,19 +3,23 @@
 //! `Cache-Control: no-store`.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/mod.rs`): the same
-//! middleware order and CSRF rules, without maintenance mode.
+//! middleware order and CSRF rules; maintenance mode refuses requests
+//! instead of signing people out (`crate::maintenance`).
 
 pub mod apps;
 pub mod audit;
 pub mod auth;
+pub mod banner;
 pub mod branding;
 pub mod email;
 pub mod error;
 pub mod health;
 pub mod home;
 pub mod invites;
+pub mod maintenance;
 pub mod me;
 pub mod mfa;
+pub mod notices;
 pub mod organization;
 pub mod password;
 pub mod public;
@@ -61,6 +65,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(audit::routes())
         .merge(organization::routes())
         .merge(branding::routes())
+        .merge(banner::routes())
+        .merge(maintenance::routes())
+        .merge(notices::routes())
         .merge(public::routes())
         .merge(system_mail::routes())
         .merge(session::routes())
@@ -79,8 +86,13 @@ pub fn router(state: AppState) -> Router<AppState> {
 pub fn with_middleware(routes: Router<AppState>, state: AppState) -> Router<AppState> {
     routes
         .fallback(not_found)
-        // Order from inside to outside: session, CSRF (before any database
-        // query), then `no-store` for every response, errors included.
+        // Order from inside to outside: maintenance mode (needs the
+        // session), session, CSRF (before any database query), then
+        // `no-store` for every response, errors included.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::maintenance::guard,
+        ))
         .layer(middleware::from_fn_with_state(state, extract::resolve))
         .layer(middleware::from_fn(require_csrf_header))
         .layer(SetResponseHeaderLayer::if_not_present(

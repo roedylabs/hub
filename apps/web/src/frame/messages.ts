@@ -1,9 +1,18 @@
 /**
- * Texts of the app switcher in English and German, from the web app's
- * message files (`switcher_*` keys), so that they are translated in one place.
- * Named imports: the build keeps only these keys, not the whole files.
+ * Texts of the frame in English and German, from the web app's message files
+ * (`switcher_*` and `notice_*` keys), so that they are translated in one
+ * place. Named imports: the build keeps only these keys, not the whole files.
  */
 import {
+  notice_close as enNoticeClose,
+  notice_maint_admin_text as enMaintAdminText,
+  notice_maint_admin_title as enMaintAdminTitle,
+  notice_maint_text as enMaintText,
+  notice_maint_title as enMaintTitle,
+  notice_maint_until as enMaintUntil,
+  notice_manage as enManage,
+  notice_more as enMore,
+  notice_region as enRegion,
   switcher_account as enAccount,
   switcher_admin as enAdmin,
   switcher_empty as enEmpty,
@@ -17,6 +26,15 @@ import {
   switcher_toggle as enToggle,
 } from '../../messages/en.json';
 import {
+  notice_close as deNoticeClose,
+  notice_maint_admin_text as deMaintAdminText,
+  notice_maint_admin_title as deMaintAdminTitle,
+  notice_maint_text as deMaintText,
+  notice_maint_title as deMaintTitle,
+  notice_maint_until as deMaintUntil,
+  notice_manage as deManage,
+  notice_more as deMore,
+  notice_region as deRegion,
   switcher_account as deAccount,
   switcher_admin as deAdmin,
   switcher_empty as deEmpty,
@@ -45,6 +63,44 @@ export interface Messages {
   signedOut: string;
   toggle: string;
 }
+
+/** Texts of the notice bar; `maintUntil` has the placeholder `{time}`. */
+export interface NoticeMessages {
+  close: string;
+  maintAdminText: string;
+  maintAdminTitle: string;
+  maintText: string;
+  maintTitle: string;
+  maintUntil: string;
+  manage: string;
+  more: string;
+  region: string;
+}
+
+export const NOTICE_MESSAGES: Record<Locale, NoticeMessages> = {
+  en: {
+    close: enNoticeClose,
+    maintAdminText: enMaintAdminText,
+    maintAdminTitle: enMaintAdminTitle,
+    maintText: enMaintText,
+    maintTitle: enMaintTitle,
+    maintUntil: enMaintUntil,
+    manage: enManage,
+    more: enMore,
+    region: enRegion,
+  },
+  de: {
+    close: deNoticeClose,
+    maintAdminText: deMaintAdminText,
+    maintAdminTitle: deMaintAdminTitle,
+    maintText: deMaintText,
+    maintTitle: deMaintTitle,
+    maintUntil: deMaintUntil,
+    manage: deManage,
+    more: deMore,
+    region: deRegion,
+  },
+};
 
 export const MESSAGES: Record<Locale, Messages> = {
   en: {

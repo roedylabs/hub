@@ -1,0 +1,50 @@
+/**
+ * Points in time on the administration pages Maintenance and Banner (expected end, end of the banner): a native
+ * `datetime-local` field holds local time without a zone (`2026-11-28T21:30`); the server takes and returns RFC 3339
+ * in UTC. Plus the checks the server applies (in the future, readable) and the text of a time.
+ */
+import { intlLocale } from '#lib/locale.ts';
+import { m } from '#lib/paraglide/messages.js';
+
+/** Reasons of a time field like the server's `past` and `invalid`. */
+export type TimeError = 'past' | 'invalid';
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+
+/** The value of a `datetime-local` field for an RFC 3339 time in the browser's time zone; `''` without one. */
+export function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+/** Value of `fromLocalInput` for an unreadable field. */
+export const INVALID = 'invalid';
+
+/** RFC 3339 in UTC for the value of a `datetime-local` field; `null` when empty, `INVALID` when unreadable. */
+export function fromLocalInput(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  // Only the field's own format: `Date` would read other strings in other ways.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return INVALID;
+  const at = new Date(v);
+  return Number.isNaN(at.getTime()) ? INVALID : at.toISOString();
+}
+
+/** Error of a time field at `now`, like the server: unreadable or not in the future. Empty is never an error. */
+export function timeError(value: string, now = Date.now()): TimeError | null {
+  const iso = fromLocalInput(value);
+  if (iso === null) return null;
+  if (iso === INVALID) return 'invalid';
+  return Date.parse(iso) <= now ? 'past' : null;
+}
+
+export function timeErrorText(code: TimeError): string {
+  return code === 'past' ? m.time_err_past() : m.time_err_invalid();
+}
+
+/** A time as text in the interface language ("28 Nov 2026, 21:30"). */
+export function whenText(at: string | number): string {
+  return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at));
+}

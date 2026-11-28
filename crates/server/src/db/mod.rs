@@ -2,7 +2,7 @@
 //! accessed through one connection on its own thread ([`Db`]).
 //!
 //! Taken over from Roedy Mail (`crates/server/src/db/mod.rs`) without
-//! backups and compaction, which follow with the features that need them.
+//! backups, which follow with the feature that needs them.
 
 pub mod migrations;
 pub mod repo;
@@ -141,6 +141,39 @@ pub fn atomic<T, E: From<rusqlite::Error>>(
             Err(error)
         }
     }
+}
+
+/// Space of the database in bytes: all pages, the free ones included; the
+/// `-wal` file does not count.
+pub fn size(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// Bytes of free pages in the database: what [`compact`] would give back.
+pub fn free(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT freelist_count * page_size FROM pragma_freelist_count(), pragma_page_size()",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// Compacts the database ("Compact" on Administration › Maintenance). In
+/// WAL mode `VACUUM` writes the whole database into the `-wal` file; only
+/// the checkpoint frees both. Requests wait for the shared connection
+/// meanwhile. If `VACUUM` fails (say without room for the copy), everything
+/// stays as it was.
+pub fn compact(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch("VACUUM")?;
+    let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    if busy {
+        tracing::warn!("checkpoint blocked, the -wal file stays large for now");
+    }
+    Ok(())
 }
 
 /// File name of the database in the data directory.

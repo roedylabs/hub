@@ -30,7 +30,7 @@ describe('settings navigation', () => {
     ]);
     expect(panelGroups('admin').map((g) => [g.label, g.pages.map((p) => p.id)])).toEqual([
       [null, ['users', 'apps', 'organization', 'branding']],
-      ['System', ['stalwart', 'email', 'audit-log']],
+      ['System', ['stalwart', 'email', 'maintenance', 'banner', 'audit-log']],
     ]);
     expect(panelGroups('admin').flatMap((g) => g.pages.map((p) => p.icon))).toEqual([
       'ti-users',
@@ -39,6 +39,8 @@ describe('settings navigation', () => {
       'ti-brush',
       'ti-server-2',
       'ti-mail',
+      'ti-tool',
+      'ti-speakerphone',
       'ti-list-details',
     ]);
   });

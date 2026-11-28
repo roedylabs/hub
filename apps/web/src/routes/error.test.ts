@@ -1,11 +1,14 @@
 import { render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BRAND0 } from '@roedy/ui';
+import { mockApi } from '#lib/state/fetch-mock.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import ErrorPage from './+error.svelte';
 
 vi.mock('$app/state', () => ({ page }));
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   page.status = 200;
   document.head.querySelector('meta[name="roedy-error"]')?.remove();
 });
@@ -36,6 +39,7 @@ describe('error page of the router and the gateway', () => {
     ['app_unreachable', 'App not reachable'],
     ['app_not_ready', 'App not ready yet'],
     ['app_disabled', 'App switched off'],
+    ['maintenance', 'Down for maintenance'],
     ['app_timeout', 'The app took too long'],
     ['not_found', 'Page not found'],
   ])('shows the gateway’s error %s at the same address', (code, title) => {
@@ -43,6 +47,29 @@ describe('error page of the router and the gateway', () => {
     page.status = 404;
     const view = render(ErrorPage);
     expect(view.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+  });
+
+  it('shows the administrators’ notice and the expected end on the maintenance page', async () => {
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const { calls } = mockApi({
+      'GET public/config': [
+        {
+          body: {
+            name: 'Example Org',
+            branding: BRAND0,
+            org: { email: 'help@example.com' },
+            setup_required: false,
+            maintenance: { message: { en: 'New hardware.', de: 'Neue Hardware.' }, until, manage: null },
+          },
+        },
+      ],
+    });
+    gateway('maintenance');
+    page.status = 404;
+    const view = render(ErrorPage);
+    expect(await view.findByText(/New hardware\./)).toBeInTheDocument();
+    expect(view.getByText(/Expected back at about/)).toBeInTheDocument();
+    expect(calls.map((c) => c.path)).toEqual(['public/config']);
   });
 
   it('ignores an unknown code of the gateway', () => {

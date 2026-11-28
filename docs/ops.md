@@ -1,7 +1,7 @@
 # Operating Roedy Hub
 
 > Installation with Docker Compose, configuration, built-in TLS, data directory, backup and restore, updates,
-> pairing an app, the gateway, events, health and the resource budgets. Installation, backup and update steps are
+> pairing an app, maintenance mode and the banner, the gateway, events, health and the resource budgets. Installation, backup and update steps are
 > taken over from Roedy Mail's `docs/ops.md` and adapted.
 
 Roedy Hub is a single process with an embedded web app and an SQLite database. It needs no reverse proxy: it
@@ -218,6 +218,39 @@ app does no work in their mail, calendars and contacts. Events that wait longer 
 catches up with `410` and reconciles when it is switched on again
 ([app contract › Catching up](app-contract.md#103-catching-up)). Removing an app (Administration › Apps › Remove app)
 is different: it ends the pairing and everyone's access and deletes its events.
+
+## Maintenance mode and banner
+
+**Maintenance mode** (Administration › Maintenance) keeps everyone but the hub's administrators out of the hub and
+every app, for work such as moving the server, a restore or an app's update that users should not see half-done:
+
+- Turning it on takes effect at once: everyone else gets the maintenance page in the hub and under every app's
+  address (`503 maintenance` with `Retry-After`), their open streams and WebSockets close, and only administrators
+  can sign in. Nobody is signed out; once it is off, people go on where they were.
+- Administrators keep using everything and see "Maintenance mode is on" at the top of every page. An optional notice
+  in English and German and an expected end appear on the maintenance page and in the notice bar; the end also sets
+  `Retry-After`. The mode never ends by itself – turn it off when the work is done.
+- The apps' backends keep running: their internal API, event deliveries and health checks go on.
+- Every switch and every change of the notice while it is on is in the audit log (`maintenance.on`, `.off`,
+  `.update`).
+
+To keep only one app's users out, [switch the app off](#switching-apps-on-and-off) instead (that blocks
+administrators as well).
+
+**Storage** on the same page shows the size of the database and its free space. The hub deletes delivered events,
+ended sessions and old audit entries every day; SQLite keeps their space for later. "Compact" (`VACUUM`) gives it
+back to the file system. It rewrites the whole database: it needs free space for a second copy, and the hub's
+requests wait for it (seconds for a typical database). It is recorded as `storage.compact`.
+
+**Banner** (Administration › Banner): a notice for everyone at the top of the hub and of every app – say a new app,
+planned maintenance or a change in support hours. A title and an optional text in English and German (a missing
+language shows the other), an optional `https://` link, a colour and an icon, whether people may close it (closed,
+it stays away in that browser until the banner changes), and an optional end, after which it disappears by itself.
+Changes are recorded as `banner.enable`, `.disable` and `.update`.
+
+Both appear in the apps through the notice bar of the hub's frame
+([app contract › The hub's frame](app-contract.md#55-the-hubs-frame)); an app that does not place
+`<roedy-notice-bar>` on its pages shows neither, but maintenance mode still keeps its users out.
 
 ## Stalwart servers
 

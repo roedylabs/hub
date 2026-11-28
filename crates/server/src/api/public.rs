@@ -10,18 +10,22 @@
 //!   `image` is the URL of the uploaded logo (`/branding/image/…`) or
 //!   `null`.
 //! - `setup_required`: setup is pending (no administrator yet).
+//! - `maintenance`: `null` while maintenance mode is off, else as in `GET
+//!   notices` (`api::notices`) – the sign-in, the maintenance page and the
+//!   gateway's error page show it.
 //!
 //! Organization and branding come from `AppState::instance`, from which
 //! `AppState::brand` also takes the details for mails – one source for mails
 //! and web app.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/public.rs`) without
-//! banner, maintenance mode, version and update hint.
+//! the banner (`GET notices` has it, for the frame), version and update
+//! hint.
 
 use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
 
-use super::{ApiError, branding};
+use super::{ApiError, branding, notices};
 use crate::{app::AppState, db, db::repo::users};
 
 pub fn routes() -> Router<AppState> {
@@ -40,5 +44,6 @@ async fn config(State(state): State<AppState>) -> Result<Json<Value>, ApiError> 
         "org": org,
         "branding": shown,
         "setup_required": setup_required,
+        "maintenance": notices::maintenance(&state.instance.maintenance(), false, jiff::Timestamp::now()),
     })))
 }

@@ -418,6 +418,96 @@ test('switching the example off answers 503, on again it is back', async ({ brow
   await state(page, 'Example', 'example app switched on again');
 });
 
+/** `PUT /api/v1/admin/<what>` from the administrator's page. */
+async function adminPut(page: Page, what: 'maintenance' | 'banner', body: unknown): Promise<void> {
+  const status = await page.evaluate(
+    async ([what, body]) => {
+      const r = await fetch(`/api/v1/admin/${what}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify(body),
+      });
+      return r.status;
+    },
+    [what, body] as const,
+  );
+  expect(status, `PUT admin/${what}`).toBe(200);
+}
+
+test('maintenance mode and the banner in the hub and in the example app', async ({ browser }) => {
+  const adminPage = await newPage(
+    await newContext(browser, { view: 'desktop', theme: 'dark' }, need(admin.state, 'session')),
+  );
+  await adminPage.goto('/');
+  await state(adminPage, 'Hello, Alex', 'home page before maintenance');
+  await adminPut(adminPage, 'banner', {
+    on: true,
+    title: { en: 'New: Calendar', de: 'Neu: Kalender' },
+    text: { en: 'Plan together.' },
+    link: 'https://example.com/calendar',
+    tone: 'soft',
+    icon: 'ti-calendar-event',
+    closable: true,
+  });
+  // Maintenance mode from its page: on after the confirmation, with the notice typed before.
+  await adminPage.goto('/admin/maintenance');
+  await state(adminPage, 'Maintenance', 'maintenance page');
+  await adminPage.getByLabel('Notice in English').fill('New disks for the server.');
+  const toggle = adminPage.getByRole('switch', { name: 'Maintenance mode' });
+  await toggle.click();
+  const dialog = adminPage.getByRole('alertdialog', { name: 'Turn on maintenance mode?' });
+  await expect(dialog).toBeVisible();
+  await expectAccessible(adminPage, 'maintenance confirmation');
+  await dialog.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  // On that page the bar names it without "Manage".
+  const own = adminPage.getByRole('region', { name: 'Notices' });
+  await expect(own).toContainText('Maintenance mode is on');
+  await expect(own.getByRole('link', { name: 'Manage' })).toHaveCount(0);
+  await expectAccessible(adminPage, 'maintenance mode on');
+
+  // The administrator works on, in the hub and in the app, with both notices on top (the app under its strict CSP).
+  const app = await adminPage.goto('/example/');
+  expect(app?.status()).toBe(200);
+  await expect(adminPage.getByText(`Signed in as ${admin.name}`)).toBeVisible();
+  const notices = adminPage.getByRole('region', { name: 'Notices' });
+  await expect(notices.getByRole('listitem')).toHaveCount(2);
+  await expect(notices).toContainText('Maintenance mode is on');
+  await expect(notices.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/admin/maintenance');
+  await expect(notices).toContainText('New: Calendar');
+  await expect(notices.getByRole('link', { name: 'Learn more' })).toHaveAttribute('target', '_blank');
+  await expectAccessible(adminPage, 'notice bar in the example app');
+  // Closed, the banner stays closed until it changes; maintenance mode cannot be closed.
+  await notices.getByRole('button', { name: 'Close notice' }).click();
+  await expect(notices.getByRole('listitem')).toHaveCount(1);
+  await adminPage.goto('/');
+  await state(adminPage, 'Hello, Alex', 'home page in maintenance mode');
+  await expect(adminPage.getByRole('region', { name: 'Notices' }).getByRole('listitem')).toHaveCount(1);
+
+  // Everyone else: the maintenance page, in the app and in the hub, with the notice; the session stays.
+  const memberContext = await newContext(browser, { view: 'mobile', theme: 'light' }, need(member.state, 'session'));
+  const memberPage = await newPage(memberContext);
+  const refused = await memberPage.goto('/example/');
+  expect(refused?.status()).toBe(503);
+  await state(memberPage, 'Down for maintenance', 'maintenance page of the gateway');
+  await expect(memberPage.getByText('New disks for the server.')).toBeVisible();
+  await memberPage.goto('/account/profile');
+  await state(memberPage, 'Down for maintenance', 'maintenance page of the hub');
+  await expect(memberPage.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  // Guests see it on the sign-in.
+  const guest = await newPage(await newContext(browser, { view: 'desktop', theme: 'light' }));
+  await guest.goto('/login');
+  await state(guest, 'Welcome back', 'sign-in in maintenance mode');
+  await expect(guest.getByRole('region', { name: 'Notices' })).toContainText('Maintenance');
+
+  // Off: the member goes on without signing in again.
+  await adminPut(adminPage, 'maintenance', { on: false });
+  await adminPut(adminPage, 'banner', { on: false });
+  await memberPage.goto('/');
+  await state(memberPage, 'Hello, Sam', 'home page after maintenance');
+  await expect(memberPage.getByRole('region', { name: 'Notices' })).toBeHidden();
+});
+
 test('Stalwart servers, accounts, the return from the sign-in and “No account yet”', async ({ browser }) => {
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),

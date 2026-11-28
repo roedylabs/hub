@@ -9,6 +9,10 @@
   "Go to overview" leads to the home page, the layout sends guests from there
   to the sign-in; "Back" goes to the previous page, without one home.
 
+  With `note`, a notice of the administrators below the text (maintenance
+  mode); with `signOut`, "Sign out" in place of "Go to overview" (the
+  maintenance page of a signed-in account: the overview is that page).
+
   Taken over from Roedy Mail (`apps/web/src/lib/components/ErrorView.svelte`)
   without the developer log and "Copy details".
 -->
@@ -28,6 +32,7 @@
       mail_subject: ({ kicker, app }: { kicker: string; app: string }) => `${kicker} in ${app}`,
       retry: 'Try again',
       retrying: 'Loading',
+      sign_out: 'Sign out',
       support: 'Contact support',
       support_question: 'Still having trouble?',
     },
@@ -38,6 +43,7 @@
       mail_subject: ({ kicker, app }) => `${kicker} in ${app}`,
       retry: 'Erneut versuchen',
       retrying: 'Wird geladen',
+      sign_out: 'Abmelden',
       support: 'Support kontaktieren',
       support_question: 'Besteht das Problem weiter?',
     },
@@ -51,9 +57,13 @@
     support?: string | null;
     /** "Try again": runs until the promise is fulfilled; without it the page reloads. */
     retry?: () => unknown;
+    /** A notice of the administrators below the text, such as the maintenance notice. */
+    note?: string | null;
+    /** "Sign out" in place of "Go to overview". */
+    signOut?: () => unknown;
   }
 
-  let { code, appName, support = null, retry }: Props = $props();
+  let { code, appName, support = null, retry, note = null, signOut }: Props = $props();
 
   // Main landmark when the layout does not put one around the page.
   const tag = rootTag();
@@ -111,6 +121,7 @@
     <span class="tile"><Icon name={page.icon} /></span>
     <h1>{page.title()}</h1>
     <p class="text">{page.text()}</p>
+    {#if note}<p class="note">{note}</p>{/if}
     <div class="actions">
       {#if page.retry}
         <button
@@ -124,7 +135,11 @@
             <Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} />
           </span>{busy ? t.retrying() : t.retry()}
         </button>
-        <button type="button" class="secondary" onclick={home}>{t.home()}</button>
+        {#if signOut}
+          <button type="button" class="secondary" onclick={() => void signOut()}>{t.sign_out()}</button>
+        {:else}
+          <button type="button" class="secondary" onclick={home}>{t.home()}</button>
+        {/if}
       {:else}
         <button type="button" class="primary lift" onclick={home}>
           <span class="bi"><Icon name="ti-home" /></span>{t.home()}
@@ -230,6 +245,20 @@
 
   .mobile .text {
     font-size: 15px;
+  }
+
+  /* The administrators' own words, set apart from the page's text */
+  .note {
+    margin: 18px 0 0;
+    max-width: 440px;
+    padding: 14px 18px;
+    border-radius: 20px;
+    background: var(--surface2);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: pre-line;
+    text-wrap: pretty;
   }
 
   .actions {

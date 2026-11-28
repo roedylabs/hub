@@ -5,12 +5,13 @@
  * at start; 401 from `session` means "not signed in".
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/session.svelte.ts`)
- * without the banner, maintenance mode, update hint, start copy, mail stores
+ * without the banner (the frame's notice bar shows it), update hint, start copy, mail stores
  * and the polling of the configuration; the account comes from `GET session`
  * instead of `GET auth/me`.
  */
 import { api, ApiError, BRAND0, mkLogo, type ApiOptions, type Branding } from '@roedy/ui';
 import { legalLinksOf } from '#lib/links.ts';
+import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** Organization (`instance::Org`); `null` means "not specified". */
@@ -31,6 +32,8 @@ export interface PublicConfig {
   branding: Branding;
   org: Org;
   setup_required: boolean;
+  /** Maintenance mode; `null` (or missing) while it is off. */
+  maintenance?: MaintenanceInfo | null;
 }
 
 /** Response of `GET session` (docs/app-contract.md › `GET /api/v1/session`). */
@@ -81,6 +84,8 @@ export class Session {
   authed = $derived(this.user !== null);
   isAdmin = $derived(this.user?.role === 'admin');
   setupRequired = $derived(this.config?.setup_required ?? false);
+  /** Maintenance mode is on: everyone but administrators sees the maintenance page. */
+  maintenance = $derived(this.config?.maintenance ?? null);
   userName = $derived(this.user?.name ?? '');
   initials = $derived(initialsOf(this.userName));
 

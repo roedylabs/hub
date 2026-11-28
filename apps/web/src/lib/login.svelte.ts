@@ -810,6 +810,8 @@ export class LoginFlow {
   /** Other failures: "No connection" without an answer (the input stays), otherwise the error toast. */
   private failed(error: unknown): void {
     if (error instanceof NetworkError && this.hooks.offline) this.hooks.offline();
+    // Maintenance mode: only administrators sign in.
+    else if (isApiError(error, 503, 'maintenance')) this.hooks.error?.(m.login_maintenance());
     else this.hooks.error?.(failText(error));
   }
 

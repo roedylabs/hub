@@ -40,7 +40,8 @@
 //!   codes, without it only the password. In one transaction the account,
 //!   the first app, the codes and the session; the invitation is gone
 //!   afterwards. 201 with the codes (`null` without an app) and the session
-//!   cookie.
+//!   cookie. In maintenance mode `503 maintenance` unless the invitation is
+//!   for an administrator.
 //! - `POST …/request`: "Request a new invitation" for an expired invitation
 //!   (otherwise 422 `invite_valid`); always 202. At most once per 24 hours
 //!   it is recorded (`requested_at` in the list, `users.invite_request` in
@@ -916,6 +917,10 @@ async fn accept(
     let invite = found.invitation;
     if invite.expired {
         return Err(expired());
+    }
+    // Maintenance mode: only administrators sign in, new ones included.
+    if invite.role != Role::Admin && state.instance.maintenance_on() {
+        return Err(state.instance.maintenance().error(Timestamp::now()));
     }
     let name = body.name.trim().to_owned();
     let code = body

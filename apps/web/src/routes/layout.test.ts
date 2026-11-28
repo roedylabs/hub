@@ -52,11 +52,16 @@ afterEach(() => {
 });
 
 /** The layout at `path` with the public configuration and, if given, a session. */
-function renderAt(path: string, signedIn: boolean, config: Partial<PublicConfig> = {}) {
+function renderAt(path: string, signedIn: boolean | 'admin', config: Partial<PublicConfig> = {}) {
   page.url = new URL(`http://localhost${path}`);
+  const signed =
+    signedIn === 'admin'
+      ? sessionOf({ id: '01A', email: 'ada@example.com', name: 'Ada Example', role: 'admin' })
+      : SESSION;
   const api = mockApi({
     'GET public/config': [{ body: { ...CONFIG, ...config } }],
-    'GET session': [signedIn ? { body: SESSION } : { status: 401, body: { error: 'unauthorized' } }],
+    'GET session': [signedIn ? { body: signed } : { status: 401, body: { error: 'unauthorized' } }],
+    'GET notices': [{ body: { maintenance: null, banner: null } }],
     'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark', accent: 'sage' } } }],
   });
   vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
@@ -139,10 +144,49 @@ describe('root layout', () => {
     await vi.waitFor(() => expect(document.documentElement.dataset.mode).toBe('dark'));
     expect(document.documentElement.dataset.accent).toBe('sage');
     expect(document.documentElement.lang).toBe('en');
-    expect(calls.map((c) => c.path)).toEqual(['public/config', 'session', 'settings']);
+    // The notice bar asks for itself.
+    expect(calls.map((c) => c.path).filter((path) => path !== 'notices')).toEqual([
+      'public/config',
+      'session',
+      'settings',
+    ]);
     expect(document.title).toBe('Example Org');
     // The apps read theme and language before their first request.
     expect(JSON.parse(localStorage.getItem('roedy.hub.prefs') ?? '{}')).toEqual({ theme: 'dark', locale: 'en' });
+  });
+
+  it.each([
+    ['/login', false],
+    ['/', true],
+    ['/account/profile', true],
+  ] as const)('puts the notice bar on top of %s', async (path, signedIn) => {
+    const { view } = renderAt(path, signedIn);
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    expect(view.container.querySelector('roedy-notice-bar')).not.toBeNull();
+  });
+
+  it('shows a signed-in account without administrator rights only the maintenance page', async () => {
+    const maintenance = {
+      message: { en: 'Moving to a new server.', de: 'Umzug auf einen neuen Server.' },
+      until: null,
+      manage: null,
+    };
+    const { view } = renderAt('/account/profile', true, { maintenance });
+    expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
+    expect(view.getByText('Moving to a new server.')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(view.queryByText('Page content')).toBeNull();
+    // Not twice: the page says it, the bar is not there.
+    expect(view.container.querySelector('roedy-notice-bar')).toBeNull();
+  });
+
+  it('lets administrators work in maintenance mode, and guests reach the sign-in', async () => {
+    const maintenance = { message: null, until: null, manage: '/admin/maintenance' };
+    const admin = renderAt('/account/profile', 'admin', { maintenance });
+    expect(await admin.view.findByText('Page content')).toBeInTheDocument();
+    admin.view.unmount();
+    const guest = renderAt('/login', false, { maintenance });
+    expect(await guest.view.findByText('Page content')).toBeInTheDocument();
   });
 
   it('shows "No connection" with "Try again" when the hub does not answer', async () => {

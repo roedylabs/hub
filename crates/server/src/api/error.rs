@@ -1,8 +1,8 @@
 //! Error responses of the API: status and `{"error": "<code>"}`. The codes are
 //! stable; the web app shows its own localized texts for them.
 //!
-//! Taken over from Roedy Mail (`crates/server/src/api/error.rs`) without
-//! `maintenance`.
+//! Taken over from Roedy Mail (`crates/server/src/api/error.rs`);
+//! `maintenance` carries `Retry-After` here.
 
 use std::time::Duration;
 
@@ -32,6 +32,9 @@ pub enum ApiError {
     RateLimited(Duration),
     /// 503 `busy`: all slots for password hashing are taken.
     Busy,
+    /// 503 `maintenance` with `Retry-After`: maintenance mode is on, and
+    /// the request does not come from an administrator (`crate::maintenance`).
+    Maintenance(Duration),
     /// 500 `internal`; the cause is only in the log.
     Internal(anyhow::Error),
     /// Domain error: own status and code, further fields next to `error`
@@ -75,6 +78,7 @@ impl ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::RateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Self::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
+            Self::Maintenance(_) => (StatusCode::SERVICE_UNAVAILABLE, "maintenance"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
             Self::Rejected { status, code, .. } => (*status, code),
         }
@@ -141,6 +145,14 @@ impl IntoResponse for ApiError {
                 response
                     .headers_mut()
                     .insert(header::RETRY_AFTER, HeaderValue::from(secs));
+                response
+            }
+            Self::Maintenance(retry_after) => {
+                let mut response = (status, Json(json!({ "error": code }))).into_response();
+                response.headers_mut().insert(
+                    header::RETRY_AFTER,
+                    HeaderValue::from(retry_secs(retry_after)),
+                );
                 response
             }
             Self::Internal(error) => {
@@ -232,6 +244,14 @@ mod tests {
                 StatusCode::SERVICE_UNAVAILABLE,
                 None,
                 r#"{"error":"busy"}"#.into()
+            )
+        );
+        assert_eq!(
+            render(ApiError::Maintenance(Duration::from_millis(90_500))).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Some("91".into()),
+                r#"{"error":"maintenance"}"#.into()
             )
         );
     }
