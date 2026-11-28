@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { closeBanner } from '../frame/notice-bar.ts';
 import {
   BANNER0,
   BannerPage,
   CLOSED_KEY,
+  closedRevision,
   draftOf,
   errorText,
   errorsOf,
@@ -78,15 +80,32 @@ describe('admin banner', () => {
     const refresh = vi.fn(() => Promise.resolve());
     const bar = Object.assign(document.createElement('roedy-notice-bar'), { refresh });
     document.body.append(bar);
+    const before = refresh.mock.calls.length;
     page.unhide();
     expect(page.closed).toBeNull();
     expect(localStorage.getItem(CLOSED_KEY)).toBeNull();
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(before + 1);
     unwatch();
     localStorage.setItem(CLOSED_KEY, '7');
     window.dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY }));
     expect(page.closed).toBeNull();
     bar.remove();
+  });
+
+  it('follows a banner closed while storage is refused, and shows it again', () => {
+    const page = new BannerPage({ scrollTo: () => {} });
+    const unwatch = page.watchClosed();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    closeBanner(8);
+    window.dispatchEvent(new CustomEvent('dismiss', { detail: { revision: 8 } }));
+    expect(page.closed).toBe(8);
+    page.unhide();
+    expect(page.closed).toBeNull();
+    expect(closedRevision()).toBeNull();
+    unwatch();
+    vi.restoreAllMocks();
   });
 
   it('leaves the label alone without a link: no error, nothing sent', () => {

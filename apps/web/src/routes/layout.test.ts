@@ -189,16 +189,33 @@ describe('root layout', () => {
     expect(view.container.querySelector('roedy-notice-bar')).toBeNull();
   });
 
-  it('loads the configuration again when the notice bar’s notices change', async () => {
+  it('loads the configuration again when the bar shows maintenance mode and it does not, until that works', async () => {
     const { view, calls } = renderAt('/', true);
     expect(await view.findByText('Page content')).toBeInTheDocument();
     const configs = () => calls.filter((c) => c.path === 'public/config').length;
     const before = configs();
-    view.container.querySelector('roedy-notice-bar')!.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(configs()).toBe(before + 1));
+    const bar = view.container.querySelector('roedy-notice-bar')!;
+    const change = (maintenance: boolean) =>
+      bar.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance, banner: false } }));
+    // The same as the configuration: nothing to load.
+    change(false);
     // A `change` of anything else is not the bar's.
-    view.container.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(configs()).toBe(before + 1);
+    view.container.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance: true } }));
+    expect(configs()).toBe(before);
+
+    // Maintenance mode began: the configuration again, and again after a failure.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const maintenance = { message: null, until: null, manage: null };
+    mockApi({
+      'GET public/config': [{ status: 503, body: { error: 'busy' } }, { body: { ...CONFIG, maintenance } }],
+      'GET notices': [{ body: { maintenance, banner: null } }],
+    }).calls.forEach(() => {});
+    change(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.queryByText('Page content')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it('lets administrators work in maintenance mode, and guests reach the sign-in', async () => {

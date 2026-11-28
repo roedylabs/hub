@@ -16,6 +16,7 @@
  * toasts only inform) and the account setting of the closed banner, with texts per language and the end.
  */
 import { api, failText, fieldsOf, isApiError, loadFailText, Loading, ui, type IconName } from '@roedy/ui';
+import { CLOSED_KEY, readClosed, reopenBanner } from '../frame/notice-bar.ts';
 import { refreshNotices } from '#lib/notices.ts';
 import { lostAccess } from '#lib/access.ts';
 import { fromLocalInput, INVALID, timeError, toLocalInput, type TimeError } from '#lib/datetime-input.ts';
@@ -107,7 +108,7 @@ export const TONE_LABELS: Record<Tone, () => string> = {
 };
 
 /** Where the notice bar remembers the closed banner's revision (`apps/web/src/frame/notice-bar.ts`). */
-export const CLOSED_KEY = 'roedy.hub.banner.closed';
+export { CLOSED_KEY };
 
 const CONTROL = /\p{Cc}/u;
 
@@ -178,14 +179,9 @@ export function errorsOf(error: unknown): BnErrors {
   return out;
 }
 
-/** The revision closed in this browser; storage may be blocked. */
+/** The revision closed in this browser, or in this page where storage refused it (the notice bar's). */
 export function closedRevision(): number | null {
-  try {
-    const value = Number.parseInt(localStorage.getItem(CLOSED_KEY) ?? '', 10);
-    return Number.isFinite(value) ? value : null;
-  } catch {
-    return null;
-  }
+  return readClosed();
 }
 
 const queue = serial();
@@ -283,14 +279,9 @@ export class BannerPage {
 
   /** "Show again": the banner closed in this browser shows again. */
   unhide(): void {
-    try {
-      localStorage.removeItem(CLOSED_KEY);
-    } catch {
-      // Without storage nothing was remembered either.
-    }
+    // In storage and in this page; the bars of this page fetch again (they get no `storage` event of this tab).
+    reopenBanner();
     this.closed = null;
-    // The bar on this page gets no `storage` event of its own change.
-    refreshNotices();
   }
 
   /** The changed fields as the server takes them. */

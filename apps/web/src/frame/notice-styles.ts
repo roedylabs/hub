@@ -73,6 +73,6 @@ ${tones}
 .close{position:static;margin:0}
 .body{flex:1;text-align:left}
 .body .text{display:block}
-.act{flex-shrink:1;max-width:40%;height:auto;min-height:28px;padding:4px 12px;white-space:normal;text-align:center}
+.act{flex-shrink:1;max-width:40%;height:auto;min-height:28px;padding:4px 12px;white-space:normal;overflow-wrap:anywhere;text-align:center}
 }
 `;

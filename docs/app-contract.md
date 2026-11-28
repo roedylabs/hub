@@ -527,14 +527,16 @@ text wraps below the title.
 - **Script interface:** the method `refresh()` (fetch the notices again; the
   bar does so by itself every 2 minutes while the page is visible, and when
   the page becomes visible again or the browser comes back online); the
-  events `change` (bubbles) when a fetch brought other notices than before –
-  not after the first one – and `dismiss` (bubbles, `detail.revision`) when
-  someone closes the banner.
+  events `change` (bubbles; `detail.maintenance` and `detail.banner` say
+  whether it shows them) when a fetch – the first one included – brought
+  other notices than before, and `dismiss` (bubbles, `detail.revision`)
+  when someone closes the banner.
 - **Parts:** `notice` (each row), `link`, `close`.
 - **Closing:** a banner the administrators allow to be closed has a close
   button; it stays closed in this browser until the banner changes (the hub
   keeps the banner's revision in `localStorage["roedy.hub.banner.closed"]`,
-  its own namespace). Maintenance mode cannot be closed.
+  its own namespace; where storage is refused, for the rest of the page).
+  Maintenance mode cannot be closed.
 - **Accessibility:** a region landmark named "Notices" holds the rows; a
   notice that appears or changes while the page is open is announced
   politely, one that is there when the page loads is not.

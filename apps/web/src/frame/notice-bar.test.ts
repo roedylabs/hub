@@ -13,6 +13,8 @@ import {
   TAG,
   httpsLink,
   parseNotices,
+  readClosed,
+  reopenBanner,
   rowsOf,
   timeText,
   type Notices,
@@ -309,24 +311,38 @@ describe('<roedy-notice-bar>', () => {
     shadow(element).querySelector<HTMLButtonElement>('[part="close"]')!.click();
     expect(rows(element)).toEqual([]);
     expect((dismissed.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ revision: 3 });
+    expect(readClosed()).toBe(3);
     await element.refresh();
     expect(rows(element)).toEqual([]);
+    // Placed again (say by the app's framework), and a second bar of the page: still closed.
+    element.remove();
+    document.body.append(element);
+    await element.refresh();
+    expect(rows(element)).toEqual([]);
+    expect(rows(await mount())).toEqual([]);
+    // "Show again" brings it back in every bar of the page.
+    reopenBanner();
+    await vi.waitFor(() => expect(rows(element)).toHaveLength(1));
+    expect(readClosed()).toBeNull();
     document.removeEventListener('dismiss', dismissed);
     vi.restoreAllMocks();
   });
 
-  it('tells the page when the notices change, not at the first fetch', async () => {
-    const reply: { body: unknown } = { body: { maintenance: null, banner: null } };
+  it('tells the page when a fetch brings other notices, the first one included', async () => {
+    const reply: { body: unknown } = { body: { maintenance: MAINTENANCE, banner: null } };
     mockNotices(reply);
     const changed = vi.fn();
     document.addEventListener('change', changed);
     const element = await mount();
-    await element.refresh();
-    expect(changed).not.toHaveBeenCalled();
-    reply.body = { maintenance: MAINTENANCE, banner: null };
+    expect(changed).toHaveBeenCalledOnce();
+    const first = changed.mock.calls[0]?.[0] as CustomEvent;
+    expect(first.target).toBe(element);
+    expect(first.detail).toEqual({ maintenance: true, banner: false });
     await element.refresh();
     expect(changed).toHaveBeenCalledOnce();
-    expect((changed.mock.calls[0]?.[0] as Event).target).toBe(element);
+    reply.body = { maintenance: null, banner: BANNER };
+    await element.refresh();
+    expect((changed.mock.calls[1]?.[0] as CustomEvent).detail).toEqual({ maintenance: false, banner: true });
     document.removeEventListener('change', changed);
   });
 

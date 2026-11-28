@@ -132,16 +132,17 @@ export class Session {
 
   /**
    * Reloads the public configuration only (maintenance mode began or ended); a failure keeps the one there is. Its
-   * answer applies only if no newer refresh started and no `load()` started or landed meanwhile.
+   * answer applies only if no newer refresh started and no `load()` started or landed meanwhile. `false` if it failed.
    */
-  async refreshConfig(): Promise<void> {
+  async refreshConfig(): Promise<boolean> {
     const load = this.#loadSeq;
     const own = ++this.#configSeq;
     try {
       const config = await api<PublicConfig>('GET', 'public/config');
       if (load === this.#loadSeq && own === this.#configSeq && this.status === 'ready') this.config = config;
+      return true;
     } catch {
-      // The next fetch of the notices or the next minute tries again.
+      return false;
     }
   }
 

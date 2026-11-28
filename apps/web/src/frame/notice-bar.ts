@@ -31,9 +31,10 @@
  *
  * Attributes: `theme` (`light`, `dark`; default: the system's), `lang`
  * (default: the closest `lang` in the page, then the browser's language).
- * Method `refresh()`; events `change` (bubbles) when the notices it fetched
- * differ from the ones before, `dismiss` (bubbles, `detail.revision`) when
- * someone closes the banner. Parts: `notice` (each row), `link`, `close`.
+ * Method `refresh()`; events `change` (bubbles, `detail.maintenance` and
+ * `detail.banner`: whether it shows them) when a fetch – the first one
+ * included – brought other notices than before, `dismiss` (bubbles,
+ * `detail.revision`) when someone closes the banner. Parts: `notice` (each row), `link`, `close`.
  */
 import { BANNER_ICONS, icon, type BannerIcon } from './icons.ts';
 import { NOTICE_MESSAGES, localeOf, type Locale, type NoticeMessages } from './messages.ts';
@@ -209,8 +210,15 @@ export function rowsOf(
   return rows;
 }
 
-/** The revision of the closed banner in this browser; storage may be blocked. */
+/**
+ * The banner closed in this page while storage refused to keep it: shared by every bar of the page (also one placed
+ * again later), and it wins over what storage says.
+ */
+let unsaved: number | null = null;
+
+/** The revision of the closed banner in this browser (or this page, without storage). */
 export function readClosed(): number | null {
+  if (unsaved !== null) return unsaved;
   try {
     const value = Number.parseInt(localStorage.getItem(CLOSED_KEY) ?? '', 10);
     return Number.isFinite(value) ? value : null;
@@ -219,14 +227,28 @@ export function readClosed(): number | null {
   }
 }
 
-/** Remembers the closed revision; `false` without storage (then it stays closed in this page only). */
-function writeClosed(revision: number): boolean {
+/** Closes the banner in `revision`: in storage, or in this page where storage refuses. */
+export function closeBanner(revision: number): void {
   try {
     localStorage.setItem(CLOSED_KEY, String(revision));
-    return true;
+    unsaved = null;
   } catch {
-    return false;
+    unsaved = revision;
   }
+}
+
+/**
+ * "Show again" (the hub's Banner page): forgets the closed revision, in storage and in this page, and has every bar
+ * of the page fetch again (a tab gets no `storage` event of its own change).
+ */
+export function reopenBanner(doc: Pick<Document, 'querySelectorAll'> = document): void {
+  unsaved = null;
+  try {
+    localStorage.removeItem(CLOSED_KEY);
+  } catch {
+    // Without storage nothing was kept there either.
+  }
+  for (const bar of doc.querySelectorAll<RoedyNoticeBar>(TAG)) void bar.refresh();
 }
 
 /** Loads the notices; `null` on a network or server error (the bar then keeps what it shows). */
@@ -274,8 +296,6 @@ export class RoedyNoticeBar extends HTMLElement {
   /** A fetch queued behind the running one. */
   #again: Promise<void> | null = null;
   #closed: number | null = null;
-  /** Closed in this page while storage refused to keep it: wins over what storage says. */
-  #unsaved: number | null = null;
   /** Keys and texts shown last, for announcing what is new. */
   #shown = new Map<string, string>();
   #poll: ReturnType<typeof setInterval> | null = null;
@@ -346,11 +366,14 @@ export class RoedyNoticeBar extends HTMLElement {
       const changed = notices !== null && JSON.stringify(notices) !== JSON.stringify(this.#notices);
       if (notices) this.#notices = notices;
       // "Show again" on the Banner page clears the closed revision in this tab.
-      this.#closed = this.#unsaved ?? readClosed();
+      this.#closed = readClosed();
       this.#render();
-      const first = !this.#loaded;
       this.#loaded = true;
-      if (changed && !first) this.dispatchEvent(new Event('change', { bubbles: true }));
+      // Also after the first fetch: the page may have read its state before maintenance mode began.
+      if (changed) {
+        const detail = { maintenance: this.#notices.maintenance !== null, banner: this.#notices.banner !== null };
+        this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail }));
+      }
     });
     return this.#loading;
   }
@@ -362,7 +385,7 @@ export class RoedyNoticeBar extends HTMLElement {
 
   readonly #onStorage = (event: StorageEvent) => {
     if (event.key !== null && event.key !== CLOSED_KEY) return;
-    this.#closed = this.#unsaved ?? readClosed();
+    this.#closed = readClosed();
     this.#render();
   };
 
@@ -462,7 +485,7 @@ export class RoedyNoticeBar extends HTMLElement {
       close.append(icon(doc, 'close'));
       close.addEventListener('click', () => {
         this.#closed = revision;
-        this.#unsaved = writeClosed(revision) ? null : revision;
+        closeBanner(revision);
         this.#render();
         this.dispatchEvent(new CustomEvent('dismiss', { bubbles: true, detail: { revision } }));
         // The button is gone: focus stays in the bar on what is left, if anything.

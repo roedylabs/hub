@@ -20,8 +20,9 @@
   at the top of every page but the error pages. In maintenance mode a signed-in
   account without administrator rights sees the maintenance page in place of
   everything else, with the administrators' notice, "Try again" and "Sign out".
-  When the bar's notices change, the configuration is loaded again (maintenance
-  mode began or ended); the maintenance page asks every minute.
+  When the bar shows maintenance mode and the configuration does not (or the
+  other way round), the configuration is loaded again, every 30 s while that
+  fails; the maintenance page, which has no bar, asks every minute.
 
   Toasts, the confirmation (`ui.ask`), a page's dialog (`ui.pageDialog`) and
   select list (`ui.pick`, mobile), the account menu and tooltips sit above
@@ -224,9 +225,32 @@
     return () => clearInterval(timer);
   });
 
-  /** The notice bar fetched other notices: maintenance mode may have begun or ended, so the configuration again. */
+  /**
+   * Whether the notice bar last showed maintenance mode (`null` before its first fetch). When it differs from the
+   * configuration – maintenance mode began or ended, also before the bar's first fetch – the configuration is loaded
+   * again, every 30 s while that fails.
+   */
+  let barMaintenance: boolean | null = null;
+  let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
+  const RECONCILE_RETRY_MS = 30_000;
+
+  async function reconcile(): Promise<void> {
+    if (reconcileTimer) clearTimeout(reconcileTimer);
+    reconcileTimer = null;
+    if (barMaintenance === null || barMaintenance === (session.maintenance !== null)) return;
+    if (!(await session.refreshConfig())) reconcileTimer = setTimeout(() => void reconcile(), RECONCILE_RETRY_MS);
+  }
+
+  $effect(() => () => {
+    if (reconcileTimer) clearTimeout(reconcileTimer);
+  });
+
+  /** The notice bar fetched other notices (`change`, `detail.maintenance`). */
   function onNoticesChange(event: Event) {
-    if (event.target instanceof Element && event.target.localName === 'roedy-notice-bar') void session.refreshConfig();
+    if (!(event instanceof CustomEvent) || !(event.target instanceof Element)) return;
+    if (event.target.localName !== 'roedy-notice-bar') return;
+    barMaintenance = (event.detail as { maintenance?: unknown } | null)?.maintenance === true;
+    void reconcile();
   }
 
   // ---- Shell of settings and administration ----

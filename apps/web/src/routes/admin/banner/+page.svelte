@@ -536,6 +536,7 @@
     min-height: 28px;
     padding: 4px 12px;
     white-space: normal;
+    overflow-wrap: anywhere;
     text-align: center;
   }
 
