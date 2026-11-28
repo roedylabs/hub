@@ -69,6 +69,15 @@ describe('admin maintenance', () => {
     expect(page.errors.until).toBeUndefined();
   });
 
+  it('says so when the server could not give the space back yet', async () => {
+    mockApi({ 'POST admin/storage/compact': [{ body: { database: 6, free: 0, compacted_at: null, freed: null } }] });
+    const page = new MaintenancePage();
+    page.compact();
+    ui.confirmOk();
+    await vi.waitFor(() => expect(page.compacting).toBe(false));
+    expect(ui.toast?.text).toBe('Database compacted. The space is given back once the server is less busy.');
+  });
+
   it('names the bytes the server measured around “Compact”', async () => {
     mockApi({ 'POST admin/storage/compact': [{ body: { database: 6, free: 0, compacted_at: null, freed: 2048 } }] });
     const page = new MaintenancePage();

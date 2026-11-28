@@ -605,6 +605,7 @@
   "mt_st_compact_title": "Datenbank kompaktieren?",
   "mt_st_compact_text": "Der Hub baut seine Datenbank ohne den freien Platz neu auf. Anfragen warten, bis er fertig ist – meist wenige Sekunden.",
   "mt_st_compacted": "Datenbank kompaktiert, {size} frei geworden",
+  "mt_st_compacted_later": "Datenbank kompaktiert. Der Platz wird frei, sobald der Server weniger zu tun hat.",
   "mt_st_last": "Zuletzt kompaktiert {ago}.",
   "mt_st_never": "Noch nie kompaktiert.",
   "mt_busy": "Läuft …",

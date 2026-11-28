@@ -82,6 +82,8 @@ const TEXT_KEYS = ['title_en', 'title_de', 'text_en', 'text_de', 'label_en', 'la
 type TextKey = (typeof TEXT_KEYS)[number];
 const KEYS: readonly BnKey[] = [...TEXT_KEYS, 'link', 'tone', 'icon', 'closable', 'ends'];
 
+const isLabel = (k: BnKey): boolean => k === 'label_en' || k === 'label_de';
+
 /** The server's limits in characters. */
 export const BN_MAX = { title: 40, text: 140, label: 24, link: 2048 } as const;
 
@@ -200,7 +202,10 @@ export class BannerPage {
   base = $derived(draftOf(this.saved));
   edits = $state.raw<Partial<BnDraft>>({});
   draft = $derived<BnDraft>({ ...this.base, ...this.edits });
-  dirty = $derived(KEYS.some((k) => norm(k, this.draft[k]) !== norm(k, this.base[k])));
+  /** Changed inputs; the label's count only with a link (without one it is hidden and not sent). */
+  dirty = $derived(
+    KEYS.some((k) => !(isLabel(k) && !trimWs(this.draft.link)) && norm(k, this.draft[k]) !== norm(k, this.base[k])),
+  );
   /** Language of the content fields. */
   lang = $state<BnLang>('en');
   saving = $state(false);
@@ -217,7 +222,7 @@ export class BannerPage {
     // Without a link the label's fields are hidden and not sent: their errors do not count either.
     const noLink = !trimWs(this.draft.link);
     for (const k of KEYS) {
-      if (noLink && (k === 'label_en' || k === 'label_de')) continue;
+      if (noLink && isLabel(k)) continue;
       // An unchanged end that passed meanwhile is the server's business (it hides the banner).
       const live = k === 'ends' && this.draft.ends === this.base.ends ? null : fieldError(k, this.draft[k], this.now);
       const code = live ?? this.serverErrors[k];

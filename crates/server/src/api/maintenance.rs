@@ -14,7 +14,7 @@
 //! - `GET admin/storage`: the database's size and its free space in bytes,
 //!   and the last compaction.
 //! - `POST admin/storage/compact`: "Compact" (`VACUUM`), plus `freed`, the
-//!   bytes it gave back. It returns the free space to the file system: the
+//!   bytes it gave back (`null` while SQLite's checkpoint was blocked). It returns the free space to the file system: the
 //!   hub deletes delivered events, ended sessions and old audit entries
 //!   every day, and SQLite keeps their pages for later.
 //!
@@ -198,12 +198,9 @@ async fn update(
     Ok(Json(mode))
 }
 
-/// Response of `storage` and `storage/compact`, sizes in bytes.
+/// Response of `storage`, sizes in bytes.
 #[derive(Debug, Serialize)]
 struct Storage {
-    /// Only after "Compact": what it gave back, measured right around it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    freed: Option<i64>,
     /// The database file, free pages included.
     database: i64,
     /// Free pages, which "Compact" gives back.
@@ -215,7 +212,6 @@ struct Storage {
 impl Storage {
     fn load(conn: &Connection) -> anyhow::Result<Self> {
         Ok(Self {
-            freed: None,
             database: db::size(conn)?,
             free: db::free(conn)?,
             compacted_at: instance::load(conn, COMPACTED_AT, |_| None)?.flatten(),
@@ -228,17 +224,29 @@ async fn storage(State(state): State<AppState>, _: AdminUser) -> Result<Json<Sto
     Ok(Json(storage))
 }
 
+/// Response of `storage/compact`: the new sizes and what it gave back.
+#[derive(Debug, Serialize)]
+struct Compacted {
+    #[serde(flatten)]
+    storage: Storage,
+    /// Bytes given back to the file system, measured right around it;
+    /// `null` while SQLite's checkpoint was blocked (the space is still in
+    /// the `-wal` file then).
+    freed: Option<i64>,
+}
+
 /// "Compact": `VACUUM`, then the new sizes. Recorded with the bytes given
 /// back (`storage.compact`).
 async fn compact(
     State(state): State<AppState>,
     AdminUser(user): AdminUser,
     ip: ClientIp,
-) -> Result<Json<Storage>, ApiError> {
+) -> Result<Json<Compacted>, ApiError> {
     let storage = db::call(&state.db, move |conn| {
         let before = db::size(conn)?;
-        db::compact(conn)?;
-        let freed = (before - db::size(conn)?).max(0);
+        let returned = db::compact(conn)?;
+        let freed = returned.then(|| db::size(conn).map(|after| (before - after).max(0)));
+        let freed = freed.transpose()?;
         let tx = conn.transaction()?;
         app_settings::set(&tx, COMPACTED_AT, &Timestamp::now().to_string())?;
         audit_log::insert(
@@ -246,9 +254,9 @@ async fn compact(
             &entry("storage.compact", &user, ip).details(json!({ "freed": freed })),
         )?;
         tx.commit()?;
-        Ok(Storage {
-            freed: Some(freed),
-            ..Storage::load(conn)?
+        Ok(Compacted {
+            storage: Storage::load(conn)?,
+            freed,
         })
     })
     .await?;

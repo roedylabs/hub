@@ -605,6 +605,7 @@
   "mt_st_compact_title": "Compact the database?",
   "mt_st_compact_text": "The hub rebuilds its database without the free space. Requests wait until it’s done, usually a few seconds.",
   "mt_st_compacted": "Database compacted, {size} freed",
+  "mt_st_compacted_later": "Database compacted. The space is given back once the server is less busy.",
   "mt_st_last": "Last compacted {ago}.",
   "mt_st_never": "Not compacted yet.",
   "mt_busy": "Running …",

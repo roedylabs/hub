@@ -218,7 +218,17 @@
     </section>
 
     {#if p.dirty}
-      <DirtyBar onDiscard={() => p.discard()} onSave={() => void p.save()} {isMobile} saving={p.saving} />
+      <DirtyBar
+        onDiscard={() => {
+          p.discard();
+          // An incomplete entry keeps the value `""`, which Svelte then does not write again: reset the field itself.
+          const field = document.getElementById(`${uid}-until`);
+          if (field instanceof HTMLInputElement) field.value = p.draft.until;
+        }}
+        onSave={() => void p.save()}
+        {isMobile}
+        saving={p.saving}
+      />
     {/if}
   </FirstLoad>
 </div>

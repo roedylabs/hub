@@ -49,8 +49,11 @@ export interface StorageView {
   database: number;
   free: number;
   compacted_at: string | null;
-  /** Only in the answer of "Compact": the bytes it gave back, measured around it on the server. */
-  freed?: number;
+  /**
+   * Only in the answer of "Compact": the bytes it gave back, measured around it on the server; `null` while the
+   * server could not give them back yet (SQLite's checkpoint was blocked).
+   */
+  freed?: number | null;
 }
 
 /** Inputs: the notice per language and the expected end as a `datetime-local` value. */
@@ -328,7 +331,10 @@ export class MaintenancePage {
       const storage = await queue(() => api<StorageView>('POST', 'admin/storage/compact'));
       if (this.#disposed) return;
       this.storage = storage;
-      ui.toasts.show(m.mt_st_compacted({ size: sizeText(storage.freed ?? 0) }));
+      const freed = storage.freed;
+      ui.toasts.show(
+        typeof freed === 'number' ? m.mt_st_compacted({ size: sizeText(freed) }) : m.mt_st_compacted_later(),
+      );
     } catch (error) {
       if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
     } finally {

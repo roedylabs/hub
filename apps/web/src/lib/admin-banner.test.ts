@@ -114,6 +114,11 @@ describe('admin banner', () => {
     expect(page.errors.label_en).toBeUndefined();
     page.edits = { label_en: 'x'.repeat(30), link: 'https://example.com' };
     expect(page.errors.label_en).toBe('too_long');
+    // A label without a link is no pending change either.
+    page.edits = { label_en: 'Read more' };
+    expect(page.dirty).toBe(false);
+    page.edits = { label_en: 'Read more', link: 'https://example.com' };
+    expect(page.dirty).toBe(true);
   });
 
   it('drops “title required” from the server once a title was typed meanwhile', async () => {

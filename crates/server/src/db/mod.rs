@@ -166,14 +166,15 @@ pub fn free(conn: &Connection) -> rusqlite::Result<i64> {
 /// WAL mode `VACUUM` writes the whole database into the `-wal` file; only
 /// the checkpoint frees both. Requests wait for the shared connection
 /// meanwhile. If `VACUUM` fails (say without room for the copy), everything
-/// stays as it was.
-pub fn compact(conn: &Connection) -> anyhow::Result<()> {
+/// stays as it was. `false` if the checkpoint was blocked: then the space is
+/// not given back yet, the `-wal` file still holds the copy.
+pub fn compact(conn: &Connection) -> anyhow::Result<bool> {
     conn.execute_batch("VACUUM")?;
     let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
     if busy {
         tracing::warn!("checkpoint blocked, the -wal file stays large for now");
     }
-    Ok(())
+    Ok(!busy)
 }
 
 /// File name of the database in the data directory.
