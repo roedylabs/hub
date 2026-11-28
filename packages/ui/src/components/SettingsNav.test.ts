@@ -70,4 +70,17 @@ describe('settings navigation component', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Security' }));
     expect(open).toHaveBeenCalledWith('security');
   });
+
+  it('shows a badge with its meaning for screen readers', () => {
+    const badged = groups('users').map((g) => ({
+      ...g,
+      items: g.items.map((it) => (it.id === 'security' ? { ...it, badge: '2', badgeLabel: '2 new' } : it)),
+    }));
+    for (const isMobile of [false, true]) {
+      const view = render(SettingsNav, values({ isMobile, settingsGroups: badged }));
+      expect(view.getByRole('button', { name: 'Security 2 new' })).toBeInTheDocument();
+      expect(view.getByRole('button', { name: 'Profile' })).toBeInTheDocument();
+      view.unmount();
+    }
+  });
 });

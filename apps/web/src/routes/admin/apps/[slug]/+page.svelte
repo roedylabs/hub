@@ -54,8 +54,8 @@
     iso ? new Date(iso).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
   /** Rows of "Status". */
-  function facts(app: AdminApp): { label: string; value: string; href?: string; mono?: boolean }[] {
-    const out: { label: string; value: string; href?: string; mono?: boolean }[] = [];
+  function facts(app: AdminApp): { label: string; value: string; href?: string; mono?: boolean; external?: boolean }[] {
+    const out: { label: string; value: string; href?: string; mono?: boolean; external?: boolean }[] = [];
     out.push(
       app.state === 'paired' && app.url
         ? { label: m.apps_fact_address(), value: app.url, href: app.url }
@@ -64,6 +64,14 @@
     out.push({ label: m.apps_fact_internal(), value: app.internal_url, mono: true });
     if (app.state === 'paired') {
       out.push({ label: m.apps_fact_version(), value: app.version ?? '' });
+      if (app.update) {
+        const latest = app.update.latest;
+        out.push(
+          app.update.notes_url
+            ? { label: m.apps_fact_latest(), value: latest, href: app.update.notes_url, external: true }
+            : { label: m.apps_fact_latest(), value: latest },
+        );
+      }
       out.push({ label: m.apps_fact_id(), value: app.manifest_id ?? '', mono: true });
       out.push({ label: m.apps_fact_paired(), value: day(app.paired_at) });
     } else out.push({ label: m.apps_fact_added(), value: day(app.created_at) });
@@ -170,8 +178,16 @@
           <div class="row">
             <div class="label">{f.label}</div>
             {#if f.href}
-              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the app's own path -->
-              <a class="value link" href={f.href}>{f.value}<Icon name="ti-external-link" /></a>
+              <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path or its release notes -->
+              <a
+                class="value link"
+                href={f.href}
+                target={f.external ? '_blank' : undefined}
+                rel={f.external ? 'noopener noreferrer' : undefined}
+              >
+                {f.value}<Icon name="ti-external-link" />
+              </a>
+              <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {:else}
               <span class="value" class:mono={f.mono}>{f.value}</span>
             {/if}

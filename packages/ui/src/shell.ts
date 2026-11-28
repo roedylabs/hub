@@ -60,6 +60,10 @@ export interface NavEntry {
   on: boolean;
   fw: number;
   onClick: () => void;
+  /** A short count or mark next to the label, such as the number of updates; omitted without one. */
+  badge?: string;
+  /** What the badge means, for screen readers (e.g. "2 updates available"). */
+  badgeLabel?: string;
 }
 
 export interface NavGroupValues {

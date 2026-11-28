@@ -16,6 +16,12 @@
   let { isMobile, appName, logo, backLabel, panelBack, mPanelH, settingsGroups }: SettingsNavValues = $props();
 </script>
 
+{#snippet badge(text: string, label: string | undefined)}
+  <span class="badge">
+    <span aria-hidden={label ? 'true' : undefined}>{text}</span>{#if label}<span class="sr-only">{label}</span>{/if}
+  </span>
+{/snippet}
+
 {#if !isMobile}
   <aside class="nav">
     <button type="button" class="back" onclick={panelBack}>
@@ -37,6 +43,7 @@
             >
               <span class="tile"><Icon name={it.icon} /></span>
               <span class="label">{it.label}</span>
+              {#if it.badge}{@render badge(it.badge, it.badgeLabel)}{/if}
             </button>
           {/each}
         </div>
@@ -59,6 +66,7 @@
           <button type="button" class="m-item" onclick={it.onClick}>
             <span class="m-tile"><Icon name={it.icon} /></span>
             <span class="m-label">{it.label}</span>
+            {#if it.badge}{@render badge(it.badge, it.badgeLabel)}{/if}
             <span class="m-chev"><Icon name="ti-chevron-right" /></span>
           </button>
         {/each}
@@ -198,6 +206,23 @@
   .label {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A count next to the label (e.g. updates available) */
+  .badge {
+    min-width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 0 7px;
+    border-radius: 9999px;
+    background: var(--acc);
+    color: var(--accink);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
   }
 
   .card {

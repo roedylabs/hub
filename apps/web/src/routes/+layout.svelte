@@ -69,6 +69,7 @@
   } from '@roedy/ui';
   // Defines `<roedy-notice-bar>`, the same element the apps get from the frame.
   import '../frame/notice-bar.ts';
+  import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
   import { langChoices } from '#lib/language.ts';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
   import { logout } from '#lib/logout.ts';
@@ -266,6 +267,11 @@
   );
   /** An administration page for an account without administrator rights: "Access denied" (the server says 403 too). */
   const forbidden = $derived(shell && section === 'admin' && !session.isAdmin);
+  /** The administration's badge next to "Updates": loaded on entering the administration. */
+  const inAdmin = $derived(shell && section === 'admin' && session.isAdmin);
+  $effect(() => {
+    if (inAdmin) untrack(() => void refreshUpdatesBadge());
+  });
   /** Mobile: the area's list on its start (`/account`, `/admin`) instead of a page. */
   const panelList = $derived(shell && !forbidden && ui.isMobile && isSectionHome(path));
   /** The home page of a signed-in account: the shell's header above the page. */
@@ -320,7 +326,11 @@
     backLabel: m.shell_back_home(),
     panelBack: () => back(HOME),
     mPanelH: sectionName(section ?? 'account'),
-    settingsGroups: navGroupValues({ path, open: openPage }),
+    settingsGroups: navGroupValues({
+      path,
+      open: openPage,
+      badges: { updates: navBadge(updatesBadge.count) },
+    }),
   });
 
   const header: HeaderValues = $derived({
