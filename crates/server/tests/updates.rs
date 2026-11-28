@@ -6,6 +6,7 @@
 mod common;
 
 use std::{
+    collections::HashMap,
     net::SocketAddr,
     sync::{Arc, Mutex},
     time::Duration,
@@ -13,7 +14,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, Method, StatusCode},
     response::IntoResponse,
     routing::get,
@@ -52,15 +53,24 @@ impl Fake {
     }
 }
 
+/// Answers `owner/name#<page>` if given, else `owner/name` for every page.
 async fn releases(
     State(fake): State<Shared>,
     Path((owner, name)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let mut fake = fake.lock().unwrap();
     fake.seen
         .push((format!("/repos/{owner}/{name}/releases"), headers));
-    let (status, body) = fake.answer(&format!("{owner}/{name}"));
+    let page = query.get("page").map_or("1", String::as_str);
+    let paged = format!("{owner}/{name}#{page}");
+    let key = if fake.answers.iter().any(|(k, ..)| *k == paged) {
+        paged
+    } else {
+        format!("{owner}/{name}")
+    };
+    let (status, body) = fake.answer(&key);
     (status, Json(body))
 }
 
@@ -343,6 +353,29 @@ async fn the_job_waits_for_the_interval() {
     assert_eq!(mail["latest"], Value::Null);
     assert_eq!(mail["reason"], Value::Null);
     assert!(mail["checked_at"].is_string());
+}
+
+#[tokio::test]
+async fn later_pages_are_read_while_only_pre_releases_come() {
+    let s = setup(&Config::default()).await;
+    let pre: Vec<Value> = (0..20)
+        .map(|i| release(&format!("v1000.0.0-rc.{i}")))
+        .collect();
+    s.answer("roedylabs/hub#1", StatusCode::OK, json!(pre));
+    s.answer(
+        "roedylabs/hub#2",
+        StatusCode::OK,
+        json!([release("v999.0.0"), release("v998.0.0")]),
+    );
+    s.answer(
+        "roedylabs/hub#3",
+        StatusCode::OK,
+        json!([release("v2000.0.0")]),
+    );
+    let view = s.check_now().await.json();
+    assert_eq!(view["items"][0]["latest"], "999.0.0");
+    // Page 2 is short and holds a stable version: no third request.
+    assert_eq!(s.seen().len(), 2);
 }
 
 #[tokio::test]

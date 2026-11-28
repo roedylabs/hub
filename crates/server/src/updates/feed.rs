@@ -110,7 +110,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_https_and_public_addresses() {
-        let http = Client::new();
+        let http = super::super::client_builder().build().unwrap();
         for url in ["http://example.com/feed.json", "ftp://example.com/x"] {
             assert_eq!(
                 newest(&http, url, true).await,

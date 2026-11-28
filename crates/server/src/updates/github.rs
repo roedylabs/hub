@@ -21,7 +21,10 @@ use super::{Failure, Release, read_limited};
 /// Address of the API, replaceable for tests in `Updates::github_api`.
 pub const API: &str = "https://api.github.com/";
 /// The newest version is among the latest releases.
-const PER_PAGE: u8 = 20;
+const PER_PAGE: usize = 20;
+/// Pages read at most while they hold only drafts, pre-releases and other
+/// tags.
+const MAX_PAGES: usize = 3;
 /// Largest response: release notes can be long.
 const MAX_BODY: usize = 1024 * 1024;
 /// Where release pages live; any other `html_url` is not linked.
@@ -39,10 +42,32 @@ struct RawRelease {
 }
 
 /// The newest release of `repo` (`owner/name`); `None` if there is none
-/// yet.
+/// yet. GitHub lists releases newest first: the next page is read only while
+/// the ones so far hold no stable version, up to [`MAX_PAGES`].
 pub async fn newest(http: &Client, api: &Url, repo: &str) -> Result<Option<Release>, Failure> {
+    let mut releases = Vec::new();
+    for number in 1..=MAX_PAGES {
+        let page = page(http, api, repo, number).await?;
+        let last = page.len() < PER_PAGE;
+        releases.extend(page);
+        if last || newest_of(&releases).is_some() {
+            break;
+        }
+    }
+    Ok(newest_of(&releases))
+}
+
+/// One page of releases.
+async fn page(
+    http: &Client,
+    api: &Url,
+    repo: &str,
+    number: usize,
+) -> Result<Vec<RawRelease>, Failure> {
     let url = api
-        .join(&format!("repos/{repo}/releases?per_page={PER_PAGE}"))
+        .join(&format!(
+            "repos/{repo}/releases?per_page={PER_PAGE}&page={number}"
+        ))
         .map_err(|_| Failure::Invalid)?;
     let response = http
         .get(url)
@@ -68,11 +93,10 @@ pub async fn newest(http: &Client, api: &Url, repo: &str) -> Result<Option<Relea
         }
     }
     let body = read_limited(response, MAX_BODY).await?;
-    let releases: Vec<RawRelease> = serde_json::from_slice(&body).map_err(|error| {
+    serde_json::from_slice(&body).map_err(|error| {
         tracing::debug!(repo, "response from GitHub not readable: {error}");
         Failure::Invalid
-    })?;
-    Ok(newest_of(releases))
+    })
 }
 
 /// GitHub also reports its rate limit as 403.
@@ -85,9 +109,9 @@ fn limited(headers: &HeaderMap) -> bool {
 
 /// The highest version, without drafts, pre-releases and tags that are no
 /// version (`v1.2.3` or `1.2.3`).
-fn newest_of(releases: Vec<RawRelease>) -> Option<Release> {
+fn newest_of(releases: &[RawRelease]) -> Option<Release> {
     releases
-        .into_iter()
+        .iter()
         .filter(|release| !release.draft && !release.prerelease)
         .filter_map(|release| {
             let tag = release
@@ -99,6 +123,7 @@ fn newest_of(releases: Vec<RawRelease>) -> Option<Release> {
                 version: tag.to_owned(),
                 notes_url: release
                     .html_url
+                    .clone()
                     .filter(|url| url.starts_with(RELEASES) && super::is_link(url)),
             })
         })
@@ -128,12 +153,8 @@ mod tests {
 
     #[test]
     fn picks_the_highest_version_not_the_first() {
-        let newest = newest_of(vec![
-            release("v0.9.0"),
-            release("v0.10.0"),
-            release("v0.2.1"),
-        ])
-        .unwrap();
+        let newest =
+            newest_of(&[release("v0.9.0"), release("v0.10.0"), release("v0.2.1")]).unwrap();
         assert_eq!(newest.version, "0.10.0");
         assert_eq!(
             newest.notes_url.as_deref(),
@@ -147,7 +168,7 @@ mod tests {
         draft.draft = true;
         let mut pre = release("v8.0.0");
         pre.prerelease = true;
-        let newest = newest_of(vec![
+        let newest = newest_of(&[
             draft,
             pre,
             release("v7.0.0-rc.1"),
@@ -157,18 +178,18 @@ mod tests {
             release("v1.2.3"),
         ]);
         assert_eq!(newest.unwrap().version, "1.2.4");
-        assert_eq!(newest_of(vec![release("nightly")]), None);
-        assert_eq!(newest_of(Vec::new()), None);
+        assert_eq!(newest_of(&[release("nightly")]), None);
+        assert_eq!(newest_of(&[]), None);
     }
 
     #[test]
     fn links_only_to_github() {
         let mut other = release("v1.0.0");
         other.html_url = Some("https://example.com/notes".into());
-        assert_eq!(newest_of(vec![other]).unwrap().notes_url, None);
+        assert_eq!(newest_of(&[other]).unwrap().notes_url, None);
         let mut script = release("v1.0.0");
         script.html_url = Some("javascript:alert(1)".into());
-        assert_eq!(newest_of(vec![script]).unwrap().notes_url, None);
+        assert_eq!(newest_of(&[script]).unwrap().notes_url, None);
     }
 
     #[test]

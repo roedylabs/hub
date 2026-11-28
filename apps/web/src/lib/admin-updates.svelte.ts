@@ -211,7 +211,8 @@ export class UpdatesPage {
             : m.up_st_avail_many({ n: view.available }),
       );
     } catch (error) {
-      if (lostAccess(error)) return;
+      // Left the page meanwhile: no toast and no reload there.
+      if (this.#disposed || lostAccess(error)) return;
       if (isApiError(error, 409, 'updates_off')) {
         ui.toasts.error(m.up_err_off());
         void this.load();

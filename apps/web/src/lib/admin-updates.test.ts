@@ -123,6 +123,17 @@ describe('admin updates', () => {
     await vi.waitFor(() => expect(page.view?.enabled).toBe(false));
   });
 
+  it('says nothing after the page is left', async () => {
+    const { calls } = mockApi({ 'POST admin/updates/check': [{ status: 409, body: { error: 'updates_off' } }] });
+    const page = new UpdatesPage();
+    page.view = updatesView();
+    const checking = page.check();
+    page.dispose();
+    await checking;
+    expect(ui.toast).toBeNull();
+    expect(calls.map((c) => c.method)).toEqual(['POST']);
+  });
+
   it('does not check while switched off', async () => {
     const { calls } = mockApi({});
     const page = new UpdatesPage();
