@@ -307,6 +307,64 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   expect(blocked).toEqual([]);
 });
 
+test('the example app sends a notification; the bell shows it live in every tab', async ({ browser }) => {
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  /** The unread count a bell's button names. */
+  const unread = async (bell: Locator) =>
+    Number((await bell.getAttribute('aria-label'))?.match(/(\d+) unread/)?.[1] ?? 0);
+
+  // The hub's home page with the bell in its header.
+  const hub = await newPage(context);
+  await hub.goto('/');
+  await state(hub, 'Hello, Alex', 'home page with the bell');
+  const hubBell = hub.getByRole('button', { name: /^Notifications/ });
+  await expect(hubBell).toBeVisible();
+  // Sign-ins from new devices put security notices on the bell before.
+  await expect.poll(() => hubBell.getAttribute('aria-label')).toMatch(/^Notifications/);
+  const before = await unread(hubBell);
+
+  // The example app, under its strict CSP.
+  const app = await newPage(context);
+  const blocked: string[] = [];
+  app.on('console', (message) => {
+    if (/content security policy/i.test(message.text())) blocked.push(message.text());
+  });
+  await app.goto('/example/');
+  await state(app, 'Example', 'example app with the bell');
+  await app.getByRole('button', { name: 'Send a test notification' }).click();
+  await expect(app).toHaveURL(/\/example\/\?sent=1$/);
+
+  // Both tabs follow without a reload (one stream per browser).
+  await expect.poll(() => unread(hubBell)).toBe(before + 1);
+  const appBell = app.getByRole('button', { name: /^Notifications/ });
+  await expect.poll(() => unread(appBell)).toBe(before + 1);
+
+  await appBell.click();
+  const panel = app.getByRole('dialog', { name: 'Notifications' });
+  await expect(panel).toBeVisible();
+  await expect(panel).toBeFocused();
+  const row = panel.getByRole('listitem').filter({ hasText: 'Hello from the example' });
+  await expect(row).toContainText(`A test notification for ${admin.name}.`);
+  await expect(row).toContainText('Example');
+  await expect(row.locator('img')).toHaveAttribute('src', /^\/api\/v1\/apps\/example\/icon\.svg\?v=/);
+  await expect(app.locator('roedy-notification-bell .pop')).toHaveCSS('border-radius', '28px');
+  await expectAccessible(app, 'bell open');
+
+  // Opening it marks it read and follows its link.
+  await row.getByRole('link').first().click();
+  await expect(app).toHaveURL(/\/example\/$/);
+  await expect.poll(() => unread(hubBell)).toBe(before);
+
+  // Account › Notifications lists the example's topic.
+  await hub.goto('/account/notifications');
+  await state(hub, 'Notifications', 'notification settings');
+  await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
+  await expect(hub.getByRole('switch', { name: 'Greetings: at the bell' })).toHaveAttribute('aria-checked', 'true');
+  await expectAccessible(hub, 'notification settings');
+  expect(blocked).toEqual([]);
+  await context.close();
+});
+
 test('SSE and WebSocket through the browser', async ({ browser }) => {
   const page = await newPage(
     await newContext(browser, { view: 'mobile', theme: 'light' }, need(admin.state, 'session')),

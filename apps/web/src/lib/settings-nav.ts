@@ -19,6 +19,7 @@ export type PanelRoute =
   | '/account/profile'
   | '/account/security'
   | '/account/accounts'
+  | '/account/notifications'
   | '/account/appearance'
   | '/account/language'
   | '/account/general'
@@ -66,6 +67,7 @@ function accountGroups(): PanelGroup[] {
         page('profile', '/account/profile', m.nav_profile(), 'ti-user', m.nav_profile_desc()),
         page('security', '/account/security', m.nav_security(), 'ti-shield', m.nav_security_desc()),
         page('accounts', '/account/accounts', m.nav_accounts(), 'ti-at', m.nav_accounts_desc()),
+        page('notifications', '/account/notifications', m.nav_notifications(), 'ti-bell', m.nav_notifications_desc()),
       ],
     },
     {

@@ -1,9 +1,34 @@
 /**
  * Texts of the frame in English and German, from the web app's message files
- * (`switcher_*` and `notice_*` keys), so that they are translated in one
+ * (`switcher_*`, `notice_*` and `bell_*` keys), so that they are translated in one
  * place. Named imports: the build keeps only these keys, not the whole files.
  */
 import {
+  bell_announce as enBellAnnounce,
+  bell_announce_many as enBellAnnounceMany,
+  bell_earlier as enBellEarlier,
+  bell_empty_text as enBellEmptyText,
+  bell_empty_title as enBellEmptyTitle,
+  bell_failed as enBellFailed,
+  bell_hours as enBellHours,
+  bell_loading as enBellLoading,
+  bell_mark_all as enBellMarkAll,
+  bell_minutes as enBellMinutes,
+  bell_more as enBellMore,
+  bell_new as enBellNew,
+  bell_now as enBellNow,
+  bell_remove as enBellRemove,
+  bell_retry as enBellRetry,
+  bell_settings as enBellSettings,
+  bell_sign_in as enBellSignIn,
+  bell_signed_out as enBellSignedOut,
+  bell_today as enBellToday,
+  bell_toggle as enBellToggle,
+  bell_toggle_unread as enBellToggleUnread,
+  bell_topic_accounts as enBellTopicAccounts,
+  bell_topic_security as enBellTopicSecurity,
+  bell_unread as enBellUnread,
+  bell_yesterday as enBellYesterday,
   notice_close as enNoticeClose,
   notice_maint_admin_text as enMaintAdminText,
   notice_maint_admin_title as enMaintAdminTitle,
@@ -26,6 +51,31 @@ import {
   switcher_toggle as enToggle,
 } from '../../messages/en.json';
 import {
+  bell_announce as deBellAnnounce,
+  bell_announce_many as deBellAnnounceMany,
+  bell_earlier as deBellEarlier,
+  bell_empty_text as deBellEmptyText,
+  bell_empty_title as deBellEmptyTitle,
+  bell_failed as deBellFailed,
+  bell_hours as deBellHours,
+  bell_loading as deBellLoading,
+  bell_mark_all as deBellMarkAll,
+  bell_minutes as deBellMinutes,
+  bell_more as deBellMore,
+  bell_new as deBellNew,
+  bell_now as deBellNow,
+  bell_remove as deBellRemove,
+  bell_retry as deBellRetry,
+  bell_settings as deBellSettings,
+  bell_sign_in as deBellSignIn,
+  bell_signed_out as deBellSignedOut,
+  bell_today as deBellToday,
+  bell_toggle as deBellToggle,
+  bell_toggle_unread as deBellToggleUnread,
+  bell_topic_accounts as deBellTopicAccounts,
+  bell_topic_security as deBellTopicSecurity,
+  bell_unread as deBellUnread,
+  bell_yesterday as deBellYesterday,
   notice_close as deNoticeClose,
   notice_maint_admin_text as deMaintAdminText,
   notice_maint_admin_title as deMaintAdminTitle,
@@ -75,6 +125,100 @@ export interface NoticeMessages {
   manage: string;
   more: string;
   region: string;
+}
+
+/**
+ * Texts of the notification bell; `{count}` and `{title}` are placeholders
+ * ([`fill`]).
+ */
+export interface BellMessages {
+  announce: string;
+  announceMany: string;
+  earlier: string;
+  emptyText: string;
+  emptyTitle: string;
+  failed: string;
+  hours: string;
+  loading: string;
+  markAll: string;
+  minutes: string;
+  more: string;
+  new: string;
+  now: string;
+  remove: string;
+  retry: string;
+  settings: string;
+  signIn: string;
+  signedOut: string;
+  today: string;
+  toggle: string;
+  toggleUnread: string;
+  topicAccounts: string;
+  topicSecurity: string;
+  unread: string;
+  yesterday: string;
+}
+
+export const BELL_MESSAGES: Record<Locale, BellMessages> = {
+  en: {
+    announce: enBellAnnounce,
+    announceMany: enBellAnnounceMany,
+    earlier: enBellEarlier,
+    emptyText: enBellEmptyText,
+    emptyTitle: enBellEmptyTitle,
+    failed: enBellFailed,
+    hours: enBellHours,
+    loading: enBellLoading,
+    markAll: enBellMarkAll,
+    minutes: enBellMinutes,
+    more: enBellMore,
+    new: enBellNew,
+    now: enBellNow,
+    remove: enBellRemove,
+    retry: enBellRetry,
+    settings: enBellSettings,
+    signIn: enBellSignIn,
+    signedOut: enBellSignedOut,
+    today: enBellToday,
+    toggle: enBellToggle,
+    toggleUnread: enBellToggleUnread,
+    topicAccounts: enBellTopicAccounts,
+    topicSecurity: enBellTopicSecurity,
+    unread: enBellUnread,
+    yesterday: enBellYesterday,
+  },
+  de: {
+    announce: deBellAnnounce,
+    announceMany: deBellAnnounceMany,
+    earlier: deBellEarlier,
+    emptyText: deBellEmptyText,
+    emptyTitle: deBellEmptyTitle,
+    failed: deBellFailed,
+    hours: deBellHours,
+    loading: deBellLoading,
+    markAll: deBellMarkAll,
+    minutes: deBellMinutes,
+    more: deBellMore,
+    new: deBellNew,
+    now: deBellNow,
+    remove: deBellRemove,
+    retry: deBellRetry,
+    settings: deBellSettings,
+    signIn: deBellSignIn,
+    signedOut: deBellSignedOut,
+    today: deBellToday,
+    toggle: deBellToggle,
+    toggleUnread: deBellToggleUnread,
+    topicAccounts: deBellTopicAccounts,
+    topicSecurity: deBellTopicSecurity,
+    unread: deBellUnread,
+    yesterday: deBellYesterday,
+  },
+};
+
+/** `text` with its `{name}` placeholders replaced. */
+export function fill(text: string, values: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match));
 }
 
 export const NOTICE_MESSAGES: Record<Locale, NoticeMessages> = {

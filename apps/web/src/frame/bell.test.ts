@@ -1,0 +1,342 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { violations } from '@roedy/ui/testing';
+import de from '../../messages/de.json';
+import en from '../../messages/en.json';
+import { BELL_MESSAGES } from './messages.ts';
+
+// The live count: the test plays the stream.
+const live = vi.hoisted(() => ({ listeners: new Set<(unread: number) => void>() }));
+vi.mock('./live.ts', () => ({
+  subscribe: (listener: (unread: number) => void) => {
+    live.listeners.add(listener);
+    return () => live.listeners.delete(listener);
+  },
+}));
+
+const { LIST_URL, READ_URL, RoedyNotificationBell, TAG, parseList, when } = await import('./bell.ts');
+const { RoedyNotificationBell: FromFrame } = await import('./frame.ts');
+
+const NOW = Date.parse('2026-11-28T15:00:00Z');
+const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
+
+const LIST = {
+  notifications: [
+    {
+      id: 'N3',
+      app: { slug: 'calendar', name: 'Calendar', icon: '/api/v1/apps/calendar/icon.svg?v=1' },
+      topic: 'invitations',
+      title: 'Invitation: Team meeting',
+      body: 'Anna Example invites you',
+      link: '/calendar/events/1',
+      created_at: minutesAgo(5),
+      read: false,
+    },
+    {
+      id: 'N2',
+      app: null,
+      topic: 'security',
+      title: 'New sign-in',
+      body: 'Firefox on Linux, 198.51.x.x. Not you? Sign out the device.',
+      link: '/account/security',
+      created_at: minutesAgo(180),
+      read: false,
+    },
+    {
+      id: 'N1',
+      app: { slug: 'contacts', name: 'Contacts', icon: '/api/v1/apps/contacts/icon.svg?v=1' },
+      topic: 'shared',
+      title: 'Address book shared',
+      body: null,
+      link: null,
+      created_at: minutesAgo(60 * 30),
+      read: true,
+    },
+  ],
+  unread: 2,
+  more: false,
+};
+
+type Reply = { status: number; body?: unknown };
+
+/** Answers the hub's endpoints in order; records the requests. */
+function mockHub(lists: Reply[], others: Record<string, Reply> = {}) {
+  const calls: { url: string; method: string; body: unknown; keepalive: boolean | undefined }[] = [];
+  const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET';
+    calls.push({
+      url,
+      method,
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+      keepalive: init.keepalive,
+    });
+    const reply =
+      method === 'GET' && url.startsWith(LIST_URL) ? (lists.shift() ?? lists.at(-1)) : others[`${method} ${url}`];
+    if (!reply) return Promise.reject(new TypeError('unexpected request'));
+    return Promise.resolve(
+      new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status }),
+    );
+  });
+  vi.stubGlobal('fetch', fetch);
+  return calls;
+}
+
+type Bell = InstanceType<typeof RoedyNotificationBell>;
+
+async function mount(attributes: Record<string, string> = {}): Promise<Bell> {
+  const element = document.createElement(TAG);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  document.body.append(element);
+  // Placing it fetches the list.
+  await settle();
+  return element;
+}
+
+/** Lets the pending fetches and their answers finish. */
+async function settle() {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+const shadow = (element: Bell) => element.shadowRoot!;
+const toggle = (element: Bell) => shadow(element).querySelector<HTMLButtonElement>('.toggle')!;
+const panel = (element: Bell) => shadow(element).querySelector<HTMLElement>('[role="dialog"]')!;
+const rows = (element: Bell) => [...shadow(element).querySelectorAll<HTMLElement>('.row')];
+const focused = (element: Bell) => shadow(element).activeElement as HTMLElement | null;
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const key = (element: Bell, name: string) =>
+  (focused(element) ?? panel(element)).dispatchEvent(
+    new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true, cancelable: true }),
+  );
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  history.replaceState(null, '', '/mail/inbox?q=1');
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+  document.documentElement.removeAttribute('lang');
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  live.listeners.clear();
+});
+
+describe('parseList', () => {
+  it('reads the list and leaves out what does not fit', () => {
+    const list = parseList({
+      ...LIST,
+      notifications: [
+        ...LIST.notifications,
+        { id: 'bad', title: 'No time' },
+        { id: 'N0', title: 'Foreign link', created_at: minutesAgo(1), link: '//evil.example/x', app: { slug: 1 } },
+      ],
+    });
+    expect(list?.items.map((n) => n.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
+    expect(list?.items[3]).toMatchObject({ link: null, app: null, read: false, body: null });
+    expect(list?.unread).toBe(2);
+    expect(parseList({})).toBeNull();
+  });
+});
+
+describe('when', () => {
+  const t = BELL_MESSAGES.en;
+  it('says how long ago', () => {
+    expect(when(NOW - 10_000, NOW, t, 'en')).toBe('Just now');
+    expect(when(NOW - 5 * 60_000, NOW, t, 'en')).toBe('5 min');
+    expect(when(NOW - 3 * 3_600_000, NOW, t, 'en')).toBe('3 h');
+    expect(when(NOW - 3 * 3_600_000, NOW, BELL_MESSAGES.de, 'de')).toBe('3 Std.');
+    expect(when(NOW - 24 * 3_600_000, NOW, t, 'en')).toBe('Yesterday');
+    expect(when(NOW - 3 * 86_400_000, NOW, t, 'en')).toBe('Wed');
+    expect(when(NOW - 20 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('8. Nov.');
+  });
+});
+
+describe('<roedy-notification-bell>', () => {
+  it('is defined by the frame and shows the unread count on the button', async () => {
+    expect(FromFrame).toBe(RoedyNotificationBell);
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    expect(toggle(bell).getAttribute('aria-label')).toBe('Notifications, 2 unread');
+    expect(toggle(bell).getAttribute('aria-haspopup')).toBe('dialog');
+    expect(shadow(bell).querySelector('.badge')!.textContent).toBe('2');
+    expect(bell.unread).toBe(2);
+    expect(bell.open).toBe(false);
+  });
+
+  it('opens the panel with the groups and rows, and closes with Escape', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    const toggled = vi.fn();
+    bell.addEventListener('toggle', toggled);
+    toggle(bell).click();
+    expect(bell.open).toBe(true);
+    expect(toggle(bell).getAttribute('aria-expanded')).toBe('true');
+    expect(panel(bell).getAttribute('aria-labelledby')).toBe('title');
+    expect(focused(bell)).toBe(panel(bell));
+    expect(shadow(bell).querySelector('#title')!.textContent).toBe('Notifications');
+    expect(shadow(bell).querySelector('.pill')!.textContent).toBe('2 new');
+    expect([...shadow(bell).querySelectorAll('.label')].map((l) => l.textContent)).toEqual(['Today', 'Earlier']);
+    const [first, second, third] = rows(bell);
+    expect(first!.querySelector('a')!.getAttribute('href')).toBe('/calendar/events/1');
+    expect(first!.textContent).toContain('Unread: Invitation: Team meeting5 minAnna Example invites youCalendar');
+    expect(second!.querySelector('.tile.security')).not.toBeNull();
+    expect(second!.textContent).toContain('Security');
+    expect(third!.querySelector('button.open')).not.toBeNull();
+    expect(third!.classList.contains('unread')).toBe(false);
+    expect(first!.querySelector('.remove')!.getAttribute('aria-label')).toBe('Remove: Invitation: Team meeting');
+    expect(shadow(bell).querySelector('a[aria-label="Notification settings"]')!.getAttribute('href')).toBe(
+      '/account/notifications',
+    );
+
+    key(bell, 'ArrowDown');
+    expect(focused(bell)).toBe(first!.querySelector('.open'));
+    key(bell, 'ArrowUp');
+    expect(focused(bell)).toBe(third!.querySelector('.open'));
+    key(bell, 'Escape');
+    expect(bell.open).toBe(false);
+    expect(focused(bell)).toBe(toggle(bell));
+    expect(toggled).toHaveBeenCalledTimes(2);
+  });
+
+  it('opening a row marks it read and follows its link', async () => {
+    const calls = mockHub([{ status: 200, body: LIST }], {
+      [`POST ${READ_URL}`]: { status: 200, body: { unread: 1 } },
+    });
+    const bell = await mount();
+    const changed = vi.fn();
+    bell.addEventListener('change', changed);
+    toggle(bell).click();
+    const link = rows(bell)[0]!.querySelector<HTMLAnchorElement>('.open')!;
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.click();
+    await flush();
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { ids: ['N3'] }, keepalive: true });
+    expect(bell.unread).toBe(1);
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ detail: { unread: 1 } }));
+    expect(bell.open).toBe(false);
+  });
+
+  it('marks all as read and removes a row, keeping focus in the list', async () => {
+    const calls = mockHub([{ status: 200, body: LIST }], {
+      [`POST ${READ_URL}`]: { status: 200, body: { unread: 0 } },
+      [`DELETE ${LIST_URL}/N3`]: { status: 204 },
+    });
+    const bell = await mount();
+    toggle(bell).click();
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    await flush();
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { all: true } });
+    expect(bell.unread).toBe(0);
+    expect(shadow(bell).querySelector<HTMLElement>('.pill')!.hidden).toBe(true);
+    expect(shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.disabled).toBe(true);
+    expect(shadow(bell).querySelectorAll('.dot')).toHaveLength(0);
+
+    const remove = rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!;
+    remove.focus();
+    remove.click();
+    await flush();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: `${LIST_URL}/N3` });
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
+    expect(focused(bell)).toBe(rows(bell)[0]!.querySelector('.open'));
+  });
+
+  it('follows the live count: fetches again and announces what is new', async () => {
+    const fresh = {
+      ...LIST,
+      notifications: [
+        { ...LIST.notifications[0], id: 'N4', title: 'Reminder', created_at: minutesAgo(0) },
+        ...LIST.notifications,
+      ],
+      unread: 3,
+    };
+    mockHub([
+      { status: 200, body: LIST },
+      { status: 200, body: fresh },
+    ]);
+    const bell = await mount();
+    const status = shadow(bell).querySelector('[role="status"]')!;
+    expect(status.textContent).toBe('');
+    for (const listener of live.listeners) listener(3);
+    expect(bell.unread).toBe(3);
+    await vi.waitFor(() => expect(status.textContent).toBe('New notification: Reminder'));
+    // A lower count only updates the number while closed.
+    for (const listener of live.listeners) listener(1);
+    expect(toggle(bell).getAttribute('aria-label')).toBe('Notifications, 1 unread');
+    bell.remove();
+    expect(live.listeners.size).toBe(0);
+  });
+
+  it('shows the empty, signed-out and failed states', async () => {
+    mockHub([{ status: 200, body: { notifications: [], unread: 0, more: false } }]);
+    const empty = await mount();
+    toggle(empty).click();
+    expect(panel(empty).textContent).toContain('All quiet');
+    expect(shadow(empty).querySelector('.badge')!.hasAttribute('hidden')).toBe(true);
+    expect(toggle(empty).getAttribute('aria-label')).toBe('Notifications');
+    empty.remove();
+
+    mockHub([{ status: 401 }]);
+    const out = await mount();
+    toggle(out).click();
+    expect(panel(out).textContent).toContain('You’re not signed in');
+    expect(shadow(out).querySelector('a.btn')!.getAttribute('href')).toBe(
+      `/login?next=${encodeURIComponent('/mail/inbox?q=1')}`,
+    );
+    out.remove();
+
+    mockHub([{ status: 500 }, { status: 200, body: LIST }]);
+    const failed = await mount();
+    toggle(failed).click();
+    expect(panel(failed).textContent).toContain('Your notifications couldn’t be loaded');
+    shadow(failed).querySelector<HTMLButtonElement>('.btn')!.click();
+    await vi.waitFor(() => expect(rows(failed)).toHaveLength(3));
+  });
+
+  it('loads older ones', async () => {
+    const calls = mockHub([
+      { status: 200, body: { ...LIST, notifications: LIST.notifications.slice(0, 2), more: true } },
+      { status: 200, body: { ...LIST, notifications: LIST.notifications.slice(2), more: false } },
+    ]);
+    const bell = await mount();
+    toggle(bell).click();
+    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
+    await vi.waitFor(() => expect(rows(bell)).toHaveLength(3));
+    expect(calls.at(-1)!.url).toBe(`${LIST_URL}?limit=30&before=N2`);
+    expect(shadow(bell).querySelector('.more')).toBeNull();
+    expect(focused(bell)).toBe(rows(bell)[2]!.querySelector('.open'));
+  });
+
+  it('speaks German and follows the theme attribute', async () => {
+    document.documentElement.lang = 'de';
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount({ theme: 'dark' });
+    expect(shadow(bell).querySelector('.root')!.classList.contains('dark')).toBe(true);
+    expect(toggle(bell).getAttribute('aria-label')).toBe('Benachrichtigungen, 2 ungelesen');
+    toggle(bell).click();
+    expect(shadow(bell).querySelector('.pill')!.textContent).toBe('2 neu');
+    expect(panel(bell).lang).toBe('de');
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    for (const lang of ['en', 'de'] as const) {
+      it(`has no axe violations, closed and open (${theme}, ${lang})`, async () => {
+        document.documentElement.lang = lang;
+        mockHub([{ status: 200, body: LIST }]);
+        const main = document.createElement('main');
+        document.body.append(main);
+        const bell = document.createElement(TAG);
+        bell.setAttribute('theme', theme);
+        main.append(bell);
+        await settle();
+        expect(await violations(main)).toEqual([]);
+        toggle(bell).click();
+        expect(await violations(main)).toEqual([]);
+      });
+    }
+  }
+
+  it('uses only message keys that exist in both languages', () => {
+    const keys = Object.keys(en).filter((k) => k.startsWith('bell_'));
+    expect(keys.length).toBe(Object.keys(BELL_MESSAGES.en).length);
+    expect(Object.keys(de).filter((k) => k.startsWith('bell_'))).toEqual(keys);
+  });
+});

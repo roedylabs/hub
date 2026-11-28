@@ -28,6 +28,9 @@ chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["
 clap = { version = "4.6.7", features = ["derive"] }
 figment = { version = "0.10.19", features = ["env"] }
 getrandom = "0.4.3"
+# The notification stream (`api::notifications`, `stream::unfold` for the
+# Server-Sent Events); already in the tree through axum and hyper.
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # The gateway's client to the apps (`gateway`): hyper's pooled client over
 # HTTP/1.1 with streaming bodies and upgrades (WebSocket), in the tree with
 # axum and reqwest already. http-body-util for the response bodies.

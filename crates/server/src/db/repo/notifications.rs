@@ -1,0 +1,517 @@
+//! Tables `notifications` and `notification_channels`: the bell's entries
+//! per user and the channels a user chose per topic (`crate::notifications`).
+//!
+//! An app's notification is shown while the user has access to the app and
+//! the app is paired and switched on; otherwise it is hidden, not deleted,
+//! and comes back with the access. A notification the user removes is only
+//! marked ([`delete`]) and kept [`KEY_DAYS`], so that its sender's key still
+//! finds it; the job `notification_retention` deletes it then, and every
+//! notification after [`KEEP_DAYS`] or beyond the newest [`MAX_PER_USER`]
+//! ([`retain`]).
+//!
+//! Taken over from Roedy Mail (`db/repo/notifications.rs`) with texts by
+//! language instead of an event and its details, the sending app and the
+//! sender's key.
+
+use std::collections::HashMap;
+
+use roedy_hub_contract::Channel;
+use rusqlite::{Connection, OptionalExtension as _};
+
+/// Notifications are kept this many days.
+pub const KEEP_DAYS: u32 = 90;
+/// At most this many per user; older ones go first.
+pub const MAX_PER_USER: usize = 200;
+/// A removed notification is kept this many days for its key.
+pub const KEY_DAYS: u32 = 7;
+
+/// What the bell shows of a notification as stored; texts as JSON objects
+/// by language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    pub id: String,
+    /// The sending app; `None` for the hub.
+    pub app_id: Option<String>,
+    pub topic: String,
+    pub title: String,
+    pub body: Option<String>,
+    pub link: Option<String>,
+    pub created_at: String,
+    pub read_at: Option<String>,
+}
+
+/// A new notification for [`insert`].
+#[derive(Debug, Clone, Copy)]
+pub struct New<'a> {
+    pub id: &'a str,
+    pub user_id: &'a str,
+    pub app_id: Option<&'a str>,
+    pub topic: &'a str,
+    /// JSON object by language.
+    pub title: &'a str,
+    pub body: Option<&'a str>,
+    pub link: Option<&'a str>,
+    pub key: Option<&'a str>,
+}
+
+/// Result of [`insert`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inserted {
+    /// Stored with this ID.
+    New(String),
+    /// The sender's key was already used for the user: that notification's
+    /// ID (also when the user has removed it).
+    Existing(String),
+}
+
+/// Stores a notification; with a key the sender used before for the user,
+/// the earlier one is the answer and nothing changes.
+pub fn insert(conn: &Connection, new: New<'_>) -> rusqlite::Result<Inserted> {
+    let stored = conn
+        .query_row(
+            "INSERT INTO notifications (id, user_id, app_id, topic, title, body, link, key) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+             ON CONFLICT DO NOTHING RETURNING id",
+            (
+                new.id,
+                new.user_id,
+                new.app_id,
+                new.topic,
+                new.title,
+                new.body,
+                new.link,
+                new.key,
+            ),
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    if let Some(id) = stored {
+        return Ok(Inserted::New(id));
+    }
+    conn.query_row(
+        "SELECT id FROM notifications \
+         WHERE user_id = ?1 AND coalesce(app_id, '') = coalesce(?2, '') AND key = ?3",
+        (new.user_id, new.app_id, new.key),
+        |row| row.get(0),
+    )
+    .map(Inserted::Existing)
+}
+
+/// The user's notifications the bell shows: not removed, from the hub or
+/// from an app the user has access to that is paired and switched on. `?1`
+/// is the user.
+const VISIBLE: &str = "n.user_id = ?1 AND n.deleted_at IS NULL \
+     AND (n.app_id IS NULL OR EXISTS ( \
+       SELECT 1 FROM apps a JOIN app_access x ON x.app_id = a.id \
+       WHERE a.id = n.app_id AND x.user_id = n.user_id \
+         AND a.state = 'paired' AND a.disabled_at IS NULL))";
+
+fn notification(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notification> {
+    Ok(Notification {
+        id: row.get(0)?,
+        app_id: row.get(1)?,
+        topic: row.get(2)?,
+        title: row.get(3)?,
+        body: row.get(4)?,
+        link: row.get(5)?,
+        created_at: row.get(6)?,
+        read_at: row.get(7)?,
+    })
+}
+
+/// The newest visible notifications of the user, at most `limit`, older
+/// than `before` (an ID) if given. Newest by insertion (`rowid`): ULIDs of
+/// the same millisecond do not sort by time.
+pub fn list(
+    conn: &Connection,
+    user_id: &str,
+    before: Option<&str>,
+    limit: usize,
+) -> rusqlite::Result<Vec<Notification>> {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    conn.prepare(&format!(
+        "SELECT n.id, n.app_id, n.topic, n.title, n.body, n.link, n.created_at, n.read_at \
+         FROM notifications n \
+         WHERE {VISIBLE} \
+           AND (?2 IS NULL OR n.rowid < (SELECT rowid FROM notifications WHERE id = ?2)) \
+         ORDER BY n.rowid DESC LIMIT ?3"
+    ))?
+    .query_map((user_id, before, limit), notification)?
+    .collect()
+}
+
+/// One visible notification of the user.
+pub fn get(conn: &Connection, user_id: &str, id: &str) -> rusqlite::Result<Option<Notification>> {
+    conn.query_row(
+        &format!(
+            "SELECT n.id, n.app_id, n.topic, n.title, n.body, n.link, n.created_at, n.read_at \
+             FROM notifications n WHERE {VISIBLE} AND n.id = ?2"
+        ),
+        (user_id, id),
+        notification,
+    )
+    .optional()
+}
+
+/// How many visible notifications of the user are unread.
+pub fn unread(conn: &Connection, user_id: &str) -> rusqlite::Result<u64> {
+    conn.query_row(
+        &format!("SELECT count(*) FROM notifications n WHERE {VISIBLE} AND n.read_at IS NULL"),
+        [user_id],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|count| u64::try_from(count).unwrap_or(0))
+}
+
+/// Marks the user's visible notifications with these IDs (`None`: all) as
+/// read; others' and unknown IDs are skipped. Returns how many changed.
+pub fn mark_read(
+    conn: &Connection,
+    user_id: &str,
+    ids: Option<&[String]>,
+) -> rusqlite::Result<usize> {
+    let ids = ids.map(|ids| serde_json::Value::from(ids).to_string());
+    conn.execute(
+        &format!(
+            "UPDATE notifications AS n SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             WHERE {VISIBLE} AND n.read_at IS NULL \
+               AND (?2 IS NULL OR n.id IN (SELECT value FROM json_each(?2)))"
+        ),
+        (user_id, ids),
+    )
+}
+
+/// Removes one visible notification of the user; `false` if there is none.
+pub fn delete(conn: &Connection, user_id: &str, id: &str) -> rusqlite::Result<bool> {
+    Ok(conn.execute(
+        &format!(
+            "UPDATE notifications AS n SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+             WHERE {VISIBLE} AND n.id = ?2"
+        ),
+        (user_id, id),
+    )? == 1)
+}
+
+/// Deletes notifications removed more than `key_days` ago, those older than
+/// `keep_days` and, per user, those beyond the newest `max_per_user` not
+/// removed. Returns how many.
+pub fn retain(
+    conn: &Connection,
+    keep_days: u32,
+    key_days: u32,
+    max_per_user: usize,
+) -> rusqlite::Result<usize> {
+    let since = |days: u32| format!("strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{days} days')");
+    let mut deleted = conn.execute(
+        &format!(
+            "DELETE FROM notifications WHERE created_at < {} OR deleted_at < {}",
+            since(keep_days),
+            since(key_days)
+        ),
+        [],
+    )?;
+    deleted += conn.execute(
+        "DELETE FROM notifications WHERE id IN ( \
+           SELECT id FROM ( \
+             SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY rowid DESC) AS n \
+             FROM notifications WHERE deleted_at IS NULL) \
+           WHERE n > ?1)",
+        [i64::try_from(max_per_user).unwrap_or(i64::MAX)],
+    )?;
+    Ok(deleted)
+}
+
+/// Source of a topic in `notification_channels`: the app's ID, `""` for the
+/// hub.
+pub fn source(app_id: Option<&str>) -> &str {
+    app_id.unwrap_or("")
+}
+
+fn parse_channels(json: &str) -> Vec<Channel> {
+    let names: Vec<String> = serde_json::from_str(json).unwrap_or_default();
+    let mut channels: Vec<Channel> = names.iter().filter_map(|n| Channel::parse(n)).collect();
+    channels.sort_unstable();
+    channels.dedup();
+    channels
+}
+
+/// The channels the user chose for a topic; `None`: the topic's defaults.
+pub fn channels_of(
+    conn: &Connection,
+    user_id: &str,
+    source: &str,
+    topic: &str,
+) -> rusqlite::Result<Option<Vec<Channel>>> {
+    conn.query_row(
+        "SELECT channels FROM notification_channels \
+         WHERE user_id = ?1 AND source = ?2 AND topic = ?3",
+        (user_id, source, topic),
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .map(|json| json.as_deref().map(parse_channels))
+}
+
+/// Every choice of the user, by source and topic.
+pub fn channels(
+    conn: &Connection,
+    user_id: &str,
+) -> rusqlite::Result<HashMap<(String, String), Vec<Channel>>> {
+    conn.prepare("SELECT source, topic, channels FROM notification_channels WHERE user_id = ?1")?
+        .query_map([user_id], |row| {
+            Ok((
+                (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                parse_channels(&row.get::<_, String>(2)?),
+            ))
+        })?
+        .collect()
+}
+
+/// Stores the user's channels for a topic; `None` goes back to the
+/// defaults.
+pub fn set_channels(
+    conn: &Connection,
+    user_id: &str,
+    source: &str,
+    topic: &str,
+    channels: Option<&[Channel]>,
+) -> rusqlite::Result<()> {
+    match channels {
+        None => conn.execute(
+            "DELETE FROM notification_channels WHERE user_id = ?1 AND source = ?2 AND topic = ?3",
+            (user_id, source, topic),
+        )?,
+        Some(channels) => {
+            let names: Vec<&str> = channels.iter().map(|c| c.as_str()).collect();
+            conn.execute(
+                "INSERT INTO notification_channels (user_id, source, topic, channels) \
+                 VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (user_id, source, topic) DO UPDATE SET channels = excluded.channels",
+                (
+                    user_id,
+                    source,
+                    topic,
+                    serde_json::Value::from(names).to_string(),
+                ),
+            )?
+        }
+    };
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::db::repo::{
+        app_access,
+        apps::{self, tests::manifest},
+        users::{self, Role, tests::conn},
+    };
+
+    /// A paired app; returns its ID.
+    pub(crate) fn add_paired(conn: &Connection, slug: &str) -> String {
+        let id = apps::insert(conn, slug, &format!("http://{slug}.test")).unwrap();
+        let secret = [slug.len().to_le_bytes()[0]; 32];
+        apps::pair(conn, &id, &manifest(), &secret).unwrap();
+        id
+    }
+
+    /// A database with the paired app `example`.
+    fn conn_with_app() -> (Connection, String) {
+        let conn = conn();
+        let app = add_paired(&conn, "example");
+        (conn, app)
+    }
+
+    fn add(conn: &Connection, name: &str, role: Role) -> String {
+        users::tests::add(conn, name, &format!("{name}@example.com"), role)
+    }
+
+    fn new<'a>(id: &'a str, user: &'a str, app: Option<&'a str>, key: Option<&'a str>) -> New<'a> {
+        New {
+            id,
+            user_id: user,
+            app_id: app,
+            topic: "invitations",
+            title: r#"{"en":"Hello","de":"Hallo"}"#,
+            body: None,
+            link: None,
+            key,
+        }
+    }
+
+    fn ids(list: &[Notification]) -> Vec<&str> {
+        list.iter().map(|n| n.id.as_str()).collect()
+    }
+
+    #[test]
+    fn keys_are_once_per_sender_and_user() {
+        let (conn, app) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        let kim = add(&conn, "kim", Role::User);
+        let other = add_paired(&conn, "notes");
+        let k = Some("k1");
+        assert_eq!(
+            insert(&conn, new("N1", &alex, Some(&app), k)).unwrap(),
+            Inserted::New("N1".into())
+        );
+        assert_eq!(
+            insert(&conn, new("N2", &alex, Some(&app), k)).unwrap(),
+            Inserted::Existing("N1".into())
+        );
+        assert_eq!(
+            insert(&conn, new("N3", &kim, Some(&app), k)).unwrap(),
+            Inserted::New("N3".into())
+        );
+        assert_eq!(
+            insert(&conn, new("N4", &alex, Some(&other), k)).unwrap(),
+            Inserted::New("N4".into())
+        );
+        assert_eq!(
+            insert(&conn, new("N5", &alex, None, k)).unwrap(),
+            Inserted::New("N5".into())
+        );
+        assert_eq!(
+            insert(&conn, new("N6", &alex, None, k)).unwrap(),
+            Inserted::Existing("N5".into())
+        );
+        // Without a key every one is new.
+        assert_eq!(
+            insert(&conn, new("N7", &alex, None, None)).unwrap(),
+            Inserted::New("N7".into())
+        );
+        assert_eq!(
+            insert(&conn, new("N8", &alex, None, None)).unwrap(),
+            Inserted::New("N8".into())
+        );
+        // A removed one still holds its key.
+        app_access::set(&conn, &alex, &app, Some("user")).unwrap();
+        assert!(delete(&conn, &alex, "N1").unwrap());
+        assert_eq!(
+            insert(&conn, new("N9", &alex, Some(&app), k)).unwrap(),
+            Inserted::Existing("N1".into())
+        );
+    }
+
+    #[test]
+    fn only_apps_with_access_that_are_on_are_shown() {
+        let (conn, app) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        app_access::set(&conn, &alex, &app, None).unwrap();
+        insert(&conn, new("N1", &alex, None, None)).unwrap();
+        insert(&conn, new("N2", &alex, Some(&app), None)).unwrap();
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N1"]);
+        assert_eq!(unread(&conn, &alex).unwrap(), 1);
+        app_access::set(&conn, &alex, &app, Some("user")).unwrap();
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N2", "N1"]);
+        assert_eq!(unread(&conn, &alex).unwrap(), 2);
+        conn.execute("UPDATE apps SET disabled_at = 'x' WHERE id = ?1", [&app])
+            .unwrap();
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N1"]);
+        assert!(get(&conn, &alex, "N2").unwrap().is_none());
+        // Hidden ones are neither read nor removed.
+        assert_eq!(mark_read(&conn, &alex, None).unwrap(), 1);
+        assert!(!delete(&conn, &alex, "N2").unwrap());
+        conn.execute("UPDATE apps SET disabled_at = NULL WHERE id = ?1", [&app])
+            .unwrap();
+        assert_eq!(unread(&conn, &alex).unwrap(), 1);
+        // Deleting the app deletes its notifications.
+        conn.execute("DELETE FROM apps WHERE id = ?1", [&app])
+            .unwrap();
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM notifications", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 1);
+    }
+
+    #[test]
+    fn pages_read_and_delete() {
+        let (conn, _) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        let kim = add(&conn, "kim", Role::User);
+        for id in ["N1", "N2", "N3"] {
+            insert(&conn, new(id, &alex, None, None)).unwrap();
+        }
+        insert(&conn, new("K1", &kim, None, None)).unwrap();
+        assert_eq!(ids(&list(&conn, &alex, None, 2).unwrap()), ["N3", "N2"]);
+        assert_eq!(ids(&list(&conn, &alex, Some("N2"), 2).unwrap()), ["N1"]);
+        let some = ["N1".to_owned(), "K1".to_owned(), "nope".to_owned()];
+        assert_eq!(mark_read(&conn, &alex, Some(&some)).unwrap(), 1);
+        assert_eq!(unread(&conn, &alex).unwrap(), 2);
+        assert_eq!(unread(&conn, &kim).unwrap(), 1);
+        assert!(get(&conn, &alex, "N1").unwrap().unwrap().read_at.is_some());
+        assert!(!delete(&conn, &alex, "K1").unwrap());
+        assert!(delete(&conn, &alex, "N3").unwrap());
+        assert!(!delete(&conn, &alex, "N3").unwrap());
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N2", "N1"]);
+        assert_eq!(mark_read(&conn, &alex, None).unwrap(), 1);
+        assert_eq!(unread(&conn, &alex).unwrap(), 0);
+    }
+
+    #[test]
+    fn retention() {
+        let (conn, _) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        for i in 0..5 {
+            insert(&conn, new(&format!("N{i}"), &alex, None, None)).unwrap();
+        }
+        let age = |id: &str, column: &str, days: u32| {
+            conn.execute(
+                &format!(
+                    "UPDATE notifications SET {column} = \
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{days} days') WHERE id = ?1"
+                ),
+                [id],
+            )
+            .unwrap();
+        };
+        age("N0", "created_at", 91);
+        age("N1", "deleted_at", 8);
+        age("N2", "deleted_at", 6);
+        // N0 too old, N1 removed long enough; of N2 (removed), N3 and N4 the
+        // newest one not removed stays.
+        assert_eq!(retain(&conn, KEEP_DAYS, KEY_DAYS, 1).unwrap(), 3);
+        let left: Vec<String> = conn
+            .prepare("SELECT id FROM notifications ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(left, ["N2", "N4"]);
+    }
+
+    #[test]
+    fn channels_per_topic() {
+        let (conn, app) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        assert_eq!(
+            channels_of(&conn, &alex, &app, "invitations").unwrap(),
+            None
+        );
+        set_channels(&conn, &alex, &app, "invitations", Some(&[])).unwrap();
+        set_channels(
+            &conn,
+            &alex,
+            "",
+            "accounts",
+            Some(&[Channel::Email, Channel::App]),
+        )
+        .unwrap();
+        assert_eq!(
+            channels_of(&conn, &alex, &app, "invitations").unwrap(),
+            Some(vec![])
+        );
+        assert_eq!(
+            channels_of(&conn, &alex, "", "accounts").unwrap(),
+            Some(vec![Channel::App, Channel::Email])
+        );
+        assert_eq!(channels(&conn, &alex).unwrap().len(), 2);
+        set_channels(&conn, &alex, "", "accounts", None).unwrap();
+        assert_eq!(channels_of(&conn, &alex, "", "accounts").unwrap(), None);
+        // They go with the app.
+        conn.execute("DELETE FROM apps WHERE id = ?1", [&app])
+            .unwrap();
+        assert!(channels(&conn, &alex).unwrap().is_empty());
+    }
+}

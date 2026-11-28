@@ -205,6 +205,9 @@ hold a value the app does not know; the app then keeps its default. After
 signing out it holds only `theme`, `language`, `font_size` and `animations`
 (for the pages without sign-in). It is a copy for the first paint: the
 response of `GET /api/v1/session` is authoritative.
+The frame's notification bell ([§ 5.5](#55-the-hubs-frame)) uses the Web
+Lock and the `BroadcastChannel` `roedy.hub.notifications`, so that one tab
+keeps the notification stream for all tabs of the browser.
 Apps MUST NOT write any key outside their namespace.
 
 ### 3.7 Switched off
@@ -454,13 +457,14 @@ What every app needs around its own content belongs to the hub, so that the
 apps look and behave alike and contain only what is their own. The hub serves
 these shared parts as web components in one dependency-free script, the
 **frame**. Including it defines the elements; the app places the notice bar
-at the very top of its page and the app switcher in its header:
+at the very top of its page and the notification bell and the app switcher
+in its header:
 
 ```html
 <script type="module" src="/api/v1/frame.js"></script>
 …
 <roedy-notice-bar></roedy-notice-bar>
-<header>… <roedy-app-switcher></roedy-app-switcher></header>
+<header>… <roedy-notification-bell></roedy-notification-bell> <roedy-app-switcher></roedy-app-switcher></header>
 ```
 
 For the frame as a whole:
@@ -540,6 +544,43 @@ text wraps below the title.
 - **Accessibility:** a region landmark named "Notices" holds the rows; a
   notice that appears or changes while the page is open is announced
   politely, one that is there when the page loads is not.
+
+#### Notification bell: `<roedy-notification-bell>`
+
+A 40 × 40 px button with the number of the user's unread notifications
+([§ 6.3](#63-notifications)) that opens a panel: the title with the number
+of new ones, "Mark all as read", a link to Account › Notifications
+(`/account/notifications`), and the notifications newest first, grouped by
+"Today" and "Earlier" – each with the sending app's icon and name (the
+hub's own with the icon of their topic), title, text and time, unread ones
+marked. Opening a notification marks it as read and follows its link; its
+× removes it. Narrower than 640 px the panel is a sheet at the bottom of
+the window. Signed out, it offers `/login?next=<the current page>`; when the
+hub cannot be reached, a retry.
+
+- **Attributes,** all optional: `theme`, `lang` and `align` as for the app
+  switcher.
+- **Script interface:** the properties `open` (whether the panel is open)
+  and `unread`, the methods `close()` and `refresh()` (fetch the
+  notifications again), and the events `toggle` (does not bubble) when the
+  panel opens or closes and `change` (bubbles, `detail.unread`) when the
+  number of unread notifications changes.
+- **Parts:** `button`, `badge` and `panel`.
+- **Live:** the number follows every change without a reload – a new
+  notification, one read or removed in another tab or on another device.
+  The bells of all tabs of a browser share one stream
+  (`GET /api/v1/notifications/stream`): one tab holds the Web Lock
+  `roedy.hub.notifications` and passes the counts on over the
+  `BroadcastChannel` of the same name ([§ 3.6](#36-namespaces-in-the-browser));
+  the hub speaks HTTP/1.1, where a stream per tab would soon use up the
+  browser's connections to the origin.
+- **Behaviour:** a non-modal dialog (`role="dialog"`, labelled by its
+  title; not a menu, since each row has two actions). Opening it moves
+  focus into it; ↑/↓ move between the notifications; Escape closes it and
+  puts focus back on the button; Tab out of it or a click outside closes
+  it. The button names the number of unread notifications ("Notifications,
+  3 unread"); one that arrives while the page is open is announced
+  politely.
 
 ## 6. Browser API of the hub
 
@@ -808,6 +849,58 @@ other devices with the next `GET /api/v1/session`. The app's backend gets
 time zone, region and formats with the users ([§ 7](#7-internal-api)) and
 `user.updated` ([§ 10.2](#102-event-types)).
 
+### 6.3 Notifications
+
+The signed-in user's notifications – from the apps ([§ 7.2](#72-notifications-for-a-user))
+and from the hub itself – as the frame's bell ([§ 5.5](#55-the-hubs-frame))
+shows them. Apps need not call these endpoints; they place the bell. All of
+them answer `401 {"error": "unauthorized"}` when signed out.
+
+**`GET /api/v1/notifications?before=<id>&limit=<n>`** – the newest first,
+`limit` 1–200 (default 50), older than the notification `before` if given:
+
+```json
+{
+  "notifications": [
+    { "id": "01JDX9…", "app": { "slug": "calendar", "name": "Calendar",
+        "icon": "/api/v1/apps/calendar/icon.svg?v=3f2a" },
+      "topic": "invitations", "title": "Invitation: Team meeting",
+      "body": "Alex Example invites you to Thursday, 10:00.",
+      "link": "/calendar/events/01JDX8…", "created_at": "2026-11-28T09:14:03.120Z",
+      "read": false }
+  ],
+  "unread": 3,
+  "more": false
+}
+```
+
+Texts are in the user's language (`user.locale`), else in English. `app`
+is `null` for the hub's own notifications, whose `topic` is `security`
+(sign-ins, password, second factor, email address) or `accounts` (a
+Stalwart account needs a new sign-in or is almost full). `body` and `link`
+may be `null`. Notifications of an app the user no longer has access to,
+or that is switched off ([§ 3.7](#37-switched-off)), are hidden, not
+deleted: they come back with the access. `unread` counts every shown
+unread notification; `more` says whether older ones follow.
+
+**`POST /api/v1/notifications/read`** – `{"ids": ["01JDX9…"]}` marks these
+(at most 200; unknown ones and those of others are skipped), `{"all": true}`
+all as read; answers `{"unread": n}`. Both at once or neither: `422 invalid`.
+
+**`DELETE /api/v1/notifications/<id>`** – removes one; `204`, or
+`404 {"error": "not_found"}` for one that is not the user's or not shown.
+
+**`GET /api/v1/notifications/stream`** – Server-Sent Events
+(`text/event-stream`): `event: unread` with `data: {"unread": n}` at once and
+after every change of the user's notifications, in any browser; a comment
+every 30 s keeps it open. It ends with the session (sign-out, revocation,
+locking) and in maintenance mode, like the gateway's streams
+([§ 3.5](#35-streaming-and-websocket)).
+
+The hub keeps notifications 90 days and at most the newest 200 per user.
+Users choose per topic whether it reaches the bell under Account ›
+Notifications; the hub's `security` topic is always on.
+
 ## 7. Internal API
 
 The hub serves the internal API on its own listener (`ROEDY_INTERNAL_LISTEN`,
@@ -837,6 +930,7 @@ using the internal API with its secret; only the Stalwart access tokens of
 | `GET /internal/v1/events?after=<seq>&limit=<n>` | secret | Read missed events ([§ 10.3](#103-catching-up)) |
 | `GET /internal/v1/users?cursor=<c>&limit=<n>` | secret | Users with access to this app, with their time zone and formats |
 | `GET /internal/v1/users/<sub>` | secret | One user: with access, without access or deleted |
+| `POST /internal/v1/users/<sub>/notifications` | secret | A notification on the user's bell ([§ 7.2](#72-notifications-for-a-user)) |
 | `GET /internal/v1/stalwart/servers` | secret | The Stalwart servers' origins ([§ 7.1](#71-stalwart-accounts-for-the-apps-backend)) |
 | `GET /internal/v1/users/<sub>/stalwart-accounts` | secret | A user's Stalwart accounts |
 | `POST /internal/v1/users/<sub>/stalwart-accounts/<id>/token` | secret | An access token for a user's account, without a request from the user |
@@ -930,6 +1024,50 @@ refreshes in 10 minutes per user. A token fetched here does not count as use
 by a browser: the hub does not renew it early, so fetch it when needed rather
 than keeping one around.
 
+### 7.2 Notifications for a user
+
+**`POST /internal/v1/users/<sub>/notifications`** puts a notification on the
+user's bell ([§ 5.5](#55-the-hubs-frame)) – for something the user should
+notice while they are not looking at the app: an invitation, a share, a
+reminder. Only on a topic of the app's manifest ([§ 8](#8-manifest)).
+
+```json
+{
+  "topic": "invitations",
+  "title": { "en": "Invitation: Team meeting", "de": "Einladung: Teamtreffen" },
+  "body": { "en": "Alex Example invites you to Thursday, 10:00.",
+            "de": "Alex Example lädt Sie zu Donnerstag, 10:00 ein." },
+  "link": "/calendar/events/01JDX8…",
+  "key": "invite-01JDX8…-01JDX2Q7…"
+}
+```
+
+| Field | Rules |
+|---|---|
+| `topic` | Required, an `id` of the manifest's `notifications.topics`. |
+| `title` | Required, plain text by language: `en` and `de` required, further languages optional; 1–120 characters each, no control characters. The hub shows the user's language, else English. |
+| `body` | Optional, as `title` with up to 500 characters each; line breaks allowed. |
+| `link` | Optional, a path below the app's prefix (`/<slug>` or `/<slug>/…`, with a query if needed), no fragment; up to 2048 bytes. Opening the notification goes there. |
+| `key` | Optional idempotency key, 1–128 printable ASCII characters. The same key for the same user gives the earlier notification again instead of a new one – also when the user has removed it, for at least 7 days. Use it when a retry could send the notification twice. |
+
+Write the texts for the user like any other text for them, with their time
+zone and formats (`prefs` of the users endpoint, above); the hub stores them
+as given and does not format them.
+
+**Response:** `201 {"id": "01JDX9…", "channels": ["app"]}` for a new
+notification; `200` with the same fields for a `key` used before. If the
+user turned the topic off at the bell (Account › Notifications), nothing is
+stored: `200 {"id": null, "channels": []}` – not an error. `channels` names
+where the notification went; only `app` (the bell) exists yet.
+
+**Errors:** `400 invalid_notification` with `fields` per broken field (its
+path, such as `title.de`, and `{"code": "<code>"}`; the codes `required`,
+`invalid`, `too_long` and `unknown_topic`); `404 no_access` for users
+without access to the app (also unknown ones); `403 user_locked` for locked
+users; `503 app_disabled` while an administrator has switched the app off
+([§ 3.7](#37-switched-off)); `429 rate_limited` with `Retry-After` beyond 60
+notifications a minute per user or 1200 a minute in total.
+
 ## 8. Manifest
 
 The app describes itself with a manifest. It sends it when pairing and on every
@@ -953,7 +1091,14 @@ hub stay current.
       "description": { "en": "Also manages mail servers", "de": "Verwaltet auch die Mailserver" },
       "admin": true }
   ],
-  "stalwart": { "backend": true }
+  "stalwart": { "backend": true },
+  "notifications": {
+    "topics": [
+      { "id": "invitations", "name": { "en": "Invitations", "de": "Einladungen" },
+        "description": { "en": "When someone invites you", "de": "Wenn Sie jemand einlädt" },
+        "channels": ["app", "email"] }
+    ]
+  }
 }
 ```
 
@@ -967,6 +1112,7 @@ hub stay current.
 | `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`. |
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `stalwart` | Optional object: the app uses the users' Stalwart accounts. With it the app gets the `stalwart.*` events ([§ 10.2](#102-event-types)) and may call the internal endpoints of [§ 7.1](#71-stalwart-accounts-for-the-apps-backend). `backend` (boolean, default `false`): the app's backend fetches access tokens without a request from the user. The browser API ([§ 6.1](#61-stalwart-accounts)) needs no manifest field. |
+| `notifications` | Optional object: what the app notifies its users about ([§ 7.2](#72-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on. Only `app` is delivered yet; `email` and `push` are kept for the user's settings. Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
 experiments.
@@ -984,7 +1130,12 @@ default role), `admin_role` (more than one admin role); for `icon` also
 `viewBox`), `svg_text` (text elements: the hub draws icons without fonts)
 and `unreadable` (not an SVG the hub can sanitize, or nothing left to draw
 after sanitizing, such as only external images); `stalwart` and
-`stalwart.backend` get `invalid` when they are not an object or a boolean. The hub stores the icon
+`stalwart.backend` get `invalid` when they are not an object or a boolean;
+`notifications` and `notifications.topics` `invalid` when they are not an
+object or a list, `notifications.topics` `too_many` beyond 32,
+`notifications.topics.<n>.id` `duplicate` for an `id` twice and
+`notifications.topics.<n>.channels` `invalid` for an unknown channel or
+`duplicate` for one twice. The hub stores the icon
 as it sanitized it.
 
 **Changed roles:** when a manifest no longer contains a role, users who had it
@@ -1354,7 +1505,11 @@ An app in hub mode MUST:
 
 It SHOULD:
 
-- [ ] use the app switcher and the notice bar of the hub's frame ([§ 5.5](#55-the-hubs-frame));
+- [ ] use the app switcher, the notification bell and the notice bar of the hub's frame ([§ 5.5](#55-the-hubs-frame));
+- [ ] tell users about what concerns them through the hub's notifications
+  ([§ 7.2](#72-notifications-for-a-user)) on topics declared in its manifest,
+  with a `key` where a retry could send one twice, rather than with a bell
+  of its own;
 - [ ] apply the shared settings ([§ 6.2](#62-shared-settings)) and offer no
   settings of its own for them; write texts for a user in their time zone
   and formats (`prefs` of [§ 7](#7-internal-api));
@@ -1387,10 +1542,12 @@ It SHOULD:
   [`GET /api/v1/directory`](#get-apiv1directory)), the app switcher
   and the notice bar ([§ 5.5](#55-the-hubs-frame)), switching an app off
   ([§ 3.7](#37-switched-off)) and maintenance mode
-  ([§ 3.8](#38-maintenance-mode)). Planned as compatible additions:
-  notifications with topics from the manifest; the notification bell in
-  the hub's frame. Until each is in this document, nothing here depends on
-  it.
+  ([§ 3.8](#38-maintenance-mode)), notifications with topics from the
+  manifest and the notification bell ([§ 6.3](#63-notifications),
+  [§ 7.2](#72-notifications-for-a-user)). Planned as compatible additions:
+  notifications by email (a digest, quiet hours) and web push as further
+  channels of the same topics. Until each is in this document, nothing here
+  depends on it.
 
 ## 15. Examples
 

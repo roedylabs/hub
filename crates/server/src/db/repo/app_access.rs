@@ -279,6 +279,16 @@ pub fn of_user(conn: &Connection, user_id: &str) -> rusqlite::Result<BTreeMap<St
     .collect()
 }
 
+/// The IDs of the apps the user has access to.
+pub fn app_ids_of(
+    conn: &Connection,
+    user_id: &str,
+) -> rusqlite::Result<std::collections::HashSet<String>> {
+    conn.prepare("SELECT app_id FROM app_access WHERE user_id = ?1")?
+        .query_map([user_id], |row| row.get(0))?
+        .collect()
+}
+
 /// The number of users with access, by app ID.
 pub fn counts(conn: &Connection) -> rusqlite::Result<HashMap<String, u64>> {
     conn.prepare("SELECT app_id, count(*) FROM app_access GROUP BY app_id")?

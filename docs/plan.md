@@ -891,7 +891,7 @@ its milestone. **Mail:** stays in the app.
 | Storage per account | `jobs/quota_check`, `crates/jmap/src/quota.rs` | Shared, 8 (done) |
 | Shared settings: region, time zone, date, time and number formats, week start, font size, density, animations, keyboard shortcuts on or off, confirmations and undo delay, developer mode | `settings`, `routes/settings/{appearance,language,general}`, `lib/{timezone,locale,date}.ts` | Shared, 9 |
 | Directory of the instance's users | `api/directory` | Shared, 9 |
-| Notifications: catalogue, bell, channels per topic, retention | `events/{mod,texts}`, `api/notifications`, `jobs/notification_cleanup`, `NotificationsMenu`, `routes/settings/notifications` | Shared, 10 |
+| Notifications: catalogue, bell, channels per topic, retention | `events/{mod,texts}`, `api/notifications`, `jobs/notification_cleanup`, `NotificationsMenu`, `routes/settings/notifications` | Shared, 10.1 (done) |
 | Digest by email, quiet hours, sound | `events/schedule`, `jobs/notification_mailer`, `db/repo/notification_deliveries`, `lib/chime.ts` | Shared, 10 |
 | Web push: VAPID, encryption, subscriptions, the service worker's notifications | `push/*`, `api/push`, `jobs/push_sender`, `db/repo/push_subscriptions`, `service-worker`, `lib/push.svelte.ts`, `PushDialog` | Shared, 10 |
 | Maintenance mode, storage and "Compact", banner (notice bar) | `web/maintenance`, `api/maintenance`, `api/instance` (banner), `NoticeBar`, `admin/{maintenance,banner}` | Shared, 11 (done) |
@@ -978,7 +978,7 @@ reachable from the browsers for webmail anyway.
 
 - **Frame served by the hub (run time):** web components under a versioned
   path of the hub, which every app loads with one script: the app switcher
-  (milestone 7, done), the notification bell (10) and the
+  (milestone 7, done), the notification bell (10.1, done) and the
   notice bar for the banner and maintenance mode (11, done). They always match the
   running hub, and apps need no new build when the hub changes them. They read
   the design tokens' custom properties, which reach into the shadow DOM.
@@ -1127,10 +1127,39 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
    the example app shows the user's zone and formats from the users
    endpoint. No new dependency.
 10. [ ] **Notifications**
-    1. [ ] **Bell** – notifications with topics from the apps' manifests,
+    1. [x] **Bell** – notifications with topics from the apps' manifests,
        an internal endpoint to send them, channels per topic, retention, the
        bell as a web component of the frame and on the home page, the hub's
        security notices in it.
+       Done: manifest `notifications.topics` (`id`, names, optional
+       description, default channels `app`/`email`/`push`; contract § 8);
+       `POST /internal/v1/users/<sub>/notifications` (contract § 7.2: texts
+       in en/de and more, a link below the app's prefix, an idempotency
+       `key` kept at least 7 days, only users with access and not locked,
+       `503 app_disabled`, 60 a minute per user and 1200 per app); tables
+       `notifications` (texts by language, picked when reading; hidden,
+       not deleted, while the app is off or the user lost access) and
+       `notification_channels` (only choices that differ from a topic's
+       defaults, so that 10.2 only adds delivery) in `0001_init.sql`; the
+       browser API (contract § 6.3: list in the user's language with the
+       sending app, read, read all, remove) and the live count as
+       Server-Sent Events (`GET /api/v1/notifications/stream`), ending with
+       the session like the gateway's streams; job `notification_retention`
+       (90 days, newest 200 per user, removed ones after 7 days). The hub's
+       own topics: `security` (every security notice the hub mails, plus the
+       email change request; app and email locked on) and `accounts` (a
+       Stalwart account needs a new sign-in; "Storage almost full" at 90 %
+       from the job `quota_check`, once per crossing). The frame's
+       `<roedy-notification-bell>` (design variant A of 2026-11-28, like the
+       app switcher's menu; a sheet below 640 px; a non-modal dialog with
+       the unread count for screen readers and polite announcements); one
+       stream per browser through a Web Lock and a `BroadcastChannel`
+       (`roedy.hub.notifications`), since the hub speaks HTTP/1.1. The bell
+       in the hub's header on every page (`tools` of `@roedy/ui`'s
+       `Header`); Account › Notifications with a switch per topic. The
+       example app declares `greetings` and sends one from its page (the
+       end-to-end test follows it live in two tabs). New dependency:
+       `futures-util` for the stream (already in the tree through axum).
     2. [ ] **Email and web push** – digest and quiet hours, VAPID, encryption,
        subscriptions per session, the hub's service worker for notifications.
 11. [ ] **Operations** – one PR each:

@@ -523,6 +523,12 @@ async fn the_broker_rotates_strictly_and_hands_out_short_lived_tokens() {
     assert_eq!(gone.error(), "needs_sign_in");
     let list = hub.max(Method::GET, "/stalwart/accounts", None).await;
     assert_eq!(list.json()["accounts"][0]["state"], "needs_sign_in");
+    // … and the user finds it at the bell.
+    let bell = hub.max(Method::GET, "/notifications", None).await;
+    let first = &bell.json()["notifications"][0];
+    assert_eq!(first["topic"], "accounts", "{}", bell.body);
+    assert_eq!(first["title"], "Sign in to your account again");
+    assert_eq!(first["link"], format!("/account/accounts/{id}"));
 
     // Signing in again brings it back; another account would not do.
     fake.sign_in_as(Some(OTHER_TOKEN));
@@ -930,7 +936,7 @@ async fn jobs_probe_servers_refresh_early_and_check_storage() {
     let hub = hub().await;
     let fake = Server::start(Options {
         expires_in: 300,
-        quota: Some((10, 100)),
+        quota: Some((95, 100)),
         ..confidential()
     })
     .await;
@@ -970,7 +976,20 @@ async fn jobs_probe_servers_refresh_early_and_check_storage() {
     assert_eq!(quota_check::run(&hub.env.state).await.unwrap(), 1);
     assert_eq!(quota_check::run(&hub.env.state).await.unwrap(), 0);
     let list = hub.max(Method::GET, "/stalwart/accounts", None).await;
-    assert_eq!(list.json()["accounts"][0]["quota"]["used"], 10);
+    assert_eq!(list.json()["accounts"][0]["quota"]["used"], 95);
+    // Almost full: once on the bell (topic `accounts`), with the account.
+    let bell = hub.max(Method::GET, "/notifications", None).await;
+    let json = bell.json();
+    let full: Vec<&Value> = json["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["topic"] == "accounts")
+        .collect();
+    assert_eq!(full.len(), 1, "{}", bell.body);
+    assert_eq!(full[0]["title"], "Storage almost full");
+    assert_eq!(full[0]["body"], format!("{MAIL_USER} is 95% full."));
+    assert_eq!(full[0]["link"], format!("/account/accounts/{id}"));
 }
 
 #[tokio::test]

@@ -506,6 +506,56 @@ CREATE TABLE stalwart_sign_ins (
 CREATE INDEX stalwart_sign_ins_user ON stalwart_sign_ins (user_id);
 
 -- ---------------------------------------------------------------------------
+-- Notifications
+-- ---------------------------------------------------------------------------
+
+-- Notifications at the bell (`notifications`), from an app over the internal
+-- API or from the hub itself (no app). Texts are stored by language and
+-- picked when reading.
+CREATE TABLE notifications (
+    -- ULID; the order of the bell is the `rowid`'s (insertion).
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- The sending app; empty for the hub's own topics.
+    app_id     TEXT REFERENCES apps (id) ON DELETE CASCADE,
+    -- A topic of the app's manifest, or of the hub (`security`, `accounts`).
+    topic      TEXT NOT NULL CHECK (length(topic) BETWEEN 1 AND 32),
+    -- `{"en": …, "de": …}`, plain text.
+    title      TEXT NOT NULL CHECK (json_valid(title)),
+    body       TEXT CHECK (body IS NULL OR json_valid(body)),
+    -- A path on the hub's origin (an app's below its prefix).
+    link       TEXT,
+    -- The sender's idempotency key: once per sender and user.
+    key        TEXT CHECK (key IS NULL OR length(key) BETWEEN 1 AND 128),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    read_at    TEXT,
+    -- Removed by the user: no longer shown, kept a while for its `key`.
+    deleted_at TEXT
+) STRICT;
+
+CREATE INDEX notifications_user ON notifications (user_id);
+CREATE UNIQUE INDEX notifications_key ON notifications (user_id, coalesce(app_id, ''), key)
+    WHERE key IS NOT NULL;
+
+-- A user's channels for a topic, where they differ from the topic's
+-- defaults (no row: the defaults).
+CREATE TABLE notification_channels (
+    user_id  TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- The app's ID, or '' for the hub's own topics.
+    source   TEXT NOT NULL,
+    topic    TEXT NOT NULL CHECK (length(topic) BETWEEN 1 AND 32),
+    -- JSON array of channel names (`app`, `email`, `push`).
+    channels TEXT NOT NULL CHECK (json_valid(channels) AND json_type(channels) = 'array'),
+    PRIMARY KEY (user_id, source, topic)
+) STRICT, WITHOUT ROWID;
+
+-- An app's channels go with the app.
+CREATE TRIGGER apps_delete_notification_channels AFTER DELETE ON apps
+BEGIN
+    DELETE FROM notification_channels WHERE source = OLD.id;
+END;
+
+-- ---------------------------------------------------------------------------
 -- Audit log
 -- ---------------------------------------------------------------------------
 

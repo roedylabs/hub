@@ -7,8 +7,12 @@
   `aria-expanded`, Escape in the popup puts focus back on the toggle before
   the layout closes it.
 
+  `tools` puts further buttons first into the toolbar (on mobile before the
+  avatar), such as the frame's notification bell
+  (`<roedy-notification-bell>`).
+
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`)
-  without the sidebar toggle, search, notifications and apps menu.
+  without the sidebar toggle, search and apps menu.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -33,6 +37,8 @@
   interface Props extends HeaderValues, HeaderActions {
     /** Popover of the account menu while it is open, with its `id` for the avatar's `aria-controls`. */
     accountPop?: Snippet<[string]>;
+    /** Further buttons, first in the toolbar (mobile: before the avatar). */
+    tools?: Snippet;
   }
 
   let props: Props = $props();
@@ -74,6 +80,7 @@
 
     <div class="end">
       <div class="tools">
+        {@render props.tools?.()}
         {#if props.showAdmin}
           <button
             type="button"
@@ -119,6 +126,7 @@
 {:else}
   <header class="mobile">
     {@render brand('mobile')}
+    {@render props.tools?.()}
     <button
       type="button"
       class="avatar mobile-avatar"

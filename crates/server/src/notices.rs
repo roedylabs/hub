@@ -12,9 +12,12 @@
 //! email change (`security_email`, `email_confirm`) are sent by its flow
 //! itself (`api::email`), before the link is valid.
 //!
-//! Taken over from Roedy Mail (`crates/server/src/events/mod.rs` and
-//! `events/mail.rs`) and simplified: no notifications in the app, no bell, no
-//! push and no digests – only the mails.
+//! Each notice also goes to the bell (`notifications`, topic `security`,
+//! always on) in the same transaction; [`Outbox::send`] wakes the user's
+//! streams after the commit.
+//!
+//! Taken over from Roedy Mail (`crates/server/src/events/mod.rs`,
+//! `events/mail.rs` and `events/texts.rs`), without push and digests.
 
 use std::net::IpAddr;
 
@@ -22,9 +25,11 @@ use jiff::Timestamp;
 use rusqlite::Connection;
 
 use crate::{
+    api::sessions::short_ip,
     app::AppState,
     auth::{AuthUser, device::Device, session::Origin},
     db::repo::users::{self, Profile},
+    i18n::{t, tf},
     mailer::{
         Mail,
         delivery::{Delivery, Unavailable},
@@ -34,7 +39,8 @@ use crate::{
             SecurityRecoveryCodes, SecurityRecoveryUsed, SecurityTotpAdded, SecurityTotpRemoved,
         },
     },
-    settings,
+    notifications::{self, HubTopic},
+    settings::{self, Language},
 };
 
 /// Recipient of a notice.
@@ -188,6 +194,153 @@ impl Security<'_> {
     }
 }
 
+impl Security<'_> {
+    /// Title and text at the bell in `lang`.
+    fn bell(&self, lang: Language, sole_admin: bool) -> (String, String) {
+        let key = |kind: &str, part: &str| format!("notification.security.{kind}.{part}");
+        let title = |kind: &str, part: &str| t(lang, &key(kind, part)).to_owned();
+        let device_at = |seen: &Whereabouts| {
+            tf(
+                lang,
+                "notification.device_at",
+                &[
+                    ("device", &seen.device.label(lang)),
+                    ("ip", &short_ip(seen.ip)),
+                ],
+            )
+        };
+        match *self {
+            Self::Login { at } => (
+                title("login", "title"),
+                tf(lang, &key("login", "text"), &[("device", &device_at(&at))]),
+            ),
+            Self::PasswordChanged { device, reset } => {
+                let mut text = tf(
+                    lang,
+                    &key("password", "text"),
+                    &[("device", &device.label(lang))],
+                );
+                if !reset {
+                    text.push(' ');
+                    text.push_str(t(lang, &key("password", "not_you")));
+                }
+                let part = if reset { "title_reset" } else { "title" };
+                (title("password", part), text)
+            }
+            Self::TotpAdded { name, first, at } => {
+                let text = if first {
+                    let advice = if sole_admin {
+                        "advice_sole_admin"
+                    } else {
+                        "advice"
+                    };
+                    tf(
+                        lang,
+                        &key("totp_add", "text_first"),
+                        &[
+                            ("device", &device_at(&at)),
+                            ("advice", &t(lang, &key("totp_add", advice))),
+                        ],
+                    )
+                } else {
+                    tf(
+                        lang,
+                        &key("totp_add", "text"),
+                        &[("name", &name), ("device", &device_at(&at))],
+                    )
+                };
+                (title("totp_add", "title"), text)
+            }
+            Self::TotpRemoved { name, last, at } => {
+                if last {
+                    (
+                        title("totp_remove", "title_last"),
+                        title("totp_remove", "text_last"),
+                    )
+                } else {
+                    (
+                        title("totp_remove", "title"),
+                        tf(
+                            lang,
+                            &key("totp_remove", "text"),
+                            &[("name", &name), ("device", &device_at(&at))],
+                        ),
+                    )
+                }
+            }
+            Self::RecoveryUsed {
+                remaining,
+                total,
+                new_device,
+                at,
+            } => {
+                let left = if remaining == 0 {
+                    title("recovery_used", "none_left")
+                } else {
+                    tf(
+                        lang,
+                        &key("recovery_used", "left"),
+                        &[("remaining", &remaining), ("total", &total)],
+                    )
+                };
+                let text = if new_device {
+                    "text_new_device"
+                } else {
+                    "text"
+                };
+                (
+                    title(
+                        "recovery_used",
+                        if remaining == 0 {
+                            "title_last"
+                        } else {
+                            "title"
+                        },
+                    ),
+                    tf(
+                        lang,
+                        &key("recovery_used", text),
+                        &[("device", &device_at(&at)), ("left", &left)],
+                    ),
+                )
+            }
+            Self::RecoveryCodesRenewed { at } => (
+                title("recovery_codes", "title"),
+                tf(
+                    lang,
+                    &key("recovery_codes", "text"),
+                    &[("device", &device_at(&at))],
+                ),
+            ),
+            Self::MfaReset { by } => (
+                title("mfa_reset", "title"),
+                tf(lang, &key("mfa_reset", "text"), &[("by", &by)]),
+            ),
+        }
+    }
+}
+
+/// Puts a security notice to the bell of `user_id` in the caller's
+/// transaction; the caller wakes the user's streams after the commit.
+pub fn bell(
+    conn: &Connection,
+    user_id: &str,
+    text: impl Fn(Language) -> (String, String),
+    link: &str,
+) -> anyhow::Result<()> {
+    let title = notifications::texts(|lang| text(lang).0);
+    let body = notifications::texts(|lang| text(lang).1);
+    notifications::hub(
+        conn,
+        user_id,
+        HubTopic::Security,
+        &title,
+        Some(&body),
+        Some(link),
+    )?;
+    Ok(())
+}
+
 /// Reports a security event to `to` by mail via `outbox`, in their language.
 /// In the event's transaction: the advice names the server operator only if
 /// nobody else can lock the account.
@@ -198,6 +351,13 @@ pub fn security(
     event: Security<'_>,
 ) -> anyhow::Result<()> {
     let sole_admin = event.depends_on_sole_admin() && users::sole_admin(conn, to.id)?;
+    bell(
+        conn,
+        to.id,
+        |lang| event.bell(lang, sole_admin),
+        "/account/security",
+    )?;
+    outbox.1.push(to.id.to_owned());
     let mail = event.mail(Timestamp::now(), sole_admin);
     outbox.0.push(Pending {
         to: to.email.to_owned(),
@@ -387,19 +547,25 @@ impl Pending {
 /// nothing goes out.
 #[derive(Debug, Default)]
 #[must_use = "send with Outbox::send after the commit"]
-pub struct Outbox(Vec<Pending>);
+pub struct Outbox(Vec<Pending>, Vec<String>);
 
 impl Outbox {
-    /// Sends the mails one after the other in the background (the mailer
-    /// sends one at a time anyway). Call it right after the commit, also from
-    /// the database thread.
+    /// Wakes the streams of the users with a new notice at the bell and
+    /// sends the mails one after the other in the background (the mailer
+    /// sends one at a time anyway). Call it right after the commit, also
+    /// from the database thread.
     pub fn send(self, state: &AppState) {
+        // The bell's notices are committed: wake the users' streams.
+        for user_id in &self.1 {
+            state.notifier.changed(user_id);
+        }
         if self.0.is_empty() {
             return;
         }
         let worker = state.clone();
+        let pending = self.0;
         state.background.spawn(async move {
-            for pending in self.0 {
+            for pending in pending {
                 if let Err(error) = deliver(&worker, &pending).await {
                     tracing::warn!(template = pending.template(), "notice not sent: {error:#}");
                 }
@@ -519,6 +685,70 @@ mod tests {
         assert!(texts[0].contains("198.51.x.x"), "{}", texts[0]);
         assert!(texts[4].contains("Unused: 9 of 10"), "{}", texts[4]);
         assert!(texts[6].contains("Anna Example reset"), "{}", texts[6]);
+
+        // The same at the bell, in both languages, even with the topic off.
+        let bell = crate::db::repo::notifications::list(&conn, &profile.id, None, 50).unwrap();
+        let shown: Vec<(serde_json::Value, serde_json::Value)> = bell
+            .iter()
+            .rev()
+            .map(|n| {
+                assert_eq!(n.topic, "security");
+                assert_eq!(n.link.as_deref(), Some("/account/security"));
+                (
+                    serde_json::from_str(&n.title).unwrap(),
+                    serde_json::from_str(n.body.as_deref().unwrap()).unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(shown.len(), 7);
+        assert_eq!(shown[0].0["en"], "New sign-in");
+        assert_eq!(shown[0].0["de"], "Neue Anmeldung");
+        assert_eq!(
+            shown[0].1["en"],
+            "Firefox on Linux, 198.51.x.x. Not you? Sign out the device."
+        );
+        assert_eq!(
+            shown[1].1["de"],
+            "Mit Firefox auf Linux. Nicht Sie? Passwort zurücksetzen."
+        );
+        assert_eq!(
+            shown[2].1["en"],
+            "Your first app, from Firefox on Linux, 198.51.x.x. Not you? Contact your administrator right away."
+        );
+        assert_eq!(shown[3].0["en"], "Last authenticator app removed");
+        assert_eq!(
+            shown[4].1["en"],
+            "New device: Firefox on Linux, 198.51.x.x. 9 of 10 codes left. Not you? Sign out the device."
+        );
+        assert_eq!(
+            shown[6].1["de"],
+            "Von Anna Example. Richten Sie wieder eine Authenticator-App ein."
+        );
+        assert_eq!(outbox.1, vec![profile.id.clone(); 7]);
+    }
+
+    /// Security notices reach the bell even when the user turned the topic
+    /// off.
+    #[test]
+    fn security_notices_cannot_be_turned_off() {
+        let conn = conn();
+        let id = add(&conn, "max", "max@example.com", Role::User);
+        crate::db::repo::notifications::set_channels(&conn, &id, "", "security", Some(&[]))
+            .unwrap();
+        let profile = users::credentials_by_id(&conn, &id).unwrap().unwrap().user;
+        let mut outbox = Outbox::default();
+        security(
+            &conn,
+            &mut outbox,
+            (&profile).into(),
+            Security::Login { at: seen() },
+        )
+        .unwrap();
+        assert_eq!(
+            crate::db::repo::notifications::unread(&conn, &id).unwrap(),
+            1
+        );
+        assert_eq!(outbox.templates(), ["security_login"]);
     }
 
     /// The advice for the sole administrator is decided in the transaction.

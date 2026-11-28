@@ -54,6 +54,7 @@ use crate::{
             sessions, totp_devices, users,
         },
     },
+    i18n::{t, tf},
     locks::KeyedLock,
     mailer::{
         MailError,
@@ -61,6 +62,7 @@ use crate::{
         mail_failed,
         templates::{EmailConfirm, Place, SecurityEmail},
     },
+    notices,
     rate_limit::{Key, Policy},
     settings,
 };
@@ -236,6 +238,7 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
     })
     .await?;
     let (id, format) = reserved?;
+    let user_id = req.user.id.clone();
 
     let (user, origin) = (&req.user, &req.origin);
     let device = origin.device().label(format.lang());
@@ -308,12 +311,33 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
                 .ip(req.origin.ip)
                 .details(json!({ "email": req.new_email })),
         )?;
+        if req.first {
+            let device = req.origin.device();
+            notices::bell(
+                &tx,
+                &user.id,
+                |lang| {
+                    (
+                        t(lang, "notification.security.email_change.title").to_owned(),
+                        tf(
+                            lang,
+                            "notification.security.email_change.text",
+                            &[("email", &req.new_email), ("device", &device.label(lang))],
+                        ),
+                    )
+                },
+                "/account/profile",
+            )?;
+        }
         let open = email_changes::open(&tx, &user.id)?
             .ok_or_else(|| anyhow::anyhow!("released link missing"))?;
         tx.commit()?;
         Ok(Ok(Sent { open, user }))
     })
     .await?;
+    if released.is_ok() {
+        state.notifier.changed(&user_id);
+    }
     Ok(released?)
 }
 
