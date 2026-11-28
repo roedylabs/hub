@@ -528,7 +528,7 @@ text wraps below the title.
   bar does so by itself every 2 minutes while the page is visible, and when
   the page becomes visible again or the browser comes back online); the
   events `change` (bubbles; `detail.maintenance` and `detail.banner` say
-  whether it shows them) when a fetch – the first one included – brought
+  whether it shows them – a closed or ended banner does not count) when a fetch – the first one included – brought
   other notices than before, and `dismiss` (bubbles, `detail.revision`)
   when someone closes the banner.
 - **Parts:** `notice` (each row), `link`, `close`.

@@ -207,11 +207,18 @@ describe('root layout', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const maintenance = { message: null, until: null, manage: null };
     mockApi({
-      'GET public/config': [{ status: 503, body: { error: 'busy' } }, { body: { ...CONFIG, maintenance } }],
+      // Failed, then an answer from before the mode switched again, then the one that agrees.
+      'GET public/config': [
+        { status: 503, body: { error: 'busy' } },
+        { body: { ...CONFIG, maintenance: null } },
+        { body: { ...CONFIG, maintenance } },
+      ],
       'GET notices': [{ body: { maintenance, banner: null } }],
     }).calls.forEach(() => {});
     change(true);
     await vi.advanceTimersByTimeAsync(0);
+    expect(view.queryByText('Page content')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(view.queryByText('Page content')).toBeInTheDocument();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();

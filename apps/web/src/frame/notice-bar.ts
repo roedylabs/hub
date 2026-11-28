@@ -227,7 +227,10 @@ export function readClosed(): number | null {
   }
 }
 
-/** Closes the banner in `revision`: in storage, or in this page where storage refuses. */
+/** Every bar of the page reads the closed revision again (a tab gets no `storage` event of its own change). */
+const CLOSED_EVENT = 'roedy-hub-banner-closed';
+
+/** Closes the banner in `revision`: in storage, or in this page where storage refuses; every bar of the page follows. */
 export function closeBanner(revision: number): void {
   try {
     localStorage.setItem(CLOSED_KEY, String(revision));
@@ -235,6 +238,7 @@ export function closeBanner(revision: number): void {
   } catch {
     unsaved = revision;
   }
+  dispatchEvent(new Event(CLOSED_EVENT));
 }
 
 /**
@@ -324,6 +328,7 @@ export class RoedyNoticeBar extends HTMLElement {
     this.#applyTheme();
     this.#closed = readClosed();
     addEventListener('storage', this.#onStorage);
+    addEventListener(CLOSED_EVENT, this.#onStorage);
     addEventListener('online', this.#onWake);
     this.ownerDocument.addEventListener('visibilitychange', this.#onWake);
     this.#poll = setInterval(() => {
@@ -336,6 +341,7 @@ export class RoedyNoticeBar extends HTMLElement {
   disconnectedCallback() {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
     removeEventListener('storage', this.#onStorage);
+    removeEventListener(CLOSED_EVENT, this.#onStorage);
     removeEventListener('online', this.#onWake);
     this.ownerDocument.removeEventListener('visibilitychange', this.#onWake);
     if (this.#poll) clearInterval(this.#poll);
@@ -371,7 +377,8 @@ export class RoedyNoticeBar extends HTMLElement {
       this.#loaded = true;
       // Also after the first fetch: the page may have read its state before maintenance mode began.
       if (changed) {
-        const detail = { maintenance: this.#notices.maintenance !== null, banner: this.#notices.banner !== null };
+        // What it shows: a closed or ended banner does not count.
+        const detail = { maintenance: this.#shown.has('maintenance'), banner: this.#shown.has('banner') };
         this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail }));
       }
     });
@@ -383,8 +390,8 @@ export class RoedyNoticeBar extends HTMLElement {
     if (Date.now() - this.#loadedAt >= FRESH_MS) void this.refresh();
   };
 
-  readonly #onStorage = (event: StorageEvent) => {
-    if (event.key !== null && event.key !== CLOSED_KEY) return;
+  readonly #onStorage = (event: Event) => {
+    if (event instanceof StorageEvent && event.key !== null && event.key !== CLOSED_KEY) return;
     this.#closed = readClosed();
     this.#render();
   };

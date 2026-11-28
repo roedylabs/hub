@@ -21,8 +21,8 @@
   account without administrator rights sees the maintenance page in place of
   everything else, with the administrators' notice, "Try again" and "Sign out".
   When the bar shows maintenance mode and the configuration does not (or the
-  other way round), the configuration is loaded again, every 30 s while that
-  fails; the maintenance page, which has no bar, asks every minute.
+  other way round), the configuration is loaded again, every 30 s until both
+  agree; the maintenance page, which has no bar, asks every minute.
 
   Toasts, the confirmation (`ui.ask`), a page's dialog (`ui.pageDialog`) and
   select list (`ui.pick`, mobile), the account menu and tooltips sit above
@@ -228,7 +228,7 @@
   /**
    * Whether the notice bar last showed maintenance mode (`null` before its first fetch). When it differs from the
    * configuration – maintenance mode began or ended, also before the bar's first fetch – the configuration is loaded
-   * again, every 30 s while that fails.
+   * again, every 30 s until both agree.
    */
   let barMaintenance: boolean | null = null;
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
@@ -237,8 +237,11 @@
   async function reconcile(): Promise<void> {
     if (reconcileTimer) clearTimeout(reconcileTimer);
     reconcileTimer = null;
-    if (barMaintenance === null || barMaintenance === (session.maintenance !== null)) return;
-    if (!(await session.refreshConfig())) reconcileTimer = setTimeout(() => void reconcile(), RECONCILE_RETRY_MS);
+    const agrees = () => barMaintenance === null || barMaintenance === (session.maintenance !== null);
+    if (agrees()) return;
+    await session.refreshConfig();
+    // Failed, or answered before the mode switched once more: again until both agree.
+    if (!agrees() && !reconcileTimer) reconcileTimer = setTimeout(() => void reconcile(), RECONCILE_RETRY_MS);
   }
 
   $effect(() => () => {

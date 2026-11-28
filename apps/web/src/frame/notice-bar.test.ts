@@ -276,6 +276,22 @@ describe('<roedy-notice-bar>', () => {
     expect(shadow(element).querySelector('[part="close"]')).toBeNull();
   });
 
+  it('closes the banner in every bar of the page at once, with storage or without', async () => {
+    mockNotices({ body: { maintenance: null, banner: BANNER } });
+    const [a, b] = [await mount(), await mount()];
+    shadow(a).querySelector<HTMLButtonElement>('[part="close"]')!.click();
+    expect(rows(b)).toEqual([]);
+    reopenBanner();
+    await vi.waitFor(() => expect(rows(b)).toHaveLength(1));
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    shadow(b).querySelector<HTMLButtonElement>('[part="close"]')!.click();
+    expect(rows(a)).toEqual([]);
+    vi.restoreAllMocks();
+    reopenBanner();
+  });
+
   it('keeps the focus in the bar after closing the banner', async () => {
     mockNotices({ body: { maintenance: { ...MAINTENANCE, manage: '/admin/maintenance' }, banner: BANNER } });
     const element = await mount();
@@ -343,6 +359,12 @@ describe('<roedy-notice-bar>', () => {
     reply.body = { maintenance: null, banner: BANNER };
     await element.refresh();
     expect((changed.mock.calls[1]?.[0] as CustomEvent).detail).toEqual({ maintenance: false, banner: true });
+    // What it shows: a closed banner does not count.
+    shadow(element).querySelector<HTMLButtonElement>('[part="close"]')!.click();
+    reply.body = { maintenance: MAINTENANCE, banner: BANNER };
+    await element.refresh();
+    expect((changed.mock.calls[2]?.[0] as CustomEvent).detail).toEqual({ maintenance: true, banner: false });
+    reopenBanner();
     document.removeEventListener('change', changed);
   });
 

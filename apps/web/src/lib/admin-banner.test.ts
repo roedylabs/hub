@@ -121,6 +121,18 @@ describe('admin banner', () => {
     expect(page.dirty).toBe(true);
   });
 
+  it('saves the removed link without the hidden label, and has nothing pending afterwards', async () => {
+    const saved = { ...BANNER0, link: 'https://example.com', link_label: { en: 'Open', de: '' }, revision: 2 };
+    const { calls } = mockApi({ 'PUT admin/banner': [{ body: { ...saved, link: '', revision: 3 } }] });
+    const page = new BannerPage({ scrollTo: () => {} });
+    page.saved = saved;
+    page.edits = { label_en: 'Open it', link: '' };
+    expect(page.dirty).toBe(true);
+    await page.save();
+    expect(calls.map((c) => c.body)).toEqual([{ link: '' }]);
+    expect(page.dirty).toBe(false);
+  });
+
   it('drops “title required” from the server once a title was typed meanwhile', async () => {
     mockApi({
       'PUT admin/banner': [{ status: 422, body: { error: 'invalid', fields: { title: { code: 'required' } } } }],
