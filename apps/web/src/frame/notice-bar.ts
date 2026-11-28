@@ -216,6 +216,14 @@ export function rowsOf(
  */
 let unsaved: number | null = null;
 
+// Another tab stored a closed revision (or cleared it): from then on storage speaks for this page again. Registered
+// when the module loads, so it runs before the bars' and the Banner page's own `storage` listeners.
+if (typeof addEventListener === 'function') {
+  addEventListener('storage', (event) => {
+    if (event.key === null || event.key === CLOSED_KEY) unsaved = null;
+  });
+}
+
 /** The revision of the closed banner in this browser (or this page, without storage). */
 export function readClosed(): number | null {
   if (unsaved !== null) return unsaved;

@@ -292,6 +292,23 @@ describe('<roedy-notice-bar>', () => {
     reopenBanner();
   });
 
+  it('follows another tab again once it stores a closed revision', async () => {
+    mockNotices({ body: { maintenance: null, banner: BANNER } });
+    const element = await mount();
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    shadow(element).querySelector<HTMLButtonElement>('[part="close"]')!.click();
+    expect(readClosed()).toBe(3);
+    refuse.mockRestore();
+    // Another tab closed an older revision: this page's newer banner shows again, storage speaks again.
+    localStorage.setItem(CLOSED_KEY, '2');
+    dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY }));
+    expect(readClosed()).toBe(2);
+    expect(rows(element)).toHaveLength(1);
+    localStorage.clear();
+  });
+
   it('keeps the focus in the bar after closing the banner', async () => {
     mockNotices({ body: { maintenance: { ...MAINTENANCE, manage: '/admin/maintenance' }, banner: BANNER } });
     const element = await mount();
