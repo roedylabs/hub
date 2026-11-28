@@ -539,6 +539,10 @@ async fn forward(
     // Until the app's response headers: the app alone, so that switching
     // it off still stops the request once its session has ended.
     let mut app_watch = gateway.streams.watch(Owner::app(&app.id));
+    // For everyone but administrators, also until the response headers:
+    // maintenance mode, which still stops the request once its session
+    // has ended (that watch is then no longer polled).
+    let mut maintenance_watch = (!admin).then(|| gateway.streams.watch(Owner::anonymous(&app.id)));
     // Switched off (or removed) since the app was looked up, or
     // maintenance mode went on since it was checked: the streams were
     // ended before this one was registered, and the state says so.
@@ -595,6 +599,14 @@ async fn forward(
                 // its body ends at once.
                 break (&mut respond).await;
             }
+            // Maintenance mode (or the app switched off) after the session
+            // ended: stopped as well, even if the mode is off again by now.
+            () = until_ended(&mut maintenance_watch), if session_ended => {
+                if !gateway.streams.shutting_down() {
+                    return stopped(gone().unwrap_or(GatewayError::Maintenance));
+                }
+                break (&mut respond).await;
+            }
             () = watch.ended(), if !session_ended => match gone() {
                 Some(error) => return stopped(error),
                 // The session ended: the response still goes out, and its
@@ -648,6 +660,7 @@ async fn forward(
         }
     }
     drop(app_watch);
+    drop(maintenance_watch);
     let app_upgrade = switching.then(|| hyper::upgrade::on(&mut from_app));
     let (mut parts, incoming) = from_app.into_parts();
     let body = match (client_upgrade, app_upgrade) {
@@ -704,6 +717,14 @@ async fn still_valid(state: &AppState, app: &App, signed: &Signed) {
             tracing::warn!("session not checked again, stream closed: {error:#}");
             state.end_session(sid);
         }
+    }
+}
+
+/// Until `watch` ends; never without one.
+async fn until_ended(watch: &mut Option<Watch>) {
+    match watch {
+        Some(watch) => watch.ended().await,
+        None => std::future::pending().await,
     }
 }
 

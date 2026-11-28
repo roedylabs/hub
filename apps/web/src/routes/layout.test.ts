@@ -189,6 +189,18 @@ describe('root layout', () => {
     expect(view.container.querySelector('roedy-notice-bar')).toBeNull();
   });
 
+  it('loads the configuration again when the notice bar’s notices change', async () => {
+    const { view, calls } = renderAt('/', true);
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    const configs = () => calls.filter((c) => c.path === 'public/config').length;
+    const before = configs();
+    view.container.querySelector('roedy-notice-bar')!.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(configs()).toBe(before + 1));
+    // A `change` of anything else is not the bar's.
+    view.container.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(configs()).toBe(before + 1);
+  });
+
   it('lets administrators work in maintenance mode, and guests reach the sign-in', async () => {
     const maintenance = { message: null, until: null, manage: '/admin/maintenance' };
     const admin = renderAt('/account/profile', 'admin', { maintenance });

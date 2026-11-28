@@ -974,6 +974,7 @@ async fn accept(
     let previous = previous.map(|CurrentUser(user)| user);
     let previous_sid = previous.as_ref().map(|user| user.session_id.clone());
 
+    let instance = state.instance.clone();
     let accepted = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Accepted, revoked, expired or a new secret created in the meantime:
@@ -990,6 +991,11 @@ async fn accept(
             return Ok(Err(auth::invalid_code()));
         }
         let invite = now.invitation;
+        // Again with the role the account gets: an administrator may have
+        // changed it, or turned maintenance mode on, while the hash ran.
+        if invite.role != Role::Admin && instance.maintenance_on() {
+            return Ok(Err(instance.maintenance().error(Timestamp::now())));
+        }
         let username = users::unique_username(&tx, &invite.email)?;
         // The access the invitation chose, the defaults for the other apps;
         // before the invitation (and its choices) go.

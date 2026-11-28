@@ -132,8 +132,10 @@
   onMount(() => {
     void p.load();
     const clock = setInterval(() => (p.now = Date.now()), 30_000);
+    const unwatch = p.watchClosed();
     return () => {
       clearInterval(clock);
+      unwatch();
       p.dispose();
     };
   });

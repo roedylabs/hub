@@ -127,6 +127,20 @@ export class Session {
     }
   }
 
+  /**
+   * Reloads the public configuration only (maintenance mode began or ended); a failure keeps the one there is, and a
+   * full `load()` running meanwhile wins.
+   */
+  async refreshConfig(): Promise<void> {
+    const load = this.#loadSeq;
+    try {
+      const config = await api<PublicConfig>('GET', 'public/config');
+      if (load === this.#loadSeq && this.status === 'ready') this.config = config;
+    } catch {
+      // The next fetch of the notices or the next minute tries again.
+    }
+  }
+
   /** Reloads `session`, e.g. after sign-in. */
   async refreshUser(): Promise<void> {
     // Only the most recent query counts: an older response (e.g. "signed out" from before sign-in) would otherwise discard the new session.

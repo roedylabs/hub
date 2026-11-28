@@ -230,7 +230,8 @@ every app, for work such as moving the server, a restore or an app's update that
 - Administrators keep using everything and see "Maintenance mode is on" at the top of every page. An optional notice
   in English and German and an expected end appear on the maintenance page and in the notice bar; the end also sets
   `Retry-After`. The mode never ends by itself – turn it off when the work is done.
-- The apps' backends keep running: their internal API, event deliveries and health checks go on.
+- The apps' backends keep running: their internal API, the delivery of events to them and health checks go on as
+  usual; apps get no event about maintenance mode itself.
 - Every switch and every change of the notice while it is on is in the audit log (`maintenance.on`, `.off`,
   `.update`).
 

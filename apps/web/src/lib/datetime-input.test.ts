@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromLocalInput, timeError, timeErrorText, toLocalInput, whenText } from '#lib/datetime-input.ts';
+import { fromLocalInput, INVALID, timeError, timeErrorText, toLocalInput, whenText } from '#lib/datetime-input.ts';
 
 describe('datetime-input', () => {
   it('turns RFC 3339 into the local field value and back', () => {
@@ -27,5 +27,19 @@ describe('datetime-input', () => {
     expect(timeErrorText('past')).toBe('Choose a time in the future.');
     expect(timeErrorText('invalid')).toBe('Please enter a valid date and time.');
     expect(whenText(now)).toMatch(/2026/);
+  });
+
+  it('refuses a local time that does not exist (a change to daylight saving time)', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'Europe/Berlin';
+    try {
+      // 2027-03-28: clocks jump from 02:00 to 03:00.
+      expect(fromLocalInput('2027-03-28T02:30')).toBe(INVALID);
+      expect(fromLocalInput('2027-03-28T03:30')).toBe('2027-03-28T01:30:00.000Z');
+      expect(timeError('2027-03-28T02:30', 0)).toBe('invalid');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 });

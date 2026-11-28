@@ -29,7 +29,10 @@ export function fromLocalInput(value: string): string | null {
   // Only the field's own format: `Date` would read other strings in other ways.
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return INVALID;
   const at = new Date(v);
-  return Number.isNaN(at.getTime()) ? INVALID : at.toISOString();
+  if (Number.isNaN(at.getTime())) return INVALID;
+  // A time that does not exist locally (the gap of a change to daylight saving time) is moved by `Date`: refused.
+  if (toLocalInput(at.toISOString()) !== v.slice(0, 16)) return INVALID;
+  return at.toISOString();
 }
 
 /** Error of a time field at `now`, like the server: unreadable or not in the future. Empty is never an error. */

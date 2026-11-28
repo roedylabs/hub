@@ -52,7 +52,7 @@ ${tones}
 .n{position:relative;display:flex;align-items:center;gap:10px;background:var(--n-bg);color:var(--n-ink);font-size:13.5px;line-height:1.35;animation:snFade 240ms ease-out}
 @keyframes snFade{${KEYFRAMES.snFade}}
 .n .glyph{display:grid;flex-shrink:0;font-size:16px}
-.body{min-width:0;margin:0}
+.body{min-width:0;margin:0;overflow-wrap:anywhere}
 .title{font-weight:800}
 .text{font-weight:600;color:var(--n-sub)}
 .act{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:9999px;background:color-mix(in oklab,var(--n-act) 10%,transparent);font-size:12.5px;font-weight:800;white-space:nowrap;transition:background-color var(--_dur)}
@@ -73,5 +73,6 @@ ${tones}
 .close{position:static;margin:0}
 .body{flex:1;text-align:left}
 .body .text{display:block}
+.act{flex-shrink:1;max-width:40%;height:auto;min-height:28px;padding:4px 12px;white-space:normal;text-align:center}
 }
 `;

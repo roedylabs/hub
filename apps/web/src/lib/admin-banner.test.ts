@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@roedy/ui';
+import { mockApi } from '#lib/state/fetch-mock.ts';
 import {
   BANNER0,
+  BannerPage,
+  CLOSED_KEY,
   draftOf,
   errorText,
   errorsOf,
@@ -60,4 +63,48 @@ describe('admin banner', () => {
     expect(iconOf('ti-skull')).toBe('ti-speakerphone');
     expect(iconOf('ti-gift')).toBe('ti-gift');
   });
+
+  it('follows the banner closed on this page or in another tab, and shows it again at once', () => {
+    const page = new BannerPage({ scrollTo: () => {} });
+    const unwatch = page.watchClosed();
+    localStorage.setItem(CLOSED_KEY, '5');
+    window.dispatchEvent(new CustomEvent('dismiss', { detail: { revision: 5 } }));
+    expect(page.closed).toBe(5);
+    localStorage.setItem(CLOSED_KEY, '6');
+    window.dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY }));
+    expect(page.closed).toBe(6);
+
+    // "Show again": the bar on this page fetches at once (it gets no storage event of this tab).
+    const refresh = vi.fn(() => Promise.resolve());
+    const bar = Object.assign(document.createElement('roedy-notice-bar'), { refresh });
+    document.body.append(bar);
+    page.unhide();
+    expect(page.closed).toBeNull();
+    expect(localStorage.getItem(CLOSED_KEY)).toBeNull();
+    expect(refresh).toHaveBeenCalledOnce();
+    unwatch();
+    localStorage.setItem(CLOSED_KEY, '7');
+    window.dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY }));
+    expect(page.closed).toBeNull();
+    bar.remove();
+  });
+
+  it('drops “title required” from the server once a title was typed meanwhile', async () => {
+    mockApi({
+      'PUT admin/banner': [{ status: 422, body: { error: 'invalid', fields: { title: { code: 'required' } } } }],
+    });
+    const page = new BannerPage({ scrollTo: () => {} });
+    page.saved = { ...BANNER0, on: true, title: { en: 'News', de: '' } };
+    page.edits = { title_en: '' };
+    const saving = page.save();
+    page.edits = { title_en: 'Fresh news' };
+    await saving;
+    expect(page.errors.title_en).toBeUndefined();
+    expect(page.errors.title_de).toBeUndefined();
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
 });

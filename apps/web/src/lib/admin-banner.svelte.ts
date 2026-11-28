@@ -286,6 +286,8 @@ export class BannerPage {
       // Without storage nothing was remembered either.
     }
     this.closed = null;
+    // The bar on this page gets no `storage` event of its own change.
+    refreshNotices();
   }
 
   /** The changed fields as the server takes them. */
@@ -349,8 +351,12 @@ export class BannerPage {
     const found = errorsOf(error);
     const fields: BnErrors = {};
     for (const k of KEYS) {
-      if (found[k] && (found[k] === 'required' || (sent[k] !== undefined && this.draft[k] === sent[k])))
-        fields[k] = found[k];
+      // `required` only while both titles are still empty; other errors while the field still holds what was sent.
+      const still =
+        found[k] === 'required'
+          ? !this.draft.title_en.trim() && !this.draft.title_de.trim()
+          : sent[k] !== undefined && this.draft[k] === sent[k];
+      if (found[k] && still) fields[k] = found[k];
     }
     if (Object.keys(fields).length && !this.#disposed) {
       this.serverErrors = { ...this.serverErrors, ...fields };
@@ -416,6 +422,23 @@ export class BannerPage {
 
   dispose(): void {
     this.#disposed = true;
+  }
+
+  /**
+   * Follows the closed revision: the notice bar on this page (`dismiss`) and other tabs (`storage`). Returns the
+   * cleanup.
+   */
+  watchClosed(target: Pick<Window, 'addEventListener' | 'removeEventListener'> = globalThis.window): () => void {
+    const update = (event: Event) => {
+      if (event instanceof StorageEvent && event.key !== null && event.key !== CLOSED_KEY) return;
+      this.closed = closedRevision();
+    };
+    target.addEventListener('storage', update);
+    target.addEventListener('dismiss', update);
+    return () => {
+      target.removeEventListener('storage', update);
+      target.removeEventListener('dismiss', update);
+    };
   }
 }
 

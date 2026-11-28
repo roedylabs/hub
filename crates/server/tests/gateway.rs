@@ -1784,6 +1784,35 @@ async fn maintenance_mode_keeps_everyone_but_administrators_out() {
         started.elapsed()
     );
 
+    // A request whose session ends while it waits for the app is still
+    // stopped when maintenance mode goes on afterwards.
+    maintenance(&hub, json!({ "on": false })).await;
+    let late = hub.env.session_for("max").await;
+    let started = Instant::now();
+    let (waiting, _) = tokio::join!(hub.get("/example/slow?ms=5000", Some(&late)), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let reply = hub
+            .env
+            .as_user(&late, Method::POST, "/auth/logout", None)
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        maintenance(&hub, json!({ "on": true })).await
+    });
+    let (status, _, body) = json_of(waiting).await;
+    assert_eq!(
+        (status, &body),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            &json!({ "error": "maintenance" })
+        )
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+
     // Switched off wins over maintenance mode, for administrators too.
     switch(&hub, false).await;
     let (status, _, body) = hub.json("/example/whoami", Some(&hub.max)).await;
@@ -1805,7 +1834,13 @@ async fn maintenance_mode_keeps_everyone_but_administrators_out() {
         .await;
     assert_eq!(
         actions,
-        ["maintenance.on", "maintenance.off", "maintenance.on"]
+        [
+            "maintenance.on",
+            "maintenance.off",
+            "maintenance.on",
+            "maintenance.off",
+            "maintenance.on"
+        ]
     );
 }
 

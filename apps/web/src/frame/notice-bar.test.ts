@@ -174,12 +174,14 @@ describe('rows', () => {
   });
 
   it('writes the time, with the date when it is not today', () => {
-    const later = Date.parse('2026-11-28T19:30:00Z');
-    expect(timeText(later, NOW, 'en')).toBe(
-      new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(later),
+    // In local time, so that the day does not depend on the time zone of the machine.
+    const morning = new Date(2026, 10, 28, 9, 0).getTime();
+    const evening = new Date(2026, 10, 28, 21, 30).getTime();
+    expect(timeText(evening, morning, 'en')).toBe(
+      new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(evening),
     );
-    const tomorrow = later + 86_400_000;
-    expect(timeText(tomorrow, NOW, 'de')).toBe(
+    const tomorrow = new Date(2026, 10, 29, 21, 30).getTime();
+    expect(timeText(tomorrow, morning, 'de')).toBe(
       new Intl.DateTimeFormat('de', { dateStyle: 'medium', timeStyle: 'short' }).format(tomorrow),
     );
   });
@@ -294,6 +296,38 @@ describe('<roedy-notice-bar>', () => {
     await second;
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(rows(element)).toHaveLength(1);
+  });
+
+  it('keeps a closed banner closed in this page when storage refuses it, and says so', async () => {
+    mockNotices({ body: { maintenance: null, banner: BANNER } });
+    const element = await mount();
+    const dismissed = vi.fn();
+    document.addEventListener('dismiss', dismissed);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    shadow(element).querySelector<HTMLButtonElement>('[part="close"]')!.click();
+    expect(rows(element)).toEqual([]);
+    expect((dismissed.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ revision: 3 });
+    await element.refresh();
+    expect(rows(element)).toEqual([]);
+    document.removeEventListener('dismiss', dismissed);
+    vi.restoreAllMocks();
+  });
+
+  it('tells the page when the notices change, not at the first fetch', async () => {
+    const reply: { body: unknown } = { body: { maintenance: null, banner: null } };
+    mockNotices(reply);
+    const changed = vi.fn();
+    document.addEventListener('change', changed);
+    const element = await mount();
+    await element.refresh();
+    expect(changed).not.toHaveBeenCalled();
+    reply.body = { maintenance: MAINTENANCE, banner: null };
+    await element.refresh();
+    expect(changed).toHaveBeenCalledOnce();
+    expect((changed.mock.calls[0]?.[0] as Event).target).toBe(element);
+    document.removeEventListener('change', changed);
   });
 
   it('keeps what it shows when the hub does not answer', async () => {

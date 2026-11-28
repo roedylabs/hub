@@ -36,7 +36,8 @@ describe('Maintenance page', () => {
     expect(modeSwitch()).toHaveAttribute('aria-checked', 'false');
     expect(modeSwitch()).toHaveAccessibleDescription('Off. Everyone can sign in.');
     expect(notice('English')).toHaveValue('');
-    expect(notice('German')).toHaveAttribute('maxlength', '500');
+    // No native limit: it counts UTF-16 units, the server counts characters (the page checks those).
+    expect(notice('German')).not.toHaveAttribute('maxlength');
     expect(view.getByLabelText('Expected end')).toHaveAttribute('type', 'datetime-local');
     expect(view.getByRole('heading', { level: 2, name: 'Storage' })).toBeInTheDocument();
     expect(view.getByText('5 MB')).toBeInTheDocument();

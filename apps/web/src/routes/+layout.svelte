@@ -20,6 +20,8 @@
   at the top of every page but the error pages. In maintenance mode a signed-in
   account without administrator rights sees the maintenance page in place of
   everything else, with the administrators' notice, "Try again" and "Sign out".
+  When the bar's notices change, the configuration is loaded again (maintenance
+  mode began or ended); the maintenance page asks every minute.
 
   Toasts, the confirmation (`ui.ask`), a page's dialog (`ui.pageDialog`) and
   select list (`ui.pick`, mobile), the account menu and tooltips sit above
@@ -214,6 +216,19 @@
   /** The notice bar: on every page but the error pages and the maintenance page. */
   const noticeBar = $derived(!gatewayError && !page.error && !maintenancePage && session.status !== 'error');
 
+  /** Every so often on the maintenance page: whether maintenance mode has ended (the page has no notice bar). */
+  const MAINTENANCE_POLL_MS = 60_000;
+  $effect(() => {
+    if (!maintenancePage) return;
+    const timer = setInterval(() => void session.refreshConfig(), MAINTENANCE_POLL_MS);
+    return () => clearInterval(timer);
+  });
+
+  /** The notice bar fetched other notices: maintenance mode may have begun or ended, so the configuration again. */
+  function onNoticesChange(event: Event) {
+    if (event.target instanceof Element && event.target.localName === 'roedy-notice-bar') void session.refreshConfig();
+  }
+
   // ---- Shell of settings and administration ----
 
   /** Area of the address (`/account/…`, `/admin/…`); `null` for the other pages and the guest pages. */
@@ -362,7 +377,7 @@
   {#if !gatewayError && !page.error}<title>{title}</title>{/if}
 </svelte:head>
 
-<svelte:document onmousedown={onDocDown} />
+<svelte:document onmousedown={onDocDown} onchange={onNoticesChange} />
 <svelte:window onkeydown={onKey} />
 
 <!-- Page content; administration without admin rights "Access denied". -->

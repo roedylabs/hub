@@ -16,14 +16,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ago, DirtyBar, FirstLoad, Icon, ui } from '@roedy/ui';
-  import {
-    MaintenancePage,
-    MSG_MAX,
-    MT_LANGS,
-    messageErrorText,
-    sizeText,
-    type MtLang,
-  } from '#lib/admin-maintenance.svelte.ts';
+  import { MaintenancePage, MT_LANGS, messageErrorText, sizeText, type MtLang } from '#lib/admin-maintenance.svelte.ts';
   import { timeErrorText, whenText } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { scrollToSection } from '#lib/sections.ts';
@@ -132,7 +125,6 @@
               <textarea
                 {id}
                 rows={3}
-                maxlength={MSG_MAX}
                 placeholder={m.mt_msg_ph()}
                 value={p.draft[lang]}
                 class:bad={!!err}

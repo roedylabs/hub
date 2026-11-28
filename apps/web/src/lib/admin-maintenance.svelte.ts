@@ -150,7 +150,10 @@ export class MaintenancePage {
     const seq = ++this.#seq;
     try {
       const [mode, storage] = await this.loading.run(
-        Promise.all([api<MaintenanceMode>('GET', 'admin/maintenance'), api<StorageView>('GET', 'admin/storage')]),
+        // Behind the writes of an earlier visit of the page, so that it never shows a state older than they set.
+        queue(() =>
+          Promise.all([api<MaintenanceMode>('GET', 'admin/maintenance'), api<StorageView>('GET', 'admin/storage')]),
+        ),
       );
       if (seq !== this.#seq || this.#disposed) return;
       this.saved = mode;

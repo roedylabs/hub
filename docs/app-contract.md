@@ -261,10 +261,11 @@ off. While it is on:
   ([§ 5.5](#55-the-hubs-frame)) shows maintenance mode, in the hub and in
   every app's pages (administrators see it there with a link to manage it);
   `GET /api/v1/notices` ([§ 6](#6-browser-api-of-the-hub)) names it.
-- **Backend:** the internal API ([§ 7](#7-internal-api)), event deliveries
-  ([§ 10](#10-events)) and health checks go on. The app gets no event:
-  the hub keeps people out, and the app's background work (say sending
-  scheduled mail) continues.
+- **Backend:** the internal API ([§ 7](#7-internal-api)), the delivery of
+  events to the app ([§ 10](#10-events)) and health checks go on as
+  usual. There is no event about maintenance mode itself: the hub keeps
+  people out, and the app's background work (say sending scheduled mail)
+  continues.
 
 An app needs nothing special for this. Switching the app off
 ([§ 3.7](#37-switched-off)) takes precedence: then everyone, administrators
@@ -525,7 +526,10 @@ text wraps below the title.
 - **Attributes,** all optional: `theme` and `lang` as for the app switcher.
 - **Script interface:** the method `refresh()` (fetch the notices again; the
   bar does so by itself every 2 minutes while the page is visible, and when
-  the page becomes visible again or the browser comes back online).
+  the page becomes visible again or the browser comes back online); the
+  events `change` (bubbles) when a fetch brought other notices than before –
+  not after the first one – and `dismiss` (bubbles, `detail.revision`) when
+  someone closes the banner.
 - **Parts:** `notice` (each row), `link`, `close`.
 - **Closing:** a banner the administrators allow to be closed has a close
   button; it stays closed in this browser until the banner changes (the hub
