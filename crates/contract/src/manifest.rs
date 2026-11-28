@@ -550,13 +550,31 @@ pub fn is_update_url(url: &str) -> bool {
         return false;
     };
     let authority = rest.split(['/', '?']).next().unwrap_or_default();
-    let host = authority
-        .rsplit_once(':')
-        .filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit()) && !port.is_empty())
-        .map_or(authority, |(host, _)| host);
+    // `[IPv6]` or a name or IPv4 address, then optionally `:port`.
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(inner) => match inner.split_once(']') {
+            Some((ip, rest)) if ip.parse::<std::net::Ipv6Addr>().is_ok() => (ip, rest),
+            _ => return false,
+        },
+        None => match authority.split_once(':') {
+            Some((host, _)) => (host, &authority[host.len()..]),
+            None => (authority, ""),
+        },
+    };
+    let valid_host = authority.starts_with('[')
+        || (!host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')));
+    let valid_port = port.is_empty()
+        || port
+            .strip_prefix(':')
+            .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|digits| digits.parse::<u16>().ok())
+            .is_some_and(|port| port > 0);
     url.len() <= MAX_UPDATES_URL_LEN
-        && !host.is_empty()
-        && !authority.contains('@')
+        && valid_host
+        && valid_port
         && !url.contains(['#', '\\'])
         && !url.chars().any(|c| c.is_control() || c.is_whitespace())
 }
@@ -1042,6 +1060,7 @@ mod tests {
             "https://updates.example.com/app.json",
             "https://example.com:8443/feed?app=mail",
             "https://192.0.2.1/x",
+            "https://[2001:db8::1]:8443/feed.json",
         ] {
             assert!(is_update_url(url), "{url}");
         }
@@ -1050,6 +1069,14 @@ mod tests {
             "https:///app.json",
             "https://:443/app.json",
             "https://user:pw@example.com/",
+            "https://example.com:abc/feed.json",
+            "https://example.com:/feed.json",
+            "https://example.com:0/feed.json",
+            "https://example.com:65536/feed.json",
+            "https://example.com:1:2/feed.json",
+            "https://[not-an-ip]/feed.json",
+            "https://[2001:db8::1]x/feed.json",
+            "https://exa_mple.com/feed.json",
             "https://example.com/#x",
             "https://example.com/a b",
             "https://example.com/\\x",
