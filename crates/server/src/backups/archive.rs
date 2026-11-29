@@ -266,6 +266,8 @@ fn read_limited(
         left: Rc::clone(&left),
     });
     let (mut manifest, mut unpacked, mut database_seen) = (None::<Manifest>, None, false);
+    // A newer format, named only once the file proved intact.
+    let mut newer = false;
     let other_key = |manifest: &Option<Manifest>| {
         manifest
             .as_ref()
@@ -278,7 +280,11 @@ fn read_limited(
         }
         let path = entry.path().map_err(invalid)?.into_owned();
         if path == Path::new(MANIFEST) && manifest.is_none() {
-            manifest = Some(read_manifest(&mut entry)?);
+            match read_manifest(&mut entry) {
+                Ok(read) => manifest = Some(read),
+                Err(error) if error.downcast_ref() == Some(&Refused::Newer) => newer = true,
+                Err(error) => return Err(error),
+            }
         } else if path == Path::new(db::DB_FILE) && !database_seen {
             database_seen = true;
             if entry.size() > limit {
@@ -286,14 +292,14 @@ fn read_limited(
             }
             left.set(left.get().saturating_add(entry.size()));
             // Another key's database is not unpacked: its MAC cannot fit.
-            if !other_key(&manifest) {
+            if !newer && !other_key(&manifest) {
                 unpacked = Some(unpack(&mut entry, database, limit)?);
             }
         }
     }
     // The entries end before the gzip member does; CRC and length come
-    // after. Only an intact file names another key: a damaged one could
-    // just as well have a damaged manifest.
+    // after. Only an intact file names a newer format or another key: a
+    // damaged one could just as well have a damaged manifest.
     let mut rest = tar.into_inner();
     io::copy(&mut rest, &mut io::sink()).map_err(invalid)?;
     // One gzip member and nothing after it.
@@ -306,6 +312,7 @@ fn read_limited(
     if trailing {
         return Err(invalid("bytes after the end of the backup"));
     }
+    anyhow::ensure!(!newer, Refused::Newer);
     anyhow::ensure!(!other_key(&manifest), Refused::OtherKey);
     let (Some(manifest), Some((partial, digest))) = (manifest, unpacked) else {
         return Err(Refused::Invalid.into());
@@ -491,7 +498,9 @@ mod tests {
             assert!(!target.exists(), "at {cut}");
         }
         // One bit flipped anywhere: the manifest, the data, the checksum.
-        for at in (10..good.len()).step_by(7).chain([good.len() - 5]) {
+        // Every byte after gzip's 10-byte header, whose time and system
+        // fields no checksum covers.
+        for at in 10..good.len() {
             let mut bad = good.clone();
             bad[at] ^= 1;
             fs::write(&archive, &bad).unwrap();
