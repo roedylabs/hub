@@ -19,14 +19,14 @@
 use std::{
     cell::Cell,
     fs::{self, File},
-    io::{self, Read, Write as _},
+    io::{self, BufRead as _, BufReader, Read, Write as _},
     path::{Path, PathBuf},
     rc::Rc,
 };
 
 use anyhow::Context as _;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use flate2::{Compression, bufread, write::GzEncoder};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -262,7 +262,7 @@ fn read_limited(
 ) -> anyhow::Result<Manifest> {
     let left = Rc::new(Cell::new(OVERHEAD));
     let mut tar = tar::Archive::new(Budgeted {
-        inner: GzDecoder::new(archive),
+        inner: bufread::GzDecoder::new(BufReader::new(archive)),
         left: Rc::clone(&left),
     });
     let (mut manifest, mut unpacked, mut database_seen) = (None::<Manifest>, None, false);
@@ -294,7 +294,18 @@ fn read_limited(
     // The entries end before the gzip member does; CRC and length come
     // after. Only an intact file names another key: a damaged one could
     // just as well have a damaged manifest.
-    io::copy(&mut tar.into_inner(), &mut io::sink()).map_err(invalid)?;
+    let mut rest = tar.into_inner();
+    io::copy(&mut rest, &mut io::sink()).map_err(invalid)?;
+    // One gzip member and nothing after it.
+    let trailing = !rest
+        .inner
+        .into_inner()
+        .fill_buf()
+        .map_err(invalid)?
+        .is_empty();
+    if trailing {
+        return Err(invalid("bytes after the end of the backup"));
+    }
     anyhow::ensure!(!other_key(&manifest), Refused::OtherKey);
     let (Some(manifest), Some((partial, digest))) = (manifest, unpacked) else {
         return Err(Refused::Invalid.into());
@@ -314,9 +325,13 @@ struct Format {
 fn read_manifest(entry: impl Read) -> anyhow::Result<Manifest> {
     let mut text = Vec::new();
     entry
-        .take(MAX_MANIFEST)
+        .take(MAX_MANIFEST + 1)
         .read_to_end(&mut text)
         .map_err(invalid)?;
+    // Longer is no manifest, not one cut off at the limit.
+    if text.len() as u64 > MAX_MANIFEST {
+        return Err(invalid("manifest larger than the limit"));
+    }
     let Format { format } = serde_json::from_slice(&text).map_err(invalid)?;
     anyhow::ensure!(format <= FORMAT, Refused::Newer);
     anyhow::ensure!(format == FORMAT, Refused::Invalid);
@@ -434,7 +449,7 @@ mod tests {
     fn holds_the_manifest_and_the_database_at_the_top() {
         let tmp = tempfile::tempdir().unwrap();
         let archive = packed(tmp.path(), &SecretKey::random().unwrap(), DATA);
-        let mut tar = tar::Archive::new(GzDecoder::new(File::open(archive).unwrap()));
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(File::open(archive).unwrap()));
         let names: Vec<String> = tar
             .entries()
             .unwrap()
@@ -512,6 +527,28 @@ mod tests {
         // The same entries are fine.
         pack(&path, &[(MANIFEST, &good), (db::DB_FILE, DATA)]).unwrap();
         read(&path, &target, &secrets).unwrap();
+    }
+
+    #[test]
+    fn refuses_anything_after_the_backup_and_an_oversized_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let secrets = SecretKey::random().unwrap();
+        let archive = packed(tmp.path(), &secrets, DATA);
+        let target = tmp.path().join("target");
+        let mut longer = fs::read(&archive).unwrap();
+        longer.extend_from_slice(b"junk");
+        fs::write(&archive, &longer).unwrap();
+        assert_eq!(refused(read(&archive, &target, &secrets)), Refused::Invalid);
+        assert!(!target.exists());
+
+        let mut padded = json(&signed(&secrets, DATA));
+        padded.resize(MAX_MANIFEST as usize, b' ');
+        pack(&archive, &[(MANIFEST, &padded), (db::DB_FILE, DATA)]).unwrap();
+        read(&archive, &target, &secrets).unwrap();
+        fs::remove_file(&target).unwrap();
+        padded.push(b'x');
+        pack(&archive, &[(MANIFEST, &padded), (db::DB_FILE, DATA)]).unwrap();
+        assert_eq!(refused(read(&archive, &target, &secrets)), Refused::Invalid);
     }
 
     #[test]

@@ -51,7 +51,7 @@ use crate::{
         self, migrations,
         repo::{
             audit_log::{self, Entry},
-            events::{self, Kind},
+            events::{self, Kind, Reason},
             users,
         },
     },
@@ -219,13 +219,15 @@ fn open_checked(database: &Path) -> anyhow::Result<Connection> {
 /// Settings that belong to the running installation, not to its data.
 const LIVE_SETTINGS: [&str; 3] = [maintenance::KEY, KEY, ATTEMPTED_AT];
 
-/// Tables taken from the live state as a whole: the history, and the keys
-/// the apps and browsers hold right now.
-const LIVE_TABLES: [&str; 4] = [
+/// Tables taken from the live state as a whole: the history, the keys the
+/// apps and browsers hold right now, and the numbering of removed apps
+/// (only ever grows).
+const LIVE_TABLES: [&str; 5] = [
     "audit_log",
     "signing_keys",
     "acme_accounts",
     "tls_certificates",
+    "removed_app_seqs",
 ];
 
 /// Prepares the working copy (see the module): sessions, links from mails,
@@ -242,6 +244,10 @@ fn finish(
     let tx = copy.transaction()?;
     // The references are checked at the commit, after every table is in.
     tx.pragma_update(None, "defer_foreign_keys", true)?;
+    let live_sessions: Vec<(String, String)> = live
+        .prepare("SELECT id, user_id FROM sessions")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     // All sessions end, otherwise those ended since the backup would be
     // valid again; only the administrator's stays, if their account is
     // active in the backup.
@@ -289,6 +295,7 @@ fn finish(
     keep_pairing(&tx, live)?;
     keep_tokens(&tx, live)?;
     restart_events(&tx, live)?;
+    revoke_ended(&tx, &live_sessions)?;
     // Entries of people the backup does not know keep the name, but lose
     // the reference, as after deleting a user.
     tx.execute(
@@ -435,13 +442,19 @@ fn keep_tokens(copy: &Connection, live: &Connection) -> rusqlite::Result<()> {
 }
 
 /// Every paired app's stream continues after a gap, with `hub.restored`
-/// (see the module). The backup's events were numbered again in the live
-/// state since; none of them is delivered.
+/// (see the module), above the highest `seq` given out: live, in the
+/// backup, or before the app was removed since. The backup's events were
+/// numbered again in the live state since; none of them is delivered.
 fn restart_events(copy: &Connection, live: &Connection) -> rusqlite::Result<()> {
     let last = |conn: &Connection| -> rusqlite::Result<HashMap<String, i64>> {
-        conn.prepare("SELECT app_id, last_seq FROM event_delivery")?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect()
+        conn.prepare(
+            "SELECT app_id, max(last_seq) FROM \
+             (SELECT app_id, last_seq FROM event_delivery \
+              UNION ALL SELECT app_id, last_seq FROM removed_app_seqs) \
+             GROUP BY app_id",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
     };
     let (in_live, in_copy) = (last(live)?, last(copy)?);
     copy.execute("DELETE FROM events", [])?;
@@ -458,6 +471,22 @@ fn restart_events(copy: &Connection, live: &Connection) -> rusqlite::Result<()> 
             (&app, highest + 1),
         )?;
         events::append(copy, &app, Kind::HubRestored, &json!({}))?;
+    }
+    Ok(())
+}
+
+/// `session.revoked` after `hub.restored` for every session the restore
+/// ended whose user is still there: an app's reconciliation lists no
+/// sessions, and a request with an identity from before the restore must
+/// not set up state for a session it did not learn had ended (contract
+/// § 10.2, requests racing with events). Deleted users get nothing more.
+fn revoke_ended(copy: &Connection, live_sessions: &[(String, String)]) -> rusqlite::Result<()> {
+    let users: HashSet<String> = ids(copy, "SELECT id FROM users")?.into_iter().collect();
+    let kept: HashSet<String> = ids(copy, "SELECT id FROM sessions")?.into_iter().collect();
+    for (sid, sub) in live_sessions {
+        if users.contains(sub) && !kept.contains(sid) {
+            events::session_revoked(copy, sub, sid, Reason::Revoked)?;
+        }
     }
     Ok(())
 }
@@ -543,6 +572,29 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// An app removed since the backup and back with it continues above the
+    /// numbers it had before the removal.
+    #[test]
+    fn a_removed_app_keeps_its_numbering() {
+        let (live, copy) = (conn(), conn());
+        let app = paired(&live, "mail", 1);
+        copy_rows(&live, &copy, "apps", "id = ?1", &[&app]).unwrap();
+        events::user_locked(&copy, "u1").unwrap();
+        for _ in 0..3 {
+            events::user_locked(&live, "u1").unwrap();
+        }
+        assert!(crate::db::repo::apps::delete(&live, &app).unwrap());
+        assert_eq!(
+            ids(&live, "SELECT app_id FROM event_delivery").unwrap(),
+            [] as [String; 0]
+        );
+
+        restart_events(&copy, &live).unwrap();
+
+        let state = events::state(&copy, &app).unwrap().unwrap();
+        assert_eq!((state.last_seq, state.delivered_seq), (5, 4));
     }
 
     /// Deleted stays deleted, and whoever the backup does not know counts as

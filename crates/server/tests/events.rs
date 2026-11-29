@@ -847,6 +847,9 @@ async fn a_restore_makes_the_apps_reconcile() {
     hub.admin(Method::POST, &format!("/users/{eva}/lock"), None)
         .await;
     assert_eq!(arrived(example, 3, 1).await, [of_user("user.locked", &eva)]);
+    // Max's session ends with the restore.
+    hub.env.session_for("max").await;
+    let max = hub.user_id("max").await;
     let reply = hub
         .admin(
             Method::PUT,
@@ -861,15 +864,15 @@ async fn a_restore_makes_the_apps_reconcile() {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 
-    // 5 stays empty; 6 shows the gap, the catch-up answers 410 after 5.
-    assert_eq!(
-        arrived(example, 4, 2).await,
-        [("hub.restored".to_owned(), json!({}))]
-    );
-    assert_eq!(example.highest_seq(), 6);
+    // 5 stays empty; 6 shows the gap, the catch-up answers 410 after 5; then
+    // the end of the sessions the restore ended (Anna's stays).
+    let after = arrived(example, 4, 3).await;
+    assert_eq!(after[0], ("hub.restored".to_owned(), json!({})));
+    assert!(revoked(&after[1], &max, "revoked"), "{after:?}");
+    assert_eq!(after.len(), 2);
     assert_eq!(example.resumed_after(), Some(5));
     let state = hub.state(&hub.app_id).await;
-    assert_eq!((state.last_seq, state.delivered_seq), (6, 6));
+    assert_eq!((state.last_seq, state.delivered_seq), (7, 7));
     // The app still reaches the hub with its secret, and the restored state
     // has Eva unlocked.
     let user = example.user(&eva).await.unwrap();

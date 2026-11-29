@@ -473,7 +473,12 @@ export class MaintenancePage {
       if (own === this.#scheduleSeq && !this.#disposed) this.backupsView = next;
     } catch (error) {
       if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
-      if (own === this.#scheduleSeq) void this.#refreshBackups();
+      // Back to what was confirmed before, so that nothing unsaved looks saved; then the server's state.
+      if (own === this.#scheduleSeq && this.backupsView) {
+        const { auto, every, keep } = view;
+        this.backupsView = { ...this.backupsView, auto, every, keep };
+        void this.#refreshBackups();
+      }
     } finally {
       if (own === this.#scheduleSeq) this.scheduling = false;
     }

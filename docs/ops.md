@@ -519,8 +519,9 @@ then nothing changes. Afterwards:
   (the running app has the newer secret) and the Stalwart tokens of accounts that exist in both (the server rotated
   them since). A user deleted since the backup stays deleted, and a user created since then counts as deleted for
   the apps (`410 user_deleted`); an app paired since the backup has to pair again.
-- Each paired app's event stream jumps past the highest number given out and continues with `hub.restored`. The app
-  sees the gap, catches up, gets `410 events_expired` and reconciles with the restored state
+- Each paired app's event stream jumps past the highest number given out (also to an app removed since) and
+  continues with `hub.restored`, followed by `session.revoked` for every session the restore ended. The app sees the
+  gap, catches up, gets `410 events_expired` and reconciles with the restored state
   ([app contract › Delivery](app-contract.md#101-delivery)), so it never acts on events it already processed.
 
 Check the restored data, then turn maintenance mode off.
@@ -581,8 +582,8 @@ is lost: sessions and links from mails of that time are valid again, and apps pa
 again. Unlike the restore in the app, the script cannot see the live state: the apps have processed events the
 restored hub will number anew; an app acknowledges a number it has already processed without acting on it
 ([app contract › Delivery](app-contract.md#101-delivery)), so it misses the changes behind them until the hub's
-numbering has passed its position. Where the hub starts afterwards, restore the same backup once more in the app
-(Administration › Maintenance) to make the apps reconcile.
+numbering has passed its position. Prefer the restore in the app whenever the hub runs; after this script, nothing
+makes the apps reconcile.
 
 ## Updates
 

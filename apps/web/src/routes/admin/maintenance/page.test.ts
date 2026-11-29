@@ -328,4 +328,19 @@ describe('Maintenance page', () => {
       ['PUT', 'admin/backups/schedule', { auto: false }],
     ]);
   });
+
+  it('shows the saved schedule again when a change fails', async () => {
+    const view = renderPage(OFF, {
+      'PUT admin/backups/schedule': [{ status: 500, body: { error: 'internal' } }],
+      'GET admin/backups': [{ body: BACKUPS }, { status: 500, body: { error: 'internal' } }],
+    });
+    await loaded();
+    const auto = view.getByRole('switch', { name: 'Back up automatically' });
+    await fireEvent.click(auto);
+    expect(auto).toHaveAttribute('aria-checked', 'false');
+    await vi.waitFor(() => expect(auto).toHaveAttribute('aria-checked', 'true'));
+    await vi.waitFor(() => expect(view.calls.filter((c) => c.path === 'admin/backups')).toHaveLength(2));
+    expect(auto).toHaveAttribute('aria-checked', 'true');
+    expect(ui.toast?.text).toBeTruthy();
+  });
 });

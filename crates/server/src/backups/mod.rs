@@ -279,14 +279,36 @@ impl Backups {
     /// Makes the finished file `name` from `work` visible. The file is
     /// already on disk ([`archive::write`]); the directory follows so that
     /// after a power failure retention has not deleted the last real backup.
-    /// Some file systems refuse this; the backup is there anyway.
-    fn publish(&self, work: &Workspace, name: &str, size: u64) -> anyhow::Result<Backup> {
+    /// `durable` is `false` if syncing the directory failed: the backup is
+    /// there, but retention waits for one that is surely on disk. A file
+    /// system that cannot sync directories at all does not count as a
+    /// failure.
+    fn publish(&self, work: &Workspace, name: &str, size: u64) -> anyhow::Result<Published> {
         fs::rename(work.path().join(name), self.dir.join(name))?;
-        if let Err(error) = fs::File::open(&self.dir).and_then(|dir| dir.sync_all()) {
-            tracing::warn!("backup directory not synced: {error}");
-        }
-        Backup::parse(name, size).context("backup name not readable")
+        let durable = match fs::File::open(&self.dir).and_then(|dir| dir.sync_all()) {
+            Ok(()) => true,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
+                ) =>
+            {
+                true
+            }
+            Err(error) => {
+                tracing::warn!("backup directory not synced, old backups stay: {error}");
+                false
+            }
+        };
+        let backup = Backup::parse(name, size).context("backup name not readable")?;
+        Ok(Published { backup, durable })
     }
+}
+
+/// A new backup and whether it is surely on disk ([`Backups::publish`]).
+pub struct Published {
+    pub backup: Backup,
+    pub durable: bool,
 }
 
 /// Directory for intermediate files next to the backups, on the same volume;
@@ -327,7 +349,7 @@ fn key_mark(secrets: &SecretKey) -> String {
 /// Creates a backup; the caller holds the lock from [`Backups::try_begin`].
 /// The shared connection is only busy for the snapshot; packing runs
 /// alongside.
-pub async fn create(state: &AppState, auto: bool) -> anyhow::Result<Backup> {
+pub async fn create(state: &AppState, auto: bool) -> anyhow::Result<Published> {
     let backups = state.backups.clone();
     let work = db::blocking(move || Workspace::new(&backups)).await?;
     let at = Timestamp::now();
@@ -358,17 +380,14 @@ pub fn last_run(conn: &Connection, list: &[Backup]) -> anyhow::Result<Option<Tim
     Ok(attempted.max(newest))
 }
 
-/// The settings, if the scheduled backup is due. Before setup there is
-/// nothing to back up.
-fn due(conn: &Connection, backups: &Backups, now: Timestamp) -> anyhow::Result<Option<Settings>> {
+/// Whether the scheduled backup is due at `now`, after the backups in
+/// `list`. Before setup there is nothing to back up.
+fn due(conn: &Connection, list: &[Backup], now: Timestamp) -> anyhow::Result<bool> {
     let settings = load(conn)?;
-    // An unreadable directory should be reported by the attempt, not this
-    // query.
-    let list = backups.list().unwrap_or_default();
     let due = settings
-        .next_at(last_run(conn, &list)?, now)
+        .next_at(last_run(conn, list)?, now)
         .is_some_and(|next| next <= now);
-    Ok((due && users::admin_exists(conn)?).then_some(settings))
+    Ok(due && users::admin_exists(conn)?)
 }
 
 /// The job: backs up when due. A failed attempt counts too, otherwise it
@@ -376,11 +395,17 @@ fn due(conn: &Connection, backups: &Backups, now: Timestamp) -> anyhow::Result<O
 /// scheduled time.
 pub async fn scheduled(state: &AppState) -> anyhow::Result<()> {
     let now = Timestamp::now();
-    let backups = state.backups.clone();
-    let settings = db::call(&state.db, move |conn| due(conn, &backups, now)).await?;
-    let Some(settings) = settings else {
+    // Off: no look at the directory at all.
+    if !db::call(&state.db, |conn| Ok(load(conn)?.auto)).await? {
         return Ok(());
-    };
+    }
+    // The directory on a blocking thread, not the database's: the volume
+    // may be slow. An unreadable one is reported by the attempt.
+    let backups = state.backups.clone();
+    let list = db::blocking(move || Ok(backups.list().unwrap_or_default())).await?;
+    if !db::call(&state.db, move |conn| due(conn, &list, now)).await? {
+        return Ok(());
+    }
     // If one is already running, the scheduled one follows a minute later.
     let Some(_running) = state.backups.try_begin() else {
         return Ok(());
@@ -390,19 +415,24 @@ pub async fn scheduled(state: &AppState) -> anyhow::Result<()> {
     })
     .await?;
     match create(state, true).await {
-        Ok(backup) => created(state, &backup, settings.keep).await,
+        Ok(published) => created(state, &published).await,
         Err(error) => failed(state, &error).await,
     }
 }
 
-/// Retention and audit log after a scheduled backup.
-async fn created(state: &AppState, backup: &Backup, keep_days: u32) -> anyhow::Result<()> {
-    let (at, size) = (backup.at, backup.size);
-    let backups = state.backups.clone();
-    match db::blocking(move || Ok(backups.prune(keep_days, at)?)).await {
-        Ok(0) => {}
-        Ok(deleted) => tracing::info!(deleted, "old backups deleted"),
-        Err(error) => tracing::warn!("old backups not deleted: {error:#}"),
+/// Retention and audit log after a scheduled backup. The retention is the
+/// one saved now, not when the backup began: extended meanwhile, it keeps
+/// more.
+async fn created(state: &AppState, published: &Published) -> anyhow::Result<()> {
+    let (at, size) = (published.backup.at, published.backup.size);
+    if published.durable {
+        let keep_days = db::call(&state.db, |conn| Ok(load(conn)?.keep)).await?;
+        let backups = state.backups.clone();
+        match db::blocking(move || Ok(backups.prune(keep_days, at)?)).await {
+            Ok(0) => {}
+            Ok(deleted) => tracing::info!(deleted, "old backups deleted"),
+            Err(error) => tracing::warn!("old backups not deleted: {error:#}"),
+        }
     }
     db::call(&state.db, move |conn| {
         audit_log::insert(

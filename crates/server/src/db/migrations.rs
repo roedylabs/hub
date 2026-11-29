@@ -147,6 +147,7 @@ mod tests {
                 "pairing_codes",
                 "password_resets",
                 "recovery_codes",
+                "removed_app_seqs",
                 "schema_migrations",
                 "sessions",
                 "signing_keys",

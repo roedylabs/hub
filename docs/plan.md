@@ -1245,7 +1245,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        Done: Mail's backups (`backups/*`, `api/backups`, `jobs/backup`)
        for the hub's own database under Administration › Maintenance ›
        Backups: daily or weekly with retention of 7, 30 or 90 days (in
-       `app_settings`, no new table), "Back up now", list, download and
+       `app_settings`), "Back up now", list, download and
        delete; the files in `/data/backups` are the list. A `.tar.gz` with
        the database (SQLite's online backup API) and `manifest.json` with an
        HMAC of the instance key; `secret.key` never goes in, and only
@@ -1261,8 +1261,13 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        tokens of accounts in both; deletions stay final and users created
        since the backup count as deleted. The open point of the apps'
        event position is solved for it: every paired app's `seq` jumps past
-       the highest given out and continues with `hub.restored` (contract
-       § 10.1, § 10.2), so the app catches up, gets `410` and reconciles.
+       the highest given out (removed apps keep theirs in
+       `removed_app_seqs`, in `0001_init.sql`) and continues with
+       `hub.restored` and a `session.revoked` per session the restore ended
+       (contract § 10.1, § 10.2), so the app catches up, gets `410` and
+       reconciles. Scheduled backups list the directory off the database
+       thread, prune with the retention saved at that moment, and only
+       after the directory was synced.
        Audit `backups.create`, `.auto`, `.failed`, `.download`, `.delete`,
        `.restore`, `.schedule`; the backups' share under Storage. No
        notification for a failed backup yet (Mail had a system notice; a

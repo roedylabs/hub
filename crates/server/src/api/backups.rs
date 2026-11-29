@@ -153,7 +153,9 @@ async fn create(
     let guard = state.backups.try_begin().ok_or_else(running)?;
     let backup = tokio::spawn(async move {
         let _running = guard;
-        let result = backups::create(&state, false).await;
+        let result = backups::create(&state, false)
+            .await
+            .map(|published| published.backup);
         let audit = match &result {
             Ok(backup) => entry(Category::System, "backups.create", &user, ip)
                 .details(json!({ "size": backup.size })),

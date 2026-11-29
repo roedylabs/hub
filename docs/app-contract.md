@@ -1302,8 +1302,12 @@ The app verifies it as in [§ 4.3](#43-verification) with `typ` =
   one number empty, and continues with `hub.restored`. The gap makes the app
   catch up; the hub answers `410 events_expired`, and the app reconciles with
   the restored state ([§ 10.3](#103-catching-up)). Events the app processed
-  before are never numbered again, so its position is never ahead of the
-  hub's.
+  before are never numbered again (also for an app removed since and back
+  with the backup), so its position is never ahead of the hub's. After
+  `hub.restored` follows a `session.revoked` (`reason` `revoked`) for every
+  session the restore ended whose user still exists: reconciliation lists
+  no sessions, and the rule for [requests racing with
+  events](#102-event-types) then holds for those sessions as well.
 - **At least once:** an event can arrive more than once. The app stores the
   highest `seq` it has processed and acknowledges anything at or below it
   without acting again.
