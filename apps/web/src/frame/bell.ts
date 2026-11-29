@@ -199,7 +199,7 @@ export class RoedyNotificationBell extends HTMLElement {
   #loading: Promise<void> | null = null;
   #again = false;
   #open = false;
-  /** Counts from the server so far (stream or list): an optimistic change before the latest one is in it. */
+  /** Counts from the server so far (stream, list, read answers): an optimistic change before the latest one is in it. */
   #counted = 0;
   /** The pointer is down on the button. */
   #pressing = false;
@@ -393,6 +393,12 @@ export class RoedyNotificationBell extends HTMLElement {
 
   #messages(): BellMessages {
     return BELL_MESSAGES[this.#locale()];
+  }
+
+  /** A count the server answered (a read or "all read"): the base later rollbacks keep. */
+  #serverCount(unread: number) {
+    this.#counted += 1;
+    this.#setUnread(unread);
   }
 
   #setUnread(unread: number) {
@@ -695,7 +701,7 @@ export class RoedyNotificationBell extends HTMLElement {
         .then(async (response) => {
           if (!response.ok) return failed();
           const unread = ((await response.json()) as { unread?: unknown }).unread;
-          if (typeof unread === 'number') this.#setUnread(unread);
+          if (typeof unread === 'number') this.#serverCount(unread);
         })
         .catch(failed);
     }
@@ -715,7 +721,7 @@ export class RoedyNotificationBell extends HTMLElement {
     try {
       const response = await request(READ_URL, { method: 'POST', body: JSON.stringify({ all: true }) });
       const unread = response.ok ? ((await response.json()) as { unread?: unknown }).unread : null;
-      if (typeof unread === 'number') this.#setUnread(unread);
+      if (typeof unread === 'number') this.#serverCount(unread);
       else void this.refresh();
     } catch {
       void this.refresh();
