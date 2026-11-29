@@ -349,6 +349,47 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).map((r) => r.className + (r.querySelector('.dot') ? '+dot' : ''))).toEqual(['row', 'row']);
   });
 
+  it('a failed read sent after "mark all as read" stays retryable', async () => {
+    const one = { ...LIST, notifications: [{ ...LIST.notifications[1]!, link: null }], unread: 1 };
+    const fresh = {
+      ...LIST,
+      notifications: [
+        { ...LIST.notifications[0]!, link: null },
+        { ...one.notifications[0]!, read: true },
+      ],
+      unread: 1,
+    };
+    const answers: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') return new Promise<Response>((resolve) => answers.push(resolve));
+      gets += 1;
+      const body = gets === 1 ? one : gets === 2 ? fresh : null;
+      return Promise.resolve(new Response(body && JSON.stringify(body), { status: body ? 200 : 500 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    // "Mark all as read" is sent, its answer delayed.
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    // A new one arrives and shows; it is opened, its read sent.
+    for (const listener of live.listeners) listener(1);
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2']);
+    rows(bell)[0]!.querySelector<HTMLElement>('button.open')!.click();
+    expect(bell.unread).toBe(0);
+    // The late answer of "all", then the failed read; the refresh fails too.
+    answers[0]!(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
+    await settle();
+    answers[1]!(new Response(null, { status: 500 }));
+    await settle();
+    expect(bell.unread).toBe(1);
+    expect(rows(bell)[0]!.classList.contains('unread')).toBe(true);
+    // Opening it again sends the read again.
+    rows(bell)[0]!.querySelector<HTMLElement>('button.open')!.click();
+    expect(answers).toHaveLength(3);
+  });
+
   it('a press with another button, or one released, leaves Tab to the button closing the panel', async () => {
     mockHub([{ status: 200, body: LIST }]);
     const bell = await mount();

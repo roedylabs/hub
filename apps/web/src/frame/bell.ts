@@ -201,8 +201,10 @@ export class RoedyNotificationBell extends HTMLElement {
   #open = false;
   /** Counts from the server so far (stream, list, read answers): an optimistic change before the latest one is in it. */
   #counted = 0;
-  /** `#counted` when "Mark all as read" last went through. */
-  #allReadAt = 0;
+  /** Read requests so far (single and "all"), in the order they were sent. */
+  #reads = 0;
+  /** The latest "Mark all as read" that went through, as its number in `#reads`: it covers the reads sent before it. */
+  #allReadUpTo = 0;
   /** The pointer is down on the button. */
   #pressing = false;
   #known: Set<string> | null = null;
@@ -687,15 +689,20 @@ export class RoedyNotificationBell extends HTMLElement {
       this.#markRow(row);
       this.#setUnread(Math.max(0, this.#unread - 1));
       const counted = this.#counted;
+      const sent = ++this.#reads;
       // `keepalive`: the request outlives the navigation the link starts.
       // Failed: unread again, and the server's state. The count back as
       // well (a refresh that fails too keeps what is shown) – unless a
       // count from the server replaced the optimistic one meanwhile.
       const failed = () => {
-        // "Mark all as read" went through since: read on the server anyway.
-        if (item.read && this.#allReadAt <= counted) {
+        // A "Mark all as read" sent after it went through: read on the server anyway.
+        if (item.read && this.#allReadUpTo < sent) {
           item.read = false;
-          if (this.#counted === counted) this.#setUnread(this.#unread + 1);
+          // At least the unread rows shown, whatever counts came meanwhile.
+          const view = this.#view;
+          const shown = view.kind === 'ready' ? view.items.filter((n) => !n.read).length : 1;
+          const back = this.#counted === counted ? this.#unread + 1 : this.#unread;
+          this.#setUnread(Math.max(back, shown));
           if (this.#open) this.#render('keep');
         }
         void this.refresh();
@@ -721,12 +728,13 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#setUnread(0);
     this.#renderHead();
     if (hadFocus) this.#pop.focus();
+    const sent = ++this.#reads;
     try {
       const response = await request(READ_URL, { method: 'POST', body: JSON.stringify({ all: true }) });
       const unread = response.ok ? ((await response.json()) as { unread?: unknown }).unread : null;
       if (typeof unread === 'number') {
         this.#serverCount(unread);
-        this.#allReadAt = this.#counted;
+        this.#allReadUpTo = Math.max(this.#allReadUpTo, sent);
       } else void this.refresh();
     } catch {
       void this.refresh();
