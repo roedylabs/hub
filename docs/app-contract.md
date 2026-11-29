@@ -1305,8 +1305,9 @@ The app verifies it as in [§ 4.3](#43-verification) with `typ` =
   before are never numbered again (also for an app removed since and back
   with the backup), so its position is never ahead of the hub's. After
   `hub.restored` follows a `session.revoked` (`reason` `revoked`) for every
-  session the restore ended whose user still exists: reconciliation lists
-  no sessions, and the rule for [requests racing with
+  session the restore ended whose user still exists, and again every
+  `session.revoked` the app had not acknowledged: reconciliation lists no
+  sessions, and the rule for [requests racing with
   events](#102-event-types) then holds for those sessions as well.
 - **At least once:** an event can arrive more than once. The app stores the
   highest `seq` it has processed and acknowledges anything at or below it

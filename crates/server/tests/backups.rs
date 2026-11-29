@@ -253,6 +253,17 @@ async fn the_schedule_changes_the_given_fields() {
         (&view["auto"], &view["every"], &view["keep"]),
         (&json!(true), &json!("weekly"), &json!(90))
     );
+    // Not while the job applies the retention it read before.
+    let retention = t.env.state.backups.retention().await;
+    let waiting = tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        schedule(json!({ "keep": 7 })),
+    )
+    .await;
+    assert!(waiting.is_err(), "the change waits for the retention");
+    drop(retention);
+    let view = schedule(json!({ "keep": 90 })).await.json();
+    assert_eq!(view["keep"], 90);
     // Unchanged: no entry.
     schedule(json!({ "keep": 90 })).await;
     let actions = t.env.audit_actions().await;

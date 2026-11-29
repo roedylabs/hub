@@ -694,6 +694,8 @@
   "mt_bk_keep_title": "Aufbewahren",
   "mt_bk_keep_desc": "Ältere automatische Sicherungen werden gelöscht; manuelle bleiben, bis Sie sie löschen.",
   "mt_bk_keep_days": "{n} Tage",
+  "mt_bk_schedule_unknown": "Der Zeitplan ließ sich nicht laden, eine Änderung ist vielleicht nicht gespeichert.",
+  "mt_bk_schedule_retry": "Erneut versuchen",
   "mt_st_backups": "Sicherungen",
   "mt_st_backups_none": "Keine Sicherungen",
   "mt_st_backups_one": "1 Sicherung",

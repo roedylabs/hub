@@ -295,7 +295,7 @@ fn finish(
     keep_pairing(&tx, live)?;
     keep_tokens(&tx, live)?;
     restart_events(&tx, live)?;
-    revoke_ended(&tx, &live_sessions)?;
+    revoke_ended(&tx, live, &live_sessions)?;
     // Entries of people the backup does not know keep the name, but lose
     // the reference, as after deleting a user.
     tx.execute(
@@ -457,6 +457,18 @@ fn restart_events(copy: &Connection, live: &Connection) -> rusqlite::Result<()> 
         .collect()
     };
     let (in_live, in_copy) = (last(live)?, last(copy)?);
+    // Apps the backup does not have leave with the restore like a removal:
+    // their numbering stays for a later restore of a backup that has them.
+    let known: HashSet<String> = ids(copy, "SELECT id FROM apps")?.into_iter().collect();
+    for (app, seq) in &in_live {
+        if !known.contains(app) && *seq > 0 {
+            copy.execute(
+                "INSERT INTO removed_app_seqs (app_id, last_seq) VALUES (?1, ?2) \
+                 ON CONFLICT (app_id) DO UPDATE SET last_seq = max(last_seq, excluded.last_seq)",
+                (app, seq),
+            )?;
+        }
+    }
     copy.execute("DELETE FROM events", [])?;
     copy.execute("DELETE FROM event_delivery", [])?;
     for app in events::paired_apps(copy)? {
@@ -479,13 +491,47 @@ fn restart_events(copy: &Connection, live: &Connection) -> rusqlite::Result<()> 
 /// ended whose user is still there: an app's reconciliation lists no
 /// sessions, and a request with an identity from before the restore must
 /// not set up state for a session it did not learn had ended (contract
-/// § 10.2, requests racing with events). Deleted users get nothing more.
-fn revoke_ended(copy: &Connection, live_sessions: &[(String, String)]) -> rusqlite::Result<()> {
+/// § 10.2, requests racing with events). Likewise the live state's
+/// `session.revoked` an app has not acknowledged yet, which the restore
+/// would otherwise drop. Deleted users get nothing more.
+fn revoke_ended(
+    copy: &Connection,
+    live: &Connection,
+    live_sessions: &[(String, String)],
+) -> rusqlite::Result<()> {
     let users: HashSet<String> = ids(copy, "SELECT id FROM users")?.into_iter().collect();
     let kept: HashSet<String> = ids(copy, "SELECT id FROM sessions")?.into_iter().collect();
+    let ended: HashSet<&str> = live_sessions
+        .iter()
+        .filter(|(sid, sub)| users.contains(sub) && !kept.contains(sid))
+        .map(|(sid, _)| sid.as_str())
+        .collect();
     for (sid, sub) in live_sessions {
-        if users.contains(sub) && !kept.contains(sid) {
+        if ended.contains(sid.as_str()) {
             events::session_revoked(copy, sub, sid, Reason::Revoked)?;
+        }
+    }
+    // Per app, after the events above, in their original order.
+    let pending: Vec<(String, String)> = live
+        .prepare(
+            "SELECT e.app_id, e.data FROM events e \
+             JOIN event_delivery d ON d.app_id = e.app_id \
+             WHERE e.type = ?1 AND e.seq > d.delivered_seq ORDER BY e.app_id, e.seq",
+        )?
+        .query_map([Kind::SessionRevoked.as_str()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let paired: HashSet<String> = events::paired_apps(copy)?.into_iter().collect();
+    for (app, data) in pending {
+        let Ok(data) = serde_json::from_str::<serde_json::Value>(&data) else {
+            continue;
+        };
+        let (sub, sid) = (data["sub"].as_str(), data["sid"].as_str());
+        let fits = sub.is_some_and(|sub| users.contains(sub))
+            && sid.is_some_and(|sid| !ended.contains(sid) && !kept.contains(sid));
+        if paired.contains(&app) && fits {
+            events::append(copy, &app, Kind::SessionRevoked, &data)?;
         }
     }
     Ok(())
@@ -595,6 +641,54 @@ mod tests {
 
         let state = events::state(&copy, &app).unwrap().unwrap();
         assert_eq!((state.last_seq, state.delivered_seq), (5, 4));
+    }
+
+    /// An app the backup does not have keeps its numbering for a later
+    /// restore of a backup that has it.
+    #[test]
+    fn an_app_left_out_by_a_restore_keeps_its_numbering() {
+        let (live, older, newer) = (conn(), conn(), conn());
+        let app = paired(&live, "mail", 1);
+        copy_rows(&live, &newer, "apps", "id = ?1", &[&app]).unwrap();
+        events::user_locked(&newer, "u1").unwrap();
+        for _ in 0..3 {
+            events::user_locked(&live, "u1").unwrap();
+        }
+        // Restoring the older backup, which predates the app.
+        restart_events(&older, &live).unwrap();
+        // Then the newer one, with the older's state as the live one.
+        restart_events(&newer, &older).unwrap();
+
+        let state = events::state(&newer, &app).unwrap().unwrap();
+        assert_eq!((state.last_seq, state.delivered_seq), (5, 4));
+    }
+
+    /// A `session.revoked` the app has not acknowledged survives the restore,
+    /// after `hub.restored`.
+    #[test]
+    fn pending_session_ends_are_sent_again() {
+        let (live, copy) = (conn(), conn());
+        let app = paired(&live, "mail", 1);
+        let anna = add(&live, "anna", "anna@example.com", Role::Admin);
+        copy_rows(&live, &copy, "apps", "id = ?1", &[&app]).unwrap();
+        copy_rows(&live, &copy, "users", "id = ?1", &[&anna]).unwrap();
+        events::session_revoked(&live, &anna, "old-sid", Reason::Logout).unwrap();
+        restart_events(&copy, &live).unwrap();
+
+        revoke_ended(&copy, &live, &[]).unwrap();
+
+        // Live: `access.changed` for Anna (1) and the end (2); the gap is 3.
+        let stored: Vec<(u64, String)> = match page(&copy, &app, 3, 10).unwrap() {
+            Page::Events { events, .. } => events.into_iter().map(|e| (e.seq, e.kind)).collect(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            stored,
+            [
+                (4, "hub.restored".to_owned()),
+                (5, "session.revoked".to_owned())
+            ]
+        );
     }
 
     /// Deleted stays deleted, and whoever the backup does not know counts as

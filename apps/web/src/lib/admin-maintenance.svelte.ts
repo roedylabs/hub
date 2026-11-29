@@ -212,6 +212,8 @@ export class MaintenancePage {
   restoringId = $state<string | null>(null);
   restoring = $derived(this.restoringId !== null);
   scheduling = $state(false);
+  /** The schedule's state on the server is not known (a change and the reload after it failed). */
+  scheduleUnknown = $state(false);
   serverErrors = $state.raw<MtErrors>({});
   /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
   untilBad = $state(false);
@@ -233,7 +235,6 @@ export class MaintenancePage {
   });
 
   #seq = 0;
-  #scheduleSeq = 0;
   #disposed = false;
 
   async load(): Promise<void> {
@@ -459,38 +460,36 @@ export class MaintenancePage {
   }
 
   /**
-   * The schedule's switch and choices: shown at once and sent one after another; the answer of the last one brings
-   * the next run. After a failure the page shows the server's schedule again.
+   * The schedule's switch and choices: shown at once, one change at a time (another one waits until it is answered).
+   * After a failure the page reads the server's schedule; if that fails too, it shows that the schedule is unknown,
+   * with "Try again", instead of a state that may not be saved.
    */
   async setSchedule(change: ScheduleChange): Promise<void> {
     const view = this.backupsView;
-    if (!view || (Object.keys(change) as (keyof ScheduleChange)[]).every((k) => change[k] === view[k])) return;
+    if (this.scheduling || !view) return;
+    if ((Object.keys(change) as (keyof ScheduleChange)[]).every((k) => change[k] === view[k])) return;
     this.backupsView = { ...view, ...change };
-    const own = ++this.#scheduleSeq;
     this.scheduling = true;
     try {
       const next = await queue(() => api<BackupsView>('PUT', `${BACKUPS}/schedule`, change));
-      if (own === this.#scheduleSeq && !this.#disposed) this.backupsView = next;
+      if (!this.#disposed) this.backupsView = next;
     } catch (error) {
       if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
-      // Back to what was confirmed before, so that nothing unsaved looks saved; then the server's state.
-      if (own === this.#scheduleSeq && this.backupsView) {
-        const { auto, every, keep } = view;
-        this.backupsView = { ...this.backupsView, auto, every, keep };
-        void this.#refreshBackups();
-      }
+      await this.reloadSchedule();
     } finally {
-      if (own === this.#scheduleSeq) this.scheduling = false;
+      this.scheduling = false;
     }
   }
 
-  /** The list and schedule again, quietly. */
-  async #refreshBackups(): Promise<void> {
+  /** The list and the schedule from the server; `scheduleUnknown` while that fails. */
+  async reloadSchedule(): Promise<void> {
     try {
       const view = await queue(() => api<BackupsView>('GET', BACKUPS));
-      if (!this.#disposed) this.backupsView = view;
+      if (this.#disposed) return;
+      this.backupsView = view;
+      this.scheduleUnknown = false;
     } catch {
-      // The page keeps what it shows; the next visit reads it anew.
+      if (!this.#disposed) this.scheduleUnknown = true;
     }
   }
 

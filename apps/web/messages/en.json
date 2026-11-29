@@ -694,6 +694,8 @@
   "mt_bk_keep_title": "Keep for",
   "mt_bk_keep_desc": "Older automatic backups are deleted; manual ones stay until you delete them.",
   "mt_bk_keep_days": "{n} days",
+  "mt_bk_schedule_unknown": "Couldn’t load the schedule, so a change may not have been saved.",
+  "mt_bk_schedule_retry": "Try again",
   "mt_st_backups": "Backups",
   "mt_st_backups_none": "No backups",
   "mt_st_backups_one": "1 backup",

@@ -319,6 +319,10 @@ describe('Maintenance page', () => {
       expect(view.getByRole('button', { name: 'Weekly' })).toHaveAttribute('aria-pressed', 'true'),
     );
     const auto = view.getByRole('switch', { name: 'Back up automatically' });
+    // One change at a time: a click while the first is under way does nothing.
+    await fireEvent.click(auto);
+    expect(puts(view.calls)).toHaveLength(1);
+    await vi.waitFor(() => expect(auto).toHaveAttribute('aria-busy', 'false'));
     await fireEvent.click(auto);
     await vi.waitFor(() => expect(auto).toHaveAttribute('aria-checked', 'false'));
     expect(auto).toHaveAccessibleDescription('Off. Backups are only made with “Back up now”.');
@@ -329,18 +333,35 @@ describe('Maintenance page', () => {
     ]);
   });
 
-  it('shows the saved schedule again when a change fails', async () => {
+  it('shows the server’s schedule after a failed change, or that it is unknown', async () => {
     const view = renderPage(OFF, {
-      'PUT admin/backups/schedule': [{ status: 500, body: { error: 'internal' } }],
-      'GET admin/backups': [{ body: BACKUPS }, { status: 500, body: { error: 'internal' } }],
+      'PUT admin/backups/schedule': [
+        { status: 500, body: { error: 'internal' } },
+        { status: 500, body: { error: 'internal' } },
+      ],
+      'GET admin/backups': [
+        { body: BACKUPS },
+        { body: BACKUPS },
+        { status: 500, body: { error: 'internal' } },
+        { body: { ...BACKUPS, auto: false, next_at: null } },
+      ],
     });
     await loaded();
-    const auto = view.getByRole('switch', { name: 'Back up automatically' });
-    await fireEvent.click(auto);
-    expect(auto).toHaveAttribute('aria-checked', 'false');
-    await vi.waitFor(() => expect(auto).toHaveAttribute('aria-checked', 'true'));
+    const auto = () => view.getByRole('switch', { name: 'Back up automatically' });
+    // Failed, the reload shows what the server has.
+    await fireEvent.click(auto());
     await vi.waitFor(() => expect(view.calls.filter((c) => c.path === 'admin/backups')).toHaveLength(2));
-    expect(auto).toHaveAttribute('aria-checked', 'true');
-    expect(ui.toast?.text).toBeTruthy();
+    await vi.waitFor(() => expect(auto()).toHaveAttribute('aria-busy', 'false'));
+    expect(auto()).toHaveAttribute('aria-checked', 'true');
+    // Failed and the reload too: unknown, with "Try again".
+    await fireEvent.click(auto());
+    await vi.waitFor(() =>
+      expect(view.getByRole('alert')).toHaveTextContent(
+        'Couldn’t load the schedule, so a change may not have been saved.',
+      ),
+    );
+    expect(view.queryByRole('switch', { name: 'Back up automatically' })).toBeNull();
+    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(auto()).toHaveAttribute('aria-checked', 'false'));
   });
 });

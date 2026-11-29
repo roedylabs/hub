@@ -338,7 +338,19 @@
         {#if p.backups.length === 0}<div class="empty">{m.mt_bk_none_yet()}</div>{/if}
       </div>
 
-      {#if schedule}
+      {#if p.scheduleUnknown}
+        <div class="box next">
+          <div class="row">
+            <div class="row-text">
+              <div class="row-label">{m.mt_bk_auto_title()}</div>
+              <div class="row-desc" role="alert">{m.mt_bk_schedule_unknown()}</div>
+            </div>
+            <button type="button" class="compact" aria-busy={p.scheduling} onclick={() => void p.reloadSchedule()}>
+              {m.mt_bk_schedule_retry()}
+            </button>
+          </div>
+        </div>
+      {:else if schedule}
         <div class="box next">
           <div class="row toggle">
             <div class="row-text">

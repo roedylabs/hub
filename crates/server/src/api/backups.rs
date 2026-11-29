@@ -192,6 +192,8 @@ async fn schedule(
         errors.code("keep", "invalid");
         return Err(errors.into_error());
     }
+    // Not while the job applies the retention it read before.
+    let retention = state.backups.retention().await;
     db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         let before = backups::load(&tx)?;
@@ -212,6 +214,7 @@ async fn schedule(
         Ok(())
     })
     .await?;
+    drop(retention);
     view(&state).await
 }
 

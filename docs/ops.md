@@ -520,7 +520,9 @@ then nothing changes. Afterwards:
   them since). A user deleted since the backup stays deleted, and a user created since then counts as deleted for
   the apps (`410 user_deleted`); an app paired since the backup has to pair again.
 - Each paired app's event stream jumps past the highest number given out (also to an app removed since) and
-  continues with `hub.restored`, followed by `session.revoked` for every session the restore ended. The app sees the
+  continues with `hub.restored`, followed by `session.revoked` for every session the restore ended whose user still
+  exists, and for the session ends the app had not acknowledged yet (users deleted by the restore get no further
+  event; the apps learn of them as deleted). The app sees the
   gap, catches up, gets `410 events_expired` and reconciles with the restored state
   ([app contract › Delivery](app-contract.md#101-delivery)), so it never acts on events it already processed.
 

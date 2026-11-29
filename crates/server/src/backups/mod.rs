@@ -33,7 +33,7 @@ use jiff::{SignedDuration, Timestamp, civil::DateTime, tz::TimeZone};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use ulid::Ulid;
 
 pub use restore::{Refused, restore};
@@ -182,6 +182,9 @@ impl Backup {
 pub struct Backups {
     dir: PathBuf,
     running: Arc<Mutex<()>>,
+    /// Retention and changes of the schedule one after another, so that a
+    /// prune never uses a retention that was extended meanwhile.
+    retention: Mutex<()>,
 }
 
 impl Backups {
@@ -189,7 +192,14 @@ impl Backups {
         Self {
             dir: data_dir.join(DIR),
             running: Arc::default(),
+            retention: Mutex::default(),
         }
+    }
+
+    /// Held while the retention is read and applied, and while the schedule
+    /// changes (`api::backups`).
+    pub async fn retention(&self) -> MutexGuard<'_, ()> {
+        self.retention.lock().await
     }
 
     /// One backup or restore at a time; `None` if one is already running.
@@ -426,6 +436,7 @@ pub async fn scheduled(state: &AppState) -> anyhow::Result<()> {
 async fn created(state: &AppState, published: &Published) -> anyhow::Result<()> {
     let (at, size) = (published.backup.at, published.backup.size);
     if published.durable {
+        let _retention = state.backups.retention().await;
         let keep_days = db::call(&state.db, |conn| Ok(load(conn)?.keep)).await?;
         let backups = state.backups.clone();
         match db::blocking(move || Ok(backups.prune(keep_days, at)?)).await {
