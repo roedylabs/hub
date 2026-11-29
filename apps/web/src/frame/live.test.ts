@@ -111,6 +111,60 @@ describe('subscribe', () => {
     stop();
   });
 
+  it('cancels a pending lock request when the last follower leaves', () => {
+    const request = fakeLocks(false);
+    const stop = subscribe(vi.fn());
+    try {
+      const signal = request.mock.calls[0]![1].signal;
+      expect(signal.aborted).toBe(false);
+      stop();
+      expect(signal.aborted).toBe(true);
+      expect(FakeChannel.all[0]!.closed).toBe(true);
+      expect(FakeSource.all).toHaveLength(0);
+    } finally {
+      stop();
+    }
+  });
+
+  it('caps reconnect delays, resets after an unread event and cancels on unsubscribe', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { ...navigator, locks: undefined });
+    const seen = vi.fn();
+    const stop = subscribe(seen);
+    const refuse = (source: FakeSource) => {
+      source.readyState = FakeSource.CLOSED;
+      source.dispatchEvent(new Event('error'));
+    };
+    try {
+      // After reaching five minutes the next refusal waits five minutes too.
+      for (const delay of [5_000, 15_000, 60_000, 300_000, 300_000]) {
+        const attempts = FakeSource.all.length;
+        refuse(FakeSource.all.at(-1)!);
+        vi.advanceTimersByTime(delay - 1);
+        expect(FakeSource.all).toHaveLength(attempts);
+        vi.advanceTimersByTime(1);
+        expect(FakeSource.all).toHaveLength(attempts + 1);
+      }
+
+      const attempts = FakeSource.all.length;
+      const recovered = FakeSource.all.at(-1)!;
+      recovered.send('{"unread":0}');
+      expect(seen).toHaveBeenCalledExactlyOnceWith(0);
+      refuse(recovered);
+      vi.advanceTimersByTime(4_999);
+      expect(FakeSource.all).toHaveLength(attempts);
+      vi.advanceTimersByTime(1);
+      expect(FakeSource.all).toHaveLength(attempts + 1);
+
+      refuse(FakeSource.all.at(-1)!);
+      stop();
+      vi.advanceTimersByTime(300_000);
+      expect(FakeSource.all).toHaveLength(attempts + 1);
+    } finally {
+      stop();
+    }
+  });
+
   it('without Web Locks every tab has its own stream', () => {
     vi.stubGlobal('navigator', { ...navigator, locks: undefined });
     const stop = subscribe(() => {});

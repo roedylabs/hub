@@ -399,6 +399,51 @@ async fn read_page_and_remove() {
 }
 
 #[tokio::test]
+async fn read_ids_limit_and_user_isolation() {
+    let hub = hub().await;
+    let own = hub.send(&hub.max_id, greeting(None)).await;
+    let other = hub.send(&hub.eva_id, greeting(None)).await;
+    for reply in [&own, &other] {
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    }
+    let own_id = own.json()["id"].as_str().unwrap().to_owned();
+    let other_id = other.json()["id"].as_str().unwrap().to_owned();
+
+    let mut ids = vec!["unknown".to_owned(); 198];
+    ids.extend([other_id.clone(), own_id.clone()]);
+    let mut oversized = ids.clone();
+    oversized.push(own_id);
+    let rejected = hub
+        .max(
+            Method::POST,
+            "/notifications/read",
+            Some(json!({ "ids": oversized })),
+        )
+        .await;
+    assert_eq!(rejected.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(rejected.json()["fields"]["ids"]["code"], "too_many");
+    let list = hub.max(Method::GET, "/notifications", None).await;
+    assert_eq!(list.json()["unread"], 1);
+
+    let read = hub
+        .max(
+            Method::POST,
+            "/notifications/read",
+            Some(json!({ "ids": ids })),
+        )
+        .await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(read.json(), json!({ "unread": 0 }));
+
+    let eva_id = hub.eva_id.clone();
+    let unread = hub
+        .env
+        .sql(move |conn| roedy_hub_server::db::repo::notifications::unread(conn, &eva_id))
+        .await;
+    assert_eq!(unread, 1);
+}
+
+#[tokio::test]
 async fn channels_per_topic() {
     let hub = hub().await;
     let settings = hub.max(Method::GET, "/notifications/settings", None).await;

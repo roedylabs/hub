@@ -489,6 +489,25 @@ describe('<roedy-notification-bell>', () => {
     expect(focused(bell)).toBe(rows(bell)[0]!.querySelector('.open'));
   });
 
+  it.each([
+    { status: 500, expectedIds: ['N3', 'N2', 'N1'], unread: 2, gets: 2 },
+    { status: 404, expectedIds: ['N2', 'N1'], unread: 1, gets: 1 },
+  ])('reconciles an optimistic removal when DELETE returns $status', async ({ status, expectedIds, unread, gets }) => {
+    const calls = mockHub([{ status: 200, body: LIST }], {
+      [`DELETE ${LIST_URL}/N3`]: { status },
+    });
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
+    expect(rows(bell).map((row) => row.dataset.id)).toEqual(['N2', 'N1']);
+    expect(bell.unread).toBe(1);
+
+    await settle();
+    expect(rows(bell).map((row) => row.dataset.id)).toEqual(expectedIds);
+    expect(bell.unread).toBe(unread);
+    expect(calls.filter((call) => call.method === 'GET')).toHaveLength(gets);
+  });
+
   it('follows the live count: fetches again and announces what is new', async () => {
     const fresh = {
       ...LIST,

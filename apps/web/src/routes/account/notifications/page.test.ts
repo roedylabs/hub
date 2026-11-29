@@ -101,6 +101,50 @@ describe('Account › Notifications', () => {
     );
   });
 
+  it('keeps the latest choice when an earlier save finishes', async () => {
+    let finishFirst: () => void = () => {};
+    let finishSecond: () => void = () => {};
+    const first = new Promise<void>((resolve) => (finishFirst = resolve));
+    const second = new Promise<void>((resolve) => (finishSecond = resolve));
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: {
+        'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+        'PUT notifications/settings': [
+          async () => {
+            await first;
+            return { body: { sources: sourcesOf(false) } };
+          },
+          async () => {
+            await second;
+            return { body: { sources: sourcesOf() } };
+          },
+        ],
+      },
+    });
+    const invitations = () => view.getByRole('switch', { name: 'Invitations: at the bell' });
+    const saves = () => view.calls.filter((call) => call.method === 'PUT').map((call) => call.body);
+    try {
+      await fireEvent.click(await view.findByRole('switch', { name: 'Invitations: at the bell' }));
+      expect(invitations()).toHaveAttribute('aria-checked', 'false');
+      await fireEvent.click(invitations());
+      expect(invitations()).toHaveAttribute('aria-checked', 'true');
+      expect(saves()).toEqual([{ app: 'calendar', topic: 'invitations', channels: [] }]);
+
+      finishFirst();
+      await waitFor(() =>
+        expect(saves()).toEqual([
+          { app: 'calendar', topic: 'invitations', channels: [] },
+          { app: 'calendar', topic: 'invitations', channels: ['app'] },
+        ]),
+      );
+      expect(invitations()).toHaveAttribute('aria-checked', 'true');
+    } finally {
+      finishFirst();
+      finishSecond();
+    }
+  });
+
   it('says so when no app sends notifications, and when loading fails', async () => {
     const hubOnly = renderSignedIn(Page, {
       role: 'user',
