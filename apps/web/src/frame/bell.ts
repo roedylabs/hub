@@ -797,9 +797,10 @@ export class RoedyNotificationBell extends HTMLElement {
     if (hadFocus) {
       ((key && this.#byKey(key)) || this.#pop).focus();
     }
-    const [lists, reads] = [this.#lists, this.#reads];
-    // Failed: back in its place (and in the count), as long as no list from the server replaced the one
-    // shown – read if a "Mark all as read" sent after it went through; then the server's state.
+    const [lists, reads, counted] = [this.#lists, this.#reads, this.#counted];
+    // Failed: back in its place (and in the count, unless a count from the server came meanwhile, which may
+    // hold it already), as long as no list from the server replaced the one shown – read if a "Mark all as
+    // read" sent after it went through; then the server's state.
     const failed = () => {
       const now = this.#view;
       if (this.#lists === lists && now.kind === 'ready' && !now.items.some((n) => n.id === item.id)) {
@@ -807,7 +808,10 @@ export class RoedyNotificationBell extends HTMLElement {
         const restored = [...now.items];
         restored.splice(Math.min(index, restored.length), 0, item);
         this.#view = { ...now, items: restored };
-        if (!item.read) this.#setUnread(this.#unread + 1);
+        if (!item.read) {
+          const shown = restored.filter((n) => !n.read).length;
+          this.#setUnread(this.#counted === counted ? this.#unread + 1 : Math.max(this.#unread, shown));
+        }
         if (this.#open) this.#render('keep');
       }
       void this.refresh();

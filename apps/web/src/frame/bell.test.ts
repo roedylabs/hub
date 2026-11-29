@@ -627,6 +627,32 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).filter((r) => r.classList.contains('unread'))).toHaveLength(0);
   });
 
+  it('a removal that fails after a live count keeps that count', async () => {
+    const deletes: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
+      gets += 1;
+      return Promise.resolve(
+        new Response(gets === 1 ? JSON.stringify(LIST) : null, { status: gets === 1 ? 200 : 500 }),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    // The unread N2 is removed, its answer delayed; a live count that still holds it comes meanwhile.
+    rows(bell)[1]!.querySelector<HTMLButtonElement>('.remove')!.click();
+    expect(bell.unread).toBe(1);
+    for (const listener of live.listeners) listener(2);
+    await settle();
+    expect(bell.unread).toBe(2);
+    // The removal fails, the refreshes too: N2 is back, not counted twice.
+    deletes[0]!(new Response(null, { status: 500 }));
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1']);
+    expect(bell.unread).toBe(2);
+  });
+
   it('follows the live count: fetches again and announces what is new', async () => {
     const fresh = {
       ...LIST,
