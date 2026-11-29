@@ -8,7 +8,7 @@
 use anyhow::{Context as _, anyhow, ensure};
 use ring::{
     aead, agreement, hkdf,
-    rand::{SecureRandom as _, SystemRandom},
+    rand::{self, SystemRandom},
 };
 
 /// Record size (`rs`); every message fits into one.
@@ -40,9 +40,10 @@ pub fn encrypt(ua_public: &[u8], auth: &[u8], plaintext: &[u8]) -> anyhow::Resul
         plaintext.len()
     );
     let rng = SystemRandom::new();
-    let mut salt = [0; 16];
-    rng.fill(&mut salt)
-        .map_err(|_| anyhow!("no randomness available"))?;
+    // A fresh random salt per message (RFC 8188 › 2.1).
+    let salt: [u8; 16] = rand::generate(&rng)
+        .map_err(|_| anyhow!("no randomness available"))?
+        .expose();
     let private = agreement::EphemeralPrivateKey::generate(&agreement::ECDH_P256, &rng)
         .map_err(|_| anyhow!("push key not generated"))?;
     let public = private
