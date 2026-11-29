@@ -79,6 +79,8 @@
   "audit.tls.fail": ": TLS certificate for {domain} not obtained",
   "audit.tls.issue": " got a TLS certificate for {domain}",
   "audit.tls.renew": " renewed the TLS certificate for {domain}",
+  "audit.updates.available": ": version {version} of {name} is available",
+  "audit.updates.check": " checked for updates",
   "audit.users.delete_self": " deleted their own account",
   "audit.users.invite": " invited {email} as {role}",
   "audit.users.invite_accept": " accepted the invitation",

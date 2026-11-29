@@ -62,6 +62,7 @@ use crate::{
     signing::{self, KeyStore},
     stalwart::Stalwart,
     tls::{self, Tls},
+    updates::Updates,
     web::{
         app_icons,
         branding::{
@@ -121,6 +122,8 @@ pub struct AppState {
     /// Wakes the notification streams of a user after a change
     /// (`notifications`).
     pub notifier: Arc<Notifier>,
+    /// The update check (`updates`).
+    pub updates: Arc<Updates>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
     pub background: Background,
@@ -207,6 +210,7 @@ impl AppState {
             events: Arc::new(Events::new()?),
             stalwart: Arc::new(Stalwart::new()?),
             notifier: Arc::default(),
+            updates: Arc::new(Updates::new(config)?),
             tls: None,
             background: Background::default(),
         })

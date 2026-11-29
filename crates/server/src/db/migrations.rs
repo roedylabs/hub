@@ -155,6 +155,7 @@ mod tests {
                 "stalwart_sign_ins",
                 "tls_certificates",
                 "totp_devices",
+                "update_sources",
                 "user_settings",
                 "users"
             ]

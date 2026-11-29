@@ -895,7 +895,7 @@ its milestone. **Mail:** stays in the app.
 | Digest by email, quiet hours, sound | `events/schedule`, `jobs/notification_mailer`, `db/repo/notification_deliveries`, `lib/chime.ts` | Shared, 10 |
 | Web push: VAPID, encryption, subscriptions, the service worker's notifications | `push/*`, `api/push`, `jobs/push_sender`, `db/repo/push_subscriptions`, `service-worker`, `lib/push.svelte.ts`, `PushDialog` | Shared, 10 |
 | Maintenance mode, storage and "Compact", banner (notice bar) | `web/maintenance`, `api/maintenance`, `api/instance` (banner), `NoticeBar`, `admin/{maintenance,banner}` | Shared, 11 (done) |
-| Update check | `updates/*`, `jobs/update_check`, `api/updates`, `admin/updates` | Shared, 11 |
+| Update check | `updates/*`, `jobs/update_check`, `api/updates`, `admin/updates` | Shared, 11 (done) |
 | Backups in the app | `backups/*`, `api/backups`, `jobs/backup` | Shared, 11 (the hub's own data) |
 | GeoIP | `geoip`, `jobs/geoip_reload` | Shared, 11 |
 | Template preview for Administration › Email | `mailer/preview` | Shared, later (no milestone) |
@@ -1212,8 +1212,34 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        `maintenance.on`, `.off`, `.update`, `storage.compact`,
        `banner.enable`, `.disable`, `.update`. docs/ops.md › Maintenance
        mode and banner.
-    3. [ ] **Update check** – the hub's releases, and the paired apps'
+    3. [x] **Update check** – the hub's releases, and the paired apps'
        versions.
+       Done: the hub asks GitHub's releases API for `roedylabs/hub`; an
+       app's manifest may name a source (contract § 8 `updates`): a public
+       GitHub repository (`{"github": "owner/name"}`, the same query) or a
+       release feed (`{"url": "https://…"}` answering `{"version", "notes"}`,
+       fetched only at public addresses with the SSRF guard of the custom
+       Stalwart servers, no redirects, 64 KiB, 10 s). The highest SemVer
+       version without drafts and pre-releases counts (a SemVer comparison
+       in the contract crate, no new dependency). Installations sharing a
+       source share one request; requests carry nothing about the instance
+       (user agent `Roedy-Hub`, no token). The job `update_check` asks every
+       source whose last check is older than `ROEDY_UPDATE_CHECK_INTERVAL`
+       (default `1d`, `1h`–`30d`) for the hub and the apps that are on;
+       `ROEDY_UPDATE_CHECK=off` sends nothing (`409 updates_off` for "Check
+       now"). Results in `update_sources` (in `0001_init.sql`); a failure
+       keeps the version found before. Unlike Mail: no schedule, no token,
+       no notice for everyone and no notification (a follow-up once the bell
+       of 10.1 is there); each new version someone is behind on is one audit
+       entry `updates.available`, "Check now" `updates.check`.
+       `GET admin/updates`, `POST admin/updates/check`, `update` in
+       `GET admin/apps`. Administration › Updates (status with "Check now",
+       last and next check, the interval; per item installed and newest
+       version, release notes and the GitHub releases, why a check failed),
+       a count next to "Updates" in the navigation (`badge` in
+       `@roedy/ui`'s `SettingsNav`), a chip "Update x.y.z" in Administration
+       › Apps and the newest version on the app's page. Tests and e2e run
+       with the check off or against a fake. docs/ops.md › Update check.
     4. [ ] **Backups in the app** – the hub's database.
     5. [ ] **GeoIP** – places for sessions, the audit log and security
        notices.

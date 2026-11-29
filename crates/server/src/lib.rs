@@ -35,4 +35,5 @@ pub mod setup_totp;
 pub mod signing;
 pub mod stalwart;
 pub mod tls;
+pub mod updates;
 pub mod web;

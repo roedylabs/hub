@@ -29,6 +29,8 @@ pub const MAX_HOME_LEN: usize = 256;
 pub const MAX_VERSION_LEN: usize = 64;
 /// Most notification topics per app.
 pub const MAX_TOPICS: usize = 32;
+/// Longest `updates.url`, in bytes.
+pub const MAX_UPDATES_URL_LEN: usize = 512;
 /// Languages every name and description has.
 pub const REQUIRED_LANGUAGES: [&str; 2] = ["en", "de"];
 
@@ -54,6 +56,10 @@ pub struct Manifest {
     /// The topics of the app's notifications (contract § 8, § 7.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notifications: Option<Notifications>,
+    /// Where the hub learns the app's newest version (contract § 8); without
+    /// it the hub only shows the installed version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updates: Option<UpdateSource>,
 }
 
 /// What the app tells its users about (`notifications` in the manifest).
@@ -118,6 +124,18 @@ impl Notifications {
     pub fn topic(&self, id: &str) -> Option<&Topic> {
         self.topics.iter().find(|topic| topic.id == id)
     }
+}
+
+/// Where the hub looks for an app's newest version (`updates` in the
+/// manifest): exactly one of the two.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateSource {
+    /// A public GitHub repository, `owner/name`: the newest release that is
+    /// neither a draft nor a pre-release.
+    Github(String),
+    /// An `https` address of a release feed, `{"version": …, "notes": …}`.
+    Url(String),
 }
 
 /// What the app needs of users' Stalwart accounts (`stalwart` in the
@@ -222,6 +240,7 @@ impl Manifest {
         let roles = errors.roles(object);
         let stalwart = errors.stalwart(object);
         let notifications = errors.notifications(object);
+        let updates = errors.updates(object);
         match (id, version, name, description, icon, home, roles) {
             (
                 Some(id),
@@ -242,6 +261,7 @@ impl Manifest {
                 roles,
                 stalwart,
                 notifications,
+                updates,
             }),
             _ => Err(errors.into_error()),
         }
@@ -506,6 +526,41 @@ impl Errors {
         Some(channels)
     }
 
+    /// The optional `updates` object with exactly one of `github` and
+    /// `url`; unknown fields in it are ignored like everywhere else.
+    fn updates(&mut self, object: &Map<String, Value>) -> Option<UpdateSource> {
+        let fields = match object.get("updates") {
+            None | Some(Value::Null) => return None,
+            Some(Value::Object(fields)) => fields,
+            Some(_) => {
+                self.add("updates", "invalid");
+                return None;
+            }
+        };
+        let field = |key: &str| fields.get(key).filter(|value| !value.is_null());
+        match (field("github"), field("url")) {
+            (Some(Value::String(repo)), None) if is_github_repository(repo) => {
+                Some(UpdateSource::Github(repo.clone()))
+            }
+            (Some(_), None) => {
+                self.add("updates.github", "invalid");
+                None
+            }
+            (None, Some(Value::String(url))) if is_update_url(url) => {
+                Some(UpdateSource::Url(url.clone()))
+            }
+            (None, Some(_)) => {
+                self.add("updates.url", "invalid");
+                None
+            }
+            // Neither, or both.
+            _ => {
+                self.add("updates", "invalid");
+                None
+            }
+        }
+    }
+
     /// 1 to [`MAX_ROLES`] roles with unique IDs, exactly one default and at
     /// most one admin role.
     fn roles(&mut self, object: &Map<String, Value>) -> Option<Vec<Role>> {
@@ -638,6 +693,126 @@ pub fn is_valid_home(home: &str) -> bool {
             let segment = segment.to_ascii_lowercase().replace("%2e", ".");
             segment != "." && segment != ".."
         })
+}
+
+/// `updates.github`: `owner/name` as GitHub allows them – the owner 1–39
+/// letters, digits and inner hyphens, the name 1–100 letters, digits, `.`,
+/// `_` and `-`, but not `.` or `..`.
+pub fn is_github_repository(repo: &str) -> bool {
+    let Some((owner, name)) = repo.split_once('/') else {
+        return false;
+    };
+    (1..=39).contains(&owner.len())
+        && owner
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !owner.starts_with('-')
+        && !owner.ends_with('-')
+        && (1..=100).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        && name != "."
+        && name != ".."
+}
+
+/// `updates.url`: an absolute `https` address up to [`MAX_UPDATES_URL_LEN`]
+/// bytes with a host, without credentials, fragment, spaces or control
+/// characters. The hub also checks where it points before each request.
+pub fn is_update_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    // `[IPv6]` or a name or IPv4 address, then optionally `:port`.
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(inner) => match inner.split_once(']') {
+            Some((ip, rest)) if ip.parse::<std::net::Ipv6Addr>().is_ok() => (ip, rest),
+            _ => return false,
+        },
+        None => match authority.split_once(':') {
+            Some((host, _)) => (host, &authority[host.len()..]),
+            None => (authority, ""),
+        },
+    };
+    // Browsers and URL parsers read a host whose last label is a number
+    // (decimal or `0x…`) as an IPv4 address: then it must be one.
+    // A trailing dot (a fully qualified name) does not change that.
+    let name = host.strip_suffix('.').unwrap_or(host);
+    let last = name
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let numeric =
+        last.starts_with("0x") || (!last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()));
+    let valid_host = authority.starts_with('[')
+        || (!host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+            && (!numeric || name.parse::<std::net::Ipv4Addr>().is_ok()));
+    let valid_port = port.is_empty()
+        || port
+            .strip_prefix(':')
+            .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|digits| digits.parse::<u16>().ok())
+            .is_some_and(|port| port > 0);
+    url.len() <= MAX_UPDATES_URL_LEN
+        && valid_host
+        && valid_port
+        && !url.contains(['#', '\\'])
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// Orders two SemVer 2.0 versions by precedence (SemVer § 11): the core
+/// numbers, then a pre-release below its release, identifiers compared
+/// numerically or as text; build metadata does not count. `None` when one
+/// of them is no SemVer version.
+pub fn compare_semver(left: &str, right: &str) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering;
+
+    fn parts(version: &str) -> Option<([u64; 3], Option<Vec<&str>>)> {
+        if !is_semver(version) {
+            return None;
+        }
+        let version = version.split_once('+').map_or(version, |(rest, _)| rest);
+        let (core, pre) = match version.split_once('-') {
+            Some((core, pre)) => (core, Some(pre.split('.').collect())),
+            None => (version, None),
+        };
+        let mut numbers = [0; 3];
+        for (slot, part) in numbers.iter_mut().zip(core.split('.')) {
+            *slot = part.parse().ok()?;
+        }
+        Some((numbers, pre))
+    }
+
+    fn identifier(left: &str, right: &str) -> Ordering {
+        match (left.parse::<u64>(), right.parse::<u64>()) {
+            (Ok(left), Ok(right)) => left.cmp(&right),
+            // Numeric identifiers have lower precedence than others.
+            (Ok(_), Err(_)) => Ordering::Less,
+            (Err(_), Ok(_)) => Ordering::Greater,
+            (Err(_), Err(_)) => left.cmp(right),
+        }
+    }
+
+    let (left_core, left_pre) = parts(left)?;
+    let (right_core, right_pre) = parts(right)?;
+    Some(left_core.cmp(&right_core).then_with(|| {
+        match (left_pre, right_pre) {
+            (None, None) => Ordering::Equal,
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(left), Some(right)) => left
+                .iter()
+                .zip(&right)
+                .map(|(l, r)| identifier(l, r))
+                .find(|order| order.is_ne())
+                .unwrap_or_else(|| left.len().cmp(&right.len())),
+        }
+    }))
 }
 
 /// SemVer 2.0: `MAJOR.MINOR.PATCH`, optionally `-pre.release` and
@@ -1064,5 +1239,143 @@ mod tests {
         ] {
             assert!(!is_semver(version), "{version}");
         }
+    }
+
+    #[test]
+    fn update_sources() {
+        assert_eq!(Manifest::parse(&example()).unwrap().updates, None);
+        let github = with(|v| v["updates"] = json!({ "github": "roedylabs/mail", "x-later": 1 }));
+        let parsed = Manifest::parse(&github).unwrap();
+        assert_eq!(
+            parsed.updates,
+            Some(UpdateSource::Github("roedylabs/mail".into()))
+        );
+        let stored = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(stored["updates"], json!({ "github": "roedylabs/mail" }));
+        assert_eq!(Manifest::parse(&stored).unwrap(), parsed);
+        let feed =
+            with(|v| v["updates"] = json!({ "url": "https://updates.example.com/app.json" }));
+        assert_eq!(
+            Manifest::parse(&feed).unwrap().updates,
+            Some(UpdateSource::Url(
+                "https://updates.example.com/app.json".into()
+            ))
+        );
+        let null = with(|v| v["updates"] = Value::Null);
+        assert_eq!(Manifest::parse(&null).unwrap().updates, None);
+        for (updates, field) in [
+            (json!("roedylabs/mail"), "updates"),
+            (json!({}), "updates"),
+            (
+                json!({ "github": "a/b", "url": "https://example.com/" }),
+                "updates",
+            ),
+            (json!({ "github": "roedylabs" }), "updates.github"),
+            (json!({ "github": 1 }), "updates.github"),
+            (
+                json!({ "url": "http://example.com/app.json" }),
+                "updates.url",
+            ),
+            (
+                json!({ "url": "https://user@example.com/app.json" }),
+                "updates.url",
+            ),
+        ] {
+            assert_eq!(
+                fields(&with(|v| v["updates"] = updates.clone())),
+                [(field.to_owned(), "invalid")],
+                "{updates}"
+            );
+        }
+    }
+
+    #[test]
+    fn github_repositories() {
+        for repo in ["roedylabs/hub", "a/b", "Some-Org/repo.name_2", "x/.github"] {
+            assert!(is_github_repository(repo), "{repo}");
+        }
+        for repo in [
+            "",
+            "roedylabs",
+            "/hub",
+            "roedylabs/",
+            "roedylabs/hub/x",
+            "-org/hub",
+            "org-/hub",
+            "org/..",
+            "org/.",
+            "org/a b",
+            "o_rg/hub",
+            &format!("{}/hub", "a".repeat(40)),
+            &format!("org/{}", "a".repeat(101)),
+        ] {
+            assert!(!is_github_repository(repo), "{repo}");
+        }
+    }
+
+    #[test]
+    fn update_urls() {
+        for url in [
+            "https://updates.example.com/app.json",
+            "https://example.com:8443/feed?app=mail",
+            "https://192.0.2.1/x",
+            "https://[2001:db8::1]:8443/feed.json",
+            "https://updates.example.com./app.json",
+        ] {
+            assert!(is_update_url(url), "{url}");
+        }
+        for url in [
+            "http://example.com/app.json",
+            "https:///app.json",
+            "https://:443/app.json",
+            "https://user:pw@example.com/",
+            "https://example.com:abc/feed.json",
+            "https://example.com:/feed.json",
+            "https://example.com:0/feed.json",
+            "https://example.com:65536/feed.json",
+            "https://example.com:1:2/feed.json",
+            "https://[not-an-ip]/feed.json",
+            "https://[2001:db8::1]x/feed.json",
+            "https://exa_mple.com/feed.json",
+            "https://256.256.256.256/feed.json",
+            "https://256.256.256.256./feed.json",
+            "https://1.2.3/feed.json",
+            "https://example.0x10/feed.json",
+            "https://feeds.123/feed.json",
+            "https://example.com/#x",
+            "https://example.com/a b",
+            "https://example.com/\\x",
+            "ftp://example.com/",
+            &format!("https://example.com/{}", "a".repeat(512)),
+        ] {
+            assert!(!is_update_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn versions_compare_by_precedence() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        // The example of SemVer § 11.4, in ascending order.
+        let ordered = [
+            "1.0.0-alpha",
+            "1.0.0-alpha.1",
+            "1.0.0-alpha.beta",
+            "1.0.0-beta",
+            "1.0.0-beta.2",
+            "1.0.0-beta.11",
+            "1.0.0-rc.1",
+            "1.0.0",
+            "1.0.1",
+            "1.1.0",
+            "1.10.0",
+            "2.0.0",
+        ];
+        for pair in ordered.windows(2) {
+            assert_eq!(compare_semver(pair[0], pair[1]), Some(Less), "{pair:?}");
+            assert_eq!(compare_semver(pair[1], pair[0]), Some(Greater), "{pair:?}");
+        }
+        assert_eq!(compare_semver("1.2.3+build.5", "1.2.3"), Some(Equal));
+        assert_eq!(compare_semver("1.2.3", "v1.2.4"), None);
+        assert_eq!(compare_semver("nightly", "1.2.3"), None);
     }
 }

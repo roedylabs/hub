@@ -41,11 +41,15 @@ impl std::error::Error for Blocked {}
 /// public addresses and without a proxy (a proxy would resolve the name itself,
 /// bypassing this resolver).
 pub fn public_client() -> anyhow::Result<reqwest::Client> {
-    super::client_builder()
-        .no_proxy()
-        .dns_resolver(Arc::new(PublicOnly))
+    public_only(super::client_builder())
         .build()
         .context("HTTP client for custom servers not created")
+}
+
+/// Limits a client to public addresses, without a proxy (as
+/// [`public_client`]); also for the apps' release feeds (`updates`).
+pub fn public_only(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder.no_proxy().dns_resolver(Arc::new(PublicOnly))
 }
 
 /// Checks in advance whether `url` points only to public addresses. reqwest asks

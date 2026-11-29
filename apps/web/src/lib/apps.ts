@@ -76,6 +76,8 @@ export interface AdminApp {
   pairing: { expires_at: string } | null;
   user_count: number;
   events: AppEvents;
+  /** A newer version from the update check, with its release notes; absent or `null` when none is known. */
+  update?: { latest: string; notes_url: string | null } | null;
 }
 
 /** A new pairing code (`POST admin/apps`, `POST admin/apps/:slug/pairing-code`): shown once. */

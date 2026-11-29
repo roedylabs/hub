@@ -41,6 +41,7 @@
       problem: a.state === 'paired' ? eventsProblem(a, now) : '',
       sub: a.state === 'paired' ? m.apps_row_sub({ slug: a.slug, users: usersOf(a.user_count) }) : `/${a.slug}/`,
       enabled: a.enabled,
+      update: a.update?.latest ?? null,
       switching: p.switching.includes(a.slug),
       first: i === 0,
       last: i === p.rows.length - 1,
@@ -210,7 +211,16 @@
             <button type="button" class="open" onclick={() => open(r.slug)}>
               <AppIcon src={r.icon} size={isMobile ? 40 : 44} />
               <span class="who">
-                <span class="name">{r.name}</span>
+                <span class="name">
+                  {r.name}{#if r.update}<span
+                      class="upd"
+                      use:tooltip={isMobile ? undefined : m.apps_update_label({ version: r.update })}
+                    >
+                      <span aria-hidden="true">{m.apps_update_chip({ version: r.update })}</span><span class="sr-only">
+                        {`, ${m.apps_update_label({ version: r.update })}`}
+                      </span>
+                    </span>{/if}
+                </span>
                 {#if isMobile}
                   <!-- On mobile the status takes the line below the name. -->
                   <span class="sub st st-{r.status.kind}"><span class="st-dot"></span>{r.status.label}</span>
@@ -586,6 +596,19 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* A newer version from the update check */
+  .upd {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 8px;
+    border-radius: 9999px;
+    background: var(--acc);
+    color: var(--accink);
+    font-size: 12px;
+    font-weight: 800;
+    vertical-align: 2px;
   }
 
   .st {

@@ -1101,7 +1101,8 @@ hub stay current.
         "description": { "en": "When someone invites you", "de": "Wenn Sie jemand einlädt" },
         "channels": ["app", "email"] }
     ]
-  }
+  },
+  "updates": { "github": "roedylabs/mail" }
 }
 ```
 
@@ -1116,6 +1117,7 @@ hub stay current.
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `stalwart` | Optional object: the app uses the users' Stalwart accounts. With it the app gets the `stalwart.*` events ([§ 10.2](#102-event-types)) and may call the internal endpoints of [§ 7.1](#71-stalwart-accounts-for-the-apps-backend). `backend` (boolean, default `false`): the app's backend fetches access tokens without a request from the user. The browser API ([§ 6.1](#61-stalwart-accounts)) needs no manifest field. |
 | `notifications` | Optional object: what the app notifies its users about ([§ 7.2](#72-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on. Only `app` is delivered yet; `email` and `push` are kept for the user's settings. Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
+| `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
 experiments.
@@ -1138,7 +1140,9 @@ after sanitizing, such as only external images); `stalwart` and
 object or a list, `notifications.topics` `too_many` beyond 32,
 `notifications.topics.<n>.id` `duplicate` for an `id` twice and
 `notifications.topics.<n>.channels` `invalid` for an unknown channel or
-`duplicate` for one twice. The hub stores the icon
+`duplicate` for one twice; `updates` gets `invalid` when it is no object
+(`null` counts as absent) or names neither or both, `updates.github` and
+`updates.url` when they break their rules. The hub stores the icon
 as it sanitized it.
 
 **Changed roles:** when a manifest no longer contains a role, users who had it

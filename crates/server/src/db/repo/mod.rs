@@ -20,6 +20,7 @@ pub mod stalwart_accounts;
 pub mod stalwart_servers;
 pub mod tls;
 pub mod totp_devices;
+pub mod update_sources;
 pub mod user_settings;
 pub mod users;
 

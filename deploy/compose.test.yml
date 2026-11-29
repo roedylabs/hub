@@ -37,6 +37,8 @@ services:
       ROEDY_TLS_CERT_FILE: /run/roedy-tls/cert.pem
       ROEDY_TLS_KEY_FILE: /run/roedy-tls/key.pem
       ROEDY_LOG_FORMAT: ${ROEDY_LOG_FORMAT:-text}
+      # No requests to GitHub from tests.
+      ROEDY_UPDATE_CHECK: "off"
     volumes:
       # cert.pem and key.pem from scripts/test-cert.sh.
       - ${ROEDY_TEST_TLS_DIR:?set ROEDY_TEST_TLS_DIR to the directory of scripts/test-cert.sh}:/run/roedy-tls:ro

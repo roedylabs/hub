@@ -556,6 +556,30 @@ BEGIN
 END;
 
 -- ---------------------------------------------------------------------------
+-- Update check (`updates`, docs/ops.md › Update check)
+-- ---------------------------------------------------------------------------
+
+-- What the last check of a source of releases found: the hub's own
+-- repository and the sources in the apps' manifests (several installations
+-- of an app share one). Sources nobody names any more are deleted.
+CREATE TABLE update_sources (
+    -- `github:<owner>/<name>` (lowercase) or `url:<address>`.
+    source           TEXT PRIMARY KEY,
+    -- The newest version found; NULL before a successful check or without
+    -- any release. A failed check keeps it.
+    latest           TEXT,
+    -- Its release notes (`https`).
+    notes_url        TEXT,
+    -- The last check, failed ones included.
+    checked_at       TEXT,
+    -- Why the last check failed; NULL after a successful one.
+    reason           TEXT CHECK (reason IN ('not_found', 'rate_limited', 'unreachable', 'invalid', 'blocked')),
+    -- The newest version the audit log reported (`updates.available`), so
+    -- that each version is reported once.
+    notified_version TEXT
+) STRICT;
+
+-- ---------------------------------------------------------------------------
 -- Audit log
 -- ---------------------------------------------------------------------------
 

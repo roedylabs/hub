@@ -6,8 +6,8 @@
 //! health checks of the apps, the end of the streams of ended sessions, the
 //! retention of the events, the renewal of the TLS certificate and the
 //! Stalwart jobs: the servers' diagnosis, the early token refresh and the
-//! storage check, and the retention of the notifications. The event
-//! delivery itself runs apart from these (`events::start`).
+//! storage check, the retention of the notifications, and the update check.
+//! The event delivery itself runs apart from these (`events::start`).
 
 pub mod audit_retention;
 pub mod certificate_renewal;
@@ -21,6 +21,7 @@ pub mod scheduler;
 pub mod server_probe;
 pub mod session_cleanup;
 pub mod token_refresh;
+pub mod update_check;
 
 use crate::app::AppState;
 pub use scheduler::{Job, Scheduler};
@@ -41,6 +42,7 @@ pub fn start(state: &AppState) -> Scheduler {
             token_refresh::job(),
             quota_check::job(),
             notification_retention::job(),
+            update_check::job(),
         ],
     )
 }

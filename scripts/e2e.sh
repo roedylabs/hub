@@ -148,6 +148,7 @@ else
     ROEDY_DATA_DIR="$run/data" ROEDY_PUBLIC_URL="$ROEDY_E2E_URL" ROEDY_LOG_FORMAT=text
     ROEDY_TLS=files ROEDY_TLS_CERT_FILE="$run/tls/cert.pem" ROEDY_TLS_KEY_FILE="$run/tls/key.pem"
     ROEDY_LISTEN=127.0.0.1:8443 ROEDY_HTTP_LISTEN=127.0.0.1:8080 ROEDY_INTERNAL_LISTEN=127.0.0.1:8081
+    ROEDY_UPDATE_CHECK=off
   )
   mkdir -p "$run/data"
   "${local_env[@]}" "${hub_env[@]}" "$bin/roedy-hub" serve >"$run/hub.log" 2>&1 &
