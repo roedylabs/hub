@@ -201,6 +201,8 @@ export class RoedyNotificationBell extends HTMLElement {
   #open = false;
   /** Counts from the server so far (stream, list, read answers): an optimistic change before the latest one is in it. */
   #counted = 0;
+  /** `#counted` when "Mark all as read" last went through. */
+  #allReadAt = 0;
   /** The pointer is down on the button. */
   #pressing = false;
   #known: Set<string> | null = null;
@@ -690,7 +692,8 @@ export class RoedyNotificationBell extends HTMLElement {
       // well (a refresh that fails too keeps what is shown) – unless a
       // count from the server replaced the optimistic one meanwhile.
       const failed = () => {
-        if (item.read) {
+        // "Mark all as read" went through since: read on the server anyway.
+        if (item.read && this.#allReadAt <= counted) {
           item.read = false;
           if (this.#counted === counted) this.#setUnread(this.#unread + 1);
           if (this.#open) this.#render('keep');
@@ -721,8 +724,10 @@ export class RoedyNotificationBell extends HTMLElement {
     try {
       const response = await request(READ_URL, { method: 'POST', body: JSON.stringify({ all: true }) });
       const unread = response.ok ? ((await response.json()) as { unread?: unknown }).unread : null;
-      if (typeof unread === 'number') this.#serverCount(unread);
-      else void this.refresh();
+      if (typeof unread === 'number') {
+        this.#serverCount(unread);
+        this.#allReadAt = this.#counted;
+      } else void this.refresh();
     } catch {
       void this.refresh();
     }

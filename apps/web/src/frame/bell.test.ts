@@ -323,6 +323,32 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.unread).toBe(1);
   });
 
+  it('a failed read before a successful "mark all as read" keeps everything read', async () => {
+    const two = {
+      ...LIST,
+      notifications: LIST.notifications.slice(0, 2).map((n) => ({ ...n, link: null })),
+      unread: 2,
+    };
+    const answers: ((reply: Response) => void)[] = [];
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') return new Promise<Response>((resolve) => answers.push(resolve));
+      return fetch.mock.calls.length === 1
+        ? Promise.resolve(new Response(JSON.stringify(two), { status: 200 }))
+        : Promise.resolve(new Response(null, { status: 500 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[0]!.querySelector<HTMLElement>('button.open')!.click();
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    answers[1]!(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
+    await settle();
+    answers[0]!(new Response(null, { status: 500 }));
+    await settle();
+    expect(bell.unread).toBe(0);
+    expect(rows(bell).map((r) => r.className + (r.querySelector('.dot') ? '+dot' : ''))).toEqual(['row', 'row']);
+  });
+
   it('a press with another button, or one released, leaves Tab to the button closing the panel', async () => {
     mockHub([{ status: 200, body: LIST }]);
     const bell = await mount();
