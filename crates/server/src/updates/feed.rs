@@ -108,6 +108,31 @@ mod tests {
         }
     }
 
+    /// What the manifest accepts (`is_update_url`), the feed client can
+    /// parse; what it rejects for its host, the URL parser rejects too.
+    #[test]
+    fn the_contract_and_the_url_parser_agree() {
+        use roedy_hub_contract::manifest::is_update_url;
+        for url in [
+            "https://updates.example.com/app.json",
+            "https://example.com:8443/feed?app=mail",
+            "https://192.0.2.1/x",
+            "https://[2001:db8::1]:8443/feed.json",
+        ] {
+            assert!(is_update_url(url), "{url}");
+            assert!(Url::parse(url).is_ok_and(|u| u.host().is_some()), "{url}");
+        }
+        for url in [
+            "https://256.256.256.256/feed.json",
+            "https://example.com:abc/feed.json",
+            "https://example.com:65536/feed.json",
+            "https://[not-an-ip]/feed.json",
+        ] {
+            assert!(!is_update_url(url), "{url}");
+            assert!(Url::parse(url).is_err(), "{url}");
+        }
+    }
+
     #[tokio::test]
     async fn only_https_and_public_addresses() {
         let http = super::super::client_builder().build().unwrap();

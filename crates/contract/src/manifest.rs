@@ -561,11 +561,21 @@ pub fn is_update_url(url: &str) -> bool {
             None => (authority, ""),
         },
     };
+    // Browsers and URL parsers read a host whose last label is a number
+    // (decimal or `0x…`) as an IPv4 address: then it must be one.
+    let last = host
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let numeric =
+        last.starts_with("0x") || (!last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()));
     let valid_host = authority.starts_with('[')
         || (!host.is_empty()
             && host
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')));
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+            && (!numeric || host.parse::<std::net::Ipv4Addr>().is_ok()));
     let valid_port = port.is_empty()
         || port
             .strip_prefix(':')
@@ -1077,6 +1087,10 @@ mod tests {
             "https://[not-an-ip]/feed.json",
             "https://[2001:db8::1]x/feed.json",
             "https://exa_mple.com/feed.json",
+            "https://256.256.256.256/feed.json",
+            "https://1.2.3/feed.json",
+            "https://example.0x10/feed.json",
+            "https://feeds.123/feed.json",
             "https://example.com/#x",
             "https://example.com/a b",
             "https://example.com/\\x",
