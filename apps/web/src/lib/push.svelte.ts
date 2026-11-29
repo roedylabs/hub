@@ -286,8 +286,9 @@ export class Push {
       () => false,
     );
     if (adopted()) {
-      // Adopted while the DELETE was on its way: register the newer session's entry again.
-      await this.refresh().catch(() => undefined);
+      // Adopted while the DELETE was on its way: register the newer session's entry again – queued behind the
+      // running registration, so not awaited here (that would wait for itself).
+      void this.refresh().catch(() => undefined);
       return;
     }
     if (!deleted) await subscription.unsubscribe().catch(() => false);

@@ -380,6 +380,45 @@ describe('signing out meanwhile', () => {
     expect(push.status).toBe('active');
   });
 
+  it('adopted while that removal is on its way, the newer session registers again', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let releasePost: () => void = () => {};
+    const post = new Promise<void>((resolve) => (releasePost = resolve));
+    let releaseDelete: () => void = () => {};
+    const removal = new Promise<void>((resolve) => (releaseDelete = resolve));
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }, { body: { key: KEY } }],
+      'POST push/subscriptions': [
+        async () => {
+          await post;
+          return { body: entry() };
+        },
+        { body: entry() },
+      ],
+      'DELETE push/subscriptions/s1': [
+        async () => {
+          await removal;
+          return { status: 204 };
+        },
+      ],
+    });
+    const stale = push.resume('u1');
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    push.reset();
+    releasePost();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    // u2 signs in and this browser counts as theirs while the DELETE is pending.
+    const resumed = push.resume('u2');
+    browser.store.set(OWNER_KEY, 'u2');
+    releaseDelete();
+    await Promise.all([stale, resumed]);
+    await vi.waitFor(() => expect(push.status).toBe('active'));
+    const methods = calls.map((c) => c.method);
+    expect(methods.lastIndexOf('POST')).toBeGreaterThan(methods.indexOf('DELETE'));
+    expect(browser.unsubscribe).not.toHaveBeenCalled();
+  });
+
   it('turning off leaves the browser alone once another session began', async () => {
     const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
     push.env = browser.env;
