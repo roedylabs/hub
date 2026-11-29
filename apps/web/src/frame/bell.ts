@@ -199,6 +199,8 @@ export class RoedyNotificationBell extends HTMLElement {
   #loading: Promise<void> | null = null;
   #again = false;
   #open = false;
+  /** Counts from the server so far (stream or list): an optimistic change before the latest one is in it. */
+  #counted = 0;
   /** The pointer is down on the button. */
   #pressing = false;
   #known: Set<string> | null = null;
@@ -314,6 +316,7 @@ export class RoedyNotificationBell extends HTMLElement {
       // A failed refresh keeps what is shown.
       if (view.kind !== 'failed' || this.#view.kind !== 'ready') this.#view = view;
       if (view.kind === 'ready') {
+        this.#counted += 1;
         this.#announce(view.items);
         this.#setUnread(view.unread);
       } else if (view.kind === 'signed-out') this.#setUnread(0);
@@ -369,6 +372,7 @@ export class RoedyNotificationBell extends HTMLElement {
 
   /** A new count from the stream: the list changed somewhere. */
   readonly #onCount = (unread: number) => {
+    this.#counted += 1;
     const grew = unread > this.#unread;
     this.#setUnread(unread);
     this.#stale = true;
@@ -674,13 +678,15 @@ export class RoedyNotificationBell extends HTMLElement {
       item.read = true;
       this.#markRow(row);
       this.#setUnread(Math.max(0, this.#unread - 1));
+      const counted = this.#counted;
       // `keepalive`: the request outlives the navigation the link starts.
-      // Failed: unread again, and the server's state.
-      // The count back as well: a refresh that fails too keeps what is shown.
+      // Failed: unread again, and the server's state. The count back as
+      // well (a refresh that fails too keeps what is shown) – unless a
+      // count from the server replaced the optimistic one meanwhile.
       const failed = () => {
         if (item.read) {
           item.read = false;
-          this.#setUnread(this.#unread + 1);
+          if (this.#counted === counted) this.#setUnread(this.#unread + 1);
           if (this.#open) this.#render('keep');
         }
         void this.refresh();

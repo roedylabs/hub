@@ -273,6 +273,31 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell)[0]!.classList.contains('unread')).toBe(true);
   });
 
+  it('a failed "read" after a live count keeps the live count', async () => {
+    const linkless = { ...LIST, notifications: [{ ...LIST.notifications[0]!, link: null }], unread: 1 };
+    let fail: () => void = () => {};
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST')
+        return new Promise<Response>((resolve) => (fail = () => resolve(new Response(null, { status: 500 }))));
+      // The first load, then the refresh after the failure fails as well.
+      return fetch.mock.calls.length === 1
+        ? Promise.resolve(new Response(JSON.stringify(linkless), { status: 200 }))
+        : Promise.resolve(new Response(null, { status: 500 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[0]!.querySelector<HTMLElement>('button.open')!.click();
+    expect(bell.unread).toBe(0);
+    // The stream still counts it (the read never reached the server).
+    for (const listener of live.listeners) listener(1);
+    await settle();
+    fail();
+    await settle();
+    expect(bell.unread).toBe(1);
+    expect(rows(bell)[0]!.classList.contains('unread')).toBe(true);
+  });
+
   it('a press with another button, or one released, leaves Tab to the button closing the panel', async () => {
     mockHub([{ status: 200, body: LIST }]);
     const bell = await mount();
