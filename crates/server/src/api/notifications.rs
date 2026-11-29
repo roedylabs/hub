@@ -14,8 +14,10 @@
 //!   with the session like the gateway's streams (`gateway::sessions::
 //!   Streams`: sign-out, revocation, locking, maintenance mode).
 //! - `GET notifications/settings`, `PUT notifications/settings`: the topics
-//!   of the hub and of the user's apps with the user's channels (Account ›
-//!   Notifications; the hub's own, not part of the contract).
+//!   of the hub (`updates` only for administrators) and of the user's apps
+//!   with the user's channels (Account › Notifications; the hub's own, not
+//!   part of the contract). Digest and quiet hours are user settings
+//!   (`settings`), the browsers for push `push`.
 
 use std::{collections::HashMap, convert::Infallible, time::Duration};
 
@@ -48,6 +50,7 @@ use crate::{
             apps::{self, App, Status},
             notifications::{self as repo, MAX_PER_USER, Notification},
             sessions,
+            users::Role,
         },
     },
     gateway::sessions::{Owner, Watch},
@@ -300,11 +303,14 @@ fn topic_json(
 
 /// The settings page: per source (the hub first, then the user's apps with
 /// topics) the topics with the user's channels.
-fn settings_json(conn: &Connection, user_id: &str) -> anyhow::Result<Value> {
+fn settings_json(conn: &Connection, user: &AuthUser) -> anyhow::Result<Value> {
+    let user_id = user.id.as_str();
     let lang = settings::lang_of(conn, user_id)?;
     let chosen = repo::channels(conn, user_id)?;
+    let admin = user.role == Role::Admin;
     let hub_topics: Vec<Value> = HubTopic::ALL
         .into_iter()
+        .filter(|topic| topic.applies(admin))
         .map(|topic| {
             topic_json(
                 topic.id(),
@@ -351,7 +357,7 @@ async fn settings(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> Result<Json<Value>, ApiError> {
-    let body = db::call(&state.db, move |conn| settings_json(conn, &user.id)).await?;
+    let body = db::call(&state.db, move |conn| settings_json(conn, &user)).await?;
     Ok(Json(body))
 }
 
@@ -391,8 +397,11 @@ async fn set_channel(
         return Err(errors.into_error());
     }
     let body = db::call(&state.db, move |conn| {
+        let admin = user.role == Role::Admin;
         let source = match body.app.as_deref() {
-            None if HubTopic::parse(&body.topic).is_some() => String::new(),
+            None if HubTopic::parse(&body.topic).is_some_and(|topic| topic.applies(admin)) => {
+                String::new()
+            }
             None => return Ok(Err(ApiError::NotFound)),
             Some(slug) => {
                 let app = user_apps(conn, &user.id)?
@@ -411,7 +420,7 @@ async fn set_channel(
             }
         };
         repo::set_channels(conn, &user.id, &source, &body.topic, channels.as_deref())?;
-        Ok(Ok(settings_json(conn, &user.id)?))
+        Ok(Ok(settings_json(conn, &user)?))
     })
     .await??;
     Ok(Json(body))

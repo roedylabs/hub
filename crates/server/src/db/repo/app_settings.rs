@@ -7,6 +7,8 @@ use serde::{Serialize, de::DeserializeOwned};
 
 /// Sending account of the system mails (`mailer::system_mail`).
 pub const SYSTEM_MAIL: &str = "system_mail";
+/// The VAPID key of web push (`push::vapid`).
+pub const VAPID: &str = "vapid";
 
 pub fn get<T: DeserializeOwned>(conn: &Connection, key: &str) -> anyhow::Result<Option<T>> {
     let json: Option<String> = conn

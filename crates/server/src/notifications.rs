@@ -1,16 +1,25 @@
-//! Notifications at the bell (docs/app-contract.md › Notifications, plan
-//! § 9.6 milestone 10.1).
+//! Notifications (docs/app-contract.md › Notifications, plan § 9.6
+//! milestone 10).
 //!
 //! - **Topics:** the apps declare theirs in the manifest
 //!   (`notifications.topics`, with default channels); the hub has its own
 //!   ([`HubTopic`]): `security` (sign-ins, password, second factor, email
 //!   change – in the app and by email always, so that a hijacked session
-//!   cannot switch the warning off) and `accounts` (a Stalwart account
-//!   needs a new sign-in or is almost full).
-//! - **Channels** per topic and user ([`Channel`]): only `app` (the bell) is
-//!   delivered yet; `email` and `push` are stored for milestone 10.2. A user's
-//!   choice is stored only where it differs from the topic's defaults
-//!   (`notification_channels`); locked channels are always on.
+//!   cannot switch the warning off), `accounts` (a Stalwart account needs a
+//!   new sign-in or is almost full) and, for administrators, `updates` (a
+//!   new version of the hub or an app).
+//! - **Channels** per topic and user ([`Channel`]): `app` (the bell), `email`
+//!   and `push`. A user's choice is stored only where it differs from the
+//!   topic's defaults (`notification_channels`); locked channels are always
+//!   on.
+//! - **Sending** ([`send`]): a notification is stored once with the channels
+//!   the user gets its topic on – shown at the bell with `app`, otherwise
+//!   only as the source of the deliveries – and queued for email and push
+//!   (`notification_deliveries`; push only for users with a subscribed
+//!   browser). The jobs `notification_mailer` and `push_sender` deliver them
+//!   by the user's digest and quiet hours ([`schedule`]). The hub's
+//!   security notices have their own mails (`notices`), so their `email`
+//!   is not queued.
 //! - **Storage:** texts by language (`{"en": …, "de": …}`), picked when
 //!   reading in the user's language (`db::repo::notifications`, retention by
 //!   the job `notification_retention`).
@@ -19,7 +28,9 @@
 //!   committed – new, read or removed.
 //!
 //! Taken over in part from Roedy Mail (`events/mod.rs`: topics, channels and
-//! the locked security channels).
+//! the locked security channels; `events/schedule.rs`).
+
+pub mod schedule;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -35,11 +46,16 @@ use crate::{
     db::{
         self,
         repo::{
+            apps::App,
+            notification_deliveries,
             notifications::{self as repo, Inserted, New},
+            push_subscriptions,
             stalwart_accounts::{self, Account},
+            users,
         },
     },
     i18n::{t, tf},
+    push,
     settings::Language,
 };
 
@@ -67,16 +83,24 @@ pub enum HubTopic {
     /// The user's Stalwart accounts: a new sign-in needed, storage almost
     /// full.
     Accounts,
+    /// A new version of the hub or of an app (administrators only).
+    Updates,
 }
 
 impl HubTopic {
-    pub const ALL: [Self; 2] = [Self::Security, Self::Accounts];
+    pub const ALL: [Self; 3] = [Self::Security, Self::Accounts, Self::Updates];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Security => "security",
             Self::Accounts => "accounts",
+            Self::Updates => "updates",
         }
+    }
+
+    /// Whether the topic is for the user: `updates` only for administrators.
+    pub fn applies(self, admin: bool) -> bool {
+        self != Self::Updates || admin
     }
 
     pub fn parse(id: &str) -> Option<Self> {
@@ -96,14 +120,17 @@ impl HubTopic {
 
     /// The channels until the user chooses others.
     pub fn defaults(self) -> &'static [Channel] {
-        &[Channel::App, Channel::Email]
+        match self {
+            Self::Security | Self::Accounts => &[Channel::App, Channel::Email],
+            Self::Updates => &[Channel::App],
+        }
     }
 
     /// Channels that are always on.
     pub fn locked(self) -> &'static [Channel] {
         match self {
             Self::Security => &[Channel::App, Channel::Email],
-            Self::Accounts => &[],
+            Self::Accounts | Self::Updates => &[],
         }
     }
 }
@@ -135,7 +162,7 @@ pub fn channels_for(
     Ok(effective(chosen.as_deref(), defaults, locked))
 }
 
-/// A notification to store, texts by language.
+/// A notification to send, texts by language.
 #[derive(Debug, Clone)]
 pub struct Notification<'a> {
     pub user_id: &'a str,
@@ -147,13 +174,62 @@ pub struct Notification<'a> {
     pub key: Option<&'a str>,
 }
 
-/// Stores a notification in the caller's transaction; the caller wakes the
-/// user's streams after the commit ([`Notifier::changed`]).
-pub fn store(conn: &Connection, n: &Notification<'_>) -> anyhow::Result<Inserted> {
+impl Notification<'_> {
+    /// The hub's security notices: mailed by `notices` themselves.
+    fn mailed_by_the_hub(&self) -> bool {
+        self.app_id.is_none() && self.topic == HubTopic::Security.id()
+    }
+}
+
+/// What [`send`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    /// The stored notification; `None` when it goes nowhere.
+    pub stored: Option<Inserted>,
+    /// Where it goes: `app` at the bell, `email` and `push` queued, sorted.
+    pub channels: Vec<Channel>,
+}
+
+impl Sent {
+    /// A new notification at the bell: the user's streams need waking after
+    /// the commit.
+    pub fn at_bell(&self) -> bool {
+        matches!(self.stored, Some(Inserted::New(_))) && self.channels.contains(&Channel::App)
+    }
+}
+
+/// Sends a notification on `channels` (the user's for its topic) in the
+/// caller's transaction: stores it – at the bell with `app` – and queues it
+/// for email and push (push only if the user has a subscribed browser). A
+/// key used before gives the earlier notification and queues nothing. Wakes
+/// the job `push_sender`, which reads after the commit; the caller wakes the
+/// user's streams after the commit ([`Sent::at_bell`]).
+pub fn send(conn: &Connection, n: &Notification<'_>, channels: &[Channel]) -> anyhow::Result<Sent> {
+    let bell = channels.contains(&Channel::App);
+    let email = channels.contains(&Channel::Email);
+    let push = channels.contains(&Channel::Push) && push_subscriptions::any(conn, n.user_id)?;
+    let used: Vec<Channel> = Channel::ALL
+        .into_iter()
+        .filter(|channel| match channel {
+            Channel::App => bell,
+            Channel::Email => email,
+            Channel::Push => push,
+        })
+        .collect();
+    // The security notices' mails go out anyway (and their bell is locked).
+    let queue_email = email && !n.mailed_by_the_hub();
+    if !bell && !queue_email && !push {
+        // A key used before still gives the earlier notification.
+        let earlier = repo::by_key(conn, n.user_id, n.app_id, n.key)?;
+        return Ok(Sent {
+            stored: earlier.map(Inserted::Existing),
+            channels: Vec::new(),
+        });
+    }
     let id = db::new_id()?;
     let title = serde_json::to_string(n.title)?;
     let body = n.body.map(serde_json::to_string).transpose()?;
-    Ok(repo::insert(
+    let stored = repo::insert(
         conn,
         New {
             id: &id,
@@ -164,13 +240,27 @@ pub fn store(conn: &Connection, n: &Notification<'_>) -> anyhow::Result<Inserted
             body: body.as_deref(),
             link: n.link,
             key: n.key,
+            bell,
         },
-    )?)
+    )?;
+    if let Inserted::New(id) = &stored {
+        if queue_email {
+            notification_deliveries::insert(conn, id, n.user_id, Channel::Email)?;
+        }
+        if push {
+            notification_deliveries::insert(conn, id, n.user_id, Channel::Push)?;
+            push::wake();
+        }
+    }
+    Ok(Sent {
+        stored: Some(stored),
+        channels: used,
+    })
 }
 
-/// Stores one of the hub's notifications in the caller's transaction, if
-/// the user gets the topic at the bell; returns whether it did. The caller
-/// wakes the user's streams after the commit.
+/// Sends one of the hub's notifications in the caller's transaction on the
+/// channels the user gets the topic on ([`send`]); returns whether it
+/// reached the bell. The caller wakes the user's streams after the commit.
 pub fn hub(
     conn: &Connection,
     user_id: &str,
@@ -187,10 +277,7 @@ pub fn hub(
         topic.defaults(),
         topic.locked(),
     )?;
-    if !channels.contains(&Channel::App) {
-        return Ok(false);
-    }
-    store(
+    let sent = send(
         conn,
         &Notification {
             user_id,
@@ -201,8 +288,74 @@ pub fn hub(
             link,
             key: None,
         },
+        &channels,
     )?;
-    Ok(true)
+    Ok(sent.at_bell())
+}
+
+/// The channels the user gets `topic` of `app` (`None`: the hub) on now;
+/// `None` when the topic is gone from the app's manifest or not for the
+/// user (`updates` for others than administrators). For the delivery jobs,
+/// which check again when they send.
+pub fn channels_now(
+    conn: &Connection,
+    user_id: &str,
+    admin: bool,
+    app: Option<&App>,
+    topic: &str,
+) -> anyhow::Result<Option<Vec<Channel>>> {
+    let (defaults, locked): (Vec<Channel>, &[Channel]) = match app {
+        None => match HubTopic::parse(topic).filter(|topic| topic.applies(admin)) {
+            Some(topic) => (topic.defaults().to_vec(), topic.locked()),
+            None => return Ok(None),
+        },
+        Some(app) => {
+            let manifest = app.manifest.as_ref();
+            let Some(found) = manifest.and_then(|m| app_topics(m).get(topic).copied()) else {
+                return Ok(None);
+            };
+            (found.channels.clone(), &[])
+        }
+    };
+    let app_id = app.map(|app| app.id.as_str());
+    Ok(Some(channels_for(
+        conn, user_id, app_id, topic, &defaults, locked,
+    )?))
+}
+
+/// "A new version is available" for every active administrator, in the
+/// caller's transaction (`updates`); returns the administrators whose bell
+/// got it, whose streams the caller wakes after the commit.
+pub fn update_available(
+    conn: &Connection,
+    name: &Texts,
+    version: &str,
+) -> anyhow::Result<Vec<String>> {
+    let title = texts(|lang| t(lang, "notification.updates.title").to_owned());
+    let body = texts(|lang| {
+        tf(
+            lang,
+            "notification.updates.text",
+            &[("name", &pick(name, lang)), ("version", &version)],
+        )
+    });
+    let mut reached = Vec::new();
+    for admin in users::admins(conn)? {
+        if !admin.active {
+            continue;
+        }
+        if hub(
+            conn,
+            &admin.user.id,
+            HubTopic::Updates,
+            &title,
+            Some(&body),
+            Some("/admin/updates"),
+        )? {
+            reached.push(admin.user.id);
+        }
+    }
+    Ok(reached)
 }
 
 /// From this share of its storage on, an account is almost full.

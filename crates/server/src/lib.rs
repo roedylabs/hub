@@ -27,6 +27,7 @@ pub mod mailer;
 pub mod maintenance;
 pub mod notices;
 pub mod notifications;
+pub mod push;
 pub mod random;
 pub mod rate_limit;
 pub mod reset_admin;

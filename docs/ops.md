@@ -282,6 +282,29 @@ the servers must be reachable from the users' browsers at their public address.
   lifetime. Removing an account or a user revokes the grant at Stalwart. A new instance key makes the stored tokens
   and client secrets unreadable: register each server's client again, and users sign in to their accounts again.
 
+## Notifications by email and push
+
+Users choose per topic under Account › Notifications whether a notification of the hub or an app reaches the bell,
+comes by email or by web push, how emails arrive (each on its own, or a digest daily or every Monday at 07:00 in their
+time zone) and their quiet hours. Nothing to configure:
+
+- **Email** goes through the system mail (Administration › Email). Without one, due emails are dropped (logged at the
+  `debug` level). A failed send is tried again after 30 minutes, at most three times.
+- **Web push** needs the hub at an `https` address (browsers allow it only there and on `localhost`) and outgoing HTTPS
+  to the browsers' push services (for example `fcm.googleapis.com`, `updates.push.services.mozilla.com`,
+  `web.push.apple.com`): the hub sends each message, encrypted for the browser (RFC 8291), signed with its VAPID key
+  (RFC 8292), which it creates on first use and keeps encrypted with the [instance key](#instance-key) in the database;
+  the push services see the server's IP address, when it sends and how much, not the content. The addresses come from
+  the browsers: the hub only connects to public addresses (as for custom Stalwart servers), never through a proxy,
+  and logs only the push service's host, never a browser's address. A browser's subscription ends with its session
+  (signing out, revoked, expired) and when its push service no longer knows it; the browser registers again on the
+  next sign-in of the same account. Push goes out right away (quiet hours hold it back, except security notices); a
+  failure is tried again after 5 minutes, at most three times.
+- The hub's service worker for push is `/service-worker.js` at the root of the origin. It has no `fetch` handler, so it
+  never intercepts a request; an app's own worker under its prefix still controls the app's pages. On the pages of an
+  app without a worker of its own the hub's worker may be the controller, so apps look up their own registration by
+  scope ([app contract › Namespaces in the browser](app-contract.md#36-namespaces-in-the-browser)).
+
 ## Configuration
 
 All settings come from environment variables. Values are read as text without surrounding whitespace, so a key or
@@ -469,7 +492,8 @@ not a usable backup ([Backup and restore](#backup-and-restore)).
 ### Instance key
 
 The key encrypts the secrets in the database (authenticator apps, open invitations, the sender account for system mails,
-the signing keys of the identities, the keys of the built-in TLS). It does **not** belong next to the backups: whoever
+the signing keys of the identities, the keys of the built-in TLS, the VAPID key and the browsers' subscriptions of web
+push). It does **not** belong next to the backups: whoever
 has a backup should not be able to read the secrets in it. Store it separately right after the setup, for example in a
 password manager:
 
@@ -478,9 +502,9 @@ docker cp roedy-hub:/data/secret.key ./secret.key   # 64 hex characters
 ```
 
 Delete the file afterwards once the key is in its place. The content also works as `ROEDY_SECRET_KEY`. With a
-different key the hub starts, but authenticator apps, open invitations and the sender account no longer work, and it
-replaces the signing keys (the apps fetch the new ones on their own) and, with `ROEDY_TLS=acme`, gets a new ACME
-account and certificate. There is no command to change the key.
+different key the hub starts, but authenticator apps, open invitations, the sender account and web push no longer
+work, and it replaces the signing keys (the apps fetch the new ones on their own) and, with `ROEDY_TLS=acme`, gets a
+new ACME account and certificate. There is no command to change the key.
 
 ## Backup and restore
 
@@ -617,7 +641,9 @@ the older tag and restore the backup from before the update; whatever happened s
 The hub looks for new versions of itself and of the paired apps and shows them under Administration › Updates
 (administrators only): per item the installed and the newest version, a link to the release notes and why the last
 check of a source failed. A number next to "Updates" in the administration's navigation and a chip "Update x.y.z" in
-Administration › Apps point to it; nobody else sees anything. Installing stays yours ([Updates](#updates)).
+Administration › Apps point to it, and each new version reaches the administrators' bell once (topic "Updates", which
+they can also have by email or push under Account › Notifications); nobody else sees anything. Installing stays
+yours ([Updates](#updates)).
 
 **What it contacts:**
 

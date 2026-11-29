@@ -794,6 +794,12 @@ the new Mail starts on the hub, and the mail itself stays in Stalwart.
   Calendar and Contacts exist.
 - **Installable apps:** one installed "Roedy" with the switcher, or one web
   app manifest per app with its own scope – decided with the new Mail.
+- **Sound of a new notification** (Mail's `lib/chime.ts`, a user setting):
+  the frame's bell would play it in the tab holding the stream's Web Lock.
+- **Push for Mail's new mails through the hub:** Mail keeps JMAP push from
+  Stalwart on its own service worker (§ 9.2); whether its notifications
+  should share the hub's worker and subscription instead is decided with the
+  new Mail.
 - **OIDC/SAML, groups** – not in v1.
 
 ## 8. Additions to the brief (agreed on 2026-11-25)
@@ -893,8 +899,9 @@ its milestone. **Mail:** stays in the app.
 | Shared settings: region, time zone, date, time and number formats, week start, font size, density, animations, keyboard shortcuts on or off, confirmations and undo delay, developer mode | `settings`, `routes/settings/{appearance,language,general}`, `lib/{timezone,locale,date}.ts` | Shared, 9 |
 | Directory of the instance's users | `api/directory` | Shared, 9 |
 | Notifications: catalogue, bell, channels per topic, retention | `events/{mod,texts}`, `api/notifications`, `jobs/notification_cleanup`, `NotificationsMenu`, `routes/settings/notifications` | Shared, 10.1 (done) |
-| Digest by email, quiet hours, sound | `events/schedule`, `jobs/notification_mailer`, `db/repo/notification_deliveries`, `lib/chime.ts` | Shared, 10 |
-| Web push: VAPID, encryption, subscriptions, the service worker's notifications | `push/*`, `api/push`, `jobs/push_sender`, `db/repo/push_subscriptions`, `service-worker`, `lib/push.svelte.ts`, `PushDialog` | Shared, 10 |
+| Digest by email, quiet hours | `events/schedule`, `jobs/notification_mailer`, `db/repo/notification_deliveries` | Shared, 10.2 (done) |
+| Sound of a new notification | `lib/chime.ts` | Shared, later (open point) |
+| Web push: VAPID, encryption, subscriptions, the service worker's notifications | `push/*`, `api/push`, `jobs/push_sender`, `db/repo/push_subscriptions`, `service-worker`, `lib/push.svelte.ts`, `PushDialog` | Shared, 10.2 (done) |
 | Maintenance mode, storage and "Compact", banner (notice bar) | `web/maintenance`, `api/maintenance`, `api/instance` (banner), `NoticeBar`, `admin/{maintenance,banner}` | Shared, 11 (done) |
 | Update check | `updates/*`, `jobs/update_check`, `api/updates`, `admin/updates` | Shared, 11 (done) |
 | Backups in the app | `backups/*`, `api/backups`, `jobs/backup` | Shared, 11 (the hub's own data, done) |
@@ -1127,7 +1134,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
    mails use the recipient's zone and formats (snapshots in three zones);
    the example app shows the user's zone and formats from the users
    endpoint. No new dependency.
-10. [ ] **Notifications**
+10. [x] **Notifications**
     1. [x] **Bell** – notifications with topics from the apps' manifests,
        an internal endpoint to send them, channels per topic, retention, the
        bell as a web component of the frame and on the home page, the hub's
@@ -1161,8 +1168,50 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        example app declares `greetings` and sends one from its page (the
        end-to-end test follows it live in two tabs). New dependency:
        `futures-util` for the stream (already in the tree through axum).
-    2. [ ] **Email and web push** – digest and quiet hours, VAPID, encryption,
+    2. [x] **Email and web push** – digest and quiet hours, VAPID, encryption,
        subscriptions per session, the hub's service worker for notifications.
+       Done: a notification is stored once with the channels the user gets
+       its topic on (`notifications::send`): at the bell with `app`, else
+       only as the source of the deliveries (`notifications.bell`, so the
+       app's `key` still answers); `email` and `push` are queued in
+       `notification_deliveries` (push only for users with a subscribed
+       browser; the hub's security notices keep their own mails), all in
+       `0001_init.sql`. The internal endpoint's `channels` names all three
+       (contract § 7.2 › Delivery). Job `notification_mailer` (Mail's, every
+       minute): each notification as its own email or a digest daily or on
+       Mondays at 07:00 in the user's time zone (`email_digest`, default
+       daily), never in the quiet hours (`quiet_hours`, `quiet_from`,
+       `quiet_to`; user settings, not handed to the apps), in the user's
+       language, zone and formats with the sending app's name and each
+       notification's link (also those only sent by email), at most 50 per
+       digest; templates `digest` and `digest_instant` with snapshots.
+       Job `push_sender` (woken by a new notification; the scheduler's
+       `wake` from Mail): to every subscribed browser of the user, the
+       security notices at once and with high urgency, the rest outside the
+       quiet hours; 404/410 remove the subscription, temporary errors retry.
+       Both check again before every message (quiet hours; for email also
+       channel, access, app on, removed at the bell, topic still in the
+       manifest), retries count from the failure. `push` from Mail: VAPID (key
+       created on first use, encrypted in `app_settings.vapid`, no new
+       setting), RFC 8291/8188 encryption with `ring` (test vector of RFC
+       8291), the client for public addresses only, as for custom Stalwart
+       servers, plus no IP address in a non-public network when subscribing.
+       `api::push` (VAPID key, subscriptions of the session – they end with
+       it; endpoint and secret encrypted, found by a MAC –, test message). Web: the hub's service worker
+       `/service-worker.js` at scope `/` without a `fetch` handler (shows
+       the messages, opens the link, passes a renewed subscription on;
+       contract § 3.6 for the apps beside it, `service-worker.js` reserved),
+       registered only when push is turned on; `#lib/push.svelte.ts`
+       registers the browser again after every sign-in of the account that
+       subscribed it and unsubscribes another account's
+       (`roedy.hub.push`). Account › Notifications: a switch per channel and
+       topic (locked ones with a lock), "Delivery" with the email digest,
+       the quiet hours and push on this device (turn on, test, turn off).
+       With it the follow-up of 11.3: each new version reaches the
+       administrators' bell (hub topic `updates`, administrators only,
+       default `app`). docs/ops.md › Notifications by email and push. Left
+       for later (§ 7): the sound of a new notification; Mail's own push.
+       No new dependency.
 11. [ ] **Operations** – one PR each:
     1. [x] **Switching apps on and off** – Administration › Apps and the
        gateway (`503`), Compose profiles per app.
@@ -1230,8 +1279,8 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        `ROEDY_UPDATE_CHECK=off` sends nothing (`409 updates_off` for "Check
        now"). Results in `update_sources` (in `0001_init.sql`); a failure
        keeps the version found before. Unlike Mail: no schedule, no token,
-       no notice for everyone and no notification (a follow-up once the bell
-       of 10.1 is there); each new version someone is behind on is one audit
+       no notice for everyone and no notification (added with 10.2: the
+       administrators' topic `updates`); each new version someone is behind on is one audit
        entry `updates.available`, "Check now" `updates.check`.
        `GET admin/updates`, `POST admin/updates/check`, `update` in
        `GET admin/apps`. Administration › Updates (status with "Check now",

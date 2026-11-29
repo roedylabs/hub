@@ -1,6 +1,7 @@
 import { fireEvent, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
 import { renderSignedIn, resetSignedIn } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
@@ -13,23 +14,80 @@ afterEach(() => {
 });
 
 describe('Account › Notifications', () => {
-  it('lists the hub and the apps with their topics; security stays on', async () => {
+  it('lists the hub and the apps with their topics and a switch per channel; security stays on', async () => {
     const view = renderSignedIn(Page, {
       role: 'user',
       api: { 'GET notifications/settings': [{ body: { sources: sourcesOf() } }] },
     });
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Notifications');
     await view.findByRole('heading', { level: 2, name: 'Calendar' });
-    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Example Org', 'Calendar']);
-    expect(view.getByText('Always on')).toBeInTheDocument();
+    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Example Org',
+      'Calendar',
+      'Delivery',
+    ]);
+    expect(view.getAllByRole('img', { name: /Always on/ }).map((i) => i.getAttribute('aria-label'))).toEqual([
+      'Security: at the bell, Always on',
+      'Security: by email, Always on',
+    ]);
     expect(
-      view.getAllByRole('switch').map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-checked')]),
+      view
+        .getAllByRole('switch')
+        .filter((s) => s.getAttribute('aria-label')!.includes(':'))
+        .map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-checked')]),
     ).toEqual([
+      ['Security: by push', 'false'],
       ['Accounts: at the bell', 'true'],
+      ['Accounts: by email', 'true'],
+      ['Accounts: by push', 'false'],
       ['Invitations: at the bell', 'true'],
+      ['Invitations: by email', 'false'],
+      ['Invitations: by push', 'false'],
     ]);
     expect(view.getByText('What Calendar tells you about.')).toBeInTheDocument();
     expect(view.queryByText('None of your apps sends notifications yet.')).toBeNull();
+  });
+
+  it('switches email and push for a topic, keeping the other channels', async () => {
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: {
+        'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+        'PUT notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
+      },
+    });
+    await fireEvent.click(await view.findByRole('switch', { name: 'Accounts: by push' }));
+    await fireEvent.click(view.getByRole('switch', { name: 'Security: by push' }));
+    await waitFor(() => expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { app: null, topic: 'accounts', channels: ['app', 'email', 'push'] },
+      { app: null, topic: 'security', channels: ['app', 'email', 'push'] },
+    ]);
+  });
+
+  it('chooses the email digest and the quiet hours, and offers no push without support', async () => {
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: { 'GET notifications/settings': [{ body: { sources: sourcesOf() } }] },
+    });
+    const digest = view.getByRole('radiogroup', { name: 'Emails' });
+    expect(digest).toBeInTheDocument();
+    expect(view.getByRole('radio', { name: 'Daily' })).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(view.getByRole('radio', { name: 'Each' }));
+    expect(prefs.values.email_digest).toBe('instant');
+    expect(view.queryByLabelText('From')).toBeNull();
+    await fireEvent.click(view.getByRole('switch', { name: 'Quiet hours' }));
+    expect(prefs.values.quiet_hours).toBe(true);
+    const from = view.getByLabelText('From');
+    expect(from).toHaveValue('22:00');
+    await fireEvent.change(from, { target: { value: '21:30' } });
+    expect(prefs.values.quiet_from).toBe('21:30');
+    const until = view.getByLabelText('Until');
+    await fireEvent.change(until, { target: { value: '' } });
+    expect(prefs.values.quiet_to).toBe('07:00');
+    expect(until).toHaveValue('07:00');
+    // jsdom has no service worker and no `PushManager`.
+    expect(view.getByText('This browser can’t show push notifications.')).toBeInTheDocument();
   });
 
   it('switches the bell for a topic, keeping the other channels', async () => {

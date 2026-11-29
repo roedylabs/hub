@@ -20,6 +20,9 @@ export default defineConfig({
       adapter: adapter({ fallback: 'index.html' }),
       // The hub's assets live under /_hub/, a path no app can take as its slug (docs/app-contract.md › Routing).
       appDir: '_hub',
+      // The worker for web push at /service-worker.js (src/service-worker): registered only when push is turned on
+      // (#lib/push.svelte.ts), not on every page load.
+      serviceWorker: { register: false },
     }),
   ],
   server: {

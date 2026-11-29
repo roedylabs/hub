@@ -1,0 +1,15 @@
+Hi Max,
+
+Invitation: Team meeting
+Alex Example invites you to Thursday, 10:00.
+Calendar, Today, 13:00
+
+View:
+https://hub.example.com/calendar/events/01JDX8
+
+You receive each notification as a separate email. To change the frequency, go to Account > Notifications.
+
+--
+Example Ltd · support@example.com
+Legal notice: https://example.com/imprint
+Privacy policy: https://example.com/privacy

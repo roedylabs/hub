@@ -526,9 +526,10 @@ CREATE INDEX stalwart_sign_ins_user ON stalwart_sign_ins (user_id);
 -- Notifications
 -- ---------------------------------------------------------------------------
 
--- Notifications at the bell (`notifications`), from an app over the internal
--- API or from the hub itself (no app). Texts are stored by language and
--- picked when reading.
+-- Notifications (`notifications`), from an app over the internal API or from
+-- the hub itself (no app). Texts are stored by language and picked when
+-- reading. One the user gets only by email or push is stored too (`bell` 0),
+-- for its key and as the source of the deliveries.
 CREATE TABLE notifications (
     -- ULID; the order of the bell is the `rowid`'s (insertion).
     id         TEXT PRIMARY KEY,
@@ -547,7 +548,9 @@ CREATE TABLE notifications (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     read_at    TEXT,
     -- Removed by the user: no longer shown, kept a while for its `key`.
-    deleted_at TEXT
+    deleted_at TEXT,
+    -- 1: shown at the bell; 0: only delivered by email or push.
+    bell       INTEGER NOT NULL DEFAULT 1 CHECK (bell IN (0, 1))
 ) STRICT;
 
 CREATE INDEX notifications_user ON notifications (user_id);
@@ -571,6 +574,48 @@ CREATE TRIGGER apps_delete_notification_channels AFTER DELETE ON apps
 BEGIN
     DELETE FROM notification_channels WHERE source = OLD.id;
 END;
+
+-- Notifications still to deliver by email or web push (`notifications`): the
+-- job `notification_mailer` sends the email ones as the user's digest and
+-- quiet hours allow, `push_sender` the push ones (security at once, the rest
+-- outside quiet hours). Deleted once delivered or given up.
+CREATE TABLE notification_deliveries (
+    id              TEXT PRIMARY KEY,
+    notification_id TEXT NOT NULL REFERENCES notifications (id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    channel         TEXT NOT NULL CHECK (channel IN ('email', 'push')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- Failed attempts so far; the next one not before `retry_at`.
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    retry_at        TEXT,
+    UNIQUE (notification_id, channel)
+) STRICT;
+
+CREATE INDEX notification_deliveries_user ON notification_deliveries (channel, user_id);
+
+-- Browsers that get web push (`push`): a subscription belongs to the session
+-- in which the browser subscribed and ends with it. The same endpoint moves to
+-- the session that subscribed it last.
+CREATE TABLE push_subscriptions (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    -- The push service's address for the browser (`https`), a secret of the
+    -- device (RFC 8030 › 8): encrypted (purpose `push_subscriptions.endpoint`,
+    -- row = id), found again by its MAC with the instance key; never logged.
+    endpoint_mac BLOB NOT NULL UNIQUE CHECK (length(endpoint_mac) = 32),
+    endpoint_enc BLOB NOT NULL,
+    -- The browser's P-256 public key (uncompressed) and its authentication
+    -- secret, encrypted (purpose `push_subscriptions.auth`, row = id).
+    p256dh     BLOB NOT NULL CHECK (length(p256dh) = 65),
+    auth_enc   BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- `expirationTime` of the subscription, if the browser names one.
+    expires_at TEXT
+) STRICT;
+
+CREATE INDEX push_subscriptions_user ON push_subscriptions (user_id);
+CREATE INDEX push_subscriptions_session ON push_subscriptions (session_id);
 
 -- ---------------------------------------------------------------------------
 -- Update check (`updates`, docs/ops.md › Update check)

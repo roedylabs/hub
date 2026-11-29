@@ -1,0 +1,23 @@
+Hi Max,
+
+You have 3 new notifications since your last digest.
+
+* Shared with you (Contacts, 1 minute ago)
+
+* Invitation: Team meeting (Calendar, 5 hours ago)
+  Alex Example invites you to Thursday, 10:00.
+  https://hub.example.com/calendar/events/01JDX8
+
+* Storage almost full (Roedy Hub, 33 hours ago)
+  alex@example.com is 92% full.
+  https://hub.example.com/account/accounts/01JDX7
+
+Open Roedy Hub:
+https://hub.example.com/
+
+To change the frequency, go to Account > Notifications.
+
+--
+Example Ltd · support@example.com
+Legal notice: https://example.com/imprint
+Privacy policy: https://example.com/privacy

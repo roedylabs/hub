@@ -1,0 +1,21 @@
+{% extends "de/layout.txt" %}
+{%- block body -%}
+Hallo{% if let Some(first) = v.first %} {{ first }}{% endif %},
+
+seit der letzten Zusammenfassung gibt es {{ v.count }}.
+{%- for d in v.rows %}
+
+* {{ d.title }} ({{ d.source }}, {{ d.time }})
+{%- if !d.text.is_empty() %}
+  {{ d.text }}
+{%- endif %}
+{%- if let Some(link) = d.link %}
+  {{ link }}
+{%- endif %}
+{%- endfor %}
+
+{{ f.app }} öffnen:
+{{ v.link }}
+
+Die Häufigkeit ändern Sie unter Konto > Benachrichtigungen.
+{%- endblock %}

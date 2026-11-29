@@ -1,18 +1,18 @@
 //! In-process background jobs: every job runs in its own task, first after
 //! `first`, then every `every`, each time with up to 10 % jitter – so jobs
 //! of several instances do not run in lockstep, and a restart shifts them
-//! slightly. An error is written to the log, the next run follows as
+//! slightly. A job with `wake` also runs right away when someone wakes it
+//! (web push); a wake during a run leads to another one. An error is written to the log, the next run follows as
 //! scheduled; a panic ends the process in release builds
 //! (`panic = "abort"`, the container restarts). On shutdown
 //! [`Scheduler::shutdown`] aborts running jobs; statements they were handed
 //! to the database still run to completion there.
 //!
-//! Taken over from Roedy Mail (`crates/server/src/jobs/scheduler.rs`)
-//! without waking a job early, which only Web Push needs there.
+//! Taken over from Roedy Mail (`crates/server/src/jobs/scheduler.rs`).
 
 use std::{future::Future, pin::Pin, time::Duration};
 
-use tokio::{task::JoinSet, time::Instant};
+use tokio::{sync::Notify, task::JoinSet, time::Instant};
 
 use crate::random;
 
@@ -27,6 +27,8 @@ pub struct Job<S> {
     /// Interval between two runs (from the end of the previous one).
     pub every: Duration,
     pub run: Run<S>,
+    /// Runs the job before its time when notified (`push::wake`).
+    pub wake: Option<&'static Notify>,
 }
 
 pub struct Scheduler {
@@ -52,14 +54,25 @@ impl Scheduler {
 }
 
 async fn repeat<S: Clone + Send + 'static>(state: S, job: Job<S>) {
-    tokio::time::sleep(with_jitter(job.first)).await;
+    pause(with_jitter(job.first), job.wake).await;
     loop {
         let started = Instant::now();
         match (job.run)(state.clone()).await {
             Ok(()) => tracing::debug!(job = job.name, took = ?started.elapsed(), "job ran"),
             Err(error) => tracing::warn!(job = job.name, "job failed: {error:#}"),
         }
-        tokio::time::sleep(with_jitter(job.every)).await;
+        pause(with_jitter(job.every), job.wake).await;
+    }
+}
+
+/// Waits `duration` or until `wake` wakes.
+async fn pause(duration: Duration, wake: Option<&'static Notify>) {
+    match wake {
+        Some(wake) => tokio::select! {
+            () = tokio::time::sleep(duration) => {}
+            () = wake.notified() => {}
+        },
+        None => tokio::time::sleep(duration).await,
     }
 }
 
@@ -105,6 +118,7 @@ mod tests {
                 first: Duration::from_secs(60),
                 every: Duration::from_secs(3600),
                 run: count,
+                wake: None,
             }],
         );
         tokio::time::sleep(Duration::from_secs(59)).await;
@@ -119,6 +133,30 @@ mod tests {
         scheduler.shutdown().await;
         tokio::time::sleep(Duration::from_secs(10 * 3600)).await;
         assert_eq!(counter.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wake_runs_the_job_early() {
+        static WAKE: Notify = Notify::const_new();
+        let counter = Counter::default();
+        let scheduler = Scheduler::start(
+            &counter,
+            [Job {
+                name: "test",
+                first: Duration::from_secs(60),
+                every: Duration::from_secs(3600),
+                run: count,
+                wake: Some(&WAKE),
+            }],
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        WAKE.notify_one();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+        WAKE.notify_one();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+        scheduler.shutdown().await;
     }
 
     #[test]

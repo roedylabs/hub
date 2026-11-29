@@ -7,8 +7,10 @@
 //! Texts in English and German (others optional), plain text; the link a
 //! path below the app's prefix. A `key` the app used before for the user
 //! answers with that notification (`200`) instead of a new one (`201`).
-//! If the user turned the topic off at the bell, nothing is stored (`200`,
-//! `id` null). Limits: [`PER_USER`] per app and user, [`PER_APP`] per app.
+//! The notification goes out on the channels the user gets the topic on
+//! (`notifications::send`): the bell, email and push; on none, nothing is
+//! stored (`200`, `id` null). Limits: [`PER_USER`] per app and user,
+//! [`PER_APP`] per app.
 
 use std::{collections::BTreeMap, time::Duration};
 
@@ -18,10 +20,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse as _, Response},
 };
-use roedy_hub_contract::{
-    Channel,
-    manifest::{REQUIRED_LANGUAGES, Texts, is_valid_home},
-};
+use roedy_hub_contract::manifest::{REQUIRED_LANGUAGES, Texts, is_valid_home};
 use serde_json::{Map, Value, json};
 
 use super::PairedApp;
@@ -252,7 +251,7 @@ pub async fn send(
         .acquire(&PER_USER, Key::User(format!("{}:{sub}", app.id)))?;
 
     let (app_id, user_id) = (app.id.clone(), sub.clone());
-    let stored = db::call(&state.db, move |conn| {
+    let sent = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Access again in the transaction: removed meanwhile, nothing is
         // stored.
@@ -261,46 +260,38 @@ pub async fn send(
         }
         let channels =
             notifications::channels_for(&tx, &user_id, Some(&app_id), &checked.topic, &topic, &[])?;
-        let stored = if channels.contains(&Channel::App) {
-            Some(notifications::store(
-                &tx,
-                &Notification {
-                    user_id: &user_id,
-                    app_id: Some(&app_id),
-                    topic: &checked.topic,
-                    title: &checked.title,
-                    body: checked.body.as_ref(),
-                    link: checked.link.as_deref(),
-                    key: checked.key.as_deref(),
-                },
-            )?)
-        } else {
-            None
-        };
+        let sent = notifications::send(
+            &tx,
+            &Notification {
+                user_id: &user_id,
+                app_id: Some(&app_id),
+                topic: &checked.topic,
+                title: &checked.title,
+                body: checked.body.as_ref(),
+                link: checked.link.as_deref(),
+                key: checked.key.as_deref(),
+            },
+            &channels,
+        )?;
         tx.commit()?;
-        Ok(Some((stored, channels)))
+        Ok(Some(sent))
     })
     .await?;
-    let Some((stored, channels)) = stored else {
+    let Some(sent) = sent else {
         return Err(ApiError::rejected(StatusCode::NOT_FOUND, "no_access"));
     };
-    // Only the bell is delivered yet (email and push: milestone 10.2).
-    let delivered: Vec<&str> = channels
-        .iter()
-        .filter(|channel| **channel == Channel::App)
-        .map(|channel| channel.as_str())
-        .collect();
-    Ok(match stored {
-        Some(Inserted::New(id)) => {
-            state.notifier.changed(&sub);
-            (
-                StatusCode::CREATED,
-                Json(json!({ "id": id, "channels": delivered })),
-            )
-                .into_response()
-        }
+    if sent.at_bell() {
+        state.notifier.changed(&sub);
+    }
+    let channels: Vec<&str> = sent.channels.iter().map(|c| c.as_str()).collect();
+    Ok(match sent.stored {
+        Some(Inserted::New(id)) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": id, "channels": channels })),
+        )
+            .into_response(),
         Some(Inserted::Existing(id)) => {
-            Json(json!({ "id": id, "channels": delivered })).into_response()
+            Json(json!({ "id": id, "channels": channels })).into_response()
         }
         None => Json(json!({ "id": null, "channels": [] })).into_response(),
     })

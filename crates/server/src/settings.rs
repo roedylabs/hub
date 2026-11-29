@@ -15,9 +15,10 @@
 //!   ([`Stored::app_prefs`]). The hub's own mails use [`Stored::format`].
 //!
 //! Taken over from Roedy Mail (`crates/server/src/settings.rs`) with the
-//! fields every app applies; Mail's own settings (list design, swipe
-//! actions, external content, start page) stay in Mail, notifications come
-//! with milestone 10. The field names follow the hub's API (snake case), the
+//! fields every app applies and the delivery of notifications (digest and
+//! quiet hours, milestone 10.2, not handed to the apps); Mail's own settings
+//! (list design, swipe actions, external content, start page) stay in
+//! Mail. The field names follow the hub's API (snake case), the
 //! formats are automatic (`null`: the region's, without one the language's).
 
 use jiff::tz::TimeZone;
@@ -218,6 +219,17 @@ choice!(
     }
 );
 choice!(
+    /// How notifications by email arrive (`notifications::schedule`): each
+    /// on its own, or as a digest daily or on Mondays at 07:00.
+    #[derive(Default)]
+    Digest {
+        Instant = "instant",
+        #[default]
+        Daily = "daily",
+        Weekly = "weekly",
+    }
+);
+choice!(
     /// Country or region; it picks the automatic formats
     /// ([`Formats::of`]) and tells the apps where the user lives (holidays).
     Region {
@@ -350,6 +362,49 @@ impl From<Zone> for String {
     }
 }
 
+/// A time of day as `HH:MM` (24 hours), for the quiet hours.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Clock(String);
+
+impl Clock {
+    /// A fixed value from the code, such as a default.
+    fn fixed(value: &str) -> Self {
+        debug_assert!(Self::try_from(value.to_owned()).is_ok(), "{value}");
+        Self(value.to_owned())
+    }
+
+    /// As a time of day (checked on creation).
+    pub fn time(&self) -> jiff::civil::Time {
+        let number = |range: std::ops::Range<usize>| self.0[range].parse::<i8>().unwrap_or(0);
+        jiff::civil::Time::new(number(0..2), number(3..5), 0, 0).unwrap_or_default()
+    }
+}
+
+impl TryFrom<String> for Clock {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let valid = match value.as_bytes() {
+            [h1, h2, b':', m1, m2] if [h1, h2, m1, m2].iter().all(|b| b.is_ascii_digit()) => {
+                (h1 - b'0') * 10 + (h2 - b'0') < 24 && *m1 < b'6'
+            }
+            _ => false,
+        };
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err("time of day as HH:MM")
+        }
+    }
+}
+
+impl From<Clock> for String {
+    fn from(clock: Clock) -> Self {
+        clock.0
+    }
+}
+
 /// How long an action can be undone, in seconds: 3, 5 or 10.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
@@ -409,6 +464,14 @@ pub struct Settings {
     pub shortcuts: bool,
     /// Developer mode: the apps' developer tools.
     pub developer: bool,
+    // Notifications (Account › Notifications)
+    /// How notifications by email arrive.
+    pub email_digest: Digest,
+    /// Quiet hours on: no email and no push (but security) from
+    /// `quiet_from` to `quiet_to` in the user's time zone.
+    pub quiet_hours: bool,
+    pub quiet_from: Clock,
+    pub quiet_to: Clock,
 }
 
 impl Default for Settings {
@@ -431,6 +494,10 @@ impl Default for Settings {
             undo_delay: UndoDelay::default(),
             shortcuts: true,
             developer: false,
+            email_digest: Digest::default(),
+            quiet_hours: false,
+            quiet_from: Clock::fixed("22:00"),
+            quiet_to: Clock::fixed("07:00"),
         }
     }
 }
@@ -507,6 +574,10 @@ impl Settings {
                 "undo_delay" => set(&mut n.undo_delay, value),
                 "shortcuts" => set(&mut n.shortcuts, value),
                 "developer" => set(&mut n.developer, value),
+                "email_digest" => set(&mut n.email_digest, value),
+                "quiet_hours" => set(&mut n.quiet_hours, value),
+                "quiet_from" => set(&mut n.quiet_from, value),
+                "quiet_to" => set(&mut n.quiet_to, value),
                 _ => {
                     reject(field, "unknown");
                     continue;
@@ -907,6 +978,34 @@ mod tests {
         assert_eq!(
             mail.time("2026-10-30T13:07:00Z".parse().unwrap()),
             "2:07 PM"
+        );
+    }
+
+    #[test]
+    fn quiet_hours_take_times_of_day() {
+        let next = Settings::default()
+            .apply(&changes(json!({
+                "quiet_hours": true, "quiet_from": "23:30", "quiet_to": "06:05",
+                "email_digest": "weekly",
+            })))
+            .unwrap();
+        assert!(next.quiet_hours);
+        assert_eq!(next.quiet_from.time(), jiff::civil::time(23, 30, 0, 0));
+        assert_eq!(next.quiet_to.time(), jiff::civil::time(6, 5, 0, 0));
+        assert_eq!(next.email_digest, Digest::Weekly);
+        for bad in ["24:00", "7:00", "07:60", "07:00:00", ""] {
+            assert!(
+                Settings::default()
+                    .apply(&changes(json!({ "quiet_to": bad })))
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            Settings::default()
+                .apply(&changes(json!({ "email_digest": "hourly" })))
+                .unwrap_err(),
+            Rejected(vec![("email_digest".to_owned(), "invalid")])
         );
     }
 

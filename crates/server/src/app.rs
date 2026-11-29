@@ -58,6 +58,7 @@ use crate::{
         templates::{Accent, Brand, MAIL_LOGO_PATH, Plate},
     },
     notifications::Notifier,
+    push::Push,
     rate_limit::RateLimiter,
     setup_token,
     signing::{self, KeyStore},
@@ -125,6 +126,9 @@ pub struct AppState {
     pub notifier: Arc<Notifier>,
     /// The update check (`updates`).
     pub updates: Arc<Updates>,
+    /// Web push: the client for the push services and the VAPID key
+    /// (`push`).
+    pub push: Arc<Push>,
     /// The backups in the data directory and the lock that lets one backup
     /// or restore run at a time (`backups`).
     pub backups: Arc<Backups>,
@@ -215,6 +219,7 @@ impl AppState {
             stalwart: Arc::new(Stalwart::new()?),
             notifier: Arc::default(),
             updates: Arc::new(Updates::new(config)?),
+            push: Arc::new(Push::new()?),
             backups: Arc::new(Backups::new(&config.data_dir)),
             tls: None,
             background: Background::default(),

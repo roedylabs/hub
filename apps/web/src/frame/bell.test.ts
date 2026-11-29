@@ -541,6 +541,25 @@ describe('<roedy-notification-bell>', () => {
     expect(paths).toEqual([...icon(document, 'bell').querySelectorAll('path')].map((path) => path.getAttribute('d')));
   });
 
+  it('the hub’s update notices show the topic and its icon', async () => {
+    const update = {
+      ...LIST,
+      notifications: [
+        { ...LIST.notifications[1]!, id: 'N9', topic: 'updates', title: 'Update available', link: '/admin/updates' },
+      ],
+      unread: 1,
+    };
+    mockHub([{ status: 200, body: update }]);
+    const bell = await mount();
+    toggle(bell).click();
+    const row = rows(bell)[0]!;
+    expect(row.querySelector('.src')!.textContent).toBe('Updates');
+    const paths = [...row.querySelectorAll('.tile path')].map((path) => path.getAttribute('d'));
+    expect(paths).toEqual(
+      [...icon(document, 'download').querySelectorAll('path')].map((path) => path.getAttribute('d')),
+    );
+  });
+
   it('a "mark all as read" answer older than a live count does not replace it', async () => {
     // N4 is new and unread; the others are read.
     const fresh = {
