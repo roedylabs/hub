@@ -11,7 +11,8 @@
 # then swap by renaming – the current data is moved to .before-restore and
 # only deleted once the new data is in place. Every failure puts the previous
 # data back; the hub only starts again after a successful restore or recovery.
-# secret.key in the volume is never touched.
+# secret.key and the hub's backups directory in the volume are never touched;
+# an archive's manifest.json (a backup downloaded from the hub) is left out.
 #
 # One restore or recovery at a time: the lock directory .roedy-restore.lock in
 # the current directory is held from before the first check until the hub has
@@ -52,7 +53,7 @@ move_all() {
 # was moved aside, so anything else in the volume is new data.
 rollback() {
   if [ -e "$D/.before-restore/.complete" ]; then
-    find "$D" -mindepth 1 -maxdepth 1 ! -name secret.key ! -name .before-restore ! -name .restore-new -exec rm -rf {} +
+    find "$D" -mindepth 1 -maxdepth 1 ! -name secret.key ! -name backups ! -name .before-restore ! -name .restore-new -exec rm -rf {} +
     rm -f "$D/.before-restore/.complete"
   fi
   move_all "$D/.before-restore" "$D"
@@ -81,7 +82,7 @@ command -v sqlite3 >/dev/null || apk add --no-cache sqlite >/dev/null
 rm -rf "$R"
 mkdir -p "$R"
 tar -xzf "$archive" -C "$R"
-rm -f "$R/secret.key"
+rm -rf "$R/secret.key" "$R/manifest.json" "$R/backups"
 if [ "$(sqlite3 "$R/roedy.sqlite3" 'PRAGMA integrity_check' 2>&1)" != ok ]; then
   echo "the archive's database is missing or damaged; the data is unchanged" >&2
   exit 1
@@ -93,7 +94,7 @@ if ! cp -a "$R" "$D/.restore-new"; then
   exit 1
 fi
 mkdir "$D/.before-restore"
-if ! move_all "$D" "$D/.before-restore" ! -name secret.key ! -name .before-restore ! -name .restore-new; then
+if ! move_all "$D" "$D/.before-restore" ! -name secret.key ! -name backups ! -name .before-restore ! -name .restore-new; then
   rollback
   echo "moving the current data aside failed; the data is unchanged" >&2
   exit 1

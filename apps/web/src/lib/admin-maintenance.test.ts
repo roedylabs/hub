@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, ui } from '@roedy/ui';
 import {
+  backupErrorText,
+  downloadHref,
   draftOf,
   errorsOf,
   MaintenancePage,
@@ -33,6 +35,19 @@ describe('admin maintenance', () => {
     });
     expect(errorsOf(error)).toEqual({ en: 'too_long', until: 'past' });
     expect(errorsOf(new ApiError(500, { error: 'internal' }))).toEqual({});
+  });
+
+  it('names the server’s reasons for backup actions and links the download', () => {
+    expect(backupErrorText(new ApiError(409, { error: 'maintenance_required' }))).toBe(
+      'Maintenance mode is no longer on. Turn it back on to restore the backup.',
+    );
+    expect(backupErrorText(new ApiError(422, { error: 'backup_unverified' }))).toBe(
+      'This backup was changed after it was created and can’t be restored.',
+    );
+    expect(backupErrorText(new ApiError(409, { error: 'backup_newer' }))).toMatch(/newer version/);
+    // Same code, other status: not one of the reasons.
+    expect(backupErrorText(new ApiError(500, { error: 'backup_invalid' }))).not.toMatch(/damaged/);
+    expect(downloadHref('01KB')).toBe('/api/v1/admin/backups/01KB/download');
   });
 
   it('has inputs from the stored state and sizes as text', () => {

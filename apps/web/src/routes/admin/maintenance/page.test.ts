@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
-import type { MaintenanceMode, StorageView } from '#lib/admin-maintenance.svelte.ts';
+import type { BackupsView, MaintenanceMode, StorageView } from '#lib/admin-maintenance.svelte.ts';
 import { toLocalInput } from '#lib/datetime-input.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
@@ -9,7 +9,23 @@ import Page from './+page.svelte';
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 const OFF: MaintenanceMode = { on: false, message: { en: '', de: '' }, until: null, since: null };
-const STORAGE: StorageView = { database: 5 * 1024 * 1024, free: 1024 * 1024, compacted_at: null };
+const STORAGE: StorageView = {
+  database: 5 * 1024 * 1024,
+  free: 1024 * 1024,
+  compacted_at: null,
+  backups: { size: 3 * 1024 * 1024, count: 2 },
+};
+const NIGHT = '2026-11-27T03:00:00Z';
+const BACKUPS: BackupsView = {
+  backups: [
+    { id: '01KB0000000000000000000002', at: '2026-11-28T09:15:00Z', size: 2 * 1024 * 1024, auto: false },
+    { id: '01KB0000000000000000000001', at: NIGHT, size: 1024 * 1024, auto: true },
+  ],
+  auto: true,
+  every: 'daily',
+  keep: 30,
+  next_at: '2026-11-29T03:00:00Z',
+};
 const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
 
 afterEach(() => resetSignedIn());
@@ -17,7 +33,12 @@ afterEach(() => resetSignedIn());
 function renderPage(mode: MaintenanceMode = OFF, routes: ApiRoutes = {}) {
   return renderSignedIn(Page, {
     path: '/admin/maintenance',
-    api: { 'GET admin/maintenance': [{ body: mode }], 'GET admin/storage': [{ body: STORAGE }], ...routes },
+    api: {
+      'GET admin/maintenance': [{ body: mode }],
+      'GET admin/backups': [{ body: BACKUPS }],
+      'GET admin/storage': [{ body: STORAGE }],
+      ...routes,
+    },
   });
 }
 
@@ -141,7 +162,7 @@ describe('Maintenance page', () => {
     expect(ui.confirm?.title).toBe('Compact the database?');
     ui.confirmOk();
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Database compacted, 1 MB freed'));
-    expect(view.getByText('4 MB')).toBeInTheDocument();
+    expect(view.getAllByText('4 MB')).not.toHaveLength(0);
     expect(view.getByText(/Last compacted/)).toBeInTheDocument();
   });
 
@@ -150,6 +171,7 @@ describe('Maintenance page', () => {
       path: '/admin/maintenance',
       api: {
         'GET admin/maintenance': [{ status: 500, body: { error: 'internal' } }, { body: OFF }],
+        'GET admin/backups': [{ body: BACKUPS }, { body: BACKUPS }],
         'GET admin/storage': [{ body: STORAGE }, { body: STORAGE }],
       },
     });
@@ -164,5 +186,146 @@ describe('Maintenance page', () => {
     await loaded();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Maintenance');
     expect(view.getByRole('button', { name: 'Compact' })).toBeInTheDocument();
+  });
+
+  it('lists the backups with the schedule and their share of the storage', async () => {
+    const view = renderPage();
+    await loaded();
+    expect(view.getByRole('heading', { level: 2, name: 'Backups' })).toBeInTheDocument();
+    expect(view.getByText(/^Backups of the hub’s database.+Last backup/)).toBeInTheDocument();
+    const list = view.getByRole('list', { name: 'Backups' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('2 MB · Manual');
+    expect(rows[1]).toHaveTextContent('1 MB · Automatic');
+    const download = within(rows[1] as HTMLElement).getByRole('link', { name: /^Download the backup of / });
+    expect(download).toHaveAttribute('href', '/api/v1/admin/backups/01KB0000000000000000000001/download');
+    expect(download).toHaveAttribute('download');
+    expect(view.getByRole('switch', { name: 'Back up automatically' })).toHaveAttribute('aria-checked', 'true');
+    expect(view.getByRole('switch', { name: 'Back up automatically' })).toHaveAccessibleDescription(/^Next backup /);
+    const every = view.getByRole('group', { name: 'Frequency' });
+    expect(within(every).getByRole('button', { name: 'Daily' })).toHaveAttribute('aria-pressed', 'true');
+    expect(view.getByText('2 backups')).toBeInTheDocument();
+    expect(view.getByText('3 MB')).toBeInTheDocument();
+    // Off: restoring is locked and the notice offers maintenance mode.
+    const restore = within(rows[0] as HTMLElement).getByRole('button', { name: /^Restore the backup of / });
+    expect(restore).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(restore);
+    expect(ui.confirm).toBeNull();
+    expect(view.getByText('Restore only in maintenance mode')).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('button', { name: 'Turn on maintenance mode' }));
+    expect(ui.confirm?.title).toBe('Turn on maintenance mode?');
+  });
+
+  it('backs up now and shows the new backup first', async () => {
+    const row = { id: '01KB0000000000000000000003', at: new Date().toISOString(), size: 4096, auto: false };
+    const view = renderPage(OFF, {
+      'POST admin/backups': [{ status: 201, body: row }],
+      'GET admin/storage': [{ body: STORAGE }, { body: { ...STORAGE, backups: { size: 4096, count: 3 } } }],
+    });
+    await loaded();
+    await fireEvent.click(view.getByRole('button', { name: 'Back up now' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Backup created'));
+    const rows = within(view.getByRole('list', { name: 'Backups' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('4 KB · Manual');
+    await vi.waitFor(() => expect(view.getByText('3 backups')).toBeInTheDocument());
+  });
+
+  it('names why a backup did not happen', async () => {
+    const view = renderPage(OFF, {
+      'POST admin/backups': [
+        { status: 409, body: { error: 'backup_running' } },
+        { status: 500, body: { error: 'internal' } },
+      ],
+    });
+    await loaded();
+    const button = view.getByRole('button', { name: 'Back up now' });
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('A backup is running right now. Try again in a moment.'));
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('The backup failed. Check the server’s storage space and log.'));
+  });
+
+  it('restores in maintenance mode after typing the word, then loads everything again', async () => {
+    const on = { ...OFF, on: true, since: new Date().toISOString() };
+    const view = renderPage(on, {
+      'POST admin/backups/01KB0000000000000000000001/restore': [{ body: BACKUPS }],
+      'GET public/config': [{ body: { name: 'Roedy', setup_required: false } }],
+      'GET session': [{ status: 401, body: { error: 'unauthorized' } }],
+    });
+    await loaded();
+    const rows = within(view.getByRole('list', { name: 'Backups' })).getAllByRole('listitem');
+    await fireEvent.click(within(rows[1] as HTMLElement).getByRole('button', { name: /^Restore the backup of / }));
+    expect(ui.confirm?.title).toBe('Restore backup?');
+    expect(ui.confirm?.danger).toBe(true);
+    expect(ui.confirm?.text).toMatch(/Any later changes will be lost.+Everyone will be signed out\./);
+    ui.confirmOk();
+    expect(ui.confirm).not.toBeNull();
+    ui.confirmIn = 'restore';
+    ui.confirmOk();
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Backup restored'));
+    const paths = view.calls.map((c) => `${c.method} ${c.path}`);
+    expect(paths).toContain('POST admin/backups/01KB0000000000000000000001/restore');
+    // Not in the backup: signed out, the page loads nothing more.
+    await vi.waitFor(() => expect(paths.concat(view.calls.map((c) => c.path))).toContain('session'));
+  });
+
+  it('names why a restore was refused', async () => {
+    const on = { ...OFF, on: true, since: new Date().toISOString() };
+    const view = renderPage(on, {
+      'POST admin/backups/01KB0000000000000000000001/restore': [{ status: 409, body: { error: 'backup_other_key' } }],
+    });
+    await loaded();
+    const rows = within(view.getByRole('list', { name: 'Backups' })).getAllByRole('listitem');
+    await fireEvent.click(within(rows[1] as HTMLElement).getByRole('button', { name: /^Restore the backup of / }));
+    ui.confirmIn = 'RESTORE';
+    ui.confirmOk();
+    await vi.waitFor(() => expect(ui.toast?.text).toMatch(/^This backup belongs to an installation with a different/));
+  });
+
+  it('deletes a backup once the toast is gone, with "Undo"', async () => {
+    const view = renderPage(OFF, {
+      'DELETE admin/backups/01KB0000000000000000000002': [{ status: 204 }],
+      'GET admin/storage': [{ body: STORAGE }, { body: { ...STORAGE, backups: { size: 1024 * 1024, count: 1 } } }],
+    });
+    await loaded();
+    const list = view.getByRole('list', { name: 'Backups' });
+    const [first] = within(list).getAllByRole('listitem');
+    await fireEvent.click(within(first as HTMLElement).getByRole('button', { name: /^Delete the backup of / }));
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(ui.toast?.text).toBe('Backup deleted');
+    expect(view.calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+    await ui.toasts.flush();
+    await vi.waitFor(() =>
+      expect(view.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
+        'admin/backups/01KB0000000000000000000002',
+      ]),
+    );
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    await vi.waitFor(() => expect(view.getByText('1 backup')).toBeInTheDocument());
+  });
+
+  it('changes the schedule at once', async () => {
+    const view = renderPage(OFF, {
+      'PUT admin/backups/schedule': [
+        { body: { ...BACKUPS, every: 'weekly' } },
+        { body: { ...BACKUPS, every: 'weekly', auto: false, next_at: null } },
+      ],
+    });
+    await loaded();
+    await fireEvent.click(view.getByRole('button', { name: 'Weekly' }));
+    await vi.waitFor(() =>
+      expect(view.getByRole('button', { name: 'Weekly' })).toHaveAttribute('aria-pressed', 'true'),
+    );
+    const auto = view.getByRole('switch', { name: 'Back up automatically' });
+    await fireEvent.click(auto);
+    await vi.waitFor(() => expect(auto).toHaveAttribute('aria-checked', 'false'));
+    expect(auto).toHaveAccessibleDescription('Off. Backups are only made with “Back up now”.');
+    expect(view.getByRole('button', { name: '30 days' })).toBeDisabled();
+    expect(puts(view.calls)).toEqual([
+      ['PUT', 'admin/backups/schedule', { every: 'weekly' }],
+      ['PUT', 'admin/backups/schedule', { auto: false }],
+    ]);
   });
 });

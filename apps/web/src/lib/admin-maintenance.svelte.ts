@@ -1,7 +1,7 @@
 /**
- * Administration › Maintenance against `GET/PUT admin/maintenance`, `GET admin/storage` and `POST
- * admin/storage/compact`: maintenance mode with its notice in English and German and the expected end, and the
- * database's storage with "Compact".
+ * Administration › Maintenance against `GET/PUT admin/maintenance`, `admin/backups` and `GET admin/storage`, `POST
+ * admin/storage/compact`: maintenance mode with its notice in English and German and the expected end, the backups
+ * of the hub's database with their schedule, and the database's storage with "Compact".
  *
  * The switch applies at once: on after a confirmation (with the unsaved notice and end, which then go along), off
  * without one. Notice and end are saved with the "Unsaved changes" bar. While the mode is off the server keeps no
@@ -12,13 +12,32 @@
  * characters but line breaks, an end in the future; a 422 from the server shows at the field until it changes.
  * Requests run one after another; a response of the first load never overwrites a newer state.
  *
- * Taken over from Roedy Mail (`apps/web/src/lib/maintenance.svelte.ts`) without backups, the logo's share of the
- * storage and the deferred saving of the notice (the hub saves with the bar), with the notice per language and the
- * expected end.
+ * Backups (`api::backups`): "Back up now" and a restore exclude each other (the button shows "Running …"); the
+ * server's `backup_running` says the same about a backup the job started. Restoring needs maintenance mode and a
+ * confirmation with a typed word; afterwards the account, the notices and the page load again, since everything
+ * the server holds may have changed. Deleting waits for the toast's "Undo". The schedule's switch and choices
+ * apply at once.
+ *
+ * Taken over from Roedy Mail (`apps/web/src/lib/maintenance.svelte.ts`) without the logo's share of the storage, the
+ * older backups without authenticity value and the deferred saving of the notice (the hub saves with the bar), with
+ * the notice per language and the expected end.
  */
-import { api, byteText, failText, fieldsOf, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
+import { SvelteSet } from 'svelte/reactivity';
+import {
+  api,
+  API_BASE,
+  ApiError,
+  byteText,
+  failText,
+  fieldsOf,
+  isApiError,
+  loadFailText,
+  Loading,
+  ui,
+} from '@roedy/ui';
 import { refreshNotices } from '#lib/notices.ts';
 import { lostAccess } from '#lib/access.ts';
+import { session } from '#lib/state/session.svelte.ts';
 import { fromLocalInput, INVALID, timeError, toLocalInput, type TimeError } from '#lib/datetime-input.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -49,11 +68,63 @@ export interface StorageView {
   database: number;
   free: number;
   compacted_at: string | null;
+  /** All backups together. */
+  backups?: { size: number; count: number };
   /**
    * Only in the answer of "Compact": the bytes it gave back, measured around it on the server; `null` while the
    * server could not give them back yet (SQLite's checkpoint was blocked).
    */
   freed?: number | null;
+}
+
+export type BkEvery = 'daily' | 'weekly';
+export type BkKeep = 7 | 30 | 90;
+export const BK_EVERY: readonly BkEvery[] = ['daily', 'weekly'];
+export const BK_KEEP: readonly BkKeep[] = [7, 30, 90];
+
+/** A backup in `admin/backups`, size in bytes. */
+export interface BackupRow {
+  id: string;
+  at: string;
+  size: number;
+  auto: boolean;
+}
+
+/** Response of `admin/backups`, of `schedule` and `restore`. */
+export interface BackupsView {
+  backups: BackupRow[];
+  auto: boolean;
+  every: BkEvery;
+  keep: BkKeep;
+  /** `null` while none is scheduled. */
+  next_at: string | null;
+}
+
+export type ScheduleChange = Partial<Pick<BackupsView, 'auto' | 'every' | 'keep'>>;
+
+const BACKUPS = 'admin/backups';
+
+/** Download of a backup: a link, the browser downloads with the session's cookie. */
+export function downloadHref(id: string): string {
+  return `${API_BASE}/${BACKUPS}/${id}/download`;
+}
+
+/** The server's reasons why a backup action did not happen. */
+const BACKUP_ERRORS: readonly [number, string, () => string][] = [
+  [409, 'backup_running', () => m.mt_bk_running()],
+  [422, 'backup_invalid', () => m.mt_bk_invalid()],
+  [409, 'backup_newer', () => m.mt_bk_newer()],
+  [409, 'backup_other_key', () => m.mt_bk_other_key()],
+  [422, 'backup_unverified', () => m.mt_bk_unverified()],
+  [409, 'maintenance_required', () => m.mt_bk_maint_required()],
+];
+
+/** Text of a failed backup action: the server's reason, otherwise the general text. */
+export function backupErrorText(error: unknown): string {
+  for (const [status, code, text] of BACKUP_ERRORS) {
+    if (isApiError(error, status, code)) return text();
+  }
+  return failText(error, m.error_act());
 }
 
 /** Inputs: the notice per language and the expected end as a `datetime-local` value. */
@@ -131,6 +202,16 @@ export class MaintenancePage {
   saving = $state(false);
   switching = $state(false);
   compacting = $state(false);
+  backupsView = $state.raw<BackupsView | null>(null);
+  /** Backups deleted while their toast's "Undo" still waits. */
+  readonly #hidden = new SvelteSet<string>();
+  backups = $derived((this.backupsView?.backups ?? []).filter((b) => !this.#hidden.has(b.id)));
+  /** A backup or restore of this page runs; its button shows "Running …". */
+  backingUp = $state(false);
+  /** The backup being restored. */
+  restoringId = $state<string | null>(null);
+  restoring = $derived(this.restoringId !== null);
+  scheduling = $state(false);
   serverErrors = $state.raw<MtErrors>({});
   /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
   untilBad = $state(false);
@@ -152,19 +233,25 @@ export class MaintenancePage {
   });
 
   #seq = 0;
+  #scheduleSeq = 0;
   #disposed = false;
 
   async load(): Promise<void> {
     const seq = ++this.#seq;
     try {
-      const [mode, storage] = await this.loading.run(
+      const [mode, backups, storage] = await this.loading.run(
         // Behind the writes of an earlier visit of the page, so that it never shows a state older than they set.
         queue(() =>
-          Promise.all([api<MaintenanceMode>('GET', 'admin/maintenance'), api<StorageView>('GET', 'admin/storage')]),
+          Promise.all([
+            api<MaintenanceMode>('GET', 'admin/maintenance'),
+            api<BackupsView>('GET', BACKUPS),
+            api<StorageView>('GET', 'admin/storage'),
+          ]),
         ),
       );
       if (seq !== this.#seq || this.#disposed) return;
       this.saved = mode;
+      this.backupsView = backups;
       this.storage = storage;
       this.status = 'ready';
     } catch (error) {
@@ -340,6 +427,134 @@ export class MaintenancePage {
     } finally {
       this.compacting = false;
     }
+  }
+
+  /** The storage again, quietly: the backups' share changed. */
+  async #refreshStorage(): Promise<void> {
+    try {
+      const storage = await queue(() => api<StorageView>('GET', 'admin/storage'));
+      if (!this.#disposed) this.storage = storage;
+    } catch {
+      // The numbers stay as they were; the next visit reads them anew.
+    }
+  }
+
+  /** "Back up now"; the new backup goes to the top of the list. */
+  async backUp(): Promise<void> {
+    if (this.backingUp || this.restoring) return;
+    this.backingUp = true;
+    try {
+      const row = await queue(() => api<BackupRow>('POST', BACKUPS));
+      if (this.#disposed) return;
+      const view = this.backupsView;
+      if (view) this.backupsView = { ...view, backups: [row, ...view.backups.filter((b) => b.id !== row.id)] };
+      ui.toasts.show(m.mt_bk_created());
+      void this.#refreshStorage();
+    } catch (error) {
+      if (lostAccess(error)) return;
+      ui.toasts.error(error instanceof ApiError && error.status >= 500 ? m.mt_bk_now_fail() : backupErrorText(error));
+    } finally {
+      this.backingUp = false;
+    }
+  }
+
+  /**
+   * The schedule's switch and choices: shown at once and sent one after another; the answer of the last one brings
+   * the next run. After a failure the page shows the server's schedule again.
+   */
+  async setSchedule(change: ScheduleChange): Promise<void> {
+    const view = this.backupsView;
+    if (!view || (Object.keys(change) as (keyof ScheduleChange)[]).every((k) => change[k] === view[k])) return;
+    this.backupsView = { ...view, ...change };
+    const own = ++this.#scheduleSeq;
+    this.scheduling = true;
+    try {
+      const next = await queue(() => api<BackupsView>('PUT', `${BACKUPS}/schedule`, change));
+      if (own === this.#scheduleSeq && !this.#disposed) this.backupsView = next;
+    } catch (error) {
+      if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
+      if (own === this.#scheduleSeq) void this.#refreshBackups();
+    } finally {
+      if (own === this.#scheduleSeq) this.scheduling = false;
+    }
+  }
+
+  /** The list and schedule again, quietly. */
+  async #refreshBackups(): Promise<void> {
+    try {
+      const view = await queue(() => api<BackupsView>('GET', BACKUPS));
+      if (!this.#disposed) this.backupsView = view;
+    } catch {
+      // The page keeps what it shows; the next visit reads it anew.
+    }
+  }
+
+  /** "Restore": only in maintenance mode, always after a confirmation with the typed word. */
+  restore(row: BackupRow, title: string): void {
+    if (!this.saved.on || this.restoring || this.backingUp) return;
+    ui.ask({
+      title: m.mt_bk_restore_title(),
+      text: `${m.mt_bk_restore_text({ at: title })} ${m.mt_bk_restore_note()}`,
+      icon: 'ti-history',
+      ok: m.mt_bk_restore_ok(),
+      danger: true,
+      word: m.mt_bk_restore_word(),
+      run: () => void this.#restore(row.id),
+    });
+  }
+
+  async #restore(id: string): Promise<void> {
+    if (this.restoring || this.backingUp) return;
+    this.restoringId = id;
+    this.#seq++;
+    try {
+      const view = await queue(() => api<BackupsView>('POST', `${BACKUPS}/${id}/restore`));
+      if (!this.#disposed) this.backupsView = view;
+      ui.toasts.show(m.mt_bk_restored());
+      await this.#reloadAll();
+    } catch (error) {
+      if (lostAccess(error)) return;
+      // Turned off elsewhere meanwhile: the page shows the server's state.
+      if (isApiError(error, 409, 'maintenance_required')) void this.load();
+      ui.toasts.error(backupErrorText(error));
+    } finally {
+      this.restoringId = null;
+    }
+  }
+
+  /**
+   * The server is at another state: the account (it may be gone or no longer an administrator; the layout then
+   * shows the sign-in or "Access denied"), the notices and this page load again.
+   */
+  async #reloadAll(): Promise<void> {
+    await session.load();
+    refreshNotices();
+    if (session.user && !this.#disposed) await this.load();
+  }
+
+  /** Trash can: with "Undo", `DELETE` only once the toast is gone. */
+  remove(id: string): void {
+    this.#hidden.add(id);
+    const show = () => this.#hidden.delete(id);
+    ui.toasts.defer({
+      text: m.mt_bk_deleted(),
+      revert: show,
+      commit: async (keepalive) => {
+        try {
+          await queue(() => api('DELETE', `${BACKUPS}/${id}`, undefined, { keepalive }));
+        } catch (error) {
+          // Already gone (retention): what was wanted.
+          if (!isApiError(error, 404)) throw error;
+        }
+        const view = this.backupsView;
+        if (view) this.backupsView = { ...view, backups: view.backups.filter((b) => b.id !== id) };
+        show();
+        void this.#refreshStorage();
+      },
+      onError: (error) => {
+        if (!lostAccess(error)) ui.toasts.error(backupErrorText(error));
+      },
+    });
   }
 
   dispose(): void {

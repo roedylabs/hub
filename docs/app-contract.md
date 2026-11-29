@@ -1297,6 +1297,13 @@ The app verifies it as in [§ 4.3](#43-verification) with `typ` =
   above the highest processed therefore means that the app missed events: it
   catches up ([§ 10.3](#103-catching-up)) before it processes the delivery,
   or answers `503` until it can.
+- **Restore:** when an administrator restores a backup of the hub's data,
+  each paired app's stream jumps past the highest `seq` given out, leaving
+  one number empty, and continues with `hub.restored`. The gap makes the app
+  catch up; the hub answers `410 events_expired`, and the app reconciles with
+  the restored state ([§ 10.3](#103-catching-up)). Events the app processed
+  before are never numbered again, so its position is never ahead of the
+  hub's.
 - **At least once:** an event can arrive more than once. The app stores the
   highest `seq` it has processed and acknowledges anything at or below it
   without acting again.
@@ -1322,6 +1329,7 @@ it: the app may hold data from earlier access.
 | `stalwart.account.needs_sign_in` | `{"sub", "account_id"}` | pause background work for the account; tokens come again after a new sign-in |
 | `stalwart.account.signed_in` | `{"sub", "account_id"}` | the account was signed in again after `needs_sign_in`; resume |
 | `stalwart.servers.changed` | `{}` | a registry origin was added, changed or removed, or the policy for custom servers changed: read `GET /internal/v1/stalwart/servers` and renew the CSP |
+| `hub.restored` | `{}` | nothing beyond the gap before it: the hub's data was reset to a backup ([§ 10.1](#101-delivery) › Restore), and the catch-up the gap causes reconciles |
 
 - Events start with pairing: the first ones are `access.changed` for the
   access granted then ([§ 11](#11-access-and-roles)). A pending app gets none.

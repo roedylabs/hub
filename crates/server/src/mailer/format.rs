@@ -5,7 +5,7 @@
 //! (invitations) the default formats apply in the inviter's language.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/mailer/format.rs`) without
-//! sizes and intervals, plus the date format `dmy`.
+//! intervals, plus the date format `dmy`; sizes for the audit log.
 
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -148,9 +148,45 @@ pub fn first_name(name: &str) -> Option<String> {
     full_name(name).split_whitespace().next().map(str::to_owned)
 }
 
+/// Size in bytes: below 1 MB in whole KB (at least 1), below 1 GB in MB
+/// with one decimal, above in GB with one decimal unless it is whole – with
+/// the decimal mark of `lang`.
+pub fn size(bytes: u64, lang: Language) -> String {
+    const KB: u128 = 1 << 10;
+    const MB: u128 = 1 << 20;
+    const GB: u128 = 1 << 30;
+    let point = t(lang, "format.decimal_mark");
+    let bytes = u128::from(bytes);
+    let tenths = |unit: u128| (bytes * 10 + unit / 2) / unit;
+    if bytes >= GB {
+        let t = tenths(GB);
+        if t % 10 == 0 {
+            format!("{} GB", t / 10)
+        } else {
+            format!("{}{point}{} GB", t / 10, t % 10)
+        }
+    } else if bytes < MB {
+        format!("{} KB", ((bytes + KB / 2) / KB).max(1))
+    } else {
+        let t = tenths(MB);
+        format!("{}{point}{} MB", t / 10, t % 10)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_in_kb_mb_and_gb() {
+        let en = Language::English;
+        assert_eq!(size(0, en), "1 KB");
+        assert_eq!(size(1536, en), "2 KB");
+        assert_eq!(size(1_288_490, en), "1.2 MB");
+        assert_eq!(size(1_288_490, Language::German), "1,2 MB");
+        assert_eq!(size(3 << 30, en), "3 GB");
+        assert_eq!(size((5 << 30) / 2, Language::German), "2,5 GB");
+    }
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()

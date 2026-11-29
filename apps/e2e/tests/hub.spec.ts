@@ -565,6 +565,22 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   await expect(own).toContainText('Maintenance mode is on');
   await expect(own.getByRole('link', { name: 'Manage' })).toHaveCount(0);
   await expectAccessible(adminPage, 'maintenance mode on');
+  // A backup of the hub's database: in the list at once (next to an automatic one the job may have made by now),
+  // downloaded as a file, and restorable in maintenance mode.
+  await adminPage.getByRole('button', { name: 'Back up now' }).click();
+  const backups = adminPage.getByRole('list', { name: 'Backups' });
+  const manual = backups.getByRole('listitem').filter({ hasText: 'Manual' });
+  await expect(manual).toHaveCount(1);
+  const [download] = await Promise.all([
+    adminPage.waitForEvent('download'),
+    manual.getByRole('link', { name: /^Download the backup of / }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^roedy-hub-\d{8}T\d{6}Z-manual-[0-9A-Z]{26}\.tar\.gz$/);
+  await expect(manual.getByRole('button', { name: /^Restore the backup of / })).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+  await expectAccessible(adminPage, 'backups in maintenance mode');
 
   // The administrator works on, in the hub and in the app, with both notices on top (the app under its strict CSP).
   const app = await adminPage.goto('/example/');
