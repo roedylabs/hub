@@ -80,6 +80,34 @@ describe('parseUnread', () => {
 });
 
 describe('subscribe', () => {
+  it('takes over when a waiting tab is granted the lock', async () => {
+    const acquired = Promise.withResolvers<void>();
+    const request = vi.fn(async (_name, _options, lead: () => Promise<void>) => {
+      await acquired.promise;
+      await lead();
+    });
+    vi.stubGlobal('navigator', { ...navigator, locks: { request } });
+    const seen = vi.fn();
+    const stop = subscribe(seen);
+    try {
+      FakeChannel.all[0]!.deliver({ unread: 3 });
+      expect(seen.mock.calls).toEqual([[3]]);
+      expect(FakeSource.all).toHaveLength(0);
+
+      acquired.resolve();
+      await acquired.promise;
+      expect(FakeSource.all.map((s) => s.url)).toEqual([STREAM_URL]);
+      FakeSource.all[0]!.send('{"unread":0}');
+      expect(seen.mock.calls).toEqual([[3], [0]]);
+      expect(FakeChannel.all[0]!.posted).toEqual([{ unread: 0 }]);
+    } finally {
+      stop();
+    }
+    await request.mock.results[0]!.value;
+    expect(FakeSource.all[0]!.closed).toBe(true);
+    expect(FakeChannel.all[0]!.closed).toBe(true);
+  });
+
   it('the tab with the lock keeps the stream and passes every count on', () => {
     const request = fakeLocks(true);
     const seen: number[] = [];
@@ -142,5 +170,38 @@ describe('subscribe', () => {
     expect(FakeSource.all).toHaveLength(3);
     stop();
     expect(FakeSource.all[2]!.closed).toBe(true);
+  });
+
+  it('caps the retry delay, resets it on recovery, and cancels a pending retry on unsubscribe', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { ...navigator, locks: undefined });
+    const seen = vi.fn();
+    const stop = subscribe(seen);
+    function refuseStream() {
+      const source = FakeSource.all.at(-1)!;
+      source.readyState = FakeSource.CLOSED;
+      source.dispatchEvent(new Event('error'));
+    }
+    function expectRetryAfter(delay: number) {
+      const attempts = FakeSource.all.length;
+      refuseStream();
+      vi.advanceTimersByTime(delay - 1);
+      expect(FakeSource.all).toHaveLength(attempts);
+      vi.advanceTimersByTime(1);
+      expect(FakeSource.all).toHaveLength(attempts + 1);
+    }
+
+    try {
+      for (const delay of [5_000, 15_000, 60_000, 300_000, 300_000]) expectRetryAfter(delay);
+      FakeSource.all.at(-1)!.send('{"unread":7}');
+      expect(seen).toHaveBeenCalledExactlyOnceWith(7);
+      expectRetryAfter(5_000);
+      refuseStream();
+    } finally {
+      stop();
+    }
+    const attempts = FakeSource.all.length;
+    vi.runAllTimers();
+    expect(FakeSource.all).toHaveLength(attempts);
   });
 });

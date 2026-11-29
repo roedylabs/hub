@@ -541,6 +541,25 @@ async fn the_stream_tells_every_change_and_ends_with_the_session() {
     let mut body = response.into_body();
     assert_eq!(next_event(&mut body).await.unwrap(), r#"{"unread":1}"#);
 
+    // Changing app visibility updates an already open bell without a reconnect.
+    for (enabled, unread) in [(false, 0), (true, 1)] {
+        let reply = hub
+            .env
+            .as_user(
+                &hub.anna,
+                Method::PATCH,
+                "/admin/apps/mail",
+                Some(json!({ "enabled": enabled })),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        let event = next_event(&mut body).await.unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&event).unwrap(),
+            json!({ "unread": unread })
+        );
+    }
+
     hub.send(&hub.max_id, greeting(None)).await;
     assert_eq!(next_event(&mut body).await.unwrap(), r#"{"unread":2}"#);
     hub.max(
