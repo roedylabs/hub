@@ -139,6 +139,21 @@ describe('subscribe', () => {
     stop();
   });
 
+  it('cancels a pending lock request when the last follower leaves', () => {
+    const request = fakeLocks(false);
+    const stop = subscribe(vi.fn());
+    try {
+      const signal = request.mock.calls[0]![1].signal;
+      expect(signal.aborted).toBe(false);
+      stop();
+      expect(signal.aborted).toBe(true);
+      expect(FakeChannel.all[0]!.closed).toBe(true);
+      expect(FakeSource.all).toHaveLength(0);
+    } finally {
+      stop();
+    }
+  });
+
   it('without Web Locks every tab has its own stream', () => {
     vi.stubGlobal('navigator', { ...navigator, locks: undefined });
     const stop = subscribe(() => {});
