@@ -3,6 +3,7 @@ import { violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import { BELL_MESSAGES } from './messages.ts';
+import { icon } from './icons.ts';
 
 // The live count: the test plays the stream.
 const live = vi.hoisted(() => ({ listeners: new Set<(unread: number) => void>() }));
@@ -487,6 +488,116 @@ describe('<roedy-notification-bell>', () => {
     expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: `${LIST_URL}/N3` });
     expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
     expect(focused(bell)).toBe(rows(bell)[0]!.querySelector('.open'));
+  });
+
+  it('an app topic named like an object property gets the bell icon', async () => {
+    const odd = {
+      ...LIST,
+      notifications: [{ ...LIST.notifications[0]!, app: { slug: 'calendar', name: 'Calendar' }, topic: 'constructor' }],
+      unread: 1,
+    };
+    mockHub([{ status: 200, body: odd }]);
+    const bell = await mount();
+    toggle(bell).click();
+    const paths = [...rows(bell)[0]!.querySelectorAll('.tile path')].map((path) => path.getAttribute('d'));
+    expect(paths).toEqual([...icon(document, 'bell').querySelectorAll('path')].map((path) => path.getAttribute('d')));
+  });
+
+  it('a "mark all as read" answer older than a live count does not replace it', async () => {
+    // N4 is new and unread; the others are read.
+    const fresh = {
+      ...LIST,
+      notifications: [
+        { ...LIST.notifications[0]!, id: 'N4' },
+        ...LIST.notifications.map((n) => ({ ...n, read: true })),
+      ],
+      unread: 1,
+    };
+    const answers: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') return new Promise<Response>((resolve) => answers.push(resolve));
+      gets += 1;
+      return Promise.resolve(new Response(JSON.stringify(gets === 1 ? LIST : fresh), { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    // A new one arrives while the answer is under way; the list shows it.
+    for (const listener of live.listeners) listener(1);
+    await settle();
+    expect(bell.unread).toBe(1);
+    // The late answer counted before it: the server's state decides.
+    answers[0]!(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
+    await settle();
+    expect(gets).toBe(3);
+    expect(bell.unread).toBe(1);
+    expect(rows(bell)[0]!.classList.contains('unread')).toBe(true);
+    expect(shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.disabled).toBe(false);
+  });
+
+  it('a list fetched before a confirmed read is fetched again', async () => {
+    const after = { ...LIST, notifications: LIST.notifications.map((n) => ({ ...n, read: true })), unread: 0 };
+    const answers: ((reply: Response) => void)[] = [];
+    const lists: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') return new Promise<Response>((resolve) => answers.push(resolve));
+      gets += 1;
+      if (gets === 1) return Promise.resolve(new Response(JSON.stringify(LIST), { status: 200 }));
+      return new Promise<Response>((resolve) => lists.push(resolve));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    // A refresh starts, then "mark all as read" goes through before it answers.
+    void bell.refresh();
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    answers[0]!(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
+    await settle();
+    lists[0]!(new Response(JSON.stringify(LIST), { status: 200 }));
+    await settle();
+    // Not shown: fetched once more.
+    expect(bell.unread).toBe(0);
+    expect(rows(bell).filter((r) => r.classList.contains('unread'))).toHaveLength(0);
+    expect(lists).toHaveLength(2);
+    lists[1]!(new Response(JSON.stringify(after), { status: 200 }));
+    await settle();
+    expect(bell.unread).toBe(0);
+  });
+
+  it('a failed "mark all as read" whose refresh fails too makes the rows unread again', async () => {
+    const two = { ...LIST, notifications: LIST.notifications.map((n) => ({ ...n, link: null })) };
+    const calls = mockHub([{ status: 200, body: two }, { status: 500 }], {
+      [`POST ${READ_URL}`]: { status: 500 },
+    });
+    const bell = await mount();
+    toggle(bell).click();
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    expect(bell.unread).toBe(0);
+    await settle();
+    expect(bell.unread).toBe(2);
+    expect(rows(bell).map((r) => r.classList.contains('unread'))).toEqual([true, true, false]);
+    expect(shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.disabled).toBe(false);
+    // A row without a link can send its read again.
+    rows(bell)[0]!.querySelector<HTMLElement>('button.open')!.click();
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { ids: ['N3'] } });
+  });
+
+  it('a failed removal whose refresh fails too puts the row back', async () => {
+    mockHub([{ status: 200, body: LIST }, { status: 500 }], {
+      [`DELETE ${LIST_URL}/N2`]: { status: 500 },
+    });
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[1]!.querySelector<HTMLButtonElement>('.remove')!.click();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N1']);
+    expect(bell.unread).toBe(1);
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1']);
+    expect(bell.unread).toBe(2);
+    expect(rows(bell)[1]!.classList.contains('unread')).toBe(true);
   });
 
   it('follows the live count: fetches again and announces what is new', async () => {
