@@ -1,6 +1,6 @@
 # Operating Roedy Hub
 
-> Installation with Docker Compose, configuration, built-in TLS, data directory, backup and restore, updates and the
+> Installation with Docker Compose, configuration, built-in TLS, data directory, backups and restore, updates and the
 > update check, pairing an app, maintenance mode and the banner, the gateway, events, health and the resource budgets. Installation, backup and update steps are
 > taken over from Roedy Mail's `docs/ops.md` and adapted.
 
@@ -240,7 +240,8 @@ every app, for work such as moving the server, a restore or an app's update that
 To keep only one app's users out, [switch the app off](#switching-apps-on-and-off) instead (that blocks
 administrators as well).
 
-**Storage** on the same page shows the size of the database and its free space. The hub deletes delivered events,
+**Backups** on the same page: see [Backup and restore](#backup-and-restore). **Storage** shows the size of the
+database, its free space and the backups' share. The hub deletes delivered events,
 ended sessions and old audit entries every day; SQLite keeps their space for later. "Compact" (`VACUUM`) gives it
 back to the file system. It rewrites the whole database: it needs free space of up to twice the database's size
 (a temporary copy plus the `-wal` file that replaces the original), and the hub's requests wait for it (seconds for a
@@ -460,6 +461,7 @@ directory `0700`, files `0600`:
 | `roedy.sqlite3` | Database: users, sessions, settings, branding, paired apps (secrets as SHA-256), access per app, events for the apps, audit log, the signing keys of the identities (encrypted), with built-in TLS the ACME account and the certificate (keys encrypted) |
 | `roedy.sqlite3-wal`, `roedy.sqlite3-shm` | Part of the database while it is open (WAL mode). Never delete or copy them individually while the hub is running. |
 | `secret.key` | [Instance key](#instance-key), only without `ROEDY_SECRET_KEY` and `ROEDY_SECRET_KEY_FILE` |
+| `backups/` | The hub's [backups](#backup-and-restore) (`roedy-hub-<time>-<auto\|manual>-<id>.tar.gz`), directory `0700`, files `0600` |
 
 SQLite's temporary files go to `/tmp` (a `tmpfs` in `compose.yml`). A copy of the files while the hub is running is
 not a usable backup ([Backup and restore](#backup-and-restore)).
@@ -482,21 +484,69 @@ account and certificate. There is no command to change the key.
 
 ## Backup and restore
 
-The hub has no backups of its own yet ([`plan.md`](plan.md) › Open points). Back up the data volume with the hub
-stopped for a few seconds; the hub's address does not answer meanwhile. Without `secret.key`, which you keep separately:
+The hub backs up its own database under Administration › Maintenance › Backups: users and their settings, factors
+and Stalwart accounts, invitations, apps and access, organization, branding, banner, notifications and the audit log
+– everything in `roedy.sqlite3`. Never the instance key: a backup only restores with the same key, and whoever holds
+a backup cannot read the secrets in it ([Instance key](#instance-key)). Each app backs up its own data (for Roedy
+Mail see its `docs/ops.md`); the mail, events and contacts are Stalwart's to back up.
+
+- **Automatic:** daily (or weekly) from the first start after the setup, one minute after the start and then at the
+  same interval after the last backup; automatic backups older than 7, 30 (default) or 90 days are deleted after the
+  next successful one, so a failing backup never deletes the last good one. A failed backup is in the audit log
+  (`backups.failed`, the cause in the server log) and is tried again at the next scheduled time.
+- **Back up now** writes a manual backup, which stays until someone deletes it.
+- Each backup is a `.tar.gz` in `/data/backups` with the database (a consistent snapshot through SQLite's backup API,
+  taken while the hub runs; requests wait only for the snapshot) and `manifest.json` (version, schema, time and an
+  HMAC with the instance key over the manifest and the database). The page lists them with time and size,
+  downloads them (the file is as sensitive as the server: password hashes and personal data, keep it protected) and
+  deletes them; **Storage** on the same page shows their share. Every action is in the audit log
+  (`backups.create`, `.auto`, `.failed`, `.download`, `.delete`, `.restore`, `.schedule`).
+- The backups live in the data volume. **Copy them off the host** regularly – the download, or the directory itself
+  – since a backup on the same disk does not survive the disk.
+
+**Restore in the app** (Administration › Maintenance, only in [maintenance mode](#maintenance-mode-and-banner) and
+after typing the confirmation word): the hub keeps running. It unpacks the backup, checks its HMAC (only backups of
+this installation with this key are accepted: `backup_other_key` for another key, `backup_unverified` for a
+changed file, `backup_invalid` for a damaged one, `backup_newer` for one from a newer version), checks the
+database's integrity, applies pending migrations to the copy and then replaces the live database in one step; until
+then nothing changes. Afterwards:
+
+- The hub's data is the backup's: users, settings, apps, access and the rest. Everyone is signed out except the
+  administrator who restored, if their account is active in the backup; links from mails (password reset, email
+  change) end, invitations and pairing codes stay only if they still exist.
+- Kept from the running installation: the audit log (with the restore as its newest entry), maintenance mode and the
+  backup schedule, the signing keys and the TLS account and certificate, the pairing of apps that exist in both
+  (the running app has the newer secret) and the Stalwart tokens of accounts that exist in both (the server rotated
+  them since). A user deleted since the backup stays deleted, and a user created since then counts as deleted for
+  the apps (`410 user_deleted`); an app paired since the backup has to pair again.
+- Each paired app's event stream jumps past the highest number given out (also to an app removed since) and
+  continues with `hub.restored`, followed by `session.revoked` for every session the restore ended whose user still
+  exists, and for the session ends the app had not acknowledged yet (users deleted by the restore get no further
+  event; the apps learn of them as deleted). The app sees the
+  gap, catches up, gets `410 events_expired` and reconciles with the restored state
+  ([app contract › Delivery](app-contract.md#101-delivery)), so it never acts on events it already processed.
+
+Check the restored data, then turn maintenance mode off.
+
+**Restore with the hub stopped** – for a new host, or when the hub does not start: a downloaded backup is also an
+archive [`deploy/restore.sh`](../deploy/restore.sh) restores (it ignores `manifest.json` and keeps `/data/backups`).
+This path checks only the database's integrity, not the HMAC, and resets nothing: sessions and links from mails of
+that time are valid again, and the apps keep their event position (see below). Prefer the restore in the app
+whenever the hub runs.
+
+Without the hub's backups, back up the data volume with the hub stopped for a few seconds; the hub's address does not
+answer meanwhile. Without `secret.key`, which you keep separately, and without the backups directory:
 
 ```sh
 docker compose stop roedy-hub
 docker run --rm -v roedy_roedy-hub-data:/data:ro -v "$PWD":/backup alpine:3.24 \
-  tar -czf "/backup/roedy-hub-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C /data --exclude=./secret.key .
+  tar -czf "/backup/roedy-hub-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C /data --exclude=./secret.key --exclude=./backups .
 docker compose start roedy-hub
 ```
 
-Copy the archive off the host (it holds password hashes and personal data, so keep it as protected as the server).
-The apps back up their own data; for Roedy Mail see its `docs/ops.md`.
-
-**Restore** (same key; the volume's content is replaced by the archive's) with
-[`deploy/restore.sh`](../deploy/restore.sh), in the directory of `compose.yml`:
+**Restore with the script** (same key; the volume's content except `secret.key` and `backups/` is replaced by the
+archive's – a volume archive or a downloaded backup) with [`deploy/restore.sh`](../deploy/restore.sh), in the
+directory of `compose.yml`:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/roedylabs/hub/main/deploy/restore.sh && chmod +x restore.sh
@@ -518,8 +568,8 @@ It stops the hub and works in a helper container (`alpine`, which installs `sqli
 unpacks the archive there and checks the database with SQLite's `integrity_check`, copies it into the volume next to
 the current data and then swaps them by renaming; the current data is moved to `.before-restore` and only deleted once
 the new data is in place. Any failure – a missing or damaged archive, a full disk, a failed rename – puts the previous
-data back and leaves the hub stopped; it only starts again after a successful restore. `secret.key` is never touched.
-The volume needs free space for a second copy of the database.
+data back and leaves the hub stopped; it only starts again after a successful restore. `secret.key` and the backups
+directory are never touched. The volume needs free space for a second copy of the database.
 
 **Interrupted restore** (the helper was killed, the host went down): the previous data is in `.before-restore` in the
 volume, and a new restore refuses to start. `./restore.sh --recover` puts it back (and removes a half-copied archive),
@@ -531,10 +581,11 @@ the lock with `rmdir .roedy-restore.lock` and run `--recover`. Never remove it w
 On a new host start with the same key (`ROEDY_SECRET_KEY` in `.env`, or `secret.key` restored into the volume). If
 the archive is older than the program version, the start applies the missing migrations. Everything since the backup
 is lost: sessions and links from mails of that time are valid again, and apps paired since then must be paired
-again. The apps have also processed events the restored hub will number anew; an app acknowledges a number it has
-already processed without acting on it ([app contract › Delivery](app-contract.md#101-delivery)), so it misses the
-changes behind them until the hub's numbering has passed its position. Back up often and restore the latest backup;
-resetting the apps' position after a restore is an open point ([`plan.md`](plan.md) › Open points).
+again. Unlike the restore in the app, the script cannot see the live state: the apps have processed events the
+restored hub will number anew; an app acknowledges a number it has already processed without acting on it
+([app contract › Delivery](app-contract.md#101-delivery)), so it misses the changes behind them until the hub's
+numbering has passed its position. Prefer the restore in the app whenever the hub runs; after this script, nothing
+makes the apps reconcile.
 
 ## Updates
 
@@ -542,7 +593,8 @@ The hub does not install updates by itself; what changes is described in the rel
 Versions follow 0.x: a new minor version (0.1 → 0.2) may contain migrations and operational changes, a patch version
 (0.1.0 → 0.1.1) fixes bugs. An update:
 
-1. [Back up](#backup-and-restore) the data volume.
+1. [Back up](#backup-and-restore): "Back up now" under Administration › Maintenance (and download it), or the data
+   volume.
 2. Read the release notes, raise `ROEDY_IMAGE_TAG` in `.env` if needed.
 3. Pull the new images and recreate the containers:
 

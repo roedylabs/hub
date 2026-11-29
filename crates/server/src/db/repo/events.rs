@@ -47,6 +47,9 @@ pub enum Kind {
     StalwartAccountNeedsSignIn,
     StalwartAccountSignedIn,
     StalwartServersChanged,
+    /// The hub's data was reset to a backup (`backups::restore`); comes
+    /// after a gap in `seq`.
+    HubRestored,
 }
 
 impl Kind {
@@ -63,6 +66,7 @@ impl Kind {
             Self::StalwartAccountNeedsSignIn => "stalwart.account.needs_sign_in",
             Self::StalwartAccountSignedIn => "stalwart.account.signed_in",
             Self::StalwartServersChanged => "stalwart.servers.changed",
+            Self::HubRestored => "hub.restored",
         }
     }
 }

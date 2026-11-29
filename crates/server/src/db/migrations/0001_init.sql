@@ -359,6 +359,23 @@ CREATE TABLE event_delivery (
     CHECK (attempts > 0 OR retry_at IS NULL)
 ) STRICT, WITHOUT ROWID;
 
+-- The highest `seq` given out to an app that was removed, kept permanently:
+-- a restore of a backup that still has the app continues its stream above
+-- it (`backups::restore`), where the app's own position may be.
+CREATE TABLE removed_app_seqs (
+    app_id   TEXT PRIMARY KEY,
+    last_seq INTEGER NOT NULL CHECK (last_seq > 0)
+) STRICT, WITHOUT ROWID;
+
+-- Before the removal deletes `event_delivery` with the app; never lower
+-- than a number kept before.
+CREATE TRIGGER apps_delete_keep_seq BEFORE DELETE ON apps
+BEGIN
+    INSERT INTO removed_app_seqs (app_id, last_seq)
+    SELECT app_id, last_seq FROM event_delivery WHERE app_id = OLD.id AND last_seq > 0
+    ON CONFLICT (app_id) DO UPDATE SET last_seq = max(last_seq, excluded.last_seq);
+END;
+
 -- ---------------------------------------------------------------------------
 -- TLS (`tls::issuer`, docs/ops.md › TLS)
 -- ---------------------------------------------------------------------------

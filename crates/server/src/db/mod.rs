@@ -1,8 +1,8 @@
 //! SQLite database: one file in the data directory, WAL mode,
 //! accessed through one connection on its own thread ([`Db`]).
 //!
-//! Taken over from Roedy Mail (`crates/server/src/db/mod.rs`) without
-//! backups, which follow with the feature that needs them.
+//! Taken over from Roedy Mail (`crates/server/src/db/mod.rs`), with the
+//! helpers for backups and restores ([`snapshot`], [`copy`], [`open_copy`]).
 
 pub mod migrations;
 pub mod repo;
@@ -16,8 +16,11 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context as _, anyhow, ensure};
-use rusqlite::{Connection, OpenFlags};
+use anyhow::{Context as _, anyhow, bail, ensure};
+use rusqlite::{
+    Connection, OpenFlags,
+    backup::{Backup, StepResult},
+};
 use tokio::sync::oneshot;
 
 /// Async access for handlers and jobs through [`call`]: a
@@ -170,11 +173,48 @@ pub fn free(conn: &Connection) -> rusqlite::Result<i64> {
 /// not given back yet, the `-wal` file still holds the copy.
 pub fn compact(conn: &Connection) -> anyhow::Result<bool> {
     conn.execute_batch("VACUUM")?;
+    checkpoint(conn)
+}
+
+/// Writes the `-wal` file back into the database and frees it. `false` if
+/// the checkpoint was blocked.
+pub fn checkpoint(conn: &Connection) -> anyhow::Result<bool> {
     let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
     if busy {
         tracing::warn!("checkpoint blocked, the -wal file stays large for now");
     }
     Ok(!busy)
+}
+
+/// Replaces the database `to` with `from` in one step (online backup API):
+/// one transaction in `to` that applies fully or not at all, also in WAL
+/// mode. The shared connection waits meanwhile, as with [`compact`].
+pub fn copy(from: &Connection, to: &mut Connection) -> anyhow::Result<()> {
+    let backup = Backup::new(from, to)?;
+    match backup.step(-1)? {
+        StepResult::Done => Ok(()),
+        result => bail!("database copy not finished: {result:?}"),
+    }
+}
+
+/// Opens a copy of the database without WAL: unlike the database, the
+/// backup directory may live on a volume without shared memory. With an
+/// exclusive lock SQLite does not need it even for a file whose header
+/// still says WAL.
+pub fn open_copy(path: &Path) -> anyhow::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+    let _: String =
+        conn.pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(conn)
+}
+
+/// Writes a snapshot of `conn` into the new file `target` (0600).
+pub fn snapshot(conn: &Connection, target: &Path) -> anyhow::Result<()> {
+    create_private_file(target)
+        .with_context(|| format!("cannot create file {}", target.display()))?;
+    copy(conn, &mut Connection::open(target)?)
 }
 
 /// File name of the database in the data directory.
