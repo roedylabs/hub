@@ -253,6 +253,7 @@ export class MaintenancePage {
       if (seq !== this.#seq || this.#disposed) return;
       this.saved = mode;
       this.backupsView = backups;
+      this.scheduleUnknown = false;
       this.storage = storage;
       this.status = 'ready';
     } catch (error) {

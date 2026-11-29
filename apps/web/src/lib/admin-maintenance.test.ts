@@ -50,6 +50,20 @@ describe('admin maintenance', () => {
     expect(downloadHref('01KB')).toBe('/api/v1/admin/backups/01KB/download');
   });
 
+  it('knows the schedule again after a full load', async () => {
+    const view = { backups: [], auto: true, every: 'daily', keep: 30, next_at: null };
+    mockApi({
+      'GET admin/maintenance': [{ body: MODE0 }],
+      'GET admin/backups': [{ body: view }],
+      'GET admin/storage': [{ body: { database: 1, free: 0, compacted_at: null } }],
+    });
+    const page = new MaintenancePage();
+    page.scheduleUnknown = true;
+    await page.load();
+    expect(page.scheduleUnknown).toBe(false);
+    expect(page.backupsView?.auto).toBe(true);
+  });
+
   it('has inputs from the stored state and sizes as text', () => {
     expect(draftOf(MODE0)).toEqual({ en: '', de: '', until: '' });
     expect(sizeText(1024 * 1024)).toBe('1 MB');
