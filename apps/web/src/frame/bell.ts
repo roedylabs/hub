@@ -244,8 +244,9 @@ export class RoedyNotificationBell extends HTMLElement {
 
     // A press on the button moves focus to it before its click: the click
     // closes the panel then, not the focus change (which would reopen it).
-    this.#toggle.addEventListener('pointerdown', () => (this.#pressing = true));
-    for (const type of ['pointercancel', 'pointerleave'])
+    // Only the primary button clicks; the press ends with its release.
+    this.#toggle.addEventListener('pointerdown', (event) => (this.#pressing = event.button === 0));
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave'])
       this.#toggle.addEventListener(type, () => (this.#pressing = false));
     this.#toggle.addEventListener('click', () => {
       this.#pressing = false;
@@ -675,8 +676,13 @@ export class RoedyNotificationBell extends HTMLElement {
       this.#setUnread(Math.max(0, this.#unread - 1));
       // `keepalive`: the request outlives the navigation the link starts.
       // Failed: unread again, and the server's state.
+      // The count back as well: a refresh that fails too keeps what is shown.
       const failed = () => {
-        item.read = false;
+        if (item.read) {
+          item.read = false;
+          this.#setUnread(this.#unread + 1);
+          if (this.#open) this.#render('keep');
+        }
         void this.refresh();
       };
       void request(READ_URL, { method: 'POST', body: JSON.stringify({ ids: [item.id] }), keepalive: true })

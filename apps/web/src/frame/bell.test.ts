@@ -231,7 +231,7 @@ describe('<roedy-notification-bell>', () => {
     // A press on the button: focus moves first, the click closes it.
     toggle(bell).click();
     first.focus();
-    toggle(bell).dispatchEvent(new Event('pointerdown'));
+    toggle(bell).dispatchEvent(new MouseEvent('pointerdown', { button: 0 }));
     toggle(bell).focus();
     expect(bell.open).toBe(true);
     toggle(bell).click();
@@ -254,6 +254,44 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.unread).toBe(2);
     toggle(bell).click();
     expect(rows(bell)[1]!.classList.contains('unread')).toBe(true);
+  });
+
+  it('a failed "read" with a failed refresh too restores the count', async () => {
+    const linkless = {
+      ...LIST,
+      notifications: [{ ...LIST.notifications[0]!, link: null }],
+      unread: 1,
+    };
+    mockHub([{ status: 200, body: linkless }, { status: 500 }], { [`POST ${READ_URL}`]: { status: 500 } });
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[0]!.querySelector<HTMLElement>('button.open')!.click();
+    expect(bell.unread).toBe(0);
+    await settle();
+    expect(bell.unread).toBe(1);
+    expect(toggle(bell).getAttribute('aria-label')).toBe('Notifications, 1 unread');
+    expect(rows(bell)[0]!.classList.contains('unread')).toBe(true);
+  });
+
+  it('a press with another button, or one released, leaves Tab to the button closing the panel', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    const press = (type: string, button = 0) =>
+      toggle(bell).dispatchEvent(new MouseEvent(type, { button, bubbles: true }));
+    toggle(bell).click();
+    const first = rows(bell)[0]!.querySelector<HTMLElement>('.open')!;
+    // A secondary press (context menu): no click follows.
+    press('pointerdown', 2);
+    first.focus();
+    toggle(bell).focus();
+    expect(bell.open).toBe(false);
+    // A primary press released without a click.
+    toggle(bell).click();
+    press('pointerdown');
+    press('pointerup');
+    first.focus();
+    toggle(bell).focus();
+    expect(bell.open).toBe(false);
   });
 
   it('drops an older page when the list changed meanwhile', async () => {
