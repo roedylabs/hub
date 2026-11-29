@@ -11,6 +11,7 @@ pub mod email_changes;
 pub mod events;
 pub mod invitations;
 pub mod known_devices;
+pub mod notifications;
 pub mod password_resets;
 pub mod recovery_codes;
 pub mod sessions;

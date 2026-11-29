@@ -332,8 +332,8 @@ operator never learns it; the old password stops working right away. Run it next
 `ROEDY_DATA_DIR`, for example in its container.
 
 **Cleanup:** the server deletes expired sessions and links from mails every hour, audit log entries older than the
-retention chosen under Administration › Audit log (30, 90 or 365 days, default 90) and events for the apps older
-than 30 days ([Events](#events)) once a day.
+retention chosen under Administration › Audit log (30, 90 or 365 days, default 90), events for the apps older
+than 30 days ([Events](#events)) and notifications older than 90 days (at most the newest 200 per user) once a day.
 
 ## TLS
 

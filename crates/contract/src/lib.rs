@@ -26,7 +26,9 @@ pub mod pairing;
 pub use claims::{Event, Identity};
 pub use jwks::{Jwk, Jwks};
 pub use jws::{Error, Expected, InvalidKey, SigningKey, verify};
-pub use manifest::{Manifest, ManifestError, Stalwart, UpdateSource, compare_semver};
+pub use manifest::{
+    Channel, Manifest, ManifestError, Notifications, Stalwart, Topic, UpdateSource, compare_semver,
+};
 
 /// The request header with the identity (contract § 4.1).
 pub const IDENTITY_HEADER: &str = "X-Roedy-Identity";

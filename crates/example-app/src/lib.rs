@@ -14,9 +14,10 @@
 //! | Path | What it does |
 //! |---|---|
 //! | `/<slug>` | Redirects to `/<slug>/` |
-//! | `/<slug>/` | A small page with the signed-in user, their time zone and formats from the users endpoint, and the link to the hub |
+//! | `/<slug>/` | A small page with the frame (notice bar, bell, app switcher), the signed-in user, their time zone and formats from the users endpoint, the link to the hub and "Send a test notification" |
 //! | `/<slug>/healthz`, `/<slug>/readyz` | `200` while running; `readyz` only once paired and while [`Example::set_ready`] allows it |
 //! | `/<slug>/whoami` | The verified identity, otherwise `401` |
+//! | `/<slug>/notify` | `POST` from the page: a notification of the topic `greetings` to the signed-in user, then back to the page |
 //! | `/<slug>/echo[/…]` | Any method: method, path, query, headers, identity and body size as JSON |
 //! | `/<slug>/sse?count=&interval_ms=` | Server-Sent Events: the first at once, then one per interval; `count=0` runs until the client leaves |
 //! | `/<slug>/ws` | WebSocket echo (text and binary); `403` for a foreign `Origin`; held before the `101` while [`Example::hold_websockets`] says so |
@@ -93,7 +94,15 @@ pub fn manifest() -> Value {
               "description": { "en": "Manages the example", "de": "Verwaltet das Beispiel" },
               "admin": true }
         ],
-        "stalwart": { "backend": true }
+        "stalwart": { "backend": true },
+        "notifications": { "topics": [
+            { "id": "greetings", "name": { "en": "Greetings", "de": "Grüße" },
+              "description": {
+                  "en": "Sent from the example's page",
+                  "de": "Von der Seite des Beispiels gesendet"
+              },
+              "channels": ["app"] }
+        ] }
     })
 }
 
@@ -541,6 +550,18 @@ impl Example {
         .await
     }
 
+    /// `POST /internal/v1/users/<sub>/notifications`: a notification on the
+    /// user's bell (contract § 7.2); `body` as the contract describes it.
+    pub async fn notify(&self, sub: &str, body: &Value) -> Result<Value, HubError> {
+        let sub: String = url::form_urlencoded::byte_serialize(sub.as_bytes()).collect();
+        self.call(
+            Method::POST,
+            &format!("/users/{sub}/notifications"),
+            Some(body),
+        )
+        .await
+    }
+
     /// `POST /internal/v1/users/<sub>/stalwart-accounts/<id>/token`: an
     /// access token for the account, `refresh` when the server rejected the
     /// previous one.
@@ -650,6 +671,7 @@ impl Example {
             .route(&format!("{p}/healthz"), get(healthz))
             .route(&format!("{p}/readyz"), get(readyz))
             .route(&format!("{p}/whoami"), get(whoami))
+            .route(&format!("{p}/notify"), post(notify))
             .route(&format!("{p}/echo"), any(echo))
             .route(&format!("{p}/echo/{{*rest}}"), any(echo))
             .route(&format!("{p}/sse"), get(sse))
@@ -707,7 +729,17 @@ async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
                 ),
                 Err(_) => String::new(),
             };
-            format!("<p>Signed in as {}</p>{prefs}", escape(&identity.name))
+            // A form without script (the CSP allows none inline): the
+            // example's topic `greetings` on the user's bell.
+            let form = format!(
+                "<form method=\"post\" action=\"/{slug}/notify\">\
+                 <button type=\"submit\">Send a test notification</button></form>",
+                slug = escape(example.slug())
+            );
+            format!(
+                "<p>Signed in as {}</p>{prefs}{form}",
+                escape(&identity.name)
+            )
         }
         Err(_) => "<p>Not signed in</p>".to_owned(),
     };
@@ -718,13 +750,15 @@ async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
          <script type=\"module\" src=\"{FRAME}\"></script>\
          <roedy-notice-bar></roedy-notice-bar>\
          <header><nav aria-label=\"Hub\"><a href=\"/\">Home</a>\
+         <roedy-notification-bell></roedy-notification-bell>\
          <roedy-app-switcher></roedy-app-switcher></nav></header>\
          <main><h1>Example</h1>{who}</main></html>"
     );
     ([(header::CONTENT_SECURITY_POLICY, CSP)], Html(page)).into_response()
 }
 
-/// The hub's frame with the notice bar and the app switcher (contract § 5.5).
+/// The hub's frame with the notice bar, the bell and the app switcher
+/// (contract § 5.5).
 pub const FRAME: &str = "/api/v1/frame.js";
 
 /// Policy of the page.
@@ -751,6 +785,44 @@ async fn readyz(State(example): State<Example>) -> Response {
             Json(json!({ "status": "unavailable" })),
         )
             .into_response()
+    }
+}
+
+/// "Send a test notification" on the page: the topic `greetings` to the
+/// signed-in user (contract § 7.2), then back to the page. Only from a page
+/// of the same origin (`Sec-Fetch-Site`, where the browser sends it).
+async fn notify(State(example): State<Example>, headers: HeaderMap) -> Response {
+    let foreign = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|site| site != "same-origin");
+    if foreign {
+        return json_error(StatusCode::FORBIDDEN, "cross_site");
+    }
+    let Ok(identity) = example.identity(&headers).await else {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let slug = example.slug();
+    let body = json!({
+        "topic": "greetings",
+        "title": { "en": "Hello from the example", "de": "Hallo vom Beispiel" },
+        "body": {
+            "en": format!("A test notification for {}.", identity.name),
+            "de": format!("Eine Testbenachrichtigung für {}.", identity.name),
+        },
+        "link": format!("/{slug}/"),
+        "key": format!("greeting-{at}"),
+    });
+    match example.notify(&identity.sub, &body).await {
+        Ok(_) => Redirect::to(&format!("/{slug}/?sent=1")).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": "hub", "status": error.status, "body": error.body })),
+        )
+            .into_response(),
     }
 }
 

@@ -18,6 +18,7 @@ describe('settings navigation', () => {
           ['Profile', '/account/profile', 'ti-user'],
           ['Security', '/account/security', 'ti-shield'],
           ['Accounts', '/account/accounts', 'ti-at'],
+          ['Notifications', '/account/notifications', 'ti-bell'],
         ],
       ],
       [

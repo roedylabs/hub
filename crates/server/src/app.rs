@@ -56,6 +56,7 @@ use crate::{
         self, Mailer,
         templates::{Accent, Brand, MAIL_LOGO_PATH, Plate},
     },
+    notifications::Notifier,
     rate_limit::RateLimiter,
     setup_token,
     signing::{self, KeyStore},
@@ -118,6 +119,9 @@ pub struct AppState {
     pub events: Arc<Events>,
     /// Clients and locks for the Stalwart servers and accounts (`stalwart`).
     pub stalwart: Arc<Stalwart>,
+    /// Wakes the notification streams of a user after a change
+    /// (`notifications`).
+    pub notifier: Arc<Notifier>,
     /// The update check (`updates`).
     pub updates: Arc<Updates>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
@@ -205,6 +209,7 @@ impl AppState {
             probe: apps::probe_client()?,
             events: Arc::new(Events::new()?),
             stalwart: Arc::new(Stalwart::new()?),
+            notifier: Arc::default(),
             updates: Arc::new(Updates::new(config)?),
             tls: None,
             background: Background::default(),

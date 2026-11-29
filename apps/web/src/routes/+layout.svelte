@@ -69,6 +69,8 @@
   } from '@roedy/ui';
   // Defines `<roedy-notice-bar>`, the same element the apps get from the frame.
   import '../frame/notice-bar.ts';
+  // Defines `<roedy-notification-bell>`, the bell the apps get from the frame.
+  import '../frame/bell.ts';
   import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
   import { langChoices } from '#lib/language.ts';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
@@ -430,6 +432,8 @@
   {#if noticeBar}<roedy-notice-bar theme={ui.dark ? 'dark' : 'light'}></roedy-notice-bar>{/if}
 {/snippet}
 
+{#snippet bell()}<roedy-notification-bell theme={ui.dark ? 'dark' : 'light'} lang={prefs.lang}
+  ></roedy-notification-bell>{/snippet}
 {#snippet accountPop(id: string)}<AccountMenu {...account} {id} />{/snippet}
 
 <!-- Toast and confirmation, in the shell and above the pages without it. -->
@@ -484,6 +488,7 @@
       <Header
         {...header}
         {accountPop}
+        tools={bell}
         goHome={() => go(HOME)}
         openAdmin={() => go(resolve(FIRST_PAGE.admin))}
         openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
@@ -495,7 +500,7 @@
         {#if !forbidden}<SettingsNav {...settingsNav} />{/if}
       {:else if panelList}
         <!-- The area's list: brand (home) and avatar (account menu with sign-out and, for administrators, administration). -->
-        <Header {...header} goHome={() => go(HOME)} openAccountSheet={() => ui.toggleMenu('account')} />
+        <Header {...header} tools={bell} goHome={() => go(HOME)} openAccountSheet={() => ui.toggleMenu('account')} />
       {:else}
         <header class="m-back">
           <button type="button" onclick={panelBack}>
@@ -546,13 +551,14 @@
       <Header
         {...header}
         {accountPop}
+        tools={bell}
         goHome={() => go(HOME)}
         openAdmin={() => go(resolve(FIRST_PAGE.admin))}
         openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
         toggleAccount={() => ui.toggleMenu('account')}
       />
     {:else}
-      <Header {...header} goHome={() => go(HOME)} openAccountSheet={() => ui.toggleMenu('account')} />
+      <Header {...header} tools={bell} goHome={() => go(HOME)} openAccountSheet={() => ui.toggleMenu('account')} />
     {/if}
     <main class="home no-scrollbar" bind:this={scroller} {@attach !ui.isMobile && scrollbar}>
       {@render children()}

@@ -27,6 +27,8 @@ pub const MAX_ROLES: usize = 16;
 pub const MAX_HOME_LEN: usize = 256;
 /// Longest `version`, in bytes.
 pub const MAX_VERSION_LEN: usize = 64;
+/// Most notification topics per app.
+pub const MAX_TOPICS: usize = 32;
 /// Longest `updates.url`, in bytes.
 pub const MAX_UPDATES_URL_LEN: usize = 512;
 /// Languages every name and description has.
@@ -51,10 +53,77 @@ pub struct Manifest {
     /// The app uses users' Stalwart accounts (contract § 8, § 6.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalwart: Option<Stalwart>,
+    /// The topics of the app's notifications (contract § 8, § 7.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notifications: Option<Notifications>,
     /// Where the hub learns the app's newest version (contract § 8); without
     /// it the hub only shows the installed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdateSource>,
+}
+
+/// What the app tells its users about (`notifications` in the manifest).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notifications {
+    /// Up to [`MAX_TOPICS`], each `id` once.
+    pub topics: Vec<Topic>,
+}
+
+/// A topic of notifications: what users turn on and off per channel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Topic {
+    /// `^[a-z][a-z0-9_-]{0,31}$`, as a role's.
+    pub id: String,
+    pub name: Texts,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Texts>,
+    /// The channels a user gets the topic on until they choose others.
+    #[serde(default = "default_channels")]
+    pub channels: Vec<Channel>,
+}
+
+/// A way a notification reaches the user. Only `app` (the bell) is
+/// delivered yet; `email` and `push` are kept for the user's settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    /// The bell in the hub's frame.
+    App,
+    /// By email.
+    Email,
+    /// Web push to the user's browsers.
+    Push,
+}
+
+impl Channel {
+    /// Every channel, in the order the settings show them.
+    pub const ALL: [Self; 3] = [Self::App, Self::Email, Self::Push];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::App => "app",
+            Self::Email => "email",
+            Self::Push => "push",
+        }
+    }
+
+    /// The channel of a name, `None` for an unknown one.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|channel| channel.as_str() == name)
+    }
+}
+
+fn default_channels() -> Vec<Channel> {
+    vec![Channel::App]
+}
+
+impl Notifications {
+    /// The topic with this ID.
+    pub fn topic(&self, id: &str) -> Option<&Topic> {
+        self.topics.iter().find(|topic| topic.id == id)
+    }
 }
 
 /// Where the hub looks for an app's newest version (`updates` in the
@@ -170,6 +239,7 @@ impl Manifest {
         };
         let roles = errors.roles(object);
         let stalwart = errors.stalwart(object);
+        let notifications = errors.notifications(object);
         let updates = errors.updates(object);
         match (id, version, name, description, icon, home, roles) {
             (
@@ -190,6 +260,7 @@ impl Manifest {
                 home,
                 roles,
                 stalwart,
+                notifications,
                 updates,
             }),
             _ => Err(errors.into_error()),
@@ -350,6 +421,109 @@ impl Errors {
             }
         };
         Some(Stalwart { backend })
+    }
+
+    /// The optional `notifications` object with up to [`MAX_TOPICS`] topics
+    /// with unique IDs; unknown fields are ignored.
+    fn notifications(&mut self, object: &Map<String, Value>) -> Option<Notifications> {
+        let fields = match object.get("notifications") {
+            None | Some(Value::Null) => return None,
+            Some(Value::Object(fields)) => fields,
+            Some(_) => {
+                self.add("notifications", "invalid");
+                return None;
+            }
+        };
+        let list = match fields.get("topics") {
+            None | Some(Value::Null) => return Some(Notifications::default()),
+            Some(Value::Array(list)) => list,
+            Some(_) => {
+                self.add("notifications.topics", "invalid");
+                return None;
+            }
+        };
+        if list.len() > MAX_TOPICS {
+            self.add("notifications.topics", "too_many");
+            return None;
+        }
+        let mut topics = Vec::with_capacity(list.len());
+        let mut ids = std::collections::BTreeSet::new();
+        for (i, value) in list.iter().enumerate() {
+            let path = format!("notifications.topics.{i}");
+            let Some(topic) = value.as_object() else {
+                self.add(&path, "invalid");
+                continue;
+            };
+            let id = self
+                .string_at(topic, "id", &format!("{path}.id"))
+                .filter(|id| {
+                    let valid = is_valid_role_id(id);
+                    if !valid {
+                        self.add(&format!("{path}.id"), "invalid");
+                    } else if !ids.insert(id.clone()) {
+                        self.add(&format!("{path}.id"), "duplicate");
+                    }
+                    valid
+                });
+            let name = self.texts_at(
+                topic.get("name"),
+                &format!("{path}.name"),
+                1,
+                MAX_NAME_CHARS,
+            );
+            let description = match topic.get("description") {
+                None | Some(Value::Null) => Some(None),
+                value => self
+                    .texts_at(
+                        value,
+                        &format!("{path}.description"),
+                        0,
+                        MAX_DESCRIPTION_CHARS,
+                    )
+                    .map(Some),
+            };
+            let channels = self.channels(topic.get("channels"), &format!("{path}.channels"));
+            if let (Some(id), Some(name), Some(description), Some(channels)) =
+                (id, name, description, channels)
+            {
+                topics.push(Topic {
+                    id,
+                    name,
+                    description,
+                    channels,
+                });
+            }
+        }
+        Some(Notifications { topics })
+    }
+
+    /// A topic's default channels: missing means `["app"]`; each known
+    /// channel at most once.
+    fn channels(&mut self, value: Option<&Value>, path: &str) -> Option<Vec<Channel>> {
+        let list = match value {
+            None | Some(Value::Null) => return Some(default_channels()),
+            Some(Value::Array(list)) => list,
+            Some(_) => {
+                self.add(path, "invalid");
+                return None;
+            }
+        };
+        let mut channels = Vec::with_capacity(list.len());
+        for value in list {
+            match value.as_str().and_then(Channel::parse) {
+                Some(channel) if !channels.contains(&channel) => channels.push(channel),
+                Some(_) => {
+                    self.add(path, "duplicate");
+                    return None;
+                }
+                None => {
+                    self.add(path, "invalid");
+                    return None;
+                }
+            }
+        }
+        channels.sort_unstable();
+        Some(channels)
     }
 
     /// The optional `updates` object with exactly one of `github` and
@@ -935,6 +1109,79 @@ mod tests {
         assert_eq!(
             fields(&with(|v| v["stalwart"] = json!({ "backend": "yes" }))),
             [("stalwart.backend".to_owned(), "invalid")]
+        );
+    }
+
+    #[test]
+    fn notification_topics() {
+        assert_eq!(Manifest::parse(&example()).unwrap().notifications, None);
+        let topics = with(|v| {
+            v["notifications"] = json!({ "topics": [
+                { "id": "invitations", "name": { "en": "Invitations", "de": "Einladungen" },
+                  "channels": ["email", "app"], "x-later": 1 },
+                { "id": "reminders", "name": { "en": "Reminders", "de": "Erinnerungen" },
+                  "description": { "en": "Before an event", "de": "Vor einem Termin" } },
+                { "id": "digest", "name": { "en": "Digest", "de": "Übersicht" }, "channels": [] }
+            ] });
+        });
+        let parsed = Manifest::parse(&topics).unwrap().notifications.unwrap();
+        assert_eq!(parsed.topics.len(), 3);
+        assert_eq!(parsed.topics[0].channels, [Channel::App, Channel::Email]);
+        assert_eq!(parsed.topics[1].channels, [Channel::App]);
+        assert_eq!(
+            parsed
+                .topic("reminders")
+                .unwrap()
+                .description
+                .as_ref()
+                .unwrap()["de"],
+            "Vor einem Termin"
+        );
+        assert!(parsed.topics[2].channels.is_empty());
+        assert!(parsed.topic("unknown").is_none());
+        // Stored and read back the same.
+        let stored: Manifest = serde_json::from_value(
+            serde_json::to_value(Manifest::parse(&topics).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored.notifications.unwrap(), parsed);
+
+        let empty = with(|v| v["notifications"] = json!({}));
+        assert_eq!(
+            Manifest::parse(&empty).unwrap().notifications,
+            Some(Notifications::default())
+        );
+        assert_eq!(
+            fields(&with(|v| v["notifications"] = json!([]))),
+            [("notifications".to_owned(), "invalid")]
+        );
+        let broken = with(|v| {
+            v["notifications"] = json!({ "topics": [
+                { "id": "Bad", "name": { "en": "X", "de": "X" } },
+                { "id": "a", "name": { "en": "A" }, "channels": ["app", "app"] },
+                { "id": "a", "name": { "en": "A", "de": "A" }, "channels": ["fax"] },
+                { "id": "b", "name": { "en": "B", "de": "B" }, "description": "text" },
+                7
+            ] });
+        });
+        assert_eq!(
+            fields(&broken),
+            [
+                ("notifications.topics.0.id".to_owned(), "invalid"),
+                ("notifications.topics.1.channels".to_owned(), "duplicate"),
+                ("notifications.topics.1.name.de".to_owned(), "required"),
+                ("notifications.topics.2.channels".to_owned(), "invalid"),
+                ("notifications.topics.2.id".to_owned(), "duplicate"),
+                ("notifications.topics.3.description".to_owned(), "invalid"),
+                ("notifications.topics.4".to_owned(), "invalid"),
+            ]
+        );
+        let many: Vec<Value> = (0..=MAX_TOPICS)
+            .map(|i| json!({ "id": format!("t{i}"), "name": { "en": "T", "de": "T" } }))
+            .collect();
+        assert_eq!(
+            fields(&with(|v| v["notifications"] = json!({ "topics": many }))),
+            [("notifications.topics".to_owned(), "too_many")]
         );
     }
 

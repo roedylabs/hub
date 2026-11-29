@@ -4,9 +4,11 @@
 //! hourly so that restarts do not shift the rhythm; a failed attempt counts
 //! too, otherwise it would ask a broken server every hour.
 //!
-//! Taken over from Roedy Mail (`crates/server/src/jobs/quota_check.rs`)
-//! without the "storage almost full" notification, which comes with the
-//! hub's notifications.
+//! A check that finds an account almost full (at
+//! `notifications::QUOTA_ALERT_PERCENT` or more) when the previous one did
+//! not puts "Storage almost full" to the user's bell (topic `accounts`).
+//!
+//! Taken over from Roedy Mail (`crates/server/src/jobs/quota_check.rs`).
 
 use std::time::Duration;
 
@@ -24,6 +26,7 @@ use crate::{
             stalwart_servers as servers,
         },
     },
+    notifications,
     stalwart::{account, token},
 };
 
@@ -66,10 +69,12 @@ pub async fn run(state: &AppState) -> anyhow::Result<usize> {
         if outcome == Outcome::Later {
             continue;
         }
-        let id = account.id.clone();
+        let (id, user_id) = (account.id.clone(), account.user_id.clone());
         let saved = db::call(&state.db, move |conn| record(conn, &account, outcome)).await;
-        if let Err(error) = saved {
-            tracing::warn!(account = %id, "storage not stored: {error:#}");
+        match saved {
+            Ok(true) => state.notifier.changed(&user_id),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(account = %id, "storage not stored: {error:#}"),
         }
     }
     Ok(count)
@@ -127,14 +132,26 @@ async fn check(state: &AppState, account: &Account) -> Outcome {
 }
 
 /// Stores an attempt: always the time, with a result also the storage.
-fn record(conn: &Connection, account: &Account, outcome: Outcome) -> anyhow::Result<()> {
-    accounts::mark_quota_job(conn, &account.id)?;
-    if let Outcome::Checked(storage) = outcome {
+/// Returns whether the account became almost full (a new notification).
+fn record(conn: &Connection, account: &Account, outcome: Outcome) -> anyhow::Result<bool> {
+    db::atomic(conn, |conn| {
+        accounts::mark_quota_job(conn, &account.id)?;
+        let Outcome::Checked(storage) = outcome else {
+            return Ok(false);
+        };
         let quota = storage.map(|Storage { used, total }| (used, total));
+        // As stored now: a check from the account's page may have stored
+        // one since the job loaded the account.
+        let before = accounts::get(conn, &account.user_id, &account.id)?
+            .and_then(|stored| notifications::percent(stored.quota_used, stored.quota_total));
         // `None`: removed in the meantime.
-        accounts::store_check(conn, &account.user_id, &account.id, quota)?;
-    }
-    Ok(())
+        let Some(stored) = accounts::store_check(conn, &account.user_id, &account.id, quota)?
+        else {
+            return Ok(false);
+        };
+        let now = notifications::percent(stored.quota_used, stored.quota_total);
+        notifications::account_quota(conn, &stored, before, now)
+    })
 }
 
 #[cfg(test)]

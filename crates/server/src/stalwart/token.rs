@@ -43,6 +43,7 @@ use crate::{
         },
     },
     locks::KeyedLock,
+    notifications,
     rate_limit::{Key, Limited, Policy},
 };
 
@@ -512,7 +513,7 @@ async fn refresh_once(state: &AppState, loaded: Loaded) -> Result<Option<Access>
             let marked = db::call(&state.db, move |conn| {
                 db::atomic(conn, |conn| {
                     let Some(user_id) = accounts::mark_needs_sign_in(conn, &row, &used)? else {
-                        return Ok(false);
+                        return Ok(None);
                     };
                     events::stalwart_account(
                         conn,
@@ -520,11 +521,13 @@ async fn refresh_once(state: &AppState, loaded: Loaded) -> Result<Option<Access>
                         &user_id,
                         &row,
                     )?;
-                    Ok(true)
+                    notifications::account_needs_sign_in(conn, &user_id, &row)?;
+                    Ok(Some(user_id))
                 })
             })
             .await?;
-            if marked {
+            if let Some(user_id) = marked {
+                state.notifier.changed(&user_id);
                 Err(Error::NeedsSignIn)
             } else {
                 Ok(None)

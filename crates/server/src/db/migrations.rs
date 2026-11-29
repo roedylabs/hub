@@ -142,6 +142,8 @@ mod tests {
                 "invitation_access",
                 "invitations",
                 "known_devices",
+                "notification_channels",
+                "notifications",
                 "pairing_codes",
                 "password_resets",
                 "recovery_codes",

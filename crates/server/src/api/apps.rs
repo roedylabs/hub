@@ -77,7 +77,7 @@ use crate::{
             app_access::{self, Outcome},
             apps::{self as repo, AccessDefault, App, Status},
             audit_log::{self, Category, Entry},
-            events, invitations,
+            events, invitations, notifications,
             users::Profile,
         },
     },
@@ -311,7 +311,7 @@ async fn update(
         errors.code("access_default", "required");
         return Err(errors.into_error());
     }
-    let (app, extra, switched) = change(&state, admin, ip, move |tx, actor| {
+    let (app, extra, switched, bells) = change(&state, admin, ip, move |tx, actor| {
         let Some(app) = repo::by_slug(tx, &slug)? else {
             return Ok(Err(ApiError::NotFound));
         };
@@ -326,9 +326,12 @@ async fn update(
             audit_log::insert(tx, &app_entry(actor, "apps.access_default", &slug, details))?;
         }
         let mut switched = None;
+        let mut bells = Vec::new();
         if let Some(enabled) = body.enabled
             && repo::set_enabled(tx, &app.id, enabled)?
         {
+            // Its notifications hide or show again: those users' counts change.
+            bells = notifications::users_of_app(tx, &app.id)?;
             if enabled {
                 // The waiting events go out at once, not after a backoff
                 // that ran out while the app was off.
@@ -347,9 +350,12 @@ async fn update(
             switched = Some(enabled);
         }
         let (app, extra) = with_extra(tx, &app.id)?;
-        Ok(Ok((app, extra, switched)))
+        Ok(Ok((app, extra, switched, bells)))
     })
     .await?;
+    for user_id in &bells {
+        state.notifier.changed(user_id);
+    }
     match switched {
         Some(false) => {
             tracing::info!(slug = app.slug, "app switched off");

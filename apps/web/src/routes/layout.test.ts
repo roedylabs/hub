@@ -145,8 +145,8 @@ describe('root layout', () => {
     await vi.waitFor(() => expect(document.documentElement.dataset.mode).toBe('dark'));
     expect(document.documentElement.dataset.accent).toBe('sage');
     expect(document.documentElement.lang).toBe('en');
-    // The notice bar asks for itself.
-    expect(calls.map((c) => c.path).filter((path) => path !== 'notices')).toEqual([
+    // The notice bar and the bell ask for themselves.
+    expect(calls.map((c) => c.path).filter((path) => path !== 'notices' && !path.startsWith('notifications'))).toEqual([
       'public/config',
       'session',
       'settings',
