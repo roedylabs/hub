@@ -119,6 +119,17 @@ pub fn pending(
     .collect()
 }
 
+/// The recipient of the delivery `id`; `None` once it is gone.
+pub fn owner_of(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    use rusqlite::OptionalExtension as _;
+    conn.query_row(
+        "SELECT user_id FROM notification_deliveries WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
 /// Removes deliveries (delivered or dropped); returns how many.
 pub fn delete(conn: &Connection, ids: &[String]) -> anyhow::Result<usize> {
     if ids.is_empty() {

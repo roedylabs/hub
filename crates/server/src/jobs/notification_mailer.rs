@@ -34,7 +34,7 @@ use crate::{
         repo::{
             apps::{self, App},
             notification_deliveries::{self as deliveries, Owner, Pending},
-            users::Role,
+            users::{self, Role},
         },
     },
     mailer::{
@@ -67,6 +67,8 @@ pub fn job() -> Job<AppState> {
 
 /// One run with `now` as the point in time (tests call it with their own).
 pub async fn run_at(state: &AppState, now: Timestamp) -> anyhow::Result<()> {
+    // Before the first wait for the database: `Run::now` counts from here.
+    let began = std::time::Instant::now();
     let at = now.to_string();
     let owners = db::call(&state.db, move |conn| {
         Ok(deliveries::owners(conn, Channel::Email, &at)?)
@@ -78,7 +80,7 @@ pub async fn run_at(state: &AppState, now: Timestamp) -> anyhow::Result<()> {
     let mut run = Run {
         state,
         start: now,
-        began: std::time::Instant::now(),
+        began,
         hub: state.brand().app,
         delivery: None,
         dropped: 0,
@@ -174,6 +176,40 @@ pub(crate) fn wanted(
     let channels =
         notifications::channels_now(conn, &owner.profile.id, admin, app, &pending.topic)?;
     Ok(channels.is_some_and(|channels| channels.contains(&channel)))
+}
+
+/// Whether the delivery `id` on `channel` is still wanted right before it
+/// goes out at `now`: still queued, the user's current status (not the one
+/// the run began with) and [`wanted`]. For the jobs' checks before every
+/// message.
+pub(crate) async fn still_wanted(
+    state: &AppState,
+    id: &str,
+    channel: Channel,
+    now: Timestamp,
+) -> anyhow::Result<bool> {
+    let (id, at) = (id.to_owned(), now.to_string());
+    db::call(&state.db, move |conn| {
+        let Some(user_id) = deliveries::owner_of(conn, &id)? else {
+            return Ok(false);
+        };
+        let Some(current) = users::credentials_by_id(conn, &user_id)? else {
+            return Ok(false);
+        };
+        let owner = Owner {
+            profile: current.user,
+            active: current.active,
+        };
+        let apps = apps_by_id(conn)?;
+        match deliveries::pending(conn, channel, &user_id, &at)?
+            .into_iter()
+            .find(|pending| pending.id == id)
+        {
+            Some(pending) => wanted(conn, &owner, &apps, &pending, channel),
+            None => Ok(false),
+        }
+    })
+    .await
 }
 
 /// The apps by ID, for [`wanted`] and the senders' names.
@@ -295,7 +331,9 @@ impl Run<'_> {
                     if !schedule.open(self.now()) {
                         break;
                     }
-                    if !self.still_wanted(&owner, &item).await? {
+                    if !still_wanted(self.state, &item.pending.id, Channel::Email, self.now())
+                        .await?
+                    {
                         self.done(std::slice::from_ref(&item)).await?;
                         continue;
                     }
@@ -305,6 +343,21 @@ impl Run<'_> {
             }
             Plan::Digest(mut items) => {
                 items.truncate(MAX_NOTICES);
+                // Checked again right before the mail, as for single ones.
+                let mut keep = Vec::with_capacity(items.len());
+                for item in items {
+                    if still_wanted(self.state, &item.pending.id, Channel::Email, self.now())
+                        .await?
+                    {
+                        keep.push(item);
+                    } else {
+                        self.done(std::slice::from_ref(&item)).await?;
+                    }
+                }
+                if keep.is_empty() {
+                    return Ok(());
+                }
+                let items = keep;
                 let sent = self.send_digest(&to, &items).await;
                 self.settle(sent, &items).await?;
             }
@@ -319,26 +372,6 @@ impl Run<'_> {
             self.delivery = Some(Delivery::prepare(self.state).await?);
         }
         Ok(matches!(self.delivery, Some(Err(_))))
-    }
-
-    /// Whether the user still gets `item` by email right now.
-    async fn still_wanted(&self, owner: &Owner, item: &Item) -> anyhow::Result<bool> {
-        let (owner, id, at) = (
-            owner.clone(),
-            item.pending.id.clone(),
-            self.now().to_string(),
-        );
-        db::call(&self.state.db, move |conn| {
-            let apps = apps_by_id(conn)?;
-            let current = deliveries::pending(conn, Channel::Email, &owner.profile.id, &at)?
-                .into_iter()
-                .find(|pending| pending.id == id);
-            match current {
-                Some(pending) => wanted(conn, &owner, &apps, &pending, Channel::Email),
-                None => Ok(false),
-            }
-        })
-        .await
     }
 
     /// One mail for `item`, its button to the notification's link.

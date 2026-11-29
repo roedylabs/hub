@@ -276,6 +276,31 @@ describe('signing out meanwhile', () => {
     expect(push.current).toBeNull();
   });
 
+  it('turning off after waiting for a registration of an earlier session deletes nothing', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [
+        async () => {
+          await gate;
+          return { body: { key: KEY } };
+        },
+      ],
+      'POST push/subscriptions': [{ body: entry() }],
+      'DELETE push/subscriptions/s1': [{ status: 204 }],
+    });
+    const resumed = push.resume('u1');
+    const done = push.off();
+    push.reset();
+    push.current = entry({ id: 's2' });
+    release();
+    await Promise.all([resumed, done]);
+    expect(calls.filter((c) => c.method === 'DELETE' && c.path === 'push/subscriptions/s2')).toEqual([]);
+    expect(browser.unsubscribe).not.toHaveBeenCalled();
+  });
+
   it('turning off leaves the browser alone once another session began', async () => {
     const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
     push.env = browser.env;

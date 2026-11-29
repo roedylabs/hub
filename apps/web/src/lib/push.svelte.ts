@@ -205,6 +205,8 @@ export class Push {
     this.busy = true;
     try {
       await this.#silentRun;
+      // Signed out while waiting: `current` may be the next account's by now.
+      if (generation !== this.#generation) return;
       const current = this.current;
       if (current) {
         try {
@@ -251,8 +253,13 @@ export class Push {
         this.current = null;
         return;
       }
+      // Signed out: the subscription stays for the next sign-in of its account.
+      if (this.#user === null) {
+        this.current = null;
+        return;
+      }
       const owner = this.env.storage()?.getItem(OWNER_KEY) ?? null;
-      if (this.#user === null || owner !== this.#user) {
+      if (owner !== this.#user) {
         await subscription.unsubscribe().catch(() => false);
         this.env.storage()?.removeItem(OWNER_KEY);
         if (generation === this.#generation) this.current = null;

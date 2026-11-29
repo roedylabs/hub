@@ -25,7 +25,7 @@ use roedy_hub_contract::Channel;
 
 use super::{
     Job,
-    notification_mailer::{apps_by_id, text_in, wanted},
+    notification_mailer::{apps_by_id, still_wanted, text_in, wanted},
 };
 use crate::{
     app::AppState,
@@ -58,6 +58,8 @@ pub fn job() -> Job<AppState> {
 
 /// One run with `now` as the point in time (tests call it with their own).
 pub async fn run_at(state: &AppState, now: Timestamp) -> anyhow::Result<()> {
+    // Before the first wait for the database: `Run::now` counts from here.
+    let began = std::time::Instant::now();
     let at = now.to_string();
     let owners = db::call(&state.db, move |conn| {
         let expired = push_subscriptions::delete_expired(conn, &at)?;
@@ -73,7 +75,7 @@ pub async fn run_at(state: &AppState, now: Timestamp) -> anyhow::Result<()> {
     let run = Run {
         state,
         start: now,
-        began: std::time::Instant::now(),
+        began,
         sender: Sender::of(state).await?,
     };
     for owner in owners {
@@ -142,6 +144,12 @@ impl Run<'_> {
             // Checked before each message: sending takes a while, and the
             // quiet hours may begin meanwhile. Held back ones stay queued.
             if !may_send(&schedule, &one, self.now()) {
+                continue;
+            }
+            // Access, the notification and the user's choice may have changed
+            // while earlier messages went out.
+            if !still_wanted(self.state, &one.id, Channel::Push, self.now()).await? {
+                self.settle(true, one).await?;
                 continue;
             }
             if subscriptions.is_empty() {
