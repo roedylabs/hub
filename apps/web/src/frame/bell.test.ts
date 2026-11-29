@@ -167,6 +167,25 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.open).toBe(false);
   });
 
+  it('stops receiving live counts while detached and listens again when reinserted', async () => {
+    const calls = mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    toggle(bell).click();
+    expect(bell.open).toBe(true);
+
+    bell.remove();
+    expect(bell.open).toBe(false);
+    const requests = calls.length;
+    for (const listener of live.listeners) listener(5);
+    expect(bell.unread).toBe(2);
+    expect(calls).toHaveLength(requests);
+
+    document.body.append(bell);
+    for (const listener of live.listeners) listener(0);
+    expect(bell.unread).toBe(0);
+    expect(toggle(bell).getAttribute('aria-label')).toBe('Notifications');
+  });
+
   it('opens the panel with the groups and rows, and closes with Escape', async () => {
     mockHub([{ status: 200, body: LIST }]);
     const bell = await mount();
