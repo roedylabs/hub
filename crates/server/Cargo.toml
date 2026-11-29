@@ -57,6 +57,10 @@ icu_properties = { version = "2.4.0", default-features = false, features = ["com
 # Roedy Mail. The image (`scratch`) has no time zone database, so it is
 # embedded.
 jiff = { version = "1.0.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
+# Places of client IPs (`geoip`): reads MaxMind DB files (DB-IP Lite,
+# GeoLite2), as in Roedy Mail. New in the tree with ipnetwork; memchr,
+# serde and thiserror are there already.
+maxminddb = "0.33.0"
 mimalloc = "0.1.52"
 # Decoding request paths for the embedded web app.
 percent-encoding = "2.3.2"

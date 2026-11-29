@@ -3,7 +3,8 @@
 //! - `GET admin/audit`: entries, newest first, with filters `cat`, `q`,
 //!   `from`, `to` and paging via `before` and `limit`, plus the hit count per
 //!   category. A search (`q`) walks the whole period and counts towards a
-//!   per-administrator limit (so it needs `X-Requested-With`).
+//!   per-administrator limit (so it needs `X-Requested-With`). Sign-ins show
+//!   their place from GeoIP; `place_source` names whom to credit for it.
 //! - `POST admin/audit/export`: the same filters as CSV, all hits; is itself
 //!   recorded in the audit log, limited per administrator and to 16 MB
 //!   (otherwise 422 `export_too_large`: narrow the time range).
@@ -41,6 +42,7 @@ use crate::{
         self,
         repo::audit_log::{self, Category, Entry, Range, Row},
     },
+    geoip::Attribution,
     mailer::system_mail::timestamp,
     rate_limit::{Key, Policy},
     settings::{self, Language},
@@ -213,6 +215,8 @@ struct Page {
     counts: Counts,
     /// For `before` of the next page; `null` on the last one.
     next: Option<i64>,
+    /// Whom to name for the places of sign-ins (GeoIP); `null` without.
+    place_source: Option<Attribution>,
 }
 
 fn bad_query(rejection: QueryRejection) -> ApiError {
@@ -238,6 +242,7 @@ async fn list(
         state.limiter.acquire(&SEARCH, Key::User(user.id.clone()))?;
     }
     let limit = page.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let place_source = state.place_attribution();
     let reply = db::call(&state.db, move |conn| {
         let lang = settings::lang_of(conn, &user.id)?;
         let keep = audit_log::keep_days(conn)?;
@@ -282,6 +287,7 @@ async fn list(
             entries,
             counts,
             next,
+            place_source,
         })
     })
     .await?;

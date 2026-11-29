@@ -1377,6 +1377,7 @@
   "security_session_ended": "Gerät abgemeldet",
   "security_session_failed": "Das Gerät wurde nicht abgemeldet. Bitte versuchen Sie es erneut.",
   "security_session_ip": "IP {ip}",
+  "place_source": "IP-Geolokalisierung von",
   "security_session_last": "Zuletzt aktiv {ago}",
   "security_session_now": "Jetzt aktiv",
   "security_sessions_desc": "Geräte, auf denen Sie derzeit angemeldet sind.",

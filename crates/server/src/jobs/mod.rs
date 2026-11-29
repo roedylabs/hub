@@ -7,7 +7,8 @@
 //! retention of the events, the renewal of the TLS certificate and the
 //! Stalwart jobs: the servers' diagnosis, the early token refresh and the
 //! storage check, the retention of the notifications and their delivery by
-//! email and web push, the update check and the scheduled backups. The event
+//! email and web push, the update check, the scheduled backups and the
+//! GeoIP database's updates. The event
 //! delivery itself runs apart from these (`events::start`).
 
 pub mod audit_retention;
@@ -15,6 +16,7 @@ pub mod backup;
 pub mod certificate_renewal;
 pub mod event_retention;
 pub mod gateway_streams;
+pub mod geoip_reload;
 pub mod health_poll;
 pub mod key_rotation;
 pub mod notification_mailer;
@@ -50,6 +52,7 @@ pub fn start(state: &AppState) -> Scheduler {
             push_sender::job(),
             update_check::job(),
             backup::job(),
+            geoip_reload::job(),
         ],
     )
 }

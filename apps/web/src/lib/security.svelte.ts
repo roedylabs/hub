@@ -21,9 +21,9 @@
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/security.svelte.ts`; check
  * responses in `#lib/reauth.ts`, time spans in `#lib/ago.ts`) without the
- * kept data of the session (`Kept`), the undo of the toasts, place and
- * installed app of a session and the date format setting (the date follows
- * the language).
+ * kept data of the session (`Kept`), the undo of the toasts, the installed
+ * app of a session and the date format setting (the date follows the
+ * language); with the credit for the places from GeoIP.
  */
 import { SvelteSet } from 'svelte/reactivity';
 import {
@@ -46,6 +46,7 @@ import { intlLocale } from '#lib/locale.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { PW_RULES, tooLong, type PasswordRuleId } from '#lib/password.ts';
+import { placeSource, type PlaceSource } from '#lib/place-source.ts';
 import { qrSymbol, type QrSymbol } from '#lib/qr.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -83,6 +84,8 @@ export interface ListedSession {
   /** Browser and system in the account's language, e.g. "Firefox on Linux". */
   device: string;
   device_type: 'desktop' | 'mobile' | 'tablet';
+  /** Place at sign-in from GeoIP in the account's language ("Hamburg, Germany"); `null` without. */
+  place: string | null;
   /** Shortened IP address ("198.51.x.x"). */
   ip: string | null;
   created_at: string;
@@ -145,6 +148,8 @@ export class SecurityPage {
   devices = $state<TotpDevice[]>([]);
   recovery = $state<RecoverySummary | null>(null);
   sessions = $state<ListedSession[]>([]);
+  /** Whom to credit for the places (`place_source`). */
+  placeSource = $state<PlaceSource | null>(null);
   /** Last password change (`GET auth/me`). */
   changedAt = $state<string | null>(null);
   /** Sessions whose sign-out is on its way (hidden). */
@@ -218,7 +223,7 @@ export class SecurityPage {
       const [mfa, list, me] = await this.loading.run(
         Promise.all([
           api<MfaOverview>('GET', 'auth/totp/devices'),
-          api<{ sessions: ListedSession[] }>('GET', 'auth/sessions'),
+          api<{ sessions: ListedSession[]; place_source?: unknown }>('GET', 'auth/sessions'),
           api<OwnAccount>('GET', 'auth/me'),
         ]),
       );
@@ -233,6 +238,7 @@ export class SecurityPage {
       // Multi-factor switched off in the meantime (another tab): the codes shown no longer work.
       if (!this.mfa) this.#mfaOff();
       this.sessions = list.sessions;
+      this.placeSource = placeSource(list.place_source);
       this.changedAt = me.password_changed_at ?? null;
       this.status = 'ready';
     } catch (error) {
@@ -831,6 +837,8 @@ export interface SecurityValues {
   rcGo: () => void;
   sessList: SessionValues[];
   hasOtherSess: boolean;
+  /** Credit for the places below the devices, while one shows a place. */
+  placeSource: PlaceSource | null;
   revokeOthers: () => void;
 }
 
@@ -912,7 +920,7 @@ function totpIntro(p: SecurityPage): string {
 }
 
 function sessionSub(s: ListedSession, now: number): string {
-  const where = s.ip ? m.security_session_ip({ ip: s.ip }) : '';
+  const where = s.place ?? (s.ip ? m.security_session_ip({ ip: s.ip }) : '');
   const when = s.current
     ? m.security_session_now()
     : m.security_session_last({ ago: ago(ms(s.last_seen_at, now), now) });
@@ -1021,5 +1029,6 @@ export function securityValues(
     })),
     hasOtherSess: sessions.some((s) => !s.current),
     revokeOthers: () => p.revokeOthers(),
+    placeSource: sessions.some((s) => s.place) ? p.placeSource : null,
   };
 }

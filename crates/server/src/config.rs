@@ -9,7 +9,7 @@
 //! needs.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/config.rs`): the same names
-//! and meaning, without `ROEDY_GEOIP_DB`, plus `ROEDY_INTERNAL_LISTEN`.
+//! and meaning, plus `ROEDY_INTERNAL_LISTEN` and `ROEDY_GEOIP`.
 //! `ROEDY_PUBLIC_URL` must not have a path, because the hub owns the root of
 //! its origin.
 //!
@@ -26,6 +26,10 @@
 //! The update check (`updates`) asks GitHub and the apps' release feeds for
 //! new versions every `ROEDY_UPDATE_CHECK_INTERVAL` (a day by default);
 //! `ROEDY_UPDATE_CHECK=off` turns it off.
+//!
+//! Places from GeoIP (`geoip`) are off by default: `ROEDY_GEOIP=country` or
+//! `city` downloads DB-IP's free database, `ROEDY_GEOIP_DB` names an own
+//! file instead.
 
 use std::{
     collections::BTreeMap,
@@ -130,6 +134,25 @@ pub struct Config {
     /// or days such as `12h` or `7d`, from one hour to 30 days.
     #[serde(deserialize_with = "interval")]
     pub update_check_interval: Duration,
+    /// Places from GeoIP (`ROEDY_GEOIP`): off (default), or DB-IP's free
+    /// Country or City database, downloaded by the hub.
+    pub geoip: GeoIpMode,
+    /// An own GeoIP database in MaxMind DB format instead (`ROEDY_GEOIP_DB`,
+    /// e.g. GeoLite2-City), kept up to date by the operator.
+    pub geoip_db: Option<PathBuf>,
+}
+
+/// Places from GeoIP.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GeoIpMode {
+    /// No places (default), unless `ROEDY_GEOIP_DB` names a file.
+    #[default]
+    Off,
+    /// DB-IP's "IP to Country Lite": the country.
+    Country,
+    /// DB-IP's "IP to City Lite": city and country.
+    City,
 }
 
 /// Built-in TLS.
@@ -251,6 +274,8 @@ impl Default for Config {
             tls_key_file: None,
             update_check: true,
             update_check_interval: UPDATE_CHECK_INTERVAL,
+            geoip: GeoIpMode::Off,
+            geoip_db: None,
         }
     }
 }
@@ -301,6 +326,7 @@ impl Config {
         }
         config.check_tls()?;
         config.check_listeners()?;
+        config.check_geoip()?;
         Ok(config)
     }
 
@@ -394,6 +420,18 @@ impl Config {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Either the download or an own file.
+    fn check_geoip(&self) -> anyhow::Result<()> {
+        if self.geoip != GeoIpMode::Off && self.geoip_db.is_some() {
+            bail!(
+                "Invalid configuration – ROEDY_GEOIP and ROEDY_GEOIP_DB are both set – \
+                 ROEDY_GEOIP=country or city downloads DB-IP's database, ROEDY_GEOIP_DB names \
+                 an own file; please use only one of the two"
+            );
         }
         Ok(())
     }
@@ -650,7 +688,7 @@ mod tests {
     use figment::Jail;
 
     /// Every variable the hub reads.
-    const ALL: [&str; 23] = [
+    const ALL: [&str; 25] = [
         "ROEDY_LISTEN",
         "ROEDY_INTERNAL_LISTEN",
         "ROEDY_DATA_DIR",
@@ -674,6 +712,8 @@ mod tests {
         "ROEDY_TLS_KEY_FILE",
         "ROEDY_UPDATE_CHECK",
         "ROEDY_UPDATE_CHECK_INTERVAL",
+        "ROEDY_GEOIP",
+        "ROEDY_GEOIP_DB",
     ];
 
     #[test]
@@ -706,6 +746,32 @@ mod tests {
         assert_eq!(config.tls_key_file, None);
         assert!(config.update_check);
         assert_eq!(config.update_check_interval, Duration::from_secs(86_400));
+        assert_eq!(config.geoip, GeoIpMode::Off);
+        assert_eq!(config.geoip_db, None);
+    }
+
+    #[test]
+    fn geoip_settings() {
+        for (value, mode) in [
+            ("off", GeoIpMode::Off),
+            ("country", GeoIpMode::Country),
+            ("city", GeoIpMode::City),
+        ] {
+            assert_eq!(vars(&[("geoip", value)]).unwrap().geoip, mode, "{value}");
+        }
+        let err = vars(&[("geoip", "maxmind")]).unwrap_err().to_string();
+        assert!(err.contains("ROEDY_GEOIP:"), "{err}");
+        let config = vars(&[("geoip_db", "/data/GeoLite2-City.mmdb")]).unwrap();
+        assert_eq!(
+            config.geoip_db,
+            Some(PathBuf::from("/data/GeoLite2-City.mmdb"))
+        );
+        assert_eq!(config.geoip, GeoIpMode::Off);
+        let both = vars(&[("geoip", "city"), ("geoip_db", "/data/own.mmdb")])
+            .unwrap_err()
+            .to_string();
+        assert!(both.contains("ROEDY_GEOIP and ROEDY_GEOIP_DB"), "{both}");
+        assert!(vars(&[("geoip", "off"), ("geoip_db", "/data/own.mmdb")]).is_ok());
     }
 
     #[test]

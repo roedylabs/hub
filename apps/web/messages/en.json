@@ -1377,6 +1377,7 @@
   "security_session_ended": "Device signed out",
   "security_session_failed": "The device wasn’t signed out. Please try again.",
   "security_session_ip": "IP {ip}",
+  "place_source": "IP geolocation by",
   "security_session_last": "Last active {ago}",
   "security_session_now": "Active now",
   "security_sessions_desc": "Devices where you’re currently signed in.",

@@ -427,7 +427,7 @@ async fn complete(
             &tx,
             &Entry::new(Category::Login, "auth.login")
                 .actor(&admin)
-                .ip(ip.0)
+                .client(&client)
                 .target(&started.id)
                 .details(json!({ "method": "setup" })),
         )?;

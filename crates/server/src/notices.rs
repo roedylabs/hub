@@ -29,13 +29,14 @@ use crate::{
     app::AppState,
     auth::{AuthUser, device::Device, session::Origin},
     db::repo::users::{self, Profile},
+    geoip::Place,
     i18n::{t, tf},
     mailer::{
         Mail,
         delivery::{Delivery, Unavailable},
         format::Format,
         templates::{
-            Context, Place, SecurityLogin, SecurityMfaReset, SecurityPassword,
+            Context, Place as MailPlace, SecurityLogin, SecurityMfaReset, SecurityPassword,
             SecurityRecoveryCodes, SecurityRecoveryUsed, SecurityTotpAdded, SecurityTotpRemoved,
         },
     },
@@ -71,11 +72,23 @@ impl<'a> From<&'a Profile> for Recipient<'a> {
     }
 }
 
-/// Where a session is: device and IP address (shortened in the mail).
-#[derive(Debug, Clone, Copy)]
+/// Where a session is: device, IP address (shortened in the mail) and the
+/// place from GeoIP if known.
+#[derive(Debug, Clone)]
 pub struct Whereabouts {
     pub device: Device,
     pub ip: IpAddr,
+    pub place: Option<Place>,
+}
+
+impl Whereabouts {
+    /// For the mail's row "Location" or "IP address".
+    fn mail_place(&self, lang: Language) -> MailPlace<'_> {
+        MailPlace {
+            place: self.place.as_ref().map(|place| place.name(lang)),
+            ip: self.ip,
+        }
+    }
 }
 
 impl From<&Origin> for Whereabouts {
@@ -83,12 +96,13 @@ impl From<&Origin> for Whereabouts {
         Self {
             device: origin.device(),
             ip: origin.ip,
+            place: origin.place.clone(),
         }
     }
 }
 
 /// Security events (to the person affected), each with its own mail.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Security<'a> {
     /// "New sign-in" from an unknown device (`security_login`).
     Login { at: Whereabouts },
@@ -144,7 +158,7 @@ impl Security<'_> {
     }
 
     fn mail(&self, at: Timestamp, sole_admin: bool) -> Notice {
-        match *self {
+        match self.clone() {
             Self::Login { at: seen } => Notice::Login { seen, at },
             Self::PasswordChanged { device, reset } => Notice::Password {
                 device,
@@ -200,16 +214,21 @@ impl Security<'_> {
         let key = |kind: &str, part: &str| format!("notification.security.{kind}.{part}");
         let title = |kind: &str, part: &str| t(lang, &key(kind, part)).to_owned();
         let device_at = |seen: &Whereabouts| {
-            tf(
-                lang,
-                "notification.device_at",
-                &[
-                    ("device", &seen.device.label(lang)),
-                    ("ip", &short_ip(seen.ip)),
-                ],
-            )
+            let device = seen.device.label(lang);
+            match &seen.place {
+                Some(place) => tf(
+                    lang,
+                    "notification.device_in",
+                    &[("device", &device), ("place", &place.name(lang))],
+                ),
+                None => tf(
+                    lang,
+                    "notification.device_at",
+                    &[("device", &device), ("ip", &short_ip(seen.ip))],
+                ),
+            }
         };
-        match *self {
+        match self.clone() {
             Self::Login { at } => (
                 title("login", "title"),
                 tf(lang, &key("login", "text"), &[("device", &device_at(&at))]),
@@ -451,13 +470,12 @@ impl Pending {
     fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
         let (to, name) = (self.to.as_str(), self.name.as_str());
         let lang = ctx.format.lang();
-        let place = |seen: &Whereabouts| Place { ip: seen.ip };
         match &self.mail {
             Notice::Login { seen, at } => SecurityLogin {
                 to,
                 name,
                 device: &seen.device.label(lang),
-                place: place(seen),
+                place: seen.mail_place(lang),
                 at: *at,
             }
             .render(ctx),
@@ -488,7 +506,7 @@ impl Pending {
                 first_app: *first,
                 sole_admin: *sole_admin,
                 device: &seen.device.label(lang),
-                place: place(seen),
+                place: seen.mail_place(lang),
                 at: *at,
             }
             .render(ctx),
@@ -503,7 +521,7 @@ impl Pending {
                 app,
                 last: *last,
                 device: &seen.device.label(lang),
-                place: place(seen),
+                place: seen.mail_place(lang),
                 at: *at,
             }
             .render(ctx),
@@ -520,7 +538,7 @@ impl Pending {
                 total: *total,
                 new_device: *new_device,
                 device: &seen.device.label(lang),
-                place: place(seen),
+                place: seen.mail_place(lang),
                 at: *at,
             }
             .render(ctx),
@@ -528,7 +546,7 @@ impl Pending {
                 to,
                 name,
                 device: &seen.device.label(lang),
-                place: place(seen),
+                place: seen.mail_place(lang),
                 at: *at,
             }
             .render(ctx),
@@ -609,6 +627,7 @@ mod tests {
         Whereabouts {
             device: Device::parse(Some("Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0")),
             ip: "198.51.100.56".parse().unwrap(),
+            place: None,
         }
     }
 
@@ -791,6 +810,49 @@ mod tests {
             texts(&outbox)[0].starts_with("Hallo"),
             "{}",
             texts(&outbox)[0]
+        );
+    }
+
+    /// With GeoIP the place takes the IP address's spot: in the mail in the
+    /// recipient's language, at the bell in both.
+    #[test]
+    fn the_place_instead_of_the_ip_address() {
+        let conn = conn();
+        let id = add(&conn, "max", "max@example.com", Role::User);
+        let settings = settings::Settings {
+            lang: settings::Language::German,
+            ..settings::Settings::default()
+        };
+        settings::save(&conn, &id, 0, &settings).unwrap();
+        let profile = users::credentials_by_id(&conn, &id).unwrap().unwrap().user;
+        let mut outbox = Outbox::default();
+        let at = Whereabouts {
+            place: Some(Place {
+                en: "Munich, Germany".into(),
+                de: "München, Deutschland".into(),
+            }),
+            ..seen()
+        };
+        security(
+            &conn,
+            &mut outbox,
+            (&profile).into(),
+            Security::Login { at },
+        )
+        .unwrap();
+        let mail = &texts(&outbox)[0];
+        assert!(mail.contains("Ort: München, Deutschland"), "{mail}");
+        assert!(!mail.contains("198.51"), "{mail}");
+        let bell = crate::db::repo::notifications::list(&conn, &id, None, 1).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(bell[0].body.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            body["en"],
+            "Firefox on Linux in Munich, Germany. Not you? Sign out the device."
+        );
+        assert_eq!(
+            body["de"],
+            "Firefox auf Linux in München, Deutschland. Nicht Sie? Gerät abmelden."
         );
     }
 }

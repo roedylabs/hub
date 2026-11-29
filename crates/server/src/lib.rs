@@ -14,6 +14,7 @@ pub mod crypto;
 pub mod db;
 pub mod events;
 pub mod gateway;
+pub mod geoip;
 pub mod healthcheck;
 pub mod i18n;
 pub mod identity;

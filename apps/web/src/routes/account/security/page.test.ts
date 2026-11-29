@@ -22,6 +22,7 @@ const SESSIONS = [
     current: true,
     device: 'Firefox on Linux',
     device_type: 'desktop',
+    place: null,
     ip: '203.0.x.x',
     created_at: '2026-10-26T08:00:00Z',
     last_seen_at: '2026-10-26T12:00:00Z',
@@ -31,6 +32,7 @@ const SESSIONS = [
     current: false,
     device: 'Safari on iPhone',
     device_type: 'mobile',
+    place: null,
     ip: '2001:db8:x:x:x:x:x:x',
     created_at: '2026-10-25T08:00:00Z',
     last_seen_at: '2026-10-26T10:00:00Z',
@@ -86,6 +88,19 @@ describe('Security page', () => {
     expect(view.getByText('This device')).toBeInTheDocument();
     expect(view.getAllByRole('button', { name: 'Sign out' })).toHaveLength(1);
     expect(view.getByRole('button', { name: 'Sign out all other devices' })).toBeInTheDocument();
+    expect(view.queryByText('IP geolocation by')).toBeNull();
+  });
+
+  it('shows the place of a session and credits the database', async () => {
+    const placed = [{ ...SESSIONS[0], place: 'Hamburg, Germany' }, SESSIONS[1]];
+    const body = { sessions: placed, place_source: { name: 'DB-IP', url: 'https://db-ip.com' } };
+    const view = renderPage({ 'GET auth/sessions': [{ body }, { body }] });
+    expect(await view.findByText('Hamburg, Germany · Active now')).toBeInTheDocument();
+    expect(view.getByText('IP 2001:db8:x:x:x:x:x:x · Last active 2 hours ago')).toBeInTheDocument();
+    const link = view.getByRole('link', { name: 'DB-IP' });
+    expect(link).toHaveAttribute('href', 'https://db-ip.com');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link.parentElement).toHaveTextContent('IP geolocation by DB-IP');
   });
 
   it('changes the password', async () => {

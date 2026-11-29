@@ -4,7 +4,8 @@
 //! live in `api::audit::texts`.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/db/repo/audit_log.rs`)
-//! without the place (no GeoIP) and with the category `apps`.
+//! with the category `apps` and the place in both languages
+//! (`geoip::Place`).
 
 use std::net::IpAddr;
 
@@ -12,8 +13,9 @@ use rusqlite::{Connection, Row as SqlRow};
 use serde_json::Value;
 
 use crate::{
-    auth::session::AuthUser,
+    auth::session::{AuthUser, Client},
     db::repo::{app_settings, users::Profile},
+    geoip::Place,
 };
 
 /// Key of the retention setting in `app_settings`.
@@ -88,6 +90,8 @@ pub struct Entry {
     pub actor_name: Option<String>,
     pub target: Option<String>,
     pub ip: Option<IpAddr>,
+    /// Place of the client IP from GeoIP.
+    pub place: Option<Place>,
     pub details: Option<Value>,
 }
 
@@ -100,6 +104,7 @@ impl Entry {
             actor_name: None,
             target: None,
             ip: None,
+            place: None,
             details: None,
         }
     }
@@ -128,6 +133,19 @@ impl Entry {
         self
     }
 
+    /// Client IP and its place: sign-ins and failed attempts.
+    pub fn client(mut self, client: &Client<'_>) -> Self {
+        self.ip = client.ip;
+        self.place = client.place.cloned();
+        self
+    }
+
+    /// Place of the client IP, next to [`Self::ip`].
+    pub fn place(mut self, place: Option<Place>) -> Self {
+        self.place = place;
+        self
+    }
+
     /// Further details as JSON – never passwords, tokens or codes.
     pub fn details(mut self, details: Value) -> Self {
         self.details = Some(details);
@@ -137,8 +155,9 @@ impl Entry {
 
 pub fn insert(conn: &Connection, entry: &Entry) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO audit_log (category, action, actor_id, actor_name, target, ip, details) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO audit_log (category, action, actor_id, actor_name, target, ip, place, \
+                                details) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         (
             entry.category.as_str(),
             entry.action,
@@ -146,6 +165,7 @@ pub fn insert(conn: &Connection, entry: &Entry) -> rusqlite::Result<()> {
             &entry.actor_name,
             &entry.target,
             entry.ip.map(|ip| ip.to_string()),
+            entry.place.as_ref().map(Place::to_json),
             entry.details.as_ref().map(Value::to_string),
         ),
     )?;
@@ -162,6 +182,7 @@ pub struct Row {
     pub action: String,
     pub actor_name: Option<String>,
     pub ip: Option<String>,
+    pub place: Option<Place>,
     pub details: Option<Value>,
 }
 
@@ -171,7 +192,8 @@ impl Row {
         let Some(category) = Category::parse(&category) else {
             return Ok(None);
         };
-        let details: Option<String> = row.get(6)?;
+        let place: Option<String> = row.get(6)?;
+        let details: Option<String> = row.get(7)?;
         Ok(Some(Self {
             id: row.get(0)?,
             at: row.get(1)?,
@@ -179,6 +201,7 @@ impl Row {
             action: row.get(3)?,
             actor_name: row.get(4)?,
             ip: row.get(5)?,
+            place: place.and_then(|text| Place::from_json(&text)),
             details: details.and_then(|text| serde_json::from_str(&text).ok()),
         }))
     }
@@ -194,7 +217,7 @@ pub struct Range {
 }
 
 /// Columns and condition of all queries: retention in `?1`, range in `?2`, `?3`.
-const COLUMNS: &str = "id, at, category, action, actor_name, ip, details";
+const COLUMNS: &str = "id, at, category, action, actor_name, ip, place, details";
 const WITHIN: &str = "at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1) \
                       AND (?2 IS NULL OR at >= ?2) AND (?3 IS NULL OR at < ?3)";
 

@@ -33,7 +33,9 @@ own still works with `ROEDY_TLS=off` ([Behind your own proxy](#behind-your-own-p
 - **Outgoing connections:** HTTPS to the Stalwart servers of the registry ([Stalwart servers](#stalwart-servers): the
   system mails, users' accounts and tokens, the daily diagnosis), to other Stalwart servers when users may connect
   accounts there, and whatever the apps need. For the [update check](#update-check) (on by default, off with
-  `ROEDY_UPDATE_CHECK=off`): HTTPS to `api.github.com` and to the release feeds the apps name.
+  `ROEDY_UPDATE_CHECK=off`): HTTPS to `api.github.com` and to the release feeds the apps name. With
+  `ROEDY_GEOIP=country` or `city` ([Places from GeoIP](#places-from-geoip), off by default): HTTPS to
+  `download.db-ip.com`.
 - **Time:** an accurate clock (NTP); authenticator app codes, sessions and the identities for the apps depend on it.
 
 ## Installation
@@ -338,6 +340,8 @@ Roedy Mail.
 | `ROEDY_TLS_KEY_FILE` | – | `files`: its private key in PEM (PKCS#8, SEC1 or PKCS#1; ECDSA, Ed25519 or RSA). |
 | `ROEDY_UPDATE_CHECK` | `on` | The [update check](#update-check): `off` (also `false`, `no`, `0`) sends no request for it at all; Administration › Updates then only shows the installed versions. |
 | `ROEDY_UPDATE_CHECK_INTERVAL` | `1d` | Time between two checks of a source, in hours or days: `12h`, `7d`; from `1h` to `30d`. |
+| `ROEDY_GEOIP` | `off` | [Places from GeoIP](#places-from-geoip): `country` or `city` downloads DB-IP's free database into `/data/geoip` and keeps it current; `off` looks nothing up. |
+| `ROEDY_GEOIP_DB` | – | An own GeoIP database in MaxMind DB format instead (GeoLite2 or GeoIP2 City or Country, DB-IP), e.g. `/data/GeoLite2-City.mmdb`; reloaded when the file changes. Not together with `ROEDY_GEOIP=country` or `city`. |
 
 **Initial setup:** as long as no administrator exists, every start writes a setup token to the log
 (`Setup-Token: XXXX-XXXX-XXXX`). `roedy-hub setup-token` shows it again.
@@ -485,6 +489,7 @@ directory `0700`, files `0600`:
 | `roedy.sqlite3-wal`, `roedy.sqlite3-shm` | Part of the database while it is open (WAL mode). Never delete or copy them individually while the hub is running. |
 | `secret.key` | [Instance key](#instance-key), only without `ROEDY_SECRET_KEY` and `ROEDY_SECRET_KEY_FILE` |
 | `backups/` | The hub's [backups](#backup-and-restore) (`roedy-hub-<time>-<auto\|manual>-<id>.tar.gz`), directory `0700`, files `0600` |
+| `geoip/` | With `ROEDY_GEOIP=country` or `city`: DB-IP's database of the month (`dbip-<edition>-lite-<YYYY-MM>.mmdb`, [Places from GeoIP](#places-from-geoip)); may be deleted, the hub downloads it again |
 
 SQLite's temporary files go to `/tmp` (a `tmpfs` in `compose.yml`). A copy of the files while the hub is running is
 not a usable backup ([Backup and restore](#backup-and-restore)).
@@ -511,7 +516,8 @@ new ACME account and certificate. There is no command to change the key.
 The hub backs up its own database under Administration › Maintenance › Backups: users and their settings, factors
 and Stalwart accounts, invitations, apps and access, organization, branding, banner, notifications and the audit log
 – everything in `roedy.sqlite3`. Never the instance key: a backup only restores with the same key, and whoever holds
-a backup cannot read the secrets in it ([Instance key](#instance-key)). Each app backs up its own data (for Roedy
+a backup cannot read the secrets in it ([Instance key](#instance-key)). Nor the GeoIP database, which the hub
+downloads again. Each app backs up its own data (for Roedy
 Mail see its `docs/ops.md`); the mail, events and contacts are Stalwart's to back up.
 
 - **Automatic:** daily (or weekly) from the first start after the setup, one minute after the start and then at the
@@ -677,6 +683,55 @@ system), "Check now" as `updates.check`. A failed check is logged (`update check
 to act: no such source, an unexpected answer, a feed at a non-public address), and the next one follows after the
 interval.
 
+## Places from GeoIP
+
+With GeoIP on, the hub names the place of a client IP address – "Hamburg, Germany", in German "Hamburg, Deutschland" –
+where it showed the shortened IP address (`203.0.x.x`) so far:
+
+- **Account › Security › Devices:** the place of each signed-in device, as it was at the sign-in.
+- **Administration › Audit log:** the place of sign-ins and failed sign-ins, as it was then; the search finds it, the
+  CSV export has it under "Details".
+- **Security notices** at the bell and by email ("New sign-in", authenticator app added or removed, recovery codes,
+  the email change): "Firefox on Linux in Hamburg, Germany", in the email the row "Location" instead of "IP address".
+
+The place is stored in both languages with the session and the audit entry (column `place` in `roedy.sqlite3`), so
+it stays what it was even after the database changes; a newer database or switching GeoIP off does not touch earlier
+entries. Places are looked up in the hub's memory – no request leaves the server for them. Loopback, private (also
+CGNAT and unique local IPv6), link-local and multicast addresses have no place and keep the shortened IP address, as
+does every address the database does not know. Behind a proxy of your own the place depends on the right client IP
+(`ROEDY_TRUST_PROXY`, [Behind your own proxy](#behind-your-own-proxy)). The apps receive no places.
+
+**DB-IP Lite** (`ROEDY_GEOIP=country` or `city` in `.env`, then `docker compose up -d`): the hub downloads DB-IP's free
+"IP to Country Lite" or "IP to City Lite" database – no account and no key – into `/data/geoip`, about a minute after
+the start and then each month's new edition, checked every six hours from the first of the month until it is out:
+`GET https://download.db-ip.com/free/dbip-<edition>-lite-<YYYY-MM>.mmdb.gz` with the user agent `Roedy-Hub`, nothing
+about the instance or its users; through `HTTPS_PROXY` if set. A download is unpacked and checked before it replaces
+the previous edition; a failed one is logged (`job failed`) and leaves the previous edition in use. Until the first
+download there are no places.
+
+| Edition | Download | Memory | Places |
+|---|---|---|---|
+| `country` | about 4 MB | about 9 MB | the country: "Germany" |
+| `city` | about 60 MB | about 130 MB | city and country: "Hamburg, Germany" |
+
+The database is held in memory as a whole, on top of the hub's own budget ([Budgets](#budgets)); for a small host
+`country` is the better choice. DB-IP's Lite databases are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+the hub credits them below the devices and the audit log ("IP geolocation by DB-IP" with a link to
+[db-ip.com](https://db-ip.com)). Their accuracy is that of a free database: the city is often only the nearest
+larger one, and mobile networks may show another region.
+
+**An own database** (`ROEDY_GEOIP_DB`): a file in MaxMind DB format that you keep current yourself, for example
+MaxMind's GeoLite2-City (free with a MaxMind account and licence key) or a commercial GeoIP2 database. Put it into the
+data volume (or mount it read-only) and name it in `.env`, e.g. `ROEDY_GEOIP_DB=/data/GeoLite2-City.mmdb`. The hub
+checks it at the start (a missing file or a database without places, such as an ASN one, stops the start with a
+message) and every six hours reloads it when the file has changed, so a tool such as MaxMind's `geoipupdate`, run on
+the host by cron, can replace it while the hub runs; replace the file in one step (write a new one, then rename it).
+GeoLite2 is credited as "MaxMind GeoLite2" below the devices and the audit log as MaxMind's licence asks; for other
+databases their licence is yours to follow.
+
+**Off** (`ROEDY_GEOIP=off` or neither variable set, the default): nothing is looked up or downloaded; a downloaded
+database stays in `/data/geoip` until you delete it.
+
 ## Gateway
 
 Every path whose first segment is an app's slug goes to that app's internal address, path and query unchanged
@@ -757,6 +812,7 @@ before it publishes (`release.yml`):
 | Image size (`linux/amd64`, uncompressed) | ≤ 25 MB | `docker image inspect`; CI fails above it |
 | Idle memory of the process | ≤ 40 MB | `VmRSS` after start and a few requests ([`scripts/image-smoke.sh`](../scripts/image-smoke.sh)); CI fails above it |
 
-MB means 10⁶ bytes. The step summary of each run shows the measured values. The image is a static musl binary with
+MB means 10⁶ bytes. The step summary of each run shows the measured values. A GeoIP database comes on top of the
+idle memory ([Places from GeoIP](#places-from-geoip), off by default). The image is a static musl binary with
 the embedded web app on `scratch`, plus the CA certificates and the licence; mimalloc gives freed memory back at once
 (`MIMALLOC_PURGE_DELAY=0` in the image).

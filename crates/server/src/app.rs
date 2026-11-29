@@ -19,7 +19,7 @@
 
 use std::{
     future::{Future, IntoFuture as _},
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::Arc,
     time::Duration,
 };
@@ -47,6 +47,7 @@ use crate::{
     events::{self, Events},
     gateway,
     gateway::Gateway,
+    geoip::{Attribution, GeoIp, Place},
     identity::Identities,
     instance::Instance,
     internal, jobs,
@@ -134,6 +135,8 @@ pub struct AppState {
     pub backups: Arc<Backups>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
+    /// Places of client IPs (`geoip`); `None` while off. Set by `serve`.
+    pub geoip: Option<Arc<GeoIp>>,
     pub background: Background,
 }
 
@@ -222,6 +225,7 @@ impl AppState {
             push: Arc::new(Push::new()?),
             backups: Arc::new(Backups::new(&config.data_dir)),
             tls: None,
+            geoip: None,
             background: Background::default(),
         })
     }
@@ -234,6 +238,16 @@ impl AppState {
 }
 
 impl AppState {
+    /// Place of `ip` if GeoIP is on and knows it.
+    pub fn place(&self, ip: IpAddr) -> Option<Place> {
+        self.geoip.as_ref().and_then(|geoip| geoip.place(ip))
+    }
+
+    /// Who to name next to the places, while GeoIP has a database.
+    pub fn place_attribution(&self) -> Option<Attribution> {
+        self.geoip.as_ref().and_then(|geoip| geoip.attribution())
+    }
+
     /// A session ended (sign-out, revoked): the gateway forgets it and
     /// closes its streams, its identity tokens go. Call after the commit.
     pub fn end_session(&self, sid: &str) {
@@ -380,6 +394,13 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     state.tls = tls::prepare(&config, &db, state.secrets.clone())
         .await?
         .map(Arc::new);
+    let geoip_config = config.clone();
+    state.geoip = db::blocking(move || GeoIp::open(&geoip_config))
+        .await?
+        .map(Arc::new);
+    if let Some(path) = state.geoip.as_ref().and_then(|geoip| geoip.path()) {
+        tracing::info!(path = %path.display(), "GeoIP database loaded");
+    }
     let background = state.background.clone();
     let result = async {
         // Placeholder hash before the first request, so that even the first

@@ -6,7 +6,7 @@
 //! Namespaces in the browser).
 //!
 //! Taken over from Roedy Mail (`crates/server/src/auth/session.rs`) without
-//! the installed app and the place; with `auth_time`.
+//! the installed app; with `auth_time`.
 
 use std::{fmt::Write as _, net::IpAddr, time::Duration};
 
@@ -21,6 +21,7 @@ use crate::{
         sessions,
         users::{self, Profile, Role},
     },
+    geoip::Place,
     random,
     settings::Language,
 };
@@ -146,18 +147,22 @@ pub struct Started {
 pub struct Client<'a> {
     pub user_agent: Option<&'a str>,
     pub ip: Option<IpAddr>,
+    /// Place of `ip` from GeoIP, if known.
+    pub place: Option<&'a Place>,
     /// Language the browser prefers ([`accept_language`]); a session stores
     /// it as the user's sign-in language.
     pub lang: Option<Language>,
 }
 
-/// Origin of a request: user agent, client IP, language and the ID of the
-/// device (`auth::device::Device::hash`) – for session, audit log, known
-/// devices and security notices.
+/// Origin of a request: user agent, client IP, its place (GeoIP), language
+/// and the ID of the device (`auth::device::Device::hash`) – for session,
+/// audit log, known devices and security notices.
 #[derive(Debug, Clone)]
 pub struct Origin {
     pub user_agent: Option<String>,
     pub ip: IpAddr,
+    /// Set by `api::auth::origin` when GeoIP knows the address.
+    pub place: Option<Place>,
     pub lang: Option<Language>,
     pub device_hash: [u8; 32],
 }
@@ -169,6 +174,7 @@ impl Origin {
         Self {
             user_agent,
             ip,
+            place: None,
             lang: accept_language(headers),
             device_hash,
         }
@@ -183,6 +189,7 @@ impl Origin {
         Client {
             user_agent: self.user_agent.as_deref(),
             ip: Some(self.ip),
+            place: self.place.as_ref(),
             lang: self.lang,
         }
     }
