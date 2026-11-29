@@ -471,18 +471,26 @@ fn restart_events(copy: &Connection, live: &Connection) -> rusqlite::Result<()> 
     }
     copy.execute("DELETE FROM events", [])?;
     copy.execute("DELETE FROM event_delivery", [])?;
-    for app in events::paired_apps(copy)? {
+    let paired: HashSet<String> = events::paired_apps(copy)?.into_iter().collect();
+    for app in &known {
         let highest = in_live
-            .get(&app)
+            .get(app)
             .copied()
             .unwrap_or(0)
-            .max(in_copy.get(&app).copied().unwrap_or(0));
+            .max(in_copy.get(app).copied().unwrap_or(0));
+        // A pending app gets nothing, but once it pairs (again) its numbers
+        // continue above the old ones as well.
+        if highest == 0 && !paired.contains(app) {
+            continue;
+        }
         // `seq` one past the highest stays empty: the gap.
         copy.execute(
             "INSERT INTO event_delivery (app_id, last_seq, delivered_seq) VALUES (?1, ?2, ?2)",
-            (&app, highest + 1),
+            (app, highest + 1),
         )?;
-        events::append(copy, &app, Kind::HubRestored, &json!({}))?;
+        if paired.contains(app) {
+            events::append(copy, app, Kind::HubRestored, &json!({}))?;
+        }
     }
     Ok(())
 }
@@ -689,6 +697,52 @@ mod tests {
                 (5, "session.revoked".to_owned())
             ]
         );
+    }
+
+    /// An app that comes back pending pairs above its old numbers, and a
+    /// second removal never lowers the number kept for it.
+    #[test]
+    fn a_pending_app_pairs_above_its_old_numbering() {
+        let (live, copy) = (conn(), conn());
+        let app = paired(&live, "mail", 1);
+        for _ in 0..3 {
+            events::user_locked(&live, "u1").unwrap();
+        }
+        assert!(crate::db::repo::apps::delete(&live, &app).unwrap());
+        // The backup has the app before it paired.
+        copy_rows(&live, &copy, "removed_app_seqs", "1", &[]).unwrap();
+        copy.execute(
+            "INSERT INTO apps (id, slug, internal_url, position) VALUES (?1, 'mail', 'http://app.test', 0)",
+            [&app],
+        )
+        .unwrap();
+
+        restart_events(&copy, &live).unwrap();
+        assert!(page(&copy, &app, 0, 10).is_ok());
+        crate::db::repo::apps::pair(
+            &copy,
+            &app,
+            &crate::db::repo::apps::tests::manifest(),
+            &[2; 32],
+        )
+        .unwrap();
+        let seq = events::user_locked(&copy, "u1").unwrap();
+        assert_eq!(seq, 1, "one app");
+        let state = events::state(&copy, &app).unwrap().unwrap();
+        assert_eq!(state.last_seq, 5, "above 3 and the gap at 4");
+
+        // Removed again at 5: the kept number does not drop below it.
+        copy.execute("UPDATE removed_app_seqs SET last_seq = 100", [])
+            .unwrap();
+        assert!(crate::db::repo::apps::delete(&copy, &app).unwrap());
+        let kept: i64 = copy
+            .query_row(
+                "SELECT last_seq FROM removed_app_seqs WHERE app_id = ?1",
+                [&app],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 100);
     }
 
     /// Deleted stays deleted, and whoever the backup does not know counts as

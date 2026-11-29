@@ -367,11 +367,13 @@ CREATE TABLE removed_app_seqs (
     last_seq INTEGER NOT NULL CHECK (last_seq > 0)
 ) STRICT, WITHOUT ROWID;
 
--- Before the removal deletes `event_delivery` with the app.
+-- Before the removal deletes `event_delivery` with the app; never lower
+-- than a number kept before.
 CREATE TRIGGER apps_delete_keep_seq BEFORE DELETE ON apps
 BEGIN
-    INSERT OR REPLACE INTO removed_app_seqs (app_id, last_seq)
-    SELECT app_id, last_seq FROM event_delivery WHERE app_id = OLD.id AND last_seq > 0;
+    INSERT INTO removed_app_seqs (app_id, last_seq)
+    SELECT app_id, last_seq FROM event_delivery WHERE app_id = OLD.id AND last_seq > 0
+    ON CONFLICT (app_id) DO UPDATE SET last_seq = max(last_seq, excluded.last_seq);
 END;
 
 -- ---------------------------------------------------------------------------

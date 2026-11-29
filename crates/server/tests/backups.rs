@@ -292,6 +292,78 @@ async fn the_job_backs_up_when_due() {
     assert!(t.env.audit_actions().await.contains(&"backups.auto".into()));
 }
 
+/// An automatic backup from `days` ago as a file (its content does not
+/// matter for retention); returns its path.
+fn old_backup(t: &Team, days: i64) -> PathBuf {
+    std::fs::create_dir_all(t.dir()).unwrap();
+    let at = Timestamp::now() - jiff::SignedDuration::from_hours(24 * days);
+    let name = format!(
+        "roedy-hub-{}-auto-01KC0000000000000000000000.tar.gz",
+        at.strftime("%Y%m%dT%H%M%SZ")
+    );
+    let path = t.dir().join(name);
+    std::fs::write(&path, b"old").unwrap();
+    path
+}
+
+/// The job prunes with the retention saved when it prunes: 7 days deletes a
+/// backup of 20 days ago, 90 days saved meanwhile keeps it.
+#[tokio::test]
+async fn the_job_prunes_with_the_retention_saved_then() {
+    let t = team().await;
+    t.admin(
+        Method::PUT,
+        "/admin/backups/schedule",
+        Some(json!({ "keep": 7 })),
+    )
+    .await;
+    let old = old_backup(&t, 20);
+    roedy_hub_server::backups::scheduled(&t.env.state)
+        .await
+        .unwrap();
+    assert!(!old.exists(), "pruned with 7 days");
+    let list = t.admin(Method::GET, "/admin/backups", None).await.json();
+    assert_eq!(list["backups"].as_array().unwrap().len(), 1, "{list}");
+
+    // Again from an empty directory, a schedule change between the backup
+    // and its retention.
+    std::fs::remove_dir_all(t.dir()).unwrap();
+    t.env
+        .sql(|c| {
+            c.execute(
+                "DELETE FROM app_settings WHERE key = ?1",
+                [roedy_hub_server::backups::ATTEMPTED_AT],
+            )
+        })
+        .await;
+    let old = old_backup(&t, 20);
+    let retention = t.env.state.backups.retention().await;
+    let state = t.env.state.clone();
+    let job = tokio::spawn(async move { roedy_hub_server::backups::scheduled(&state).await });
+    // The new backup is there; the job waits for the retention.
+    for _ in 0..500 {
+        if std::fs::read_dir(t.dir()).unwrap().count() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(std::fs::read_dir(t.dir()).unwrap().count(), 2);
+    db::call(&t.env.state.db, |conn| {
+        roedy_hub_server::backups::save(
+            conn,
+            &roedy_hub_server::backups::Settings {
+                keep: 90,
+                ..roedy_hub_server::backups::Settings::default()
+            },
+        )
+    })
+    .await
+    .unwrap();
+    drop(retention);
+    job.await.unwrap().unwrap();
+    assert!(old.exists(), "kept with the 90 days saved meanwhile");
+}
+
 #[tokio::test]
 async fn a_restore_resets_the_data_in_maintenance_mode() {
     let t = team().await;
