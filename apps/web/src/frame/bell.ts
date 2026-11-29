@@ -842,11 +842,10 @@ export class RoedyNotificationBell extends HTMLElement {
         if (this.#open) this.#render('keep');
       }
       // The count: without a count from the server since, the optimistic one holds; with only that
-      // list's, which held it, it goes out of that. Any other may or may not hold the removal: the
-      // server's state decides, and if that fetch fails, the next opening asks again.
+      // list's, which held it, it goes out of that. Any other may or may not hold the removal (a list
+      // without it may just end before it): the server's state decides, and if that fetch fails, the
+      // next opening asks again.
       if ((back ? back.read : item.read) || this.#counted === counted) return;
-      // The latest count is that of a list without it: the server had the removal already.
-      if (!back && this.#lists !== lists && this.#counted === this.#listCounted) return;
       if (back && this.#counted === this.#listCounted) {
         this.#setUnread(Math.max(0, this.#unread - 1));
         return;

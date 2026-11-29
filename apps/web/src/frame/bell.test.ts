@@ -931,6 +931,38 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
   });
 
+  it('a removal of an older row that a refresh leaves out asks the server for the count', async () => {
+    const first = { ...LIST, unread: 3, more: true };
+    const older = {
+      notifications: [{ ...LIST.notifications[2]!, id: 'N0', read: false, created_at: minutesAgo(60 * 40) }],
+      unread: 3,
+      more: false,
+    };
+    const deletes: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
+      gets += 1;
+      // The first page, the older page, a refresh from before the removal, then the server's state.
+      const body = gets === 2 ? older : gets === 4 ? { ...first, unread: 2 } : first;
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
+    await settle();
+    // The older N0 is removed; a refresh shows the first page only, its count still with N0.
+    rows(bell).at(-1)!.querySelector<HTMLButtonElement>('.remove')!.click();
+    expect(bell.unread).toBe(2);
+    await bell.refresh();
+    expect(bell.unread).toBe(3);
+    deletes[0]!(new Response(null, { status: 204 }));
+    await settle();
+    expect(gets).toBe(4);
+    expect(bell.unread).toBe(2);
+  });
+
   it('follows the live count: fetches again and announces what is new', async () => {
     const fresh = {
       ...LIST,
