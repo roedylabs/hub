@@ -300,9 +300,10 @@ time zone) and their quiet hours. Nothing to configure:
   (signing out, revoked, expired) and when its push service no longer knows it; the browser registers again on the
   next sign-in of the same account. Push goes out right away (quiet hours hold it back, except security notices); a
   failure is tried again after 5 minutes, at most three times.
-- The hub's service worker for push is `/service-worker.js` at the root of the origin; it never handles requests, so
-  the apps' pages and their own service workers under their prefixes are not affected
-  ([app contract › Namespaces in the browser](app-contract.md#36-namespaces-in-the-browser)).
+- The hub's service worker for push is `/service-worker.js` at the root of the origin. It has no `fetch` handler, so it
+  never intercepts a request; an app's own worker under its prefix still controls the app's pages. On the pages of an
+  app without a worker of its own the hub's worker may be the controller, so apps look up their own registration by
+  scope ([app contract › Namespaces in the browser](app-contract.md#36-namespaces-in-the-browser)).
 
 ## Configuration
 
