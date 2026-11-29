@@ -213,6 +213,8 @@ export class RoedyNotificationBell extends HTMLElement {
   #answered = 0;
   /** Lists from the server shown so far: a rollback applies only to what is still the same list. */
   #lists = 0;
+  /** Removals sent and not answered yet, by ID. */
+  readonly #removing = new Map<string, BellItem>();
   /** The pointer is down on the button. */
   #pressing = false;
   #known: Set<string> | null = null;
@@ -727,7 +729,10 @@ export class RoedyNotificationBell extends HTMLElement {
           if (!response.ok) return failed();
           this.#answered += 1;
           const unread = ((await response.json()) as { unread?: unknown }).unread;
-          if (typeof unread === 'number') this.#serverCount(unread);
+          if (typeof unread !== 'number') return;
+          // A newer count came meanwhile: which is later is unknown, so the server's state decides.
+          if (this.#counted === counted) this.#serverCount(unread);
+          else void this.refresh();
         })
         .catch(failed);
     }
@@ -747,7 +752,8 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#renderHead();
     if (hadFocus) this.#pop.focus();
     const sent = ++this.#reads;
-    const covered = new Set(view.items.map((n) => n.id));
+    // What it covers: the rows shown and those whose removal is under way (one that fails comes back).
+    const covered = new Set([...view.items.map((n) => n.id), ...this.#removing.keys()]);
     const [counted, lists] = [this.#counted, this.#lists];
     // Failed: unread again what it marked, as long as no list from the server replaced it and no later
     // "Mark all as read" went through; then the server's state.
@@ -755,8 +761,11 @@ export class RoedyNotificationBell extends HTMLElement {
       if (this.#lists === lists && this.#allReadUpTo < sent) {
         for (const item of flipped) item.read = false;
         const now = this.#view;
+        const ids = new Set(now.kind === 'ready' ? now.items.map((n) => n.id) : []);
         const shown = now.kind === 'ready' ? now.items.filter((n) => !n.read).length : 0;
-        this.#setUnread(this.#counted === counted ? Math.max(before, shown) : Math.max(this.#unread, shown));
+        // Rows removed meanwhile no longer count (one whose removal fails counts again as it comes back).
+        const gone = flipped.filter((n) => !ids.has(n.id)).length;
+        this.#setUnread(this.#counted === counted ? Math.max(before - gone, shown) : Math.max(this.#unread, shown));
         if (this.#open) this.#render('keep');
       }
       void this.refresh();
@@ -798,6 +807,7 @@ export class RoedyNotificationBell extends HTMLElement {
       ((key && this.#byKey(key)) || this.#pop).focus();
     }
     const [lists, reads, counted] = [this.#lists, this.#reads, this.#counted];
+    this.#removing.set(item.id, item);
     // Failed: back in its place (and in the count, unless a count from the server came meanwhile, which may
     // hold it already), as long as no list from the server replaced the one shown – read if a "Mark all as
     // read" sent after it went through; then the server's state.
@@ -818,9 +828,19 @@ export class RoedyNotificationBell extends HTMLElement {
     };
     try {
       const response = await request(`${LIST_URL}/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-      if (response.ok || response.status === 404) this.#answered += 1;
-      else failed();
+      this.#removing.delete(item.id);
+      if (!response.ok && response.status !== 404) return failed();
+      this.#answered += 1;
+      // A list from the server shown meanwhile may hold it again (fetched before the removal): out again.
+      const now = this.#view;
+      const back = this.#lists !== lists && now.kind === 'ready' ? now.items.find((n) => n.id === item.id) : undefined;
+      if (now.kind === 'ready' && back) {
+        this.#view = { ...now, items: now.items.filter((n) => n !== back) };
+        if (!back.read) this.#setUnread(Math.max(0, this.#unread - 1));
+        if (this.#open) this.#render('keep');
+      }
     } catch {
+      this.#removing.delete(item.id);
       failed();
     }
   }
@@ -829,10 +849,19 @@ export class RoedyNotificationBell extends HTMLElement {
     const view = this.#view;
     if (view.kind !== 'ready') return;
     const last = view.items.at(-1);
+    const answered = this.#answered;
     const page = await loadList(last?.id);
     // A refresh in between replaced the list: this page no longer follows
-    // it (the next "Show older" asks from the new end).
-    if (page.kind !== 'ready' || this.#view.kind !== 'ready' || this.#view.items.at(-1)?.id !== last?.id) return;
+    // it (the next "Show older" asks from the new end). A change the server
+    // confirmed meanwhile may be missing from it: "Show older" asks again.
+    if (
+      page.kind !== 'ready' ||
+      this.#view.kind !== 'ready' ||
+      this.#view.items.at(-1)?.id !== last?.id ||
+      this.#answered !== answered
+    ) {
+      return;
+    }
     const known = new Set(this.#view.items.map((n) => n.id));
     const first = page.items.find((n) => !known.has(n.id));
     this.#view = {
