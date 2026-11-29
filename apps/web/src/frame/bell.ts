@@ -838,19 +838,23 @@ export class RoedyNotificationBell extends HTMLElement {
       const now = this.#view;
       const back = this.#lists !== lists && now.kind === 'ready' ? now.items.find((n) => n.id === item.id) : undefined;
       if (now.kind === 'ready' && back) {
-        const items = now.items.filter((n) => n !== back);
-        this.#view = { ...now, items };
+        this.#view = { ...now, items: now.items.filter((n) => n !== back) };
         if (this.#open) this.#render('keep');
-        // Out of that list's count. A count that came after the list may or may not hold it: the
-        // server's state decides, and if that fetch fails too, the next opening asks again.
-        if (!back.read && this.#counted === this.#listCounted) this.#setUnread(Math.max(0, this.#unread - 1));
-        else if (!back.read) {
-          const shown = this.#lists;
-          void this.refresh().then(() => {
-            if (this.#lists === shown) this.#stale = true;
-          });
-        }
       }
+      // The count: without a count from the server since, the optimistic one holds; with only that
+      // list's, which held it, it goes out of that. Any other may or may not hold the removal: the
+      // server's state decides, and if that fetch fails, the next opening asks again.
+      if ((back ? back.read : item.read) || this.#counted === counted) return;
+      // The latest count is that of a list without it: the server had the removal already.
+      if (!back && this.#lists !== lists && this.#counted === this.#listCounted) return;
+      if (back && this.#counted === this.#listCounted) {
+        this.#setUnread(Math.max(0, this.#unread - 1));
+        return;
+      }
+      const shown = this.#lists;
+      void this.refresh().then(() => {
+        if (this.#lists === shown) this.#stale = true;
+      });
     } catch {
       this.#removing.delete(item.id);
       failed();
