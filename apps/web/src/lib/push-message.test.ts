@@ -54,7 +54,14 @@ describe('parsePush', () => {
   });
 
   it('takes icons on the origin only and leaves out an empty tag', () => {
-    const raw = JSON.stringify({ title: 'T', body: 'B', icon: 'https://example.test/i.png', tag: '', data: {} });
-    expect(parsePush(raw, 'x')).toEqual({ title: 'T', body: 'B', url: START_PATH });
+    for (const icon of [
+      'https://example.test/i.png',
+      '//example.test/i.png',
+      '/\t/example.test/i.png',
+      '/\\example.test/i.png',
+    ]) {
+      const raw = JSON.stringify({ title: 'T', body: 'B', icon, tag: '', data: {} });
+      expect(parsePush(raw, 'x')).toEqual({ title: 'T', body: 'B', url: START_PATH });
+    }
   });
 });

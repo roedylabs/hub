@@ -124,8 +124,6 @@
   "mail.date_at_time": "{date} at {time}",
   "mail.digest.count.one": "{count} new notification",
   "mail.digest.count.other": "{count} new notifications",
-  "mail.digest.more.one": "… and {count} more notification",
-  "mail.digest.more.other": "… and {count} more notifications",
   "mail.digest.subject": "Your {app} digest",
   "mail.email_confirm.subject": "Confirm your new email address for {app}",
   "mail.invite.subject": "Invitation to {app}",

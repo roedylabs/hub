@@ -2,11 +2,13 @@
 //! queued notifications (`notification_deliveries`, from
 //! `notifications::send`) and sends them by their plan ([`Schedule`]):
 //! "Each on its own" one mail per notification, otherwise the digest daily
-//! or on Mondays at 07:00 in their time zone, never during quiet hours.
-//! Mails held back by quiet hours arrive at their end, one by one, oldest
-//! first.
+//! or on Mondays at 07:00 in their time zone (each notification with its own
+//! slot; at most [`MAX_NOTICES`] per digest, the rest in the next one), never
+//! during quiet hours. Mails held back by quiet hours arrive at their end,
+//! one by one, oldest first.
 //!
-//! Channels and status apply at sending time: whoever has since turned off
+//! Channels and status apply at sending time, checked again before every
+//! mail, as are the quiet hours: whoever has since turned off
 //! email for the topic, is locked, lost access to the app (or the app is
 //! off), removed the notification at the bell, or whose topic left the app's
 //! manifest no longer gets it. Title and text in the recipient's language,
@@ -45,8 +47,8 @@ use crate::{
     settings::{self, Digest as Rhythm, Language},
 };
 
-/// At most this many notifications in a digest; the sentence above counts
-/// all of them, the rest is named below.
+/// At most this many notifications in a digest, the oldest first; the rest
+/// goes in the next one.
 pub const MAX_NOTICES: usize = 50;
 /// Attempts per notification.
 pub const MAX_ATTEMPTS: u32 = 3;
@@ -75,7 +77,8 @@ pub async fn run_at(state: &AppState, now: Timestamp) -> anyhow::Result<()> {
     }
     let mut run = Run {
         state,
-        now,
+        start: now,
+        began: std::time::Instant::now(),
         hub: state.brand().app,
         delivery: None,
         dropped: 0,
@@ -124,14 +127,15 @@ fn scheduled(item: &Item) -> Timestamp {
     created(&item.pending).unwrap_or(Timestamp::UNIX_EPOCH)
 }
 
-/// The plan for the pending notifications (oldest first): when the oldest
-/// is due and no quiet hours apply, everything up to `now` goes out.
+/// The plan for the pending notifications (oldest first): outside quiet
+/// hours, those whose own slot has come go out (a notification after this
+/// digest's 07:00 waits for the next one).
 fn plan(schedule: &Schedule, mut items: Vec<Item>, now: Timestamp) -> Plan {
-    items.retain(|item| scheduled(item) <= now);
-    let Some(oldest) = items.first() else {
+    if !schedule.open(now) {
         return Plan::Wait;
-    };
-    if !schedule.ready(scheduled(oldest), now) {
+    }
+    items.retain(|item| schedule.due(scheduled(item)) <= now);
+    if items.is_empty() {
         return Plan::Wait;
     }
     match schedule.digest {
@@ -217,7 +221,10 @@ fn ids(items: &[Item]) -> Vec<String> {
 /// something due.
 struct Run<'a> {
     state: &'a AppState,
-    now: Timestamp,
+    /// The run's point in time (tests set their own) and when it began:
+    /// [`Self::now`] moves on from it.
+    start: Timestamp,
+    began: std::time::Instant,
     /// The hub's name, the sender of its own notifications.
     hub: String,
     delivery: Option<Result<Delivery, Unavailable>>,
@@ -225,8 +232,17 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// The current point in time: the run's start plus the time since.
+    fn now(&self) -> Timestamp {
+        jiff::SignedDuration::try_from(self.began.elapsed())
+            .ok()
+            .and_then(|elapsed| self.start.checked_add(elapsed).ok())
+            .unwrap_or(self.start)
+    }
+
     async fn owner(&mut self, owner: Owner) -> anyhow::Result<()> {
-        let (now, at, hub) = (self.now, self.now.to_string(), self.hub.clone());
+        let now = self.now();
+        let (at, hub) = (now.to_string(), self.hub.clone());
         let user = owner.profile.id.clone();
         let (stored, items) = db::call(&self.state.db, move |conn| {
             let stored = settings::load(conn, &user)?;
@@ -242,6 +258,7 @@ impl Run<'_> {
                     title: text_in(Some(&pending.title), stored.lang),
                     text: text_in(pending.body.as_deref(), stored.lang),
                     source: source_name(&apps, &pending, stored.lang, &hub),
+                    path: pending.link.clone(),
                     at: created(&pending).unwrap_or(now),
                 };
                 keep.push(Item { pending, notice });
@@ -251,7 +268,8 @@ impl Run<'_> {
         })
         .await?;
         let (owner, items) = items;
-        let plan = plan(&Schedule::of(&stored.settings), items, now);
+        let schedule = Schedule::of(&stored.settings);
+        let plan = plan(&schedule, items, now);
         let due = match &plan {
             Plan::Wait => return Ok(()),
             Plan::Instant(due) | Plan::Digest(due) => due,
@@ -259,6 +277,10 @@ impl Run<'_> {
         if self.unavailable().await? {
             self.dropped += due.len();
             return self.done(due).await;
+        }
+        // Preparing the account took a while: the quiet hours may have begun.
+        if !schedule.open(self.now()) {
+            return Ok(());
         }
         let format = stored.format();
         let to = Recipient {
@@ -268,11 +290,21 @@ impl Run<'_> {
         match plan {
             Plan::Instant(items) => {
                 for item in items {
+                    // Each mail takes a while: the quiet hours may begin,
+                    // the user may turn the topic off or lose access.
+                    if !schedule.open(self.now()) {
+                        break;
+                    }
+                    if !self.still_wanted(&owner, &item).await? {
+                        self.done(std::slice::from_ref(&item)).await?;
+                        continue;
+                    }
                     let sent = self.send_instant(&to, &item).await;
                     self.settle(sent, std::slice::from_ref(&item)).await?;
                 }
             }
-            Plan::Digest(items) => {
+            Plan::Digest(mut items) => {
+                items.truncate(MAX_NOTICES);
                 let sent = self.send_digest(&to, &items).await;
                 self.settle(sent, &items).await?;
             }
@@ -289,6 +321,26 @@ impl Run<'_> {
         Ok(matches!(self.delivery, Some(Err(_))))
     }
 
+    /// Whether the user still gets `item` by email right now.
+    async fn still_wanted(&self, owner: &Owner, item: &Item) -> anyhow::Result<bool> {
+        let (owner, id, at) = (
+            owner.clone(),
+            item.pending.id.clone(),
+            self.now().to_string(),
+        );
+        db::call(&self.state.db, move |conn| {
+            let apps = apps_by_id(conn)?;
+            let current = deliveries::pending(conn, Channel::Email, &owner.profile.id, &at)?
+                .into_iter()
+                .find(|pending| pending.id == id);
+            match current {
+                Some(pending) => wanted(conn, &owner, &apps, &pending, Channel::Email),
+                None => Ok(false),
+            }
+        })
+        .await
+    }
+
     /// One mail for `item`, its button to the notification's link.
     async fn send_instant(&self, to: &Recipient<'_>, item: &Item) -> bool {
         let (email, name) = (&to.owner.profile.email, &to.owner.profile.display_name);
@@ -297,28 +349,22 @@ impl Run<'_> {
                 to: email,
                 name,
                 notice: &item.notice,
-                path: item.pending.link.as_deref(),
             }
             .render(ctx)
         })
         .await
     }
 
-    /// The digest: the newest [`MAX_NOTICES`], the sentence counts all.
+    /// The digest of `items` (at most [`MAX_NOTICES`]), newest first, each
+    /// with its link.
     async fn send_digest(&self, to: &Recipient<'_>, items: &[Item]) -> bool {
-        let notices: Vec<Notice> = items
-            .iter()
-            .rev()
-            .take(MAX_NOTICES)
-            .map(|item| item.notice.clone())
-            .collect();
+        let notices: Vec<Notice> = items.iter().rev().map(|item| item.notice.clone()).collect();
         let (email, name) = (&to.owner.profile.email, &to.owner.profile.display_name);
         self.deliver(to, |ctx| {
             Digest {
                 to: email,
                 name,
                 notices: &notices,
-                total: items.len(),
             }
             .render(ctx)
         })
@@ -335,7 +381,7 @@ impl Run<'_> {
             return false;
         };
         match delivery
-            .send_at(self.state, to.format, self.now, render)
+            .send_at(self.state, to.format, self.now(), render)
             .await
         {
             Ok(Ok(())) => true,
@@ -357,7 +403,9 @@ impl Run<'_> {
             return self.done(items).await;
         }
         let ids = ids(items);
-        let retry = self.now.checked_add(RETRY).unwrap_or(self.now).to_string();
+        // From the failure on, not from the run's start.
+        let now = self.now();
+        let retry = now.checked_add(RETRY).unwrap_or(now).to_string();
         let given_up = db::call(&self.state.db, move |conn| {
             deliveries::failed(conn, &ids, &retry, MAX_ATTEMPTS)
         })
@@ -409,6 +457,7 @@ mod tests {
                 title: "Title".into(),
                 text: String::new(),
                 source: "Roedy Hub".into(),
+                path: None,
                 at: Timestamp::UNIX_EPOCH,
             },
         }
@@ -451,6 +500,19 @@ mod tests {
         assert_eq!(
             plan(&daily, Vec::new(), at("2026-11-06T06:00:00Z")),
             Plan::Wait
+        );
+
+        // Each with its own slot: one after this digest's 07:00 waits for
+        // the next (07:00 Berlin = 06:00Z).
+        let early = item("e", "2026-11-05T05:59:00Z");
+        let late = item("l", "2026-11-05T06:01:00Z");
+        assert_eq!(
+            plan(
+                &daily,
+                vec![early.clone(), late],
+                at("2026-11-05T06:02:00Z")
+            ),
+            Plan::Digest(vec![early])
         );
 
         // An unreadable time does not push the digest to tomorrow.

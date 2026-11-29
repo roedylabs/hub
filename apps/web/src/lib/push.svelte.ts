@@ -215,6 +215,8 @@ export class Push {
       }
       const registration = await this.env.existing().catch(() => null);
       const subscription = await registration?.pushManager.getSubscription().catch(() => null);
+      // Signed out meanwhile: the browser may belong to the next account by now; leave it alone.
+      if (generation !== this.#generation) return;
       await subscription?.unsubscribe().catch(() => false);
       this.env.storage()?.removeItem(OWNER_KEY);
       if (generation !== this.#generation) return;
@@ -268,7 +270,11 @@ export class Push {
     const { key } = await api<{ key: string }>('GET', 'push/vapid-public-key');
     const subscription = await browserSubscription(registration.pushManager, key);
     const entry = await api<PushSubscriptionEntry>('POST', 'push/subscriptions', subscription.toJSON());
-    if (generation !== this.#generation) return;
+    if (generation !== this.#generation) {
+      // Signed out while it was on its way: the entry must not stay for whichever session the request went with.
+      await api('DELETE', `push/subscriptions/${encodeURIComponent(entry.id)}`).catch(() => undefined);
+      return;
+    }
     if (this.#user) this.env.storage()?.setItem(OWNER_KEY, this.#user);
     this.current = entry;
   }

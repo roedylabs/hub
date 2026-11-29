@@ -35,7 +35,7 @@ use ring::{
 use roedy_hub_server::{
     api::push::test_text,
     app::internal_router,
-    db::repo::users::Role,
+    db::repo::{push_subscriptions, users::Role},
     jobs::{notification_mailer, push_sender},
     notifications::{self, HubTopic},
     push::ece,
@@ -294,18 +294,32 @@ impl Hub {
             .await;
         assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
         let id = reply.json()["id"].as_str().unwrap().to_owned();
+        // The same browser and session at the push service in the test, in
+        // the subscription's place.
         let endpoint = format!("{}{path}", self.push_url);
-        let row = id.clone();
+        let (row, user, secrets) = (id, self.alex_id.clone(), self.env.state.secrets.clone());
+        let (p256dh, auth) = (browser.public.clone(), browser.auth);
         self.env
             .sql(move |c| {
-                c.execute(
-                    "UPDATE push_subscriptions SET endpoint = ?1 WHERE id = ?2",
-                    [&endpoint, &row],
+                let session: String = c.query_row(
+                    "SELECT session_id FROM push_subscriptions WHERE id = ?1",
+                    [&row],
+                    |r| r.get(0),
                 )?;
-                Ok(())
+                c.execute("DELETE FROM push_subscriptions WHERE id = ?1", [&row])?;
+                let new = push_subscriptions::New {
+                    endpoint: &endpoint,
+                    p256dh: &p256dh,
+                    auth: &auth,
+                    expires_at: None,
+                };
+                Ok(
+                    push_subscriptions::upsert(c, &secrets, &user, &session, &new)
+                        .unwrap()
+                        .0,
+                )
             })
-            .await;
-        id
+            .await
     }
 
     async fn push_at(&self, now: &str) {
@@ -506,6 +520,27 @@ async fn without_the_bell_only_email_and_push() {
     assert_eq!(list.json()["unread"], 0);
     assert_eq!(hub.env.count("notification_deliveries").await, 1);
 
+    // A key used before still answers once every channel is off.
+    let keyed = hub
+        .internal(
+            &format!("/users/{}/notifications", hub.alex_id),
+            Some(&hub.secret),
+            json!({ "topic": "greetings", "title": { "en": "Hi", "de": "Hallo" }, "key": "k1" }),
+        )
+        .await;
+    assert_eq!(keyed.status, StatusCode::CREATED, "{}", keyed.body);
+    hub.channels(json!("mail"), "greetings", json!([])).await;
+    let again = hub
+        .internal(
+            &format!("/users/{}/notifications", hub.alex_id),
+            Some(&hub.secret),
+            json!({ "topic": "greetings", "title": { "en": "Hi", "de": "Hallo" }, "key": "k1" }),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.json()["id"], keyed.json()["id"]);
+    assert_eq!(again.json()["channels"], json!([]));
+
     // Push only, without a browser: nowhere to go.
     hub.channels(json!("mail"), "greetings", json!(["push"]))
         .await;
@@ -613,7 +648,12 @@ async fn failed_pushes_are_retried_and_gone_browsers_removed() {
     // The push service no longer knows the browser: the subscription goes,
     // and with nobody left the message too.
     hub.push.answer(StatusCode::GONE);
-    let later = now.checked_add(push_sender::RETRY).unwrap().to_string();
+    // The delay counts from the failed attempt: a minute beyond it.
+    let later = now
+        .checked_add(push_sender::RETRY)
+        .and_then(|t| t.checked_add(jiff::SignedDuration::from_mins(1)))
+        .unwrap()
+        .to_string();
     hub.push_at(&later).await;
     assert_eq!(hub.push.take().len(), 1);
     assert_eq!(hub.env.count("push_subscriptions").await, 0);

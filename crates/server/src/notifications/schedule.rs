@@ -88,6 +88,23 @@ impl Schedule {
         }
     }
 
+    /// The digest of the nominal date `day` (every day, or Mondays): 07:00,
+    /// within the quiet hours at their end – on the next date when they
+    /// cross midnight before ending. In a daylight saving gap the time after
+    /// it applies.
+    fn slot(&self, day: civil::Date) -> Option<Timestamp> {
+        let (date, time) = match self.quiet {
+            Some(quiet) if quiet.contains(DIGEST_AT) && quiet.to <= DIGEST_AT => {
+                (day.tomorrow().ok()?, quiet.to)
+            }
+            _ => (day, self.digest_at()),
+        };
+        date.to_datetime(time)
+            .to_zoned_datetime(self.tz.clone())
+            .ok()
+            .map(|slot| slot.timestamp())
+    }
+
     /// When an entry from time `at` goes out at the earliest: at once for
     /// [`Digest::Instant`], otherwise with the next digest from `at`. Whether
     /// quiet hours then apply is answered by [`Self::open`] (e.g. after a
@@ -98,17 +115,16 @@ impl Schedule {
             Digest::Daily => false,
             Digest::Weekly => true,
         };
-        let time = self.digest_at();
-        let mut day = at.to_zoned_datetime(self.tz.clone()).date();
-        // By the eighth day at the latest there is a Monday after `at`.
-        for _ in 0..8 {
-            if !weekly || day.weekday() == Weekday::Monday {
-                // In a daylight saving gap the time after it applies.
-                if let Ok(slot) = day.to_datetime(time).to_zoned_datetime(self.tz.clone())
-                    && slot.timestamp() >= at
-                {
-                    return slot.timestamp();
-                }
+        // From the day before: its digest may be deferred past midnight.
+        let today = at.to_zoned_datetime(self.tz.clone()).date();
+        let mut day = today.yesterday().unwrap_or(today);
+        // By the ninth day at the latest there is a Monday after `at`.
+        for _ in 0..9 {
+            if (!weekly || day.weekday() == Weekday::Monday)
+                && let Some(slot) = self.slot(day)
+                && slot >= at
+            {
+                return slot;
             }
             match day.tomorrow() {
                 Ok(next) => day = next,
@@ -218,6 +234,32 @@ mod tests {
             s.digest_at(),
             clock("07:00"),
             "the end does not belong to it"
+        );
+    }
+
+    #[test]
+    fn quiet_hours_past_midnight_move_the_digest_to_the_next_date() {
+        // Quiet from 07:00 to 06:00: Monday's 07:00 lies in the stretch that
+        // ends on Tuesday at 06:00.
+        let s = berlin(Digest::Weekly, Some(("07:00", "06:00")));
+        // 2026-11-08 is a Sunday, 2026-11-09 a Monday.
+        assert_eq!(s.due(at("2026-11-08T12:00:00")), at("2026-11-10T06:00:00"));
+        assert_eq!(s.due(at("2026-11-09T20:00:00")), at("2026-11-10T06:00:00"));
+        assert_eq!(s.due(at("2026-11-10T06:30:00")), at("2026-11-17T06:00:00"));
+        let daily = berlin(Digest::Daily, Some(("07:00", "06:00")));
+        assert_eq!(
+            daily.due(at("2026-11-04T08:00:00")),
+            at("2026-11-05T06:00:00")
+        );
+        assert_eq!(
+            daily.due(at("2026-11-05T05:00:00")),
+            at("2026-11-05T06:00:00")
+        );
+        // The same day when they end after 07:00.
+        let late = berlin(Digest::Daily, Some(("22:00", "08:30")));
+        assert_eq!(
+            late.due(at("2026-11-04T23:00:00")),
+            at("2026-11-05T08:30:00")
         );
     }
 

@@ -219,8 +219,10 @@ pub fn send(conn: &Connection, n: &Notification<'_>, channels: &[Channel]) -> an
     // The security notices' mails go out anyway (and their bell is locked).
     let queue_email = email && !n.mailed_by_the_hub();
     if !bell && !queue_email && !push {
+        // A key used before still gives the earlier notification.
+        let earlier = repo::by_key(conn, n.user_id, n.app_id, n.key)?;
         return Ok(Sent {
-            stored: None,
+            stored: earlier.map(Inserted::Existing),
             channels: Vec::new(),
         });
     }

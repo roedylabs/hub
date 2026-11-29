@@ -251,6 +251,58 @@ describe('silent registration', () => {
   });
 });
 
+describe('signing out meanwhile', () => {
+  it('a subscription posted after signing out is removed again', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [
+        async () => {
+          await gate;
+          return { body: entry() };
+        },
+      ],
+      'DELETE push/subscriptions/s1': [{ status: 204 }],
+    });
+    const done = push.resume('u1');
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    push.reset();
+    release();
+    await done;
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: 'push/subscriptions/s1' });
+    expect(push.current).toBeNull();
+  });
+
+  it('turning off leaves the browser alone once another session began', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [{ body: entry() }],
+      'DELETE push/subscriptions/s1': [
+        async () => {
+          await gate;
+          return { status: 204 };
+        },
+      ],
+    });
+    await push.resume('u1');
+    const done = push.off();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    push.reset();
+    browser.store.set(OWNER_KEY, 'u2');
+    release();
+    await done;
+    expect(browser.unsubscribe).not.toHaveBeenCalled();
+    expect(browser.store.get(OWNER_KEY)).toBe('u2');
+  });
+});
+
 describe('test and turning off', () => {
   it('a test after the session ended registers again and tries once more', async () => {
     const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });

@@ -72,7 +72,8 @@ pub async fn run_at(state: &AppState, now: Timestamp) -> anyhow::Result<()> {
     }
     let run = Run {
         state,
-        now,
+        start: now,
+        began: std::time::Instant::now(),
         sender: Sender::of(state).await?,
     };
     for owner in owners {
@@ -89,29 +90,37 @@ fn is_security(pending: &Pending) -> bool {
     pending.app_id.is_none() && pending.topic == HubTopic::Security.id()
 }
 
-/// What may go out at `now`: security always, everything else only outside
-/// quiet hours.
-fn due(schedule: &Schedule, pending: Vec<Pending>, now: Timestamp) -> Vec<Pending> {
-    let open = schedule.open(now);
-    pending
-        .into_iter()
-        .filter(|p| open || is_security(p))
-        .collect()
+/// Whether `pending` may go out at `now`: security always, everything else
+/// only outside quiet hours.
+fn may_send(schedule: &Schedule, pending: &Pending, now: Timestamp) -> bool {
+    is_security(pending) || schedule.open(now)
 }
 
 struct Run<'a> {
     state: &'a AppState,
-    now: Timestamp,
+    /// The run's point in time (tests set their own) and when it began:
+    /// [`Self::now`] moves on from it.
+    start: Timestamp,
+    began: std::time::Instant,
     sender: Sender,
 }
 
 impl Run<'_> {
+    /// The current point in time: the run's start plus the time since.
+    fn now(&self) -> Timestamp {
+        jiff::SignedDuration::try_from(self.began.elapsed())
+            .ok()
+            .and_then(|elapsed| self.start.checked_add(elapsed).ok())
+            .unwrap_or(self.start)
+    }
+
     async fn owner(&self, owner: Owner) -> anyhow::Result<()> {
-        let (user, at) = (owner.profile.id.clone(), self.now.to_string());
+        let (user, at) = (owner.profile.id.clone(), self.now().to_string());
+        let secrets = self.state.secrets.clone();
         let (stored, mut subscriptions, pending) = db::call(&self.state.db, move |conn| {
             let stored = settings::load(conn, &user)?;
             let apps = apps_by_id(conn)?;
-            let subscriptions = push_subscriptions::of_user(conn, &user)?;
+            let subscriptions = push_subscriptions::of_user(conn, &secrets, &user)?;
             let mut keep = Vec::new();
             let mut gone = Vec::new();
             for pending in deliveries::pending(conn, Channel::Push, &user, &at)? {
@@ -128,7 +137,13 @@ impl Run<'_> {
             Ok((stored, subscriptions, keep))
         })
         .await?;
-        for one in due(&Schedule::of(&stored.settings), pending, self.now) {
+        let schedule = Schedule::of(&stored.settings);
+        for one in pending {
+            // Checked before each message: sending takes a while, and the
+            // quiet hours may begin meanwhile. Held back ones stay queued.
+            if !may_send(&schedule, &one, self.now()) {
+                continue;
+            }
             if subscriptions.is_empty() {
                 // All of them gone with an earlier message of this run.
                 self.settle(true, one).await?;
@@ -189,7 +204,9 @@ impl Run<'_> {
             db::call(&self.state.db, move |conn| deliveries::delete(conn, &ids)).await?;
             return Ok(());
         }
-        let retry = self.now.checked_add(RETRY).unwrap_or(self.now).to_string();
+        // From the failed attempt on, not from the run's start.
+        let now = self.now();
+        let retry = now.checked_add(RETRY).unwrap_or(now).to_string();
         let given_up = db::call(&self.state.db, move |conn| {
             deliveries::failed(conn, &ids, &retry, MAX_ATTEMPTS)
         })
@@ -240,8 +257,14 @@ mod tests {
                 pending("3", Some("app"), "security"),
             ]
         };
-        let ids = |list: Vec<Pending>| list.into_iter().map(|p| p.id).collect::<Vec<_>>();
-        assert_eq!(ids(due(&schedule, list(), night)), ["2"]);
-        assert_eq!(ids(due(&schedule, list(), morning)), ["1", "2", "3"]);
+        let ids = |now: Timestamp| {
+            list()
+                .into_iter()
+                .filter(|p| may_send(&schedule, p, now))
+                .map(|p| p.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(night), ["2"]);
+        assert_eq!(ids(morning), ["1", "2", "3"]);
     }
 }

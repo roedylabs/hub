@@ -1181,20 +1181,22 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        Mondays at 07:00 in the user's time zone (`email_digest`, default
        daily), never in the quiet hours (`quiet_hours`, `quiet_from`,
        `quiet_to`; user settings, not handed to the apps), in the user's
-       language, zone and formats with the sending app's name, the button
-       to the link; templates `digest` and `digest_instant` with snapshots.
+       language, zone and formats with the sending app's name and each
+       notification's link (also those only sent by email), at most 50 per
+       digest; templates `digest` and `digest_instant` with snapshots.
        Job `push_sender` (woken by a new notification; the scheduler's
        `wake` from Mail): to every subscribed browser of the user, the
        security notices at once and with high urgency, the rest outside the
        quiet hours; 404/410 remove the subscription, temporary errors retry.
-       Both check again when sending (channel, access, app on, removed at
-       the bell, topic still in the manifest). `push` from Mail: VAPID (key
+       Both check again before every message (quiet hours; for email also
+       channel, access, app on, removed at the bell, topic still in the
+       manifest), retries count from the failure. `push` from Mail: VAPID (key
        created on first use, encrypted in `app_settings.vapid`, no new
        setting), RFC 8291/8188 encryption with `ring` (test vector of RFC
        8291), the client for public addresses only, as for custom Stalwart
        servers, plus no IP address in a non-public network when subscribing.
        `api::push` (VAPID key, subscriptions of the session – they end with
-       it –, test message). Web: the hub's service worker
+       it; endpoint and secret encrypted, found by a MAC –, test message). Web: the hub's service worker
        `/service-worker.js` at scope `/` without a `fetch` handler (shows
        the messages, opens the link, passes a renewed subscription on;
        contract § 3.6 for the apps beside it, `service-worker.js` reserved),

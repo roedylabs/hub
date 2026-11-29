@@ -91,13 +91,29 @@ pub fn insert(conn: &Connection, new: New<'_>) -> rusqlite::Result<Inserted> {
     if let Some(id) = stored {
         return Ok(Inserted::New(id));
     }
+    by_key(conn, new.user_id, new.app_id, new.key)?
+        .map(Inserted::Existing)
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)
+}
+
+/// The notification the sender's key gave the user before, also a removed
+/// one; `None` without a key or for a new one.
+pub fn by_key(
+    conn: &Connection,
+    user_id: &str,
+    app_id: Option<&str>,
+    key: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
+    let Some(key) = key else {
+        return Ok(None);
+    };
     conn.query_row(
         "SELECT id FROM notifications \
          WHERE user_id = ?1 AND coalesce(app_id, '') = coalesce(?2, '') AND key = ?3",
-        (new.user_id, new.app_id, new.key),
+        (user_id, app_id, key),
         |row| row.get(0),
     )
-    .map(Inserted::Existing)
+    .optional()
 }
 
 /// A notification `n` from the hub or from an app its user has access to

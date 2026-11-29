@@ -780,6 +780,8 @@ pub struct Notice {
     pub text: String,
     /// The sending app's name, or the hub's.
     pub source: String,
+    /// The notification's link; without one the hub's home page.
+    pub path: Option<String>,
     pub at: Timestamp,
 }
 
@@ -788,10 +790,8 @@ pub struct Notice {
 pub struct Digest<'a> {
     pub to: &'a str,
     pub name: &'a str,
-    /// Newest first; at most as many as the mail shows.
+    /// Newest first; each with its link.
     pub notices: &'a [Notice],
-    /// All notifications since the last digest.
-    pub total: usize,
 }
 
 /// A row of the digest.
@@ -801,15 +801,16 @@ struct DigestRow<'a> {
     source: &'a str,
     /// Relative time, e.g. "5 hours ago".
     time: String,
+    /// The notification's link, so that one the bell does not show (sent by
+    /// email only) can be opened too.
+    link: String,
 }
 
 struct DigestView<'a> {
     first: Option<String>,
-    /// "3 new notifications"; counts all, not only the shown ones.
+    /// "3 new notifications".
     count: String,
     rows: Vec<DigestRow<'a>>,
-    /// "… and 7 more notifications" when the mail does not show all.
-    more: Option<String>,
     /// The hub's home page with the bell.
     link: String,
 }
@@ -819,12 +820,10 @@ impl Digest<'_> {
         let (lang, app) = (ctx.lang(), &ctx.brand.app);
         let subject = tf(lang, "mail.digest.subject", &[("app", &app)]);
         let f = Frame::new(ctx, &subject, self.to);
-        let rest = self.total.saturating_sub(self.notices.len());
-        let count = |key, n: usize| plural(lang, key, u64::try_from(n).unwrap_or(u64::MAX), &[]);
+        let count = u64::try_from(self.notices.len()).unwrap_or(u64::MAX);
         let v = DigestView {
             first: first_name(self.name),
-            count: count("mail.digest.count", self.total),
-            more: (rest > 0).then(|| count("mail.digest.more", rest)),
+            count: plural(lang, "mail.digest.count", count, &[]),
             rows: self
                 .notices
                 .iter()
@@ -833,6 +832,7 @@ impl Digest<'_> {
                     text: &notice.text,
                     source: &notice.source,
                     time: ago(notice.at, ctx.now, lang),
+                    link: ctx.link(notice.path.as_deref().unwrap_or("/")),
                 })
                 .collect(),
             link: ctx.link("/"),
@@ -848,8 +848,6 @@ pub struct DigestInstant<'a> {
     pub to: &'a str,
     pub name: &'a str,
     pub notice: &'a Notice,
-    /// The notification's link; without one the hub's home page.
-    pub path: Option<&'a str>,
 }
 
 struct InstantView<'a> {
@@ -871,7 +869,7 @@ impl DigestInstant<'_> {
             text: &self.notice.text,
             source: &self.notice.source,
             when: ctx.format.when(self.notice.at, ctx.now),
-            link: ctx.link(self.path.unwrap_or("/")),
+            link: ctx.link(self.notice.path.as_deref().unwrap_or("/")),
         };
         let pair = digest_instant::pair(ctx.lang(), &f, &v)?;
         Ok(assemble("digest_instant", self.to, subject, pair))
@@ -1426,7 +1424,6 @@ pub(super) mod tests {
                     to: "max@example.net",
                     name: "Max Example",
                     notices: &newest_first(digest_notices(lang)),
-                    total: 4,
                 }
                 .render(ctx)
                 .unwrap(),
@@ -1437,7 +1434,6 @@ pub(super) mod tests {
                     to: "max@example.net",
                     name: "Max Example",
                     notice: &digest_notices(lang).remove(0),
-                    path: Some("/calendar/events/01JDX8"),
                 }
                 .render(ctx)
                 .unwrap(),
@@ -1466,6 +1462,7 @@ pub(super) mod tests {
             title: (if german { title.1 } else { title.0 }).to_owned(),
             text: (if german { text.1 } else { text.0 }).to_owned(),
             source: source.to_owned(),
+            path: None,
             at: at(when),
         };
         vec![
@@ -1494,6 +1491,17 @@ pub(super) mod tests {
                 "2026-10-24T15:58:30Z",
             ),
         ]
+        .into_iter()
+        .zip([
+            Some("/calendar/events/01JDX8"),
+            Some("/account/accounts/01JDX7"),
+            None,
+        ])
+        .map(|(notice, path)| Notice {
+            path: path.map(str::to_owned),
+            ..notice
+        })
+        .collect()
     }
 
     #[test]

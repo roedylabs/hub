@@ -82,8 +82,10 @@ describe('Account › Notifications', () => {
     expect(from).toHaveValue('22:00');
     await fireEvent.change(from, { target: { value: '21:30' } });
     expect(prefs.values.quiet_from).toBe('21:30');
-    await fireEvent.change(view.getByLabelText('Until'), { target: { value: '' } });
+    const until = view.getByLabelText('Until');
+    await fireEvent.change(until, { target: { value: '' } });
     expect(prefs.values.quiet_to).toBe('07:00');
+    expect(until).toHaveValue('07:00');
     // jsdom has no service worker and no `PushManager`.
     expect(view.getByText('This browser can’t show push notifications.')).toBeInTheDocument();
   });

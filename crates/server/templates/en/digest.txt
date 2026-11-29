@@ -9,11 +9,8 @@ You have {{ v.count }} since your last digest.
 {%- if !d.text.is_empty() %}
   {{ d.text }}
 {%- endif %}
+  {{ d.link }}
 {%- endfor %}
-{%- if let Some(more) = v.more %}
-
-{{ more }}
-{%- endif %}
 
 View all notifications:
 {{ v.link }}

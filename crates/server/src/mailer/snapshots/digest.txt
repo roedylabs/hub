@@ -1,16 +1,17 @@
 Hi Max,
 
-You have 4 new notifications since your last digest.
+You have 3 new notifications since your last digest.
 
 * Shared with you (Contacts, 1 minute ago)
+  https://hub.example.com/
 
 * Invitation: Team meeting (Calendar, 5 hours ago)
   Alex Example invites you to Thursday, 10:00.
+  https://hub.example.com/calendar/events/01JDX8
 
 * Storage almost full (Roedy Hub, 33 hours ago)
   alex@example.com is 92% full.
-
-… and 1 more notification
+  https://hub.example.com/account/accounts/01JDX7
 
 View all notifications:
 https://hub.example.com/

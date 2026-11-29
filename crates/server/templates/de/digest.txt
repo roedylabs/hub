@@ -9,11 +9,8 @@ seit der letzten Zusammenfassung gibt es {{ v.count }}.
 {%- if !d.text.is_empty() %}
   {{ d.text }}
 {%- endif %}
+  {{ d.link }}
 {%- endfor %}
-{%- if let Some(more) = v.more %}
-
-{{ more }}
-{%- endif %}
 
 Alle Benachrichtigungen ansehen:
 {{ v.link }}

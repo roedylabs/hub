@@ -1079,16 +1079,19 @@ zone and formats (`prefs` of the users endpoint, above); the hub stores them
 as given and does not format them.
 
 **Response:** `201 {"id": "01JDX9…", "channels": ["app"]}` for a new
-notification; `200` with the same fields for a `key` used before. If the
-user turned the topic off at the bell (Account › Notifications), nothing is
-stored: `200 {"id": null, "channels": []}` – not an error. `channels` names
-where the notification goes: `app` (the bell), `email` and `push`.
+notification; `200` with the same fields for a `key` used before (with the
+channels the user has now, possibly none). If no channel is left for the
+user – the topic turned off on every channel under Account › Notifications,
+or only `push` on without a subscribed browser – nothing is stored:
+`200 {"id": null, "channels": []}` – not an error. `channels` names where the
+notification goes: `app` (the bell), `email` and `push`.
 
 **Delivery.** The hub stores a notification once, also when the user only
 gets the topic by email or push (then it is not on the bell, and its `key`
 still answers). `email` goes out as the user chose under Account ›
 Notifications: each notification as its own email, or a digest every day or
-every Monday at 07:00 in the user's time zone; `push` goes to every browser
+every Monday at 07:00 in the user's time zone (each row linking to the
+notification's `link`); `push` goes to every browser
 the user turned push on in (and is left out of `channels` when there is
 none). Quiet hours hold both back until they end. Title and body are those
 of the bell, in the user's language; the email's button and a click on the

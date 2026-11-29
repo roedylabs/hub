@@ -584,11 +584,14 @@ CREATE TABLE push_subscriptions (
     user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     -- The push service's address for the browser (`https`), a secret of the
-    -- device (RFC 8030 › 8): never logged.
-    endpoint   TEXT NOT NULL UNIQUE CHECK (length(endpoint) <= 2048),
-    -- The browser's P-256 key (uncompressed) and authentication secret.
+    -- device (RFC 8030 › 8): encrypted (purpose `push_subscriptions.endpoint`,
+    -- row = id), found again by its MAC with the instance key; never logged.
+    endpoint_mac BLOB NOT NULL UNIQUE CHECK (length(endpoint_mac) = 32),
+    endpoint_enc BLOB NOT NULL,
+    -- The browser's P-256 public key (uncompressed) and its authentication
+    -- secret, encrypted (purpose `push_subscriptions.auth`, row = id).
     p256dh     BLOB NOT NULL CHECK (length(p256dh) = 65),
-    auth       BLOB NOT NULL CHECK (length(auth) = 16),
+    auth_enc   BLOB NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     -- `expirationTime` of the subscription, if the browser names one.
     expires_at TEXT

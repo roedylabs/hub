@@ -106,10 +106,10 @@ async fn list(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> Result<Json<Value>, ApiError> {
-    let user_id = user.id.clone();
+    let (user_id, secrets) = (user.id.clone(), state.secrets.clone());
     let (listed, lang) = db::call(&state.db, move |conn| {
         Ok((
-            push_subscriptions::of_user(conn, &user_id)?,
+            push_subscriptions::of_user(conn, &secrets, &user_id)?,
             settings::lang_of(conn, &user_id)?,
         ))
     })
@@ -218,9 +218,11 @@ async fn subscribe(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let checked = check(&body)?;
     let (user_id, session_id) = (user.id.clone(), user.session_id.clone());
+    let secrets = state.secrets.clone();
     let (created, saved, lang) = db::call(&state.db, move |conn| {
         let (id, created) = push_subscriptions::upsert(
             conn,
+            &secrets,
             &user_id,
             &session_id,
             &New {
@@ -230,7 +232,7 @@ async fn subscribe(
                 expires_at: checked.expires_at.as_deref(),
             },
         )?;
-        let saved = push_subscriptions::get(conn, &user_id, &id)?
+        let saved = push_subscriptions::get(conn, &secrets, &user_id, &id)?
             .ok_or_else(|| anyhow::anyhow!("subscription vanished after saving"))?;
         Ok((created, saved, settings::lang_of(conn, &user_id)?))
     })
@@ -270,9 +272,10 @@ async fn test(
     CurrentUser(user): CurrentUser,
 ) -> Result<Json<Value>, ApiError> {
     let (user_id, session_id) = (user.id.clone(), user.session_id.clone());
+    let secrets = state.secrets.clone();
     let (subscriptions, lang) = db::call(&state.db, move |conn| {
         Ok((
-            push_subscriptions::of_session(conn, &user_id, &session_id)?,
+            push_subscriptions::of_session(conn, &secrets, &user_id, &session_id)?,
             settings::lang_of(conn, &user_id)?,
         ))
     })

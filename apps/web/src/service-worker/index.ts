@@ -76,10 +76,20 @@ async function renew(old: PushSubscription | null, renewed: PushSubscription | n
       .catch(() => null);
   }
   if (!subscription) return;
-  await fetch('/api/v1/push/subscriptions', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify(subscription.toJSON()),
-  }).catch(() => undefined);
+  const body = JSON.stringify(subscription.toJSON());
+  // A few attempts while the hub or the network is briefly away; a refused session (4xx) ends them. Beyond that the
+  // page registers the browser again on its next start.
+  for (const delay of RENEW_DELAYS_MS) {
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    const response = await fetch('/api/v1/push/subscriptions', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body,
+    }).catch(() => null);
+    if (response && (response.ok || (response.status >= 400 && response.status < 500))) return;
+  }
 }
+
+/** Waits before each attempt to report a renewed subscription (within the event's lifetime). */
+const RENEW_DELAYS_MS = [0, 2_000, 10_000];

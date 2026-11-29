@@ -23,7 +23,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { push } from '#lib/push.svelte.ts';
   import { pageOf } from '#lib/settings-nav.ts';
-  import { prefs } from '#lib/state/prefs.svelte.ts';
+  import { isClock, prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   const p = new NotificationSettings();
@@ -75,7 +75,18 @@
 {#snippet timeField(label: string, id: string, t: { value: string; onChange: (value: string) => void })}
   <label class="time" for={id}>
     <span class="time-label">{label}</span>
-    <input {id} type="time" step="60" value={t.value} onchange={(e) => t.onChange(e.currentTarget.value)} />
+    <input
+      {id}
+      type="time"
+      step="60"
+      value={t.value}
+      onchange={(e) => {
+        const field = e.currentTarget;
+        t.onChange(field.value);
+        // A cleared or unreadable time is not taken: show the one that applies.
+        if (!isClock(field.value)) field.value = t.value;
+      }}
+    />
   </label>
 {/snippet}
 

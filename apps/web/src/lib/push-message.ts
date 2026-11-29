@@ -66,8 +66,9 @@ export function parsePush(raw: string | null | undefined, fallbackTitle: string)
     body: text(record.body),
     url: safePath(extra.url),
   };
+  // The same rules as the link: an icon must not be fetched from another host.
   const icon = text(record.icon);
-  if (icon.startsWith('/') && !icon.startsWith('//')) payload.icon = icon;
+  if (icon && safePath(icon) === icon) payload.icon = icon;
   const tag = text(record.tag);
   if (tag) payload.tag = tag;
   return payload;

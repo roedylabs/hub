@@ -489,7 +489,8 @@ not a usable backup ([Backup and restore](#backup-and-restore)).
 ### Instance key
 
 The key encrypts the secrets in the database (authenticator apps, open invitations, the sender account for system mails,
-the signing keys of the identities, the keys of the built-in TLS, the VAPID key of web push). It does **not** belong next to the backups: whoever
+the signing keys of the identities, the keys of the built-in TLS, the VAPID key and the browsers' subscriptions of web
+push). It does **not** belong next to the backups: whoever
 has a backup should not be able to read the secrets in it. Store it separately right after the setup, for example in a
 password manager:
 
