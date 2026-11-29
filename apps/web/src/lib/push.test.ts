@@ -326,6 +326,60 @@ describe('signing out meanwhile', () => {
     expect(browser.unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it('a 404 for that removal ends the browser’s subscription too', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [
+        async () => {
+          await gate;
+          return { body: entry() };
+        },
+      ],
+      'DELETE push/subscriptions/s1': [{ status: 404, body: { error: 'not_found' } }],
+    });
+    const done = push.resume('u1');
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    push.reset();
+    release();
+    await done;
+    expect(browser.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('a late answer leaves the entry of a newer session that took the browser over', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }, { body: { key: KEY } }, { body: { key: KEY } }],
+      'POST push/subscriptions': [
+        async () => {
+          await gate;
+          return { body: entry() };
+        },
+        { body: entry() },
+        { body: entry() },
+      ],
+      'DELETE push/subscriptions/s1': [{ status: 204 }],
+    });
+    const stale = push.resume('u1');
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    push.reset();
+    // u2 signs in on this browser and turns push on; the hub moves the endpoint (same ID) to u2's session.
+    const resumed = push.resume('u2');
+    await push.request();
+    expect(browser.store.get(OWNER_KEY)).toBe('u2');
+    release();
+    await Promise.all([stale, resumed]);
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(browser.unsubscribe).not.toHaveBeenCalled();
+    expect(push.status).toBe('active');
+  });
+
   it('turning off leaves the browser alone once another session began', async () => {
     const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
     push.env = browser.env;

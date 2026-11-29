@@ -271,6 +271,28 @@ export class Push {
     }
   }
 
+  /**
+   * A subscription posted for a session that has ended meanwhile must not stay for whichever session the request
+   * went with. A newer session that has adopted the browser (its account in `OWNER_KEY`) owns the entry now – the
+   * hub keeps the ID when an endpoint moves –, so it stays. Otherwise the entry goes; if that fails (offline, or the
+   * entry is another account's: 404), the browser's subscription ends, so that its push service answers 410 and the
+   * hub drops the entry with the next message.
+   */
+  async #dropStale(id: string, subscription: PushSubscription): Promise<void> {
+    const adopted = () => this.#user !== null && this.env.storage()?.getItem(OWNER_KEY) === this.#user;
+    if (adopted()) return;
+    const deleted = await api('DELETE', `push/subscriptions/${encodeURIComponent(id)}`).then(
+      () => true,
+      () => false,
+    );
+    if (adopted()) {
+      // Adopted while the DELETE was on its way: register the newer session's entry again.
+      await this.refresh().catch(() => undefined);
+      return;
+    }
+    if (!deleted) await subscription.unsubscribe().catch(() => false);
+  }
+
   /** Subscribes the browser (the existing subscription, otherwise a new one) and remembers the entry. */
   async #subscribe(registration: ServiceWorkerRegistration): Promise<void> {
     const generation = this.#generation;
@@ -278,15 +300,7 @@ export class Push {
     const subscription = await browserSubscription(registration.pushManager, key);
     const entry = await api<PushSubscriptionEntry>('POST', 'push/subscriptions', subscription.toJSON());
     if (generation !== this.#generation) {
-      // Signed out while it was on its way: the entry must not stay for whichever session the request went with.
-      const deleted = await api('DELETE', `push/subscriptions/${encodeURIComponent(entry.id)}`).then(
-        () => true,
-        (error: unknown) => isApiError(error, 404),
-      );
-      // Not deleted (offline, another session): unless a newer session has adopted the browser meanwhile, end the
-      // browser's subscription, so that its push service answers 410 and the hub drops the entry with the next message.
-      const adopted = this.#user !== null && this.env.storage()?.getItem(OWNER_KEY) === this.#user;
-      if (!deleted && !adopted) await subscription.unsubscribe().catch(() => false);
+      await this.#dropStale(entry.id, subscription);
       return;
     }
     if (this.#user) this.env.storage()?.setItem(OWNER_KEY, this.#user);
