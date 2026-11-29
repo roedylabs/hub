@@ -361,13 +361,15 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await state(hub, 'Notifications', 'notification settings');
   await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
   await expect(hub.getByRole('switch', { name: 'Greetings: at the bell' })).toHaveAttribute('aria-checked', 'true');
-  // Email and push per topic, the digest and push on this device (no push service in the test: only the offer).
+  // Email and push per topic, the digest and push on this device (no push service in the test: only the offer, or
+  // "Check again" where the headless browser blocks notifications).
   const byEmail = hub.getByRole('switch', { name: 'Greetings: by email' });
   await expect(byEmail).toHaveAttribute('aria-checked', 'false');
   await byEmail.click();
   await expect(byEmail).toHaveAttribute('aria-checked', 'true');
   await expect(hub.getByRole('radio', { name: 'Daily' })).toHaveAttribute('aria-checked', 'true');
-  await expect(hub.getByRole('button', { name: 'Turn on' })).toBeVisible();
+  await expect(hub.getByText('Push on this device')).toBeVisible();
+  await expect(hub.getByRole('button', { name: /^(Turn on|Check again)$/ })).toBeVisible();
   await expectAccessible(hub, 'notification settings');
 
   // The hub's service worker for web push lives at the root of the origin; the example app's pages, under the
