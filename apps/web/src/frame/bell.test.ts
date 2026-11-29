@@ -865,6 +865,39 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.unread).toBe(1);
   });
 
+  it('a removal that goes through after a refresh and an older count asks the server, again on opening', async () => {
+    const after = { ...LIST, notifications: LIST.notifications.slice(1), unread: 1 };
+    const deletes: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
+      gets += 1;
+      // The list, the refresh with N3 back, two failed fetches, then the server's state.
+      const body = gets <= 2 ? LIST : gets >= 5 ? after : null;
+      return Promise.resolve(new Response(body && JSON.stringify(body), { status: body ? 200 : 500 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
+    // A refresh fetched before the removal shows N3 again; then a live count from before it (its refresh fails).
+    await bell.refresh();
+    for (const listener of live.listeners) listener(2);
+    await settle();
+    expect(bell.unread).toBe(2);
+    // The removal's answer: N3 goes; which count is right is unknown and the fetch fails.
+    deletes[0]!(new Response(null, { status: 204 }));
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
+    expect(gets).toBe(4);
+    // Opening again asks the server.
+    toggle(bell).click();
+    toggle(bell).click();
+    await settle();
+    expect(gets).toBe(5);
+    expect(bell.unread).toBe(1);
+  });
+
   it('follows the live count: fetches again and announces what is new', async () => {
     const fresh = {
       ...LIST,

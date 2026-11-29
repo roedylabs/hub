@@ -840,14 +840,16 @@ export class RoedyNotificationBell extends HTMLElement {
       if (now.kind === 'ready' && back) {
         const items = now.items.filter((n) => n !== back);
         this.#view = { ...now, items };
-        // Out of that list's count; a count that came after the list may be without it already.
-        if (!back.read) {
-          const shown = items.filter((n) => !n.read).length;
-          this.#setUnread(
-            this.#counted === this.#listCounted ? Math.max(0, this.#unread - 1) : Math.max(this.#unread, shown),
-          );
-        }
         if (this.#open) this.#render('keep');
+        // Out of that list's count. A count that came after the list may or may not hold it: the
+        // server's state decides, and if that fetch fails too, the next opening asks again.
+        if (!back.read && this.#counted === this.#listCounted) this.#setUnread(Math.max(0, this.#unread - 1));
+        else if (!back.read) {
+          const shown = this.#lists;
+          void this.refresh().then(() => {
+            if (this.#lists === shown) this.#stale = true;
+          });
+        }
       }
     } catch {
       this.#removing.delete(item.id);
