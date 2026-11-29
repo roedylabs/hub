@@ -180,7 +180,11 @@ function adoptStyles(root: ShadowRoot) {
   }
 }
 
-const TOPIC_ICONS: Record<string, IconName> = { security: 'shieldLock', accounts: 'mail' };
+// A `Map`: an app's topic `constructor` must not find `Object`'s.
+const TOPIC_ICONS = new Map<string, IconName>([
+  ['security', 'shieldLock'],
+  ['accounts', 'mail'],
+]);
 
 export class RoedyNotificationBell extends HTMLElement {
   static readonly observedAttributes = ['theme', 'lang', 'align'];
@@ -205,6 +209,10 @@ export class RoedyNotificationBell extends HTMLElement {
   #reads = 0;
   /** The latest "Mark all as read" that went through, as its number in `#reads`: it covers the reads sent before it. */
   #allReadUpTo = 0;
+  /** Changes the server confirmed so far (reads, "all", removals): a list fetched before the latest one may lack it. */
+  #answered = 0;
+  /** Lists from the server shown so far: a rollback applies only to what is still the same list. */
+  #lists = 0;
   /** The pointer is down on the button. */
   #pressing = false;
   #known: Set<string> | null = null;
@@ -313,14 +321,21 @@ export class RoedyNotificationBell extends HTMLElement {
       this.#again = true;
       return this.#loading;
     }
+    const answered = this.#answered;
     this.#loading = loadList().then((view) => {
       this.#loading = null;
+      // The server confirmed a change meanwhile that this list may lack: fetch once more instead.
+      if (view.kind === 'ready' && this.#view.kind === 'ready' && this.#answered !== answered) {
+        this.#again = false;
+        return this.refresh();
+      }
       this.#loadedAt = Date.now();
       this.#stale = false;
       // A failed refresh keeps what is shown.
       if (view.kind !== 'failed' || this.#view.kind !== 'ready') this.#view = view;
       if (view.kind === 'ready') {
         this.#counted += 1;
+        this.#lists += 1;
         this.#announce(view.items);
         this.#setUnread(view.unread);
       } else if (view.kind === 'signed-out') this.#setUnread(0);
@@ -618,7 +633,7 @@ export class RoedyNotificationBell extends HTMLElement {
       img.decoding = 'async';
       tile.append(img);
     } else {
-      tile.append(icon(doc, TOPIC_ICONS[item.topic] ?? 'bell'));
+      tile.append(icon(doc, TOPIC_ICONS.get(item.topic) ?? 'bell'));
     }
     if (!item.read) {
       const dot = doc.createElement('span');
@@ -710,6 +725,7 @@ export class RoedyNotificationBell extends HTMLElement {
       void request(READ_URL, { method: 'POST', body: JSON.stringify({ ids: [item.id] }), keepalive: true })
         .then(async (response) => {
           if (!response.ok) return failed();
+          this.#answered += 1;
           const unread = ((await response.json()) as { unread?: unknown }).unread;
           if (typeof unread === 'number') this.#serverCount(unread);
         })
@@ -722,28 +738,45 @@ export class RoedyNotificationBell extends HTMLElement {
   async #markAll() {
     const view = this.#view;
     if (view.kind !== 'ready') return;
-    for (const item of view.items) item.read = true;
+    const flipped = view.items.filter((n) => !n.read);
+    for (const item of flipped) item.read = true;
     // The button is disabled now: keep focus in the panel.
     const hadFocus = this.#shadow.activeElement?.classList.contains('mark-all');
+    const before = this.#unread;
     this.#setUnread(0);
     this.#renderHead();
     if (hadFocus) this.#pop.focus();
     const sent = ++this.#reads;
     const covered = new Set(view.items.map((n) => n.id));
+    const [counted, lists] = [this.#counted, this.#lists];
+    // Failed: unread again what it marked, as long as no list from the server replaced it and no later
+    // "Mark all as read" went through; then the server's state.
+    const failed = () => {
+      if (this.#lists === lists && this.#allReadUpTo < sent) {
+        for (const item of flipped) item.read = false;
+        const now = this.#view;
+        const shown = now.kind === 'ready' ? now.items.filter((n) => !n.read).length : 0;
+        this.#setUnread(this.#counted === counted ? Math.max(before, shown) : Math.max(this.#unread, shown));
+        if (this.#open) this.#render('keep');
+      }
+      void this.refresh();
+    };
     try {
       const response = await request(READ_URL, { method: 'POST', body: JSON.stringify({ all: true }) });
       const unread = response.ok ? ((await response.json()) as { unread?: unknown }).unread : null;
-      if (typeof unread === 'number') {
-        this.#serverCount(unread);
-        this.#allReadUpTo = Math.max(this.#allReadUpTo, sent);
-        // Read again what a read that failed meanwhile showed as unread; newer ones stay as they are.
-        const now = this.#view;
-        const stale = now.kind === 'ready' ? now.items.filter((n) => !n.read && covered.has(n.id)) : [];
-        for (const item of stale) item.read = true;
-        if (stale.length > 0 && this.#open) this.#render('keep');
-      } else void this.refresh();
+      if (typeof unread !== 'number') return failed();
+      this.#answered += 1;
+      this.#allReadUpTo = Math.max(this.#allReadUpTo, sent);
+      // A newer count came meanwhile: which is later is unknown, so the server's state decides.
+      if (this.#counted === counted) this.#serverCount(unread);
+      else void this.refresh();
+      // Read again what a read that failed meanwhile showed as unread; newer ones stay as they are.
+      const now = this.#view;
+      const stale = now.kind === 'ready' ? now.items.filter((n) => !n.read && covered.has(n.id)) : [];
+      for (const item of stale) item.read = true;
+      if (stale.length > 0 && this.#open) this.#render('keep');
     } catch {
-      void this.refresh();
+      failed();
     }
   }
 
@@ -755,6 +788,7 @@ export class RoedyNotificationBell extends HTMLElement {
     const at = rows.findIndex((open) => row.contains(open));
     const next = rows[at + 1] ?? rows[at - 1];
     const hadFocus = row.contains(this.#shadow.activeElement);
+    const index = view.items.indexOf(item);
     const items = view.items.filter((n) => n.id !== item.id);
     this.#view = { ...view, items };
     if (!item.read) this.#setUnread(Math.max(0, this.#unread - 1));
@@ -763,11 +797,31 @@ export class RoedyNotificationBell extends HTMLElement {
     if (hadFocus) {
       ((key && this.#byKey(key)) || this.#pop).focus();
     }
+    const [lists, reads, counted] = [this.#lists, this.#reads, this.#counted];
+    // Failed: back in its place (and in the count, unless a count from the server came meanwhile, which may
+    // hold it already), as long as no list from the server replaced the one shown – read if a "Mark all as
+    // read" sent after it went through; then the server's state.
+    const failed = () => {
+      const now = this.#view;
+      if (this.#lists === lists && now.kind === 'ready' && !now.items.some((n) => n.id === item.id)) {
+        if (this.#allReadUpTo > reads) item.read = true;
+        const restored = [...now.items];
+        restored.splice(Math.min(index, restored.length), 0, item);
+        this.#view = { ...now, items: restored };
+        if (!item.read) {
+          const shown = restored.filter((n) => !n.read).length;
+          this.#setUnread(this.#counted === counted ? this.#unread + 1 : Math.max(this.#unread, shown));
+        }
+        if (this.#open) this.#render('keep');
+      }
+      void this.refresh();
+    };
     try {
       const response = await request(`${LIST_URL}/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-      if (!response.ok && response.status !== 404) void this.refresh();
+      if (response.ok || response.status === 404) this.#answered += 1;
+      else failed();
     } catch {
-      void this.refresh();
+      failed();
     }
   }
 
