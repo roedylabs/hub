@@ -563,7 +563,9 @@ pub fn is_update_url(url: &str) -> bool {
     };
     // Browsers and URL parsers read a host whose last label is a number
     // (decimal or `0x…`) as an IPv4 address: then it must be one.
-    let last = host
+    // A trailing dot (a fully qualified name) does not change that.
+    let name = host.strip_suffix('.').unwrap_or(host);
+    let last = name
         .rsplit('.')
         .next()
         .unwrap_or_default()
@@ -575,7 +577,7 @@ pub fn is_update_url(url: &str) -> bool {
             && host
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
-            && (!numeric || host.parse::<std::net::Ipv4Addr>().is_ok()));
+            && (!numeric || name.parse::<std::net::Ipv4Addr>().is_ok()));
     let valid_port = port.is_empty()
         || port
             .strip_prefix(':')
@@ -1071,6 +1073,7 @@ mod tests {
             "https://example.com:8443/feed?app=mail",
             "https://192.0.2.1/x",
             "https://[2001:db8::1]:8443/feed.json",
+            "https://updates.example.com./app.json",
         ] {
             assert!(is_update_url(url), "{url}");
         }
@@ -1088,6 +1091,7 @@ mod tests {
             "https://[2001:db8::1]x/feed.json",
             "https://exa_mple.com/feed.json",
             "https://256.256.256.256/feed.json",
+            "https://256.256.256.256./feed.json",
             "https://1.2.3/feed.json",
             "https://example.0x10/feed.json",
             "https://feeds.123/feed.json",

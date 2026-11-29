@@ -118,12 +118,15 @@ mod tests {
             "https://example.com:8443/feed?app=mail",
             "https://192.0.2.1/x",
             "https://[2001:db8::1]:8443/feed.json",
+            "https://updates.example.com./app.json",
+            "https://192.0.2.1./x",
         ] {
             assert!(is_update_url(url), "{url}");
             assert!(Url::parse(url).is_ok_and(|u| u.host().is_some()), "{url}");
         }
         for url in [
             "https://256.256.256.256/feed.json",
+            "https://256.256.256.256./feed.json",
             "https://example.com:abc/feed.json",
             "https://example.com:65536/feed.json",
             "https://[not-an-ip]/feed.json",
