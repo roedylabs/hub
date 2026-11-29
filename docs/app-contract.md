@@ -227,9 +227,11 @@ app is switched off:
   switcher do as well. Its icon stays available.
 - **Internal API:** keeps working ([§ 7](#7-internal-api)), so that the app's
   container can start cleanly, send its manifest, catch up on events and read
-  users – except access tokens for users' Stalwart accounts, which get `503
-  app_disabled` ([§ 7.1](#71-stalwart-accounts-for-the-apps-backend)): a
-  switched-off app does no work in the users' mail, calendars and contacts.
+  users – except access tokens for users' Stalwart accounts
+  ([§ 7.1](#71-stalwart-accounts-for-the-apps-backend)) and new
+  notifications ([§ 7.2](#72-notifications-for-a-user)), which get `503
+  app_disabled`: a switched-off app does no work in the users' mail,
+  calendars and contacts and does not reach them on the bell.
 - **Events** are still written for the app but not delivered
   ([§ 10.1](#101-delivery)); the health check pauses ([§ 9](#9-pairing)).
 - Its pairing, secret, access entries and roles stay. Switching it on again
