@@ -39,6 +39,7 @@ pub fn job() -> Job<AppState> {
         first: Duration::from_secs(15 * 60),
         every: Duration::from_secs(60 * 60),
         run: |state| Box::pin(async move { run(&state).await.map(|_| ()) }),
+        wake: None,
     }
 }
 

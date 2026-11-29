@@ -1,0 +1,290 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ui } from '@roedy/ui';
+import { base64UrlBytes } from '#lib/push-keys.ts';
+import { isAppleMobile, OWNER_KEY, Push, pushSupport, type PushEnv } from '#lib/push.svelte.ts';
+import { mockApi } from '#lib/state/fetch-mock.ts';
+
+const KEY = 'BAECAwQ'; // Bytes 4, 1, 2, 3, 4
+const OTHER_KEY = 'BAUGBwg';
+const ENDPOINT = 'https://push.example.test/abc';
+
+function entry(over: Record<string, unknown> = {}) {
+  return {
+    id: 's1',
+    endpoint: ENDPOINT,
+    device: 'Firefox on Linux',
+    created_at: '2026-11-04T10:00:00Z',
+    expires_at: null,
+    current: true,
+    ...over,
+  };
+}
+
+/** A browser with the hub's registration (once registered) and a subscription (once subscribed). */
+function fakeBrowser(
+  opts: {
+    permission?: NotificationPermission;
+    answer?: NotificationPermission;
+    key?: string;
+    owner?: string;
+    registered?: boolean;
+  } = {},
+) {
+  let subscription: PushSubscription | null = null;
+  const unsubscribe = vi.fn(() => {
+    subscription = null;
+    return Promise.resolve(true);
+  });
+  const make = (key: string) =>
+    ({
+      endpoint: ENDPOINT,
+      options: { applicationServerKey: base64UrlBytes(key).buffer, userVisibleOnly: true },
+      toJSON: () => ({ endpoint: ENDPOINT, expirationTime: null, keys: { p256dh: 'p', auth: 'a' } }),
+      unsubscribe,
+    }) as unknown as PushSubscription;
+  if (opts.key) subscription = make(opts.key);
+  const subscribe = vi.fn((options: PushSubscriptionOptionsInit) => {
+    const bytes = options.applicationServerKey as Uint8Array;
+    subscription = make(
+      btoa(String.fromCharCode(...bytes))
+        .replace(/=+$/, '')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_'),
+    );
+    return Promise.resolve(subscription);
+  });
+  let permission: NotificationPermission = opts.permission ?? 'default';
+  const requestPermission = vi.fn(() => {
+    permission = opts.answer ?? 'granted';
+    return Promise.resolve(permission);
+  });
+  const registration = {
+    pushManager: { getSubscription: () => Promise.resolve(subscription), subscribe },
+  } as unknown as ServiceWorkerRegistration;
+  let registered = opts.registered ?? opts.key !== undefined;
+  const register = vi.fn(() => {
+    registered = true;
+    return Promise.resolve(registration);
+  });
+  const store = new Map<string, string>(opts.owner ? [[OWNER_KEY, opts.owner]] : []);
+  const storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  };
+  const env: PushEnv = {
+    support: () => 'yes',
+    permission: () => permission,
+    requestPermission,
+    register,
+    existing: () => Promise.resolve(registered ? registration : null),
+    storage: () => storage,
+  };
+  return { env, subscribe, unsubscribe, requestPermission, register, store, current: () => subscription };
+}
+
+let push: Push;
+let show: ReturnType<typeof vi.spyOn>;
+let error: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  push = new Push();
+  show = vi.spyOn(ui.toasts, 'show').mockImplementation(() => {});
+  error = vi.spyOn(ui.toasts, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('support', () => {
+  const nav = (userAgent: string, extra: Record<string, unknown> = {}, maxTouchPoints = 0) =>
+    ({ navigator: { userAgent, maxTouchPoints, ...extra }, ...extra }) as unknown as Window & typeof globalThis;
+  const full = { serviceWorker: {}, PushManager: {}, Notification: {} };
+
+  it('recognizes browsers with and without push', () => {
+    expect(pushSupport(nav('Mozilla/5.0 (X11; Linux x86_64) Firefox/150.0', full))).toBe('yes');
+    expect(pushSupport(nav('Mozilla/5.0 (X11; Linux x86_64) Firefox/150.0'))).toBe('none');
+  });
+
+  it('iPhone and iPad need the home screen', () => {
+    expect(pushSupport(nav('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', { standalone: false }))).toBe(
+      'ios',
+    );
+    expect(pushSupport(nav('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', { standalone: false }, 5))).toBe('ios');
+    expect(
+      pushSupport(nav('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', { ...full, standalone: true })),
+    ).toBe('yes');
+    expect(isAppleMobile({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 })).toBe(
+      false,
+    );
+  });
+
+  it('states none, ios and denied', () => {
+    push.env = { ...fakeBrowser().env, support: () => 'none' };
+    push.readEnv();
+    expect(push.status).toBe('none');
+    push.env = { ...fakeBrowser().env, support: () => 'ios' };
+    push.readEnv();
+    expect(push.status).toBe('ios');
+    push.env = fakeBrowser({ permission: 'denied' }).env;
+    push.readEnv();
+    expect(push.status).toBe('denied');
+  });
+});
+
+describe('turning on', () => {
+  it('asks, registers the hub’s worker, subscribes and remembers the account', async () => {
+    const browser = fakeBrowser();
+    push.env = browser.env;
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [{ status: 201, body: entry() }],
+    });
+    await push.resume('u1');
+    expect(push.status).toBe('ask');
+    const done = push.request();
+    expect(push.status).toBe('busy');
+    await done;
+    expect(browser.requestPermission).toHaveBeenCalledOnce();
+    expect(browser.register).toHaveBeenCalledOnce();
+    expect(browser.subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlBytes(KEY),
+    });
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({
+      endpoint: ENDPOINT,
+      expirationTime: null,
+      keys: { p256dh: 'p', auth: 'a' },
+    });
+    expect(push.status).toBe('active');
+    expect(browser.store.get(OWNER_KEY)).toBe('u1');
+    expect(show).toHaveBeenCalledWith('Push notifications are on for this browser');
+  });
+
+  it('without a decision nothing is subscribed', async () => {
+    const browser = fakeBrowser({ answer: 'default' });
+    push.env = browser.env;
+    await push.request();
+    expect(browser.subscribe).not.toHaveBeenCalled();
+    expect(push.status).toBe('ask');
+    expect(show).toHaveBeenCalledWith('The browser didn’t ask or got no answer');
+  });
+
+  it('a failure toasts and stays off', async () => {
+    push.env = fakeBrowser().env;
+    mockApi({ 'GET push/vapid-public-key': [{ status: 500, body: { error: 'internal' } }] });
+    await push.request();
+    expect(push.status).toBe('ask');
+    expect(error).toHaveBeenCalledWith('Couldn’t set up push notifications');
+  });
+});
+
+describe('silent registration', () => {
+  it('registers this account’s subscription again for the new session', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [{ body: entry() }],
+    });
+    await push.resume('u1');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET push/vapid-public-key', 'POST push/subscriptions']);
+    expect(browser.subscribe).not.toHaveBeenCalled();
+    expect(push.status).toBe('active');
+  });
+
+  it('a new key replaces the subscription', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: OTHER_KEY, owner: 'u1' });
+    push.env = browser.env;
+    mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [{ status: 201, body: entry() }],
+    });
+    await push.resume('u1');
+    expect(browser.unsubscribe).toHaveBeenCalledOnce();
+    expect(browser.subscribe).toHaveBeenCalledOnce();
+    expect(push.status).toBe('active');
+  });
+
+  it('another account’s subscription goes instead', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u0' });
+    push.env = browser.env;
+    const { calls } = mockApi({});
+    await push.resume('u1');
+    expect(calls).toEqual([]);
+    expect(browser.unsubscribe).toHaveBeenCalledOnce();
+    expect(browser.store.has(OWNER_KEY)).toBe(false);
+    expect(push.status).toBe('ask');
+  });
+
+  it('without permission or a registration nothing happens', async () => {
+    const { calls } = mockApi({});
+    push.env = fakeBrowser({ key: KEY, owner: 'u1' }).env;
+    await push.resume('u1');
+    push.env = fakeBrowser({ permission: 'granted' }).env;
+    await push.resume('u1');
+    expect(calls).toEqual([]);
+    expect(push.status).toBe('ask');
+  });
+
+  it('answers after signing out do not count', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    mockApi({
+      'GET push/vapid-public-key': [
+        async () => {
+          await gate;
+          return { body: { key: KEY } };
+        },
+      ],
+      'POST push/subscriptions': [{ body: entry() }],
+    });
+    const done = push.resume('u1');
+    push.reset();
+    release();
+    await done;
+    expect(push.current).toBeNull();
+  });
+});
+
+describe('test and turning off', () => {
+  it('a test after the session ended registers again and tries once more', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    const { calls } = mockApi({
+      'POST push/test': [{ status: 409, body: { error: 'no_subscription' } }, { body: { sent: 1 } }],
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [{ body: entry() }],
+    });
+    await push.test();
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST push/test',
+      'GET push/vapid-public-key',
+      'POST push/subscriptions',
+      'POST push/test',
+    ]);
+    expect(show).toHaveBeenCalledWith('Test sent');
+  });
+
+  it('turning off removes the subscription at the hub and in the browser', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [{ body: entry() }],
+      'DELETE push/subscriptions/s1': [{ status: 204 }],
+    });
+    await push.resume('u1');
+    await push.off();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: 'push/subscriptions/s1' });
+    expect(browser.unsubscribe).toHaveBeenCalledOnce();
+    expect(browser.current()).toBeNull();
+    expect(browser.store.has(OWNER_KEY)).toBe(false);
+    expect(push.status).toBe('ask');
+    expect(show).toHaveBeenCalledWith('Push notifications are off for this browser');
+  });
+});

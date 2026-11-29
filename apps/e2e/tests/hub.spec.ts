@@ -361,7 +361,24 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await state(hub, 'Notifications', 'notification settings');
   await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
   await expect(hub.getByRole('switch', { name: 'Greetings: at the bell' })).toHaveAttribute('aria-checked', 'true');
+  // Email and push per topic, the digest and push on this device (no push service in the test: only the offer).
+  const byEmail = hub.getByRole('switch', { name: 'Greetings: by email' });
+  await expect(byEmail).toHaveAttribute('aria-checked', 'false');
+  await byEmail.click();
+  await expect(byEmail).toHaveAttribute('aria-checked', 'true');
+  await expect(hub.getByRole('radio', { name: 'Daily' })).toHaveAttribute('aria-checked', 'true');
+  await expect(hub.getByRole('button', { name: 'Turn on' })).toBeVisible();
   await expectAccessible(hub, 'notification settings');
+
+  // The hub's service worker for web push lives at the root of the origin; the example app's pages, under the
+  // worker's scope, load and post as before (it has no fetch handler).
+  const scope = await hub.evaluate(
+    async () => (await navigator.serviceWorker.register('/service-worker.js', { scope: '/' })).scope,
+  );
+  expect(scope).toBe(new URL('/', hub.url()).href);
+  await app.goto('/example/');
+  await app.getByRole('button', { name: 'Send a test notification' }).click();
+  await expect(app).toHaveURL(/\/example\/\?sent=1$/);
   expect(blocked).toEqual([]);
   await context.close();
 });

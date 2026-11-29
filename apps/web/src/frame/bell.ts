@@ -184,6 +184,14 @@ function adoptStyles(root: ShadowRoot) {
 const TOPIC_ICONS = new Map<string, IconName>([
   ['security', 'shieldLock'],
   ['accounts', 'mail'],
+  ['updates', 'download'],
+]);
+
+/** The names of the hub's own topics, shown where an app's notification shows the app. */
+const HUB_TOPICS = new Map<string, (t: BellMessages) => string>([
+  ['security', (t) => t.topicSecurity],
+  ['accounts', (t) => t.topicAccounts],
+  ['updates', (t) => t.topicUpdates],
 ]);
 
 export class RoedyNotificationBell extends HTMLElement {
@@ -671,9 +679,7 @@ export class RoedyNotificationBell extends HTMLElement {
     }
     const source = doc.createElement('span');
     source.className = 'src';
-    source.textContent =
-      item.app?.name ??
-      (item.topic === 'security' ? t.topicSecurity : item.topic === 'accounts' ? t.topicAccounts : '');
+    source.textContent = item.app?.name ?? HUB_TOPICS.get(item.topic)?.(t) ?? '';
     if (source.textContent) text.append(source);
     if (!item.read) {
       const unread = doc.createElement('span');

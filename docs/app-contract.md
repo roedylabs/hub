@@ -86,7 +86,8 @@ These first path segments belong to the hub and can never be a slug:
 
 `login`, `account`, `admin`, `setup`, `invite`, `api`, `internal`, `healthz`,
 `readyz`, `.well-known`, `_hub` (the hub's web app assets), `favicon.ico`,
-`robots.txt`, and, kept free for later: `apps`, `auth`, `branding`, `error`,
+`robots.txt`, `service-worker.js` (the hub's service worker,
+[§ 3.6](#36-namespaces-in-the-browser)), and, kept free for later: `apps`, `auth`, `branding`, `error`,
 `help`, `hub`, `logout`, `oauth`, `settings`, `static`.
 
 Inside an app's prefix, `/<slug>/_roedy/` is reserved for calls from the hub
@@ -209,6 +210,23 @@ The frame's notification bell ([§ 5.5](#55-the-hubs-frame)) uses the Web
 Lock and the `BroadcastChannel` `roedy.hub.notifications`, so that one tab
 keeps the notification stream for all tabs of the browser.
 Apps MUST NOT write any key outside their namespace.
+
+**The hub's service worker.** For web push the hub registers its own
+service worker, `/service-worker.js` with the scope `/`, once the user turns
+push on for a browser (Account › Notifications). It shows the notifications
+of the hub and of every app ([§ 7.2](#72-notifications-for-a-user)) and opens
+their link on a click; apps do not subscribe to push for hub notifications
+themselves. It has **no `fetch` handler** and does not claim open pages: an
+app's requests never reach it. An app's own worker under `/<slug>/` is the
+narrower scope and therefore controls the app's pages; on the pages of an
+app without a worker of its own, `navigator.serviceWorker.controller` may be
+the hub's worker, and `navigator.serviceWorker.ready` may resolve to the
+hub's registration. Apps MUST therefore look up their own registration with
+`navigator.serviceWorker.getRegistration("/<slug>/")` (as `@roedy/ui`'s
+`AppWorker` does), MUST NOT unregister or post messages to a registration
+outside their scope, and MUST NOT subscribe to push on it. An app's own
+push (such as Mail's JMAP push for new mail) stays on its own registration
+under its prefix.
 
 ### 3.7 Switched off
 
@@ -878,8 +896,9 @@ them answer `401 {"error": "unauthorized"}` when signed out.
 
 Texts are in the user's language (`user.locale`), else in English. `app`
 is `null` for the hub's own notifications, whose `topic` is `security`
-(sign-ins, password, second factor, email address) or `accounts` (a
-Stalwart account needs a new sign-in or is almost full). `body` and `link`
+(sign-ins, password, second factor, email address), `accounts` (a
+Stalwart account needs a new sign-in or is almost full) or, for
+administrators, `updates` (a new version of the hub or an app). `body` and `link`
 may be `null`. Notifications of an app the user no longer has access to,
 or that is switched off ([§ 3.7](#37-switched-off)), are hidden, not
 deleted: they come back with the access. `unread` counts every shown
@@ -900,8 +919,9 @@ locking) and in maintenance mode, like the gateway's streams
 ([§ 3.5](#35-streaming-and-websocket)).
 
 The hub keeps notifications 90 days and at most the newest 200 per user.
-Users choose per topic whether it reaches the bell under Account ›
-Notifications; the hub's `security` topic is always on.
+Users choose per topic under Account › Notifications whether it reaches the
+bell, comes by email and by push ([§ 7.2](#72-notifications-for-a-user));
+the hub's `security` topic is always on at the bell and by email.
 
 ## 7. Internal API
 
@@ -1029,8 +1049,9 @@ than keeping one around.
 
 ### 7.2 Notifications for a user
 
-**`POST /internal/v1/users/<sub>/notifications`** puts a notification on the
-user's bell ([§ 5.5](#55-the-hubs-frame)) – for something the user should
+**`POST /internal/v1/users/<sub>/notifications`** sends a notification to the
+user – on the bell ([§ 5.5](#55-the-hubs-frame)), by email and by web push,
+as the user chose for the topic – for something the user should
 notice while they are not looking at the app: an invitation, a share, a
 reminder. Only on a topic of the app's manifest ([§ 8](#8-manifest)).
 
@@ -1061,7 +1082,21 @@ as given and does not format them.
 notification; `200` with the same fields for a `key` used before. If the
 user turned the topic off at the bell (Account › Notifications), nothing is
 stored: `200 {"id": null, "channels": []}` – not an error. `channels` names
-where the notification went; only `app` (the bell) exists yet.
+where the notification goes: `app` (the bell), `email` and `push`.
+
+**Delivery.** The hub stores a notification once, also when the user only
+gets the topic by email or push (then it is not on the bell, and its `key`
+still answers). `email` goes out as the user chose under Account ›
+Notifications: each notification as its own email, or a digest every day or
+every Monday at 07:00 in the user's time zone; `push` goes to every browser
+the user turned push on in (and is left out of `channels` when there is
+none). Quiet hours hold both back until they end. Title and body are those
+of the bell, in the user's language; the email's button and a click on the
+push open the `link` (without one, the hub's home page). When it is due, the
+hub checks again: a notification the user removed from the bell, of a topic
+they turned off for the channel or that left the manifest, or of an app they
+lost access to or that is switched off, is not delivered. Delivery is best
+effort: a mail or push that fails is retried a few times, then dropped.
 
 **Errors:** `400 invalid_notification` with `fields` per broken field (its
 path, such as `title.de`, and `{"code": "<code>"}`; the codes `required`,
@@ -1116,7 +1151,7 @@ hub stay current.
 | `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`. |
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `stalwart` | Optional object: the app uses the users' Stalwart accounts. With it the app gets the `stalwart.*` events ([§ 10.2](#102-event-types)) and may call the internal endpoints of [§ 7.1](#71-stalwart-accounts-for-the-apps-backend). `backend` (boolean, default `false`): the app's backend fetches access tokens without a request from the user. The browser API ([§ 6.1](#61-stalwart-accounts)) needs no manifest field. |
-| `notifications` | Optional object: what the app notifies its users about ([§ 7.2](#72-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on. Only `app` is delivered yet; `email` and `push` are kept for the user's settings. Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
+| `notifications` | Optional object: what the app notifies its users about ([§ 7.2](#72-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.2](#72-notifications-for-a-user). Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
@@ -1503,7 +1538,7 @@ An app in hub mode MUST:
 - [ ] accept no sign-in of its own and hide identity features, linking to the hub instead;
 - [ ] answer 401 to unauthenticated requests for non-public resources and send the browser to `/login?next=…`;
 - [ ] sign out via `POST /api/v1/auth/logout` and cope with cleared client storage;
-- [ ] keep all client-side storage, service worker and manifest in its namespace ([§ 3.6](#36-namespaces-in-the-browser));
+- [ ] keep all client-side storage, service worker and manifest in its namespace, and leave the hub's service worker at `/` alone ([§ 3.6](#36-namespaces-in-the-browser));
 - [ ] check `Origin` on WebSocket upgrades;
 - [ ] show a link to the hub's home page `/`;
 - [ ] serve `GET /<slug>/healthz` and `GET /<slug>/readyz` without sign-in (`200` when healthy or ready);

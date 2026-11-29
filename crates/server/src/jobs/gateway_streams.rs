@@ -29,6 +29,7 @@ pub fn job() -> Job<AppState> {
         first: EVERY,
         every: EVERY,
         run: |state| Box::pin(async move { run(&state).await.map(|_| ()) }),
+        wake: None,
     }
 }
 

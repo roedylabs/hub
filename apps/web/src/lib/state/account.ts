@@ -4,9 +4,11 @@
  * mail has reset (then the server has already ended all sessions).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/account.ts`) without
- * the state of mail accounts, push and notifications.
+ * the state of mail accounts and notifications; push registers this browser
+ * again after every sign-in.
  */
 import { api, ApiError, ui } from '@roedy/ui';
+import { push } from '#lib/push.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -27,6 +29,7 @@ export async function loadSignedIn(): Promise<boolean> {
     return false;
   }
   if (session.authed) session.announce();
+  if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
   return session.authed;
 }
 
@@ -45,6 +48,7 @@ export function forgetAccount(): void {
   ui.reset();
   guest.reset();
   prefs.reset();
+  push.reset();
   session.forget();
   // Other tabs of the same account ask the server and discard their state as well.
   session.announce();

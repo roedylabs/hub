@@ -52,6 +52,8 @@ pub struct New<'a> {
     pub body: Option<&'a str>,
     pub link: Option<&'a str>,
     pub key: Option<&'a str>,
+    /// Shown at the bell; `false`: only delivered by email or push.
+    pub bell: bool,
 }
 
 /// Result of [`insert`].
@@ -69,8 +71,8 @@ pub enum Inserted {
 pub fn insert(conn: &Connection, new: New<'_>) -> rusqlite::Result<Inserted> {
     let stored = conn
         .query_row(
-            "INSERT INTO notifications (id, user_id, app_id, topic, title, body, link, key) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+            "INSERT INTO notifications (id, user_id, app_id, topic, title, body, link, key, bell) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
              ON CONFLICT DO NOTHING RETURNING id",
             (
                 new.id,
@@ -81,6 +83,7 @@ pub fn insert(conn: &Connection, new: New<'_>) -> rusqlite::Result<Inserted> {
                 new.body,
                 new.link,
                 new.key,
+                new.bell,
             ),
             |row| row.get::<_, String>(0),
         )
@@ -97,10 +100,17 @@ pub fn insert(conn: &Connection, new: New<'_>) -> rusqlite::Result<Inserted> {
     .map(Inserted::Existing)
 }
 
-/// The user's notifications the bell shows: not removed, from the hub or
-/// from an app the user has access to that is paired and switched on. `?1`
-/// is the user.
-const VISIBLE: &str = "n.user_id = ?1 AND n.deleted_at IS NULL \
+/// A notification `n` from the hub or from an app its user has access to
+/// that is paired and switched on: shown at the bell and delivered by email
+/// and push (`notification_deliveries`).
+pub(crate) const FROM_SHOWN_SOURCE: &str = "(n.app_id IS NULL OR EXISTS ( \
+       SELECT 1 FROM apps a JOIN app_access x ON x.app_id = a.id \
+       WHERE a.id = n.app_id AND x.user_id = n.user_id \
+         AND a.state = 'paired' AND a.disabled_at IS NULL))";
+
+/// The user's notifications the bell shows: at the bell, not removed, from
+/// a shown source ([`FROM_SHOWN_SOURCE`], the same text). `?1` is the user.
+const VISIBLE: &str = "n.user_id = ?1 AND n.deleted_at IS NULL AND n.bell = 1 \
      AND (n.app_id IS NULL OR EXISTS ( \
        SELECT 1 FROM apps a JOIN app_access x ON x.app_id = a.id \
        WHERE a.id = n.app_id AND x.user_id = n.user_id \
@@ -390,6 +400,7 @@ pub(crate) mod tests {
             body: None,
             link: None,
             key,
+            bell: true,
         }
     }
 

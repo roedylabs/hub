@@ -6,8 +6,9 @@
 //!
 //! Taken over from Roedy Mail (`crates/server/src/mailer/templates.rs`) with
 //! the templates of invitation, password reset, email change, the security
-//! notices and the test email; without digests, system notices, the mail
-//! logo and places from GeoIP. The links point to the hub's pages.
+//! notices, the notifications by email (digest and one at a time) and the
+//! test email; without system notices and places from GeoIP. The links point
+//! to the hub's pages.
 
 use std::{net::IpAddr, sync::Arc};
 
@@ -18,11 +19,11 @@ use url::Url;
 
 use super::{
     Mail,
-    format::{Format, first_name, full_name, short_ip},
+    format::{Format, ago, first_name, full_name, short_ip},
 };
 use crate::{
     db::repo::users::Role,
-    i18n::{t, tf},
+    i18n::{plural, t, tf},
     logo::{Logos, Png},
     settings::Language,
 };
@@ -770,6 +771,113 @@ impl SystemTest<'_> {
     }
 }
 
+/// A notification by email (`notifications`): title and text in the
+/// recipient's language, who sent it and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub title: String,
+    /// Empty without a text.
+    pub text: String,
+    /// The sending app's name, or the hub's.
+    pub source: String,
+    pub at: Timestamp,
+}
+
+/// Digest (`digest`): daily or weekly, without security notices.
+#[derive(Debug, Clone, Copy)]
+pub struct Digest<'a> {
+    pub to: &'a str,
+    pub name: &'a str,
+    /// Newest first; at most as many as the mail shows.
+    pub notices: &'a [Notice],
+    /// All notifications since the last digest.
+    pub total: usize,
+}
+
+/// A row of the digest.
+struct DigestRow<'a> {
+    title: &'a str,
+    text: &'a str,
+    source: &'a str,
+    /// Relative time, e.g. "5 hours ago".
+    time: String,
+}
+
+struct DigestView<'a> {
+    first: Option<String>,
+    /// "3 new notifications"; counts all, not only the shown ones.
+    count: String,
+    rows: Vec<DigestRow<'a>>,
+    /// "… and 7 more notifications" when the mail does not show all.
+    more: Option<String>,
+    /// The hub's home page with the bell.
+    link: String,
+}
+
+impl Digest<'_> {
+    pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
+        let (lang, app) = (ctx.lang(), &ctx.brand.app);
+        let subject = tf(lang, "mail.digest.subject", &[("app", &app)]);
+        let f = Frame::new(ctx, &subject, self.to);
+        let rest = self.total.saturating_sub(self.notices.len());
+        let count = |key, n: usize| plural(lang, key, u64::try_from(n).unwrap_or(u64::MAX), &[]);
+        let v = DigestView {
+            first: first_name(self.name),
+            count: count("mail.digest.count", self.total),
+            more: (rest > 0).then(|| count("mail.digest.more", rest)),
+            rows: self
+                .notices
+                .iter()
+                .map(|notice| DigestRow {
+                    title: &notice.title,
+                    text: &notice.text,
+                    source: &notice.source,
+                    time: ago(notice.at, ctx.now, lang),
+                })
+                .collect(),
+            link: ctx.link("/"),
+        };
+        let pair = digest::pair(lang, &f, &v)?;
+        Ok(assemble("digest", self.to, subject, pair))
+    }
+}
+
+/// One notification per mail (`digest_instant`), the subject its title.
+#[derive(Debug, Clone, Copy)]
+pub struct DigestInstant<'a> {
+    pub to: &'a str,
+    pub name: &'a str,
+    pub notice: &'a Notice,
+    /// The notification's link; without one the hub's home page.
+    pub path: Option<&'a str>,
+}
+
+struct InstantView<'a> {
+    first: Option<String>,
+    title: &'a str,
+    text: &'a str,
+    source: &'a str,
+    when: String,
+    link: String,
+}
+
+impl DigestInstant<'_> {
+    pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
+        let subject = self.notice.title.clone();
+        let f = Frame::new(ctx, &subject, self.to);
+        let v = InstantView {
+            first: first_name(self.name),
+            title: &self.notice.title,
+            text: &self.notice.text,
+            source: &self.notice.source,
+            when: ctx.format.when(self.notice.at, ctx.now),
+            link: ctx.link(self.path.unwrap_or("/")),
+        };
+        let pair = digest_instant::pair(ctx.lang(), &f, &v)?;
+        Ok(assemble("digest_instant", self.to, subject, pair))
+    }
+}
+
 /// HTML and text template of a mail in each language, under
 /// `templates/<lang>/`, all with the same values. `pair` renders them in the
 /// recipient's language.
@@ -887,6 +995,18 @@ templates! {
     ) {
         v: &'a SecurityView<'a>, t: &'a MfaResetView
     }
+    digest(
+        "en/digest.html", "en/digest.txt",
+        "de/digest.html", "de/digest.txt"
+    ) {
+        v: &'a DigestView<'a>
+    }
+    digest_instant(
+        "en/digest_instant.html", "en/digest_instant.txt",
+        "de/digest_instant.html", "de/digest_instant.txt"
+    ) {
+        v: &'a InstantView<'a>
+    }
     system_test(
         "en/system_test.html", "en/system_test.txt",
         "de/system_test.html", "de/system_test.txt"
@@ -956,15 +1076,22 @@ pub(super) mod tests {
         assert_eq!(german.template, name);
         assert_eq!(german.to, english.to, "{name}");
         let args: [(&str, &dyn Display); 1] = [("app", &app)];
-        let keys = [
-            format!("mail.{name}.subject"),
-            "mail.security_password.subject_reset".to_owned(),
-        ];
-        let key = keys
-            .iter()
-            .find(|key| tf(Language::English, key, &args) == english.subject)
-            .unwrap_or_else(|| panic!("{name}: no key for {:?}", english.subject));
-        assert_eq!(german.subject, tf(Language::German, key, &args), "{name}");
+        if name == "digest_instant" {
+            // The subject is the notification's title in the recipient's
+            // language.
+            let title = &digest_notices(Language::German)[0].title;
+            assert_eq!(&german.subject, title, "{name}");
+        } else {
+            let keys = [
+                format!("mail.{name}.subject"),
+                "mail.security_password.subject_reset".to_owned(),
+            ];
+            let key = keys
+                .iter()
+                .find(|key| tf(Language::English, key, &args) == english.subject)
+                .unwrap_or_else(|| panic!("{name}: no key for {:?}", english.subject));
+            assert_eq!(german.subject, tf(Language::German, key, &args), "{name}");
+        }
         assert_ne!(german.text, english.text, "{name}: text not translated");
         assert_ne!(german.html, english.html, "{name}: HTML not translated");
         assert_lang(&german.html, "de");
@@ -1294,12 +1421,77 @@ pub(super) mod tests {
                 .unwrap(),
             ),
             (
+                "digest",
+                Digest {
+                    to: "max@example.net",
+                    name: "Max Example",
+                    notices: &newest_first(digest_notices(lang)),
+                    total: 4,
+                }
+                .render(ctx)
+                .unwrap(),
+            ),
+            (
+                "digest_instant",
+                DigestInstant {
+                    to: "max@example.net",
+                    name: "Max Example",
+                    notice: &digest_notices(lang).remove(0),
+                    path: Some("/calendar/events/01JDX8"),
+                }
+                .render(ctx)
+                .unwrap(),
+            ),
+            (
                 "system_test",
                 SystemTest {
                     to: "max@example.net",
                 }
                 .render(ctx)
                 .unwrap(),
+            ),
+        ]
+    }
+
+    fn newest_first(mut notices: Vec<Notice>) -> Vec<Notice> {
+        notices.sort_by_key(|notice| std::cmp::Reverse(notice.at));
+        notices
+    }
+
+    /// Notifications relative to `now` of [`with_context`], as an app and
+    /// the hub send them, in `lang`.
+    fn digest_notices(lang: Language) -> Vec<Notice> {
+        let german = lang == Language::German;
+        let notice = |title: (&str, &str), text: (&str, &str), source: &str, when: &str| Notice {
+            title: (if german { title.1 } else { title.0 }).to_owned(),
+            text: (if german { text.1 } else { text.0 }).to_owned(),
+            source: source.to_owned(),
+            at: at(when),
+        };
+        vec![
+            notice(
+                ("Invitation: Team meeting", "Einladung: Teamtreffen"),
+                (
+                    "Alex Example invites you to Thursday, 10:00.",
+                    "Alex Example lädt Sie zu Donnerstag, 10:00 ein.",
+                ),
+                "Calendar",
+                "2026-10-24T11:00:00Z",
+            ),
+            notice(
+                ("Storage almost full", "Speicher fast voll"),
+                (
+                    "alex@example.com is 92% full.",
+                    "alex@example.com ist zu 92 % voll.",
+                ),
+                APP_NAME,
+                "2026-10-23T07:00:00Z",
+            ),
+            notice(
+                ("Shared with you", "Mit Ihnen geteilt"),
+                ("", ""),
+                "Contacts",
+                "2026-10-24T15:58:30Z",
             ),
         ]
     }
@@ -1450,6 +1642,8 @@ pub(super) mod tests {
                     net,
                     "Multi-factor authentication reset",
                 ),
+                ("digest", net, "Your Roedy Hub digest"),
+                ("digest_instant", net, "Invitation: Team meeting"),
                 ("system_test", net, "Test email from Roedy Hub"),
             ];
             let expected: Vec<_> = expected

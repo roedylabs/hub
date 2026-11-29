@@ -1,9 +1,9 @@
 /**
  * Account › Notifications against `GET`/`PUT notifications/settings`: per
  * source (the hub, then the user's apps with topics) the topics with the
- * user's channels. Only the bell (`app`) can be switched yet; email and push
- * come with milestone 10.2 and are kept as they are when the bell changes.
- * Locked channels (the hub's security topic) cannot be switched.
+ * user's channels – the bell (`app`), email and push, each switched on its
+ * own. Locked channels (the hub's security topic: bell and email) cannot be
+ * switched.
  *
  * A switch changes at once; the server answers with the whole settings,
  * which replace the shown ones. Changes go out one after the other, so that
@@ -15,6 +15,9 @@ import { api, loadFailText, Loading, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 
 export type Channel = 'app' | 'email' | 'push';
+
+/** The channels in the order the page shows them. */
+export const CHANNELS: readonly Channel[] = ['app', 'email', 'push'];
 
 export interface NotificationTopic {
   id: string;
@@ -72,18 +75,17 @@ export class NotificationSettings {
     void this.load();
   }
 
-  /** Whether the topic reaches the bell. */
-  static atBell(topic: NotificationTopic): boolean {
-    return topic.channels.includes('app');
+  /** Whether the user gets the topic on `channel`. */
+  static has(topic: NotificationTopic, channel: Channel): boolean {
+    return topic.channels.includes(channel);
   }
 
-  /** Switches the bell for a topic of `app` (`null`: the hub). */
-  toggle(app: string | null, topic: NotificationTopic): void {
-    if (topic.locked.includes('app')) return;
-    const on = !NotificationSettings.atBell(topic);
-    const channels: Channel[] = on
-      ? [...topic.channels.filter((c) => c !== 'app'), 'app']
-      : topic.channels.filter((c) => c !== 'app');
+  /** Switches `channel` for a topic of `app` (`null`: the hub); locked channels stay. */
+  toggle(app: string | null, topic: NotificationTopic, channel: Channel): void {
+    if (topic.locked.includes(channel)) return;
+    const on = !NotificationSettings.has(topic, channel);
+    const others = topic.channels.filter((c) => c !== channel);
+    const channels: Channel[] = CHANNELS.filter((c) => (c === channel ? on : others.includes(c)));
     // At once on the page; the answer replaces it.
     topic.channels = channels;
     const seq = ++this.#seq;

@@ -30,8 +30,9 @@
 
   Taken over from Roedy Mail (`apps/web/src/routes/+layout.svelte`) without
   the mailbox (sidebar, tab bar, search, notifications, apps, mail accounts),
-  the splash screen, push, the command palette and keyboard shortcuts, and
-  the swipe gestures of the shell.
+  the splash screen, the push dialog, the command palette and keyboard
+  shortcuts, and the swipe gestures of the shell. With a session, a browser
+  with push registers again (`#lib/push.svelte.ts`).
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
@@ -91,6 +92,7 @@
   } from '#lib/settings-nav.ts';
   // Registers what happens when the session ends in another tab or from outside.
   import '#lib/state/account.ts';
+  import { push } from '#lib/push.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
   import { guest } from '#lib/state/guest.svelte.ts';
@@ -100,10 +102,14 @@
   // An error the gateway answered with: the page shows it without loading anything else.
   const gatewayError = gatewayErrorIn();
 
-  /** Session, then the account's settings (theme, language); without them the defaults apply. */
+  /**
+   * Session, then the account's settings (theme, language); without them the defaults apply. A browser with push
+   * registers again for this session (`push.resume`).
+   */
   async function start(): Promise<void> {
     await session.load();
     if (session.authed) await prefs.load().catch(() => {});
+    if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
   }
 
   $effect(() => {

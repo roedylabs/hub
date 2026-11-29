@@ -2,7 +2,8 @@
  * State module `prefs`: the account's settings with the names and values the
  * server stores (`GET`/`PUT settings`: colour scheme, accent, font size,
  * density, animations, language, region, time zone, formats, confirmations,
- * undo delay, keyboard shortcuts, developer mode; `RESET0` holds the
+ * undo delay, keyboard shortcuts, developer mode, and the delivery of
+ * notifications – email digest and quiet hours; `RESET0` holds the
  * defaults, the choices come from `@roedy/ui`'s `prefs.ts`).
  *
  * After sign-in `load()` loads `GET settings`. `set()` changes locally at once
@@ -65,6 +66,15 @@ import { session } from '#lib/state/session.svelte.ts';
 /** Language setting: a UI language or `system` (follows the browser, `browserLang()`). */
 export type LangChoice = Lang | 'system';
 
+/** How notifications by email arrive: each on its own, or as a digest daily or on Mondays at 07:00. */
+export type EmailDigest = 'instant' | 'daily' | 'weekly';
+export const EMAIL_DIGESTS: readonly EmailDigest[] = ['instant', 'daily', 'weekly'];
+
+/** A time of day as the server takes it, `HH:MM` (24 hours). */
+export function isClock(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
 export interface Settings {
   /** `null`: no choice yet, the system's color scheme applies. */
   mode: ModeName | null;
@@ -88,6 +98,12 @@ export interface Settings {
   undo_delay: UndoDelay;
   shortcuts: boolean;
   developer: boolean;
+  /** Notifications by email (Account › Notifications). */
+  email_digest: EmailDigest;
+  /** No email and push (but security) from `quiet_from` to `quiet_to` in the account's time zone. */
+  quiet_hours: boolean;
+  quiet_from: string;
+  quiet_to: string;
 }
 
 /** The four formats; `null` in `Settings` means automatic. */
@@ -117,6 +133,10 @@ export const RESET0: Readonly<Settings> = Object.freeze({
   undo_delay: DEFAULT_PREFS.undo_delay,
   shortcuts: DEFAULT_PREFS.shortcuts,
   developer: DEFAULT_PREFS.developer,
+  email_digest: 'daily',
+  quiet_hours: false,
+  quiet_from: '22:00',
+  quiet_to: '07:00',
 });
 
 /** Choices of the formats, for `knownSettings`. */
@@ -158,6 +178,11 @@ export function knownSettings(settings: Partial<Record<keyof Settings, unknown>>
     known.accent = accent as AccentChoice | null;
   }
   if (lang === 'system' || (typeof lang === 'string' && isLocale(lang))) known.lang = lang;
+  const { email_digest, quiet_hours, quiet_from, quiet_to } = settings;
+  if (EMAIL_DIGESTS.includes(email_digest as EmailDigest)) known.email_digest = email_digest as EmailDigest;
+  if (typeof quiet_hours === 'boolean') known.quiet_hours = quiet_hours;
+  if (isClock(quiet_from)) known.quiet_from = quiet_from;
+  if (isClock(quiet_to)) known.quiet_to = quiet_to;
   return known;
 }
 

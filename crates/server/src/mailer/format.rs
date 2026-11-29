@@ -11,7 +11,7 @@ use jiff::{Timestamp, tz::TimeZone};
 
 pub use crate::api::sessions::short_ip;
 use crate::{
-    i18n::{t, tf},
+    i18n::{plural, t, tf},
     settings::{DateFormat, Language, TimeFormat},
 };
 
@@ -121,6 +121,24 @@ impl Format {
     }
 }
 
+/// How long ago `at` was at `now`, in words: "just now", "5 minutes ago",
+/// up to 47 hours in hours, then in days (the digest).
+pub fn ago(at: Timestamp, now: Timestamp, lang: Language) -> String {
+    let minutes = (now.as_millisecond() - at.as_millisecond()).div_euclid(60_000);
+    let hours = minutes.div_euclid(60);
+    let days = hours.div_euclid(24);
+    let count = |key, n: i64| plural(lang, key, u64::try_from(n).unwrap_or(0), &[]);
+    if minutes < 1 {
+        t(lang, "format.ago.now").to_owned()
+    } else if minutes < 60 {
+        count("format.ago.minutes", minutes)
+    } else if hours < 48 {
+        count("format.ago.hours", hours)
+    } else {
+        count("format.ago.days", days)
+    }
+}
+
 /// Time zone as IANA name; unknown ones get the default (and without the
 /// default UTC).
 pub fn named_zone(name: &str) -> TimeZone {
@@ -154,6 +172,23 @@ mod tests {
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn ago_in_words() {
+        let now = at("2026-10-24T16:00:00Z");
+        let ago_at = |when: &str| ago(at(when), now, Language::English);
+        assert_eq!(ago_at("2026-10-24T15:59:00.001Z"), "just now");
+        assert_eq!(ago_at("2026-10-24T15:59:00Z"), "1 minute ago");
+        assert_eq!(ago_at("2026-10-24T15:01:00Z"), "59 minutes ago");
+        assert_eq!(ago_at("2026-10-24T15:00:00Z"), "1 hour ago");
+        assert_eq!(ago_at("2026-10-24T11:00:00Z"), "5 hours ago");
+        assert_eq!(ago_at("2026-10-22T16:00:01Z"), "47 hours ago");
+        assert_eq!(ago_at("2026-10-22T16:00:00Z"), "2 days ago");
+        assert_eq!(
+            ago(at("2026-10-16T16:00:00Z"), now, Language::German),
+            "vor 8 Tagen"
+        );
     }
 
     #[test]

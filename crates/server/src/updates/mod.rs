@@ -47,6 +47,7 @@ use crate::{
             update_sources::{self, Row},
         },
     },
+    notifications,
     stalwart::outbound,
 };
 
@@ -329,11 +330,12 @@ pub async fn check(state: &AppState, all: bool) -> anyhow::Result<usize> {
         results.push((source, result));
     }
     let count = results.len();
-    db::call(&state.db, move |conn| {
+    let reached: Vec<String> = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         let at = Timestamp::now().to_string();
+        let mut reached = Vec::new();
         for (source, result) in &results {
-            record(&tx, source, result.clone(), &at)?;
+            reached.extend(record(&tx, source, result.clone(), &at)?);
         }
         let keep: Vec<String> = products(&tx)?
             .iter()
@@ -341,44 +343,51 @@ pub async fn check(state: &AppState, all: bool) -> anyhow::Result<usize> {
             .collect();
         update_sources::retain(&tx, &keep)?;
         tx.commit()?;
-        Ok(())
+        Ok(reached)
     })
     .await?;
+    for admin in reached {
+        state.notifier.changed(&admin);
+    }
     Ok(count)
 }
 
-/// Records the result of a check of `source` and reports a new version in
-/// the audit log once per version: per product that is behind on it.
+/// Records the result of a check of `source` and reports a new version once
+/// per version: per product that is behind on it, in the audit log and to
+/// the administrators (`notifications::update_available`, topic `updates`).
+/// Returns the administrators whose bell got it, for waking their streams
+/// after the commit.
 pub fn record(
     conn: &Connection,
     source: &UpdateSource,
     result: Result<Option<Release>, Failure>,
     at: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<String>> {
     let key = key(source);
     let release = match result {
         Ok(release) => release,
         Err(failure) => {
             update_sources::failed(conn, &key, failure.code(), at)?;
-            return Ok(());
+            return Ok(Vec::new());
         }
     };
     let (latest, notes) = release.map_or((None, None), |r| (Some(r.version), r.notes_url));
     update_sources::succeeded(conn, &key, latest.as_deref(), notes.as_deref(), at)?;
     let Some(latest) = latest else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let notified = update_sources::all(conn)?
         .remove(&key)
         .and_then(|row| row.notified_version);
     if notified.is_some_and(|notified| !newer(&latest, &notified)) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let behind: Vec<Product> = products(conn)?
         .into_iter()
         .filter(|product| product.source.as_ref().is_some_and(|s| self::key(s) == key))
         .filter(|product| newer(&latest, &product.version))
         .collect();
+    let mut reached = Vec::new();
     for product in &behind {
         let target = product.app.as_ref().map_or("hub", |app| app.slug.as_str());
         audit_log::insert(
@@ -387,11 +396,16 @@ pub fn record(
                 .target(target)
                 .details(json!({ "name": product.name_en(), "version": latest })),
         )?;
+        for admin in notifications::update_available(conn, &product.name, &latest)? {
+            if !reached.contains(&admin) {
+                reached.push(admin);
+            }
+        }
     }
     if !behind.is_empty() {
         update_sources::set_notified(conn, &key, &latest)?;
     }
-    Ok(())
+    Ok(reached)
 }
 
 /// A newer version of an app (`GET admin/apps` › `update`).
@@ -515,7 +529,14 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
-    use crate::db::repo::{apps::tests::manifest, users::tests::conn};
+    use crate::db::repo::{
+        apps::tests::manifest,
+        notifications as bell,
+        users::{
+            Role,
+            tests::{add, conn},
+        },
+    };
 
     fn release(version: &str) -> Option<Release> {
         Some(Release {
@@ -582,10 +603,28 @@ mod tests {
         );
         pair(&conn, "notes", None);
 
+        let admin = add(&conn, "alex", "alex@example.com", Role::Admin);
+        let user = add(&conn, "kim", "kim@example.com", Role::User);
+
         // Installed 1.0.0: nothing to report.
-        record(&conn, &mail, Ok(release("1.0.0")), "t1").unwrap();
+        assert!(
+            record(&conn, &mail, Ok(release("1.0.0")), "t1")
+                .unwrap()
+                .is_empty()
+        );
         assert!(reported(&conn).is_empty());
-        record(&conn, &mail, Ok(release("1.1.0")), "t2").unwrap();
+        // Both installations are behind; the administrator's bell gets one
+        // notification each, other users none.
+        assert_eq!(
+            record(&conn, &mail, Ok(release("1.1.0")), "t2").unwrap(),
+            std::slice::from_ref(&admin)
+        );
+        let shown = bell::list(&conn, &admin, None, 10).unwrap();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].topic, "updates");
+        assert_eq!(shown[0].link.as_deref(), Some("/admin/updates"));
+        assert!(shown[0].body.as_deref().unwrap().contains("1.1.0"));
+        assert!(bell::list(&conn, &user, None, 10).unwrap().is_empty());
         assert_eq!(
             reported(&conn),
             [

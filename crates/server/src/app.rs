@@ -57,6 +57,7 @@ use crate::{
         templates::{Accent, Brand, MAIL_LOGO_PATH, Plate},
     },
     notifications::Notifier,
+    push::Push,
     rate_limit::RateLimiter,
     setup_token,
     signing::{self, KeyStore},
@@ -124,6 +125,9 @@ pub struct AppState {
     pub notifier: Arc<Notifier>,
     /// The update check (`updates`).
     pub updates: Arc<Updates>,
+    /// Web push: the client for the push services and the VAPID key
+    /// (`push`).
+    pub push: Arc<Push>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
     pub background: Background,
@@ -211,6 +215,7 @@ impl AppState {
             stalwart: Arc::new(Stalwart::new()?),
             notifier: Arc::default(),
             updates: Arc::new(Updates::new(config)?),
+            push: Arc::new(Push::new()?),
             tls: None,
             background: Background::default(),
         })

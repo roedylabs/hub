@@ -6,8 +6,9 @@
 //! health checks of the apps, the end of the streams of ended sessions, the
 //! retention of the events, the renewal of the TLS certificate and the
 //! Stalwart jobs: the servers' diagnosis, the early token refresh and the
-//! storage check, the retention of the notifications, and the update check.
-//! The event delivery itself runs apart from these (`events::start`).
+//! storage check, the retention of the notifications and their delivery by
+//! email and web push, and the update check. The event delivery itself runs
+//! apart from these (`events::start`).
 
 pub mod audit_retention;
 pub mod certificate_renewal;
@@ -15,7 +16,9 @@ pub mod event_retention;
 pub mod gateway_streams;
 pub mod health_poll;
 pub mod key_rotation;
+pub mod notification_mailer;
 pub mod notification_retention;
+pub mod push_sender;
 pub mod quota_check;
 pub mod scheduler;
 pub mod server_probe;
@@ -42,6 +45,8 @@ pub fn start(state: &AppState) -> Scheduler {
             token_refresh::job(),
             quota_check::job(),
             notification_retention::job(),
+            notification_mailer::job(),
+            push_sender::job(),
             update_check::job(),
         ],
     )

@@ -82,8 +82,8 @@ pub struct Topic {
     pub channels: Vec<Channel>,
 }
 
-/// A way a notification reaches the user. Only `app` (the bell) is
-/// delivered yet; `email` and `push` are kept for the user's settings.
+/// A way a notification reaches the user: the bell, email (on its own or in
+/// the user's digest) or web push to the user's browsers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
