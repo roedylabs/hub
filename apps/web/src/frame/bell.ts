@@ -729,12 +729,18 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#renderHead();
     if (hadFocus) this.#pop.focus();
     const sent = ++this.#reads;
+    const covered = new Set(view.items.map((n) => n.id));
     try {
       const response = await request(READ_URL, { method: 'POST', body: JSON.stringify({ all: true }) });
       const unread = response.ok ? ((await response.json()) as { unread?: unknown }).unread : null;
       if (typeof unread === 'number') {
         this.#serverCount(unread);
         this.#allReadUpTo = Math.max(this.#allReadUpTo, sent);
+        // Read again what a read that failed meanwhile showed as unread; newer ones stay as they are.
+        const now = this.#view;
+        const stale = now.kind === 'ready' ? now.items.filter((n) => !n.read && covered.has(n.id)) : [];
+        for (const item of stale) item.read = true;
+        if (stale.length > 0 && this.#open) this.#render('keep');
       } else void this.refresh();
     } catch {
       void this.refresh();

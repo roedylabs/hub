@@ -349,6 +349,39 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).map((r) => r.className + (r.querySelector('.dot') ? '+dot' : ''))).toEqual(['row', 'row']);
   });
 
+  it('a read that fails before the answer of a later "mark all as read" ends read', async () => {
+    const two = {
+      ...LIST,
+      notifications: LIST.notifications.slice(0, 2).map((n) => ({ ...n, link: null })),
+      unread: 2,
+    };
+    const answers: ((reply: Response) => void)[] = [];
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') return new Promise<Response>((resolve) => answers.push(resolve));
+      return fetch.mock.calls.length === 1
+        ? Promise.resolve(new Response(JSON.stringify(two), { status: 200 }))
+        : Promise.resolve(new Response(null, { status: 500 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[0]!.querySelector<HTMLElement>('button.open')!.click();
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    // The read fails first (its refresh fails too): unread again for now.
+    answers[0]!(new Response(null, { status: 500 }));
+    await settle();
+    expect(rows(bell)[0]!.classList.contains('unread')).toBe(true);
+    // "Mark all as read" goes through: it covered that one.
+    answers[1]!(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
+    await settle();
+    expect(bell.unread).toBe(0);
+    // Also when the list is built again (reopened before it is stale).
+    toggle(bell).click();
+    toggle(bell).click();
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(rows(bell).map((r) => r.className + (r.querySelector('.dot') ? '+dot' : ''))).toEqual(['row', 'row']);
+  });
+
   it('a failed read sent after "mark all as read" stays retryable', async () => {
     const one = { ...LIST, notifications: [{ ...LIST.notifications[1]!, link: null }], unread: 1 };
     const fresh = {
