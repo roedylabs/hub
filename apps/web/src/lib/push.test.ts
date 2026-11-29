@@ -388,12 +388,13 @@ describe('signing out meanwhile', () => {
     let releaseDelete: () => void = () => {};
     const removal = new Promise<void>((resolve) => (releaseDelete = resolve));
     const { calls } = mockApi({
-      'GET push/vapid-public-key': [{ body: { key: KEY } }, { body: { key: KEY } }],
+      'GET push/vapid-public-key': [{ body: { key: KEY } }, { body: { key: KEY } }, { body: { key: KEY } }],
       'POST push/subscriptions': [
         async () => {
           await post;
           return { body: entry() };
         },
+        { body: entry() },
         { body: entry() },
       ],
       'DELETE push/subscriptions/s1': [
@@ -413,7 +414,12 @@ describe('signing out meanwhile', () => {
     browser.store.set(OWNER_KEY, 'u2');
     releaseDelete();
     await Promise.all([stale, resumed]);
-    await vi.waitFor(() => expect(push.status).toBe('active'));
+    // Three registrations: the stale one, u2's, and the repair after the DELETE; wait for the repair to finish.
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(3));
+    // Let the repair's answer land, then check nothing failed after it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(push.status).toBe('active');
+    expect(calls.filter((c) => c.path === 'push/vapid-public-key')).toHaveLength(3);
     const methods = calls.map((c) => c.method);
     expect(methods.lastIndexOf('POST')).toBeGreaterThan(methods.indexOf('DELETE'));
     expect(browser.unsubscribe).not.toHaveBeenCalled();
