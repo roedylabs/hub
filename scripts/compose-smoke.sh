@@ -188,7 +188,9 @@ original=$(token)
 check "setup token before the backup" [ -n "$original" ]
 compose stop roedy-hub >/dev/null
 docker run --rm -v "$volume:/data:ro" -v "$backup:/backup" "$alpine" \
-  tar -czf /backup/hub.tar.gz -C /data --exclude=./secret.key .
+  tar -czf /backup/hub.tar.gz -C /data --exclude=./secret.key --exclude=./backups .
+# A backup of the hub's own, which the restore leaves in place.
+docker run --rm -v "$volume:/data" "$alpine" sh -c 'mkdir -p /data/backups && echo kept >/data/backups/marker'
 # Another database: the hub starts with a new token.
 docker run --rm -v "$volume:/data" "$alpine" sh -c 'rm -f /data/roedy.sqlite3 /data/roedy.sqlite3-wal /data/roedy.sqlite3-shm'
 compose start roedy-hub >/dev/null
@@ -213,6 +215,8 @@ check "the data is unchanged after a failed restore" [ "$(token)" = "$other" ]
 check "restore.sh restores the backup" restore "$backup/hub.tar.gz"
 healthy
 check "the original database after the restore" [ "$(token)" = "$original" ]
+check "the hub's backups stay after the restore" \
+  docker run --rm -v "$volume:/data:ro" "$alpine" grep -q kept /data/backups/marker
 # One restore at a time: a held lock refuses a second one before any change.
 mkdir deploy/.roedy-restore.lock
 test_lock=deploy/.roedy-restore.lock

@@ -41,7 +41,7 @@ pub const PASSWORD: &str = "Summer2026!";
 pub const CLIENT: [u8; 4] = [203, 0, 113, 7];
 
 pub struct Env {
-    _tmp: tempfile::TempDir,
+    pub tmp: tempfile::TempDir,
     pub state: AppState,
 }
 
@@ -52,16 +52,21 @@ pub fn fast_hasher() -> Arc<Hasher> {
 pub async fn env() -> Env {
     let tmp = tempfile::tempdir().unwrap();
     let conn = db::open(tmp.path()).unwrap();
+    // The data directory is the database's: backups go there too.
+    let config = Config {
+        data_dir: tmp.path().to_owned(),
+        ..Config::default()
+    };
     let mut state = AppState::new(
         Db::from(conn),
         Arc::new(WebAssets::None),
-        &Config::default(),
+        &config,
         Url::parse("https://app.example.com").unwrap(),
         SecretKey::random().unwrap(),
     )
     .unwrap();
     state.hasher = fast_hasher();
-    Env { _tmp: tmp, state }
+    Env { tmp, state }
 }
 
 impl Env {

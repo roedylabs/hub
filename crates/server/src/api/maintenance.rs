@@ -12,15 +12,17 @@
 //!   (`maintenance.off`), and a changed notice or end while on
 //!   (`maintenance.update`) – what people see.
 //! - `GET admin/storage`: the database's size and its free space in bytes,
-//!   and the last compaction.
+//!   the last compaction, and the backups' size and count
+//!   (`api::backups`).
 //! - `POST admin/storage/compact`: "Compact" (`VACUUM`), plus `freed`, the
 //!   bytes it gave back (`null` while SQLite's checkpoint was blocked). It returns the free space to the file system: the
 //!   hub deletes delivered events, ended sessions and old audit entries
 //!   every day, and SQLite keeps their pages for later.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/maintenance.rs`) with
-//! texts per language and the expected end, without the backups (milestone
-//! 11.4), the logo's share of the storage and the browsers' cache version.
+//! texts per language and the expected end, without the logo's share of the
+//! storage and the browsers' cache version; the backups are in
+//! `api::backups`.
 
 use axum::{
     Json, Router,
@@ -207,20 +209,46 @@ struct Storage {
     free: i64,
     /// Last compaction (RFC 3339).
     compacted_at: Option<String>,
+    /// All backups together (`api::backups`).
+    backups: BackupUsage,
+}
+
+/// Size in bytes and count of the backups.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+struct BackupUsage {
+    size: u64,
+    count: usize,
+}
+
+impl BackupUsage {
+    /// Reads the backup directory on a blocking thread of its own; an
+    /// unreadable directory counts as none (and is logged).
+    async fn read(state: &AppState) -> Self {
+        let backups = state.backups.clone();
+        match db::blocking(move || Ok(backups.usage()?)).await {
+            Ok((size, count)) => Self { size, count },
+            Err(error) => {
+                tracing::warn!("backup directory not readable: {error:#}");
+                Self::default()
+            }
+        }
+    }
 }
 
 impl Storage {
-    fn load(conn: &Connection) -> anyhow::Result<Self> {
+    fn load(conn: &Connection, backups: BackupUsage) -> anyhow::Result<Self> {
         Ok(Self {
             database: db::size(conn)?,
             free: db::free(conn)?,
             compacted_at: instance::load(conn, COMPACTED_AT, |_| None)?.flatten(),
+            backups,
         })
     }
 }
 
 async fn storage(State(state): State<AppState>, _: AdminUser) -> Result<Json<Storage>, ApiError> {
-    let storage = db::call(&state.db, |conn| Storage::load(conn)).await?;
+    let backups = BackupUsage::read(&state).await;
+    let storage = db::call(&state.db, move |conn| Storage::load(conn, backups)).await?;
     Ok(Json(storage))
 }
 
@@ -242,6 +270,7 @@ async fn compact(
     AdminUser(user): AdminUser,
     ip: ClientIp,
 ) -> Result<Json<Compacted>, ApiError> {
+    let backups = BackupUsage::read(&state).await;
     let storage = db::call(&state.db, move |conn| {
         let before = db::size(conn)?;
         let returned = db::compact(conn)?;
@@ -255,7 +284,7 @@ async fn compact(
         )?;
         tx.commit()?;
         Ok(Compacted {
-            storage: Storage::load(conn)?,
+            storage: Storage::load(conn, backups)?,
             freed,
         })
     })

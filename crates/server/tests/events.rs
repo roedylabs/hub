@@ -1,8 +1,8 @@
 //! Events over real connections with the example app: which change gives
 //! which event to which app, delivery in order with backoff (app down, 5xx,
 //! timeout), giving up and resuming, redelivery, catching up with `410`,
-//! the example's checks of forged events, switching an app off and on and
-//! the removal of an app.
+//! the example's checks of forged events, switching an app off and on, the
+//! removal of an app, and the reconciliation after a restore.
 //!
 //! The delivery here looks again only after 30 s without a wake-up, so
 //! every event that arrives sooner shows the wake-up after the commit.
@@ -829,6 +829,58 @@ async fn a_gap_in_the_delivery_makes_the_app_catch_up() {
         arrived(example, 3, 2).await,
         [of_user("user.locked", &eva), of_user("user.unlocked", &eva)]
     );
+}
+
+/// A restore resets the hub's numbering to nothing: the stream jumps past
+/// the highest `seq` given out, `hub.restored` follows the gap, and the app
+/// catches up, gets `410` and reconciles.
+#[tokio::test]
+async fn a_restore_makes_the_apps_reconcile() {
+    let hub = hub().await;
+    let example = &hub.example;
+    arrived(example, 0, 3).await;
+    let reply = hub.admin(Method::POST, "/admin/backups", None).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let id = reply.json()["id"].as_str().unwrap().to_owned();
+    // Since the backup: event 4, which the backup does not know.
+    let eva = hub.user_id("eva").await;
+    hub.admin(Method::POST, &format!("/users/{eva}/lock"), None)
+        .await;
+    assert_eq!(arrived(example, 3, 1).await, [of_user("user.locked", &eva)]);
+    // Max's session ends with the restore.
+    hub.env.session_for("max").await;
+    let max = hub.user_id("max").await;
+    let reply = hub
+        .admin(
+            Method::PUT,
+            "/admin/maintenance",
+            Some(json!({ "on": true })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    let reply = hub
+        .admin(Method::POST, &format!("/admin/backups/{id}/restore"), None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // 5 stays empty; 6 shows the gap, the catch-up answers 410 after 5; then
+    // the end of the sessions the restore ended (Anna's stays).
+    let after = arrived(example, 4, 3).await;
+    assert_eq!(after[0], ("hub.restored".to_owned(), json!({})));
+    assert!(revoked(&after[1], &max, "revoked"), "{after:?}");
+    assert_eq!(after.len(), 2);
+    assert_eq!(example.resumed_after(), Some(5));
+    // The acknowledgement is recorded after the app has processed it.
+    until_async("the last acknowledgement", || async {
+        hub.state(&hub.app_id).await.delivered_seq == 7
+    })
+    .await;
+    assert_eq!(hub.state(&hub.app_id).await.last_seq, 7);
+    // The app still reaches the hub with its secret, and the restored state
+    // has Eva unlocked.
+    let user = example.user(&eva).await.unwrap();
+    assert_eq!(user.status, "active");
 }
 
 #[tokio::test]

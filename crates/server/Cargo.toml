@@ -28,6 +28,10 @@ chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["
 clap = { version = "4.6.7", features = ["derive"] }
 figment = { version = "0.10.19", features = ["env"] }
 getrandom = "0.4.3"
+# Backups (`backups::archive`): gzip with flate2's Rust backend, already in
+# the tree through png (resvg); Roedy Mail packs with zstd, which would add
+# C code.
+flate2 = "1.1.11"
 # The notification stream (`api::notifications`, `stream::unfold` for the
 # Server-Sent Events); already in the tree through axum and hyper.
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
@@ -62,9 +66,11 @@ percent-encoding = "2.3.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 roedy-hub-contract = { path = "../contract" }
 roedy-jmap = { path = "../jmap" }
+# `backup`: SQLite's online backup API for backups and restores
+# (`db::snapshot`, `db::copy`), part of the bundled SQLite.
 # `hooks`: the update hook wakes the event delivery right after a new event
 # (`events::delivery`); no further code, only SQLite's own hook API.
-rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.43.0", features = ["backup", "bundled", "hooks"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 # Built-in TLS (`tls`): ECDSA P-256 keys and signatures for the own ACME
@@ -78,6 +84,9 @@ rust-embed = { version = "8.13.0", features = ["debug-embed", "deterministic-tim
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
+# Backups (`backups::archive`): the archive with the manifest and the
+# database, as in Roedy Mail; without `xattr`. New in the tree with filetime.
+tar = { version = "0.4.46", default-features = false }
 # Authenticator apps (`auth::totp`): RFC 6238 and otpauth URIs as in Roedy Mail.
 totp-rs = { version = "6.0.0", default-features = false, features = ["otpauth"] }
 tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

@@ -149,6 +149,7 @@ mod tests {
                 "password_resets",
                 "push_subscriptions",
                 "recovery_codes",
+                "removed_app_seqs",
                 "schema_migrations",
                 "sessions",
                 "signing_keys",

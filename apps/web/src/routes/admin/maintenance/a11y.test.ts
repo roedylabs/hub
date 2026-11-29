@@ -1,7 +1,8 @@
 /**
  * axe-core over Administration › Maintenance in every state (off, on with a
- * notice and end, unsaved changes, field errors, failed load), desktop and
- * mobile, light and dark. Colour contrast is left to the browser audit
+ * notice and end, unsaved changes, field errors, failed load), with backups
+ * (restore locked while off) and without, desktop and mobile, light and
+ * dark. Colour contrast is left to the browser audit
  * (scripts/a11y/audit.mjs).
  */
 import { fireEvent, screen } from '@testing-library/svelte';
@@ -26,7 +27,22 @@ const ON: MaintenanceMode = {
   until: new Date(Date.now() + 3_600_000).toISOString(),
   since: new Date().toISOString(),
 };
-const STORAGE = { database: 5_000_000, free: 100_000, compacted_at: '2026-11-01T10:00:00Z' };
+const STORAGE = {
+  database: 5_000_000,
+  free: 100_000,
+  compacted_at: '2026-11-01T10:00:00Z',
+  backups: { size: 2_000_000, count: 2 },
+};
+const BACKUPS = {
+  backups: [
+    { id: '01KB0000000000000000000002', at: '2026-11-28T09:15:00Z', size: 1_200_000, auto: false },
+    { id: '01KB0000000000000000000001', at: '2026-11-27T03:00:00Z', size: 800_000, auto: true },
+  ],
+  auto: true,
+  every: 'daily',
+  keep: 30,
+  next_at: '2026-11-29T03:00:00Z',
+};
 
 type State = 'off' | 'on' | 'dirty' | 'errors' | 'failed';
 
@@ -37,6 +53,8 @@ async function show(state: State) {
       'GET admin/maintenance': [
         state === 'failed' ? { status: 500, body: { error: 'internal' } } : { body: state === 'off' ? OFF : ON },
       ],
+      // Without backups in the state with errors, so that the empty list is covered too.
+      'GET admin/backups': [{ body: state === 'errors' ? { ...BACKUPS, backups: [], auto: false } : BACKUPS }],
       'GET admin/storage': [{ body: STORAGE }],
     },
   });

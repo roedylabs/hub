@@ -40,6 +40,7 @@ use crate::{
     api::{self, health},
     apps::{self, AppTable},
     auth::{challenge::Challenges, password::Hasher},
+    backups::Backups,
     config::{Config, TrustProxy},
     crypto::SecretKey,
     db::{self, Db},
@@ -128,6 +129,9 @@ pub struct AppState {
     /// Web push: the client for the push services and the VAPID key
     /// (`push`).
     pub push: Arc<Push>,
+    /// The backups in the data directory and the lock that lets one backup
+    /// or restore run at a time (`backups`).
+    pub backups: Arc<Backups>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
     pub background: Background,
@@ -216,6 +220,7 @@ impl AppState {
             notifier: Arc::default(),
             updates: Arc::new(Updates::new(config)?),
             push: Arc::new(Push::new()?),
+            backups: Arc::new(Backups::new(&config.data_dir)),
             tls: None,
             background: Background::default(),
         })
@@ -353,6 +358,13 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let db = Db::from(conn);
 
     let mut state = AppState::new(db.clone(), web, &config, public_url, secrets)?;
+    // Before the jobs: nothing uses intermediate backup files yet.
+    let backups = state.backups.clone();
+    db::blocking(move || {
+        backups.sweep();
+        Ok(())
+    })
+    .await?;
     let instance = state.instance.clone();
     db::call(&db, move |conn| instance.load(conn))
         .await

@@ -768,9 +768,10 @@ and GeoIP are milestones now (§ 9.6). Moving Mail's users into the hub is no
 longer a goal (decided on 2026-11-28): the standalone Roedy Mail is archived,
 the new Mail starts on the hub, and the mail itself stays in Stalwart.
 
-- **Restoring an older backup** leaves the apps' event position ahead of the
-  hub's numbering (`docs/ops.md` › Backup and restore); the hub could
-  announce a new stream (e.g. an epoch in the events) so that apps reset it.
+- **Restoring with `deploy/restore.sh`** (the hub stopped) still leaves the
+  apps' event position ahead of the hub's numbering; the restore in the app
+  solves it (11.4), the script cannot see the live state. A marker in the
+  data directory that the next start turns into the same gap would cover it.
 - **The new Roedy Mail** pairs like the example app: `deploy/compose.yml`
   passes the hub's address and the pairing code as `ROEDY_HUB_INTERNAL_URL`
   and `ROEDY_PAIRING_CODE`, and the profile `mail` starts the new image
@@ -903,7 +904,7 @@ its milestone. **Mail:** stays in the app.
 | Web push: VAPID, encryption, subscriptions, the service worker's notifications | `push/*`, `api/push`, `jobs/push_sender`, `db/repo/push_subscriptions`, `service-worker`, `lib/push.svelte.ts`, `PushDialog` | Shared, 10.2 (done) |
 | Maintenance mode, storage and "Compact", banner (notice bar) | `web/maintenance`, `api/maintenance`, `api/instance` (banner), `NoticeBar`, `admin/{maintenance,banner}` | Shared, 11 (done) |
 | Update check | `updates/*`, `jobs/update_check`, `api/updates`, `admin/updates` | Shared, 11 (done) |
-| Backups in the app | `backups/*`, `api/backups`, `jobs/backup` | Shared, 11 (the hub's own data) |
+| Backups in the app | `backups/*`, `api/backups`, `jobs/backup` | Shared, 11 (the hub's own data, done) |
 | GeoIP | `geoip`, `jobs/geoip_reload` | Shared, 11 |
 | Template preview for Administration › Email | `mailer/preview` | Shared, later (no milestone) |
 | Mailboxes, threads, lists, message view, rendering and sanitizing, external content | `lib/mail/*`, `lib/state/{mailboxes,threads,message,list-view,folders}`, `MailList*`, `MessageView`, `FolderTree` | Mail |
@@ -1289,6 +1290,38 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        `@roedy/ui`'s `SettingsNav`), a chip "Update x.y.z" in Administration
        › Apps and the newest version on the app's page. Tests and e2e run
        with the check off or against a fake. docs/ops.md › Update check.
-    4. [ ] **Backups in the app** – the hub's database.
+    4. [x] **Backups in the app** – the hub's database.
+       Done: Mail's backups (`backups/*`, `api/backups`, `jobs/backup`)
+       for the hub's own database under Administration › Maintenance ›
+       Backups: daily or weekly with retention of 7, 30 or 90 days (in
+       `app_settings`), "Back up now", list, download and
+       delete; the files in `/data/backups` are the list. A `.tar.gz` with
+       the database (SQLite's online backup API) and `manifest.json` with an
+       HMAC of the instance key; `secret.key` never goes in, and only
+       backups of this installation restore. The layout is the one
+       `deploy/restore.sh` unpacks, which now keeps `backups/` and leaves
+       out the manifest. Restore in the app as in Mail: only in maintenance
+       mode (`409 maintenance_required`, also when it went off meanwhile),
+       after a confirmation with a typed word, without a restart; the copy
+       is checked and migrated before it replaces the live database in one
+       step, and the in-memory state follows. Unlike Mail it keeps what
+       runs the installation: the audit log, maintenance mode and the
+       schedule, signing keys, TLS, the pairing of apps and the Stalwart
+       tokens of accounts in both; deletions stay final and users created
+       since the backup count as deleted. The open point of the apps'
+       event position is solved for it: every paired app's `seq` jumps past
+       the highest given out (removed apps keep theirs in
+       `removed_app_seqs`, in `0001_init.sql`) and continues with
+       `hub.restored` and a `session.revoked` per session the restore ended
+       (contract § 10.1, § 10.2), so the app catches up, gets `410` and
+       reconciles. Scheduled backups list the directory off the database
+       thread, prune with the retention saved at that moment, and only
+       after the directory was synced.
+       Audit `backups.create`, `.auto`, `.failed`, `.download`, `.delete`,
+       `.restore`, `.schedule`; the backups' share under Storage. No
+       notification for a failed backup yet (Mail had a system notice; a
+       topic for the bell is a follow-up). New dependency: `tar` (Mail's);
+       gzip with flate2, already in the tree, instead of Mail's zstd.
+       docs/ops.md › Backup and restore.
     5. [ ] **GeoIP** – places for sessions, the audit log and security
        notices.

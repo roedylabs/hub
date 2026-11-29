@@ -5,6 +5,7 @@ pub mod api;
 pub mod app;
 pub mod apps;
 pub mod auth;
+pub mod backups;
 pub mod banner;
 pub mod cli;
 pub mod client_ip;

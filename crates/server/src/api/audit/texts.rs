@@ -21,6 +21,7 @@ use crate::{
     api::sessions::short_ip,
     db::repo::audit_log::{Category, Row},
     i18n::{plural, t, tf},
+    mailer::format,
     settings::Language,
 };
 
@@ -137,6 +138,17 @@ impl<'a> Details<'a> {
 
     fn flag(self, key: &str) -> Option<bool> {
         self.0?.get(key)?.as_bool()
+    }
+
+    /// Size in bytes like "1.2 MB".
+    fn size(self, key: &str, lang: Language) -> Option<String> {
+        self.number(key).map(|bytes| format::size(bytes, lang))
+    }
+
+    /// Time like "2026-11-27 03:00 UTC", as in the backup's file name.
+    fn utc(self, key: &str) -> Option<String> {
+        let at: jiff::Timestamp = self.text(key)?.parse().ok()?;
+        Some(at.strftime("%Y-%m-%d %H:%M UTC").to_string())
     }
 
     /// A list of texts, joined with commas.
@@ -355,6 +367,7 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
             ),
         ),
         "audit.retention" => with("ti-history", "keep", &keep(lang, p.number("days")?)),
+        "backups.schedule" => plain("ti-calendar-time"),
         // System
         "auth.reset_admin" => with("ti-user-shield", "user", &p.text("user")?).warn(),
         "setup.complete" => plain("ti-rocket"),
@@ -378,6 +391,11 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
             ),
         ),
         "updates.check" => plain("ti-refresh"),
+        "backups.create" | "backups.auto" => plain("ti-database").meta(p.size("size", lang)),
+        "backups.failed" => plain("ti-database-off").warn(),
+        "backups.download" => plain("ti-download").meta(p.size("size", lang)),
+        "backups.restore" => plain("ti-history").meta(p.utc("at")).warn(),
+        "backups.delete" => plain("ti-trash").meta(p.size("size", lang)),
         "audit.export" => plain("ti-download").meta(
             p.number("count")
                 .map(|n| plural(lang, "audit.entries", n, &[])),
@@ -440,7 +458,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 70] = {
+    const ACTIONS: [(&str, Category); 77] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -495,6 +513,7 @@ mod tests {
             ("system_mail.update", Settings),
             ("stalwart.policy", Settings),
             ("audit.retention", Settings),
+            ("backups.schedule", Settings),
             ("auth.reset_admin", System),
             ("setup.complete", System),
             ("maintenance.on", System),
@@ -511,6 +530,12 @@ mod tests {
             ("tls.fail", System),
             ("updates.available", System),
             ("updates.check", System),
+            ("backups.create", System),
+            ("backups.auto", System),
+            ("backups.failed", System),
+            ("backups.download", System),
+            ("backups.restore", System),
+            ("backups.delete", System),
             // Keys with a variant per detail, once more for the other branch.
             ("auth.login", Login),
             ("auth.reauth", Login),
@@ -527,6 +552,7 @@ mod tests {
             "access_default": "all", "app_role": "user",
             "domain": "hub.example.com", "error": "the CA answered 429 (rateLimited)",
             "label": "Mail", "url": "https://mail.example.com", "allow_custom_servers": true,
+            "size": 1_288_490, "at": "2026-11-27T03:00:00Z",
         })
     }
 
@@ -540,6 +566,7 @@ mod tests {
             "access_default": "selected", "app_role": "editor",
             "domain": "app.example.com", "error": "connection refused",
             "label": "Mail 2", "url": "https://mail2.example.com", "allow_custom_servers": false,
+            "size": 512, "at": "2026-11-28T18:30:00Z",
         })
     }
 
