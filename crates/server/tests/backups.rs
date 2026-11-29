@@ -340,14 +340,22 @@ async fn the_job_prunes_with_the_retention_saved_then() {
     let retention = t.env.state.backups.retention().await;
     let state = t.env.state.clone();
     let job = tokio::spawn(async move { roedy_hub_server::backups::scheduled(&state).await });
-    // The new backup is there; the job waits for the retention.
+    // The new backup is published (not just its workspace): the job waits
+    // for the retention.
+    let published = || {
+        std::fs::read_dir(t.dir())
+            .unwrap()
+            .filter_map(|e| e.unwrap().file_name().into_string().ok())
+            .filter(|name| name.contains("-auto-") && !name.contains("01KC"))
+            .count()
+    };
     for _ in 0..500 {
-        if std::fs::read_dir(t.dir()).unwrap().count() == 2 {
+        if published() == 1 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert_eq!(std::fs::read_dir(t.dir()).unwrap().count(), 2);
+    assert_eq!(published(), 1);
     db::call(&t.env.state.db, |conn| {
         roedy_hub_server::backups::save(
             conn,
