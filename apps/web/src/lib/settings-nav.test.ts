@@ -31,7 +31,7 @@ describe('settings navigation', () => {
     ]);
     expect(panelGroups('admin').map((g) => [g.label, g.pages.map((p) => p.id)])).toEqual([
       [null, ['users', 'apps', 'organization', 'branding']],
-      ['System', ['stalwart', 'email', 'maintenance', 'banner', 'audit-log']],
+      ['System', ['stalwart', 'email', 'maintenance', 'updates', 'banner', 'audit-log']],
     ]);
     expect(panelGroups('admin').flatMap((g) => g.pages.map((p) => p.icon))).toEqual([
       'ti-users',
@@ -41,6 +41,7 @@ describe('settings navigation', () => {
       'ti-server-2',
       'ti-mail',
       'ti-tool',
+      'ti-cloud-download',
       'ti-speakerphone',
       'ti-list-details',
     ]);
@@ -103,5 +104,15 @@ describe('settings navigation', () => {
     ).toBe(false);
     expect(navGroupValues({ path: '/admin', open })[0]).toMatchObject({ label: '', hasLabel: false });
     expect(navGroupValues({ path: '/', open })).toEqual([]);
+  });
+
+  it('puts a badge next to the pages that have one', () => {
+    const items = navGroupValues({
+      path: '/admin/users',
+      open: vi.fn(),
+      badges: { updates: { text: '2', label: '2 updates available' } },
+    }).flatMap((g) => g.items);
+    expect(items.find((i) => i.id === 'updates')).toMatchObject({ badge: '2', badgeLabel: '2 updates available' });
+    expect(items.filter((i) => 'badge' in i).map((i) => i.id)).toEqual(['updates']);
   });
 });

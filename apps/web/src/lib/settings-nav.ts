@@ -29,6 +29,7 @@ export type PanelRoute =
   | '/admin/stalwart'
   | '/admin/email'
   | '/admin/maintenance'
+  | '/admin/updates'
   | '/admin/banner'
   | '/admin/audit-log';
 
@@ -97,6 +98,7 @@ function adminGroups(): PanelGroup[] {
         page('stalwart', '/admin/stalwart', m.nav_stalwart(), 'ti-server-2', m.nav_stalwart_desc()),
         page('email', '/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc()),
         page('maintenance', '/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc()),
+        page('updates', '/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc()),
         page('banner', '/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc()),
         page('audit-log', '/admin/audit-log', m.nav_audit(), 'ti-list-details', m.nav_audit_desc()),
       ],
@@ -170,6 +172,8 @@ export interface NavEntry {
   on: boolean;
   fw: number;
   onClick: () => void;
+  badge?: string;
+  badgeLabel?: string;
 }
 
 export interface NavGroupValues {
@@ -191,9 +195,17 @@ export interface SettingsNavValues {
   settingsGroups: NavGroupValues[];
 }
 
+/** A badge next to a page's entry: the text and what it means for screen readers. */
+export interface NavBadge {
+  text: string;
+  label: string;
+}
+
 export interface NavInput {
   path: string;
   open: (page: PanelPage) => void;
+  /** Badges by page id (e.g. the number of updates next to "Updates"). */
+  badges?: Readonly<Record<string, NavBadge | undefined>>;
 }
 
 /** Groups with the entries of the address's area; outside the areas none. */
@@ -206,7 +218,16 @@ export function navGroupValues(input: NavInput): NavGroupValues[] {
     hasLabel: !!g.label,
     items: g.pages.map((p): NavEntry => {
       const on = current?.route === p.route;
-      return { id: p.id, label: p.label, icon: p.icon, on, fw: on ? 800 : 600, onClick: () => input.open(p) };
+      const badge = input.badges?.[p.id];
+      return {
+        id: p.id,
+        label: p.label,
+        icon: p.icon,
+        on,
+        fw: on ? 800 : 600,
+        onClick: () => input.open(p),
+        ...(badge ? { badge: badge.text, badgeLabel: badge.label } : {}),
+      };
     }),
   }));
 }

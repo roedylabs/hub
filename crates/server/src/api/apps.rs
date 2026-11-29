@@ -6,7 +6,9 @@
 //!   passed check), `contacted_at` (the app's last request with its secret,
 //!   to the minute), the event delivery (`events`), the number of users
 //!   with access (`user_count`), the access default, the manifest's roles,
-//!   the address of its home (`url`) and its icon (`icon`, versioned).
+//!   the address of its home (`url`), its icon (`icon`, versioned) and a
+//!   newer version from the update check (`update`: `latest`, `notes_url`;
+//!   `null` when none is known).
 //! - `PATCH admin/apps` (`{order: [slug, …]}`): the order on the home page;
 //!   `order` names every app exactly once (422 `fields.order`: `required`,
 //!   `invalid`). Returns the list.
@@ -79,6 +81,7 @@ use crate::{
             users::Profile,
         },
     },
+    updates,
 };
 
 pub fn routes() -> Router<AppState> {
@@ -101,16 +104,21 @@ pub struct Extra {
     pub users: u64,
     /// State of the event delivery; `None` before the first event.
     pub events: Option<events::State>,
+    /// A newer version from the update check; `None` when none is known.
+    pub update: Option<updates::Available>,
 }
 
 /// [`Extra`] for every app, by ID.
-pub fn extras(conn: &Connection) -> rusqlite::Result<HashMap<String, Extra>> {
+pub fn extras(conn: &Connection) -> anyhow::Result<HashMap<String, Extra>> {
     let mut extras: HashMap<String, Extra> = HashMap::new();
     for (app, users) in app_access::counts(conn)? {
         extras.entry(app).or_default().users = users;
     }
     for (app, state) in events::states(conn)? {
         extras.entry(app).or_default().events = Some(state);
+    }
+    for (app, available) in updates::available_by_app(conn)? {
+        extras.entry(app).or_default().update = Some(available);
     }
     Ok(extras)
 }
@@ -179,6 +187,7 @@ pub fn app_json(state: &AppState, app: &App, extra: &Extra) -> Value {
         "pairing": app.pairing_expires_at.as_ref().map(|at| json!({ "expires_at": at })),
         "user_count": extra.users,
         "events": events_json(extra.events.as_ref()),
+        "update": extra.update,
     })
 }
 

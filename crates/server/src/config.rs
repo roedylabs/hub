@@ -22,11 +22,16 @@
 //! `ROEDY_ACME_CHALLENGE=dns-01` validates with a TXT record at deSEC
 //! instead (`ROEDY_ACME_DNS_PROVIDER=desec`, the API token in
 //! `ROEDY_DESEC_TOKEN` or `ROEDY_DESEC_TOKEN_FILE`).
+//!
+//! The update check (`updates`) asks GitHub and the apps' release feeds for
+//! new versions every `ROEDY_UPDATE_CHECK_INTERVAL` (a day by default);
+//! `ROEDY_UPDATE_CHECK=off` turns it off.
 
 use std::{
     collections::BTreeMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
+    time::Duration,
 };
 
 use anyhow::{anyhow, bail};
@@ -45,6 +50,12 @@ const INTERNAL_LISTEN: &str = "internal_listen";
 
 /// `ROEDY_LISTEN` with TLS on, unless set.
 pub const TLS_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8443);
+
+/// Time between two update checks, unless set.
+pub const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Shortest and longest `ROEDY_UPDATE_CHECK_INTERVAL`.
+const UPDATE_CHECK_RANGE: std::ops::RangeInclusive<Duration> =
+    Duration::from_secs(60 * 60)..=Duration::from_secs(30 * 24 * 60 * 60);
 
 /// Let's Encrypt's production directory, the default CA.
 pub const LETS_ENCRYPT: &str = "https://acme-v02.api.letsencrypt.org/directory";
@@ -111,6 +122,14 @@ pub struct Config {
     pub tls_cert_file: Option<PathBuf>,
     /// Its private key in PEM for `files` (`ROEDY_TLS_KEY_FILE`).
     pub tls_key_file: Option<PathBuf>,
+    /// The update check (`ROEDY_UPDATE_CHECK`), on by default; off, the hub
+    /// sends no request for it at all.
+    #[serde(deserialize_with = "flag")]
+    pub update_check: bool,
+    /// Time between two update checks (`ROEDY_UPDATE_CHECK_INTERVAL`): hours
+    /// or days such as `12h` or `7d`, from one hour to 30 days.
+    #[serde(deserialize_with = "interval")]
+    pub update_check_interval: Duration,
 }
 
 /// Built-in TLS.
@@ -230,6 +249,8 @@ impl Default for Config {
             acme_agree_tos: false,
             tls_cert_file: None,
             tls_key_file: None,
+            update_check: true,
+            update_check_interval: UPDATE_CHECK_INTERVAL,
         }
     }
 }
@@ -564,6 +585,28 @@ fn flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     }
 }
 
+/// A duration in whole hours (`12h`) or days (`7d`) within
+/// [`UPDATE_CHECK_RANGE`].
+fn interval<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
+    const EXPECTS: &str = "expects hours or days such as 12h or 7d, from 1h to 30d";
+    let text = String::deserialize(deserializer)?;
+    let text = text.trim().to_ascii_lowercase();
+    let (number, unit) = text.split_at(text.len().saturating_sub(1));
+    let hours = match unit {
+        "h" => 1,
+        "d" => 24,
+        _ => return Err(D::Error::custom(EXPECTS)),
+    };
+    number
+        .parse::<u64>()
+        .ok()
+        .filter(|_| number.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|n| n.checked_mul(hours * 60 * 60))
+        .map(Duration::from_secs)
+        .filter(|interval| UPDATE_CHECK_RANGE.contains(interval))
+        .ok_or_else(|| D::Error::custom(EXPECTS))
+}
+
 fn trust_proxy<'de, D: Deserializer<'de>>(deserializer: D) -> Result<TrustProxy, D::Error> {
     // The environment delivers text; other figment providers may deliver
     // `true`/`2` as bool or number.
@@ -607,7 +650,7 @@ mod tests {
     use figment::Jail;
 
     /// Every variable the hub reads.
-    const ALL: [&str; 21] = [
+    const ALL: [&str; 23] = [
         "ROEDY_LISTEN",
         "ROEDY_INTERNAL_LISTEN",
         "ROEDY_DATA_DIR",
@@ -629,6 +672,8 @@ mod tests {
         "ROEDY_DESEC_TOKEN_FILE",
         "ROEDY_TLS_CERT_FILE",
         "ROEDY_TLS_KEY_FILE",
+        "ROEDY_UPDATE_CHECK",
+        "ROEDY_UPDATE_CHECK_INTERVAL",
     ];
 
     #[test]
@@ -659,6 +704,43 @@ mod tests {
         assert_eq!(config.desec_token_file, None);
         assert_eq!(config.tls_cert_file, None);
         assert_eq!(config.tls_key_file, None);
+        assert!(config.update_check);
+        assert_eq!(config.update_check_interval, Duration::from_secs(86_400));
+    }
+
+    #[test]
+    fn update_check_settings() {
+        let config = vars(&[("update_check", "off"), ("update_check_interval", "12h")]).unwrap();
+        assert!(!config.update_check);
+        assert_eq!(config.update_check_interval, Duration::from_secs(12 * 3600));
+        for (value, hours) in [("1h", 1), ("7D", 168), ("30d", 720)] {
+            let config = vars(&[("update_check_interval", value)]).unwrap();
+            assert_eq!(
+                config.update_check_interval,
+                Duration::from_secs(hours * 3600),
+                "{value}"
+            );
+        }
+        for value in [
+            "0h",
+            "31d",
+            "721h",
+            "12",
+            "h",
+            "1.5h",
+            "+3h",
+            "3m",
+            "-1d",
+            "99999999999999999d",
+        ] {
+            let err = vars(&[("update_check_interval", value)])
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("ROEDY_UPDATE_CHECK_INTERVAL: expects hours or days"),
+                "{value}: {err}"
+            );
+        }
     }
 
     #[test]

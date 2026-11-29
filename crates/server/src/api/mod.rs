@@ -30,6 +30,7 @@ pub mod settings;
 pub mod setup;
 pub mod stalwart;
 pub mod system_mail;
+pub mod updates;
 pub mod users;
 
 use axum::{
@@ -68,6 +69,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(branding::routes())
         .merge(banner::routes())
         .merge(maintenance::routes())
+        .merge(updates::routes())
         .merge(notices::routes())
         .merge(directory::routes())
         .merge(public::routes())

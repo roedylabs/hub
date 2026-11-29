@@ -370,6 +370,14 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         "tls.fail" => with("ti-lock-x", "domain", &p.text("domain")?)
             .meta(p.text("error").map(str::to_owned))
             .warn(),
+        "updates.available" => Line::new(
+            "ti-download",
+            act(
+                None,
+                &[("name", &p.text("name")?), ("version", &p.text("version")?)],
+            ),
+        ),
+        "updates.check" => plain("ti-refresh"),
         "audit.export" => plain("ti-download").meta(
             p.number("count")
                 .map(|n| plural(lang, "audit.entries", n, &[])),
@@ -432,7 +440,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 68] = {
+    const ACTIONS: [(&str, Category); 70] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -501,6 +509,8 @@ mod tests {
             ("tls.issue", System),
             ("tls.renew", System),
             ("tls.fail", System),
+            ("updates.available", System),
+            ("updates.check", System),
             // Keys with a variant per detail, once more for the other branch.
             ("auth.login", Login),
             ("auth.reauth", Login),

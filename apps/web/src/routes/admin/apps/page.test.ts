@@ -40,6 +40,22 @@ describe('Administration › Apps', () => {
     expect(nav.goto).toHaveBeenCalledWith('/admin/apps/wiki');
   });
 
+  it('marks an app with a newer version from the update check', async () => {
+    const view = renderSignedIn(Page, {
+      path: '/admin/apps',
+      api: {
+        'GET admin/apps': [
+          { body: { apps: [pairedApp({ update: { latest: '1.1.0', notes_url: null } }), offlineApp()] } },
+        ],
+      },
+    });
+    const list = await view.findByRole('list', { name: 'Apps in the order of the home page' });
+    const [mail, notes] = within(list).getAllByRole('listitem') as [HTMLElement, HTMLElement];
+    expect(within(mail).getByText('Update 1.1.0')).toBeInTheDocument();
+    expect(within(mail).getByRole('button', { name: /^Mail.*, Update to 1\.1\.0 available/ })).toBeInTheDocument();
+    expect(notes.querySelector('.upd')).toBeNull();
+  });
+
   it('switches an app off from its row after confirmation, and on again', async () => {
     const view = apps({
       'PATCH admin/apps/mail': [{ body: { app: disabledApp() } }, { body: { app: pairedApp() } }],
