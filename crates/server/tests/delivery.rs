@@ -345,6 +345,15 @@ impl Hub {
             .collect()
     }
 
+    /// Mails to alex from the notifications (the sign-ins' security notices
+    /// may still arrive from the background).
+    fn notification_mails(&self) -> Vec<Value> {
+        let mut mails = self.mails("Hello");
+        mails.extend(self.mails("Hi"));
+        mails.extend(self.mails("Your Roedy Hub digest"));
+        mails
+    }
+
     /// The notifications' time, for the tests with quiet hours and digests.
     async fn sent_at(&self, at: &'static str) {
         self.env
@@ -551,7 +560,7 @@ async fn without_the_bell_only_email_and_push() {
     // Email turned off before the digest: dropped when it is due.
     hub.mail_at(&Timestamp::now().to_string()).await;
     assert_eq!(hub.env.count("notification_deliveries").await, 0);
-    assert!(hub.mail.mail().sent_to("alex@example.com").is_empty());
+    assert!(hub.notification_mails().is_empty());
 }
 
 #[tokio::test]
@@ -571,7 +580,7 @@ async fn quiet_hours_and_the_digest_wait() {
     hub.push_at(NIGHT).await;
     hub.mail_at(NIGHT).await;
     assert!(hub.push.take().is_empty());
-    assert!(hub.mail.mail().sent_to("alex@example.com").is_empty());
+    assert!(hub.notification_mails().is_empty());
 
     // In the morning: both pushes, and one digest with both.
     hub.push_at(MORNING).await;
@@ -679,6 +688,6 @@ async fn deliveries_go_with_the_access() {
     hub.settings(json!({ "email_digest": "instant" })).await;
     hub.mail_at(&now).await;
     assert!(hub.push.take().is_empty());
-    assert!(hub.mail.mail().sent_to("alex@example.com").is_empty());
+    assert!(hub.notification_mails().is_empty());
     assert_eq!(hub.env.count("notification_deliveries").await, 0);
 }
