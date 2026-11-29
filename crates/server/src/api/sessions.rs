@@ -4,7 +4,8 @@
 //!   most recently active. Per session the device ("Firefox on Linux"), the
 //!   kind for the icon, the place at sign-in (GeoIP, in the account's
 //!   language), the shortened IP address, start and last activity; with
-//!   `place_source`, whom to name for the places (`geoip::Attribution`).
+//!   `place_sources`, whom to credit for the places shown (each place
+//!   carries its database's credit, `geoip::Credit`).
 //! - `DELETE auth/sessions/:id`: signs out one session; the own one like
 //!   "Sign out" (cookie cleared).
 //! - `POST auth/sessions/revoke-others`: "Sign out all others", returns the
@@ -41,6 +42,7 @@ use crate::{
             sessions,
         },
     },
+    geoip,
     settings::{self, Language},
 };
 
@@ -87,7 +89,7 @@ async fn list(
         .collect();
     Ok(Json(json!({
         "sessions": sessions,
-        "place_source": state.place_attribution(),
+        "place_sources": geoip::credits(listed.iter().filter_map(|s| s.place.as_ref())),
     })))
 }
 
@@ -242,6 +244,7 @@ mod tests {
             place: Some(crate::geoip::Place {
                 en: "Vienna, Austria".into(),
                 de: "Wien, Österreich".into(),
+                by: None,
             }),
             ..unknown
         };

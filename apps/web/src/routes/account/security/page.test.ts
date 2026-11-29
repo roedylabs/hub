@@ -93,7 +93,7 @@ describe('Security page', () => {
 
   it('shows the place of a session and credits the database', async () => {
     const placed = [{ ...SESSIONS[0], place: 'Hamburg, Germany' }, SESSIONS[1]];
-    const body = { sessions: placed, place_source: { name: 'DB-IP', url: 'https://db-ip.com' } };
+    const body = { sessions: placed, place_sources: [{ name: 'DB-IP', url: 'https://db-ip.com' }] };
     const view = renderPage({ 'GET auth/sessions': [{ body }, { body }] });
     expect(await view.findByText('Hamburg, Germany · Active now')).toBeInTheDocument();
     expect(view.getByText('IP 2001:db8:x:x:x:x:x:x · Last active 2 hours ago')).toBeInTheDocument();

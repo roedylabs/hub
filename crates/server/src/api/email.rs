@@ -320,12 +320,23 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
                 &tx,
                 &user.id,
                 |lang| {
+                    let device = match &req.origin.place {
+                        Some(place) => tf(
+                            lang,
+                            "notification.device_in",
+                            &[
+                                ("device", &device.label(lang)),
+                                ("place", &place.name(lang)),
+                            ],
+                        ),
+                        None => device.label(lang),
+                    };
                     (
                         t(lang, "notification.security.email_change.title").to_owned(),
                         tf(
                             lang,
                             "notification.security.email_change.text",
-                            &[("email", &req.new_email), ("device", &device.label(lang))],
+                            &[("email", &req.new_email), ("device", &device)],
                         ),
                     )
                 },

@@ -46,7 +46,7 @@ import { intlLocale } from '#lib/locale.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { PW_RULES, tooLong, type PasswordRuleId } from '#lib/password.ts';
-import { placeSource, type PlaceSource } from '#lib/place-source.ts';
+import { placeSources, type PlaceSource } from '#lib/place-source.ts';
 import { qrSymbol, type QrSymbol } from '#lib/qr.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -148,8 +148,8 @@ export class SecurityPage {
   devices = $state<TotpDevice[]>([]);
   recovery = $state<RecoverySummary | null>(null);
   sessions = $state<ListedSession[]>([]);
-  /** Whom to credit for the places (`place_source`). */
-  placeSource = $state<PlaceSource | null>(null);
+  /** Whom to credit for the places shown (`place_sources`). */
+  placeSources = $state<PlaceSource[]>([]);
   /** Last password change (`GET auth/me`). */
   changedAt = $state<string | null>(null);
   /** Sessions whose sign-out is on its way (hidden). */
@@ -223,7 +223,7 @@ export class SecurityPage {
       const [mfa, list, me] = await this.loading.run(
         Promise.all([
           api<MfaOverview>('GET', 'auth/totp/devices'),
-          api<{ sessions: ListedSession[]; place_source?: unknown }>('GET', 'auth/sessions'),
+          api<{ sessions: ListedSession[]; place_sources?: unknown }>('GET', 'auth/sessions'),
           api<OwnAccount>('GET', 'auth/me'),
         ]),
       );
@@ -238,7 +238,7 @@ export class SecurityPage {
       // Multi-factor switched off in the meantime (another tab): the codes shown no longer work.
       if (!this.mfa) this.#mfaOff();
       this.sessions = list.sessions;
-      this.placeSource = placeSource(list.place_source);
+      this.placeSources = placeSources(list.place_sources);
       this.changedAt = me.password_changed_at ?? null;
       this.status = 'ready';
     } catch (error) {
@@ -837,8 +837,8 @@ export interface SecurityValues {
   rcGo: () => void;
   sessList: SessionValues[];
   hasOtherSess: boolean;
-  /** Credit for the places below the devices, while one shows a place. */
-  placeSource: PlaceSource | null;
+  /** Credits for the places below the devices, while one shows a place. */
+  placeSources: PlaceSource[];
   revokeOthers: () => void;
 }
 
@@ -1029,6 +1029,6 @@ export function securityValues(
     })),
     hasOtherSess: sessions.some((s) => !s.current),
     revokeOthers: () => p.revokeOthers(),
-    placeSource: sessions.some((s) => s.place) ? p.placeSource : null,
+    placeSources: sessions.some((s) => s.place) ? p.placeSources : [],
   };
 }

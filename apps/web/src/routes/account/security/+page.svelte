@@ -431,7 +431,7 @@
           </button>
         {/if}
       </div>
-      {#if v.placeSource}<PlaceSource source={v.placeSource} />{/if}
+      {#if v.placeSources.length}<PlaceSource sources={v.placeSources} />{/if}
     </section>
   {/if}
 </div>

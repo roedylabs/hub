@@ -47,7 +47,7 @@ use crate::{
     events::{self, Events},
     gateway,
     gateway::Gateway,
-    geoip::{Attribution, GeoIp, Place},
+    geoip::{GeoIp, Place},
     identity::Identities,
     instance::Instance,
     internal, jobs,
@@ -241,11 +241,6 @@ impl AppState {
     /// Place of `ip` if GeoIP is on and knows it.
     pub fn place(&self, ip: IpAddr) -> Option<Place> {
         self.geoip.as_ref().and_then(|geoip| geoip.place(ip))
-    }
-
-    /// Who to name next to the places, while GeoIP has a database.
-    pub fn place_attribution(&self) -> Option<Attribution> {
-        self.geoip.as_ref().and_then(|geoip| geoip.attribution())
     }
 
     /// A session ended (sign-out, revoked): the gateway forgets it and

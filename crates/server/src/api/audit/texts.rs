@@ -840,6 +840,7 @@ mod tests {
         login.place = Some(crate::geoip::Place {
             en: "Munich, Germany".into(),
             de: "München, Deutschland".into(),
+            by: None,
         });
         assert_eq!(render(&login, Language::English).meta, "Munich, Germany");
         assert_eq!(

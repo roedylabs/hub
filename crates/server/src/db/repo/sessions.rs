@@ -543,6 +543,7 @@ mod tests {
         let hamburg = Place {
             en: "Hamburg, Germany".into(),
             de: "Hamburg, Deutschland".into(),
+            by: Some(crate::geoip::Credit::Dbip),
         };
         let client = Client {
             user_agent: Some("Firefox"),

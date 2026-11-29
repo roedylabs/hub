@@ -1349,9 +1349,12 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        and failed sign-ins (search and export included), the security
        notices at the bell ("Firefox on Linux in Hamburg, Germany") and by
        email (the row "Location" instead of "IP address", also the email
-       change's notice). Both pages credit the database below the list
-       (`place_source`: DB-IP as CC BY asks, MaxMind GeoLite2; `PlaceSource`
-       in the web app). Apps are not affected: the internal API and the
+       change's notice). Each place carries its database's credit (`by` in
+       the JSON: DB-IP as CC BY asks, MaxMind GeoLite2), so both pages
+       credit below the list the databases their places came from, also
+       after the source changed or GeoIP went off (`place_sources`;
+       `PlaceSource` in the web app). Every database is checked in full
+       (`Reader::verify`) before it replaces the one in use. Apps are not affected: the internal API and the
        events carry no IP addresses or places, so the contract is
        unchanged. Tests build a small MaxMind DB from the documentation
        ranges (`geoip/test_db.rs`) and download from a fake; nothing goes

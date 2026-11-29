@@ -47,12 +47,17 @@ use crate::{
 };
 
 /// A place in the languages of the hub's texts, e.g. `Munich, Germany` and
-/// `München, Deutschland`. Stored as JSON (`{"en": …, "de": …}`) in
-/// `sessions.place` and `audit_log.place`.
+/// `München, Deutschland`, with whom to credit for it. Stored as JSON
+/// (`{"en": …, "de": …, "by": "dbip"}`) in `sessions.place` and
+/// `audit_log.place`, so the credit follows the place even after the
+/// database changed or GeoIP was turned off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Place {
     pub en: String,
     pub de: String,
+    /// The database's maker, if its licence asks for a credit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Credit>,
 }
 
 impl Place {
@@ -79,12 +84,48 @@ impl Place {
     }
 }
 
-/// Who made the database, for the attribution next to the places (DB-IP's
-/// licence, CC BY 4.0, requires it; MaxMind asks for it for GeoLite2).
+/// Whom to credit for a place: DB-IP's licence (CC BY 4.0) requires it,
+/// MaxMind asks for it for GeoLite2. Paid editions need none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Credit {
+    Dbip,
+    Geolite2,
+}
+
+impl Credit {
+    pub fn attribution(self) -> Attribution {
+        match self {
+            Self::Dbip => Attribution {
+                name: "DB-IP",
+                url: "https://db-ip.com",
+            },
+            Self::Geolite2 => Attribution {
+                name: "MaxMind GeoLite2",
+                url: "https://www.maxmind.com",
+            },
+        }
+    }
+}
+
+/// The credit as the pages show it below the places (`place_sources`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Attribution {
     pub name: &'static str,
     pub url: &'static str,
+}
+
+/// The credits of `places`, each once, for the pages that show them.
+pub fn credits<'a>(places: impl IntoIterator<Item = &'a Place>) -> Vec<Attribution> {
+    attributions(places.into_iter().filter_map(|place| place.by))
+}
+
+/// `by`, each once, as the pages show it.
+pub fn attributions(by: impl IntoIterator<Item = Credit>) -> Vec<Attribution> {
+    let mut by: Vec<Credit> = by.into_iter().collect();
+    by.sort_unstable();
+    by.dedup();
+    by.into_iter().map(Credit::attribution).collect()
 }
 
 /// Where the database comes from.
@@ -182,14 +223,11 @@ impl GeoIp {
             return None;
         }
         let loaded = self.read();
-        let city: geoip2::City<'_> = loaded.as_ref()?.reader.lookup(ip).ok()?.decode().ok()??;
-        place_of(&city)
-    }
-
-    /// Who to name next to the places.
-    pub fn attribution(&self) -> Option<Attribution> {
-        let loaded = self.read();
-        attribution_of(&loaded.as_ref()?.reader.metadata().database_type)
+        let reader = &loaded.as_ref()?.reader;
+        let city: geoip2::City<'_> = reader.lookup(ip).ok()?.decode().ok()??;
+        let mut place = place_of(&city)?;
+        place.by = credit_of(&reader.metadata().database_type);
+        Some(place)
     }
 
     /// Reloads the own file if it has changed; `true` after reloading. Until
@@ -235,6 +273,13 @@ fn load(path: &Path) -> anyhow::Result<Loaded> {
         "GeoIP database {} contains no places (type {kind}, expected City or Country)",
         path.display()
     );
+    // Opening checks the metadata only; a damaged search tree or data
+    // section would make lookups fail. Walks the whole file once per load
+    // (a second or two for a City database), so a damaged replacement
+    // leaves the previous database in use.
+    reader
+        .verify()
+        .with_context(|| format!("GeoIP database {} is damaged", path.display()))?;
     Ok(Loaded {
         reader,
         path: path.to_owned(),
@@ -247,20 +292,14 @@ fn is_place_database(kind: &str) -> bool {
     kind.contains("City") || kind.contains("Country")
 }
 
-/// The attribution by the database's type: DB-IP's Lite editions
+/// The credit by the database's type: DB-IP's Lite editions
 /// (`DBIP-City-Lite`, `DBIP-Country-Lite`) and MaxMind's GeoLite2. Paid
 /// editions need none.
-fn attribution_of(kind: &str) -> Option<Attribution> {
+fn credit_of(kind: &str) -> Option<Credit> {
     if kind.starts_with("DBIP-") && kind.ends_with("-Lite") {
-        Some(Attribution {
-            name: "DB-IP",
-            url: "https://db-ip.com",
-        })
+        Some(Credit::Dbip)
     } else if kind.starts_with("GeoLite2-") {
-        Some(Attribution {
-            name: "MaxMind GeoLite2",
-            url: "https://www.maxmind.com",
-        })
+        Some(Credit::Geolite2)
     } else {
         None
     }
@@ -329,6 +368,7 @@ fn place_of<'a>(record: &geoip2::City<'a>) -> Option<Place> {
     Some(Place {
         en: in_lang(false)?,
         de: in_lang(true)?,
+        by: None,
     })
 }
 
@@ -356,6 +396,7 @@ mod tests {
         Some(Place {
             en: en.into(),
             de: de.into(),
+            by: None,
         })
     }
 
@@ -423,15 +464,36 @@ mod tests {
     }
 
     #[test]
-    fn attribution_for_the_free_databases() {
-        assert_eq!(attribution_of("DBIP-City-Lite").unwrap().name, "DB-IP");
-        assert_eq!(attribution_of("DBIP-Country-Lite").unwrap().name, "DB-IP");
-        assert_eq!(
-            attribution_of("GeoLite2-City").unwrap().name,
-            "MaxMind GeoLite2"
-        );
-        assert_eq!(attribution_of("GeoIP2-City"), None);
-        assert_eq!(attribution_of("DBIP-Location-ISP"), None);
+    fn credit_for_the_free_databases() {
+        assert_eq!(credit_of("DBIP-City-Lite"), Some(Credit::Dbip));
+        assert_eq!(credit_of("DBIP-Country-Lite"), Some(Credit::Dbip));
+        assert_eq!(credit_of("GeoLite2-City"), Some(Credit::Geolite2));
+        assert_eq!(credit_of("GeoIP2-City"), None);
+        assert_eq!(credit_of("DBIP-Location-ISP"), None);
+        assert_eq!(Credit::Dbip.attribution().name, "DB-IP");
+        assert_eq!(Credit::Geolite2.attribution().name, "MaxMind GeoLite2");
+    }
+
+    #[test]
+    fn credits_of_the_places_shown() {
+        let by = |by| Place {
+            by,
+            ..place("Vienna", "Wien").unwrap()
+        };
+        let places = [
+            by(Some(Credit::Geolite2)),
+            by(None),
+            by(Some(Credit::Dbip)),
+            by(Some(Credit::Geolite2)),
+        ];
+        let names: Vec<&str> = credits(&places).iter().map(|a| a.name).collect();
+        assert_eq!(names, ["DB-IP", "MaxMind GeoLite2"]);
+        assert!(credits(&[by(None)]).is_empty());
+        // Stored with the place, also when read back.
+        let stored = by(Some(Credit::Dbip)).to_json();
+        assert!(stored.contains(r#""by":"dbip""#), "{stored}");
+        assert_eq!(Place::from_json(&stored).unwrap().by, Some(Credit::Dbip));
+        assert_eq!(by(None).to_json(), r#"{"en":"Vienna","de":"Wien"}"#);
     }
 
     #[test]
@@ -493,7 +555,13 @@ mod tests {
             ..Config::default()
         };
         let geoip = GeoIp::open(&config).unwrap().unwrap();
-        let at = |ip: &str| geoip.place(ip.parse().unwrap());
+        // Credited to GeoLite2 by the database's type.
+        let at = |ip: &str| {
+            geoip.place(ip.parse().unwrap()).map(|found| {
+                assert_eq!(found.by, Some(Credit::Geolite2));
+                Place { by: None, ..found }
+            })
+        };
         assert_eq!(
             at("203.0.113.7"),
             place("Hamburg, Germany", "Hamburg, Deutschland")
@@ -503,7 +571,6 @@ mod tests {
         assert_eq!(at("2001:db8::1"), place("Lyon, France", "Lyon, Frankreich"));
         assert_eq!(at("192.0.2.1"), None);
         assert_eq!(at("127.0.0.1"), None);
-        assert_eq!(geoip.attribution().unwrap().name, "MaxMind GeoLite2");
         assert!(!geoip.reload_if_changed().unwrap());
 
         // A new edition replaces the file.
@@ -528,6 +595,35 @@ mod tests {
             place("Bremen, Germany", "Bremen, Deutschland")
         );
         assert_eq!(at("198.51.100.20"), None);
+    }
+
+    #[test]
+    fn damaged_databases_are_refused_and_keep_the_previous_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("GeoLite2-City.mmdb");
+        std::fs::write(&path, test_db::sample()).unwrap();
+        let config = Config {
+            geoip_db: Some(path.clone()),
+            ..Config::default()
+        };
+        let geoip = GeoIp::open(&config).unwrap().unwrap();
+        // Valid metadata, but a record of the search tree points past the
+        // data section.
+        let mut damaged = test_db::sample();
+        damaged[0..3].copy_from_slice(&[0xff, 0xff, 0xf0]);
+        let new = tmp.path().join("new.mmdb");
+        std::fs::write(&new, &damaged).unwrap();
+        let later = SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&new)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        std::fs::rename(&new, &path).unwrap();
+        let error = geoip.reload_if_changed().unwrap_err();
+        assert!(format!("{error:#}").contains("damaged"), "{error:#}");
+        assert!(geoip.place("203.0.113.7".parse().unwrap()).is_some());
     }
 
     #[test]

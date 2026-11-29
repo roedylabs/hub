@@ -46,7 +46,7 @@ import {
 import { downloadBlob } from '#lib/download.ts';
 import { clock, dayLabel, dayNumber, exportName, type AuditTime } from '#lib/audit-time.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { placeSource, type PlaceSource } from '#lib/place-source.ts';
+import { placeSources, type PlaceSource } from '#lib/place-source.ts';
 
 export type AuditCat = 'login' | 'users' | 'apps' | 'settings' | 'system';
 /** Filter (`aFilter`); `all` = "All". */
@@ -73,8 +73,8 @@ export interface AuditData {
   counts: AuditCounts;
   /** `before` of the next page; `null` on the last one. */
   next: number | null;
-  /** Whom to credit for the places of sign-ins (GeoIP); `null` without. */
-  place_source?: unknown;
+  /** Whom to credit for the places of the page's sign-ins (GeoIP). */
+  place_sources?: unknown;
 }
 
 /** Filters in display order: "All", then the categories as the server counts them. */
@@ -150,8 +150,8 @@ export class AuditPage {
   counts = $state.raw<AuditCounts | null>(null);
   /** `before` of the next page; `null` on the last one. */
   next = $state<number | null>(null);
-  /** Whom to credit for the places (`place_source`). */
-  placeSource = $state<PlaceSource | null>(null);
+  /** Whom to credit for the places of the pages loaded (`place_sources`). */
+  placeSources = $state.raw<PlaceSource[]>([]);
   /** A request for the first page is running. */
   loading = $state(false);
   loadingMore = $state(false);
@@ -210,7 +210,7 @@ export class AuditPage {
         this.entries = data.entries;
         this.counts = data.counts;
         this.next = data.next;
-        this.placeSource = placeSource(data.place_source);
+        this.placeSources = placeSources(data.place_sources);
         this.error = null;
       } catch (error) {
         if (seq !== this.#seq || this.#disposed) return;
@@ -220,6 +220,7 @@ export class AuditPage {
         this.entries = [];
         this.counts = null;
         this.next = null;
+        this.placeSources = [];
       } finally {
         if (seq === this.#seq && !this.#disposed) this.loading = false;
       }
@@ -250,6 +251,7 @@ export class AuditPage {
       );
       if (seq !== this.#seq || this.#disposed) return;
       this.entries = [...this.entries, ...data.entries];
+      this.placeSources = placeSources(data.place_sources, this.placeSources);
       this.counts = data.counts;
       this.next = data.next;
     } catch (error) {
@@ -448,8 +450,8 @@ export interface AuditValues {
   aLoad: AuditFailure;
   aMore: AuditMore;
   aKeepLoad: AuditKeepLoad;
-  /** Credit for the places below the list, while it has entries. */
-  aPlaceSource: PlaceSource | null;
+  /** Credits for the places below the list, while it has entries. */
+  aPlaceSources: PlaceSource[];
 }
 
 /** Name of a category; an unknown one (newer server) shows its key. */
@@ -535,6 +537,6 @@ export function auditValues(p: AuditPage, time: AuditTime): AuditValues {
       text: p.keepError ?? '',
       onRetry: () => void p.loadKeep(),
     },
-    aPlaceSource: !off && p.entries.length > 0 ? p.placeSource : null,
+    aPlaceSources: !off && p.entries.length > 0 ? p.placeSources : [],
   };
 }

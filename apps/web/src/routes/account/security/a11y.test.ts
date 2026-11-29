@@ -174,7 +174,7 @@ describe('Security page accessibility', () => {
             api: {
               'GET auth/totp/devices': [{ body: mfa }],
               'GET auth/sessions': [
-                { body: { sessions: SESSIONS, place_source: { name: 'DB-IP', url: 'https://db-ip.com' } } },
+                { body: { sessions: SESSIONS, place_sources: [{ name: 'DB-IP', url: 'https://db-ip.com' }] } },
               ],
               'GET auth/me': [{ body: { password_changed_at: '2026-10-20T12:00:00Z' } }],
               // A copy: `mockApi` uses the answers up.

@@ -178,7 +178,7 @@
       </div>
     {/if}
   </div>
-  {#if v.aPlaceSource}<PlaceSource source={v.aPlaceSource} />{/if}
+  {#if v.aPlaceSources.length}<PlaceSource sources={v.aPlaceSources} />{/if}
 
   <section data-sec="keep" class="keep">
     <h2>{m.audit_keep_title()}</h2>

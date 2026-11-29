@@ -107,8 +107,8 @@ async fn sessions_and_audit_log_show_the_place() {
     assert_eq!(body["sessions"][0]["place"], "Hamburg, Deutschland");
     assert_eq!(body["sessions"][0]["ip"], "203.0.x.x");
     assert_eq!(
-        body["place_source"],
-        json!({ "name": "MaxMind GeoLite2", "url": "https://www.maxmind.com" })
+        body["place_sources"],
+        json!([{ "name": "MaxMind GeoLite2", "url": "https://www.maxmind.com" }])
     );
 
     // From a private network: no place, the IP address as before.
@@ -161,7 +161,8 @@ async fn sessions_and_audit_log_show_the_place() {
         .find(|entry| entry["warn"] == true)
         .unwrap_or_else(|| panic!("no failed sign-in: {page}"));
     assert_eq!(failed["meta"], "Hamburg, Germany");
-    assert_eq!(page["place_source"]["name"], "MaxMind GeoLite2");
+    assert_eq!(page["place_sources"][0]["name"], "MaxMind GeoLite2");
+    assert_eq!(page["place_sources"].as_array().unwrap().len(), 1);
 
     // Stored, not looked up again: without GeoIP the place stays.
     let mut env = env;
@@ -177,7 +178,29 @@ async fn sessions_and_audit_log_show_the_place() {
         .find(|s| s["current"] == true)
         .unwrap();
     assert_eq!(first["place"], "Hamburg, Deutschland");
-    assert_eq!(body["place_source"], Value::Null);
+    // The credit follows the stored place, not the current setting.
+    assert_eq!(body["place_sources"][0]["name"], "MaxMind GeoLite2");
+
+    // Another database since: each place keeps its own credit.
+    let path = env.tmp.path().join("dbip-city-lite-2026-11.mmdb");
+    std::fs::write(&path, test_db::sample_of("DBIP-City-Lite")).unwrap();
+    let config = Config {
+        geoip_db: Some(path),
+        ..Config::default()
+    };
+    env.state.geoip = Some(Arc::new(GeoIp::open(&config).unwrap().unwrap()));
+    let newer = env.session_for("max").await;
+    let body = env
+        .as_user(&newer, Method::GET, "/auth/sessions", None)
+        .await
+        .json();
+    let names: Vec<&str> = body["place_sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|source| source["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["DB-IP", "MaxMind GeoLite2"]);
     let _ = anna;
 }
 
@@ -192,7 +215,7 @@ async fn without_geoip_only_the_ip_address() {
         .json();
     assert_eq!(body["sessions"][0]["place"], Value::Null);
     assert_eq!(body["sessions"][0]["ip"], "203.0.x.x");
-    assert_eq!(body["place_source"], Value::Null);
+    assert_eq!(body["place_sources"], json!([]));
 }
 
 /// What the fake answers per file and which paths it was asked for.
@@ -287,7 +310,7 @@ async fn downloads_dbip_lite_once_a_month() {
     assert_eq!(files(&dir), ["dbip-country-lite-2026-10.mmdb"]);
     let place = geoip.place("203.0.113.7".parse().unwrap()).unwrap();
     assert_eq!(place.name(Language::German), "Hamburg, Deutschland");
-    assert_eq!(geoip.attribution().unwrap().name, "DB-IP");
+    assert_eq!(place.by, Some(roedy_hub_server::geoip::Credit::Dbip));
     {
         let fake = fake.lock().unwrap();
         let asked: Vec<&str> = fake.seen.iter().map(|(name, _)| name.as_str()).collect();

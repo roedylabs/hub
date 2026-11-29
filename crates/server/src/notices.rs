@@ -830,6 +830,7 @@ mod tests {
             place: Some(Place {
                 en: "Munich, Germany".into(),
                 de: "München, Deutschland".into(),
+                by: None,
             }),
             ..seen()
         };

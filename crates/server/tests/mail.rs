@@ -5,12 +5,16 @@
 mod common;
 mod fake_stalwart;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use axum::http::{Method, StatusCode};
 use common::{Env, PASSWORD, code, env};
 use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Options, Server};
-use roedy_hub_server::{auth::session, db::repo::users::Role};
+use roedy_hub_server::{auth::session, config::Config, db::repo::users::Role, geoip::GeoIp};
+
+#[allow(dead_code, reason = "only the sample database")]
+#[path = "../src/geoip/test_db.rs"]
+mod test_db;
 use serde_json::{Value, json};
 
 /// Environment with a sending account on a running fake server.
@@ -372,6 +376,55 @@ async fn email_change_in_two_steps_with_confirmation() {
 
 /// Changing the password and "Sign out all others" discard open links from
 /// mails (the steps `security_email` advises).
+/// With GeoIP the notice names the place of the request: in the mail and at
+/// the bell.
+#[tokio::test]
+async fn email_change_notice_with_the_place() {
+    let (mut env, fake) = with_mail().await;
+    let path = env.tmp.path().join("GeoLite2-City.mmdb");
+    std::fs::write(&path, test_db::sample()).unwrap();
+    let config = Config {
+        geoip_db: Some(path),
+        ..Config::default()
+    };
+    env.state.geoip = Some(Arc::new(GeoIp::open(&config).unwrap().unwrap()));
+    env.add_user("max", "max@example.com", Role::User).await;
+    let token = env.session_for("max").await;
+    let reply = env
+        .as_user(
+            &token,
+            Method::PATCH,
+            "/auth/me",
+            Some(json!({ "email": "new@example.com", "password": PASSWORD })),
+        )
+        .await;
+    assert_eq!(reply.json()["status"], "email_sent", "{}", reply.body);
+    let notice = mail(
+        &fake,
+        "max@example.com",
+        "Your email address for Roedy Hub is being changed",
+    )
+    .await;
+    let text = MailState::text(&notice);
+    assert!(text.contains("Location: Hamburg, Germany"), "{text}");
+    let list = env
+        .as_user(&token, Method::GET, "/notifications", None)
+        .await
+        .json();
+    let bodies: Vec<&str> = list["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["body"].as_str())
+        .collect();
+    assert!(
+        bodies
+            .iter()
+            .any(|b| b.contains("requested from Firefox on Linux in Hamburg, Germany")),
+        "{list}"
+    );
+}
+
 #[tokio::test]
 async fn open_links_end_with_password_change_and_sign_out() {
     let (env, fake) = with_mail().await;

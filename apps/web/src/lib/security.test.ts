@@ -139,7 +139,7 @@ describe('Loading', () => {
       ['ti-device-tablet', 'Chrome on iPad', 'IP 2001:db8:x:x:x:x:x:x · Last active 10 hours ago', false, true],
     ]);
     expect(values.hasOtherSess).toBe(true);
-    expect(values.placeSource).toBeNull();
+    expect(values.placeSources).toEqual([]);
   });
 
   it('shows the place instead of the IP address, with the credit for it', async () => {
@@ -150,7 +150,7 @@ describe('Loading', () => {
     const source = { name: 'DB-IP', url: 'https://db-ip.com' };
     const api = mockApi({
       ...routes({}, MFA, placed),
-      'GET auth/sessions': [{ body: { sessions: placed, place_source: source } }],
+      'GET auth/sessions': [{ body: { sessions: placed, place_sources: [source] } }],
     });
     const p = new SecurityPage({});
     await p.load();
@@ -159,7 +159,7 @@ describe('Loading', () => {
       'Hamburg, Germany · Active now',
       'IP 198.51.x.x · Last active 10 hours ago',
     ]);
-    expect(values.placeSource).toEqual(source);
+    expect(values.placeSources).toEqual([source]);
     expect(api.calls).toHaveLength(3);
   });
 
