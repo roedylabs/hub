@@ -2,8 +2,9 @@
 //! expiry and throttling match the stored UTC timestamps.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/db/repo/sessions.rs`)
-//! without place, installed app, backups and maintenance mode; with
-//! `auth_time` for the apps (docs/app-contract.md › Identity).
+//! without installed app, backups and maintenance mode; with `auth_time` for
+//! the apps (docs/app-contract.md › Identity) and the place in both
+//! languages (`geoip::Place`).
 
 use rusqlite::{Connection, OptionalExtension as _};
 
@@ -16,6 +17,7 @@ use crate::{
             users::Role,
         },
     },
+    geoip::Place,
 };
 
 /// Write `last_seen_at` at most once per minute, not on every request
@@ -41,8 +43,9 @@ pub fn insert(
 ) -> anyhow::Result<(String, i64)> {
     let id = db::new_id()?;
     let auth_time = conn.query_row(
-        "INSERT INTO sessions (id, user_id, token_hash, user_agent, ip, persistent, expires_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?7)) \
+        "INSERT INTO sessions (id, user_id, token_hash, user_agent, ip, place, persistent, \
+                               expires_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?8)) \
          RETURNING CAST(strftime('%s', auth_time) AS INTEGER)",
         (
             &id,
@@ -50,6 +53,7 @@ pub fn insert(
             token_hash.as_slice(),
             client.user_agent.map(|ua| truncate(ua, MAX_USER_AGENT)),
             client.ip.map(|ip| ip.to_string()),
+            client.place.map(Place::to_json),
             persistent,
             idle_modifier(),
         ),
@@ -170,6 +174,8 @@ pub struct Listed {
     pub id: String,
     pub user_agent: Option<String>,
     pub ip: Option<String>,
+    /// Place from GeoIP at sign-in.
+    pub place: Option<Place>,
     pub created_at: String,
     pub last_seen_at: String,
 }
@@ -177,7 +183,7 @@ pub struct Listed {
 /// Valid sessions of the user, most recently active first.
 pub fn list(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<Listed>> {
     conn.prepare(
-        "SELECT id, user_agent, ip, created_at, last_seen_at FROM sessions \
+        "SELECT id, user_agent, ip, place, created_at, last_seen_at FROM sessions \
          WHERE user_id = ?1 AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
          ORDER BY last_seen_at DESC, rowid DESC",
     )?
@@ -186,8 +192,11 @@ pub fn list(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<Listed>> {
             id: row.get(0)?,
             user_agent: row.get(1)?,
             ip: row.get(2)?,
-            created_at: row.get(3)?,
-            last_seen_at: row.get(4)?,
+            place: row
+                .get::<_, Option<String>>(3)?
+                .and_then(|text| Place::from_json(&text)),
+            created_at: row.get(4)?,
+            last_seen_at: row.get(5)?,
         })
     })?
     .collect()
@@ -531,9 +540,15 @@ mod tests {
         let conn = conn();
         let max = add(&conn, "max", "max@example.com", Role::User);
         let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let hamburg = Place {
+            en: "Hamburg, Germany".into(),
+            de: "Hamburg, Deutschland".into(),
+            by: Some(crate::geoip::Credit::Dbip),
+        };
         let client = Client {
             user_agent: Some("Firefox"),
             ip: Some("198.51.100.56".parse().unwrap()),
+            place: Some(&hamburg),
             lang: None,
         };
         let a = session::start(&conn, &max, &client, false).unwrap().id;
@@ -555,6 +570,8 @@ mod tests {
         let ids: Vec<&str> = listed.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, [b.as_str(), a.as_str()], "most recently active first");
         assert_eq!(listed[1].ip.as_deref(), Some("198.51.100.56"));
+        assert_eq!(listed[1].place.as_ref(), Some(&hamburg));
+        assert_eq!(listed[0].place, None);
         assert_eq!(listed[1].user_agent.as_deref(), Some("Firefox"));
         assert!(is_valid(&conn, &max, &a).unwrap());
         assert!(!is_valid(&conn, &eva, &a).unwrap(), "foreign session");

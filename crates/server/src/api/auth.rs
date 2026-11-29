@@ -120,9 +120,13 @@ pub fn user_json(user: &AuthUser) -> Value {
     })
 }
 
-/// Origin of the request with the ID of the device ([`Device::hash`]).
+/// Origin of the request with the ID of the device ([`Device::hash`]) and
+/// the place from GeoIP (if on).
 pub fn origin(state: &AppState, headers: &HeaderMap, ip: ClientIp) -> Origin {
-    Origin::new(headers, ip.0, &state.secrets)
+    Origin {
+        place: state.place(ip.0),
+        ..Origin::new(headers, ip.0, &state.secrets)
+    }
 }
 
 /// Device of the request, for the security notices.
@@ -172,11 +176,12 @@ pub fn end_own_session(conn: &Connection, user: &AuthUser, ip: ClientIp) -> rusq
 /// Failed sign-in to a known account (`reason`: `password`, `locked`,
 /// `totp`, `recovery`). Unknown input is not logged – it could contain a
 /// mistyped password.
-fn failed(profile: &Profile, ip: ClientIp, reason: &str) -> Entry {
+fn failed(state: &AppState, profile: &Profile, ip: ClientIp, reason: &str) -> Entry {
     Entry::new(Category::Login, "auth.login_failed")
         .actor_profile(profile)
         .target(&profile.id)
         .ip(ip.0)
+        .place(state.place(ip.0))
         .details(json!({ "reason": reason }))
 }
 
@@ -278,7 +283,7 @@ fn start_session(
             &Entry::new(Category::Login, "auth.reauth")
                 .actor(&user)
                 .target(&user.session_id)
-                .ip(origin.ip)
+                .client(&client)
                 .details(method.details()),
         )?;
         tx.commit()?;
@@ -295,7 +300,7 @@ fn start_session(
         &Entry::new(Category::Login, "auth.login")
             .actor(&user)
             .target(&started.id)
-            .ip(origin.ip)
+            .client(&client)
             .details(method.details()),
     )?;
     tx.commit()?;
@@ -493,7 +498,7 @@ async fn login(
             account_attempt.count();
             if let Some(credentials) = other {
                 let reason = if matches { "locked" } else { "password" };
-                record_later(&state, failed(&credentials.user, ip, reason));
+                record_later(&state, failed(&state, &credentials.user, ip, reason));
             }
             tracing::info!(ip = %ip.0, "sign-in rejected");
             return Err(rejected("invalid_credentials"));
@@ -658,7 +663,7 @@ async fn totp_step(
         Check::Invalid => {
             ip_attempt.count();
             code_attempt.count();
-            record_later(&state, failed(&claimed.1, ip, "totp"));
+            record_later(&state, failed(&state, &claimed.1, ip, "totp"));
             Err(invalid_code())
         }
     }
@@ -695,7 +700,7 @@ async fn recovery_step(
         Redeem::Invalid => {
             ip_attempt.count();
             code_attempt.count();
-            record_later(&state, failed(&claimed.1, ip, "recovery"));
+            record_later(&state, failed(&state, &claimed.1, ip, "recovery"));
             Err(invalid_code())
         }
     }
@@ -757,6 +762,7 @@ mod tests {
         Origin {
             user_agent: Some("Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0".into()),
             ip: "198.51.100.56".parse().unwrap(),
+            place: None,
             lang: None,
             device_hash: [7; 32],
         }

@@ -3,7 +3,9 @@
 //! - `GET admin/audit`: entries, newest first, with filters `cat`, `q`,
 //!   `from`, `to` and paging via `before` and `limit`, plus the hit count per
 //!   category. A search (`q`) walks the whole period and counts towards a
-//!   per-administrator limit (so it needs `X-Requested-With`).
+//!   per-administrator limit (so it needs `X-Requested-With`). Sign-ins show
+//!   their place from GeoIP; `place_sources` credits the databases of the
+//!   page's places.
 //! - `POST admin/audit/export`: the same filters as CSV, all hits; is itself
 //!   recorded in the audit log, limited per administrator and to 16 MB
 //!   (otherwise 422 `export_too_large`: narrow the time range).
@@ -41,6 +43,7 @@ use crate::{
         self,
         repo::audit_log::{self, Category, Entry, Range, Row},
     },
+    geoip::{self, Attribution, Credit},
     mailer::system_mail::timestamp,
     rate_limit::{Key, Policy},
     settings::{self, Language},
@@ -166,6 +169,9 @@ struct Item {
     act: String,
     meta: String,
     warn: bool,
+    /// Whom to credit for the place in `meta`.
+    #[serde(skip)]
+    by: Option<Credit>,
 }
 
 /// Hit counts of the category filters.
@@ -203,6 +209,7 @@ impl Item {
             act: shown.act,
             meta: shown.meta,
             warn: shown.warn,
+            by: row.place.and_then(|place| place.by),
         }
     }
 }
@@ -213,6 +220,9 @@ struct Page {
     counts: Counts,
     /// For `before` of the next page; `null` on the last one.
     next: Option<i64>,
+    /// Whom to credit for the places of the page's sign-ins (GeoIP), from
+    /// the places themselves.
+    place_sources: Vec<Attribution>,
 }
 
 fn bad_query(rejection: QueryRejection) -> ApiError {
@@ -278,10 +288,12 @@ async fn list(
         let more = entries.len() > limit;
         entries.truncate(limit);
         let next = entries.last().filter(|_| more).map(|item| item.id);
+        let place_sources = geoip::attributions(entries.iter().filter_map(|item| item.by));
         Ok(Page {
             entries,
             counts,
             next,
+            place_sources,
         })
     })
     .await?;

@@ -84,6 +84,9 @@ CREATE TABLE sessions (
     token_hash   BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
     user_agent   TEXT,
     ip           TEXT,
+    -- Place from GeoIP at sign-in (`geoip::Place`, `{"en": …, "de": …}`),
+    -- otherwise empty.
+    place        TEXT CHECK (place IS NULL OR json_valid(place)),
     created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     last_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     -- Moves with activity (30 days after last_seen_at).
@@ -658,6 +661,8 @@ CREATE TABLE audit_log (
     -- Affected object, e.g. the ID of a user or the slug of an app.
     target     TEXT,
     ip         TEXT,
+    -- Place of `ip` from GeoIP when it happened (sign-ins, `geoip::Place`).
+    place      TEXT CHECK (place IS NULL OR json_valid(place)),
     details    TEXT CHECK (details IS NULL OR json_valid(details))
 ) STRICT;
 

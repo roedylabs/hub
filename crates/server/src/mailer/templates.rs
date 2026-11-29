@@ -7,8 +7,7 @@
 //! Taken over from Roedy Mail (`crates/server/src/mailer/templates.rs`) with
 //! the templates of invitation, password reset, email change, the security
 //! notices, the notifications by email (digest and one at a time) and the
-//! test email; without system notices and places from GeoIP. The links point
-//! to the hub's pages.
+//! test email; without system notices. The links point to the hub's pages.
 
 use std::{net::IpAddr, sync::Arc};
 
@@ -431,17 +430,21 @@ impl EmailConfirm<'_> {
     }
 }
 
-/// Where a session is: the truncated IP address (the hub has no GeoIP, so
-/// there is no place as in Roedy Mail).
+/// Where a session is: the place if known (GeoIP, already in the
+/// recipient's language), otherwise the truncated IP address.
 #[derive(Debug, Clone, Copy)]
-pub struct Place {
+pub struct Place<'a> {
+    pub place: Option<&'a str>,
     pub ip: IpAddr,
 }
 
-impl Place {
-    /// Row "IP address".
+impl Place<'_> {
+    /// Row "Location" or "IP address".
     fn row(self, lang: Language) -> (&'static str, String) {
-        (t(lang, "mail.place.ip"), short_ip(self.ip))
+        match self.place.map(str::trim).filter(|place| !place.is_empty()) {
+            Some(place) => (t(lang, "mail.place.location"), place.to_owned()),
+            None => (t(lang, "mail.place.ip"), short_ip(self.ip)),
+        }
     }
 }
 
@@ -458,7 +461,7 @@ pub struct SecurityLogin<'a> {
     pub name: &'a str,
     /// Device, e.g. "Safari on iPhone".
     pub device: &'a str,
-    pub place: Place,
+    pub place: Place<'a>,
     pub at: Timestamp,
 }
 
@@ -491,7 +494,7 @@ pub struct SecurityEmail<'a> {
     pub new_email: &'a str,
     /// Device of the session that requests the change.
     pub device: &'a str,
-    pub place: Place,
+    pub place: Place<'a>,
     pub at: Timestamp,
 }
 
@@ -513,7 +516,7 @@ pub struct SecurityTotpAdded<'a> {
     pub sole_admin: bool,
     /// Device of the session that added it.
     pub device: &'a str,
-    pub place: Place,
+    pub place: Place<'a>,
     pub at: Timestamp,
 }
 
@@ -527,7 +530,7 @@ pub struct SecurityTotpRemoved<'a> {
     /// are deleted.
     pub last: bool,
     pub device: &'a str,
-    pub place: Place,
+    pub place: Place<'a>,
     pub at: Timestamp,
 }
 
@@ -545,7 +548,7 @@ pub struct SecurityRecoveryUsed<'a> {
     /// not also "New sign-in".
     pub new_device: bool,
     pub device: &'a str,
-    pub place: Place,
+    pub place: Place<'a>,
     pub at: Timestamp,
 }
 
@@ -556,7 +559,7 @@ pub struct SecurityRecoveryCodes<'a> {
     pub to: &'a str,
     pub name: &'a str,
     pub device: &'a str,
-    pub place: Place,
+    pub place: Place<'a>,
     pub at: Timestamp,
 }
 
@@ -604,7 +607,7 @@ impl<'a> SecurityView<'a> {
         ctx: &Context<'_>,
         name: &str,
         device: &'a str,
-        place: Option<Place>,
+        place: Option<Place<'_>>,
         at: Timestamp,
     ) -> Self {
         Self::linked(ctx, name, device, place, at, SECURITY_PATH)
@@ -615,7 +618,7 @@ impl<'a> SecurityView<'a> {
         ctx: &Context<'_>,
         name: &str,
         device: &'a str,
-        place: Option<Place>,
+        place: Option<Place<'_>>,
         at: Timestamp,
         path: &str,
     ) -> Self {
@@ -1169,8 +1172,9 @@ pub(super) mod tests {
     /// Documentation address (RFC 5737) of the sample sessions.
     const IP: &str = "198.51.100.56";
 
-    fn place() -> Place {
+    fn place() -> Place<'static> {
         Place {
+            place: None,
             ip: IP.parse().unwrap(),
         }
     }
@@ -1270,7 +1274,10 @@ pub(super) mod tests {
                     to: "max@example.net",
                     name: "Max Example",
                     device: &safari,
-                    place: place(),
+                    place: Place {
+                        place: Some("Hamburg, Germany"),
+                        ..place()
+                    },
                     at: at(AT),
                 }
                 .render(ctx)
@@ -1311,6 +1318,7 @@ pub(super) mod tests {
                     new_email: "max.example@example.com",
                     device: &chrome,
                     place: Place {
+                        place: None,
                         ip: "203.0.113.2".parse().unwrap(),
                     },
                     at: at(AT),

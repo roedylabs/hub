@@ -102,6 +102,22 @@ const row = (who: string) => screen.getByText(who).closest('.entry') as HTMLElem
 const listCalls = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && !c.path.endsWith('retention'));
 
 describe('Audit log page', () => {
+  it('credits the GeoIP database below the entries while it has some', async () => {
+    const source = { name: 'MaxMind GeoLite2', url: 'https://www.maxmind.com' };
+    const dbip = { name: 'DB-IP', url: 'https://db-ip.com' };
+    const view = renderPage({ 'GET admin/audit': [{ body: { ...DATA, place_sources: [source, dbip] } }] });
+    await view.findByText('Jordan Hale');
+    const link = view.getByRole('link', { name: 'MaxMind GeoLite2' });
+    expect(link).toHaveAttribute('href', 'https://www.maxmind.com');
+    expect(link.parentElement).toHaveTextContent('IP geolocation by MaxMind GeoLite2, DB-IP');
+    expect(view.getByRole('link', { name: 'DB-IP' })).toHaveAttribute('href', 'https://db-ip.com');
+    view.unmount();
+
+    const empty = renderPage({ 'GET admin/audit': [{ body: { ...NONE, place_sources: [source] } }] });
+    await empty.findByText('No entries found');
+    expect(empty.queryByRole('link', { name: 'MaxMind GeoLite2' })).toBeNull();
+  });
+
   it('shows heading, search, filters with counts and the entries by day', async () => {
     const view = renderPage();
     await view.findByText('Jordan Hale');

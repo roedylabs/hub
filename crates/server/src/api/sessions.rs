@@ -2,7 +2,10 @@
 //!
 //! - `GET auth/sessions`: valid sessions, the current one first, then the
 //!   most recently active. Per session the device ("Firefox on Linux"), the
-//!   kind for the icon, the shortened IP address, start and last activity.
+//!   kind for the icon, the place at sign-in (GeoIP, in the account's
+//!   language), the shortened IP address, start and last activity; with
+//!   `place_sources`, whom to credit for the places shown (each place
+//!   carries its database's credit, `geoip::Credit`).
 //! - `DELETE auth/sessions/:id`: signs out one session; the own one like
 //!   "Sign out" (cookie cleared).
 //! - `POST auth/sessions/revoke-others`: "Sign out all others", returns the
@@ -12,7 +15,7 @@
 //! request; here it takes effect immediately.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/sessions.rs`) without
-//! place and installed app.
+//! the installed app; the IP address also when there is a place.
 
 use std::net::IpAddr;
 
@@ -39,6 +42,7 @@ use crate::{
             sessions,
         },
     },
+    geoip,
     settings::{self, Language},
 };
 
@@ -61,6 +65,7 @@ fn session_json(listed: &sessions::Listed, current: bool, lang: Language) -> Val
         "current": current,
         "device": device.label(lang),
         "device_type": device.kind.as_str(),
+        "place": listed.place.as_ref().map(|place| place.name(lang)),
         "ip": ip,
         "created_at": listed.created_at,
         "last_seen_at": listed.last_seen_at,
@@ -82,7 +87,10 @@ async fn list(
         .iter()
         .map(|s| session_json(s, s.id == user.session_id, lang))
         .collect();
-    Ok(Json(json!({ "sessions": sessions })))
+    Ok(Json(json!({
+        "sessions": sessions,
+        "place_sources": geoip::credits(listed.iter().filter_map(|s| s.place.as_ref())),
+    })))
 }
 
 /// "Sign out" for one device. The own session ends like with
@@ -206,6 +214,7 @@ mod tests {
                 "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Safari/604.1".into(),
             ),
             ip: Some("198.51.100.56".into()),
+            place: None,
             created_at: "2026-11-25T10:00:00.000Z".into(),
             last_seen_at: "2026-11-25T11:00:00.000Z".into(),
         };
@@ -216,6 +225,7 @@ mod tests {
                 "current": true,
                 "device": "Safari on iPhone",
                 "device_type": "mobile",
+                "place": null,
                 "ip": "198.51.x.x",
                 "created_at": "2026-11-25T10:00:00.000Z",
                 "last_seen_at": "2026-11-25T11:00:00.000Z",
@@ -229,5 +239,22 @@ mod tests {
         let json = session_json(&unknown, false, Language::English);
         assert_eq!(json["device"], "Unknown device");
         assert_eq!(json["ip"], Value::Null);
+
+        let placed = sessions::Listed {
+            place: Some(crate::geoip::Place {
+                en: "Vienna, Austria".into(),
+                de: "Wien, Österreich".into(),
+                by: None,
+            }),
+            ..unknown
+        };
+        assert_eq!(
+            session_json(&placed, false, Language::German)["place"],
+            "Wien, Österreich"
+        );
+        assert_eq!(
+            session_json(&placed, false, Language::English)["place"],
+            "Vienna, Austria"
+        );
     }
 }

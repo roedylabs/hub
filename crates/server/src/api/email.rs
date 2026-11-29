@@ -251,7 +251,10 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
                     name: &user.display_name,
                     new_email: &req.new_email,
                     device: &device,
-                    place: Place { ip: origin.ip },
+                    place: Place {
+                        place: origin.place.as_ref().map(|place| place.name(format.lang())),
+                        ip: origin.ip,
+                    },
                     at,
                 }
                 .render(ctx)
@@ -308,7 +311,7 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
             &Entry::new(Category::Login, action)
                 .actor(&user)
                 .target(&user.id)
-                .ip(req.origin.ip)
+                .client(&req.origin.client())
                 .details(json!({ "email": req.new_email })),
         )?;
         if req.first {
@@ -317,12 +320,23 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
                 &tx,
                 &user.id,
                 |lang| {
+                    let device = match &req.origin.place {
+                        Some(place) => tf(
+                            lang,
+                            "notification.device_in",
+                            &[
+                                ("device", &device.label(lang)),
+                                ("place", &place.name(lang)),
+                            ],
+                        ),
+                        None => device.label(lang),
+                    };
                     (
                         t(lang, "notification.security.email_change.title").to_owned(),
                         tf(
                             lang,
                             "notification.security.email_change.text",
-                            &[("email", &req.new_email), ("device", &device.label(lang))],
+                            &[("email", &req.new_email), ("device", &device)],
                         ),
                     )
                 },
@@ -632,6 +646,7 @@ mod tests {
             origin: Origin {
                 user_agent: None,
                 ip: "198.51.100.56".parse().unwrap(),
+                place: None,
                 device_hash: [0; 32],
                 lang: None,
             },

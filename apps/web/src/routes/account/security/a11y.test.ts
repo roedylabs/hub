@@ -33,6 +33,7 @@ const SESSIONS = [
     current: true,
     device: 'Firefox on Linux',
     device_type: 'desktop',
+    place: 'Hamburg, Germany',
     ip: '198.51.x.x',
     created_at: '2026-10-26T08:00:00Z',
     last_seen_at: '2026-10-26T12:00:00Z',
@@ -42,6 +43,7 @@ const SESSIONS = [
     current: false,
     device: 'Safari on iPhone',
     device_type: 'mobile',
+    place: null,
     ip: null,
     created_at: '2026-10-25T08:00:00Z',
     last_seen_at: '2026-10-26T10:00:00Z',
@@ -171,7 +173,9 @@ describe('Security page accessibility', () => {
             role: 'user',
             api: {
               'GET auth/totp/devices': [{ body: mfa }],
-              'GET auth/sessions': [{ body: { sessions: SESSIONS } }],
+              'GET auth/sessions': [
+                { body: { sessions: SESSIONS, place_sources: [{ name: 'DB-IP', url: 'https://db-ip.com' }] } },
+              ],
               'GET auth/me': [{ body: { password_changed_at: '2026-10-20T12:00:00Z' } }],
               // A copy: `mockApi` uses the answers up.
               ...structuredClone(state.api),

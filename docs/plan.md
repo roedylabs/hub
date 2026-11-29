@@ -905,7 +905,7 @@ its milestone. **Mail:** stays in the app.
 | Maintenance mode, storage and "Compact", banner (notice bar) | `web/maintenance`, `api/maintenance`, `api/instance` (banner), `NoticeBar`, `admin/{maintenance,banner}` | Shared, 11 (done) |
 | Update check | `updates/*`, `jobs/update_check`, `api/updates`, `admin/updates` | Shared, 11 (done) |
 | Backups in the app | `backups/*`, `api/backups`, `jobs/backup` | Shared, 11 (the hub's own data, done) |
-| GeoIP | `geoip`, `jobs/geoip_reload` | Shared, 11 |
+| GeoIP | `geoip`, `jobs/geoip_reload` | Shared, 11 (done) |
 | Template preview for Administration › Email | `mailer/preview` | Shared, later (no milestone) |
 | Mailboxes, threads, lists, message view, rendering and sanitizing, external content | `lib/mail/*`, `lib/state/{mailboxes,threads,message,list-view,folders}`, `MailList*`, `MessageView`, `FolderTree` | Mail |
 | Compose, drafts, scheduled sending, replies, recipient suggestions | `ComposeView`, `lib/state/{compose,scheduled,sent-replies,contacts}` | Mail |
@@ -1212,7 +1212,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        default `app`). docs/ops.md › Notifications by email and push. Left
        for later (§ 7): the sound of a new notification; Mail's own push.
        No new dependency.
-11. [ ] **Operations** – one PR each:
+11. [x] **Operations** – one PR each:
     1. [x] **Switching apps on and off** – Administration › Apps and the
        gateway (`503`), Compose profiles per app.
        Done: `apps.disabled_at` (in `0001_init.sql`), `PATCH
@@ -1323,5 +1323,39 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        topic for the bell is a follow-up). New dependency: `tar` (Mail's);
        gzip with flate2, already in the tree, instead of Mail's zstd.
        docs/ops.md › Backup and restore.
-    5. [ ] **GeoIP** – places for sessions, the audit log and security
+    5. [x] **GeoIP** – places for sessions, the audit log and security
        notices.
+       Done: Mail's `geoip` and `jobs/geoip_reload` with `maxminddb` (Mail's
+       crate, new in the hub with `ipnetwork`), the database in memory as in
+       Mail (no `mmap`, which `maxminddb` offers only as `unsafe`). Two
+       sources, off by default: `ROEDY_GEOIP=country` or `city` downloads
+       DB-IP's free Lite database (CC BY 4.0, no account or key) into
+       `/data/geoip`, a minute after the start and then each month's edition
+       (`dbip-<edition>-lite-<YYYY-MM>.mmdb`, the month in the name; checked
+       every six hours, unpacked and checked before it replaces the previous
+       one; the first download takes last month's while the new one is not
+       out); `ROEDY_GEOIP_DB` names an own MaxMind DB file as in Mail
+       (GeoLite2 with the operator's own MaxMind key and `geoipupdate`, so
+       no key in the hub), reloaded when it changes; not both. The download
+       is a plain `GET` with the user agent `Roedy-Hub`. Local addresses
+       (loopback, private, CGNAT, unique local, link-local, multicast) are
+       not looked up. Unlike Mail the place is stored in both languages
+       (`geoip::Place`, JSON `{"en", "de"}`; the English name where the
+       database has no German one) with the session and the audit entry
+       (`place` in `sessions` and `audit_log`, in `0001_init.sql`) when they
+       come about, as Mail did, and shown in the reader's language:
+       Account › Security › Devices (`place` in `GET auth/sessions`, the IP
+       address stays in the response), the audit log's detail for sign-ins
+       and failed sign-ins (search and export included), the security
+       notices at the bell ("Firefox on Linux in Hamburg, Germany") and by
+       email (the row "Location" instead of "IP address", also the email
+       change's notice). Each place carries its database's credit (`by` in
+       the JSON: DB-IP as CC BY asks, MaxMind GeoLite2), so both pages
+       credit below the list the databases their places came from, also
+       after the source changed or GeoIP went off (`place_sources`;
+       `PlaceSource` in the web app). Every database is checked in full
+       (`Reader::verify`) before it replaces the one in use. Apps are not affected: the internal API and the
+       events carry no IP addresses or places, so the contract is
+       unchanged. Tests build a small MaxMind DB from the documentation
+       ranges (`geoip/test_db.rs`) and download from a fake; nothing goes
+       out. docs/ops.md › Places from GeoIP.

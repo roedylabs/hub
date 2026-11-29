@@ -3,7 +3,7 @@ Hi Max,
 A new device was used to sign in to your account.
 
 Device: Safari on iPhone
-IP address: 198.51.x.x
+Location: Hamburg, Germany
 Time: Today, 9:57 AM
 
 Wasn’t this you? Sign out the device and change your password:

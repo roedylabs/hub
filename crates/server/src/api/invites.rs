@@ -1064,7 +1064,7 @@ async fn accept(
             &tx,
             &Entry::new(Category::Login, "auth.login")
                 .actor(&user)
-                .ip(origin.ip)
+                .client(&client)
                 .target(&started.id)
                 .details(json!({ "method": "invite" })),
         )?;

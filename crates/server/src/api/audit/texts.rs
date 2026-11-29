@@ -4,8 +4,9 @@
 //! files under `audit.*` (`crate::i18n`).
 //!
 //! `who` and `act` follow each other, so `act` starts with a space (" signed
-//! in") or a colon (": Sign-in denied"); `meta` is a detail such as the
-//! shortened IP address of a sign-in.
+//! in") or a colon (": Sign-in denied"); `meta` is a detail: the place of a
+//! sign-in from GeoIP in the reader's language, without one the shortened
+//! IP address.
 //!
 //! An unknown key (say after a downgrade) or missing details show the key
 //! instead of the text, so no entry disappears.
@@ -72,12 +73,19 @@ pub fn render(row: &Row, lang: Language) -> Shown {
             .clone()
             .unwrap_or_else(|| label(Category::System, lang).to_owned()),
         act: line.act,
-        meta: line.meta.or_else(|| login_ip(row)).unwrap_or_default(),
+        meta: row
+            .place
+            .as_ref()
+            .map(|place| place.name(lang).to_owned())
+            .or(line.meta)
+            .or_else(|| login_ip(row))
+            .unwrap_or_default(),
         warn: line.warn,
     }
 }
 
-/// Sign-ins show the shortened IP address; other entries have no detail.
+/// Without a place, sign-ins show the shortened IP address; other entries
+/// have no detail.
 fn login_ip(row: &Row) -> Option<String> {
     (row.category == Category::Login)
         .then(|| row.ip.as_deref()?.parse().ok().map(short_ip))
@@ -418,6 +426,7 @@ mod tests {
             action: action.into(),
             actor_name: Some("Anna Example".into()),
             ip: None,
+            place: None,
             details: Some(details),
         }
     }
@@ -818,6 +827,36 @@ mod tests {
         let mut org = row("org.update", Category::Settings, json!({}));
         org.ip = Some("198.51.100.56".into());
         assert_eq!(render(&org, Language::English).meta, "");
+    }
+
+    #[test]
+    fn sign_ins_show_the_place_in_the_readers_language() {
+        let mut login = row(
+            "auth.login",
+            Category::Login,
+            json!({ "method": "password" }),
+        );
+        login.ip = Some("203.0.113.7".into());
+        login.place = Some(crate::geoip::Place {
+            en: "Munich, Germany".into(),
+            de: "München, Deutschland".into(),
+            by: None,
+        });
+        assert_eq!(render(&login, Language::English).meta, "Munich, Germany");
+        assert_eq!(
+            render(&login, Language::German).meta,
+            "München, Deutschland"
+        );
+        let mut failed = row(
+            "auth.login_failed",
+            Category::Login,
+            json!({ "reason": "password" }),
+        );
+        failed.place = login.place.clone();
+        assert_eq!(
+            render(&failed, Language::German).meta,
+            "München, Deutschland"
+        );
     }
 
     #[test]

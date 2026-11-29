@@ -15,6 +15,7 @@
   import { Icon, LoadCard, tooltip, ui } from '@roedy/ui';
   import { browserTimeZone, untilNextDay } from '#lib/audit-time.ts';
   import { AuditPage, auditValues, type AuditFailure } from '#lib/audit.svelte.ts';
+  import PlaceSource from '#lib/components/PlaceSource.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { pageOf } from '#lib/settings-nav.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -177,6 +178,7 @@
       </div>
     {/if}
   </div>
+  {#if v.aPlaceSources.length}<PlaceSource sources={v.aPlaceSources} />{/if}
 
   <section data-sec="keep" class="keep">
     <h2>{m.audit_keep_title()}</h2>

@@ -31,6 +31,7 @@ const session0 = (id: string, extra: Partial<ListedSession> = {}): ListedSession
   current: false,
   device: 'Firefox on Linux',
   device_type: 'desktop',
+  place: null,
   ip: null,
   created_at: minutesAgo(600),
   last_seen_at: minutesAgo(600),
@@ -138,6 +139,28 @@ describe('Loading', () => {
       ['ti-device-tablet', 'Chrome on iPad', 'IP 2001:db8:x:x:x:x:x:x · Last active 10 hours ago', false, true],
     ]);
     expect(values.hasOtherSess).toBe(true);
+    expect(values.placeSources).toEqual([]);
+  });
+
+  it('shows the place instead of the IP address, with the credit for it', async () => {
+    const placed = [
+      session0('s0', { current: true, place: 'Hamburg, Germany', ip: '203.0.x.x', last_seen_at: minutesAgo(0) }),
+      session0('s1', { ip: '198.51.x.x' }),
+    ];
+    const source = { name: 'DB-IP', url: 'https://db-ip.com' };
+    const api = mockApi({
+      ...routes({}, MFA, placed),
+      'GET auth/sessions': [{ body: { sessions: placed, place_sources: [source] } }],
+    });
+    const p = new SecurityPage({});
+    await p.load();
+    const values = securityValues(p, ctx, NOW, 'UTC');
+    expect(values.sessList.map((s) => s.sub)).toEqual([
+      'Hamburg, Germany · Active now',
+      'IP 198.51.x.x · Last active 10 hours ago',
+    ]);
+    expect(values.placeSources).toEqual([source]);
+    expect(api.calls).toHaveLength(3);
   });
 
   it('without an app: no code field, no codes; only its own device', async () => {

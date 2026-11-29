@@ -79,6 +79,11 @@ services:
       # for it; the interval as 12h or 7d, a day if empty.
       ROEDY_UPDATE_CHECK: ${ROEDY_UPDATE_CHECK:-}
       ROEDY_UPDATE_CHECK_INTERVAL: ${ROEDY_UPDATE_CHECK_INTERVAL:-}
+      # Places from GeoIP (docs/ops.md › Places from GeoIP), off if empty:
+      # country or city downloads DB-IP's free database into /data/geoip;
+      # ROEDY_GEOIP_DB names an own MaxMind DB file instead.
+      ROEDY_GEOIP: ${ROEDY_GEOIP:-}
+      ROEDY_GEOIP_DB: ${ROEDY_GEOIP_DB:-}
       # If unset, the first start creates /data/secret.key (docs/ops.md ›
       # Instance key); ROEDY_SECRET_KEY_FILE e.g. for a Docker secret.
       ROEDY_SECRET_KEY: ${ROEDY_SECRET_KEY:-}

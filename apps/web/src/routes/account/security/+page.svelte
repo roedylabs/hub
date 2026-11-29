@@ -13,6 +13,7 @@
   import { goto } from '$app/navigation';
   import { Icon, LoadCard, Skeleton, tooltip, ui } from '@roedy/ui';
   import { loginHref } from '#lib/next.ts';
+  import PlaceSource from '#lib/components/PlaceSource.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { scrollToSection } from '#lib/sections.ts';
   import { MAX_APP_NAME, SecurityPage, securityValues, type PwFieldValues } from '#lib/security.svelte.ts';
@@ -430,6 +431,7 @@
           </button>
         {/if}
       </div>
+      {#if v.placeSources.length}<PlaceSource sources={v.placeSources} />{/if}
     </section>
   {/if}
 </div>
