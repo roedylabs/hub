@@ -802,8 +802,8 @@ struct DigestRow<'a> {
     /// Relative time, e.g. "5 hours ago".
     time: String,
     /// The notification's link, so that one the bell does not show (sent by
-    /// email only) can be opened too.
-    link: String,
+    /// email only) can be opened too; none without one.
+    link: Option<String>,
 }
 
 struct DigestView<'a> {
@@ -811,7 +811,7 @@ struct DigestView<'a> {
     /// "3 new notifications".
     count: String,
     rows: Vec<DigestRow<'a>>,
-    /// The hub's home page with the bell.
+    /// The hub's home page with the bell ("Open Roedy Hub").
     link: String,
 }
 
@@ -832,7 +832,7 @@ impl Digest<'_> {
                     text: &notice.text,
                     source: &notice.source,
                     time: ago(notice.at, ctx.now, lang),
-                    link: ctx.link(notice.path.as_deref().unwrap_or("/")),
+                    link: notice.path.as_deref().map(|path| ctx.link(path)),
                 })
                 .collect(),
             link: ctx.link("/"),

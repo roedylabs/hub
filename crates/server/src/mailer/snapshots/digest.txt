@@ -3,7 +3,6 @@ Hi Max,
 You have 3 new notifications since your last digest.
 
 * Shared with you (Contacts, 1 minute ago)
-  https://hub.example.com/
 
 * Invitation: Team meeting (Calendar, 5 hours ago)
   Alex Example invites you to Thursday, 10:00.
@@ -13,7 +12,7 @@ You have 3 new notifications since your last digest.
   alex@example.com is 92% full.
   https://hub.example.com/account/accounts/01JDX7
 
-View all notifications:
+Open Roedy Hub:
 https://hub.example.com/
 
 To change the frequency, go to Account > Notifications.

@@ -326,16 +326,17 @@ impl Run<'_> {
         match plan {
             Plan::Instant(items) => {
                 for item in items {
-                    // Each mail takes a while: the quiet hours may begin,
-                    // the user may turn the topic off or lose access.
-                    if !schedule.open(self.now()) {
-                        break;
-                    }
+                    // Each mail takes a while: the user may turn the topic
+                    // off or lose access, the quiet hours may begin – the
+                    // latter checked last, right before the mail.
                     if !still_wanted(self.state, &item.pending.id, Channel::Email, self.now())
                         .await?
                     {
                         self.done(std::slice::from_ref(&item)).await?;
                         continue;
+                    }
+                    if !schedule.open(self.now()) {
+                        break;
                     }
                     let sent = self.send_instant(&to, &item).await;
                     self.settle(sent, std::slice::from_ref(&item)).await?;
@@ -354,7 +355,7 @@ impl Run<'_> {
                         self.done(std::slice::from_ref(&item)).await?;
                     }
                 }
-                if keep.is_empty() {
+                if keep.is_empty() || !schedule.open(self.now()) {
                     return Ok(());
                 }
                 let items = keep;

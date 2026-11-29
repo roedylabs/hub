@@ -9,10 +9,12 @@ seit der letzten Zusammenfassung gibt es {{ v.count }}.
 {%- if !d.text.is_empty() %}
   {{ d.text }}
 {%- endif %}
-  {{ d.link }}
+{%- if let Some(link) = d.link %}
+  {{ link }}
+{%- endif %}
 {%- endfor %}
 
-Alle Benachrichtigungen ansehen:
+{{ f.app }} öffnen:
 {{ v.link }}
 
 Die Häufigkeit ändern Sie unter Konto > Benachrichtigungen.

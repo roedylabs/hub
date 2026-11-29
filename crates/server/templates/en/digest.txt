@@ -9,10 +9,12 @@ You have {{ v.count }} since your last digest.
 {%- if !d.text.is_empty() %}
   {{ d.text }}
 {%- endif %}
-  {{ d.link }}
+{%- if let Some(link) = d.link %}
+  {{ link }}
+{%- endif %}
 {%- endfor %}
 
-View all notifications:
+Open {{ f.app }}:
 {{ v.link }}
 
 To change the frequency, go to Account > Notifications.

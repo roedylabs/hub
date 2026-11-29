@@ -301,6 +301,29 @@ describe('signing out meanwhile', () => {
     expect(browser.unsubscribe).not.toHaveBeenCalled();
   });
 
+  it('when that removal fails, the browser’s subscription ends instead', async () => {
+    const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = mockApi({
+      'GET push/vapid-public-key': [{ body: { key: KEY } }],
+      'POST push/subscriptions': [
+        async () => {
+          await gate;
+          return { body: entry() };
+        },
+      ],
+      'DELETE push/subscriptions/s1': [{ status: 401, body: { error: 'unauthorized' } }],
+    });
+    const done = push.resume('u1');
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    push.reset();
+    release();
+    await done;
+    expect(browser.unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it('turning off leaves the browser alone once another session began', async () => {
     const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
     push.env = browser.env;

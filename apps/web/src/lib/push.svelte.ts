@@ -279,7 +279,14 @@ export class Push {
     const entry = await api<PushSubscriptionEntry>('POST', 'push/subscriptions', subscription.toJSON());
     if (generation !== this.#generation) {
       // Signed out while it was on its way: the entry must not stay for whichever session the request went with.
-      await api('DELETE', `push/subscriptions/${encodeURIComponent(entry.id)}`).catch(() => undefined);
+      const deleted = await api('DELETE', `push/subscriptions/${encodeURIComponent(entry.id)}`).then(
+        () => true,
+        (error: unknown) => isApiError(error, 404),
+      );
+      // Not deleted (offline, another session): unless a newer session has adopted the browser meanwhile, end the
+      // browser's subscription, so that its push service answers 410 and the hub drops the entry with the next message.
+      const adopted = this.#user !== null && this.env.storage()?.getItem(OWNER_KEY) === this.#user;
+      if (!deleted && !adopted) await subscription.unsubscribe().catch(() => false);
       return;
     }
     if (this.#user) this.env.storage()?.setItem(OWNER_KEY, this.#user);

@@ -143,13 +143,14 @@ impl Run<'_> {
         for one in pending {
             // Checked before each message: sending takes a while, and the
             // quiet hours may begin meanwhile. Held back ones stay queued.
-            if !may_send(&schedule, &one, self.now()) {
-                continue;
-            }
             // Access, the notification and the user's choice may have changed
-            // while earlier messages went out.
+            // while earlier messages went out; the quiet hours are checked
+            // last, right before the message.
             if !still_wanted(self.state, &one.id, Channel::Push, self.now()).await? {
                 self.settle(true, one).await?;
+                continue;
+            }
+            if !may_send(&schedule, &one, self.now()) {
                 continue;
             }
             if subscriptions.is_empty() {
