@@ -213,6 +213,8 @@ export class RoedyNotificationBell extends HTMLElement {
   #answered = 0;
   /** Lists from the server shown so far: a rollback applies only to what is still the same list. */
   #lists = 0;
+  /** `#counted` as the latest list from the server came: a count after it is newer than that list. */
+  #listCounted = 0;
   /** Removals sent and not answered yet, by ID. */
   readonly #removing = new Map<string, BellItem>();
   /** The pointer is down on the button. */
@@ -338,6 +340,7 @@ export class RoedyNotificationBell extends HTMLElement {
       if (view.kind === 'ready') {
         this.#counted += 1;
         this.#lists += 1;
+        this.#listCounted = this.#counted;
         this.#announce(view.items);
         this.#setUnread(view.unread);
       } else if (view.kind === 'signed-out') this.#setUnread(0);
@@ -835,8 +838,15 @@ export class RoedyNotificationBell extends HTMLElement {
       const now = this.#view;
       const back = this.#lists !== lists && now.kind === 'ready' ? now.items.find((n) => n.id === item.id) : undefined;
       if (now.kind === 'ready' && back) {
-        this.#view = { ...now, items: now.items.filter((n) => n !== back) };
-        if (!back.read) this.#setUnread(Math.max(0, this.#unread - 1));
+        const items = now.items.filter((n) => n !== back);
+        this.#view = { ...now, items };
+        // Out of that list's count; a count that came after the list may be without it already.
+        if (!back.read) {
+          const shown = items.filter((n) => !n.read).length;
+          this.#setUnread(
+            this.#counted === this.#listCounted ? Math.max(0, this.#unread - 1) : Math.max(this.#unread, shown),
+          );
+        }
         if (this.#open) this.#render('keep');
       }
     } catch {

@@ -821,6 +821,31 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
   });
 
+  it('a removal that goes through after a refresh and a newer count keeps that count', async () => {
+    const deletes: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
+      gets += 1;
+      return Promise.resolve(new Response(gets <= 2 ? JSON.stringify(LIST) : null, { status: gets <= 2 ? 200 : 500 }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
+    // A refresh fetched before the removal shows N3 again; then the live count without it (its refresh fails).
+    await bell.refresh();
+    expect(bell.unread).toBe(2);
+    for (const listener of live.listeners) listener(1);
+    await settle();
+    expect(bell.unread).toBe(1);
+    // The removal's answer: N3 goes, the count stays.
+    deletes[0]!(new Response(null, { status: 204 }));
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
+    expect(bell.unread).toBe(1);
+  });
+
   it('follows the live count: fetches again and announces what is new', async () => {
     const fresh = {
       ...LIST,
