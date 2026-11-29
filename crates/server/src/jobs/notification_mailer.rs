@@ -200,14 +200,11 @@ pub(crate) async fn still_wanted(
             profile: current.user,
             active: current.active,
         };
+        let Some(pending) = deliveries::one(conn, channel, &id, &at)? else {
+            return Ok(false);
+        };
         let apps = apps_by_id(conn)?;
-        match deliveries::pending(conn, channel, &user_id, &at)?
-            .into_iter()
-            .find(|pending| pending.id == id)
-        {
-            Some(pending) => wanted(conn, &owner, &apps, &pending, channel),
-            None => Ok(false),
-        }
+        wanted(conn, &owner, &apps, &pending, channel)
     })
     .await
 }

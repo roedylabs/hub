@@ -94,15 +94,38 @@ pub fn pending(
     user_id: &str,
     now: &str,
 ) -> rusqlite::Result<Vec<Pending>> {
+    select(conn, "d.user_id = ?2", (name(channel), user_id, now))
+}
+
+/// The delivery `id` over `channel` if it may be attempted at `now`
+/// (RFC 3339): the check right before it goes out.
+pub fn one(
+    conn: &Connection,
+    channel: Channel,
+    id: &str,
+    now: &str,
+) -> rusqlite::Result<Option<Pending>> {
+    Ok(select(conn, "d.id = ?2", (name(channel), id, now))?
+        .into_iter()
+        .next())
+}
+
+/// Deliveries over `?1` that may be attempted at `?3`, filtered by `filter`
+/// on `?2`, oldest first.
+fn select(
+    conn: &Connection,
+    filter: &str,
+    params: (&str, &str, &str),
+) -> rusqlite::Result<Vec<Pending>> {
     conn.prepare(&format!(
         "SELECT d.id, d.notification_id, n.app_id, n.topic, n.title, n.body, n.link, \
            n.created_at, d.attempts, n.deleted_at IS NULL AND {FROM_SHOWN_SOURCE} \
          FROM notification_deliveries AS d JOIN notifications AS n ON n.id = d.notification_id \
-         WHERE d.channel = ?1 AND d.user_id = ?2 \
+         WHERE d.channel = ?1 AND {filter} \
            AND (d.retry_at IS NULL OR d.retry_at <= strftime('%Y-%m-%dT%H:%M:%fZ', ?3)) \
          ORDER BY n.rowid"
     ))?
-    .query_map((name(channel), user_id, now), |row| {
+    .query_map(params, |row| {
         Ok(Pending {
             id: row.get(0)?,
             notification_id: row.get(1)?,
@@ -216,6 +239,12 @@ mod tests {
         assert_eq!(listed[0].link.as_deref(), Some("/account"));
         assert!(listed.iter().all(|p| p.live));
         assert_eq!(pending(&conn, Channel::Push, &user, NOW).unwrap().len(), 1);
+        let first = &listed[0].id;
+        assert_eq!(
+            one(&conn, Channel::Email, first, NOW).unwrap().unwrap().id,
+            *first
+        );
+        assert!(one(&conn, Channel::Push, first, NOW).unwrap().is_none());
         // Removed at the bell: no longer meant for the user.
         assert!(notifications::delete(&conn, &user, "N1").unwrap());
         assert!(!pending(&conn, Channel::Email, &user, NOW).unwrap()[0].live);

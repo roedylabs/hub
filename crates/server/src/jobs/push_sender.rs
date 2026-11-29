@@ -118,25 +118,23 @@ impl Run<'_> {
 
     async fn owner(&self, owner: Owner) -> anyhow::Result<()> {
         let (user, at) = (owner.profile.id.clone(), self.now().to_string());
-        let secrets = self.state.secrets.clone();
-        let (stored, mut subscriptions, pending) = db::call(&self.state.db, move |conn| {
+        let owner_id = user.clone();
+        let (stored, pending) = db::call(&self.state.db, move |conn| {
             let stored = settings::load(conn, &user)?;
             let apps = apps_by_id(conn)?;
-            let subscriptions = push_subscriptions::of_user(conn, &secrets, &user)?;
+            let browsers = push_subscriptions::any(conn, &user)?;
             let mut keep = Vec::new();
             let mut gone = Vec::new();
             for pending in deliveries::pending(conn, Channel::Push, &user, &at)? {
                 // Without a browser there is nobody to deliver it to later.
-                if !subscriptions.is_empty()
-                    && wanted(conn, &owner, &apps, &pending, Channel::Push)?
-                {
+                if browsers && wanted(conn, &owner, &apps, &pending, Channel::Push)? {
                     keep.push(pending);
                 } else {
                     gone.push(pending.id);
                 }
             }
             deliveries::delete(conn, &gone)?;
-            Ok((stored, subscriptions, keep))
+            Ok((stored, keep))
         })
         .await?;
         let schedule = Schedule::of(&stored.settings);
@@ -153,8 +151,14 @@ impl Run<'_> {
             if !may_send(&schedule, &one, self.now()) {
                 continue;
             }
+            // The browsers now: a session may have ended meanwhile, others
+            // gone with an earlier message of this run.
+            let (user_id, secrets) = (owner_id.clone(), self.state.secrets.clone());
+            let subscriptions = db::call(&self.state.db, move |conn| {
+                Ok(push_subscriptions::of_user(conn, &secrets, &user_id)?)
+            })
+            .await?;
             if subscriptions.is_empty() {
-                // All of them gone with an earlier message of this run.
                 self.settle(true, one).await?;
                 continue;
             }
@@ -170,15 +174,12 @@ impl Run<'_> {
                 .await;
             let delivered = outcomes.contains(&Outcome::Delivered);
             let retry = outcomes.contains(&Outcome::Retry);
-            let mut gone = Vec::new();
-            let mut outcome = outcomes.iter();
-            subscriptions.retain(|s| {
-                let alive = outcome.next() != Some(&Outcome::Gone);
-                if !alive {
-                    gone.push(s.id.clone());
-                }
-                alive
-            });
+            let gone: Vec<String> = subscriptions
+                .iter()
+                .zip(&outcomes)
+                .filter(|(_, outcome)| **outcome == Outcome::Gone)
+                .map(|(s, _)| s.id.clone())
+                .collect();
             if !gone.is_empty() {
                 db::call(&self.state.db, move |conn| {
                     push_subscriptions::delete_gone(conn, &gone)

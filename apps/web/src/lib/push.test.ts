@@ -292,6 +292,8 @@ describe('signing out meanwhile', () => {
       'DELETE push/subscriptions/s1': [{ status: 204 }],
     });
     const resumed = push.resume('u1');
+    // The registration waits for the key; turning off waits for it.
+    await vi.waitFor(() => expect(calls.some((c) => c.path === 'push/vapid-public-key')).toBe(true));
     const done = push.off();
     push.reset();
     push.current = entry({ id: 's2' });
