@@ -22,7 +22,7 @@
   import AppIcon from '#lib/components/AppIcon.svelte';
   import { whenText } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { scrollToSection } from '#lib/sections.ts';
+  import { openSection } from '#lib/sections.ts';
   import { pageOf } from '#lib/settings-nav.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -88,7 +88,7 @@
     {#if p.view && st}
       <div class="tabs no-scrollbar">
         {#each tabs as t (t.key)}
-          <button type="button" class="tab" onclick={() => scrollToSection(root, t.key, ui.motion)}>{t.label}</button>
+          <button type="button" class="tab" onclick={() => openSection(root, t.key, ui.motion)}>{t.label}</button>
         {/each}
       </div>
 

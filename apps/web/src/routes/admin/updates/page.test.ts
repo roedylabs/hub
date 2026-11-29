@@ -97,6 +97,17 @@ describe('Updates page', () => {
     expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
+  it('moves the focus to the section a tab opens', async () => {
+    const view = renderPage();
+    await loaded();
+    await fireEvent.click(view.getByRole('button', { name: 'Versions' }));
+    const heading = view.getByRole('heading', { level: 2, name: 'Versions' });
+    expect(heading).toHaveFocus();
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    await fireEvent.click(view.getByRole('button', { name: 'Status' }));
+    expect(view.getByRole('heading', { level: 2, name: 'Status' })).toHaveFocus();
+  });
+
   it('says when the check is switched off and offers no button', async () => {
     const view = renderPage(updatesView({ enabled: false, next_at: null, interval_hours: 12 }));
     await loaded();
