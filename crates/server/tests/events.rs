@@ -871,8 +871,12 @@ async fn a_restore_makes_the_apps_reconcile() {
     assert!(revoked(&after[1], &max, "revoked"), "{after:?}");
     assert_eq!(after.len(), 2);
     assert_eq!(example.resumed_after(), Some(5));
-    let state = hub.state(&hub.app_id).await;
-    assert_eq!((state.last_seq, state.delivered_seq), (7, 7));
+    // The acknowledgement is recorded after the app has processed it.
+    until_async("the last acknowledgement", || async {
+        hub.state(&hub.app_id).await.delivered_seq == 7
+    })
+    .await;
+    assert_eq!(hub.state(&hub.app_id).await.last_seq, 7);
     // The app still reaches the hub with its secret, and the restored state
     // has Eva unlocked.
     let user = example.user(&eva).await.unwrap();
