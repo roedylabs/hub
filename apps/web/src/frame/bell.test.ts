@@ -600,6 +600,33 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell)[1]!.classList.contains('unread')).toBe(true);
   });
 
+  it('a removal that fails after a later "mark all as read" went through puts the row back read', async () => {
+    const deletes: ((reply: Response) => void)[] = [];
+    let gets = 0;
+    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
+      if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
+      if (init.method === 'POST') return Promise.resolve(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
+      gets += 1;
+      return Promise.resolve(
+        new Response(gets === 1 ? JSON.stringify(LIST) : null, { status: gets === 1 ? 200 : 500 }),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+    const bell = await mount();
+    toggle(bell).click();
+    // The unread N2 is removed, its answer delayed; "Mark all as read" goes through meanwhile.
+    rows(bell)[1]!.querySelector<HTMLButtonElement>('.remove')!.click();
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    await settle();
+    expect(bell.unread).toBe(0);
+    // The removal fails, the refresh too: N2 is back, read like everything else.
+    deletes[0]!(new Response(null, { status: 500 }));
+    await settle();
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1']);
+    expect(bell.unread).toBe(0);
+    expect(rows(bell).filter((r) => r.classList.contains('unread'))).toHaveLength(0);
+  });
+
   it('follows the live count: fetches again and announces what is new', async () => {
     const fresh = {
       ...LIST,
