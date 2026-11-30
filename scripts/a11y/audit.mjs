@@ -338,6 +338,16 @@ const SCENARIOS = [
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },
   { id: 'forgot password', path: '/login/forgot', opts: mock() },
   {
+    id: 'forgot password no connection',
+    path: '/login/forgot',
+    opts: mock(),
+    prepare: async (page) => {
+      await page.locator('h1').first().waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.getByRole('alertdialog').waitFor();
+    },
+  },
+  {
     id: 'forgot password sent',
     path: '/login/forgot',
     opts: mock({ routes: { 'POST auth/password/forgot': { status: 202 } } }),
@@ -447,6 +457,16 @@ function invitation() {
       opts: mock({ routes: flow }),
       prepare: (page) => toStep(page, n),
     })),
+    {
+      id: 'invitation no connection',
+      path: '/invite/x',
+      opts: mock({ routes: flow }),
+      prepare: async (page) => {
+        await toStep(page, 1);
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await page.getByRole('alertdialog').waitFor();
+      },
+    },
     {
       id: 'invitation welcome',
       path: '/invite/x',

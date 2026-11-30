@@ -28,6 +28,7 @@
   import { InviteTargets } from '#lib/components/invite/targets.ts';
   import { isMobileWidth } from '#lib/auth-layout.ts';
   import { InviteFlow, type InviteField } from '#lib/invite.svelte.ts';
+  import { m } from '#lib/paraglide/messages.js';
   import { shake } from '#lib/shake.ts';
   import { forgetAccount, loadSignedIn } from '#lib/state/account.ts';
   import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
@@ -173,4 +174,4 @@
 {:else}
   <InviteStep4 {flow} {targets} hidden={net.open} />
 {/if}
-{#if net.open && flow.status !== 'missing'}<NoConnection {net} bind:box={netBox} />{/if}
+{#if net.open && flow.status !== 'missing'}<NoConnection {net} text={m.net_text_invite()} bind:box={netBox} />{/if}

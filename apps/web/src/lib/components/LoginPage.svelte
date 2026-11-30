@@ -143,6 +143,9 @@
   // ---- Values of the page ----
 
   const fgAuthed = $derived(session.authed && route.kind === 'forgot');
+  /** "No connection" says how the open flow goes on: the sign-in, or "Reset password" with its steps. */
+  const RESET_VIEWS: readonly string[] = ['forgot', 'sent', 'newpw', 'pwdone', 'linkbad'];
+  const netText = $derived(RESET_VIEWS.includes(flow.view) ? m.net_text_reset() : m.net_text_signin());
   const values: LoginPageValues = $derived({
     fgAuthed,
     fgBackLabel: fgAuthed ? m.login_back_app({ app: session.appName }) : m.login_back(),
@@ -170,4 +173,4 @@
 {:else}
   <SignInLinkInvalid {flow} {targets} hidden={net.open} />
 {/if}
-{#if net.open}<NoConnection {net} bind:box={netBox} />{/if}
+{#if net.open}<NoConnection {net} text={netText} bind:box={netBox} />{/if}

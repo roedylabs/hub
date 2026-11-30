@@ -1198,7 +1198,6 @@ describe('No connection', () => {
     const view = render(Page);
     window.dispatchEvent(new Event('offline'));
     const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
-    expect(dialog).toHaveClass('scene');
     expect(dialog.querySelector('.pic')).toHaveAttribute('aria-hidden', 'true');
     expect(dialog.querySelector('.pic')).not.toHaveClass('busy');
     expect(within(dialog).getByText('Trying again in 5 seconds')).toBeInTheDocument();

@@ -300,6 +300,15 @@ const CASES: Case[] = [
   ],
   ['sign-in: recovery code', () => signIn('bc')],
   [
+    'sign-in: no connection',
+    async () => {
+      const view = login({ kind: 'login' });
+      window.dispatchEvent(new Event('offline'));
+      await view.findByRole('alertdialog');
+      return view;
+    },
+  ],
+  [
     'sign-in again (reauth)',
     () => {
       session.user = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' }).user;

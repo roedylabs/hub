@@ -249,7 +249,12 @@ describe('page sign-in, password', () => {
     await toPassword(view);
     await type('Password', 'Secure-enough1');
     await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
-    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
+    // The setup's design: the scene, and how the sign-in goes on.
+    expect(dialog.querySelector('.pic')).toHaveAttribute('aria-hidden', 'true');
+    expect(dialog).toHaveAccessibleDescription(
+      'Check your internet connection. Sign-in continues as soon as you’re back online. Your details are kept.',
+    );
     expect(view.getByLabelText('Password', { selector: 'input' })).toHaveValue('Secure-enough1');
   });
 
@@ -595,7 +600,8 @@ describe('page reset password', () => {
     const view = atForgot();
     await type('Email address', 'max@example.net');
     await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
-    expect(await view.findByRole('alertdialog')).toBeInTheDocument();
+    const dialog = await view.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Password reset continues as soon as you’re back online.');
     expect(view.getByLabelText('Email address', { selector: 'input' })).toHaveValue('max@example.net');
   });
 
