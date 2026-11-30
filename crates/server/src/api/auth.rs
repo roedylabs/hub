@@ -15,6 +15,9 @@
 //! nothing), `invalid_code`, `code_used` (code already used, does not count
 //! towards the limit) and `login_expired` (intermediate step expired or no
 //! longer valid, enter the password again); limits as 429 `rate_limited`.
+//! `invalid_credentials` and `invalid_code` carry `remaining`, the attempts
+//! left before the lock ("4 attempts left"); the last wrong one answers 429
+//! at once, like the lock itself.
 //!
 //! A sign-in as another account ends the browser's previous session. A
 //! sign-in as the same account (`/login?reauth=1`, docs/app-contract.md ›
@@ -155,6 +158,40 @@ pub fn code_used() -> ApiError {
 
 fn login_expired() -> ApiError {
     rejected("login_expired")
+}
+
+/// Attempts left before the next lock: the smallest allowance of the rules.
+/// None left answers 429 (`?`), as the next attempt would.
+fn attempts_left(state: &AppState, rules: &[(&Policy, Key)]) -> Result<u32, ApiError> {
+    let mut left = u32::MAX;
+    for (policy, key) in rules {
+        left = left.min(state.limiter.remaining(policy, key)?);
+    }
+    Ok(left)
+}
+
+/// `invalid_credentials` with the attempts left for this spelling and IP
+/// address (known and unknown input alike, so it reveals nothing).
+fn wrong_credentials(state: &AppState, ip: ClientIp, key: Key) -> ApiError {
+    match attempts_left(
+        state,
+        &[(&LOGIN_IP, Key::Ip(ip.network())), (&LOGIN_ACCOUNT, key)],
+    ) {
+        Ok(left) => rejected("invalid_credentials").with("remaining", left),
+        Err(limited) => limited,
+    }
+}
+
+/// `invalid_code` with the attempts left for this account and IP address.
+fn wrong_code(state: &AppState, ip: ClientIp, user_id: &str) -> ApiError {
+    let rules = [
+        (&LOGIN_IP, Key::Ip(ip.network())),
+        (&LOGIN_CODE, Key::User(user_id.to_owned())),
+    ];
+    match attempts_left(state, &rules) {
+        Ok(left) => invalid_code().with("remaining", left),
+        Err(limited) => limited,
+    }
 }
 
 /// Ends the own session (`auth/logout`, `DELETE auth/sessions/:id`) with
@@ -501,7 +538,7 @@ async fn login(
                 record_later(&state, failed(&state, &credentials.user, ip, reason));
             }
             tracing::info!(ip = %ip.0, "sign-in rejected");
-            return Err(rejected("invalid_credentials"));
+            return Err(wrong_credentials(&state, ip, key));
         }
     };
     // The hash ran: the success counts, even if the code or an outdated
@@ -527,7 +564,15 @@ async fn login(
         Method::Password,
         None,
     )
-    .await?;
+    .await
+    // Locked in the meantime: the same answer as a wrong password.
+    .map_err(|error| {
+        if error.is_rejected("invalid_credentials") {
+            wrong_credentials(&state, ip, login_key(&login))
+        } else {
+            error
+        }
+    })?;
     let cookie = match signed {
         SignedIn::Done(user, cookie) => return Ok(signed_in(&user, cookie)),
         SignedIn::Code(cookie) => cookie,
@@ -639,11 +684,11 @@ async fn totp_step(
 ) -> Result<Response, ApiError> {
     let claimed = claim(&state, &headers).await?;
     let code = totp::compact(&body.code);
+    let user_id = claimed.1.id.clone();
     // Not six digits: not an attempt, nothing to count.
     if !totp::is_well_formed(&code) {
-        return Err(invalid_code());
+        return Err(wrong_code(&state, ip, &user_id));
     }
-    let user_id = claimed.1.id.clone();
     let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
     let code_attempt = state
         .limiter
@@ -664,7 +709,7 @@ async fn totp_step(
             ip_attempt.count();
             code_attempt.count();
             record_later(&state, failed(&state, &claimed.1, ip, "totp"));
-            Err(invalid_code())
+            Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }
 }
@@ -678,10 +723,10 @@ async fn recovery_step(
     JsonBody(body): JsonBody<CodeBody>,
 ) -> Result<Response, ApiError> {
     let claimed = claim(&state, &headers).await?;
-    let Some(code) = recovery::normalize(&body.code) else {
-        return Err(invalid_code());
-    };
     let user_id = claimed.1.id.clone();
+    let Some(code) = recovery::normalize(&body.code) else {
+        return Err(wrong_code(&state, ip, &user_id));
+    };
     let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
     let code_attempt = state
         .limiter
@@ -701,7 +746,7 @@ async fn recovery_step(
             ip_attempt.count();
             code_attempt.count();
             record_later(&state, failed(&state, &claimed.1, ip, "recovery"));
-            Err(invalid_code())
+            Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }
 }

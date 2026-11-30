@@ -48,6 +48,8 @@
     capsText?: string | undefined;
     /** The setup's messages: plain sentences under the field, no boxes (`MessageBox` variant `plain`). */
     plain?: boolean | undefined;
+    /** Locked (the sign-in's lock): the field and its eye disabled. */
+    disabled?: boolean | undefined;
     input?: HTMLInputElement | undefined;
   }
 
@@ -68,6 +70,7 @@
     link,
     capsText,
     plain = false,
+    disabled = false,
     input = $bindable(),
   }: Props = $props();
 
@@ -172,6 +175,7 @@
       onblur={onBlur}
       aria-invalid={invalid ? 'true' : 'false'}
       aria-describedby={described}
+      {disabled}
     />
     <button
       type="button"
@@ -182,6 +186,7 @@
       aria-label={toggle}
       title="{toggle} ({keys})"
       aria-pressed={shown ? 'true' : 'false'}
+      {disabled}
     >
       <Icon name={shown ? 'ti-eye-off' : 'ti-eye'} />
     </button>

@@ -147,6 +147,13 @@ const fill = (page, selector, value) => page.locator(selector).fill(value);
 const submit = (page) => page.locator('button.primary').filter({ visible: true }).last().dispatchEvent('click');
 const button = (page, name) => page.getByRole('button', { name, exact: true }).first().dispatchEvent('click');
 
+/** The sign-in up to its password step. */
+async function toPassword(page) {
+  await fill(page, '#si-login', 'alex@example.com');
+  await submit(page);
+  await page.locator('#si-pw').waitFor();
+}
+
 /** Fills the visible fields of the open setup step, ticks its checkbox and continues. */
 async function setupStep(page, n) {
   const values = {
@@ -224,55 +231,108 @@ const SCENARIOS = [
   },
   { id: 'login', path: '/login', opts: mock() },
   {
-    id: 'login error',
+    id: 'login email invalid',
     path: '/login',
-    opts: mock({ routes: { 'POST auth/login': { status: 422, body: { error: 'invalid_credentials' } } } }),
+    opts: mock(),
     prepare: async (page) => {
-      await fill(page, '#ln-id', 'alex');
-      await fill(page, '#ln-pw', 'wrong');
+      await fill(page, '#si-login', 'alex');
       await submit(page);
-      await page.locator('#ln-failed').waitFor();
+      await page.locator('#si-login-err').waitFor();
     },
   },
   {
-    id: 'login code',
+    id: 'login password',
     path: '/login',
-    opts: mock({ routes: { 'POST auth/login': { body: { status: 'totp_required' } } } }),
-    prepare: async (page) => {
-      await fill(page, '#ln-id', 'alex@example.com');
-      await fill(page, '#ln-pw', PASSWORD);
-      await submit(page);
-      await page.locator('#ln-otp').waitFor({ state: 'attached' });
-    },
+    opts: mock(),
+    prepare: (page) => toPassword(page),
   },
-  {
-    id: 'login recovery code',
+  ...[
+    ['login wrong', { status: 422, body: { error: 'invalid_credentials', remaining: 4 } }],
+    ['login locked', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }],
+    ['login maintenance', { status: 503, body: { error: 'maintenance' } }],
+  ].map(([id, answer]) => ({
+    id,
     path: '/login',
-    opts: mock({ routes: { 'POST auth/login': { body: { status: 'totp_required' } } } }),
+    opts: mock({ routes: { 'POST auth/login': answer } }),
     prepare: async (page) => {
-      await fill(page, '#ln-id', 'alex@example.com');
-      await fill(page, '#ln-pw', PASSWORD);
+      await toPassword(page);
+      await fill(page, '#si-pw', 'wrong');
       await submit(page);
-      await page.locator('#ln-otp').waitFor({ state: 'attached' });
-      await button(page, 'Use a recovery code');
-      await page.locator('#ln-bc').waitFor({ state: 'attached' });
+      await page.locator('#si-form-msg').waitFor();
     },
-  },
+  })),
   {
-    id: 'login hello',
+    id: 'login signing in',
     path: '/login',
     opts: mock({
       routes: {
         'POST auth/login': { body: { status: 'ok', user: { ...USER, display_name: USER.name } } },
-        // Not signed in at first; then the session is held, so that "Hello" stays.
+        // Not signed in at first; then the session is held, so that "Signing in …" stays.
         'GET session': [{ status: 401, body: { error: 'unauthorized' } }, () => new Promise(() => {})],
       },
     }),
     prepare: async (page) => {
-      await fill(page, '#ln-id', 'alex@example.com');
-      await fill(page, '#ln-pw', PASSWORD);
+      await toPassword(page);
+      await fill(page, '#si-pw', PASSWORD);
       await submit(page);
-      await page.getByText('Hello, Alex').waitFor();
+      await page.locator('button.primary[aria-busy="true"]').filter({ visible: true }).waitFor();
+    },
+  },
+  ...[
+    ['login code', null, null],
+    ['login code invalid', null, { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
+    ['login code used', null, { status: 422, body: { error: 'code_used' } }],
+    ['login code locked', null, { status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
+    ['login recovery code', 'bc', null],
+    ['login recovery code invalid', 'bc', { status: 422, body: { error: 'invalid_code', remaining: 1 } }],
+  ].map(([id, kind, answer]) => ({
+    id,
+    path: '/login',
+    opts: mock({
+      routes: {
+        'POST auth/login': { body: { status: 'totp_required' } },
+        ...(answer ? { 'POST auth/totp': answer, 'POST auth/recovery': answer } : {}),
+      },
+    }),
+    prepare: async (page) => {
+      await toPassword(page);
+      await fill(page, '#si-pw', PASSWORD);
+      await submit(page);
+      await page.locator('#si-otp').waitFor({ state: 'attached' });
+      if (kind === 'bc') await button(page, 'Use a recovery code');
+      if (!answer) return;
+      await fill(page, '#si-otp', kind === 'bc' ? 'ABCD-EFGH' : '123456');
+      await submit(page);
+      await page.locator('#si-otp-err').waitFor();
+    },
+  })),
+  {
+    id: 'login expired',
+    path: '/login',
+    opts: mock({
+      routes: {
+        'POST auth/login': { body: { status: 'totp_required' } },
+        'POST auth/totp': { status: 422, body: { error: 'login_expired' } },
+      },
+    }),
+    prepare: async (page) => {
+      await toPassword(page);
+      await fill(page, '#si-pw', PASSWORD);
+      await submit(page);
+      await page.locator('#si-otp').waitFor({ state: 'attached' });
+      await fill(page, '#si-otp', '123456');
+      await submit(page);
+      await page.locator('#si-pw-err').waitFor();
+    },
+  },
+  {
+    id: 'login no connection',
+    path: '/login',
+    opts: mock(),
+    prepare: async (page) => {
+      await page.locator('#si-login').waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.getByRole('alertdialog').waitFor();
     },
   },
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },

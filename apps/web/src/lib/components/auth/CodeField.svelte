@@ -43,6 +43,10 @@
     radius?: number | undefined;
     sep?: number | undefined;
     caret?: number | undefined;
+    /** Ring of the active box when narrow (px, default 2). */
+    ring?: number | undefined;
+    /** Opacity of the boxes while locked (default 0.5). */
+    lockedOpacity?: number | undefined;
     oninput: (value: string) => void;
     onfocus?: (() => void) | undefined;
     onblur?: (() => void) | undefined;
@@ -71,6 +75,8 @@
     radius,
     sep,
     caret = 24,
+    ring = 2,
+    lockedOpacity = 0.5,
     oninput,
     onfocus,
     onblur,
@@ -105,7 +111,7 @@
     class="boxes"
     class:narrow
     aria-hidden="true"
-    style:opacity={locked ? 0.5 : 1}
+    style:opacity={locked ? lockedOpacity : 1}
     style:grid-template-columns={columns}
     style:gap="{gapPx}px"
     style:--cf-h={height}
@@ -113,6 +119,7 @@
     style:--cf-r="{r}px"
     style:--cf-sep="{sepW}px"
     style:--cf-caret="{caret}px"
+    style:--cf-ring="{ring}px"
   >
     {#each cells as cell, i (i)}
       {#if breaks.includes(i)}<span class="sep"></span>{/if}
@@ -208,7 +215,7 @@
   }
 
   .narrow .box.active {
-    box-shadow: 0 0 0 2px var(--accsoft);
+    box-shadow: 0 0 0 var(--cf-ring) var(--accsoft);
     transform: none;
   }
 

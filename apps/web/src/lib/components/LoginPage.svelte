@@ -7,20 +7,21 @@
   page when a request gets no answer or the window goes offline; everything
   typed stays.
 
-  After the sign-in it leads to `next` (`#lib/next.ts`); with `reauth=1` it
-  asks the signed-in account for its password and second factor again and
-  keeps the session (docs/app-contract.md › Signing in and out).
+  The sign-in itself has three steps in the new design (`SignInShell`):
+  email, password, code or recovery code. After it the step stays busy until
+  `next` (`#lib/next.ts`) shows; with `reauth=1` it starts at the password of
+  the signed-in account and keeps the session (docs/app-contract.md ›
+  Signing in and out).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/LoginPage.svelte`)
-  with `next` and `reauth`, without maintenance mode and the branding's own
-  sign-in texts.
+  with `next` and `reauth`, without the branding's own sign-in texts.
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import SignInCode from '#lib/components/signin/SignInCode.svelte';
+  import SignInEmail from '#lib/components/signin/SignInEmail.svelte';
   import SignInForgot from '#lib/components/signin/SignInForgot.svelte';
-  import SignInHello from '#lib/components/signin/SignInHello.svelte';
   import SignInLinkInvalid from '#lib/components/signin/SignInLinkInvalid.svelte';
   import SignInNewPassword from '#lib/components/signin/SignInNewPassword.svelte';
   import SignInPassword from '#lib/components/signin/SignInPassword.svelte';
@@ -77,12 +78,13 @@
   const flow = new LoginFlow({
     fail: (field) => {
       void tick().then(() => {
-        shake(targets.get('card'), undefined);
+        // The sign-in's hero tile rests at −6° and wobbles around it.
+        shake(targets.get('card'), targets.get('tile'), [-6, -15, 2, -10, -6]);
         if (field) focus(field, false);
       });
     },
     focus: (field) => focus(field, true),
-    // "Save password" on an incomplete screen: the field, without the shake.
+    // "Save password" on an incomplete screen, "Verify" with too few characters: the field, without the shake.
     missing: (field) => focus(field, false),
     // Only with a pointer and keyboard: on mobile the focus stays where it is.
     unlocked: (field) => {
@@ -91,7 +93,7 @@
     navigate: (to) => navigate(to),
     home: () => home(),
     signedIn: async () => {
-      // Afterwards the layout leads on to `next`; without an account (cookie rejected) "Hello" would remain.
+      // Afterwards the layout leads on to `next`; without an account (cookie rejected) the step stays.
       if (!(await loadSignedIn())) return false;
       // A fresh sign-in (`reauth=1`) and the steps of the other routes leave by themselves: the layout leaves them be.
       if (reauth || route.kind !== 'login') leaveTo(nextOf(page.url));
@@ -121,10 +123,11 @@
   const reauth = $derived(isReauth(page.url));
 
   onMount(() => {
-    // A fresh sign-in starts with the signed-in account's address.
-    if (reauth && session.user && !flow.ident) flow.ident = session.user.email;
-    // Entering the sign-in: the identifier, or the password once the identifier is there (mobile: the heading).
-    if (flow.view === 'login' && !flow.done) focus(flow.ident.trim() ? 'pw' : 'id', true);
+    // A fresh sign-in starts at the password of the signed-in account.
+    if (reauth && session.user && route.kind === 'login') flow.reauth(session.user.email);
+    // Entering the sign-in: the address, or the password (mobile: the heading).
+    if (flow.view === 'email') focus('id', true);
+    else if (flow.view === 'login') focus('pw', true);
   });
   onDestroy(() => {
     flow.dispose();
@@ -143,18 +146,15 @@
   const values: LoginPageValues = $derived({
     fgAuthed,
     fgBackLabel: fgAuthed ? m.login_back_app({ app: session.appName }) : m.login_back(),
-    reauth: reauth && session.authed,
-    loginText: m.branding_login_text_ph(),
-    loginTitle: m.branding_login_title_ph(),
   });
 </script>
 
 <svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
 
-{#if flow.done}
-  <SignInHello {flow} {targets} hidden={net.open} />
+{#if flow.view === 'email'}
+  <SignInEmail {flow} {targets} hidden={net.open} />
 {:else if flow.view === 'login'}
-  <SignInPassword {flow} {values} {targets} hidden={net.open} />
+  <SignInPassword {flow} {targets} reauth={reauth && session.authed} hidden={net.open} />
 {:else if flow.view === 'otp'}
   <SignInCode {flow} {targets} kind="otp" hidden={net.open} />
 {:else if flow.view === 'backup'}

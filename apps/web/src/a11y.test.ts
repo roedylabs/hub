@@ -102,6 +102,43 @@ async function invite(step: 1 | 2 | 3 | 'expired') {
   return view;
 }
 
+/** The sign-in up to `step`: the password with the answer `answer`, or the code step (`otp`, `bc`) with `codeAnswer`. */
+async function signIn(
+  step: 'email-error' | 'password' | 'otp' | 'bc',
+  answer?: { status: number; body: unknown },
+  codeAnswer?: { status: number; body: unknown },
+) {
+  mockApi({
+    'POST auth/login': [answer ?? { body: { status: 'totp_required' } }],
+    'POST auth/totp': [codeAnswer ?? { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
+    'POST auth/recovery': [codeAnswer ?? { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
+  });
+  const view = login({ kind: 'login' });
+  if (step === 'email-error') {
+    await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'max' } });
+    await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+    return view;
+  }
+  await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'max@example.com' } });
+  await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  await view.findByLabelText('Password');
+  if (step === 'password' && !answer) return view;
+  await fireEvent.input(view.getByLabelText('Password'), { target: { value: 'Safe-enough1' } });
+  await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+  if (step === 'password') {
+    await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).not.toBeNull());
+    return view;
+  }
+  await view.findByLabelText('Code from your app');
+  if (step === 'bc') await fireEvent.click(view.getByRole('button', { name: 'Use a recovery code' }));
+  if (!codeAnswer) return view;
+  const field = view.getByLabelText(step === 'bc' ? 'Recovery code' : 'Code from your app');
+  await fireEvent.input(field, { target: { value: step === 'bc' ? 'ABCD-EFGH' : '123456' } });
+  await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
+  await vi.waitFor(() => expect(view.container.querySelector('#si-otp-err')).not.toBeNull());
+  return view;
+}
+
 async function confirmEmail(state: string) {
   mockApi({ 'POST auth/email/check': [{ body: { state, email: 'new@example.com', own_session: false } }] });
   page.params = { token: 'tok' };
@@ -241,7 +278,27 @@ const CASES: Case[] = [
   ['setup: administrator, invalid name', () => setupAt('admin')],
   ['setup: authenticator app, key not created', () => setupAt('mfa')],
   ['setup: no connection', () => setupAt('offline')],
-  ['sign-in', () => Promise.resolve(login({ kind: 'login' }))],
+  ['sign-in: email', () => Promise.resolve(login({ kind: 'login' }))],
+  ['sign-in: email, invalid', () => signIn('email-error')],
+  ['sign-in: password', () => signIn('password')],
+  [
+    'sign-in: password, wrong',
+    () => signIn('password', { status: 422, body: { error: 'invalid_credentials', remaining: 4 } }),
+  ],
+  [
+    'sign-in: password, locked',
+    () => signIn('password', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }),
+  ],
+  ['sign-in: code', () => signIn('otp')],
+  [
+    'sign-in: code, invalid',
+    () => signIn('otp', undefined, { status: 422, body: { error: 'invalid_code', remaining: 4 } }),
+  ],
+  [
+    'sign-in: code, locked',
+    () => signIn('otp', undefined, { status: 429, body: { error: 'rate_limited', retry_after: 900 } }),
+  ],
+  ['sign-in: recovery code', () => signIn('bc')],
   [
     'sign-in again (reauth)',
     () => {

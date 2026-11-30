@@ -1,7 +1,7 @@
 /**
- * What every form screen of the sign-in page passes to `AuthShell`: the
+ * What every form screen of "Reset password" passes to `AuthShell`: the
  * light/dark button (no step bars), the heads of all screens (the space kept
- * above the overview) and the overview of the sign-in or of the reset.
+ * above the overview) and the overview of the reset.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/components/signin/frame.ts`).
  */
@@ -14,22 +14,6 @@ export interface SignInFrame {
   themeToggle: boolean;
   heads: StepHead[];
   overview: Overview;
-}
-
-/**
- * `current`: the screen's item of the overview (from 1); `second`: the middle item ("Code from your app", or
- * "Recovery code" on its screen).
- */
-export function signInFrame(current: number, second: string = m.login_flow_code()): SignInFrame {
-  return {
-    themeToggle: true,
-    heads: signInHeads(),
-    overview: {
-      label: m.login_flow_label(),
-      items: [m.login_flow_password(), second, m.login_flow_done()],
-      current,
-    },
-  };
 }
 
 /** The screens of "Forgot password": the overview of the reset; `current` its item (from 1). */

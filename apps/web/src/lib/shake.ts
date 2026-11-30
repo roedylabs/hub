@@ -8,7 +8,15 @@
  */
 import { ui } from '@roedy/ui';
 
-export function shake(card: HTMLElement | undefined, tile: HTMLElement | undefined): void {
+/**
+ * `turns`: the tile's angles in degrees through the wobble (the sign-in's tile rests tilted at −6°, so its wobble
+ * runs around that).
+ */
+export function shake(
+  card: HTMLElement | undefined,
+  tile: HTMLElement | undefined,
+  turns: readonly number[] = [0, -9, 7, -4, 0],
+): void {
   if (!ui.motion) return;
   card?.animate?.(
     [
@@ -22,13 +30,7 @@ export function shake(card: HTMLElement | undefined, tile: HTMLElement | undefin
     { duration: 460, easing: 'ease-out' },
   );
   tile?.animate?.(
-    [
-      { transform: 'rotate(0)' },
-      { transform: 'rotate(-9deg)' },
-      { transform: 'rotate(7deg)' },
-      { transform: 'rotate(-4deg)' },
-      { transform: 'rotate(0)' },
-    ],
+    turns.map((deg) => ({ transform: `rotate(${deg}deg)` })),
     { duration: 560, easing: 'ease-out' },
   );
 }

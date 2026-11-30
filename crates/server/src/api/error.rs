@@ -69,6 +69,11 @@ impl ApiError {
         self
     }
 
+    /// A domain error with this code ([`Self::Rejected`]).
+    pub fn is_rejected(&self, code: &str) -> bool {
+        matches!(self, Self::Rejected { code: c, .. } if *c == code)
+    }
+
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),

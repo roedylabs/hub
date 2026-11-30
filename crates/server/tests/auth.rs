@@ -73,7 +73,11 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
     ] {
         let reply = env.login(login, password).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{login}");
-        assert_eq!(reply.json(), json!({ "error": "invalid_credentials" }));
+        // One attempt of ten per spelling used up, for known and unknown input alike.
+        assert_eq!(
+            reply.json(),
+            json!({ "error": "invalid_credentials", "remaining": 9 })
+        );
         assert!(reply.cookie(session::COOKIE).is_none());
     }
     // Only known accounts in the audit log, never the input.
@@ -102,10 +106,14 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
 async fn wrong_passwords_lock_the_spelling() {
     let env = env().await;
     env.add_user("max", "max@example.com", Role::User).await;
-    for _ in 0..10 {
+    for left in (1..10).rev() {
         let reply = env.login("max", "Summer2026?").await;
         assert_eq!(reply.error(), "invalid_credentials");
+        assert_eq!(reply.json()["remaining"], left);
     }
+    // The tenth wrong password locks at once.
+    let reply = env.login("max", "Summer2026?").await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     let reply = env.login("MAX", PASSWORD).await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     assert!(reply.header("retry-after").is_some());
@@ -222,12 +230,14 @@ async fn five_wrong_codes_lock_the_second_step() {
     let id = env.add_user("max", "max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
     let wrong = wrong_code(&secret);
-    for _ in 0..5 {
-        assert_eq!(
-            env.login_with_code("max", &wrong).await.error(),
-            "invalid_code"
-        );
+    for left in (1..5).rev() {
+        let reply = env.login_with_code("max", &wrong).await;
+        assert_eq!(reply.error(), "invalid_code");
+        assert_eq!(reply.json()["remaining"], left);
     }
+    // The fifth wrong code locks at once.
+    let reply = env.login_with_code("max", &wrong).await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     let reply = env.login_with_code("max", &code(&secret, 0)).await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 }
