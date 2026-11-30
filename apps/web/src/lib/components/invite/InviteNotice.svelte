@@ -8,7 +8,7 @@
     a new invitation" asks the inviter for a new one ("Sending …"). After 429
     the lock's sentence under the button (it ticks, the button greyed out),
     after any other failure "Something went wrong. Please try again.".
-    Afterwards "Request sent": a sage check, who was notified, no button.
+    Afterwards "Request sent": a sage check, that the request was recorded and where a new invitation will go, no button.
   - `invalid`: "Invitation invalid" – an unknown, accepted or withdrawn link;
     only the way back.
   - `failed`: "Invitation not loaded" (a server error); "Try again" loads the
@@ -50,7 +50,7 @@
     if (kind === 'invalid') return m.invite_invalid_text();
     if (kind === 'failed') return m.invite_load_text();
     const email = flow.email;
-    if (sent) return m.invite_requested_text({ from: flow.inviter, email });
+    if (sent) return m.invite_requested_text({ email });
     return flow.info?.inviter
       ? m.invite_expired_text({ email, until: flow.untilLabel, from: flow.info.inviter })
       : m.invite_expired_text_admin({ email, until: flow.untilLabel });

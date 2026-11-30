@@ -90,6 +90,8 @@
       size={x.av}
       narrow={look.mobile}
     />
+    <!-- The card is hidden from screen readers (the field says the name): the address and role it shows, said once. -->
+    <p class="sr-only">{m.invite_account_sr({ email: flow.email, role: flow.roleName })}</p>
 
     <div class="flds">
       <NameField {flow} {targets} />

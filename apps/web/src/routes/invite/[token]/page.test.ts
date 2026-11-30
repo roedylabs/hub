@@ -105,6 +105,10 @@ describe('Step 2: the account', () => {
     await throughInvite(2);
     expect(guest.title).toBe('Account · Invitation');
     expect(view.getByText('jordan@example.com')).toBeInTheDocument();
+    // The preview is hidden from screen readers: its address and role are said once.
+    expect(view.getByText('The account gets the email address jordan@example.com and the role User.')).toHaveClass(
+      'sr-only',
+    );
     // The organisation in the preview's lower row (the brand names it too).
     expect(view.getAllByText('Example Org').some((el) => el.closest('.acct'))).toBe(true);
     expect(view.getByText('Invited by Alex Example')).toBeInTheDocument();
@@ -170,6 +174,7 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
     expect(calls.find((c) => c.path === 'invites/tok/accept')?.body).toEqual({
       name: 'Jordan Hale',
       password: 'Safe-enough1',
+      key: 'K1',
     });
     expect(calls.find((c) => c.path === 'invites/tok/totp/verify')?.body).toEqual({ code: '123456', name: 'iPhone' });
     expect(ui.toast).toMatchObject({ text: 'Welcome to Example Org.' });
@@ -242,7 +247,9 @@ describe('Invitation expired', () => {
     await click('Request a new invitation');
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Request sent'));
     expect(
-      view.getByText('Alex Example has been notified. The new invitation will be sent to jordan@example.com.'),
+      view.getByText(
+        'Your request has been recorded. Once an administrator sends a new invitation, it will arrive at jordan@example.com.',
+      ),
     ).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Request a new invitation' })).toBeNull();
     expect(calls.at(-1)?.path).toBe('invites/tok/request');
@@ -277,7 +284,9 @@ describe('Invitation invalid and not loaded', () => {
     const { view } = renderPage({ 'GET invites/tok': [{ status: 404, body: { error: 'not_found' } }] });
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation invalid'));
     expect(
-      view.getByText('This invitation link is no longer valid: the invitation was already accepted or withdrawn.'),
+      view.getByText(
+        'This invitation link isn’t valid. The invitation may already have been accepted or withdrawn, or the link is incomplete.',
+      ),
     ).toBeInTheDocument();
     expect(view.queryByRole('button', { name: /invitation|again/i })).toBeNull();
     expect(view.getByRole('link', { name: 'Back to sign-in' })).toBeInTheDocument();

@@ -615,13 +615,22 @@ async fn invitations_are_sent_and_accepted() {
         )
         .await
     };
-    let reply = accept(json!({ "name": "Jonas Example", "password": "short" })).await;
+    let reply = accept(json!({ "name": "Jonas Example", "password": "short", "key": "" })).await;
     assert_eq!(reply.json()["fields"]["password"]["code"], "policy");
     // Every account gets an authenticator app: not without the confirmed key.
-    let reply = accept(json!({ "name": "Jonas Example", "password": "Winter2026!" })).await;
+    let reply =
+        accept(json!({ "name": "Jonas Example", "password": "Winter2026!", "key": "" })).await;
     assert_eq!(reply.error(), "totp_required");
-    env.confirm_invite_key(&token).await;
-    let reply = accept(json!({ "name": "Jonas Example", "password": "Winter2026!" })).await;
+    // Another tab replaced the key and confirmed its own: the first one's
+    // recovery codes no longer belong to the account, so not with its key.
+    let first = env.confirm_invite_key(&token).await;
+    let key = env.confirm_invite_key(&token).await;
+    assert_ne!(first, key);
+    let reply =
+        accept(json!({ "name": "Jonas Example", "password": "Winter2026!", "key": first })).await;
+    assert_eq!(reply.error(), "totp_required");
+    let reply =
+        accept(json!({ "name": "Jonas Example", "password": "Winter2026!", "key": key })).await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     assert_eq!(reply.json()["user"]["email"], "jonas@example.com");
     let cookie = reply.cookie(session::COOKIE).unwrap();
@@ -629,7 +638,7 @@ async fn invitations_are_sent_and_accepted() {
     assert_eq!(me.json()["mfa_enabled"], true);
     // The link is used up; the device of the acceptance is known.
     assert_eq!(
-        accept(json!({ "name": "J", "password": "Winter2026!" }))
+        accept(json!({ "name": "J", "password": "Winter2026!", "key": key }))
             .await
             .status,
         StatusCode::NOT_FOUND
@@ -719,20 +728,26 @@ async fn invitations_with_an_authenticator_app() {
     assert_eq!(reply.error(), "invalid_code");
     assert_eq!(reply.json()["remaining"], 4);
     // Not confirmed: no account yet.
-    let reply = accept(json!({ "name": "Lena", "password": "Winter2026!" })).await;
+    let reply = accept(json!({ "name": "Lena", "password": "Winter2026!", "key": "" })).await;
     assert_eq!(reply.error(), "totp_required");
-    let reply = verify(code(&secret, 0), "Pixel").await;
+    // The code of the confirmation, kept for the replay: a new one could already
+    // be the next time step's.
+    let confirmed = code(&secret, 0);
+    let reply = verify(confirmed.clone(), "Pixel").await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let codes = reply.json()["recovery_codes"].as_array().unwrap().clone();
     assert_eq!(codes.len(), 10);
+    let key = reply.json()["key"].as_str().unwrap().to_owned();
     // The same time step only once; a later code renames the app and keeps the codes.
-    let reply = verify(code(&secret, 0), "Pixel").await;
+    let reply = verify(confirmed, "Pixel").await;
     assert_eq!(reply.error(), "code_used");
     let reply = verify(code(&secret, 1), "iPhone").await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.json()["recovery_codes"].as_array().unwrap(), &codes);
+    // The same key under its new name: the same key name.
+    assert_eq!(reply.json()["key"], key);
 
-    let reply = accept(json!({ "name": "Lena", "password": "Winter2026!" })).await;
+    let reply = accept(json!({ "name": "Lena", "password": "Winter2026!", "key": key })).await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     assert_eq!(reply.json()["user"]["role"], "admin");
     assert_eq!(reply.json().get("recovery_codes"), None);

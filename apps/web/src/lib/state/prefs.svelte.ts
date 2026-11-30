@@ -267,8 +267,6 @@ export class Prefs {
    */
   async load(signal?: AbortSignal): Promise<void> {
     const generation = this.#generation;
-    const guestLang = this.values.lang;
-    const guestMode = this.values.mode;
     let stored: StoredSettings;
     try {
       stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
@@ -276,6 +274,9 @@ export class Prefs {
       if (generation === this.#generation) this.loaded = true;
     }
     if (generation !== this.#generation) return;
+    // The language and theme as of now: one chosen while the settings loaded counts, not the one before.
+    const guestLang = this.values.lang;
+    const guestMode = this.values.mode;
     // Changes queued behind a running save stay: `#accept` lays them over the loaded state and they still go out.
     this.#accept(stored);
     this.remote = true;

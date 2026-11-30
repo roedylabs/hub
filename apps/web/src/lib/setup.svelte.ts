@@ -338,8 +338,8 @@ export class SetupFlow extends WizardFlow {
     return this.email.trim();
   }
 
-  protected override fetchKey(): Promise<{ secret: string; uri: string }> {
-    return api('POST', 'setup/totp', { email: this.email.trim() }, this.withToken());
+  protected override fetchKey(email: string): Promise<{ secret: string; uri: string }> {
+    return api('POST', 'setup/totp', { email }, this.withToken());
   }
 
   protected override verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {

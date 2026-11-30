@@ -83,7 +83,7 @@ async function atMfa(routes: Parameters<typeof mockApi>[0] = {}) {
 
 /** On step 6: the key confirmed under "iPhone", the codes saved. */
 async function atReview(routes: Parameters<typeof mockApi>[0] = {}) {
-  const ctx = await atMfa({ [verify]: [{ body: { recovery_codes: CODES } }], ...routes });
+  const ctx = await atMfa({ [verify]: [{ body: { recovery_codes: CODES, key: 'K1' } }], ...routes });
   ctx.flow.edit('app', 'iPhone');
   ctx.flow.editOtp('123456');
   await vi.waitFor(() => expect(ctx.flow.step).toBe(5));
@@ -218,6 +218,33 @@ describe('Step 4: the key', () => {
     expect(sessionStorage.getItem(`${SESSION_PREFIX}app`)).toBe(' iPhone ');
   });
 
+  it('leaves the check of another invitation running when an earlier one answers late', async () => {
+    let late: (a: { status: number; body: unknown }) => void = () => {};
+    const { flow } = await atMfa({
+      [show]: [{ body: INFO }, { body: INFO }],
+      [totp]: [{ body: ENROLL }, { body: ENROLL }],
+      [verify]: [() => new Promise((resolve) => (late = resolve)), () => new Promise(() => {})],
+    });
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    expect(flow.loading).toBe(true);
+    // The page opens the invitation again (the same flow) and gets to its code while the first check still runs.
+    await flow.open(TOKEN);
+    flow.accept();
+    flow.submitName();
+    flow.edit('pw', 'Safe-enough1');
+    flow.edit('pw2', 'Safe-enough1');
+    flow.submitPw();
+    await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
+    flow.edit('app', 'Pixel');
+    flow.editOtp('654321');
+    expect(flow.loading).toBe(true);
+    late({ status: 422, body: { error: 'invalid_code', remaining: 4 } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Still the second check's: its app name stays locked until its own answer.
+    expect([flow.loading, flow.otpErr]).toEqual([true, null]);
+  });
+
   it('shows a wrong code with the attempts left and locks after too many', async () => {
     const { flow, h } = await atMfa({
       [verify]: [
@@ -294,13 +321,13 @@ describe('Step 6: activate the account', () => {
     expect(flow.review[0]).toMatchObject({ ini: 'AE', sub: 'Example Org' });
   });
 
-  it('creates the account with name and password, then signs in; nothing typed stays', async () => {
+  it('creates the account with name, password and the confirmed key, then signs in; nothing typed stays', async () => {
     const { flow, h, calls } = await atReview({ [accept]: [{ status: 201, body: { user: USER } }] });
     await flow.finish();
     expect(calls.at(-1)).toMatchObject({
       method: 'POST',
       path: `invites/${TOKEN}/accept`,
-      body: { name: 'Jordan Hale', password: 'Safe-enough1' },
+      body: { name: 'Jordan Hale', password: 'Safe-enough1', key: 'K1' },
     });
     expect(h.accepted).toHaveBeenCalledWith(false);
     expect(h.signedIn).toHaveBeenCalled();

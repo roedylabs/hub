@@ -550,6 +550,31 @@ describe('Step 4: authenticator app', () => {
     expect(flow.keyNow?.secret).toBe('C'.repeat(32));
   });
 
+  it('sends a waiting key request for the email it was asked for, even if the field changed meanwhile', async () => {
+    let first: (a: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'POST setup/totp': [
+        () => new Promise((resolve) => (first = resolve)),
+        { body: { secret: 'B'.repeat(32), uri: URI } },
+      ],
+    });
+    const { flow } = intoMfa();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    flow.revisit(2);
+    flow.edit('email', 'ben@example.com');
+    flow.submitAdmin();
+    flow.submitPw();
+    // Back to the email while Ben's request still waits: the field changes, no new request.
+    flow.revisit(2);
+    flow.edit('email', 'cleo@example.com');
+    first({ body: { secret: SECRET, uri: URI } });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    // Ben's key, asked for and stored as Ben's.
+    expect(calls[1]?.body).toEqual({ email: 'ben@example.com' });
+    await vi.waitFor(() => expect(flow.key?.owner).toBe('ben@example.com'));
+    expect(flow.key?.secret).toBe('B'.repeat(32));
+  });
+
   it('shows the failed key with "Try again", which asks again', async () => {
     const { calls } = mockApi({
       'POST setup/totp': [{ status: 500, body: {} }, { body: { secret: SECRET, uri: URI } }],

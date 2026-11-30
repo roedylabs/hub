@@ -319,13 +319,13 @@ export class InviteFlow extends WizardFlow {
     return this.token;
   }
 
-  protected override fetchKey(): Promise<{ secret: string; uri: string }> {
-    return api('POST', `invites/${encodeURIComponent(this.token)}/totp`, undefined, {
+  protected override fetchKey(token: string): Promise<{ secret: string; uri: string }> {
+    return api('POST', `invites/${encodeURIComponent(token)}/totp`, undefined, {
       signal: AbortSignal.timeout(STEP_REQUEST_MS),
     });
   }
 
-  protected override verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
+  protected override verifyKey(code: string, name: string): Promise<{ recovery_codes: string[]; key: string }> {
     return api(
       'POST',
       `invites/${encodeURIComponent(this.token)}/totp/verify`,
@@ -347,9 +347,9 @@ export class InviteFlow extends WizardFlow {
   // ---- Step 6 ----
 
   /**
-   * "Activate account": `POST …/accept` with name and password. `201` → the session keys and what was typed go,
-   * "Activating …" stays until the home page shows (`signedIn`); no answer → "No connection"; no confirmed key
-   * (another tab asked for a new one) → step 4 with a new key; a name or password the server rejects → its step with
+   * "Activate account": `POST …/accept` with name, password and the confirmed key. `201` → the session keys and what
+   * was typed go, "Activating …" stays until the home page shows (`signedIn`); no answer → "No connection"; not this
+   * key confirmed any more (another tab asked for a new one, or confirmed its own) → step 4 with a new key; a name or password the server rejects → its step with
    * the message under the field; maintenance → its sentence in place of the note; any other answer → the server
    * error there (with the shake), until the next try.
    */
@@ -363,6 +363,8 @@ export class InviteFlow extends WizardFlow {
         // The same value the check of step 2 saw.
         name: normalizeName(this.name),
         password: this.pw,
+        // The key whose recovery codes were saved: one another tab created and confirmed since is not this account's.
+        key: this.confirmedKey ?? '',
       });
       // The account exists, even if the page is elsewhere by now (another invitation's state stays as it is).
       this.hooks.accepted?.(req !== this.req || this.gone);

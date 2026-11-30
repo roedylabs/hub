@@ -40,12 +40,14 @@
 //! - `POST …/totp/verify` (`{code, name}`): confirms the key with a code from
 //!   the app under the app's name and answers the recovery codes (the same
 //!   ones on every confirmation of the same key; a later one renames the
-//!   app). Like the setup's: an invalid name 422 with its field error (no
+//!   app) and `key`, an opaque name of this key for `accept`. Like the setup's: an invalid name 422 with its field error (no
 //!   attempt used), a wrong code 422 `invalid_code` with `remaining` (the
 //!   fifth within 15 minutes answers 429 and locks for 15 minutes), a time
 //!   step accepted already 422 `code_used`, no key 422 `totp_required`.
-//! - `POST …/accept` (`{name, password}`): needs a confirmed key (otherwise
-//!   422 `totp_required`; every account gets an authenticator app). In one
+//! - `POST …/accept` (`{name, password, key}`): needs the confirmed key that
+//!   `key` names (otherwise 422 `totp_required`: every account gets an
+//!   authenticator app, and the one whose recovery codes were saved – another
+//!   tab may have replaced the key since). In one
 //!   transaction the account, its first app (under the confirmed name), the
 //!   recovery codes and the session; the invitation is gone afterwards. 201
 //!   with the session cookie. In maintenance mode `503 maintenance` unless
@@ -73,10 +75,12 @@ use axum::{
     response::{IntoResponse as _, Response},
     routing::{get, post},
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::Timestamp;
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::{
     ApiError, FieldErrors, JsonBody, auth,
@@ -941,6 +945,7 @@ async fn verify(
     };
     drop(attempt);
     let id = invite.id;
+    let name_of_key = key_name(&key.sealed);
     let confirmed = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         let confirmed = invitations::confirm_totp(&tx, &id, &key.sealed, step, &name)?;
@@ -949,7 +954,10 @@ async fn verify(
     })
     .await?;
     match confirmed {
-        Confirm::Done => Ok(Json(json!({ "recovery_codes": opened.codes }))),
+        Confirm::Done => Ok(Json(json!({
+            "recovery_codes": opened.codes,
+            "key": name_of_key,
+        }))),
         Confirm::Used => Err(auth::code_used()),
         // A new key, or the invitation accepted, withdrawn or expired in the
         // meantime: the code belonged to the old state.
@@ -957,11 +965,19 @@ async fn verify(
     }
 }
 
+/// Opaque name of an invitation's key for `accept`: every new key is sealed
+/// anew (random secret and nonce), so its sealed form names it.
+fn key_name(sealed: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(&Sha256::digest(sealed)[..16])
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AcceptBody {
     name: String,
     password: String,
+    /// The confirmed key whose recovery codes were saved (`totp/verify`).
+    key: String,
 }
 
 /// Result of the transaction in [`accept`].
@@ -998,8 +1014,12 @@ async fn accept(
         return Err(errors.into_error());
     }
     // Every account gets an authenticator app: the key confirmed in the
-    // "Multi-factor" step.
-    let Some(key) = found.totp.filter(|key| key.step.is_some()) else {
+    // "Multi-factor" step, the one whose recovery codes the page saved (not
+    // one another tab created and confirmed since).
+    let Some(key) = found
+        .totp
+        .filter(|key| key.step.is_some() && key_name(&key.sealed) == body.key)
+    else {
         return Err(rejected("totp_required"));
     };
     let opened = setup_totp::open(&state.secrets, TOTP_PURPOSE, &invite.id, &key.sealed)?;

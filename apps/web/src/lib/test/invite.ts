@@ -30,7 +30,7 @@ export function inviteRoutes(token: string, info: InviteInfo = inviteInfo()) {
     [`POST invites/${token}/totp`]: [
       { body: { secret: INVITE_SECRET, uri: `otpauth://totp/x?secret=${INVITE_SECRET}` } },
     ],
-    [`POST invites/${token}/totp/verify`]: [{ body: { recovery_codes: INVITE_CODES } }],
+    [`POST invites/${token}/totp/verify`]: [{ body: { recovery_codes: INVITE_CODES, key: 'K1' } }],
     [`POST invites/${token}/accept`]: [
       {
         status: 201,

@@ -203,9 +203,9 @@ impl Env {
     }
 
     /// The invitation page's "Multi-factor" step for the link's `token`: a
-    /// key, confirmed under the app name "iPhone"; returns the secret and the
-    /// recovery codes.
-    pub async fn confirm_invite_key(&self, token: &str) -> (Vec<u8>, Vec<String>) {
+    /// key, confirmed under the app name "iPhone"; returns the key's name for
+    /// `accept`.
+    pub async fn confirm_invite_key(&self, token: &str) -> String {
         let enrolled = self
             .request(Method::POST, &format!("/invites/{token}/totp"), None, &[])
             .await;
@@ -222,13 +222,7 @@ impl Env {
             )
             .await;
         assert_eq!(verified.status, StatusCode::OK, "{}", verified.body);
-        let codes = verified.json()["recovery_codes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c.as_str().unwrap().to_owned())
-            .collect();
-        (secret, codes)
+        verified.json()["key"].as_str().unwrap().to_owned()
     }
 
     /// A request from `ip` with further `headers`.

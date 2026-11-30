@@ -261,6 +261,8 @@ export abstract class WizardFlow {
   otpRemaining = $state<number | null>(null);
   /** The ten recovery codes of the confirmed key (step 5). */
   codes = $state<string[]>([]);
+  /** Name of the confirmed key, if the server gives one (the invitation's `accept` names the key whose codes were saved). */
+  confirmedKey: string | null = null;
 
   // Step 5 (memory only, like the codes)
   /** "I’ve saved the codes in a safe place" is ticked; it belongs to `codes` and goes with them. */
@@ -297,10 +299,13 @@ export abstract class WizardFlow {
 
   /** What the key is requested for (a key for anything else is dropped on entering step 4). */
   protected abstract keyFor(): string;
-  /** Requests a new key (secret and otpauth URI). */
-  protected abstract fetchKey(): Promise<{ secret: string; uri: string }>;
-  /** Checks a code from the app under the app's name; answers the recovery codes. */
-  protected abstract verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }>;
+  /**
+   * Requests a new key (secret and otpauth URI) for `owner`, what `keyFor()` was when it was asked for: a request that
+   * waited behind an earlier one is sent for the key it will be stored under, even if the field changed meanwhile.
+   */
+  protected abstract fetchKey(owner: string): Promise<{ secret: string; uri: string }>;
+  /** Checks a code from the app under the app's name; answers the recovery codes (and the invitation the key's name). */
+  protected abstract verifyKey(code: string, name: string): Promise<{ recovery_codes: string[]; key?: string }>;
   /** Answers every request of the flow can get; everything else `other` (by default a toast). */
   protected abstract rejected(error: unknown, other?: () => void): Promise<void>;
   /** The summary of step 6. */
@@ -446,7 +451,7 @@ export abstract class WizardFlow {
     const req = ++this.keyReq;
     this.keyState = 'loading';
     this.keyOwner = owner;
-    const sent = this.keyChain.then(() => (req === this.keyReq ? this.fetchKey() : null));
+    const sent = this.keyChain.then(() => (req === this.keyReq ? this.fetchKey(owner) : null));
     this.keyChain = sent.catch(() => undefined);
     try {
       const res = await sent;
@@ -518,20 +523,20 @@ export abstract class WizardFlow {
     const key = this.keyReq;
     try {
       const res = await this.verifyKey(this.otp, name);
-      // Left the step meanwhile (its own request reset `loading`), or the code belonged to an older key.
-      if (this.step !== 4) return;
+      // Left the step meanwhile (its own request reset `loading`), or the code belonged to an older key (`loading` is
+      // then another check's, such as one of the next invitation's in the same flow).
+      if (this.step !== 4 || key !== this.keyReq) return;
       this.loading = false;
-      if (key !== this.keyReq) return;
       this.otpRemaining = null;
       // The same key brings the same codes again (the box stays as it was); other codes are a box to tick anew.
       if (res.recovery_codes.join('\n') !== this.codes.join('\n')) this.saved = false;
       this.codes = res.recovery_codes;
+      this.confirmedKey = res.key ?? null;
       this.session.write('app', this.app);
       this.go(5);
     } catch (error) {
-      if (this.step !== 4) return;
+      if (this.step !== 4 || key !== this.keyReq) return;
       this.loading = false;
-      if (key !== this.keyReq) return;
       const field = error instanceof ApiError ? fieldsOf(error).name : undefined;
       if (field) {
         this.err = { ...this.err, app: appFieldMessage(field.code) };
@@ -619,6 +624,7 @@ export abstract class WizardFlow {
   protected dropKey(): void {
     this.key = null;
     this.codes = [];
+    this.confirmedKey = null;
     this.saved = false;
     this.savedErr = false;
   }

@@ -410,7 +410,7 @@ function invitation() {
   const flow = {
     'GET invites/x': { body: INVITE },
     'POST invites/x/totp': { body: ENROLL },
-    'POST invites/x/totp/verify': { body: { recovery_codes: CODES } },
+    'POST invites/x/totp/verify': { body: { recovery_codes: CODES, key: 'K1' } },
     'POST invites/x/accept': { status: 201, body: { user: { ...USER, role: 'user' } } },
   };
   const heading = (page, text) => page.getByRole('heading', { level: 1, name: text }).first().waitFor();
