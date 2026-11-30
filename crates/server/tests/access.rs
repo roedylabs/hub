@@ -993,6 +993,7 @@ async fn accept(hub: &Hub, invite: &str) -> String {
         .await;
     let url = link.json()["url"].as_str().unwrap().to_owned();
     let token = url.rsplit('/').next().unwrap().to_owned();
+    hub.env.confirm_invite_key(&token).await;
     let reply = hub
         .env
         .request(

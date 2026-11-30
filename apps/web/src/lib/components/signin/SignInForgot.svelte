@@ -73,11 +73,10 @@
           aria-describedby={described}
         />
       </div>
-      {#if err}<MessageBox variant="plain" id="si-fg-err" role="alert" text={err} />{/if}
+      {#if err}<MessageBox id="si-fg-err" role="alert" text={err} />{/if}
     </div>
     {#if note}
       <MessageBox
-        variant="plain"
         id="si-form-msg"
         top="-4px"
         role="alert"

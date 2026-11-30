@@ -69,6 +69,21 @@ describe('prefs', () => {
     });
   });
 
+  it('keeps the theme a new account chose before signing in (an accepted invitation)', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en']);
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored({}, 0) }],
+      'PUT settings': [({ body }) => ({ body: stored((body as { settings: Record<string, unknown> }).settings) })],
+    });
+    prefs.set({ mode: 'light' });
+    await prefs.load();
+    await prefs.settled();
+    expect(prefs.values.mode).toBe('light');
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => (c.body as { settings: object }).settings)).toEqual([
+      expect.objectContaining({ mode: 'light' }),
+    ]);
+  });
+
   it('leaves the region of a stored account alone and reports a new device zone', async () => {
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({

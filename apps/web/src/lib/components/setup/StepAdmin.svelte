@@ -1,10 +1,8 @@
 <!--
   Step 2: name and email address of the administrator. A live preview of
   the new account sits above the fields (avatar with the initials, name,
-  address, the role as a chip and what the account may do). The name is
-  checked while typing (`#lib/name.ts`): at most 100 characters with a
-  counter from 80, invalid characters show their messages at once (one
-  line each: digits, other characters, too long).
+  address, the role as a chip and what the account may do). The name
+  (`NameField`) is checked while typing.
   Continue stays greyed out until the name and the address are valid; Enter
   then moves to the first empty or invalid field (`SetupFlow.submitAdmin`).
 
@@ -17,7 +15,8 @@
   import { Icon } from '@roedy/ui';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { MAX_NAME, NAME_WARN, initials, limitNameEdit, nameLength, normalizeName } from '#lib/name.ts';
+  import NameField from '#lib/components/setup/NameField.svelte';
+  import { initials, normalizeName } from '#lib/name.ts';
   import { m } from '#lib/paraglide/messages.js';
   import type { Look } from '#lib/auth-layout.ts';
   import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
@@ -50,15 +49,10 @@
   const name = $derived(normalizeName(flow.name));
   const email = $derived(flow.email.trim());
   const ini = $derived(initials(flow.name));
-  const len = $derived(nameLength(flow.name));
-  const counted = $derived(len >= NAME_WARN);
-  const full = $derived(len >= MAX_NAME);
-  /** The name's messages, one per problem; also for an invalid name kept from before (back, reload). */
+  /** The name's messages, one per problem (they change the content's height). */
   const nameErrs = $derived(nameMessages(flow.name));
-  const nameErr = $derived(nameErrs.length > 0);
   /** Only from the server (`setup/complete`): while typing the address shows no message. */
   const emailErr = $derived(errorText(flow.err.email));
-  const nameDescribed = $derived([nameErr ? 'su-name-err' : '', counted ? 'su-name-count' : ''].join(' ').trim());
 </script>
 
 {#snippet intro(short: boolean)}{short
@@ -99,45 +93,7 @@
     />
 
     <div class="flds">
-      <div class="fld">
-        <!-- Label with a live counter: from 80 characters, red at the limit of 100 (more can't be typed) -->
-        <div class="label-row">
-          <label for="su-name">{m.setup_name_label()}</label>
-          <span id="su-name-count" class="count" class:on={counted} class:full aria-live="polite">
-            {len} / {MAX_NAME}
-          </span>
-        </div>
-        <div class="ctl" class:bad={!!nameErr}>
-          <span class="icon"><Icon name="ti-user" /></span>
-          <input
-            id="su-name"
-            {@attach targets.reg('name')}
-            type="text"
-            name="name"
-            autocomplete="name"
-            placeholder={m.setup_name_placeholder()}
-            value={flow.name}
-            oninput={(e) => {
-              // At most 100 characters like `maxlength`, but counted as the name rule counts them (code points).
-              const el = e.currentTarget;
-              const { value, caret } = limitNameEdit(flow.name, el.value, el.selectionEnd);
-              flow.edit('name', value);
-              if (el.value !== flow.name) {
-                el.value = flow.name;
-                if (caret !== null) el.setSelectionRange(caret, caret);
-              }
-            }}
-            aria-invalid={nameErr ? 'true' : 'false'}
-            aria-describedby={nameDescribed || undefined}
-          />
-        </div>
-        {#if nameErr}
-          <!-- One short message per problem: a name with a digit and a bracket shows two lines -->
-          <div id="su-name-err" class="msgs" role="alert">
-            {#each nameErrs as text (text)}<MessageBox variant="plain" {text} />{/each}
-          </div>
-        {/if}
-      </div>
+      <NameField {flow} {targets} />
       <div class="fld">
         <label for="su-email" class="label">{m.setup_email_label()}</label>
         <div class="ctl" class:bad={!!emailErr}>
@@ -159,7 +115,7 @@
           />
         </div>
         {#if emailErr}
-          <MessageBox variant="plain" id="su-email-err" role="alert" text={emailErr} />
+          <MessageBox id="su-email-err" role="alert" text={emailErr} />
         {/if}
       </div>
     </div>
@@ -167,12 +123,6 @@
 </AuthShell>
 
 <style>
-  .msgs {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
   /* Fields */
   .flds {
     margin-top: var(--f-gap-m);
@@ -187,39 +137,10 @@
     gap: 8px;
   }
 
-  .label-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0 4px;
-  }
-
   label {
+    padding: 0 4px;
     font-size: 13.5px;
     font-weight: 700;
-  }
-
-  label.label {
-    padding: 0 4px;
-  }
-
-  .count {
-    display: none;
-    font-size: 12.5px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: var(--mfg);
-    transition: color 220ms;
-  }
-
-  .count.on {
-    display: inline;
-  }
-
-  .count.full {
-    font-weight: 800;
-    color: var(--errfg);
   }
 
   .ctl {
@@ -276,6 +197,4 @@
       0 0 0 5px var(--accsoft),
       var(--sh1);
   }
-
-  /* Rejected by the server only (`setup/complete`) */
 </style>

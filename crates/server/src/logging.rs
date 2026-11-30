@@ -143,6 +143,10 @@ mod tests {
                 "/api/v1/auth/password/reset/***",
             ),
             ("/api/v1/invites/abc/accept", "/api/v1/invites/***/accept"),
+            (
+                "/api/v1/invites/abc/totp/verify",
+                "/api/v1/invites/***/totp/verify",
+            ),
             ("/api/v1/invites", "/api/v1/invites"),
             ("/api/v1/invites/", "/api/v1/invites/"),
             ("/invite", "/invite"),

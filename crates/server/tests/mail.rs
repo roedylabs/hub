@@ -270,6 +270,7 @@ async fn forgot_password_needs_csrf_and_a_valid_address() {
         "/auth/email/confirm",
         "/invites/abc/accept",
         "/invites/abc/totp",
+        "/invites/abc/totp/verify",
     ] {
         let reply = env.without_csrf(Method::POST, path, json!({}), &[]).await;
         assert_eq!(reply.error(), "csrf", "{path}");
@@ -605,7 +606,6 @@ async fn invitations_are_sent_and_accepted() {
         .await;
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
 
-    // Without the multi-factor step: password only.
     let accept = async |body: Value| {
         env.request(
             Method::POST,
@@ -617,13 +617,16 @@ async fn invitations_are_sent_and_accepted() {
     };
     let reply = accept(json!({ "name": "Jonas Example", "password": "short" })).await;
     assert_eq!(reply.json()["fields"]["password"]["code"], "policy");
+    // Every account gets an authenticator app: not without the confirmed key.
+    let reply = accept(json!({ "name": "Jonas Example", "password": "Winter2026!" })).await;
+    assert_eq!(reply.error(), "totp_required");
+    env.confirm_invite_key(&token).await;
     let reply = accept(json!({ "name": "Jonas Example", "password": "Winter2026!" })).await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     assert_eq!(reply.json()["user"]["email"], "jonas@example.com");
-    assert_eq!(reply.json()["recovery_codes"], Value::Null);
     let cookie = reply.cookie(session::COOKIE).unwrap();
     let me = env.as_user(&cookie, Method::GET, "/auth/me", None).await;
-    assert_eq!(me.json()["mfa_enabled"], false);
+    assert_eq!(me.json()["mfa_enabled"], true);
     // The link is used up; the device of the acceptance is known.
     assert_eq!(
         accept(json!({ "name": "J", "password": "Winter2026!" }))
@@ -680,9 +683,17 @@ async fn invitations_with_an_authenticator_app() {
         )
         .await
     };
-    // A code without the step.
-    let reply =
-        accept(json!({ "name": "Lena", "password": "Winter2026!", "code": "123456" })).await;
+    let verify = async |code: String, name: &str| {
+        env.request(
+            Method::POST,
+            &format!("/invites/{token}/totp/verify"),
+            Some(json!({ "code": code, "name": name })),
+            &[],
+        )
+        .await
+    };
+    // No key yet.
+    let reply = verify("123456".into(), "iPhone").await;
     assert_eq!(reply.error(), "totp_required");
 
     let enrolled = env
@@ -698,20 +709,114 @@ async fn invitations_with_an_authenticator_app() {
     let secret = totp_rs::Secret::try_from_base32(enrolled.json()["secret"].as_str().unwrap())
         .unwrap()
         .to_vec();
-    let reply = accept(
-        json!({ "name": "Lena", "password": "Winter2026!", "code": common::wrong_code(&secret) }),
-    )
-    .await;
+    // The app's name like on the page: required, no special characters, at
+    // most 64 characters; no attempt used.
+    for (name, error) in [("", "required"), ("iPhone (Pro)", "invalid")] {
+        let reply = verify(code(&secret, 0), name).await;
+        assert_eq!(reply.json()["fields"]["name"]["code"], error, "{name}");
+    }
+    let reply = verify(common::wrong_code(&secret), "iPhone").await;
     assert_eq!(reply.error(), "invalid_code");
-    let reply =
-        accept(json!({ "name": "Lena", "password": "Winter2026!", "code": code(&secret, 0) }))
-            .await;
+    assert_eq!(reply.json()["remaining"], 4);
+    // Not confirmed: no account yet.
+    let reply = accept(json!({ "name": "Lena", "password": "Winter2026!" })).await;
+    assert_eq!(reply.error(), "totp_required");
+    let reply = verify(code(&secret, 0), "Pixel").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let codes = reply.json()["recovery_codes"].as_array().unwrap().clone();
+    assert_eq!(codes.len(), 10);
+    // The same time step only once; a later code renames the app and keeps the codes.
+    let reply = verify(code(&secret, 0), "Pixel").await;
+    assert_eq!(reply.error(), "code_used");
+    let reply = verify(code(&secret, 1), "iPhone").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["recovery_codes"].as_array().unwrap(), &codes);
+
+    let reply = accept(json!({ "name": "Lena", "password": "Winter2026!" })).await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     assert_eq!(reply.json()["user"]["role"], "admin");
-    assert_eq!(reply.json()["recovery_codes"].as_array().unwrap().len(), 10);
+    assert_eq!(reply.json().get("recovery_codes"), None);
     let cookie = reply.cookie(session::COOKIE).unwrap();
     let me = env.as_user(&cookie, Method::GET, "/auth/me", None).await;
     assert_eq!(me.json()["mfa_enabled"], true);
+    // The app under the name of the last confirmation, the ten confirmed codes.
+    let overview = env
+        .as_user(&cookie, Method::GET, "/auth/totp/devices", None)
+        .await;
+    assert_eq!(
+        overview.json()["devices"][0]["name"],
+        "iPhone",
+        "{}",
+        overview.body
+    );
+    assert_eq!(overview.json()["recovery"]["unused"], 10);
+}
+
+/// Five wrong codes from the app lock the "Multi-factor" step; the fifth
+/// answers 429 at once.
+#[tokio::test]
+async fn wrong_invitation_codes_lock_the_step() {
+    let (env, _fake) = with_mail().await;
+    env.add_user("anna", "anna@example.com", Role::Admin).await;
+    let admin = env.session_for("anna").await;
+    let reply = env
+        .as_user(
+            &admin,
+            Method::POST,
+            "/invites",
+            Some(json!({ "emails": ["lena@example.com"], "role": "user" })),
+        )
+        .await;
+    let id = reply.json()["invites"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let link = env
+        .as_user(&admin, Method::GET, &format!("/invites/{id}/link"), None)
+        .await;
+    let url = link.json()["url"].as_str().unwrap().to_owned();
+    let token = url.rsplit('/').next().unwrap().to_owned();
+    let enrolled = env
+        .request(Method::POST, &format!("/invites/{token}/totp"), None, &[])
+        .await;
+    let secret = totp_rs::Secret::try_from_base32(enrolled.json()["secret"].as_str().unwrap())
+        .unwrap()
+        .to_vec();
+    for left in (1..=4).rev() {
+        let reply = env
+            .request(
+                Method::POST,
+                &format!("/invites/{token}/totp/verify"),
+                Some(json!({ "code": common::wrong_code(&secret), "name": "iPhone" })),
+                &[],
+            )
+            .await;
+        assert_eq!(reply.json()["remaining"], left);
+    }
+    let reply = env
+        .request(
+            Method::POST,
+            &format!("/invites/{token}/totp/verify"),
+            Some(json!({ "code": common::wrong_code(&secret), "name": "iPhone" })),
+            &[],
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        reply.body
+    );
+    // The right code too, until the lock runs out.
+    let reply = env
+        .request(
+            Method::POST,
+            &format!("/invites/{token}/totp/verify"),
+            Some(json!({ "code": code(&secret, 0), "name": "iPhone" })),
+            &[],
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]

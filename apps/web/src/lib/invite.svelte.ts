@@ -1,60 +1,59 @@
 /**
- * Flow of the invitation page against the invitation API: `GET invites/:token`
- * → "Welcome" or "Invitation expired", step name and password with its
- * confirmation (rules like `PW_RULES`; Continue greyed out until complete),
- * step multi-factor with the secret from `POST invites/:token/totp` (asked once
- * per key in memory), "Confirm" creates the account (`accept`), step
- * recovery codes, "Activate account" only redirects. The multi-factor step is
- * optional in the hub: "Set up later" creates the account with the password
- * only (`accept` without `code`) and goes straight to "Welcome". Expired invitations:
- * "Request a new invitation" (`request`) → "Request sent".
+ * Flow of the invitation page against the invitation API, in the setup's six
+ * steps (`WizardFlow`): the invitation (`GET invites/:token`: who invited,
+ * address, role, expiry), the account (the name; the address comes from the
+ * invitation), the password, multi-factor authentication (the key from
+ * `POST …/totp` on entering the step, the app's name and a code confirmed
+ * with `POST …/totp/verify`, which answers the recovery codes), the recovery
+ * codes and the review. "Activate account" (`POST …/accept`) creates the
+ * account with its authenticator app and recovery codes and signs it in;
+ * there is no done screen: "Activating …" stays until the home page shows
+ * ("Welcome to ‹organisation›."). Every account gets an authenticator app.
  *
- * Unexpected responses show "Something went wrong"; a request of a step
- * without an answer shows "No connection" (`offline`); locks work like
- * sign-in. Back from step 3 keeps the key, so step 3 shows the
- * same QR code again without a second `totp`.
+ * Besides the steps: loading (step 1 with placeholders), "Invitation not
+ * loaded" (a server error; "Try again"), "Invitation expired" with "Request
+ * a new invitation" (`POST …/request`) and "Request sent", "Invitation
+ * invalid" (an unknown, accepted or withdrawn link: 404, also in the middle
+ * of the flow). A request without an answer shows "No connection"
+ * (`offline`); everything entered stays.
  *
- * Taken over from Roedy Mail (`apps/web/src/lib/invite.svelte.ts`) with the
- * optional multi-factor step and without maintenance mode.
+ * Session of this browser tab (`roedy.hub.invite.*`): the name and the
+ * app's name typed for the invitation's address; passwords, the key and the
+ * recovery codes live in memory only. A reload opens the invitation again
+ * with the names prefilled.
+ *
+ * Design: the "Roedy Hub" design canvas, page "Invitation". Taken over from
+ * Roedy Mail (`apps/web/src/lib/invite.svelte.ts`) in the setup's steps.
  */
-import {
-  api,
-  ApiError,
-  failText,
-  type FieldDetail,
-  fieldsOf,
-  isApiError,
-  NetworkError,
-  retryAfter,
-  waitText,
-} from '@roedy/ui';
-import { Countdown } from '#lib/countdown.svelte.ts';
-import { formatOtp } from '#lib/login.svelte.ts';
-import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
-import { PW_RULES, meetsPolicy, tooLong, type PasswordRuleId } from '#lib/password.ts';
-import { m } from '#lib/paraglide/messages.js';
+import { api, ApiError, failText, fieldsOf, isApiError, retryAfter } from '@roedy/ui';
+import { invitationHeads } from '#lib/invite-heads.ts';
 import { intlLocale } from '#lib/locale.ts';
+import { initials, nameError, normalizeName } from '#lib/name.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { PW_RULES } from '#lib/password.ts';
 import { session } from '#lib/state/session.svelte.ts';
-
-/** Duration from "Welcome, ‹first name›" to the home page (bar `inBar` 2.6 s). */
-export const DONE_MS = 2700;
+import {
+  MASKED_PW,
+  reviewRow,
+  TabSession,
+  WizardFlow,
+  type Focus,
+  type ReviewRow,
+  type Step,
+  type WizardCopy,
+  type WizardHooks,
+} from '#lib/wizard.svelte.ts';
 
 /**
- * Longest wait for the answer of `totp` and `request`: a server that keeps the connection open without answering
- * counts as no answer ("No connection"). Not for `accept`, which may have created the account by then.
+ * Longest wait for the answer of `totp`, `totp/verify` and `request`: a server that keeps the connection open
+ * without answering counts as no answer ("No connection"). Not for `accept`, which may have created the account by
+ * then.
  */
 export const STEP_REQUEST_MS = 15_000;
 
-/** Length of the code lock when a `429` names none: 5 wrong codes within 15 minutes lock it for 15 minutes. */
-export const CODE_LOCK_S = 900;
+/** Loading the invitation: an unknown, accepted or withdrawn link is `invalid`, other errors `failed` ("Try again"). */
+export type InviteStatus = 'loading' | 'ready' | 'invalid' | 'failed';
 
-export type InviteStep = 1 | 2 | 3 | 4;
-/** Form, "Welcome" after "Activate account" or "Request sent". */
-export type InviteView = 'form' | 'done' | 'requested';
-/** Loading the invitation: 404 shows the error page, other errors 500 or offline with "Try again". */
-export type InviteStatus = 'loading' | 'ready' | 'missing' | 'failed';
-/** Fields of the steps, and the checkbox "I’ve saved the codes in a safe place" of step 4. */
-export type InviteField = 'name' | 'pw' | 'pw2' | 'otp' | 'saved';
 /** Response of `GET invites/:token`. */
 export interface InviteInfo {
   email: string;
@@ -67,487 +66,374 @@ export interface InviteInfo {
   expired: boolean;
 }
 
-/** User from the response of `accept` (`api::auth::user_json`). */
-export interface AcceptedUser {
-  id: string;
-  username: string | null;
-  email: string;
-  display_name: string;
-  role: 'admin' | 'user';
-}
-
-/** Values of the page that are not part of the flow. */
-export interface InvitePageValues {
-  /** "Already registered? Sign in" and "Go to sign-in". */
-  toLogin: () => void;
-}
-
-export interface InviteHooks {
-  /** Input rejected: shake the card, focus the field. */
-  fail?: (field?: InviteField) => void;
-  /** New step: focus the field. */
-  focus?: (field: InviteField) => void;
-  /** The code lock ran out on step 3: the field is usable again (the page focuses it on desktop). */
-  unlocked?: () => void;
-  /** Continue on an incomplete step 2: the field that is missing something gets the focus (no message, no shake). */
-  missing?: (field: InviteField) => void;
+export interface InviteHooks extends WizardHooks {
   /**
-   * The account exists (`accept`); a previous session of the browser has
-   * ended, its state no longer applies. `left`: the page
-   * had been left meanwhile (nobody sees the codes), the new session still
-   * applies and must be loaded.
+   * The account exists (`accept`); a previous session of the browser has ended, its state no longer applies. `left`:
+   * the page had been left or another invitation opened meanwhile; the new session still applies and must be loaded.
    */
   accepted?: (left: boolean) => void;
-  /** The account exists without an app, but the session did not arrive: the sign-in instead. */
-  toLogin?: () => void;
   /**
-   * After "Welcome": load settings and account, go to the home page
-   * (`onInviteAccept`); `false` if the account is not signed in afterwards.
+   * After "Activate account": load settings and account, open the home page with "Welcome to ‹organisation›."
+   * ("Activating …" stays until then); `false` if the account is not signed in afterwards.
    */
   signedIn?: () => Promise<boolean>;
-  /** Errors without their own text: error toast (`ui.toasts.error`). */
-  error?: (text: string) => void;
-  /** A request of a step got no answer: "No connection" (everything entered stays). */
-  offline?: () => void;
+  /** The account exists, but the session did not arrive (cookie rejected): the sign-in instead. */
+  toLogin?: () => void;
 }
 
-/** Locks: code (`accept`) and requests to the link (`totp`, `request`). */
-type LockKind = 'code' | 'link';
+/** Keys in `sessionStorage` (prefix `roedy.hub.invite.`): the invitation's address the names were typed for. */
+type SessionKey = 'email' | 'name' | 'app';
+export const SESSION_PREFIX = 'roedy.hub.invite.';
+const SESSION = new TabSession<SessionKey>(SESSION_PREFIX);
 
-/** Initials like `fromInitials`: first letters of the first two words. */
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0] ?? '')
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-}
-
-/** Expiry of the invitation like `untilLabel`: "Mon 2 November". */
+/** Expiry of the invitation: "Thu 3 December". */
 function untilText(iso: string): string {
   return new Date(iso).toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'long' });
 }
 
-export class InviteFlow {
+/** Focus when a step opens: its first field, otherwise its heading (step 4 decides on entering it). */
+const FIRST: Partial<Record<Step, Focus>> = { 2: 'name', 3: 'pw', 4: 'otp' };
+
+export class InviteFlow extends WizardFlow {
+  override readonly copy: WizardCopy = {
+    step: (n) => m.setup_step({ n }),
+    stepsLabel: () => m.invite_steps_label(),
+    steps: () => [
+      m.invite_step_invite(),
+      m.invite_step_account(),
+      m.setup_step_password(),
+      m.setup_step_mfa(),
+      m.setup_step_codes(),
+      m.setup_step_review(),
+    ],
+    heads: () => invitationHeads(session.appName, this.info?.inviter || null),
+    docTitle: (step) => m.invite_doc_title({ step }),
+    pwIntro: () => m.invite_pw_intro(),
+    pwIntroShort: () => m.setup_pw_intro_short(),
+    mfaIntro: () => m.invite_mfa_intro(),
+    mfaIntroShort: () => m.setup_mfa_intro_short(),
+    keyError: () => m.invite_key_error(),
+    reviewIntro: () => m.invite_review_intro(),
+    reviewIntroShort: () => m.setup_review_intro_short(),
+    nextTitle: () => m.invite_review_next_title(),
+    nextText: () => m.invite_review_next_text({ app: session.appName }),
+    finish: () => m.invite_activate(),
+    finishing: () => m.invite_activating(),
+  };
+
   token = $state('');
   status = $state<InviteStatus>('loading');
-  /** Loading without a server response (network): error card "offline" instead of 500. */
-  offline = $state(false);
-  /** "Try again" of the error card is running: the card stays with "Checking …". */
+  /** "Try again" of "Invitation not loaded" is running ("Checking …"). */
   retrying = $state(false);
   info = $state<InviteInfo | null>(null);
-  /** Expired (when loading or `invite_expired` later). */
+  /** Expired (when loading, or `invite_expired` later). */
   expired = $state(false);
-  step = $state<InviteStep>(1);
-  view = $state<InviteView>('form');
-
-  // Step 2: name, password and its confirmation (memory only, never storage)
-  name = $state('');
-  pw = $state('');
-  pw2 = $state('');
-  /**
-   * Name message from Continue (empty name) or from the server (`accept`); until the name is edited. While typing
-   * the name is checked by `nameMsg`.
-   */
-  nmErr = $state<string | null>(null);
-  /** From the server (`accept`): `policy` (the rules in `pwBad`) or `too_long`; until the password is edited. */
-  pwErr = $state<'policy' | 'too_long' | null>(null);
-  /** Rules named by the server (422 `policy`): their chips count as not met. */
-  pwBad = $state<PasswordRuleId[]>([]);
-  /** Continue with a filled confirmation that differs; editing either password clears it. */
-  pw2Err = $state(false);
-  loading = $state(false);
-
-  // Step 3: multi-factor (the key stays in memory until the account exists, the invitation expires or a new link opens)
-  secret = $state('');
-  uri = $state('');
-  otp = $state('');
-  otpErr = $state<'short' | 'invalid' | null>(null);
-  otpLoading = $state(false);
-
-  // Step 4: recovery codes
-  codes = $state<string[]>([]);
-  saved = $state(false);
-  savedErr = $state(false);
-
-  // Expired
+  /** "Request a new invitation" went through: "Request sent". */
+  requested = $state(false);
+  /** "Request a new invitation" is running. */
   reqLoading = $state(false);
+  /** "Request a new invitation" failed on the server (not the lock): the sentence under the button. */
+  reqErr = $state(false);
 
-  /** Length of the running link lock in seconds (`retry_after`), for the bar that runs empty. */
-  private linkTotal = $state(0);
-  /** The same for the code lock of step 3. */
-  private codeTotal = $state(0);
-  /** The server holds no key for the invitation any more (`totp_required`): the next Continue asks for a new one. */
-  private keyStale = false;
-
-  readonly locks = new Countdown<LockKind>((kind) => this.freed(kind));
-  readonly hooks: InviteHooks;
-  /** Running request; a step change invalidates its response. */
+  declare readonly hooks: InviteHooks;
+  /** Requests of the page: a new link (or leaving) invalidates their answers. */
   private req = 0;
-  private doneTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(hooks: InviteHooks = {}) {
-    this.hooks = hooks;
+    super(hooks, SESSION);
   }
 
-  // ---- Derived values ----
+  override focusOf(step: Step): Focus {
+    return FIRST[step] ?? 'heading';
+  }
 
-  private codeLeft = $derived(this.locks.left('code'));
-  private linkLeft = $derived(this.locks.left('link'));
+  // ---- Derivations ----
 
-  /** Inviter for "Invitation from …" and "Request a new one from …." (`inviteFrom`). */
-  inviteFrom = $derived(this.info?.inviter || m.invite_from_fallback());
-  /** The same as the subject ("… invited you", "… has been notified"). */
-  inviteFromSubject = $derived(this.info?.inviter || m.invite_from_fallback_subject());
-  /** Tile next to the inviter; without one the first letter of the app name, without that "A". */
-  fromInitials = $derived(
+  /** The inviter's name, or "Your administrator" (their account is deleted). */
+  inviter = $derived(this.info?.inviter || m.invite_from_fallback_subject());
+  /** Initials of the inviter; without one the first letter of the organisation's name. */
+  inviterInitials = $derived(
     this.info?.inviter ? initials(this.info.inviter) : ([...session.appName.trim()][0] ?? 'A').toUpperCase(),
   );
-  inviteEmail = $derived(this.info?.email ?? '');
   untilLabel = $derived(this.info ? untilText(this.info.expires_at) : '');
-  roleName = $derived(this.info?.role === 'admin' ? m.invite_role_admin() : m.invite_role_user());
+  admin = $derived(this.info?.role === 'admin');
+  roleName = $derived(this.admin ? m.invite_role_admin() : m.invite_role_user());
+  /** "Request a new invitation" is locked after too many requests (`retry_after`). */
+  reqLocked = $derived(this.locks.active('request'));
+  reqLeft = $derived(this.locks.left('request'));
 
-  form = $derived(!this.expired && this.view === 'form');
-  canBack = $derived(this.step === 2 || this.step === 3);
-  showS1 = $derived(this.form && this.step === 1);
-  showS2 = $derived(this.form && this.step === 2);
-  showS3 = $derived(this.form && this.step === 3);
-  showS4 = $derived(this.form && this.step === 4);
-  showDone = $derived(this.view === 'done');
-  showExpired = $derived(this.expired && this.view === 'form');
-  showRequested = $derived(this.view === 'requested');
-  firstName = $derived(normalizeName(this.name).split(' ')[0] ?? '');
+  /** Step 2 complete: a name with allowed characters only (Continue is greyed out until then). */
+  accountReady = $derived(!!normalizeName(this.name) && !nameError(this.name));
 
   /**
-   * Message under the name: from Continue or the server, otherwise checked while typing after normalising
-   * (invalid characters, too long); it goes as soon as the name fits again.
+   * Summary of step 6, one row per entry in the order of the steps: who invited (with the organisation; can't be
+   * changed), name (initials), email (from the invitation; can't be changed), password (never shown), authenticator
+   * app (its name), recovery codes. "Change" leads to the entry's step.
    */
-  nameMsg = $derived.by(() => {
-    if (this.nmErr) return this.nmErr;
-    const error = nameError(this.name);
-    return error ? nameErrorText(error) : null;
-  });
-  /** A name with allowed characters only. */
-  nameOk = $derived(!!normalizeName(this.name) && !this.nameMsg);
-  /** Over 1024 bytes (while typing) or too long according to the server. */
-  pwTooLong = $derived(this.pwErr === 'too_long' || tooLong(this.pw));
-  /** "The password is too long." under the password field. */
-  pwMsg = $derived(this.pwTooLong ? m.password_too_long() : null);
-  /** The password field is marked invalid (too long, or rules the server rejected). */
-  pwInvalid = $derived(this.pwTooLong || this.pwErr === 'policy');
-  /** The password meets the rules (the server's too) and fits. */
-  pwOk = $derived(meetsPolicy(this.pw) && !this.pwErr && !this.pwTooLong);
-  /** Both passwords match ("Passwords match"). */
-  pwMatch = $derived(!!this.pw2 && this.pw2 === this.pw);
-  /** "The passwords don’t match." under the confirmation. */
-  pw2Msg = $derived(this.pw2Err ? m.setup_pw2_mismatch() : null);
-
-  /** Too many wrong codes: the field is disabled and Confirm greyed out until `retry_after` has run out. */
-  codeLocked = $derived(this.codeLeft > 0);
-  /** The code lock as a bar running empty: seconds `left` of `total`. */
-  codeLock = $derived(this.codeLeft ? { left: this.codeLeft, total: Math.max(this.codeTotal, this.codeLeft) } : null);
-
-  /** Continue on step 2 and "Request a new invitation" share the lock of the links (`totp`, `request`). */
-  linkLocked = $derived(this.linkLeft > 0);
-  linkLockText = $derived(this.linkLeft ? m.limit_text({ wait: waitText(this.linkLeft) }) : '');
-  /** The link lock as a bar running empty: seconds `left` of `total`. */
-  linkLock = $derived(this.linkLeft ? { left: this.linkLeft, total: Math.max(this.linkTotal, this.linkLeft) } : null);
-  /** Step 2 complete: Continue is greyed out until the name is valid, all four chips are met and no lock runs. */
-  s2Ready = $derived(this.nameOk && this.pwOk && this.pwMatch && !this.linkLocked);
-
-  /** "Confirm that you’ve saved the codes." (`savedErr && !saved`). */
-  savedShown = $derived(this.savedErr && !this.saved);
-
-  /** `accept` created the account; if the page is left, the new session applies. */
-  created = $state(false);
-  /** The account got an authenticator app (`accept` with a code); without one "Set up later" was chosen. */
-  withApp = $state(false);
-  /** "Set up later" is running. */
-  skipLoading = $state(false);
-
-  /** The account exists; if the page is left, the new session applies. */
-  accepted = $derived(this.created);
-
-  /** A request is running: "Back" waits for the response. */
-  busy = $derived(this.loading || this.otpLoading || this.skipLoading || this.reqLoading);
+  override get review(): ReviewRow[] {
+    const name = normalizeName(this.name);
+    return [
+      reviewRow({
+        key: 'inviter',
+        step: null,
+        icon: 'ti-mail-forward',
+        ini: this.inviterInitials,
+        label: m.invite_review_inviter(),
+        value: this.inviter,
+        sub: session.appName,
+      }),
+      reviewRow({
+        key: 'name',
+        step: 2,
+        icon: 'ti-user',
+        ini: initials(name),
+        label: m.invite_review_name(),
+        value: name,
+      }),
+      reviewRow({ key: 'email', step: null, icon: 'ti-mail', label: m.setup_review_email(), value: this.email }),
+      reviewRow({ key: 'pw', step: 3, icon: 'ti-lock', label: m.setup_review_pw(), value: MASKED_PW, masked: true }),
+      reviewRow({
+        key: 'app',
+        step: 4,
+        icon: 'ti-device-mobile',
+        label: m.setup_review_app(),
+        value: normalizeName(this.app),
+      }),
+      reviewRow({
+        key: 'codes',
+        step: 5,
+        icon: 'ti-lifebuoy',
+        label: m.setup_review_codes(),
+        value: m.setup_review_codes_value(),
+      }),
+    ];
+  }
 
   // ---- Loading ----
 
-  /** New token (page opened): everything back to the start, then load. */
+  /** New link (page opened): everything back to the start, then load. */
   async open(token: string): Promise<void> {
     this.req++;
-    clearTimeout(this.doneTimer);
+    this.keyReq++;
     this.token = token;
     this.status = 'loading';
     this.retrying = false;
     this.info = null;
-    this.expired = false;
+    this.expired = this.requested = this.reqErr = false;
+    this.reqLoading = false;
     this.step = 1;
-    this.view = 'form';
-    this.name = '';
-    this.clearPassword();
-    this.clearMfa();
-    this.codes = [];
-    this.created = false;
-    this.withApp = false;
-    this.saved = false;
-    this.savedErr = false;
-    this.loading = this.reqLoading = this.skipLoading = false;
+    this.loading = false;
+    this.err = {};
+    this.finishErr = false;
+    this.name = this.email = this.app = '';
+    this.pw = this.pw2 = '';
+    this.otp = '';
+    this.otpErr = null;
+    this.otpRemaining = null;
+    this.keyState = 'idle';
+    this.dropKey();
     this.locks.clear('code');
-    this.locks.clear('link');
+    this.locks.clear('key');
+    this.locks.clear('request');
     await this.load();
   }
 
   /**
-   * `GET invites/:token`. As "Try again" of the error card the card
-   * stays with "Checking …" until the response is there.
+   * `GET invites/:token`. As "Try again" of "Invitation not loaded" the page stays with "Checking …" until the
+   * answer is there; failing again shakes it. No answer: "No connection" (it loads again once the server answers).
    */
   async load(): Promise<void> {
     const req = ++this.req;
-    if (this.status !== 'failed') this.status = 'loading';
-    this.retrying = this.status === 'failed';
+    const again = this.status === 'failed';
+    this.retrying = again;
     try {
       const info = await api<InviteInfo>('GET', `invites/${encodeURIComponent(this.token)}`);
       if (req !== this.req) return;
       this.info = info;
       this.expired = info.expired;
-      if (!this.name) this.name = info.name ?? '';
+      this.email = info.email;
+      // What was typed in this tab for the same address stays (a reload); otherwise the name from the invitation.
+      if (SESSION.read('email') === info.email) {
+        this.name = SESSION.read('name') ?? info.name ?? '';
+        this.app = SESSION.read('app') ?? '';
+      } else {
+        SESSION.clear();
+        SESSION.write('email', info.email);
+        this.name = info.name ?? '';
+        this.app = '';
+      }
       this.status = 'ready';
+      this.enter();
     } catch (error) {
       if (req !== this.req) return;
-      this.status = isApiError(error, 404) ? 'missing' : 'failed';
-      this.offline = !(error instanceof ApiError);
+      if (isApiError(error, 404)) {
+        this.status = 'invalid';
+      } else {
+        this.status = 'failed';
+        if (this.offline(error)) return;
+        if (again) this.hooks.fail?.();
+      }
     } finally {
       if (req === this.req) this.retrying = false;
     }
   }
 
-  // ---- Step 1 ----
+  /** "Try again" of "Invitation not loaded". */
+  retry(): void {
+    if (this.status === 'failed' && !this.retrying) void this.load();
+  }
 
-  /** "Accept invitation": step 2, the name from the invitation while the field is empty. */
+  /** The server answers again ("No connection" closed): loading or step 4's key asks again. */
+  override online(): void {
+    if (this.status === 'failed' && !this.retrying) void this.load();
+    else super.online();
+  }
+
+  // ---- Steps 1 and 2 ----
+
+  /** "Accept invitation": step 2 (the name from the invitation or typed before is in the field). */
   accept(): void {
-    // As an edit: a message left from the empty name (Continue, then Back) goes with it.
-    if (!normalizeName(this.name) && this.info?.name) this.editName(this.info.name);
-    this.step = 2;
-    this.hooks.focus?.('name');
+    if (this.status === 'ready' && !this.expired) this.go(2);
   }
 
   /**
-   * "Back": from 2 to 1, from 3 to 2. The secret stays (the app may have it already): the next "Continue" shows the
-   * same one again without a request; only the typed code goes.
+   * "Continue" on step 2 (Enter too while it is greyed out): an empty name moves the focus there, an invalid one
+   * shows its messages with the shake.
    */
-  back(): void {
-    if (this.busy) return;
-    this.req++;
-    if (this.step === 2) {
-      this.step = 1;
-    } else if (this.step === 3) {
-      this.otp = '';
-      this.otpErr = null;
-      this.step = 2;
-      this.hooks.focus?.('name');
-    }
-  }
-
-  // ---- Step 2 ----
-
-  editName(value: string): void {
-    this.name = value;
-    this.nmErr = null;
-  }
-
-  /** A new password discards the server's verdict on the old one and the mismatch. */
-  editPw(value: string): void {
-    this.pw = value;
-    this.pwErr = null;
-    this.pwBad = [];
-    this.pw2Err = false;
-  }
-
-  editPw2(value: string): void {
-    this.pw2 = value;
-    this.pw2Err = false;
-  }
-
-  /**
-   * "Continue" (Enter too while it is greyed out). Incomplete: an empty name
-   * says so, an invalid one shakes, a filled confirmation that differs shows
-   * the mismatch (each with the shake and the focus there); otherwise the
-   * focus moves to the password or the confirmation. Complete: fetch the
-   * secret for the app (`POST …/totp`), unless one is in memory already (Back
-   * from step 3, field errors when confirming): then step 3 at once.
-   */
-  async submitName(): Promise<void> {
-    if (this.loading || this.linkLocked) return;
-    if (!this.s2Ready) {
-      this.incomplete();
-      return;
-    }
-    if (this.secret && !this.keyStale) {
-      this.step = 3;
-      this.hooks.focus?.('otp');
-      return;
-    }
-    this.loading = true;
-    const req = ++this.req;
-    try {
-      const res = await api<{ secret: string; uri: string }>(
-        'POST',
-        `invites/${encodeURIComponent(this.token)}/totp`,
-        undefined,
-        { signal: AbortSignal.timeout(STEP_REQUEST_MS) },
-      );
-      if (req !== this.req) return;
-      this.loading = false;
-      this.clearMfa();
-      this.secret = res.secret;
-      this.uri = res.uri;
-      this.step = 3;
-      this.hooks.focus?.('otp');
-    } catch (error) {
-      if (req !== this.req) return;
-      this.loading = false;
-      this.linkFailed(error);
-    }
-  }
-
-  private incomplete(): void {
+  submitName(): void {
     if (!normalizeName(this.name)) {
-      this.nmErr = m.invite_name_required();
-      this.hooks.fail?.('name');
-    } else if (this.nameMsg) {
-      this.hooks.fail?.('name');
-    } else if (this.pwOk && this.pw2) {
-      // Complete but for the confirmation, which is filled: it differs.
-      this.pw2Err = true;
-      this.hooks.fail?.('pw2');
-    } else {
-      this.hooks.missing?.(this.pwOk ? 'pw2' : 'pw');
-    }
-  }
-
-  // ---- Step 3 ----
-
-  /**
-   * Digits only, at most six. An edit clears the wrong-code and the short message (the lock stays until the next
-   * attempt); the sixth digit confirms by itself.
-   */
-  editOtp(value: string): void {
-    if (this.otpLoading || this.codeLocked) return;
-    const otp = formatOtp(value);
-    const changed = otp !== this.otp;
-    this.otp = otp;
-    this.otpErr = null;
-    if (changed && otp.length === 6) void this.submitOtp();
-  }
-
-  /**
-   * "Confirm" (and Enter): under six digits "Please enter all 6 digits." with the shake and the focus; otherwise
-   * creates the account with its first authenticator app and the recovery codes (`POST …/accept`).
-   */
-  async submitOtp(): Promise<void> {
-    if (this.otpLoading || this.skipLoading || this.codeLocked) return;
-    if (this.otp.length < 6) {
-      this.otpErr = 'short';
-      this.hooks.fail?.('otp');
+      this.hooks.focus?.('name');
       return;
     }
-    this.otpLoading = true;
-    this.otpErr = null;
+    if (nameError(this.name)) {
+      this.failWith({ name: true }, ['name']);
+      return;
+    }
+    SESSION.write('name', this.name.trim());
+    this.go(3);
+  }
+
+  // ---- Key of step 4 ----
+
+  protected override keyFor(): string {
+    return this.token;
+  }
+
+  protected override fetchKey(): Promise<{ secret: string; uri: string }> {
+    return api('POST', `invites/${encodeURIComponent(this.token)}/totp`, undefined, {
+      signal: AbortSignal.timeout(STEP_REQUEST_MS),
+    });
+  }
+
+  protected override verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
+    return api(
+      'POST',
+      `invites/${encodeURIComponent(this.token)}/totp/verify`,
+      { code, name },
+      { signal: AbortSignal.timeout(STEP_REQUEST_MS) },
+    );
+  }
+
+  /** Too many requests of the key: the lock's sentence in the box, "Try again" once it has run out. */
+  protected override async keyFailed(error: unknown): Promise<void> {
+    if (isApiError(error, 429)) {
+      this.locks.start('key', retryAfter(error));
+      this.hooks.fail?.();
+      return;
+    }
+    await super.keyFailed(error);
+  }
+
+  // ---- Step 6 ----
+
+  /**
+   * "Activate account": `POST …/accept` with name and password. `201` → the session keys and what was typed go,
+   * "Activating …" stays until the home page shows (`signedIn`); no answer → "No connection"; no confirmed key
+   * (another tab asked for a new one) → step 4 with a new key; a name or password the server rejects → its step with
+   * the message under the field; maintenance → its sentence in place of the note; any other answer → the server
+   * error there (with the shake), until the next try.
+   */
+  override async finish(): Promise<void> {
+    if (!this.readyToFinish()) return;
+    this.loading = true;
+    this.finishErr = false;
     const req = ++this.req;
     try {
-      const res = await api<{ user: AcceptedUser; recovery_codes: string[] | null }>(
-        'POST',
-        `invites/${encodeURIComponent(this.token)}/accept`,
-        { name: normalizeName(this.name), password: this.pw, code: this.otp },
-      );
+      await api('POST', `invites/${encodeURIComponent(this.token)}/accept`, {
+        // The same value the check of step 2 saw.
+        name: normalizeName(this.name),
+        password: this.pw,
+      });
       // The account exists, even if the page is elsewhere by now (another invitation's state stays as it is).
-      this.hooks.accepted?.(req !== this.req);
-      if (req !== this.req) return;
-      this.created = true;
-      this.otpLoading = false;
-      this.withApp = true;
-      this.codes = res.recovery_codes ?? [];
-      this.clearPassword();
-      this.clearMfa();
-      this.step = 4;
+      this.hooks.accepted?.(req !== this.req || this.gone);
+      if (req !== this.req || this.gone) return;
+      this.pw = this.pw2 = this.otp = '';
+      this.dropKey();
+      SESSION.clear();
+      // "Activating …" stays until the home page shows.
+      if (!((await this.hooks.signedIn?.()) ?? true) && req === this.req) {
+        // The account exists, but the session did not arrive (cookie rejected): the sign-in.
+        this.hooks.toLogin?.();
+      }
     } catch (error) {
-      if (req !== this.req) return;
-      this.otpLoading = false;
-      this.acceptFailed(error);
+      if (req !== this.req || this.gone) return;
+      this.loading = false;
+      if (isApiError(error, 422, 'totp_required')) {
+        this.dropKey();
+        this.go(4);
+      } else if (isApiError(error, 422, 'invalid')) {
+        this.fieldsFailed(error);
+      } else if (isApiError(error, 503, 'maintenance')) {
+        this.finishMsg = m.login_maintenance;
+        this.finishErr = true;
+        this.hooks.fail?.();
+      } else {
+        await this.rejected(error, () => {
+          this.finishMsg = m.setup_server_error;
+          this.finishErr = true;
+          this.hooks.fail?.();
+        });
+      }
     }
   }
 
-  /**
-   * "Set up later": creates the account with the password only (`POST …/accept` without `code`); an authenticator
-   * app can follow under Account › Security. Then "Welcome" and after `DONE_MS` the redirect, without step 4.
-   */
-  async skipMfa(): Promise<void> {
-    if (this.otpLoading || this.skipLoading) return;
-    this.skipLoading = true;
-    this.otpErr = null;
-    const req = ++this.req;
-    try {
-      await api<{ user: AcceptedUser; recovery_codes: null }>(
-        'POST',
-        `invites/${encodeURIComponent(this.token)}/accept`,
+  /** 422 `invalid` of `accept`: the name → step 2 with its messages, the password → step 3 with its message. */
+  private fieldsFailed(error: ApiError): void {
+    const fields = fieldsOf(error);
+    if (fields.name) {
+      this.go(2, null);
+      this.failWith(
         {
-          name: normalizeName(this.name),
-          password: this.pw,
+          name:
+            fields.name.code === 'too_long' ? m.error_name_long : nameError(this.name) ? true : m.error_name_invalid,
         },
+        ['name'],
       );
-      this.hooks.accepted?.(req !== this.req);
-      if (req !== this.req) return;
-      this.created = true;
-      this.skipLoading = false;
-      this.withApp = false;
-      this.clearPassword();
-      this.clearMfa();
-      this.view = 'done';
-      clearTimeout(this.doneTimer);
-      this.doneTimer = setTimeout(() => void this.signIn(), DONE_MS);
-    } catch (error) {
-      if (req !== this.req) return;
-      this.skipLoading = false;
-      this.acceptFailed(error);
+    } else if (fields.password) {
+      this.go(3, null);
+      // As the password reset: "too long", or the first rule the server named.
+      const rules: unknown[] = Array.isArray(fields.password.rules) ? fields.password.rules : [];
+      const rule = PW_RULES.find((r) => rules.includes(r.id)) ?? PW_RULES[0]!;
+      this.failWith({ pw: fields.password.code === 'too_long' ? m.setup_pw_too_long : rule.error }, ['pw']);
+    } else {
+      this.finishMsg = m.setup_server_error;
+      this.finishErr = true;
+      this.hooks.fail?.();
     }
-  }
-
-  // ---- Step 4 ----
-
-  toggleSaved(): void {
-    this.saved = !this.saved;
-    this.savedErr = false;
-  }
-
-  /**
-   * "Activate account" (never greyed out, no request: the account already exists). Unticked: "Confirm that you’ve
-   * saved the codes." with the shake and the focus on the checkbox; ticked: "Welcome" and after `DONE_MS` the redirect.
-   */
-  finish(): void {
-    if (this.view !== 'form') return;
-    if (!this.saved) {
-      this.savedErr = true;
-      this.hooks.fail?.('saved');
-      return;
-    }
-    this.view = 'done';
-    clearTimeout(this.doneTimer);
-    this.doneTimer = setTimeout(() => void this.signIn(), DONE_MS);
   }
 
   // ---- Expired ----
 
   /**
-   * "Request a new invitation" (`POST …/request`, always 202 → "Request sent"). 429 locks it (shared with Continue on
-   * step 2), 422 `invite_valid` (sent again meanwhile) loads the invitation again, 404 is "Page not found", no answer
-   * "No connection", anything else the error toast.
+   * "Request a new invitation" (`POST …/request`, always 202 → "Request sent"). 429 locks it ("Too many attempts –
+   * try again in …", the button greyed out), 422 `invite_valid` (sent again meanwhile) loads the invitation again,
+   * 404 "Invitation invalid", no answer "No connection", anything else "Something went wrong. Please try again."
+   * under the button.
    */
   async request(): Promise<void> {
-    if (this.reqLoading || this.linkLocked) return;
+    if (this.reqLoading || this.reqLocked) return;
     this.reqLoading = true;
+    this.reqErr = false;
     const req = ++this.req;
     try {
       await api('POST', `invites/${encodeURIComponent(this.token)}/request`, undefined, {
@@ -555,155 +441,58 @@ export class InviteFlow {
       });
       if (req !== this.req) return;
       this.reqLoading = false;
-      this.view = 'requested';
+      this.requested = true;
     } catch (error) {
       if (req !== this.req) return;
       this.reqLoading = false;
       if (isApiError(error, 422, 'invite_valid')) {
         // Sent again meanwhile: the invitation applies again.
+        this.status = 'loading';
         void this.load();
+      } else if (isApiError(error, 429)) {
+        this.locks.start('request', retryAfter(error));
+        this.hooks.fail?.();
       } else {
-        this.linkFailed(error);
+        await this.rejected(error, () => {
+          this.reqErr = true;
+          this.hooks.fail?.();
+        });
       }
     }
   }
 
-  /** When leaving the page: stop clocks and timers, discard responses of running requests. */
-  dispose(): void {
+  /** When leaving the page: stop clocks, discard answers of running requests. */
+  override dispose(): void {
     this.req++;
-    this.locks.stop();
-    clearTimeout(this.doneTimer);
+    super.dispose();
   }
 
-  // ---- Internal ----
+  // ---- internal ----
 
-  private async signIn(): Promise<void> {
-    const req = this.req;
-    const ok = (await this.hooks.signedIn?.()) ?? true;
-    // Another invitation opened meanwhile: the failure belongs to the previous one.
-    if (ok || req !== this.req) return;
-    // The account exists, but the session did not arrive (cookie rejected): back to the codes with the ticked box;
-    // "Activate account" tries again. Without an app there are no codes: the sign-in follows.
-    this.hooks.error?.(m.error_cookie());
-    if (this.withApp) this.view = 'form';
-    else this.hooks.toLogin?.();
-  }
-
-  /** Responses of `totp` and `request`. */
-  private linkFailed(error: unknown): void {
+  /**
+   * Answers every request can get: no answer ("No connection"), an unknown, accepted or withdrawn invitation
+   * ("Invitation invalid"), an expired one ("Invitation expired"); everything else `other` (by default a toast).
+   */
+  protected override rejected(error: unknown, other?: () => void): Promise<void> {
+    if (this.offline(error)) return Promise.resolve();
     if (isApiError(error, 404)) {
-      // Withdrawn or already accepted.
-      this.status = 'missing';
+      this.req++;
+      this.status = 'invalid';
     } else if (isApiError(error, 422, 'invite_expired')) {
       this.toExpired();
-    } else if (isApiError(error, 429)) {
-      this.linkTotal = retryAfter(error);
-      this.locks.start('link', this.linkTotal);
-      this.hooks.fail?.();
-    } else if (error instanceof NetworkError) {
-      this.hooks.offline?.();
-    } else {
-      this.hooks.error?.(failText(error));
-    }
-  }
-
-  /** Responses of `accept`. */
-  private acceptFailed(error: unknown): void {
-    if (isApiError(error, 422, 'invalid_code') || isApiError(error, 422, 'code_used')) {
-      this.otp = '';
-      this.otpErr = 'invalid';
-      this.hooks.fail?.('otp');
-    } else if (isApiError(error, 429)) {
-      this.otp = '';
-      this.codeTotal = retryAfter(error, CODE_LOCK_S);
-      this.locks.start('code', this.codeTotal);
-      this.hooks.fail?.();
-    } else if (isApiError(error, 422, 'invite_expired')) {
-      this.toExpired();
-    } else if (isApiError(error, 404)) {
-      this.status = 'missing';
-    } else if (isApiError(error, 422, 'invalid')) {
-      this.fieldsFailed(fieldsOf(error));
-    } else if (isApiError(error, 503, 'maintenance')) {
-      // Maintenance mode: only administrators sign in; the invitation stays.
-      this.hooks.error?.(m.login_maintenance());
-    } else if (error instanceof NetworkError) {
-      this.hooks.offline?.();
-    } else {
-      // Also `totp_required` (the server holds no key): the error, and the key shown stays until Back; the next
-      // Continue asks for a new one instead of showing it again.
-      if (isApiError(error, 422, 'totp_required')) this.keyStale = true;
-      this.hooks.error?.(failText(error));
-    }
-  }
-
-  /** 422 `invalid` when accepting: name and password → back to step 2, code → "Invalid code." */
-  private fieldsFailed(fields: Record<string, FieldDetail>): void {
-    const name = fields.name;
-    const password = fields.password;
-    if (!name && !password) {
-      if (fields.code) {
-        this.otp = '';
-        this.otpErr = 'invalid';
-        this.hooks.fail?.('otp');
-      } else {
-        this.hooks.error?.(m.error_act());
-      }
-      return;
-    }
-    this.nmErr =
-      name?.code === 'required'
-        ? m.invite_name_required()
-        : name?.code === 'too_long'
-          ? m.error_name_long()
-          : name
-            ? m.error_name_invalid()
-            : null;
-    if (password?.code === 'too_long') {
-      this.pwErr = 'too_long';
-      this.pwBad = [];
-    } else if (password) {
-      const ids = Array.isArray(password.rules) ? password.rules.filter((r): r is string => typeof r === 'string') : [];
-      this.pwErr = 'policy';
-      this.pwBad = PW_RULES.filter((rule) => ids.includes(rule.id)).map((rule) => rule.id);
-    }
-    // The secret stays valid (it is only checked after the fields): no new scan.
-    this.otp = '';
-    this.otpErr = null;
-    this.step = 2;
-    this.hooks.fail?.(name ? 'name' : 'pw');
+    } else if (other) other();
+    else this.hooks.error?.(failText(error));
+    return Promise.resolve();
   }
 
   private toExpired(): void {
     this.req++;
+    this.keyReq++;
     this.expired = true;
-    this.view = 'form';
+    this.loading = false;
     this.step = 1;
-    this.clearPassword();
-    this.clearMfa();
+    this.pw = this.pw2 = this.otp = '';
+    this.dropKey();
     if (this.info) this.info = { ...this.info, expired: true };
-  }
-
-  private clearPassword(): void {
-    this.pw = '';
-    this.pw2 = '';
-    this.pwErr = null;
-    this.pwBad = [];
-    this.pw2Err = false;
-    this.nmErr = null;
-  }
-
-  private clearMfa(): void {
-    this.secret = '';
-    this.uri = '';
-    this.otp = '';
-    this.otpErr = null;
-    this.otpLoading = false;
-    this.keyStale = false;
-  }
-
-  /** A lock has expired: the code field is ready again. */
-  private freed(kind: LockKind): void {
-    if (kind === 'code' && this.form && this.step === 3) this.hooks.unlocked?.();
   }
 }

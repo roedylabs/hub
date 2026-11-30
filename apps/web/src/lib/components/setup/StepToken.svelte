@@ -240,7 +240,6 @@
 
         {#if te}
           <MessageBox
-            variant="plain"
             id="su-token-err"
             role="alert"
             strong
@@ -248,7 +247,7 @@
             sr={te === 'locked' ? `${m.limit_title()} ${m.setup_token_locked_text()}` : undefined}
           />
         {:else if ok}
-          <MessageBox variant="plain" id="su-token-ok" role="status" tone="ok" strong text={m.setup_token_accepted()} />
+          <MessageBox id="su-token-ok" role="status" tone="ok" strong text={m.setup_token_accepted()} />
         {/if}
       </div>
     </div>

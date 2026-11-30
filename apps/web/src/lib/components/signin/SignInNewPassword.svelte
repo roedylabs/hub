@@ -90,7 +90,6 @@
       invalid={!!npErr}
       error={npErr}
       describedby={npErr ? 'si-np-err si-np-rules' : 'si-np-rules'}
-      plain
       bind:input={npInput}
     />
     <PasswordField
@@ -107,13 +106,11 @@
       describedby={np2Err ? 'si-np2-err si-np2-ok' : 'si-np2-ok'}
       showLabel={m.setup_pw2_show()}
       hideLabel={m.setup_pw2_hide()}
-      plain
       bind:input={np2Input}
     />
     <span id="si-np2-ok" class="sr-only" aria-live="polite">{match ? m.setup_pw_match() : ''}</span>
     {#if note}
       <MessageBox
-        variant="plain"
         id="si-form-msg"
         top="-4px"
         role="alert"

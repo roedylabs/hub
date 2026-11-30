@@ -7,13 +7,14 @@
 
 use rusqlite::{Connection, OptionalExtension as _};
 
-use crate::db::repo::users::Role;
+use crate::db::repo::{totp_devices::step_value, users::Role};
 
 /// Validity from creation or the last send (7 days).
 pub const VALID_DAYS: u32 = 7;
 /// Purpose for the token's AAD; the row is the invitation's ID.
 pub const TOKEN_PURPOSE: &str = "invitations.token";
-/// Purpose for the AAD of the secret from the "Multi-factor" step.
+/// Purpose for the AAD of the key (secret and recovery codes) from the
+/// "Multi-factor" step.
 pub const TOTP_PURPOSE: &str = "invitations.totp";
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
@@ -116,21 +117,43 @@ pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<Invitation>> 
     .optional()
 }
 
-/// Invitation for the link with the secret from the "Multi-factor" step, if
-/// one has been created already.
+/// The key of the "Multi-factor" step as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Totp {
+    /// Secret and recovery codes, sealed with [`TOTP_PURPOSE`] and the ID.
+    pub sealed: Vec<u8>,
+    /// Time step of the confirming code; `None` until confirmed.
+    pub step: Option<u64>,
+    /// The app's name from the confirmation; `None` until confirmed.
+    pub name: Option<String>,
+}
+
+/// Invitation for the link with the key from the "Multi-factor" step, if one
+/// has been created already.
 pub struct Found {
     pub invitation: Invitation,
-    pub totp_secret_enc: Option<Vec<u8>>,
+    pub totp: Option<Totp>,
 }
 
 pub fn by_token(conn: &Connection, token_hash: &[u8; 32]) -> rusqlite::Result<Option<Found>> {
     conn.query_row(
-        &format!("SELECT {COLUMNS}, i.totp_secret_enc {FROM} WHERE i.token_hash = ?1"),
+        &format!(
+            "SELECT {COLUMNS}, i.totp_enc, i.totp_step, i.totp_name {FROM} WHERE i.token_hash = ?1"
+        ),
         [token_hash.as_slice()],
         |row| {
+            let sealed: Option<Vec<u8>> = row.get(11)?;
             Ok(Found {
                 invitation: invitation(row)?,
-                totp_secret_enc: row.get(11)?,
+                totp: sealed
+                    .map(|sealed| -> rusqlite::Result<Totp> {
+                        Ok(Totp {
+                            sealed,
+                            step: row.get::<_, Option<i64>>(12)?.map(step_of),
+                            name: row.get(13)?,
+                        })
+                    })
+                    .transpose()?,
             })
         },
     )
@@ -231,16 +254,67 @@ pub fn exists_for(conn: &Connection, email: &str) -> rusqlite::Result<bool> {
     )
 }
 
-/// Stores the secret of the "Multi-factor" step (replacing an earlier one);
-/// only while the invitation is valid.
-pub fn set_totp(conn: &Connection, id: &str, secret_enc: &[u8]) -> rusqlite::Result<bool> {
+/// Stores the key of the "Multi-factor" step (replacing an earlier one and
+/// its confirmation); only while the invitation is valid.
+pub fn set_totp(conn: &Connection, id: &str, sealed: &[u8]) -> rusqlite::Result<bool> {
     let n = conn.execute(
         &format!(
-            "UPDATE invitations SET totp_secret_enc = ?2 WHERE id = ?1 AND expires_at > {NOW}"
+            "UPDATE invitations SET totp_enc = ?2, totp_step = NULL, totp_name = NULL \
+             WHERE id = ?1 AND expires_at > {NOW}"
         ),
-        (id, secret_enc),
+        (id, sealed),
     )?;
     Ok(n == 1)
+}
+
+/// Result of [`confirm_totp`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirm {
+    Done,
+    /// The time step is not newer than the last accepted one (`code_used`).
+    Used,
+    /// The key has been replaced, or the invitation is gone or expired.
+    Gone,
+}
+
+/// Confirms the key `sealed` of invitation `id` with a code of time step
+/// `step` under the app's `name` (in the caller's transaction). Every time
+/// step counts only once; a later confirmation renames the app.
+pub fn confirm_totp(
+    conn: &Connection,
+    id: &str,
+    sealed: &[u8],
+    step: u64,
+    name: &str,
+) -> rusqlite::Result<Confirm> {
+    let now: Option<(Option<Vec<u8>>, Option<i64>)> = conn
+        .query_row(
+            &format!(
+                "SELECT totp_enc, totp_step FROM invitations WHERE id = ?1 AND expires_at > {NOW}"
+            ),
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((Some(current), last)) = now else {
+        return Ok(Confirm::Gone);
+    };
+    if current != sealed {
+        return Ok(Confirm::Gone);
+    }
+    if last.map(step_of).is_some_and(|last| step <= last) {
+        return Ok(Confirm::Used);
+    }
+    conn.execute(
+        "UPDATE invitations SET totp_step = ?2, totp_name = ?3 WHERE id = ?1",
+        (id, step_value(step), name),
+    )?;
+    Ok(Confirm::Done)
+}
+
+/// A stored time step (never negative, see the table's CHECK).
+fn step_of(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -286,7 +360,7 @@ mod tests {
 
         let found = by_token(&conn, &[1; 32]).unwrap().unwrap();
         assert_eq!(found.invitation, created);
-        assert_eq!(found.totp_secret_enc, None);
+        assert_eq!(found.totp, None);
         assert!(by_token(&conn, &[9; 32]).unwrap().is_none());
         assert_eq!(token_enc(&conn, "i1").unwrap().unwrap(), b"sealed");
         assert_eq!(list(&conn).unwrap(), [created]);
@@ -327,7 +401,14 @@ mod tests {
         assert_eq!(sent.invited_by.as_deref(), Some(lukas.as_str()));
         assert!(set_totp(&conn, "i1", b"secret").unwrap());
         let found = by_token(&conn, &[1; 32]).unwrap().unwrap();
-        assert_eq!(found.totp_secret_enc.as_deref(), Some(&b"secret"[..]));
+        assert_eq!(
+            found.totp,
+            Some(Totp {
+                sealed: b"secret".to_vec(),
+                step: None,
+                name: None
+            })
+        );
 
         // Deleted inviter: no name.
         conn.execute("DELETE FROM users WHERE id = ?1", [&lukas])
@@ -375,5 +456,67 @@ mod tests {
         assert_eq!(renewed.invited_by.as_deref(), Some(lukas.as_str()));
         assert_eq!(renewed.mail_sent_at, None, "no mail");
         assert!(!renew(&conn, "missing", &lukas, &until).unwrap());
+    }
+
+    #[test]
+    fn a_key_is_confirmed_once_per_time_step() {
+        let conn = conn();
+        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
+        insert(&conn, &new("i1", "jonas@example.com", &[1; 32], &anna)).unwrap();
+        let totp = || by_token(&conn, &[1; 32]).unwrap().unwrap().totp;
+        // No key yet.
+        assert_eq!(
+            confirm_totp(&conn, "i1", b"k1", 100, "iPhone").unwrap(),
+            Confirm::Gone
+        );
+        assert!(set_totp(&conn, "i1", b"k1").unwrap());
+        assert_eq!(
+            confirm_totp(&conn, "i1", b"k1", 100, "iPhone").unwrap(),
+            Confirm::Done
+        );
+        assert_eq!(
+            totp(),
+            Some(Totp {
+                sealed: b"k1".to_vec(),
+                step: Some(100),
+                name: Some("iPhone".to_owned())
+            })
+        );
+        for step in [100, 99] {
+            assert_eq!(
+                confirm_totp(&conn, "i1", b"k1", step, "Pixel").unwrap(),
+                Confirm::Used
+            );
+        }
+        // A later code renames the app.
+        assert_eq!(
+            confirm_totp(&conn, "i1", b"k1", 101, "Pixel").unwrap(),
+            Confirm::Done
+        );
+        assert_eq!(totp().unwrap().name.as_deref(), Some("Pixel"));
+        // A new key drops the confirmation; the old key no longer confirms.
+        assert!(set_totp(&conn, "i1", b"k2").unwrap());
+        assert_eq!(
+            totp(),
+            Some(Totp {
+                sealed: b"k2".to_vec(),
+                step: None,
+                name: None
+            })
+        );
+        assert_eq!(
+            confirm_totp(&conn, "i1", b"k1", 102, "Pixel").unwrap(),
+            Confirm::Gone
+        );
+        // Expired meanwhile: nothing to confirm.
+        conn.execute(
+            "UPDATE invitations SET expires_at = '2000-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            confirm_totp(&conn, "i1", b"k2", 102, "Pixel").unwrap(),
+            Confirm::Gone
+        );
     }
 }

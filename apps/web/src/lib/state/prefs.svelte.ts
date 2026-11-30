@@ -268,6 +268,7 @@ export class Prefs {
   async load(signal?: AbortSignal): Promise<void> {
     const generation = this.#generation;
     const guestLang = this.values.lang;
+    const guestMode = this.values.mode;
     let stored: StoredSettings;
     try {
       stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
@@ -280,8 +281,10 @@ export class Prefs {
     this.remote = true;
     const patch: Partial<Settings> = {};
     if (stored.version === 0) {
-      // Never saved (new account): it keeps the language it signed in with and gets the browser's region.
+      // Never saved (new account, such as an accepted invitation): it keeps the language and the theme it signed in
+      // with and gets the browser's region.
       if (guestLang !== this.values.lang) patch.lang = guestLang;
+      if (guestMode !== this.values.mode) patch.mode = guestMode;
       const region = regionOfTag(browserTag());
       if (region && this.values.region === null) patch.region = region;
     }

@@ -55,7 +55,7 @@ function at(step: 2 | 3 | 4 | 5 | 6, h = hooks()) {
   flow.email = 'anna@example.com';
   flow.pw = 'Safe-enough1';
   flow.pw2 = 'Safe-enough1';
-  if (step >= 4) flow.key = { email: 'anna@example.com', secret: SECRET, uri: URI };
+  if (step >= 4) flow.key = { owner: 'anna@example.com', secret: SECRET, uri: URI };
   if (step >= 4) flow.app = 'iPhone';
   if (step >= 5) flow.codes = [...CODES];
   if (step === 6) flow.saved = true;
@@ -524,7 +524,7 @@ describe('Step 4: authenticator app', () => {
     second({ body: { secret: 'B'.repeat(32), uri: URI } });
     await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
     expect(flow.keyNow?.secret).toBe('B'.repeat(32));
-    expect(flow.key?.email).toBe('ben@example.com');
+    expect(flow.key?.owner).toBe('ben@example.com');
   });
 
   it('does not send a waiting key request once a newer one waits behind it', async () => {

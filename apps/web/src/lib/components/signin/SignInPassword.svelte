@@ -108,7 +108,6 @@
       error={flow.pwMsg}
       describedby={note ? 'si-form-msg' : undefined}
       disabled={locked}
-      plain
       bind:input={pwInput}
     />
     <!-- Stay signed in (a real check box under its face) and the way to reset the password, side by side -->
@@ -131,14 +130,7 @@
       </a>
     </div>
     {#if note}
-      <MessageBox
-        variant="plain"
-        id="si-form-msg"
-        top="-4px"
-        role="alert"
-        text={note}
-        sr={locked ? m.login_locked_sr() : undefined}
-      />
+      <MessageBox id="si-form-msg" top="-4px" role="alert" text={note} sr={locked ? m.login_locked_sr() : undefined} />
     {/if}
   {/snippet}
 </SignInShell>

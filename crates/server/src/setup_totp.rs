@@ -62,11 +62,7 @@ impl Pending {
         codes: Vec<String>,
     ) -> anyhow::Result<Self> {
         let id = db::new_id()?;
-        let content = serde_json::to_vec(&Content {
-            secret: STANDARD.encode(secret),
-            codes,
-        })?;
-        let sealed = STANDARD.encode(secrets.seal(PURPOSE, &id, &content)?);
+        let sealed = STANDARD.encode(seal(secrets, PURPOSE, &id, secret, codes)?);
         Ok(Self {
             id,
             email: email.to_owned(),
@@ -80,15 +76,41 @@ impl Pending {
         let sealed = STANDARD
             .decode(&self.sealed)
             .context("app_settings.setup_totp: not Base64")?;
-        let content: Content = serde_json::from_slice(&secrets.open(PURPOSE, &self.id, &sealed)?)
-            .context("app_settings.setup_totp: unreadable")?;
-        Ok(Opened {
-            secret: STANDARD
-                .decode(content.secret)
-                .context("app_settings.setup_totp: secret not Base64")?,
-            codes: content.codes,
-        })
+        open(secrets, PURPOSE, &self.id, &sealed)
     }
+}
+
+/// Seals a secret with its recovery codes for `purpose` and `row` (also the
+/// invitation's "Multi-factor" step, `invitations.totp_enc`).
+pub fn seal(
+    secrets: &SecretKey,
+    purpose: &str,
+    row: &str,
+    secret: &[u8],
+    codes: Vec<String>,
+) -> anyhow::Result<Vec<u8>> {
+    let content = serde_json::to_vec(&Content {
+        secret: STANDARD.encode(secret),
+        codes,
+    })?;
+    secrets.seal(purpose, row, &content)
+}
+
+/// Opens what [`seal`] sealed for `purpose` and `row`.
+pub fn open(
+    secrets: &SecretKey,
+    purpose: &str,
+    row: &str,
+    sealed: &[u8],
+) -> anyhow::Result<Opened> {
+    let content: Content = serde_json::from_slice(&secrets.open(purpose, row, sealed)?)
+        .with_context(|| format!("{purpose}: unreadable"))?;
+    Ok(Opened {
+        secret: STANDARD
+            .decode(content.secret)
+            .with_context(|| format!("{purpose}: secret not Base64"))?,
+        codes: content.codes,
+    })
 }
 
 /// The pending enrollment, if there is one.

@@ -61,10 +61,6 @@
     /** Desktop: the card's least height (px) at the level, or `null`. */
     cardMinOf?: ((w: number, two: boolean, level: number) => number | null) | undefined;
     contentKey?: string | undefined;
-    cardH?: number | null | undefined;
-    frozen?: boolean | undefined;
-    cardEl?: HTMLDivElement | undefined;
-    sync?: (() => boolean) | undefined;
     /** Mobile: swiping the page right runs this; `null` while the gesture is off. */
     swipe?: (() => void) | null | undefined;
     /** Keys anywhere on the page (the form screens' Enter). */
@@ -92,10 +88,6 @@
     lookOf,
     cardMinOf,
     contentKey = '',
-    cardH = null,
-    frozen = false,
-    cardEl = $bindable(),
-    sync,
     swipe = null,
     onkey,
     content,
@@ -104,10 +96,6 @@
 
   let root: HTMLDivElement | undefined = $state();
   let card: HTMLDivElement | undefined = $state();
-  $effect(() => {
-    cardEl = card;
-  });
-
   /** A text field of the page has the focus: on a phone its on-screen keyboard is open (or may open). */
   const TYPING =
     'input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"]),textarea,[contenteditable]';
@@ -127,7 +115,6 @@
       other: () => locales.find((l) => l !== prefs.lang) ?? prefs.lang,
       set: (lang) => (fitLang.value = lang),
     },
-    sync: () => sync?.() ?? false,
     keyboard: typing,
     start: (w, h, two) => start?.(w, h, two) ?? 0,
   });
@@ -135,17 +122,13 @@
   const look = $derived(lookOf(fit.w, fit.two, fit.level));
   const mobile = $derived(look.mobile);
 
-  /** Desktop: the card's least height at this level (not while held). */
-  const cardMin = $derived(!mobile && cardH === null ? (cardMinOf?.(fit.w, fit.two, fit.level) ?? null) : null);
+  /** Desktop: the card's least height at this level. */
+  const cardMin = $derived(!mobile ? (cardMinOf?.(fit.w, fit.two, fit.level) ?? null) : null);
   const dark = $derived(ui.dark);
 
   $effect(() => {
     const el = root;
     return el ? untrack(() => fit.observe(el)) : undefined;
-  });
-  $effect(() => {
-    const on = frozen;
-    untrack(() => fit.hold(on));
   });
   /**
    * Mobile: the focused field in view inside the panel as the on-screen keyboard opens or the focus moves; at an
@@ -301,9 +284,7 @@
     class="card"
     class:panel
     class:compact
-    class:held={!mobile && cardH !== null}
     class:mid={mobile && ((!bars && !columns && !compact) || center)}
-    style:height={!mobile && cardH !== null ? `${cardH}px` : undefined}
     style:min-height={cardMin !== null ? `${cardMin}px` : undefined}
     style:max-width={look.cardMaxW}
     style:padding={look.cardPad}
@@ -723,15 +704,6 @@
   /* Brand row and form above the panel */
   .card.panel > :global(:not(.side)) {
     position: relative;
-  }
-
-  /* Held while an inline editor is open (desktop): its height is fixed, a change eases on the switch's curve */
-  .card.held {
-    overflow: hidden;
-    transition:
-      height var(--switch),
-      background-color 300ms,
-      box-shadow 300ms;
   }
 
   .mobile .card {

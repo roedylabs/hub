@@ -19,9 +19,9 @@
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import type { Look } from '#lib/auth-layout.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import type { SetupFlow } from '#lib/setup.svelte.ts';
+  import type { WizardFlow } from '#lib/wizard.svelte.ts';
 
-  let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
+  let { flow, targets, hidden = false }: { flow: WizardFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
   /** In one column the codes card starts one section gap (`gap`) below the intro. */
   const desk = deskLevels(CODES_DESK).map((l) => ({ ...l, fieldsTop: l.gap }));
@@ -32,7 +32,7 @@
 
 <AuthShell
   {...setupFrame(flow, 5)}
-  docTitle={m.setup_doc_title({ step: m.setup_step_codes() })}
+  docTitle={flow.copy.docTitle(m.setup_step_codes())}
   title={m.setup_codes_title()}
   {intro}
   {desk}
@@ -62,7 +62,6 @@
       errId="su-saved-err"
       reg={targets.reg('saved')}
       ontoggle={() => flow.toggleSaved()}
-      plain
     />
   {/snippet}
 </AuthShell>

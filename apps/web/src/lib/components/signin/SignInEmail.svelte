@@ -49,7 +49,7 @@
           aria-describedby={flow.idErr ? 'si-login-err' : undefined}
         />
       </div>
-      {#if flow.idMsg}<MessageBox variant="plain" id="si-login-err" role="alert" text={flow.idMsg} />{/if}
+      {#if flow.idMsg}<MessageBox id="si-login-err" role="alert" text={flow.idMsg} />{/if}
     </div>
   {/snippet}
 </SignInShell>
