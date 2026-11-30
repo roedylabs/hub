@@ -650,20 +650,48 @@ names and descriptions in the user's language (`user.locale` of
 {
   "apps": [
     { "slug": "mail", "name": "Mail", "description": "Email for the team",
-      "url": "/mail/", "icon": "/api/v1/apps/mail/icon.svg", "status": "online" }
+      "url": "/mail/", "icon": "/api/v1/apps/mail/icon.svg", "status": "online",
+      "search": true }
   ]
 }
 ```
 
 `status`: `online` (the last health check succeeded) or `offline` (it failed,
 or there was none yet). `url` is `/<slug><home>` with `home` from the manifest.
-`icon` is the address of the icon below, with its version.
+`icon` is the address of the icon below, with its version. `search`: the app
+answers the search across apps (`search` in its manifest,
+[`GET /api/v1/search/<slug>`](#get-apiv1searchslug)).
 
 Only paired apps that are switched on are listed. An app that waits for
 pairing ([§ 9](#9-pairing)) is not, not even for hub administrators: it has
 no name or icon yet, and they reach it through the hub's administration. A
 switched-off app ([§ 3.7](#37-switched-off)) is not listed for anyone. A hub
 administrator sees the apps they have access to, like everyone else.
+
+### `GET /api/v1/search/<slug>`
+
+One app's hits for the search across apps on the hub's home page
+(`?q=`, 1–200 characters after trimming): the hub asks the app as in
+[§ 7.3](#73-search-across-apps) and answers with the first three hits and how
+many the app has in all:
+
+```json
+{
+  "results": [
+    { "title": "Quarterly figures", "detail": "Sam Rivera · 10:42",
+      "url": "/mail/message/42", "icon": "mail", "initials": null }
+  ],
+  "total": 7
+}
+```
+
+`url` is the hit's `path` below the app's prefix. The home page asks every app
+with `"search": true` in parallel and shows each app's group as soon as it
+arrives. `404 not_found` for an app the user cannot open, one that is switched
+off, waits for pairing or has no `search` in its manifest; `422 invalid` for a
+missing or too long `q` (`fields.q.code` `required` or `too_long`);
+`503 app_unavailable` when the app is offline, does not answer within 3 s or
+answers with anything else than `200` and a `results` list.
 
 ### `GET /api/v1/apps/<slug>/icon.svg`
 
@@ -1109,6 +1137,50 @@ users; `503 app_disabled` while an administrator has switched the app off
 ([§ 3.7](#37-switched-off)); `429 rate_limited` with `Retry-After` beyond 60
 notifications a minute per user or 1200 a minute in total.
 
+### 7.3 Search across apps
+
+The hub's home page searches every app that names `search` in its manifest
+([§ 8](#8-manifest)). For a user's search the hub asks the app at its internal
+address, with the user's identity as on a forwarded request ([§ 4](#4-identity)):
+
+```http
+GET /<slug>/_roedy/v1/search?q=quarterly&limit=3
+X-Roedy-Identity: eyJ…
+Accept: application/json
+```
+
+`q` is the search as the user typed it (trimmed, 1–200 characters), `limit`
+the most hits the hub shows (1–20). The app searches what this user may see,
+in the order it finds best, and answers within **3 s** with `200`:
+
+```json
+{
+  "results": [
+    { "title": "Quarterly figures", "detail": "Sam Rivera · 10:42",
+      "path": "/message/42", "icon": "mail" },
+    { "title": "Sam Rivera", "detail": "sam@example.com",
+      "path": "/contacts/7", "initials": "SR" }
+  ],
+  "total": 7
+}
+```
+
+| Field | Rules |
+|---|---|
+| `results` | Up to `limit` hits; more are cut off. |
+| `title` | 1–200 characters, in the user's language where it is the app's own text. |
+| `detail` | Optional, up to 200 characters: sender, date, address …; empty is the same as missing. |
+| `path` | Where the hit opens, relative to the app's prefix like the manifest's `home` (one leading `/`, no `.` or `..` segments, no `\`, spaces or control characters, up to 1024 bytes); query and fragment allowed. |
+| `icon` | Optional symbol: `mail`, `event`, `contact`, `document`, `folder`, `task`, `note`, `chat`, `link` or `file`. |
+| `initials` | Optional, 1–2 letters or digits shown in place of the symbol, e.g. for a person. |
+| `total` | How many hits the app has in all for this search, at least the number of `results`; the hub shows the rest as "n more in the app". |
+
+A hit that breaks a rule is left out; an unknown `icon` or invalid `initials`
+are ignored. Any other status, no answer within 3 s, or a body that is not an
+object with a `results` list makes the hub leave the app's group out and name
+the app as not answering. Without a valid identity the app answers `401`.
+Requests from outside never reach this path ([§ 3.1](#31-path-prefix)).
+
 ## 8. Manifest
 
 The app describes itself with a manifest. It sends it when pairing and on every
@@ -1140,7 +1212,8 @@ hub stay current.
         "channels": ["app", "email"] }
     ]
   },
-  "updates": { "github": "roedylabs/mail" }
+  "updates": { "github": "roedylabs/mail" },
+  "search": {}
 }
 ```
 
@@ -1156,6 +1229,8 @@ hub stay current.
 | `stalwart` | Optional object: the app uses the users' Stalwart accounts. With it the app gets the `stalwart.*` events ([§ 10.2](#102-event-types)) and may call the internal endpoints of [§ 7.1](#71-stalwart-accounts-for-the-apps-backend). `backend` (boolean, default `false`): the app's backend fetches access tokens without a request from the user. The browser API ([§ 6.1](#61-stalwart-accounts)) needs no manifest field. |
 | `notifications` | Optional object: what the app notifies its users about ([§ 7.2](#72-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.2](#72-notifications-for-a-user). Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
+
+| `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.3](#73-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
 experiments.
@@ -1174,6 +1249,7 @@ default role), `admin_role` (more than one admin role); for `icon` also
 and `unreadable` (not an SVG the hub can sanitize, or nothing left to draw
 after sanitizing, such as only external images); `stalwart` and
 `stalwart.backend` get `invalid` when they are not an object or a boolean;
+`search` `invalid` when it is not an object;
 `notifications` and `notifications.topics` `invalid` when they are not an
 object or a list, `notifications.topics` `too_many` beyond 32,
 `notifications.topics.<n>.id` `duplicate` for an `id` twice and
@@ -1571,6 +1647,8 @@ It SHOULD:
 - [ ] apply the shared settings ([§ 6.2](#62-shared-settings)) and offer no
   settings of its own for them; write texts for a user in their time zone
   and formats (`prefs` of [§ 7](#7-internal-api));
+- [ ] name `search` in its manifest and answer `GET /<slug>/_roedy/v1/search`
+  ([§ 7.3](#73-search-across-apps)) if it has content users look for;
 - [ ] catch up on events at start;
 - [ ] send keep-alives at least every 30 s on long-lived streams;
 - [ ] log `X-Roedy-Request-Id`;

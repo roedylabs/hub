@@ -22,12 +22,14 @@ mod jwks;
 mod jws;
 pub mod manifest;
 pub mod pairing;
+pub mod search;
 
 pub use claims::{Event, Identity};
 pub use jwks::{Jwk, Jwks};
 pub use jws::{Error, Expected, InvalidKey, SigningKey, verify};
 pub use manifest::{
-    Channel, Manifest, ManifestError, Notifications, Stalwart, Topic, UpdateSource, compare_semver,
+    Channel, Manifest, ManifestError, Notifications, Search, Stalwart, Topic, UpdateSource,
+    compare_semver,
 };
 
 /// The request header with the identity (contract § 4.1).

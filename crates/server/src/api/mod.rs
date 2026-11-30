@@ -27,6 +27,7 @@ pub mod organization;
 pub mod password;
 pub mod public;
 pub mod push;
+pub mod search;
 pub mod session;
 pub mod sessions;
 pub mod settings;
@@ -82,6 +83,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(system_mail::routes())
         .merge(session::routes())
         .merge(home::routes())
+        .merge(search::routes())
         .merge(me::routes())
         .merge(mfa::routes())
         .merge(sessions::routes())

@@ -1,36 +1,39 @@
 <!--
   Header of the shell: on the desktop the brand (logo and the hub's name, to
-  the home page), the toolbar (administration for administrators, settings)
-  and the avatar with the account menu below it; on mobile only the brand and
-  the avatar, which opens the account menu as a sheet. The account menu comes
-  as a snippet from the layout and follows the disclosure pattern: toggle with
-  `aria-expanded`, Escape in the popup puts focus back on the toggle before
-  the layout closes it.
-
-  `tools` puts further buttons first into the toolbar (on mobile before the
-  avatar), such as the frame's notification bell
-  (`<roedy-notification-bell>`).
+  the home page), the search in the middle (`search`), the toolbar in one pill
+  (`tools` first – the frame's notification bell –, administration for
+  administrators, settings, the apps menu) and the avatar with its online dot
+  and the account menu below it; on mobile the brand, `tools` in a bordered
+  circle and the avatar, which opens the account menu as a sheet. Account and
+  apps menu come as popovers and follow the disclosure and the menu button
+  pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
+  the toggle before the layout closes it.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`)
-  without the sidebar toggle, search and apps menu.
+  without the sidebar toggle, in the design of the hub's home page (canvas
+  "Startseite").
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { tooltip } from '../actions/tooltip.ts';
+  import AppsMenu from './AppsMenu.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
   import { texts } from '../i18n.ts';
+  import { plainClick } from '../links.ts';
   import type { HeaderActions, HeaderValues } from '../shell.ts';
 
   const t = texts({
     en: {
       admin: 'Administration',
       settings: 'Settings',
+      apps: 'Apps',
     },
     de: {
       admin: 'Administration',
       settings: 'Einstellungen',
+      apps: 'Apps',
     },
   });
 
@@ -39,11 +42,16 @@
     accountPop?: Snippet<[string]>;
     /** Further buttons, first in the toolbar (mobile: before the avatar). */
     tools?: Snippet;
+    /** Desktop: the search between the brand and the toolbar. */
+    search?: Snippet;
+    /** Address of the home page (the apps menu's Roedy Hub). */
+    homeHref?: string;
   }
 
   let props: Props = $props();
   const uid = $props.id();
   const accountId = `${uid}-account`;
+  const appsId = `${uid}-apps`;
 
   /**
    * Escape in an open popup: focus first back to its toggle, then the
@@ -62,9 +70,12 @@
   };
 </script>
 
-<!-- Initials as decoration, name only for screen readers: it then contains what is visible (WCAG 2.5.3). -->
+<!-- Initials as decoration, name only for screen readers: it then contains what is visible (WCAG 2.5.3). The dot is decoration. -->
 {#snippet avatarText()}
-  <span aria-hidden="true">{props.initials}</span><span class="sr-only">{props.userName}</span>
+  <span aria-hidden="true">{props.initials}</span><span class="sr-only">{props.userName}</span><span
+    class="online"
+    aria-hidden="true"
+  ></span>
 {/snippet}
 
 {#snippet brand(size: 'desk' | 'mobile')}
@@ -78,33 +89,65 @@
   <header class="desk" class:tablet={props.isTablet}>
     <div class="start">{@render brand('desk')}</div>
 
+    {#if props.search}<div class="middle">{@render props.search()}</div>{/if}
+
     <div class="end">
       <div class="tools">
         {@render props.tools?.()}
         {#if props.showAdmin}
-          <button
-            type="button"
+          <a
             class="tool"
             class:on={props.adminOn}
-            onclick={props.openAdmin}
+            href={props.adminHref}
+            onclick={plainClick(props.openAdmin)}
             aria-label={t.admin()}
             aria-current={props.adminOn ? 'page' : undefined}
             use:tooltip={t.admin()}
           >
             <Icon name="ti-shield" />
-          </button>
+          </a>
         {/if}
-        <button
-          type="button"
+        <a
           class="tool"
           class:on={props.settingsOn}
-          onclick={props.openSettingsBtn}
+          href={props.settingsHref}
+          onclick={plainClick(props.openSettingsBtn)}
           aria-label={t.settings()}
           aria-current={props.settingsOn ? 'page' : undefined}
+          aria-keyshortcuts=","
           use:tooltip={t.settings()}
         >
           <Icon name="ti-settings" />
-        </button>
+        </a>
+        {#if props.apps}
+          <div class="anchor" {@attach escapeToTrigger}>
+            <button
+              type="button"
+              class="tool"
+              class:on={props.appsOpen}
+              data-pop="1"
+              onclick={props.toggleApps}
+              aria-label={t.apps()}
+              aria-haspopup="menu"
+              aria-expanded={!!props.appsOpen}
+              aria-controls={props.appsOpen ? appsId : undefined}
+              use:tooltip={t.apps()}
+            >
+              <Icon name="ti-grid-dots" />
+            </button>
+            {#if props.appsOpen}
+              <AppsMenu
+                id={appsId}
+                appName={props.appName}
+                logo={props.logo}
+                apps={props.apps}
+                homeHref={props.homeHref ?? '/'}
+                goHome={props.goHome}
+                close={() => props.toggleApps?.()}
+              />
+            {/if}
+          </div>
+        {/if}
       </div>
       <div class="anchor" {@attach escapeToTrigger}>
         <button
@@ -126,14 +169,13 @@
 {:else}
   <header class="mobile">
     {@render brand('mobile')}
-    {@render props.tools?.()}
+    {#if props.tools}<span class="m-tools">{@render props.tools()}</span>{/if}
     <button
       type="button"
       class="avatar mobile-avatar"
       data-pop="1"
       aria-haspopup="dialog"
       onclick={props.openAccountSheet}
-      use:tooltip={props.userName}
     >
       {@render avatarText()}
     </button>
@@ -165,7 +207,16 @@
     flex: 1 1 0;
     display: flex;
     align-items: center;
+    min-width: max-content;
+  }
+
+  /* The search: up to 640 px between brand and toolbar */
+  .middle {
+    position: relative;
+    flex: 0 1 640px;
     min-width: 0;
+    display: flex;
+    align-items: center;
   }
 
   .brand {
@@ -227,7 +278,7 @@
   }
 
   .end {
-    flex-shrink: 0;
+    flex: 1 1 0;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -250,6 +301,7 @@
   }
 
   .tool {
+    text-decoration: none;
     width: 40px;
     height: 40px;
     border-radius: 9999px;
@@ -305,6 +357,23 @@
     transform: scale(1.05);
   }
 
+  /* "Online": always with the ring of the canvas, never the status on its own */
+  .online {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: var(--online);
+    border: 2.5px solid var(--cnv);
+  }
+
+  .mobile-avatar .online {
+    right: 0;
+    bottom: 0;
+  }
+
   .avatar.ring {
     box-shadow:
       0 0 0 4px var(--cnv),
@@ -318,5 +387,29 @@
 
   .mobile-avatar:hover {
     transform: none;
+  }
+
+  /* Mobile: the bell in a bordered circle, its count on the corner */
+  .m-tools {
+    display: flex;
+    flex-shrink: 0;
+  }
+
+  .m-tools :global(roedy-notification-bell::part(button)) {
+    width: 44px;
+    height: 44px;
+    background: var(--surface);
+    border: 1px solid var(--bd);
+    box-shadow: var(--sh1);
+  }
+
+  .m-tools :global(roedy-notification-bell::part(badge)) {
+    top: -3px;
+    right: -3px;
+    min-width: 19px;
+    height: 19px;
+    line-height: 19px;
+    border-radius: 9999px;
+    box-shadow: 0 0 0 2.5px var(--cnv);
   }
 </style>

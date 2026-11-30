@@ -208,6 +208,26 @@ test('the tile on the home page opens the app with the identity', async ({ brows
   await state(page, 'Hello, Alex', 'home page after the app');
 });
 
+test('the search in the header finds the example’s notes through its own search', async ({ browser }) => {
+  const page = await newPage(
+    await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
+  );
+  await page.goto('/');
+  await state(page, 'Hello, Alex', 'home page before the search');
+  const field = page.getByRole('combobox', { name: 'Search' });
+  await field.click();
+  // The example answers the search (manifest `search`, contract § 7.3); the hub lists it as a scope.
+  await expect(page.getByRole('radio', { name: 'Example' })).toBeVisible();
+  await field.fill('quarterly');
+  const hit = page.getByRole('option', { name: /Quarterly figures/ });
+  await expect(hit).toBeVisible();
+  await expect(hit).toHaveAttribute('href', '/example/echo/notes/1');
+  await expectAccessible(page, 'search with the example’s hits');
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(page).toHaveURL(`${env.url}/example/echo/notes/1`);
+});
+
 test('shared settings reach the example app and its backend', async ({ browser }) => {
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),

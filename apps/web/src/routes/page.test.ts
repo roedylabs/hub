@@ -14,6 +14,7 @@ const MAIL: HomeApp = {
   url: '/mail/',
   icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
   status: 'online',
+  search: false,
 };
 const NOTES: HomeApp = { ...MAIL, slug: 'notes', name: 'Notes', description: 'Shared notes', url: '/notes/' };
 
@@ -40,7 +41,8 @@ describe('home page', () => {
   test('shows the empty state for a user without apps', async () => {
     const view = renderSignedIn(Page, { role: 'user', api: { 'GET apps': [{ body: { apps: [] } }] } });
     expect(await view.findByText('No apps yet')).toBeInTheDocument();
-    expect(view.queryByRole('button', { name: 'Manage apps' })).toBeNull();
+    expect(view.queryByRole('link', { name: 'Manage apps' })).toBeNull();
+    expect(view.getByRole('status')).toHaveTextContent('No apps yet');
   });
 
   test('leads an administrator to the administration from the empty state and the pairing hint', async () => {
@@ -52,9 +54,13 @@ describe('home page', () => {
     });
     const note = await view.findByRole('note');
     expect(note).toHaveTextContent('wiki is waiting for pairing.');
-    await fireEvent.click(view.getByRole('button', { name: 'Open' }));
+    const open = view.getByRole('link', { name: 'Open' });
+    expect(open).toHaveAttribute('href', '/admin/apps');
+    await fireEvent.click(open);
     expect(nav.goto).toHaveBeenCalledWith('/admin/apps');
-    await fireEvent.click(view.getByRole('button', { name: 'Manage apps' }));
+    const manage = view.getByRole('link', { name: 'Manage apps' });
+    expect(manage).toHaveAttribute('href', '/admin/apps');
+    await fireEvent.click(manage);
     expect(nav.goto).toHaveBeenCalledTimes(2);
   });
 
@@ -66,6 +72,8 @@ describe('home page', () => {
     const alert = await view.findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t load your apps');
     await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    // The card stays while it runs, its button busy.
+    expect(view.getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-busy', 'true');
     expect(await view.findByRole('link', { name: 'Mail' })).toBeInTheDocument();
   });
 
@@ -77,5 +85,24 @@ describe('home page', () => {
     await view.findByRole('link', { name: 'Mail' });
     document.dispatchEvent(new Event('visibilitychange'));
     expect(await view.findByRole('link', { name: 'Notes' })).toBeInTheDocument();
+  });
+
+  test('covers the page with "No connection" without an answer and loads once the hub answers', async () => {
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: {
+        'GET apps': [
+          () => Promise.reject(new TypeError('offline')),
+          { body: { apps: [MAIL] } },
+          { body: { apps: [MAIL] } },
+        ],
+      },
+    });
+    const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
+    expect(dialog).toHaveTextContent('Your apps show again as soon as you’re back online.');
+    expect(dialog).toHaveTextContent('Nothing is lost.');
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    expect(await view.findByRole('link', { name: 'Mail' })).toBeInTheDocument();
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
   });
 });

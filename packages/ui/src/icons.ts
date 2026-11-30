@@ -176,6 +176,7 @@ import IconMinus from '@tabler/icons-svelte-runes/icons/minus';
 import IconMoodSmile from '@tabler/icons-svelte-runes/icons/mood-smile';
 import IconMoon from '@tabler/icons-svelte-runes/icons/moon';
 import IconMountain from '@tabler/icons-svelte-runes/icons/mountain';
+import IconNote from '@tabler/icons-svelte-runes/icons/note';
 import IconNumber123 from '@tabler/icons-svelte-runes/icons/number-123';
 import IconPackageOff from '@tabler/icons-svelte-runes/icons/package-off';
 import IconPalette from '@tabler/icons-svelte-runes/icons/palette';
@@ -446,6 +447,7 @@ export const icons = registry({
   'ti-mood-smile': IconMoodSmile,
   'ti-moon': IconMoon,
   'ti-mountain': IconMountain,
+  'ti-note': IconNote,
   'ti-package-off': IconPackageOff,
   'ti-palette': IconPalette,
   'ti-paperclip': IconPaperclip,

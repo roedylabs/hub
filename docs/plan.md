@@ -221,9 +221,16 @@ mandatory for every invited account, confirmed with `invites/:token/totp/verify`
 recovery codes; review with "Activate account", which creates the account with
 `invites/:token/accept`; no done screen) and, on the sign-in's frame,
 "Invitation expired" / "Request sent", "Invitation invalid" and "Invitation not
-loaded". So every guest page follows the canvas; account and administration the
-current Roedy Mail app. The home page has no design yet; it
-is built plainly with the tokens first and finished once there is a draft.
+loaded". The home page follows the canvas page "Startseite": the shell's
+header for every signed-in page – brand, the search across apps in the middle,
+the toolbar in one pill (the frame's bell, administration, settings, the apps
+menu with Roedy Hub first) and the avatar with its online dot and the account
+menu (appearance and language as segments); on the phone brand, bell and avatar
+and a tab bar (Home, Search, More) on the home page –, then the greeting, the
+pairing hint for administrators and the apps as tiles (a grid; two columns on
+the phone), shimmering placeholders, the load and empty cards and "No
+connection". So every guest page and the home page follow the canvas; account
+and administration the current Roedy Mail app until their own canvas pages.
 
 ## 6. Milestones
 
@@ -613,9 +620,9 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       `admin-apps`, access in `users`), component tests per page, axe per
       page state in light and dark (`a11y.test.ts` next to each page) and
       the Chromium audit (`scripts/a11y/scenarios/home.mjs`, `apps.mjs`, the
-      access states in `users.mjs`). Open: the home page has no design yet –
-      it is built plainly with the tokens (greeting, tiles in a grid, a list
-      on mobile) and is finished once there is a draft.
+      access states in `users.mjs`). The home page got its design later
+      ("Home page in the new design", § 5): canvas page "Startseite", with
+      the search across apps (`GET search/<slug>`, contract § 7.3).
 6. [x] **Delivery, TLS, end-to-end** – four PRs. The user decided on 2026-11-27
    that there is no Caddy and no other infrastructure image: roedy-hub
    terminates TLS and gets its certificates itself, in-house.
@@ -815,9 +822,10 @@ the new Mail starts on the hub, and the mail itself stays in Stalwart.
   server. Depends on what Stalwart supports as an external identity source.
 - **Audit entries from apps:** an internal endpoint so that apps record
   administrative actions in the hub's audit log instead of keeping their own.
-- **Search across apps** on the home page (mails, events, contacts) through
-  the apps' own search; and **tags shared by several apps** – both only once
-  Calendar and Contacts exist.
+- **Tags shared by several apps** – only once Calendar and Contacts exist.
+  (The **search across apps** is done: the header asks every app with
+  `search` in its manifest, contract § 7.3; Mail, Calendar and Contacts
+  answer once they implement it.)
 - **Installable apps:** one installed "Roedy" with the switcher, or one web
   app manifest per app with its own scope – decided with the new Mail.
 - **Sound of a new notification** (Mail's `lib/chime.ts`, a user setting):
@@ -945,9 +953,9 @@ Borderline cases:
 
 - **Tags** group mailboxes across a user's accounts; nothing else uses them
   yet. They stay with Mail; tags shared by several apps are an open point.
-- **Search:** Mail searches with `Email/query`, which only Mail can do. A
-  search across apps on the home page would ask each app and is an open
-  point.
+- **Search:** Mail searches with `Email/query`, which only Mail can do. The
+  search across apps in the hub's header asks each app's own search
+  (contract § 7.3) and merges the groups; the search stays the app's.
 - **Backups:** the hub backs up its own database; each app its own until the
   hub coordinates them (open point). The mail, events and contacts are
   Stalwart's to back up.

@@ -39,7 +39,8 @@ pub fn routes() -> Router<AppState> {
 
 /// `200 {"apps": [...]}` while signed in, otherwise `401 unauthorized`.
 /// `url` is `/<slug><home>`, `icon` carries the icon's version, `status` is
-/// `online` after a passed health check, otherwise `offline`.
+/// `online` after a passed health check, otherwise `offline`; `search`
+/// whether the app answers the search across apps (`GET search/<slug>`).
 async fn list(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -66,6 +67,7 @@ async fn list(
                 "url": format!("/{}{}", app.slug, manifest.home),
                 "icon": apps::icon_url(&app.slug, manifest),
                 "status": if app.health == Some(Health::Online) { "online" } else { "offline" },
+                "search": manifest.search.is_some(),
             }))
         })
         .collect();

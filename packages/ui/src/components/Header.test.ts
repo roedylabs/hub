@@ -16,6 +16,8 @@ function values(patch: Partial<HeaderValues> = {}): HeaderValues {
     showAdmin: true,
     adminOn: false,
     settingsOn: false,
+    adminHref: '/admin/users',
+    settingsHref: '/account/profile',
     ...patch,
   };
 }
@@ -28,16 +30,24 @@ describe('header', () => {
     const { getByRole, getByText } = render(Header, { ...values(), goHome, openAdmin, openSettingsBtn });
     await fireEvent.click(getByRole('button', { name: 'Example Org' }));
     expect(goHome).toHaveBeenCalled();
-    await fireEvent.click(getByRole('button', { name: 'Administration' }));
+    // Administration and settings are links the app opens itself.
+    const admin = getByRole('link', { name: 'Administration' });
+    expect(admin).toHaveAttribute('href', '/admin/users');
+    await fireEvent.click(admin);
     expect(openAdmin).toHaveBeenCalled();
-    await fireEvent.click(getByRole('button', { name: 'Settings' }));
+    const settings = getByRole('link', { name: 'Settings' });
+    expect(settings).toHaveAttribute('aria-keyshortcuts', ',');
+    await fireEvent.click(settings);
     expect(openSettingsBtn).toHaveBeenCalled();
     // Initials as decoration, the name only for screen readers (WCAG 2.5.3).
     const avatar = getByRole('button', { name: 'Doe, Jane' });
     expect(avatar).not.toHaveAttribute('aria-label');
     expect(getByText('DJ')).toHaveAttribute('aria-hidden', 'true');
-    // No search, notifications or apps in the hub.
-    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    // The online dot is decoration.
+    expect(avatar.querySelector('.online')).toHaveAttribute('aria-hidden', 'true');
+    // Without apps no apps menu, without a search snippet no search.
+    expect(document.querySelector('[aria-haspopup="menu"]')).toBeNull();
+    expect(document.querySelector('.middle')).toBeNull();
   });
 
   it('connects the avatar with its popup (disclosure pattern)', async () => {
@@ -80,29 +90,85 @@ describe('header', () => {
 
   it('hides the administration for users without administrator rights', () => {
     const { queryByRole } = render(Header, values({ showAdmin: false }));
-    expect(queryByRole('button', { name: 'Administration' })).toBeNull();
+    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
   });
 
   it('marks the open area', async () => {
     const { getByRole, rerender } = render(Header, values({ settingsOn: true }));
-    expect(getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
-    expect(getByRole('button', { name: 'Administration' })).not.toHaveAttribute('aria-current');
+    expect(getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    expect(getByRole('link', { name: 'Administration' })).not.toHaveAttribute('aria-current');
     await rerender(values({ adminOn: true }));
-    expect(getByRole('button', { name: 'Administration' })).toHaveAttribute('aria-current', 'page');
-    expect(getByRole('button', { name: 'Settings' })).not.toHaveAttribute('aria-current');
+    expect(getByRole('link', { name: 'Administration' })).toHaveAttribute('aria-current', 'page');
+    expect(getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
   });
 
   it('shows only the brand and the avatar on mobile, which opens the account sheet', async () => {
     const openAccountSheet = vi.fn();
     const goHome = vi.fn();
     const { getByRole, queryByRole } = render(Header, { ...values({ isMobile: true }), openAccountSheet, goHome });
-    expect(queryByRole('button', { name: 'Administration' })).toBeNull();
-    expect(queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
+    expect(queryByRole('link', { name: 'Settings' })).toBeNull();
     await fireEvent.click(getByRole('button', { name: 'Example Org' }));
     expect(goHome).toHaveBeenCalled();
     const avatar = getByRole('button', { name: 'Doe, Jane' });
     expect(avatar).toHaveAttribute('aria-haspopup', 'dialog');
     await fireEvent.click(avatar);
     expect(openAccountSheet).toHaveBeenCalled();
+  });
+
+  it('opens the apps menu: Roedy Hub first and current, then the apps; arrow keys move', async () => {
+    const toggleApps = vi.fn();
+    const goHome = vi.fn();
+    const apps = [
+      { slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false },
+      { slug: 'cal', name: 'Calendar', url: '/cal/', icon: '/api/v1/apps/cal/icon.svg', offline: true },
+    ];
+    const { getByRole, getAllByRole, rerender } = render(Header, { ...values({ apps }), toggleApps, goHome });
+    const button = getByRole('button', { name: 'Apps' });
+    expect(button).toHaveAttribute('aria-haspopup', 'menu');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(button);
+    expect(toggleApps).toHaveBeenCalledTimes(1);
+    await rerender({ ...values({ apps, appsOpen: true }), toggleApps, goHome });
+    const items = getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Example Org', 'Mail', 'Calendar']);
+    expect(items[0]).toHaveAttribute('aria-current', 'true');
+    expect(items[1]).toHaveAttribute('href', '/mail/');
+    expect(items[2]).toHaveAccessibleDescription('Offline');
+    expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toContainElement(items[0]!);
+    expect(items[0]).toHaveFocus();
+    await fireEvent.keyDown(items[0]!, { key: 'ArrowRight' });
+    expect(items[1]).toHaveFocus();
+    await fireEvent.keyDown(items[1]!, { key: 'End' });
+    expect(items[2]).toHaveFocus();
+    await fireEvent.keyDown(items[2]!, { key: 'Home' });
+    expect(items[0]).toHaveFocus();
+    // Roedy Hub: home, and the menu closes.
+    await fireEvent.click(items[0]!);
+    expect(goHome).toHaveBeenCalled();
+    expect(toggleApps).toHaveBeenCalledTimes(2);
+    // Escape: focus back on the button (the layout closes).
+    items[1]!.focus();
+    await fireEvent.keyDown(items[1]!, { key: 'Escape' });
+    expect(button).toHaveFocus();
+  });
+
+  it('leaves the hub’s item to the browser without goHome', async () => {
+    const apps = [{ slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false }];
+    const { getAllByRole } = render(Header, {
+      ...values({ apps, appsOpen: true }),
+      homeHref: '/',
+      toggleApps: vi.fn(),
+    });
+    const hub = getAllByRole('menuitem')[0]!;
+    expect(hub).toHaveAttribute('href', '/');
+    // Not prevented: the link opens the home page itself.
+    expect(await fireEvent.click(hub)).toBe(true);
+  });
+
+  it('puts the search between brand and toolbar', () => {
+    const search = createRawSnippet(() => ({ render: () => '<input aria-label="Search" />' }));
+    const { getByRole } = render(Header, { ...values(), search });
+    expect(getByRole('textbox', { name: 'Search' }).closest('.middle')).not.toBeNull();
   });
 });

@@ -8,10 +8,21 @@ export default ({ mock }) => {
     since: '2026-11-28T18:00:00Z',
   };
   const STORAGE = { database: 5_000_000, free: 120_000, compacted_at: '2026-11-01T10:00:00Z' };
+  const BACKUPS = {
+    backups: [{ id: 'b1', at: '2026-11-28T03:00:00Z', size: 4_800_000, auto: true }],
+    auto: true,
+    every: 'daily',
+    keep: 7,
+    next_at: '2099-01-01T03:00:00Z',
+  };
   const routes = (mode) =>
     mock({
       signedIn: true,
-      routes: { 'GET admin/maintenance': { body: mode }, 'GET admin/storage': { body: STORAGE } },
+      routes: {
+        'GET admin/maintenance': { body: mode },
+        'GET admin/storage': { body: STORAGE },
+        'GET admin/backups': { body: BACKUPS },
+      },
     });
   const path = '/admin/maintenance';
   const ready = (page) => page.getByRole('switch', { name: 'Maintenance mode' }).waitFor();

@@ -293,6 +293,8 @@ const SHELL: Case[] = [
           showAdmin: true,
           adminOn: false,
           settingsOn: false,
+          adminHref: '/admin/users',
+          settingsHref: '/account/profile',
         }) as RenderResult<never>,
       );
     },

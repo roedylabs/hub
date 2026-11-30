@@ -1,11 +1,14 @@
 <!--
-  Menu behind the avatar: name, email, "Manage account", light or dark theme,
-  language ("System" as a globe, then the codes) and sign-out. On desktop as a popover below the avatar, on mobile
-  as the content of the sheet. Not a menu in the ARIA sense (it contains radio
-  groups), but a named group behind a toggle with `aria-expanded` (disclosure
-  pattern).
+  Menu behind the avatar: the card with avatar, name, email and "Manage
+  account"; on mobile then "Administration" (administrators) and "Settings",
+  which the desktop has in the header; appearance (light, dark) and language
+  (the codes) as segments; sign-out. On desktop as a popover below the
+  avatar, on mobile as the content of the sheet. Not a menu in the ARIA sense
+  (it contains radio groups), but a named group behind a toggle with
+  `aria-expanded` (disclosure pattern).
 
-  Taken over from Roedy Mail (`apps/web/src/lib/components/AccountMenu.svelte`).
+  Taken over from Roedy Mail (`apps/web/src/lib/components/AccountMenu.svelte`),
+  in the design of the hub's home page (canvas "Startseite").
 -->
 <script lang="ts">
   import { radiogroup } from '../actions/radiogroup.ts';
@@ -13,14 +16,16 @@
   import { tooltip } from '../actions/tooltip.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
+  import { plainClick } from '../links.ts';
 
   const t = texts({
     en: {
-      design: 'Theme',
+      design: 'Appearance',
       language: 'Language',
       logout: 'Sign out',
       manage: 'Manage account',
       admin: 'Administration',
+      settings: 'Settings',
     },
     de: {
       design: 'Design',
@@ -28,6 +33,7 @@
       logout: 'Abmelden',
       manage: 'Konto verwalten',
       admin: 'Administration',
+      settings: 'Einstellungen',
     },
   });
 
@@ -36,24 +42,51 @@
     id?: string;
   }
 
-  let { isMobile, initials, userName, userEmail, modeSeg, langSeg, openAccountSettings, openAdmin, logout, id }: Props =
-    $props();
+  let {
+    isMobile,
+    initials,
+    userName,
+    userEmail,
+    modeSeg,
+    langSeg,
+    accountHref,
+    openAccountSettings,
+    adminHref,
+    openAdmin,
+    settingsHref,
+    openSettings,
+    logout,
+    id,
+  }: Props = $props();
 </script>
 
 {#snippet content()}
   <div class="card">
-    <span class="avatar">{initials}</span>
+    <span class="avatar" aria-hidden="true">{initials}</span>
     <div class="name">{userName}</div>
     <div class="email">{userEmail}</div>
-    <button class="manage" onclick={openAccountSettings}>{t.manage()}</button>
+    <a class="manage" href={accountHref} onclick={plainClick(openAccountSettings)}>{t.manage()}</a>
   </div>
   <div class="rows">
+    {#if isMobile && openAdmin && adminHref}
+      <a class="row link" href={adminHref} onclick={plainClick(openAdmin)}>
+        <span class="icon"><Icon name="ti-shield" /></span><span class="label">{t.admin()}</span>
+        <span class="chev"><Icon name="ti-chevron-right" /></span>
+      </a>
+    {/if}
+    {#if isMobile && openSettings && settingsHref}
+      <a class="row link" href={settingsHref} onclick={plainClick(openSettings)}>
+        <span class="icon"><Icon name="ti-settings" /></span><span class="label">{t.settings()}</span>
+        <span class="chev"><Icon name="ti-chevron-right" /></span>
+      </a>
+    {/if}
     <div class="row">
       <span class="icon"><Icon name="ti-palette" /></span>
       <span class="label">{t.design()}</span>
       <div class="seg" role="radiogroup" use:radiogroup aria-label={t.design()}>
         {#each modeSeg as s (s.label)}
           <button
+            type="button"
             role="radio"
             class:on={s.on}
             aria-checked={s.on}
@@ -71,40 +104,22 @@
       <span class="label">{t.language()}</span>
       <div class="seg" role="radiogroup" aria-label={t.language()} use:radiogroup={{ select: false }}>
         {#each langSeg as l (l.id)}
-          {#if l.code}
-            <button
-              role="radio"
-              class="code"
-              class:on={l.on}
-              aria-checked={l.on}
-              aria-label={l.label}
-              lang={l.id}
-              onclick={l.onClick}
-            >
-              {l.code}
-            </button>
-          {:else}
-            <!-- "System": icon only, named with the browser's language -->
-            <button
-              role="radio"
-              class:on={l.on}
-              aria-checked={l.on}
-              aria-label={l.label}
-              onclick={l.onClick}
-              use:tooltip={l.name}
-            >
-              <Icon name="ti-world" />
-            </button>
-          {/if}
+          <button
+            type="button"
+            role="radio"
+            class="code"
+            class:on={l.on}
+            aria-checked={l.on}
+            aria-label={l.label}
+            lang={l.id}
+            onclick={l.onClick}
+          >
+            {l.code}
+          </button>
         {/each}
       </div>
     </div>
-    {#if openAdmin}
-      <button class="row link" onclick={openAdmin}>
-        <span class="icon"><Icon name="ti-shield" /></span>{t.admin()}
-      </button>
-    {/if}
-    <button class="row logout" onclick={logout}>
+    <button type="button" class="row logout" onclick={logout}>
       <span class="icon"><Icon name="ti-logout" /></span>{t.logout()}
     </button>
   </div>
@@ -126,7 +141,9 @@
     max-width: calc(100vw - 24px);
     border-radius: 30px;
     background: var(--pop);
-    box-shadow: var(--sh3);
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh3);
     padding: 10px;
     transform-origin: top right;
     animation: snPop 260ms cubic-bezier(0.2, 1.2, 0.3, 1);
@@ -145,6 +162,7 @@
 
   .mobile .card {
     border-radius: 30px;
+    padding: 24px 18px 20px;
   }
 
   .avatar {
@@ -155,10 +173,12 @@
     color: var(--accink);
     display: grid;
     place-items: center;
-    font-family: var(--font-serif);
-    font-size: 26px;
-    box-shadow: var(--sh1);
-    transform: rotate(-5deg);
+    font-size: 24px;
+    font-weight: 800;
+    box-shadow:
+      inset 0 -3px 0 rgba(0, 0, 0, 0.08),
+      var(--sh1);
+    transform: rotate(-6deg);
   }
 
   .name,
@@ -172,74 +192,103 @@
   .name {
     margin-top: 14px;
     font-family: var(--font-serif);
-    font-size: 19px;
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
+  .mobile .name {
+    font-size: 21px;
   }
 
   .email {
-    margin-top: 3px;
-    font-size: 13.5px;
-    color: var(--mfg);
+    margin-top: 2px;
+    font-size: 14px;
+    color: var(--deep);
+  }
+
+  .mobile .email {
+    font-size: 14.5px;
   }
 
   .manage {
     margin-top: 14px;
-    height: 38px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
     padding: 0 18px;
     border-radius: 9999px;
     background: var(--surface);
-    font-size: 13.5px;
-    font-weight: 700;
+    color: inherit;
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 800;
     box-shadow: var(--sh1);
     transition: transform var(--dur, 220ms);
   }
 
-  .pop .manage:hover {
-    transform: translateY(-1px);
+  @media (hover: hover) {
+    .pop .manage:hover {
+      transform: translateY(-2px);
+    }
   }
 
   .mobile .manage {
-    height: 42px;
+    height: 44px;
     padding: 0 20px;
-    font-size: 14px;
+    font-size: 14.5px;
   }
 
   .rows {
-    padding: 8px 0 2px;
+    padding-top: 8px;
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
 
-  .mobile .rows {
-    padding-bottom: 0;
-  }
-
   .row {
-    height: 48px;
+    min-height: 52px;
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 0 6px 0 16px;
-    border-radius: 16px;
+    gap: 12px;
+    padding: 0 6px 0 14px;
+    border-radius: 18px;
+    color: inherit;
+    text-decoration: none;
     font-size: 14.5px;
     font-weight: 600;
     text-align: left;
   }
 
   .mobile .row {
-    height: 54px;
-    border-radius: 18px;
-    font-size: 15px;
+    min-height: 56px;
+    gap: 14px;
+    font-size: 15.5px;
+    font-weight: 700;
+  }
+
+  .mobile .row.link {
+    min-height: 54px;
+    padding: 0 14px;
   }
 
   .icon {
     display: grid;
-    font-size: 20px;
+    font-size: 19px;
     color: var(--mfg);
+  }
+
+  .mobile .icon {
+    font-size: 20px;
   }
 
   .label {
     flex: 1;
+  }
+
+  .chev {
+    display: grid;
+    font-size: 19px;
+    color: var(--dim);
   }
 
   .seg {
@@ -248,55 +297,74 @@
     padding: 3px;
     border-radius: 9999px;
     background: var(--sunken);
+    box-shadow: inset 0 0 0 1px var(--bd);
     flex-shrink: 0;
   }
 
-  .mobile .seg {
-    padding: 4px;
-  }
-
   .seg button {
-    height: 28px;
+    height: 34px;
     min-width: 40px;
     padding: 0 10px;
     border-radius: 9999px;
     color: var(--mfg);
     display: grid;
     place-items: center;
-    font-size: 16px;
+    font-size: 17px;
     transition:
       background-color var(--dur, 220ms),
       color var(--dur, 220ms);
   }
 
   .mobile .seg button {
-    height: 36px;
-    min-width: 48px;
-    padding: 0 12px;
+    height: 38px;
+    min-width: 44px;
     font-size: 18px;
   }
 
   .seg button.on {
-    background: var(--surface);
-    color: var(--fg);
-    box-shadow: var(--sh1);
+    background: var(--accsoft);
+    color: var(--deep);
+    box-shadow:
+      inset 0 0 0 1.5px color-mix(in oklab, var(--acc) 70%, transparent),
+      var(--sh1);
   }
 
-  .seg .code {
+  .seg .code,
+  .mobile .seg .code {
     font-size: 12.5px;
-    font-weight: 700;
+    font-weight: 800;
     letter-spacing: 0.04em;
   }
 
   .mobile .seg .code {
-    font-size: 13.5px;
+    font-size: 13px;
   }
 
   .logout {
-    padding: 0 16px;
+    gap: 12px;
+    padding: 0 14px;
+    color: var(--errfg);
+    font-weight: 700;
+    transition: background-color var(--dur, 220ms);
   }
 
-  .logout:hover {
+  .logout .icon {
+    color: inherit;
+  }
+
+  .mobile .logout {
+    min-height: 54px;
+    gap: 14px;
+  }
+
+  @media (hover: hover) {
+    .pop .logout:hover {
+      background: var(--hov);
+    }
+  }
+
+  .logout:active,
+  .row.link:active {
     background: var(--hov);
   }
 </style>

@@ -20,6 +20,8 @@ export interface HomeApp {
   /** Versioned address of the icon, for an `<img>`. */
   icon: string;
   status: 'online' | 'offline';
+  /** The app answers the search across apps (`GET search/<slug>`). */
+  search: boolean;
 }
 
 /** Texts of a manifest by language (`en` and `de` always). */

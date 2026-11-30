@@ -8,6 +8,7 @@
 // Components
 export { default as AccountMenu } from './components/AccountMenu.svelte';
 export { default as AccountTile } from './components/AccountTile.svelte';
+export { default as AppsMenu } from './components/AppsMenu.svelte';
 export { default as ColorEditor } from './components/ColorEditor.svelte';
 export { default as CommandPalette } from './components/CommandPalette.svelte';
 export { default as ConfirmDialog } from './components/ConfirmDialog.svelte';
@@ -25,6 +26,7 @@ export { default as SettingsNav } from './components/SettingsNav.svelte';
 export { default as Sheet } from './components/Sheet.svelte';
 export { default as ShortcutsDialog } from './components/ShortcutsDialog.svelte';
 export { default as Skeleton } from './components/Skeleton.svelte';
+export { default as TabBar, type Tab } from './components/TabBar.svelte';
 export { default as TimePicker } from './components/TimePicker.svelte';
 export { default as Toast } from './components/Toast.svelte';
 export { default as Tooltip } from './components/Tooltip.svelte';
@@ -53,6 +55,7 @@ export * from './icons.ts';
 export * from './keys.ts';
 export * from './landmark.ts';
 export * from './licenses.svelte.ts';
+export * from './links.ts';
 export * from './logo.ts';
 export * from './no-connection.svelte.ts';
 export * from './prefs.ts';

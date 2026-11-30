@@ -1,22 +1,33 @@
-// The home page: tiles with an offline app and the hint for apps waiting for pairing (administrator), the empty
-// state of a user and of an administrator, and a failed load.
+// The home page (canvas "Startseite"): tiles with an offline app and the hint for apps waiting for pairing
+// (administrator), the placeholders while loading, the empty state of a user and of an administrator, a failed load
+// and "Try again" running, "No connection"; the header's search (recent searches, hits with an app that does not
+// answer, no hits), the apps menu (desktop) and the account menu (desktop: popover, phone: sheet from "More").
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
+
+const hit = (title, detail, path, icon, initials) => ({ title, detail, url: path, icon, initials: initials ?? null });
 
 export default ({ mock, SESSION }) => {
   const asUser = { ...SESSION, user: { ...SESSION.user, role: 'user' }, hub: { ...SESSION.hub, admin: null } };
   const tiles = (page) => page.getByRole('link', { name: 'Mail' }).first().waitFor();
+  const phone = (page) => (page.viewportSize()?.width ?? 1440) < 768;
+  const home = {
+    ...ICONS,
+    'GET apps': { body: { apps: HOME_APPS } },
+    'GET admin/apps': { body: { apps: ADMIN_APPS } },
+  };
+  /** Opens the search: the field on the desktop, the tab "Search" on the phone. */
+  const openSearch = async (page) => {
+    await tiles(page);
+    if (phone(page))
+      await page.getByRole('navigation', { name: 'Navigation' }).getByRole('button', { name: 'Search' }).click();
+    else await page.getByRole('combobox', { name: 'Search' }).click();
+    await page.getByRole('radiogroup', { name: 'Search in' }).first().waitFor();
+  };
   return [
     {
       id: 'home',
       path: '/',
-      opts: mock({
-        signedIn: true,
-        routes: {
-          ...ICONS,
-          'GET apps': { body: { apps: HOME_APPS } },
-          'GET admin/apps': { body: { apps: ADMIN_APPS } },
-        },
-      }),
+      opts: mock({ signedIn: true, routes: home }),
       prepare: async (page) => {
         await tiles(page);
         await page.getByRole('note').first().waitFor();
@@ -30,6 +41,15 @@ export default ({ mock, SESSION }) => {
         routes: { ...ICONS, 'GET session': { body: asUser }, 'GET apps': { body: { apps: HOME_APPS.slice(0, 2) } } },
       }),
       prepare: tiles,
+    },
+    {
+      id: 'home loading',
+      path: '/',
+      opts: mock({
+        signedIn: true,
+        routes: { 'GET apps': () => new Promise(() => {}), 'GET admin/apps': { body: { apps: [] } } },
+      }),
+      prepare: (page) => page.getByRole('status', { name: 'Loading data …' }).first().waitFor(),
     },
     {
       id: 'home empty user',
@@ -54,6 +74,118 @@ export default ({ mock, SESSION }) => {
         routes: { 'GET apps': { status: 500, body: { error: 'internal' } }, 'GET admin/apps': { body: { apps: [] } } },
       }),
       prepare: (page) => page.getByText('Couldn’t load your apps').first().waitFor(),
+    },
+    {
+      id: 'home retrying',
+      path: '/',
+      opts: mock({
+        signedIn: true,
+        routes: {
+          'GET apps': [{ status: 500, body: { error: 'internal' } }, () => new Promise(() => {})],
+          'GET admin/apps': { body: { apps: [] } },
+        },
+      }),
+      prepare: async (page) => {
+        await page.getByRole('button', { name: 'Try again' }).click();
+        await page.getByRole('button', { name: 'Loading …' }).waitFor();
+      },
+    },
+    {
+      id: 'home no connection',
+      path: '/',
+      opts: mock({ signedIn: true, routes: home }),
+      prepare: async (page) => {
+        await tiles(page);
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await page.getByRole('alertdialog').waitFor();
+      },
+    },
+    {
+      id: 'home search recent',
+      path: '/',
+      opts: mock({ signedIn: true, routes: home }),
+      prepare: async (page) => {
+        await tiles(page);
+        await page.evaluate(
+          (user) =>
+            localStorage.setItem(
+              'roedy.hub.recent-searches',
+              JSON.stringify({ user, items: ['Invoice', 'Sam Rivera', 'Design review'] }),
+            ),
+          SESSION.user.id,
+        );
+        await openSearch(page);
+        await page.getByText('Recent searches').first().waitFor();
+      },
+    },
+    {
+      id: 'home search results',
+      path: '/',
+      opts: mock({
+        signedIn: true,
+        routes: {
+          ...home,
+          'GET search/mail': {
+            body: {
+              results: [
+                hit('Quarterly figures from Sam', 'Sam Rivera · 10:42', '/mail/m/1', 'mail'),
+                hit('Re: Holiday planning', 'Sam Rivera · Nov 9', '/mail/m/2', 'mail'),
+                hit('Sam Rivera', 'sam@example.com', '/mail/c/3', null, 'SR'),
+              ],
+              total: 7,
+            },
+          },
+          'GET search/calendar': { status: 503, body: { error: 'app_unavailable' } },
+        },
+      }),
+      prepare: async (page) => {
+        await openSearch(page);
+        await page.getByRole('combobox', { name: 'Search' }).fill('sam');
+        await page.getByText('4 more in the app').first().waitFor();
+        await page.getByText('Calendar didn’t answer in time.').first().waitFor();
+        await page.keyboard.press('ArrowDown');
+      },
+    },
+    {
+      id: 'home search none',
+      path: '/',
+      opts: mock({
+        signedIn: true,
+        routes: {
+          ...home,
+          'GET search/mail': { body: { results: [], total: 0 } },
+          'GET search/calendar': { body: { results: [], total: 0 } },
+        },
+      }),
+      prepare: async (page) => {
+        await openSearch(page);
+        await page.getByRole('combobox', { name: 'Search' }).fill('xyzzy');
+        await page.getByText('No results for “xyzzy”').first().waitFor();
+      },
+    },
+    {
+      id: 'home apps menu',
+      path: '/',
+      opts: mock({ signedIn: true, routes: home }),
+      prepare: async (page) => {
+        await tiles(page);
+        // The phone has no apps menu: the page lists the apps.
+        if (phone(page)) return;
+        await page.getByRole('button', { name: 'Apps' }).click();
+        await page.getByRole('menuitem', { name: 'Calendar' }).waitFor();
+      },
+    },
+    {
+      id: 'home account menu',
+      path: '/',
+      opts: mock({ signedIn: true, routes: home }),
+      prepare: async (page) => {
+        await tiles(page);
+        if (phone(page))
+          await page.getByRole('navigation', { name: 'Navigation' }).getByRole('button', { name: 'More' }).click();
+        else await page.getByRole('button', { name: SESSION.user.name }).click();
+        await page.getByRole('button', { name: 'Sign out' }).waitFor();
+      },
     },
   ];
 };

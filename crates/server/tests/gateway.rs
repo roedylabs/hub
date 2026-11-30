@@ -35,7 +35,7 @@ use roedy_hub_server::{
     db,
     db::repo::users::Role,
     gateway::{Gateway, Limits},
-    jobs::gateway_streams,
+    jobs::{gateway_streams, health_poll},
     signing,
     web::static_files::WebAssets,
 };
@@ -1880,4 +1880,120 @@ async fn maintenance_needs_an_administrator_and_valid_fields() {
     assert_eq!(reply.json()["on"], json!(false));
     let (status, _, _) = hub.json("/example/whoami", Some(&hub.max)).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// `GET /api/v1/search/<slug>` for `session` and `q` (percent-encoded here).
+async fn search(hub: &Hub, session: &str, slug: &str, q: &str) -> common::Reply {
+    hub.env
+        .as_user(session, Method::GET, &format!("/search/{slug}?q={q}"), None)
+        .await
+}
+
+#[tokio::test]
+async fn search_across_apps() {
+    let hub = hub().await;
+    // Offline after a failed health check.
+    hub.example.set_ready(false);
+    health_poll::check_one(&hub.env.state, "example")
+        .await
+        .unwrap();
+    let reply = search(&hub, &hub.max, "example", "sam").await;
+    assert_eq!(
+        reply.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.error(), "app_unavailable");
+    hub.example.set_ready(true);
+    health_poll::check_one(&hub.env.state, "example")
+        .await
+        .unwrap();
+
+    // `GET apps` says which apps answer searches.
+    let reply = hub.env.as_user(&hub.max, Method::GET, "/apps", None).await;
+    assert_eq!(reply.json()["apps"][0]["search"], json!(true));
+
+    // The hits of the app, with the user's identity (the example checks it), the path below the prefix.
+    let reply = search(&hub, &hub.max, "example", "%20Sam%20").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({
+            "results": [
+                { "title": "Quarterly figures", "detail": "Sam Rivera · 10:42", "url": "/example/echo/notes/1",
+                  "icon": "mail", "initials": null },
+                { "title": "Holiday planning", "detail": "Sam Rivera · Nov 9", "url": "/example/echo/notes/5",
+                  "icon": "note", "initials": null },
+            ],
+            "total": 2,
+        })
+    );
+    // Three hits at most, `total` counts them all.
+    let reply = search(&hub, &hub.max, "example", "e").await;
+    assert_eq!(reply.json()["results"].as_array().unwrap().len(), 3);
+    assert_eq!(reply.json()["total"], json!(5));
+    let reply = search(&hub, &hub.max, "example", "nothing").await;
+    assert_eq!(reply.json(), json!({ "results": [], "total": 0 }));
+
+    // No access, unknown app, empty or too long search.
+    assert_eq!(
+        search(&hub, &hub.eva, "example", "sam").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        search(&hub, &hub.max, "mail", "sam").await.status,
+        StatusCode::NOT_FOUND
+    );
+    for q in ["", "%20%20", &"x".repeat(201)] {
+        let reply = search(&hub, &hub.max, "example", q).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{q}: {}",
+            reply.body
+        );
+    }
+    let reply = hub
+        .env
+        .as_user(&hub.max, Method::GET, "/search/example", None)
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+
+    // An app that does not answer in time.
+    hub.example.delay_search(Some(Duration::from_secs(5)));
+    let started = Instant::now();
+    let reply = search(&hub, &hub.max, "example", "sam").await;
+    assert_eq!(
+        reply.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.body
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    hub.example.delay_search(None);
+
+    // Switched off: not found, as in `GET apps`.
+    switch(&hub, false).await;
+    assert_eq!(
+        search(&hub, &hub.max, "example", "sam").await.status,
+        StatusCode::NOT_FOUND
+    );
+    switch(&hub, true).await;
+
+    // Signed out.
+    let reply = hub
+        .env
+        .request(Method::GET, "/search/example?q=sam", None, &[])
+        .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
 }

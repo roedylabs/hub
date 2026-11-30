@@ -26,6 +26,7 @@
 //! | `/<slug>/slow?ms=&body_ms=` | Waits `ms` before the headers and `body_ms` before the body |
 //! | `/<slug>/respond?status=&header=Name:%20Value&body=` | A response with this status, these headers (repeatable) and body |
 //! | `/<slug>/_roedy/v1/events` | Event delivery (contract § 10.1), `204`; another status or a delay while [`Example::fail_events`] or [`Example::delay_events`] say so |
+//! | `/<slug>/_roedy/v1/search?q=&limit=` | Search across apps (contract § 7.3): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); a delay while [`Example::delay_search`] says so |
 //!
 //! The example keeps its connection to the hub in memory only; a real app
 //! stores the secret encrypted with its instance key (contract § 9).
@@ -95,6 +96,7 @@ pub fn manifest() -> Value {
               "admin": true }
         ],
         "stalwart": { "backend": true },
+        "search": {},
         "notifications": { "topics": [
             { "id": "greetings", "name": { "en": "Greetings", "de": "Grüße" },
               "description": {
@@ -194,6 +196,8 @@ struct Inner {
     events: Mutex<Events>,
     /// Deliveries and catch-ups process one at a time.
     processing: tokio::sync::Mutex<()>,
+    /// Delay before a search answers ([`Example::delay_search`]).
+    search_delay: Mutex<Option<Duration>>,
 }
 
 #[derive(Default)]
@@ -260,6 +264,7 @@ impl Example {
             websocket_held: tokio::sync::Notify::new(),
             events: Mutex::new(Events::default()),
             processing: tokio::sync::Mutex::new(()),
+            search_delay: Mutex::new(None),
         })))
     }
 
@@ -339,6 +344,15 @@ impl Example {
     /// normal again), as an app does while it reconciles (contract § 10.3).
     pub fn fail_events(&self, status: Option<u16>) {
         self.event_state().fail_with = status;
+    }
+
+    /// Waits `delay` before answering a search (`None`: at once).
+    pub fn delay_search(&self, delay: Option<Duration>) {
+        *self
+            .0
+            .search_delay
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = delay;
     }
 
     /// Waits `delay` before answering a delivery (`None`: at once).
@@ -684,6 +698,7 @@ impl Example {
             .route(&format!("{p}/slow"), get(slow))
             .route(&format!("{p}/respond"), any(respond))
             .route(&format!("{p}/_roedy/v1/events"), post(events))
+            .route(&format!("{p}/_roedy/v1/search"), get(search))
             .with_state(self.clone())
     }
 }
@@ -835,6 +850,73 @@ async fn whoami(State(example): State<Example>, headers: HeaderMap) -> Response 
         )
             .into_response(),
     }
+}
+
+/// What the example's search finds: title, detail, path and symbol
+/// (contract § 7.3). The same for every user.
+pub const NOTES: [(&str, &str, &str, &str); 5] = [
+    (
+        "Quarterly figures",
+        "Sam Rivera · 10:42",
+        "/echo/notes/1",
+        "mail",
+    ),
+    (
+        "Invoice 2026-114",
+        "Billing · Yesterday",
+        "/echo/notes/2",
+        "document",
+    ),
+    ("Design review", "Tomorrow, 10:00", "/echo/notes/3", "event"),
+    ("Team standup", "Today, 14:00", "/echo/notes/4", "event"),
+    (
+        "Holiday planning",
+        "Sam Rivera · Nov 9",
+        "/echo/notes/5",
+        "note",
+    ),
+];
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+}
+
+async fn search(
+    State(example): State<Example>,
+    Query(query): Query<SearchQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(reason) = example.identity(&headers).await {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "unauthorized", "reason": reason.code() })),
+        )
+            .into_response();
+    }
+    let delay = *example
+        .0
+        .search_delay
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(delay) = delay {
+        tokio::time::sleep(delay).await;
+    }
+    let q = query.q.trim().to_lowercase();
+    let found: Vec<Value> = NOTES
+        .iter()
+        .filter(|(title, detail, ..)| {
+            !q.is_empty()
+                && (title.to_lowercase().contains(&q) || detail.to_lowercase().contains(&q))
+        })
+        .map(|(title, detail, path, icon)| {
+            json!({ "title": title, "detail": detail, "path": path, "icon": icon })
+        })
+        .collect();
+    let limit = query.limit.unwrap_or(10).min(found.len());
+    Json(json!({ "results": &found[..limit], "total": found.len() })).into_response()
 }
 
 async fn echo(State(example): State<Example>, request: Request) -> Response {

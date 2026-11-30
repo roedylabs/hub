@@ -362,7 +362,7 @@ async fn permission_matrix_of_apps_icons_and_gateway() {
         &json!({
             "slug": "mail", "name": "Beispiel",
             "description": "Test-App, die den App-Vertrag umsetzt",
-            "url": "/mail/", "icon": icon, "status": "offline",
+            "url": "/mail/", "icon": icon, "status": "offline", "search": true,
         })
     );
     let mail = hub.app_id("mail").await;
