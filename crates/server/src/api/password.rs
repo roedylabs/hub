@@ -5,6 +5,10 @@
 //!   background, so the response time does not give anything away either.
 //!   Only active accounts get a link (template `reset`, 60 minutes, single
 //!   use); a new one replaces the previous one.
+//! - `GET auth/password/reset/:token`: checks the link without using it up
+//!   (`{email}` of the account, for password managers), so the page behind
+//!   it says at once when it has expired, was used or is unknown (422
+//!   `invalid_token`, unknown ones count towards the limit per IP).
 //! - `POST auth/password/reset/:token` (`{password}`): new password
 //!   according to the policy. Ends all sessions, discards open links from
 //!   mails and triggers "Password changed" (event and mail
@@ -20,7 +24,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    routing::post,
+    routing::{get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -70,7 +74,7 @@ pub const LINK_IP: Policy = Policy::lockout(
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/password/forgot", post(forgot))
-        .route("/auth/password/reset/{token}", post(reset))
+        .route("/auth/password/reset/{token}", get(check).post(reset))
 }
 
 fn invalid_token() -> ApiError {
@@ -159,6 +163,42 @@ async fn send_reset(state: &AppState, email: String, ip: ClientIp) -> anyhow::Re
         })
         .await?;
     Ok(())
+}
+
+/// The page behind the link: whether it still works, and for which address.
+/// Neither uses it up nor counts a valid or spent one towards the limit.
+async fn check(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    Path(token): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    super::require_requested_with(&headers)?;
+    let attempt = state.limiter.reserve(&LINK_IP, Key::Ip(ip.network()))?;
+    let Some(token) = Token::parse(&token) else {
+        attempt.count();
+        return Err(invalid_token());
+    };
+    let hash = token.hash();
+    // `None`: unknown; `Some(None)`: expired, used or the account locked meanwhile.
+    let found = db::call(&state.db, move |conn| {
+        Ok(match password_resets::lookup(conn, &hash)? {
+            Lookup::Unknown => None,
+            Lookup::Spent => Some(None),
+            Lookup::Valid { user_id } => {
+                Some(users::credentials_by_id(conn, &user_id)?.map(|c| c.user.email))
+            }
+        })
+    })
+    .await?;
+    match found {
+        None => {
+            attempt.count();
+            Err(invalid_token())
+        }
+        Some(None) => Err(invalid_token()),
+        Some(Some(email)) => Ok(Json(json!({ "email": email }))),
+    }
 }
 
 #[derive(Deserialize)]

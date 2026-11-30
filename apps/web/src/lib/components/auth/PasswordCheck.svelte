@@ -3,7 +3,9 @@
   (tilted tile, word and four bars) and the three rules of `#lib/password.ts`
   plus "Passwords match" as chips. Rules the server named in a `policy` error
   (`failed`) show red until the password changes. The rules stay at every
-  level (they say what the primary button waits for).
+  level (they say what the primary button waits for). `compact` is the
+  password reset's card in the sign-in's narrow frame: one size at every
+  width (pass `tile` 40).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/PasswordCheck.svelte`).
 -->
@@ -25,9 +27,11 @@
     narrow?: boolean | undefined;
     /** Rules the server rejected the password for. */
     failed?: readonly PasswordRuleId[] | undefined;
+    /** The sign-in frame's sizes (see above). */
+    compact?: boolean | undefined;
   }
 
-  let { password, confirm, rulesId, tile, narrow = false, failed = [] }: Props = $props();
+  let { password, confirm, rulesId, tile, narrow = false, failed = [], compact = false }: Props = $props();
 
   /** The rejected rules with the password they were rejected for: shown while it is still the same. */
   let rejected = $state<{ pw: string; ids: readonly PasswordRuleId[] }>({ pw: '', ids: [] });
@@ -54,8 +58,8 @@
   const roomy = $derived(tile >= 42);
 </script>
 
-<div class="check" style:--sage={ACCENTS.sage.base} style:--sage-ink={ACCENTS.sage.ink}>
-  <div class="meter" style:padding={roomy ? '14px 18px' : '10px 14px'}>
+<div class="check" class:compact style:--sage={ACCENTS.sage.base} style:--sage-ink={ACCENTS.sage.ink}>
+  <div class="meter" style:padding={compact ? '12px 16px' : roomy ? '14px 18px' : '10px 14px'}>
     <span
       class="tile s{score}"
       aria-hidden="true"
@@ -73,7 +77,10 @@
     </div>
     <div class="meter-bars" aria-hidden="true">
       {#each [1, 2, 3, 4] as i (i)}
-        <span style:width={narrow ? '16px' : '22px'} style:background={i <= score ? barColor : undefined}></span>
+        <span
+          style:width={compact ? '18px' : narrow ? '16px' : '22px'}
+          style:background={i <= score ? barColor : undefined}
+        ></span>
       {/each}
     </div>
   </div>
@@ -81,7 +88,7 @@
     id={rulesId}
     class="rules"
     aria-label={m.password_rules()}
-    style:padding={roomy ? '12px 14px 14px' : '9px 10px 10px'}
+    style:padding={compact ? '10px 12px 12px' : roomy ? '12px 14px 14px' : '9px 10px 10px'}
   >
     {#each rules as rule (rule.id)}
       <li class:ok={rule.ok && !rule.bad} class:bad={rule.bad}>
@@ -149,6 +156,10 @@
     gap: 2px;
   }
 
+  .compact .meter-text {
+    gap: 1px;
+  }
+
   .meter-label {
     font-size: 12.5px;
     font-weight: 700;
@@ -165,6 +176,10 @@
     text-overflow: ellipsis;
     color: var(--fg);
     transition: color 220ms;
+  }
+
+  .compact .word {
+    font-size: 15.5px;
   }
 
   .word.s0 {
@@ -195,6 +210,10 @@
     flex-wrap: wrap;
     gap: 6px 8px;
     border-top: 1px solid var(--bd);
+  }
+
+  .compact .rules {
+    gap: 6px;
   }
 
   .rules li {

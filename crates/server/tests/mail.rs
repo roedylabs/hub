@@ -192,6 +192,22 @@ async fn forgot_password_sends_a_link_that_works_once() {
     assert_eq!(token.len(), 64);
     assert!(fake.mail().sent_to("nobody@example.com").is_empty());
 
+    // The page behind the link checks it first: the account's address, without using it up.
+    let check = async |token: &str| {
+        env.request(
+            Method::GET,
+            &format!("/auth/password/reset/{token}"),
+            None,
+            &[],
+        )
+        .await
+    };
+    let reply = check(&token).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["email"], "max@example.com");
+    assert_eq!(check("abc").await.error(), "invalid_token");
+    assert_eq!(check(&"0".repeat(64)).await.error(), "invalid_token");
+
     let reset = async |token: &str, password: &str| {
         env.request(
             Method::POST,
@@ -209,6 +225,7 @@ async fn forgot_password_sends_a_link_that_works_once() {
     assert_eq!(reply.json()["sessions_ended"], 1);
     // Used up, and the other session is gone.
     assert_eq!(reset(&token, "Spring2026!").await.error(), "invalid_token");
+    assert_eq!(check(&token).await.error(), "invalid_token");
     assert_eq!(reset("abc", "Spring2026!").await.error(), "invalid_token");
     let me = env.as_user(&other, Method::GET, "/auth/me", None).await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
@@ -257,6 +274,11 @@ async fn forgot_password_needs_csrf_and_a_valid_address() {
         let reply = env.without_csrf(Method::POST, path, json!({}), &[]).await;
         assert_eq!(reply.error(), "csrf", "{path}");
     }
+    // The link check too (it answers the account's address).
+    let reply = env
+        .without_csrf(Method::GET, "/auth/password/reset/abc", json!({}), &[])
+        .await;
+    assert_eq!(reply.error(), "csrf");
 }
 
 /// Ten requests per IP at once, then 429.

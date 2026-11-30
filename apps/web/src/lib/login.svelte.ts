@@ -10,13 +10,13 @@
  *
  * The routes `/login`, `/login/forgot` and `/login/reset/[token]` show the
  * same page: `route()` opens the matching step, step changes report the route
- * back (`navigate`). Unexpected answers of the sign-in show "Something went
- * wrong" in place; those of the other steps an error toast.
+ * back (`navigate`). Unexpected answers show "Something went wrong" in place,
+ * a request without an answer "No connection".
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/login.svelte.ts`), with the
  * sign-in split into email and password and without "Hello".
  */
-import { api, clockText, failText, fieldsOf, isApiError, NetworkError, retryAfter, waitText } from '@roedy/ui';
+import { api, clockText, fieldsOf, isApiError, NetworkError, retryAfter } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
 import { PW_RULES, meetsPolicy, tooLong, type PasswordRuleId } from '#lib/password.ts';
@@ -73,8 +73,6 @@ export interface LoginHooks {
   signOut?: () => void;
   /** Password changed via the link: all sessions have ended, also one in this browser. */
   passwordReset?: () => void;
-  /** Errors of the reset steps without their own text: error toast (`ui.toasts.error`). */
-  error?: (text: string) => void;
   /** A request got no answer: "No connection" (everything typed stays); without it an error toast. */
   offline?: () => void;
 }
@@ -145,17 +143,21 @@ export class LoginFlow {
   codeLockTotal = $state(0);
 
   // Reset password and email sent
-  fgErr = $state<string | null>(null);
+  fgErr = $state<'required' | 'invalid' | null>(null);
+  /** "Send link" got an unexpected answer: "Something went wrong" under the field until it is edited or sent. */
+  fgSrv = $state(false);
   fgLoading = $state(false);
-  /** Length of the running request lock in seconds (the lock bar is full at the answer). */
-  fgLockTotal = $state(0);
   /** Countdown of "Resend" runs after 429 until `retry_after` (`rsLimit`). */
   rsLimit = $state(false);
   /** "Resend" is running: disabled with a spinner. */
   resending = $state(false);
+  /** "Resend" went out ("Email sent again."), or got an unexpected answer ("Something went wrong"). */
+  rsDone = $state<'sent' | 'server' | null>(null);
 
   // Set a new password
   token = $state('');
+  /** The account the link is for (from checking it), for password managers; empty until known. */
+  npEmail = $state('');
   np = $state('');
   /** "Confirm password". */
   np2 = $state('');
@@ -166,8 +168,8 @@ export class LoginFlow {
   /** "Save password" with a filled confirmation that differs: "The passwords don’t match." until either is edited. */
   np2Err = $state(false);
   npLoading = $state(false);
-  /** Length of the running save lock in seconds (the lock bar is full at the answer). */
-  npLockTotal = $state(0);
+  /** "Save password" got an unexpected answer: "Something went wrong" under the fields until edited or sent. */
+  npSrv = $state(false);
   /** `sessions_ended` of the response. */
   ended = $state(0);
 
@@ -272,24 +274,42 @@ export class LoginFlow {
   /** "The passwords don’t match." under the confirmation. */
   np2Msg = $derived(this.np2Err ? m.setup_pw2_mismatch() : null);
   npLocked = $derived(this.npLeft > 0);
-  npLockText = $derived(this.npLeft ? m.limit_text({ wait: waitText(this.npLeft) }) : '');
-  /** The lock bar under the password fields: seconds left of the lock's length. */
-  npLock = $derived(this.npLeft ? { left: this.npLeft, total: Math.max(this.npLockTotal, this.npLeft) } : null);
+  /** Under the password fields: the lock with its time (it ticks; screen readers hear `login_locked_sr`). */
+  npLockText = $derived(this.npLeft ? m.setup_locked_in({ time: lockTime(this.npLeft) }) : '');
   /** "Save password" is greyed out until all four chips are met, the password fits and no lock runs. */
   npReady = $derived(this.npOk && this.npMatch && !this.npLocked);
 
+  /** Under the address field: empty or malformed. */
+  fgMsg = $derived(
+    this.fgErr === 'required' ? m.login_email_required() : this.fgErr === 'invalid' ? m.login_email_invalid() : '',
+  );
   fgLocked = $derived(this.fgLeft > 0);
-  fgLockText = $derived(this.fgLeft ? m.limit_text({ wait: waitText(this.fgLeft) }) : '');
-  /** The lock bar under the address field: seconds left of the lock's length. */
-  fgLock = $derived(this.fgLeft ? { left: this.fgLeft, total: Math.max(this.fgLockTotal, this.fgLeft) } : null);
+  /** Under the address field: the lock with its time (it ticks; screen readers hear `login_locked_sr`). */
+  fgLockText = $derived(this.fgLeft ? m.setup_locked_in({ time: lockTime(this.fgLeft) }) : '');
 
   /** "Resend" is disabled: counting down or running. */
   resendBlocked = $derived(this.coolLeft > 0 || this.resending);
+  /** Counting down (`m:ss`), running, or ready. */
+  resendState = $derived<'wait' | 'busy' | 'ready'>(this.resending ? 'busy' : this.coolLeft > 0 ? 'wait' : 'ready');
   resendLabel = $derived(
-    this.coolLeft > 0 ? m.login_resend_wait({ time: clockText(this.coolLeft) }) : m.login_resend(),
+    this.resending
+      ? m.login_sending()
+      : this.coolLeft > 0
+        ? m.login_resend_wait({ time: clockText(this.coolLeft) })
+        : m.login_resend(),
   );
   resendLimited = $derived(this.rsLimit && this.coolLeft > 0);
-  resendLimitText = $derived(this.resendLimited ? m.limit_text({ wait: waitText(this.coolLeft) }) : '');
+  /**
+   * Under "Resend": after a 429 the lock with its time (it ticks; screen readers hear `login_locked_sr`), "Something
+   * went wrong", or "Email sent again.".
+   */
+  resendNote = $derived.by((): { tone: 'err' | 'ok'; text: string; sr?: string } | null => {
+    if (this.resendLimited)
+      return { tone: 'err', text: m.setup_locked_in({ time: lockTime(this.coolLeft) }), sr: m.login_locked_sr() };
+    if (this.rsDone === 'server') return { tone: 'err', text: m.login_server_error() };
+    if (this.rsDone === 'sent') return { tone: 'ok', text: m.login_sent_again() };
+    return null;
+  });
 
   /**
    * A request is running: changes to another step wait for the
@@ -515,6 +535,7 @@ export class LoginFlow {
     this.handoff = false;
     this.view = 'forgot';
     this.fgErr = null;
+    this.fgSrv = false;
     this.fgLoading = false;
     this.idErr = null;
     this.pwErr = null;
@@ -527,6 +548,18 @@ export class LoginFlow {
   editEmail(value: string): void {
     this.ident = value;
     this.fgErr = null;
+    this.fgSrv = false;
+  }
+
+  /** "Use a different email" (and "Back" on mobile) from "Check your inbox": "Reset password" with the address sent. */
+  otherEmail(): void {
+    if (this.busy) return;
+    this.req++;
+    this.view = 'forgot';
+    this.ident = this.sentTo;
+    this.fgErr = null;
+    this.fgSrv = false;
+    this.hooks.focus?.('fg');
   }
 
   /** Back from "Reset password" and "Email sent"; when signed in to the home page. */
@@ -551,12 +584,14 @@ export class LoginFlow {
     if (this.fgLoading || this.fgLocked) return;
     const email = this.ident.trim();
     if (!isEmail(email)) {
-      this.fgErr = email ? m.login_fg_invalid() : m.login_fg_required();
+      this.fgErr = email ? 'invalid' : 'required';
+      this.fgSrv = false;
       this.hooks.fail?.('fg');
       return;
     }
     this.fgLoading = true;
     this.fgErr = null;
+    this.fgSrv = false;
     const req = ++this.req;
     try {
       await api('POST', 'auth/password/forgot', { email });
@@ -564,6 +599,7 @@ export class LoginFlow {
       this.fgLoading = false;
       this.locks.clear('fg');
       this.sentTo = email;
+      this.rsDone = null;
       this.view = 'sent';
       this.cool(RESEND_S, false);
     } catch (error) {
@@ -571,14 +607,16 @@ export class LoginFlow {
       this.fgLoading = false;
       if (isApiError(error, 429)) {
         // Only the limit per IP address answers like this; the one per address acts silently.
-        this.fgLockTotal = retryAfter(error);
-        this.locks.start('fg', this.fgLockTotal);
+        this.locks.start('fg', retryAfter(error));
         this.hooks.fail?.();
       } else if (isApiError(error, 422, 'invalid')) {
-        this.fgErr = m.login_fg_invalid();
+        this.fgErr = 'invalid';
         this.hooks.fail?.('fg');
+      } else if (error instanceof NetworkError && this.hooks.offline) {
+        this.hooks.offline();
       } else {
-        this.failed(error);
+        this.fgSrv = true;
+        this.hooks.fail?.();
       }
     }
   }
@@ -587,14 +625,20 @@ export class LoginFlow {
   async resend(): Promise<void> {
     if (this.resendBlocked) return;
     this.resending = true;
+    this.rsDone = null;
     const req = this.req;
     try {
       await api('POST', 'auth/password/forgot', { email: this.sentTo });
+      // Left "Email sent" meanwhile (another address sent since): its screen says nothing about this resend.
+      if (req !== this.req || this.view !== 'sent') return;
       this.cool(RESEND_S, false);
+      this.rsDone = 'sent';
     } catch (error) {
+      // Left "Email sent" meanwhile: no lock, message or "No connection" over another screen.
+      if (req !== this.req || this.view !== 'sent') return;
       if (isApiError(error, 429)) this.cool(retryAfter(error), true);
-      // Left "Email sent" meanwhile: no toast or "No connection" over another screen.
-      else if (req === this.req && this.view === 'sent') this.failed(error);
+      else if (error instanceof NetworkError && this.hooks.offline) this.hooks.offline();
+      else this.rsDone = 'server';
     } finally {
       this.resending = false;
     }
@@ -608,11 +652,13 @@ export class LoginFlow {
     this.npErr = null;
     this.npBad = [];
     this.np2Err = false;
+    this.npSrv = false;
   }
 
   editNp2(value: string): void {
     this.np2 = value;
     this.np2Err = false;
+    this.npSrv = false;
   }
 
   /**
@@ -634,6 +680,7 @@ export class LoginFlow {
       return;
     }
     this.npLoading = true;
+    this.npSrv = false;
     const req = ++this.req;
     const sent = this.np;
     try {
@@ -658,14 +705,16 @@ export class LoginFlow {
         this.clearNp();
       } else if (isApiError(error, 429)) {
         // The passwords stay; "Save password" is greyed out until the lock has run out.
-        this.npLockTotal = retryAfter(error);
-        this.locks.start('np', this.npLockTotal);
+        this.locks.start('np', retryAfter(error));
         this.hooks.fail?.();
       } else if (isApiError(error, 422, 'invalid') && fieldsOf(error).password) {
         // The verdict is about the password sent; one edited meanwhile is checked again on its own save.
         if (this.np === sent) this.npPolicy(fieldsOf(error).password ?? { code: 'policy' });
+      } else if (error instanceof NetworkError && this.hooks.offline) {
+        this.hooks.offline();
       } else {
-        this.failed(error);
+        this.npSrv = true;
+        this.hooks.fail?.();
       }
     }
   }
@@ -690,6 +739,7 @@ export class LoginFlow {
     this.ident = '';
     this.clearNp();
     this.fgErr = null;
+    this.fgSrv = false;
     this.fgLoading = false;
     this.hooks.focus?.('fg');
     this.hooks.navigate?.('forgot');
@@ -800,6 +850,7 @@ export class LoginFlow {
     this.clearCodes();
     this.fgLoading = false;
     this.fgErr = null;
+    this.fgSrv = false;
     this.clearNp();
     this.npLoading = false;
     // With an address the password step, otherwise the address.
@@ -819,6 +870,7 @@ export class LoginFlow {
     this.view = 'forgot';
     this.ident = '';
     this.fgErr = null;
+    this.fgSrv = false;
     this.fgLoading = false;
     this.idErr = null;
     this.pwErr = null;
@@ -833,10 +885,33 @@ export class LoginFlow {
     this.handoff = false;
     this.loading = false;
     this.token = token;
+    this.npEmail = '';
     this.view = 'newpw';
     this.clearNp();
     this.npLoading = false;
     this.hooks.focus?.('np');
+    void this.checkLink(token);
+  }
+
+  /**
+   * The page behind the link checks it at once (`GET auth/password/reset/:token`, it stays valid): an expired, used
+   * or unknown one opens "Link expired or invalid"; a valid one names the account for password managers. Any other
+   * answer leaves the page as it is (saving checks the link again).
+   */
+  private async checkLink(token: string): Promise<void> {
+    const req = this.req;
+    const here = () => req === this.req && this.view === 'newpw' && this.token === token;
+    try {
+      const res = await api<{ email: string }>('GET', `auth/password/reset/${encodeURIComponent(token)}`);
+      if (here()) this.npEmail = res.email;
+    } catch (error) {
+      if (here() && isApiError(error, 422, 'invalid_token')) {
+        this.req++;
+        this.npLoading = false;
+        this.view = 'linkbad';
+        this.clearNp();
+      }
+    }
   }
 
   /** Both passwords and what was said about them (they live in memory only). */
@@ -846,6 +921,7 @@ export class LoginFlow {
     this.npErr = null;
     this.npBad = [];
     this.np2Err = false;
+    this.npSrv = false;
   }
 
   /**
@@ -868,14 +944,6 @@ export class LoginFlow {
   private cool(seconds: number, limited: boolean): void {
     this.locks.start('resend', seconds);
     this.rsLimit = limited;
-  }
-
-  /** Other failures: "No connection" without an answer (the input stays), otherwise the error toast. */
-  private failed(error: unknown): void {
-    if (error instanceof NetworkError && this.hooks.offline) this.hooks.offline();
-    // Maintenance mode: only administrators sign in.
-    else if (isApiError(error, 503, 'maintenance')) this.hooks.error?.(m.login_maintenance());
-    else this.hooks.error?.(failText(error));
   }
 
   /** A lock has expired: notice gone, the field ready again. */

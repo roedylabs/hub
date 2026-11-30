@@ -341,50 +341,7 @@ const SCENARIOS = [
     },
   },
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },
-  { id: 'forgot password', path: '/login/forgot', opts: mock() },
-  {
-    id: 'forgot password no connection',
-    path: '/login/forgot',
-    opts: mock(),
-    prepare: async (page) => {
-      await page.locator('h1').first().waitFor();
-      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-      await page.getByRole('alertdialog').waitFor();
-    },
-  },
-  {
-    id: 'forgot password sent',
-    path: '/login/forgot',
-    opts: mock({ routes: { 'POST auth/password/forgot': { status: 202 } } }),
-    prepare: async (page) => {
-      await fill(page, '#ln-fg', 'alex@example.com');
-      await submit(page);
-      await page.getByText('Check your inbox').first().waitFor();
-    },
-  },
-  { id: 'new password', path: '/login/reset/x', opts: mock() },
-  {
-    id: 'new password saved',
-    path: '/login/reset/x',
-    opts: mock({ routes: { 'POST auth/password/reset/x': { body: { status: 'ok', sessions_ended: 2 } } } }),
-    prepare: async (page) => {
-      await fill(page, '#ln-np', PASSWORD);
-      await fill(page, '#ln-np2', PASSWORD);
-      await submit(page);
-      await page.getByText('Password changed').first().waitFor();
-    },
-  },
-  {
-    id: 'reset link invalid',
-    path: '/login/reset/x',
-    opts: mock({ routes: { 'POST auth/password/reset/x': { status: 422, body: { error: 'invalid_token' } } } }),
-    prepare: async (page) => {
-      await fill(page, '#ln-np', PASSWORD);
-      await fill(page, '#ln-np2', PASSWORD);
-      await submit(page);
-      await page.getByText('Link expired or invalid').first().waitFor();
-    },
-  },
+  ...passwordReset(),
   ...invitation(),
   ...['valid', 'invalid', 'already_confirmed'].map((state) => ({
     id: `confirm email ${state}`,
@@ -516,6 +473,121 @@ function invitation() {
   ];
 }
 
+/** The password reset's states: reset password, check your inbox, set a new password, password changed, link invalid. */
+function passwordReset() {
+  const LINK = { 'GET auth/password/reset/x': { body: { email: 'alex@example.com' } } };
+  const sendLink = async (page, address = 'alex@example.com') => {
+    if (address) await fill(page, '#si-fg', address);
+    await submit(page);
+  };
+  const toSent = async (page) => {
+    await sendLink(page);
+    await page.getByText('Check your inbox').first().waitFor();
+  };
+  const saveNew = async (page, confirm = PASSWORD) => {
+    await page.locator('#si-np').waitFor();
+    await fill(page, '#si-np', PASSWORD);
+    await fill(page, '#si-np2', confirm);
+    await submit(page);
+  };
+  const resend = (id, answer, wait) => ({
+    id,
+    path: '/login/forgot',
+    clock: true,
+    opts: mock({ routes: { 'POST auth/password/forgot': [{ status: 202 }, answer] } }),
+    prepare: async (page) => {
+      await toSent(page);
+      await page.clock.fastForward(30_000);
+      await button(page, 'Resend');
+      await page.locator(wait).waitFor();
+    },
+  });
+  return [
+    { id: 'forgot password', path: '/login/forgot', opts: mock() },
+    {
+      id: 'forgot password missing',
+      path: '/login/forgot',
+      opts: mock(),
+      prepare: async (page) => {
+        await sendLink(page, '');
+        await page.locator('#si-fg-err').waitFor();
+      },
+    },
+    ...[
+      ['forgot password locked', { status: 429, body: { error: 'rate_limited', retry_after: 360 } }],
+      ['forgot password error', { status: 500, body: { error: 'internal' } }],
+    ].map(([id, answer]) => ({
+      id,
+      path: '/login/forgot',
+      opts: mock({ routes: { 'POST auth/password/forgot': answer } }),
+      prepare: async (page) => {
+        await sendLink(page);
+        await page.locator('#si-form-msg').waitFor();
+      },
+    })),
+    {
+      id: 'forgot password no connection',
+      path: '/login/forgot',
+      opts: mock(),
+      prepare: async (page) => {
+        await page.locator('h1').first().waitFor();
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await page.getByRole('alertdialog').waitFor();
+      },
+    },
+    {
+      id: 'forgot password sent',
+      path: '/login/forgot',
+      opts: mock({ routes: { 'POST auth/password/forgot': { status: 202 } } }),
+      prepare: toSent,
+    },
+    resend('forgot password sent again', { status: 202 }, '#si-sent.ok'),
+    resend(
+      'forgot password resend locked',
+      { status: 429, body: { error: 'rate_limited', retry_after: 360 } },
+      '#si-sent.err',
+    ),
+    resend('forgot password resend error', { status: 500, body: { error: 'internal' } }, '#si-sent.err'),
+    { id: 'new password', path: '/login/reset/x', opts: mock({ routes: LINK }) },
+    {
+      id: 'new password mismatch',
+      path: '/login/reset/x',
+      opts: mock({ routes: LINK }),
+      prepare: async (page) => {
+        await saveNew(page, `${PASSWORD}x`);
+        await page.locator('#si-np2-err').waitFor();
+      },
+    },
+    ...[
+      ['new password locked', { status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
+      ['new password error', { status: 500, body: { error: 'internal' } }],
+    ].map(([id, answer]) => ({
+      id,
+      path: '/login/reset/x',
+      opts: mock({ routes: { ...LINK, 'POST auth/password/reset/x': answer } }),
+      prepare: async (page) => {
+        await saveNew(page);
+        await page.locator('#si-form-msg').waitFor();
+      },
+    })),
+    {
+      id: 'new password saved',
+      path: '/login/reset/x',
+      opts: mock({ routes: { ...LINK, 'POST auth/password/reset/x': { body: { status: 'ok', sessions_ended: 2 } } } }),
+      prepare: async (page) => {
+        await saveNew(page);
+        await page.getByText('Password changed').first().waitFor();
+      },
+    },
+    {
+      id: 'reset link invalid',
+      path: '/login/reset/x',
+      opts: mock({ routes: { 'GET auth/password/reset/x': { status: 422, body: { error: 'invalid_token' } } } }),
+      prepare: (page) => page.getByText('Link expired or invalid').first().waitFor(),
+    },
+  ];
+}
+
 // --- Running ----------------------------------------------------------------
 
 async function route(page, opts) {
@@ -572,6 +644,8 @@ async function check(browser, scenario, view, theme) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await route(page, scenario.opts);
+  // Countdowns (such as "Resend") run on a clock the scenario moves on.
+  if (scenario.clock) await page.clock.install();
   if (scenario.gateway) {
     // The gateway serves the hub's page with the error code (milestone 4).
     await page.route(`${BASE}${scenario.path}`, async (req) => {

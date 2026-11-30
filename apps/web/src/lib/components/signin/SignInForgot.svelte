@@ -1,23 +1,20 @@
 <!--
-  Reset password (`/login/forgot`): one email address field. In two
-  columns heading, intro and the reset's overview on the left. A mail
-  preview shows the reset mail as it will arrive, filled live from the field
-  (decoration; it never says whether an account exists). The field's error
-  and the request lock (429, per IP) sit under the field; the field stays
-  editable while locked, "Send link" is greyed out with its normal label (the
-  time left only in the lock message). "Back" returns to the sign-in, or to
-  the home page when the page was opened signed in.
+  Reset password (`/login/forgot`) on the sign-in's frame: the key tile, one
+  email address field, "Back" and "Send link". The answer never says whether
+  an account exists ("Check your inbox" says "if an account exists"). Under
+  the field one plain sentence: empty or malformed, "Something went wrong",
+  or the request lock (429, per IP) with its time ("Send link" greyed out,
+  the field stays editable; screen readers hear a still sentence). "Back"
+  returns to the sign-in, or to the home page when the page was opened
+  signed in.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInForgot.svelte`).
 -->
 <script lang="ts">
-  import AuthShell from '#lib/components/auth/AuthShell.svelte';
+  import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import PreviewCard from '#lib/components/auth/PreviewCard.svelte';
   import { Icon } from '@roedy/ui';
-  import { resetFrame } from '#lib/components/signin/frame.ts';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { DESK_LEVELS, MOB_LEVELS, type DeskLevel, type Look, type MobLevel } from '#lib/auth-layout.ts';
   import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
@@ -29,88 +26,38 @@
     hidden = false,
   }: { flow: LoginFlow; values: LoginPageValues; targets: SignInTargets; hidden?: boolean } = $props();
 
-  /** Per level: the preview's lower row and the tile's size in px. */
-  type Extra = { rights: boolean; av: number };
-  const DESK_X: Extra[] = [
-    { rights: true, av: 56 },
-    { rights: true, av: 54 },
-    { rights: true, av: 50 },
-    { rights: false, av: 48 },
-    { rights: false, av: 44 },
-    { rights: false, av: 42 },
-    { rights: false, av: 40 },
-  ];
-  const MOB_X: Extra[] = [
-    { rights: true, av: 52 },
-    { rights: true, av: 48 },
-    { rights: false, av: 44 },
-    { rights: false, av: 40 },
-  ];
-  /** In one column the preview starts one section gap (`gap`) below the intro. */
-  const desk: (DeskLevel & Extra)[] = DESK_LEVELS.map((l, i) => ({ ...l, fieldsTop: l.gap, ...DESK_X[i]! }));
-  const mob: (MobLevel & Extra)[] = MOB_LEVELS.map((l, i) => ({ ...l, fieldsTop: l.gap, ...MOB_X[i]! }));
-
-  const address = $derived(flow.ident.trim());
-  const err = $derived(flow.fgErr ?? '');
-  /** Messages under the field: while locked always both (the lock is there), otherwise the error line once shown. */
-  const described = $derived(flow.fgLocked ? 'ln-fg-err ln-fg-lock' : err ? 'ln-fg-err' : undefined);
-
-  /** The primary button's own padding (desktop, mobile bottom bar); its label stays on one line. */
-  const PRIMARY_PAD = { desk: '0 14px', mob: '0 18px' };
+  const err = $derived(flow.fgMsg);
+  /** The sentence under the field: the lock, or "Something went wrong" (the field's own error has its own line). */
+  const note = $derived(flow.fgLocked ? flow.fgLockText : flow.fgSrv ? m.login_server_error() : '');
+  const described = $derived(
+    [err ? 'si-fg-err' : '', note ? 'si-form-msg' : ''].filter(Boolean).join(' ') || undefined,
+  );
 </script>
 
-<AuthShell
-  {...resetFrame(1)}
+<SignInShell
   docTitle={m.login_doc_title({ screen: m.login_forgot_title(), app: session.appName })}
   title={m.login_forgot_title()}
   intro={m.login_forgot_intro()}
-  {desk}
-  {mob}
-  contentKey={[values.fgAuthed ? 'a' : '', flow.fgLocked ? 'l' : '', err].join('|')}
+  tile={{ icon: 'ti-key' }}
   {hidden}
-  back={{
-    label: m.login_back_short(),
-    ariaLabel: values.fgBackLabel,
-    onback: () => flow.fgBack(values.fgAuthed),
-  }}
+  back={() => flow.fgBack(values.fgAuthed)}
   primary={{
     label: m.login_send(),
-    icon: 'ti-send',
-    busy: flow.fgLoading,
     busyLabel: m.login_sending(),
-    pad: PRIMARY_PAD,
-    nowrap: true,
-    disabled: flow.fgLocked,
+    busy: flow.fgLoading,
+    off: flow.fgLocked,
+    icon: 'ti-send',
   }}
   onsubmit={() => void flow.submitForgot()}
-  bottomBar="stack"
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
-    {@const table = look.mobile ? mob : desk}
-    {@const x = table[Math.min(level, table.length - 1)]!}
-    <!-- The reset mail as it will arrive, filled live from the field; what the link allows in the lower row -->
-    <PreviewCard
-      avatar={{ icon: 'ti-mail-forward', full: true }}
-      first={{ text: m.login_fg_pv_subject() }}
-      second={{ text: m.login_fg_pv_to({ address: address || m.login_id_placeholder() }), empty: !address }}
-      chip={{ icon: 'ti-link', label: m.login_fg_pv_chip() }}
-      lower={x.rights
-        ? [
-            { icon: 'ti-clock', text: m.login_link_valid() },
-            { icon: 'ti-circle-check', text: m.login_link_once() },
-          ]
-        : undefined}
-      size={x.av}
-      narrow={look.mobile}
-    />
-
+  {#snippet fields()}
     <div class="fld">
-      <label for="ln-fg" class="label">{m.login_fg_label()}</label>
+      <label for="si-fg">{m.login_fg_label()}</label>
       <div class="ctl" class:bad={!!err}>
         <span class="icon"><Icon name="ti-mail" /></span>
         <input
-          id="ln-fg"
+          id="si-fg"
           {@attach targets.reg('fg')}
           type="email"
           name="email"
@@ -119,32 +66,30 @@
           autocapitalize="none"
           spellcheck="false"
           maxlength={254}
-          placeholder={m.login_id_placeholder()}
+          placeholder={m.login_email_placeholder()}
           value={flow.ident}
           oninput={(e) => flow.editEmail(e.currentTarget.value)}
           aria-invalid={err ? 'true' : 'false'}
           aria-describedby={described}
         />
       </div>
-      {#if err}<MessageBox variant="line" id="ln-fg-err" role="alert" icon="ti-mail-off" text={err} />{/if}
-      <!-- 429: under the field, inside its block; the field stays editable -->
-      {#if flow.fgLock}
-        <MessageBox
-          id="ln-fg-lock"
-          role="alert"
-          icon="ti-lock"
-          title={m.login_requests_title()}
-          text={flow.fgLockText}
-          lock={flow.fgLock}
-        />
-      {/if}
+      {#if err}<MessageBox variant="plain" id="si-fg-err" role="alert" text={err} />{/if}
     </div>
+    {#if note}
+      <MessageBox
+        variant="plain"
+        id="si-form-msg"
+        top="-4px"
+        role="alert"
+        text={note}
+        sr={flow.fgLocked ? m.login_locked_sr() : undefined}
+      />
+    {/if}
   {/snippet}
-</AuthShell>
+</SignInShell>
 
 <style>
   .fld {
-    margin-top: var(--f-gap-m);
     display: flex;
     flex-direction: column;
     gap: 8px;

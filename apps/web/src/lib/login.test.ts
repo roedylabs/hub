@@ -23,7 +23,6 @@ function hooks() {
     signedIn: vi.fn(() => Promise.resolve(true)),
     signOut: vi.fn(),
     passwordReset: vi.fn(),
-    error: vi.fn<(text: string) => void>(),
     offline: vi.fn(),
   };
 }
@@ -211,12 +210,11 @@ describe('step password', () => {
 
   it('says in place that only administrators sign in during maintenance', async () => {
     mockApi({ 'POST auth/login': [{ status: 503, body: { error: 'maintenance' } }] });
-    const { flow, h } = filled();
+    const { flow } = filled();
     await flow.submit();
     expect(flow.pwNoteText).toBe(
       'Maintenance is under way: only administrators can sign in right now. Please try again later.',
     );
-    expect(h.error).not.toHaveBeenCalled();
   });
 
   it('shows other answers as “Something went wrong” in place, the input stays', async () => {
@@ -226,7 +224,6 @@ describe('step password', () => {
     expect(flow.pwNoteText).toBe('Something went wrong. Please try again.');
     expect(flow.pw).toBe('Safe-enough1');
     expect(h.fail).toHaveBeenLastCalledWith();
-    expect(h.error).not.toHaveBeenCalled();
   });
 
   it('stays busy after the sign-in until the page leaves', async () => {
@@ -330,7 +327,7 @@ describe('resend', () => {
     fail(new TypeError('Failed to fetch'));
     await sent;
     expect(h.offline).not.toHaveBeenCalled();
-    expect(h.error).not.toHaveBeenCalled();
+    expect(flow.resendNote).toBeNull();
     // Still on "Email sent": "No connection".
     flow.openForgot();
     flow.editEmail('max@example.net');
@@ -518,10 +515,11 @@ describe('reset password', () => {
     const flow = new LoginFlow(h);
     flow.route({ kind: 'forgot' });
     await flow.submitForgot();
-    expect(flow.fgErr).toBe('Please enter your email address.');
+    expect(flow.fgMsg).toBe('Enter your email address.');
     flow.editEmail('max@');
     await flow.submitForgot();
-    expect(flow.fgErr).toBe('Please enter a valid email address.');
+    expect(flow.fgMsg).toBe('Enter a valid email address.');
+    expect(h.fail).toHaveBeenLastCalledWith('fg');
     expect(calls).toHaveLength(0);
     flow.editEmail(' max@example.net ');
     await flow.submitForgot();
@@ -529,15 +527,19 @@ describe('reset password', () => {
     expect(flow.view).toBe('sent');
     expect(flow.sentTo).toBe('max@example.net');
     expect(flow.resendLabel).toBe('Resend in 0:30');
+    expect(flow.resendState).toBe('wait');
     expect(flow.resendBlocked).toBe(true);
+    expect(flow.resendNote).toBeNull();
     await flow.resend();
     expect(calls).toHaveLength(1);
     vi.advanceTimersByTime(30_000);
     expect(flow.resendLabel).toBe('Resend');
+    expect(flow.resendState).toBe('ready');
     await flow.resend();
     expect(calls).toHaveLength(2);
     expect(flow.resendLabel).toBe('Resend in 0:30');
     expect(flow.resendLimited).toBe(false);
+    expect(flow.resendNote).toEqual({ tone: 'ok', text: 'Email sent again.' });
     flow.dispose();
   });
 
@@ -556,16 +558,15 @@ describe('reset password', () => {
     flow.editEmail('max@example.net');
     await flow.submitForgot();
     expect(flow.fgLocked).toBe(true);
-    expect(flow.fgLockText).toBe('Try again in 6 minutes.');
-    expect(flow.fgLock).toEqual({ left: 360, total: 360 });
+    expect(flow.fgLockText).toBe('Too many attempts – try again in 6\u00a0min.');
     vi.advanceTimersByTime(60_000);
-    expect(flow.fgLock).toEqual({ left: 300, total: 360 });
+    expect(flow.fgLockText).toBe('Too many attempts – try again in 5\u00a0min.');
     expect(flow.view).toBe('forgot');
     expect(flow.ident).toBe('max@example.net');
     expect(h.fail).toHaveBeenCalledWith();
     vi.advanceTimersByTime(300_000);
     expect(flow.fgLocked).toBe(false);
-    expect(flow.fgLock).toBeNull();
+    expect(flow.fgLockText).toBe('');
     await flow.submitForgot();
     expect(flow.view).toBe('sent');
     vi.advanceTimersByTime(30_000);
@@ -573,9 +574,14 @@ describe('reset password', () => {
     expect(flow.resendLabel).toBe('Resend in 6:00');
     expect(flow.resendBlocked).toBe(true);
     expect(flow.resendLimited).toBe(true);
-    expect(flow.resendLimitText).toBe('Try again in 6 minutes.');
+    expect(flow.resendNote).toEqual({
+      tone: 'err',
+      text: 'Too many attempts – try again in 6\u00a0min.',
+      sr: 'Too many attempts. Entry is locked for a moment.',
+    });
     vi.advanceTimersByTime(360_000);
     expect(flow.resendLimited).toBe(false);
+    expect(flow.resendNote).toBeNull();
     expect(flow.resendLabel).toBe('Resend');
     flow.dispose();
   });
@@ -619,7 +625,8 @@ describe('reset password', () => {
     const running = flow.resend();
     expect(flow.resending).toBe(true);
     expect(flow.resendBlocked).toBe(true);
-    expect(flow.resendLabel).toBe('Resend');
+    expect(flow.resendState).toBe('busy');
+    expect(flow.resendLabel).toBe('Sending …');
     // A second press while it runs sends nothing.
     await flow.resend();
     expect(fetch).toHaveBeenCalledOnce();
@@ -628,6 +635,120 @@ describe('reset password', () => {
     expect(flow.resending).toBe(false);
     expect(flow.resendLabel).toBe('Resend in 0:30');
     expect(flow.resendLimited).toBe(false);
+    flow.dispose();
+  });
+
+  it('shows “Something went wrong” under the field until the address is edited', async () => {
+    mockApi({ 'POST auth/password/forgot': [{ status: 500, body: { error: 'internal' } }] });
+    const h = hooks();
+    const flow = new LoginFlow(h);
+    flow.route({ kind: 'forgot' });
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    expect(flow.view).toBe('forgot');
+    expect(flow.fgSrv).toBe(true);
+    expect(h.fail).toHaveBeenCalledWith();
+    expect(h.offline).not.toHaveBeenCalled();
+    flow.editEmail('max@example.org');
+    expect(flow.fgSrv).toBe(false);
+  });
+
+  it('shows “No connection” when “Send link” gets no answer, the address kept', async () => {
+    mockApi({});
+    const h = hooks();
+    const flow = new LoginFlow(h);
+    flow.route({ kind: 'forgot' });
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    expect(h.offline).toHaveBeenCalledOnce();
+    expect(flow.fgSrv).toBe(false);
+    expect(flow.ident).toBe('max@example.net');
+  });
+
+  it('says “Something went wrong” under “Resend” after another failure', async () => {
+    vi.useFakeTimers();
+    mockApi({ 'POST auth/password/forgot': [{ status: 202 }, { status: 500, body: { error: 'internal' } }] });
+    const h = hooks();
+    const flow = new LoginFlow(h);
+    flow.route({ kind: 'forgot' });
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    vi.advanceTimersByTime(30_000);
+    await flow.resend();
+    expect(flow.resendNote).toEqual({ tone: 'err', text: 'Something went wrong. Please try again.' });
+    expect(flow.resendBlocked).toBe(false);
+    expect(h.offline).not.toHaveBeenCalled();
+    flow.dispose();
+  });
+
+  it('ignores a resend that answers after another address was sent', async () => {
+    vi.useFakeTimers();
+    let answer: () => void = () => undefined;
+    mockApi({
+      'POST auth/password/forgot': [
+        { status: 202 },
+        () => new Promise<{ status: number }>((resolve) => (answer = () => resolve({ status: 202 }))),
+        { status: 202 },
+      ],
+    });
+    const flow = new LoginFlow(hooks());
+    flow.route({ kind: 'forgot' });
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    vi.advanceTimersByTime(30_000);
+    const old = flow.resend();
+    flow.otherEmail();
+    flow.editEmail('other@example.net');
+    await flow.submitForgot();
+    expect(flow.sentTo).toBe('other@example.net');
+    answer();
+    await old;
+    expect(flow.resendNote).toBeNull();
+    flow.dispose();
+  });
+
+  it('ignores a rate limit that answers after another address was sent', async () => {
+    vi.useFakeTimers();
+    let answer: () => void = () => undefined;
+    mockApi({
+      'POST auth/password/forgot': [
+        { status: 202 },
+        () =>
+          new Promise<{ status: number; body: unknown }>(
+            (resolve) => (answer = () => resolve({ status: 429, body: { error: 'rate_limited', retry_after: 360 } })),
+          ),
+        { status: 202 },
+      ],
+    });
+    const flow = new LoginFlow(hooks());
+    flow.route({ kind: 'forgot' });
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    vi.advanceTimersByTime(30_000);
+    const old = flow.resend();
+    flow.otherEmail();
+    flow.editEmail('other@example.net');
+    await flow.submitForgot();
+    answer();
+    await old;
+    expect(flow.resendLimited).toBe(false);
+    expect(flow.resendNote).toBeNull();
+    expect(flow.resendLabel).toBe('Resend in 0:30');
+    flow.dispose();
+  });
+
+  it('returns from “Check your inbox” to the address on “Use a different email”', async () => {
+    mockApi({ 'POST auth/password/forgot': [{ status: 202 }] });
+    const h = hooks();
+    const flow = new LoginFlow(h);
+    flow.route({ kind: 'forgot' });
+    flow.editEmail(' max@example.net ');
+    await flow.submitForgot();
+    flow.otherEmail();
+    expect(flow.view).toBe('forgot');
+    expect(flow.ident).toBe('max@example.net');
+    expect(h.focus).toHaveBeenLastCalledWith('fg');
+    expect(h.navigate).not.toHaveBeenCalled();
     flow.dispose();
   });
 
@@ -659,6 +780,9 @@ describe('set a new password', () => {
     return { flow, h };
   }
 
+  /** The requests that save (the page checks the link with a `GET` on opening). */
+  const saves = <T extends { method: string }>(calls: T[]) => calls.filter((c) => c.method === 'POST');
+
   /** Both passwords filled in, ready to save. */
   function ready(h = hooks()) {
     const { flow } = atNewPw(h);
@@ -674,6 +798,45 @@ describe('set a new password', () => {
     expect(flow.np2).toBe('');
     expect(flow.npReady).toBe(false);
     expect(h.focus).toHaveBeenCalledWith('np');
+  });
+
+  it('checks the link on opening and names its account for password managers', async () => {
+    const { calls } = mockApi({ [`GET auth/password/reset/${TOKEN}`]: [{ body: { email: 'max@example.net' } }] });
+    const { flow } = atNewPw();
+    expect(flow.npEmail).toBe('');
+    await vi.waitFor(() => expect(flow.npEmail).toBe('max@example.net'));
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET auth/password/reset/${TOKEN}`]);
+    expect(flow.view).toBe('newpw');
+  });
+
+  it('opens “Link expired or invalid” at once for a spent link, typed passwords discarded', async () => {
+    mockApi({ [`GET auth/password/reset/${TOKEN}`]: [{ status: 422, body: { error: 'invalid_token' } }] });
+    const { flow } = atNewPw();
+    flow.editNp('New-password1');
+    await vi.waitFor(() => expect(flow.view).toBe('linkbad'));
+    expect(flow.np).toBe('');
+    expect(flow.npEmail).toBe('');
+  });
+
+  it('leaves the page as it is when the check gets another answer', async () => {
+    mockApi({
+      [`GET auth/password/reset/${TOKEN}`]: [{ status: 429, body: { error: 'rate_limited', retry_after: 60 } }],
+    });
+    const { flow, h } = atNewPw();
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(flow.view).toBe('newpw');
+    expect(h.offline).not.toHaveBeenCalled();
+  });
+
+  it('ignores the check’s answer once the page shows another link or step', async () => {
+    let answer: (value: { status: number; body: unknown }) => void = () => undefined;
+    mockApi({ [`GET auth/password/reset/${TOKEN}`]: [() => new Promise((resolve) => (answer = resolve))] });
+    const { flow } = atNewPw();
+    flow.route({ kind: 'login' });
+    answer({ status: 422, body: { error: 'invalid_token' } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(flow.view).toBe('email');
   });
 
   it('is ready once all four chips are met and the password fits', () => {
@@ -705,7 +868,7 @@ describe('set a new password', () => {
     expect(h.missing).toHaveBeenLastCalledWith('np2');
     expect(flow.np2Msg).toBeNull();
     expect(h.fail).not.toHaveBeenCalled();
-    expect(calls).toHaveLength(0);
+    expect(saves(calls)).toHaveLength(0);
   });
 
   it('shows the mismatch under a filled confirmation that differs; editing either clears it', async () => {
@@ -722,7 +885,7 @@ describe('set a new password', () => {
     expect(flow.np2Msg).not.toBeNull();
     flow.editNp('New-password');
     expect(flow.np2Msg).toBeNull();
-    expect(calls).toHaveLength(0);
+    expect(saves(calls)).toHaveLength(0);
   });
 
   it('reports “Password changed” without sign-in, the passwords cleared', async () => {
@@ -733,7 +896,7 @@ describe('set a new password', () => {
     const pending = flow.submitNp();
     expect(flow.npLoading).toBe(true);
     await pending;
-    expect(calls[0]?.body).toEqual({ password: 'New-password1' });
+    expect(saves(calls)[0]?.body).toEqual({ password: 'New-password1' });
     expect(flow.view).toBe('pwdone');
     expect(flow.pwDoneEnded).toBe(true);
     expect([flow.np, flow.np2]).toEqual(['', '']);
@@ -746,7 +909,7 @@ describe('set a new password', () => {
     expect(h.focus).toHaveBeenLastCalledWith('id');
   });
 
-  it('names signed-out devices only if there were any', async () => {
+  it('knows whether devices were signed out', async () => {
     mockApi({ [`POST auth/password/reset/${TOKEN}`]: [{ body: { status: 'ok', sessions_ended: 0 } }] });
     const { flow } = ready();
     await flow.submitNp();
@@ -847,7 +1010,7 @@ describe('set a new password', () => {
     expect(flow.npBad).toEqual([]);
   });
 
-  it('locks “Save password” after 429 with a bar running empty; the passwords stay', async () => {
+  it('locks “Save password” after 429 with the time in the sentence; the passwords stay', async () => {
     vi.useFakeTimers();
     const { calls } = mockApi({
       [`POST auth/password/reset/${TOKEN}`]: [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
@@ -856,18 +1019,17 @@ describe('set a new password', () => {
     await flow.submitNp();
     expect(h.fail).toHaveBeenCalledWith();
     expect(flow.npLocked).toBe(true);
-    expect(flow.npLockText).toBe('Try again in 15 minutes.');
-    expect(flow.npLock).toEqual({ left: 900, total: 900 });
+    expect(flow.npLockText).toBe('Too many attempts – try again in 15\u00a0min.');
     expect(flow.npReady).toBe(false);
     expect([flow.np, flow.np2]).toEqual(['New-password1', 'New-password1']);
     // Enter while locked does nothing.
     await flow.submitNp();
-    expect(calls).toHaveLength(1);
+    expect(saves(calls)).toHaveLength(1);
     expect(h.missing).not.toHaveBeenCalled();
     vi.advanceTimersByTime(300_000);
-    expect(flow.npLock).toEqual({ left: 600, total: 900 });
+    expect(flow.npLockText).toBe('Too many attempts – try again in 10\u00a0min.');
     vi.advanceTimersByTime(600_000);
-    expect(flow.npLock).toBeNull();
+    expect(flow.npLockText).toBe('');
     expect(flow.npReady).toBe(true);
     flow.dispose();
   });
@@ -882,13 +1044,16 @@ describe('set a new password', () => {
     expect([flow.np, flow.np2]).toEqual(['New-password1', 'New-password1']);
   });
 
-  it('shows other answers as an error toast', async () => {
+  it('shows “Something went wrong” for other answers until a password is edited', async () => {
     mockApi({ [`POST auth/password/reset/${TOKEN}`]: [{ status: 500, body: { error: 'internal' } }] });
     const { flow, h } = ready();
     await flow.submitNp();
-    expect(h.error).toHaveBeenCalledOnce();
+    expect(flow.npSrv).toBe(true);
+    expect(h.fail).toHaveBeenCalledWith();
     expect(h.offline).not.toHaveBeenCalled();
     expect(flow.view).toBe('newpw');
+    flow.editNp2('New-password1');
+    expect(flow.npSrv).toBe(false);
   });
 
   it('never writes the passwords to storage', async () => {

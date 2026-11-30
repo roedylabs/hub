@@ -13,38 +13,71 @@
   space) does what the primary button does; links and buttons keep their own
   Enter. A greyed-out primary button keeps the accent as a soft tint and is
   not clickable.
+
+  The password reset's screens use the same frame. Its result screens
+  ("Check your inbox", "Password changed", "Link expired or invalid") have
+  no form (`form={false}`): their content, the primary button (a plain
+  button with `primary.onclick`) and quiet links under it (`after`); the
+  heading gets the focus on entering and, on mobile, the content sits in the
+  middle of the panel (`center`). The hero tile may be sage (`ok`) or float.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { ACCENTS } from '@roedy/tokens';
   import AuthFrame from '#lib/components/auth/AuthFrame.svelte';
-  import { Icon, type IconName } from '@roedy/ui';
+  import { Icon, type IconName, ui } from '@roedy/ui';
   import { DESK_LEVELS, MOB_LEVELS, isMobileWidth, stepLook, type Look } from '#lib/auth-layout.ts';
   import { m } from '#lib/paraglide/messages.js';
 
   interface Props {
     docTitle: string;
     title: string;
-    intro: string;
-    /** Hero tile: the step's icon; `bad` (a lock) rose with the error ink. */
-    tile: { icon: IconName; bad?: boolean };
+    /** Plain text, or a snippet (such as an address in bold). */
+    intro: string | Snippet;
+    /**
+     * Hero tile: the step's icon on the accent; `bad` (a lock, a dead link) rose with the error ink, `ok` sage;
+     * `float` bobs gently.
+     */
+    tile: { icon: IconName; bad?: boolean; ok?: boolean; float?: boolean };
     /** "No connection" covers the page: hidden from screen readers. */
     hidden?: boolean | undefined;
     /** "Back" (desktop: left of the primary button; mobile: in the top bar); locked while a request runs. */
     back?: (() => void) | undefined;
-    primary: { label: string; busyLabel: string; busy: boolean; off: boolean };
-    onsubmit: () => void;
+    /** Desktop without "Back" beside the primary button (mobile keeps it in the top bar). */
+    deskBack?: boolean | undefined;
+    /**
+     * The primary button: its icon (default an arrow), `onclick` on a screen without a form; greyed out (`off`) it is
+     * not clickable; busy it shows `busyLabel` with a spinner.
+     */
+    primary: {
+      label: string;
+      busyLabel?: string | undefined;
+      busy?: boolean | undefined;
+      off?: boolean | undefined;
+      icon?: IconName | undefined;
+      onclick?: (() => void) | undefined;
+    };
+    /** `false`: no form (a result screen), see above. */
+    form?: boolean | undefined;
+    onsubmit?: (() => void) | undefined;
     /** Enter or the primary button while it is greyed out (not while busy). */
     onblocked?: (() => void) | undefined;
     reg: (key: 'heading' | 'card' | 'tile') => Attachment<HTMLElement>;
     /** Between the intro and the form (the code steps' account chip, the password step's account row). */
     head?: Snippet<[mobile: boolean]> | undefined;
-    /** The step's fields and messages. */
-    fields: Snippet<[mobile: boolean]>;
+    /** The step's fields and messages (a result screen: its content under the intro). */
+    fields?: Snippet<[mobile: boolean]> | undefined;
     /** Space above the form when `head` already took the section gap (default: the section gap). */
     formTop?: string | undefined;
     /** Gap between the form's parts (default 16 px). */
     formGap?: string | undefined;
+    /** A result screen: space above the desktop primary button (default: the section gap). */
+    actionsTop?: string | undefined;
+    /** A result screen: quiet links under the primary button (in the card on mobile too). */
+    after?: Snippet | undefined;
+    /** A result screen: its content centred in the mobile panel. */
+    center?: boolean | undefined;
   }
 
   let {
@@ -54,7 +87,9 @@
     tile,
     hidden = false,
     back,
+    deskBack = true,
     primary,
+    form: hasForm = true,
     onsubmit,
     onblocked,
     reg,
@@ -62,9 +97,30 @@
     fields,
     formTop,
     formGap = '16px',
+    actionsTop,
+    after,
+    center = false,
   }: Props = $props();
 
   let form: HTMLFormElement | undefined = $state();
+  let heading: HTMLElement | undefined = $state();
+  const busy = $derived(!!primary.busy);
+  const off = $derived(!!primary.off);
+
+  /** A result screen: the heading gets the focus on entering (desktop without scrolling), under "No connection" later. */
+  const focusNow = () =>
+    void tick().then(() => heading?.focus(isMobileWidth(ui.width) ? undefined : { preventScroll: true }));
+  let focusLater = false;
+  onMount(() => {
+    if (hasForm) return;
+    if (hidden) focusLater = true;
+    else focusNow();
+  });
+  $effect(() => {
+    if (hidden || !focusLater) return;
+    focusLater = false;
+    focusNow();
+  });
 
   /** One fixed look per width: the narrow card on desktop, the panel on mobile. */
   function lookOf(w: number): Look {
@@ -77,9 +133,9 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (primary.busy) return;
-    if (primary.off) onblocked?.();
-    else onsubmit();
+    if (busy) return;
+    if (off) onblocked?.();
+    else onsubmit?.();
   }
 
   /** Enter anywhere on the step does what the primary button does; links and buttons keep their own Enter. */
@@ -88,62 +144,92 @@
   function onKey(e: KeyboardEvent) {
     if (e.key !== 'Enter' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented)
       return;
-    if (!form || (e.target instanceof Element && e.target.closest(CONTROLS))) return;
+    if (!hasForm || !form || (e.target instanceof Element && e.target.closest(CONTROLS))) return;
     e.preventDefault();
     form.requestSubmit();
   }
 
   const goBack = () => {
-    if (back && !primary.busy) back();
+    if (back && !busy) back();
   };
 </script>
 
 {#snippet primaryBtn(mobile: boolean)}
-  <button
-    type="submit"
-    form="si-form"
-    class="primary"
-    class:mobile
-    class:off={primary.off}
-    aria-disabled={primary.off || primary.busy ? 'true' : 'false'}
-    aria-busy={primary.busy ? 'true' : 'false'}
-  >
-    {#if primary.busy}
-      <span class="spin"><Icon name="ti-loader-2" /></span><span>{primary.busyLabel}</span>
-    {:else}
-      <span class="ell">{primary.label}</span><span class="bi"><Icon name="ti-arrow-right" /></span>
-    {/if}
-  </button>
+  {#if hasForm}
+    <button
+      type="submit"
+      form="si-form"
+      class="primary"
+      class:mobile
+      class:off
+      aria-disabled={off || busy ? 'true' : 'false'}
+      aria-busy={busy ? 'true' : 'false'}
+    >
+      {#if busy}
+        <span class="spin"><Icon name="ti-loader-2" /></span><span>{primary.busyLabel ?? primary.label}</span>
+      {:else}
+        <span class="ell">{primary.label}</span><span class="bi"><Icon name={primary.icon ?? 'ti-arrow-right'} /></span>
+      {/if}
+    </button>
+  {:else}
+    <button type="button" class="primary" class:mobile onclick={() => primary.onclick?.()}>
+      <span class="ell">{primary.label}</span><span class="bi"><Icon name={primary.icon ?? 'ti-arrow-right'} /></span>
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet content(look: Look)}
   <div class="body" style:--f-ctl="54px">
     <div class="hero" style:margin-top={look.mobile ? '0' : '26px'}>
-      <span class="tile" class:bad={tile.bad} aria-hidden="true" {@attach reg('tile')}><Icon name={tile.icon} /></span>
+      <span class="float" class:on={tile.float}>
+        <span
+          class="tile"
+          class:bad={tile.bad}
+          class:ok={tile.ok}
+          aria-hidden="true"
+          style:--sage={tile.ok ? ACCENTS.sage.base : undefined}
+          style:--sage-ink={tile.ok ? ACCENTS.sage.ink : undefined}
+          {@attach reg('tile')}
+        >
+          <Icon name={tile.icon} />
+        </span>
+      </span>
     </div>
-    <h1 tabindex="-1" style:font-size={look.mobile ? '30px' : '34px'} {@attach reg('heading')}>{title}</h1>
-    <p class="intro">{intro}</p>
+    <h1 tabindex="-1" style:font-size={look.mobile ? '30px' : '34px'} bind:this={heading} {@attach reg('heading')}>
+      {title}
+    </h1>
+    <p class="intro">
+      {#if typeof intro === 'string'}{intro}{:else}{@render intro()}{/if}
+    </p>
     {@render head?.(look.mobile)}
-    <form
-      id="si-form"
-      bind:this={form}
-      onsubmit={submit}
-      novalidate
-      style:margin-top={formTop ?? (look.mobile ? '22px' : '24px')}
-      style:gap={formGap}
-    >
-      {@render fields(look.mobile)}
+    {#if hasForm}
+      <form
+        id="si-form"
+        bind:this={form}
+        onsubmit={submit}
+        novalidate
+        style:margin-top={formTop ?? (look.mobile ? '22px' : '24px')}
+        style:gap={formGap}
+      >
+        {@render fields?.(look.mobile)}
+        {#if !look.mobile}
+          <div class="actions">
+            {#if back && deskBack}
+              <button type="button" class="back" aria-disabled={busy ? 'true' : undefined} onclick={goBack}>
+                <span class="bi"><Icon name="ti-arrow-left" /></span><span class="ell">{m.login_back_short()}</span>
+              </button>
+            {/if}
+            {@render primaryBtn(false)}
+          </div>
+        {/if}
+      </form>
+    {:else}
+      {@render fields?.(look.mobile)}
       {#if !look.mobile}
-        <div class="actions">
-          {#if back}
-            <button type="button" class="back" aria-disabled={primary.busy ? 'true' : undefined} onclick={goBack}>
-              <span class="bi"><Icon name="ti-arrow-left" /></span><span class="ell">{m.login_back_short()}</span>
-            </button>
-          {/if}
-          {@render primaryBtn(false)}
-        </div>
+        <div class="actions result" style:margin-top={actionsTop ?? '24px'}>{@render primaryBtn(false)}</div>
       {/if}
-    </form>
+      {@render after?.()}
+    {/if}
   </div>
 {/snippet}
 
@@ -156,7 +242,8 @@
   themeToggle
   langToggle
   compact
-  topBack={back ? { label: m.login_back_short(), onclick: goBack, disabled: primary.busy } : undefined}
+  topBack={back ? { label: m.login_back_short(), onclick: goBack, disabled: busy } : undefined}
+  {center}
   {hidden}
   {reg}
   levels={() => 1}
@@ -204,6 +291,20 @@
     color: var(--errfg);
   }
 
+  .tile.ok {
+    background: var(--sage);
+    color: var(--sage-ink);
+  }
+
+  /* A result screen's tile bobs gently (reduced motion stops it, `@roedy/tokens`) */
+  .float {
+    display: inline-flex;
+  }
+
+  .float.on {
+    animation: suFloat 3.6s ease-in-out infinite;
+  }
+
   h1 {
     margin: 20px 0 0;
     outline: none;
@@ -233,6 +334,10 @@
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+
+  .actions.result {
+    gap: 0;
   }
 
   .bottom {
@@ -360,6 +465,16 @@
   @keyframes suSpin {
     to {
       transform: rotate(360deg);
+    }
+  }
+
+  @keyframes suFloat {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-9px);
     }
   }
 </style>
