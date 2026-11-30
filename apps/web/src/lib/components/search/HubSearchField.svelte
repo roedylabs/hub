@@ -45,7 +45,7 @@
   /** The field shows what the search keeps: at the limit only what fits of the typed text. */
   function onInput(event: Event & { currentTarget: HTMLInputElement }) {
     const field = event.currentTarget;
-    const { q, caret } = fitQuery(s.q, field.value);
+    const { q, caret } = fitQuery(s.q, field.value, field.selectionStart);
     s.setQuery(q);
     if (field.value !== q) {
       field.value = q;

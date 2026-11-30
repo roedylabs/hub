@@ -44,27 +44,48 @@ export function limitQuery(text: string): string {
 
 /**
  * An edit of the field from `before` to `after` within the limit: of what was
- * typed or pasted only as much as there is room for is kept, wherever the
- * caret is (a full field stays as it was; deleting and replacing a selection
- * work as usual). `caret` is where the caret goes when the text had to be cut.
+ * typed or pasted only as much as fits is kept, wherever the caret is (a full
+ * field stays as it was; deleting and replacing a selection work as usual).
+ * `caret` is the field's caret after the edit (`selectionStart`): the text
+ * after it is the old text's end, which places the edit where letters repeat.
+ * The answer's `caret` is where the caret goes when the text had to be cut.
  */
-export function fitQuery(before: string, after: string): { q: string; caret: number | null } {
+export function fitQuery(
+  before: string,
+  after: string,
+  caret: number | null = null,
+): { q: string; caret: number | null } {
   if (limitQuery(after) === after) return { q: after, caret: null };
   const a = [...before];
   const b = [...after];
-  let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const rest = caret === null ? null : after.slice(caret);
+  if (rest !== null && rest.length <= before.length && before.endsWith(rest)) {
+    tail = [...rest].length;
+  } else {
+    while (tail < a.length && tail < b.length && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  }
+  let head = 0;
+  while (head < a.length - tail && head < b.length - tail && a[head] === b[head]) head++;
   const start = b.slice(0, head).join('');
   const end = b.slice(b.length - tail).join('');
-  const room = Math.max(0, MAX_QUERY_CHARS - [...(start + end).trimStart()].length);
-  const typed = b
-    .slice(head, b.length - tail)
-    .slice(0, room)
-    .join('');
-  return { q: limitQuery(start + typed + end), caret: (start + typed).length };
+  const typed = b.slice(head, b.length - tail);
+  const fits = (n: number) => {
+    const text = start + typed.slice(0, n).join('') + end;
+    return limitQuery(text) === text;
+  };
+  // The longest start of the typed text that fits (leading spaces do not count).
+  let lo = 0;
+  let hi = typed.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  const kept = start + typed.slice(0, lo).join('');
+  return { q: limitQuery(kept + end), caret: kept.length };
 }
+
 /** Recent searches kept. */
 export const RECENT_MAX = 5;
 /** Hits shown per group. */

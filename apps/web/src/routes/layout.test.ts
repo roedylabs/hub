@@ -646,8 +646,11 @@ describe('header of the home page', () => {
     // Typing on at the limit changes nothing.
     await fireEvent.input(field, { target: { value: `${kept}x` } });
     expect(field).toHaveValue(kept);
-    await fireEvent.input(field, { target: { value: `x${kept}` } });
+    (field as HTMLInputElement).value = `é${kept}`;
+    (field as HTMLInputElement).setSelectionRange(1, 1);
+    await fireEvent.input(field);
     expect(field).toHaveValue(kept);
+    expect((field as HTMLInputElement).selectionStart).toBe(0);
     await fireEvent.keyDown(field, { key: 'Escape' });
   });
 

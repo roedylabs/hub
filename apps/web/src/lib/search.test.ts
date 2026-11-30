@@ -206,6 +206,11 @@ describe('search across apps', () => {
     // Replacing a selection uses the room it frees; deleting and text within the limit pass.
     expect(fitQuery(full, `${'a'.repeat(190)}xyz`).q).toBe(`${'a'.repeat(190)}xyz`);
     expect(fitQuery(full, full.slice(1))).toEqual({ q: full.slice(1), caret: null });
+    // With the caret the edit is placed where letters repeat.
+    expect(fitQuery(full, `a${full}`, 1)).toEqual({ q: full, caret: 0 });
+    // Leading spaces of a paste take no room.
+    const most = 'b'.repeat(MAX_QUERY_CHARS - 2);
+    expect(fitQuery(most, `  WXYZ${most}`, 6)).toEqual({ q: `  WX${most}`, caret: 4 });
     // A long paste into an empty field is cut.
     expect(fitQuery('', 'c'.repeat(MAX_QUERY_CHARS + 5))).toEqual({
       q: 'c'.repeat(MAX_QUERY_CHARS),
