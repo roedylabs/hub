@@ -312,7 +312,7 @@ export class LoginFlow {
       this.routeWhileSigningIn = to;
       return;
     }
-    this.handoff = false;
+    // A route that stays on the sign-in keeps a pending account retry; leaving for another flow ends it.
     if (to.kind === 'newpw') {
       if (!LINK_VIEWS.includes(this.view) || to.token !== this.token) this.openNewPw(to.token);
     } else if (to.kind === 'forgot') {
@@ -512,6 +512,7 @@ export class LoginFlow {
   openForgot(): void {
     if (this.busy) return;
     this.req++;
+    this.handoff = false;
     this.view = 'forgot';
     this.fgErr = null;
     this.fgLoading = false;
@@ -814,6 +815,7 @@ export class LoginFlow {
   /** `/login/forgot` directly (`openFgDirect`): field empty. */
   private openFgDirect(): void {
     this.req++;
+    this.handoff = false;
     this.view = 'forgot';
     this.ident = '';
     this.fgErr = null;
@@ -828,6 +830,7 @@ export class LoginFlow {
 
   private openNewPw(token: string): void {
     this.req++;
+    this.handoff = false;
     this.loading = false;
     this.token = token;
     this.view = 'newpw';

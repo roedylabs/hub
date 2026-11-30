@@ -255,6 +255,25 @@ describe('step password', () => {
     expect(h.signedIn).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the account retry when a route that came in meanwhile stays on the sign-in', async () => {
+    const { calls } = mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
+    const h = hooks();
+    let done: (ok: boolean) => void = () => {};
+    h.signedIn.mockImplementationOnce(() => new Promise((resolve) => (done = resolve)));
+    const { flow } = filled(h);
+    const run = flow.submit();
+    await vi.waitFor(() => expect(h.signedIn).toHaveBeenCalled());
+    // Forward to /login/forgot and back: the last route is the sign-in's own.
+    flow.route({ kind: 'forgot' });
+    flow.route({ kind: 'login' });
+    done(false);
+    await run;
+    expect(flow.view).toBe('login');
+    await flow.submit();
+    expect(calls).toHaveLength(1);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
   it('applies a route that came in while the account loaded, if it does not load', async () => {
     mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
     const h = hooks();
