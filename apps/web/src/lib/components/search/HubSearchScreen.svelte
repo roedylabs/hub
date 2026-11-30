@@ -6,6 +6,7 @@
   Flow and values in `#lib/search.svelte.ts`.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { Icon } from '@roedy/ui';
@@ -24,6 +25,12 @@
   let input: HTMLInputElement | undefined = $state();
 
   const v = $derived(searchValues(s, { apps: myApps.apps, isAdmin: session.isAdmin, lang: prefs.lang }));
+
+  // A list that arrives (or changes) after the text was typed: the search follows it.
+  $effect(() => {
+    void myApps.apps;
+    untrack(() => s.appsChanged());
+  });
 
   $effect(() => {
     s.loadRecent();

@@ -87,8 +87,10 @@ impl Hit {
                 .map(str::to_owned)
         };
         let title = text("title")?;
+        // Optional: missing, `null` and empty are the same; any other text keeps the rules.
         let detail = match value.get("detail") {
             None | Some(Value::Null) => None,
+            Some(Value::String(detail)) if detail.trim().is_empty() => None,
             Some(_) => Some(text("detail")?),
         };
         let path = value
@@ -156,6 +158,7 @@ mod tests {
                     { "title": "Back", "path": "/a\\b" },
                     { "title": "Bad detail", "path": "/d", "detail": 3 },
                     { "title": "Bad initials", "path": "/e", "initials": "ABC" },
+                    { "title": "Empty detail", "path": "/f", "detail": " " },
                 ],
                 "total": 1,
             }),
@@ -186,10 +189,17 @@ mod tests {
                     icon: None,
                     initials: None,
                 },
+                Hit {
+                    title: "Empty detail".into(),
+                    detail: None,
+                    path: "/f".into(),
+                    icon: None,
+                    initials: None,
+                },
             ]
         );
         // `total` is at least the hits kept.
-        assert_eq!(answer.total, 3);
+        assert_eq!(answer.total, 4);
     }
 
     #[test]

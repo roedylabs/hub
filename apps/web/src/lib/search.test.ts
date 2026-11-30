@@ -3,6 +3,7 @@ import type { HomeApp } from '#lib/apps.ts';
 import {
   DEBOUNCE_MS,
   HubSearch,
+  MAX_QUERY_CHARS,
   forgetRecent,
   marked,
   readRecent,
@@ -169,6 +170,56 @@ describe('search across apps', () => {
     expect(appGroups(s).map((g) => g.title)).toEqual(['Mail']);
     s.clear();
     expect(values(s)).toMatchObject({ idle: true, groups: [] });
+  });
+
+  it('asks the apps with at most 200 characters of the text', async () => {
+    const long = '😀'.repeat(MAX_QUERY_CHARS) + 'tail';
+    const cut = encodeURIComponent('😀'.repeat(MAX_QUERY_CHARS));
+    const { calls } = mockApi({
+      [`GET search/mail?q=${cut}`]: [{ body: { results: [], total: 0 } }],
+      [`GET search/cal?q=${cut}`]: [{ body: { results: [], total: 0 } }],
+    });
+    const s = make();
+    s.setQuery(`  ${long}`);
+    await settle();
+    // Counted in characters like the server, not in UTF-16 units.
+    expect(calls.map((c) => c.path)).toEqual([`search/mail?q=${cut}`, `search/cal?q=${cut}`]);
+    expect(values(s).late).toBeNull();
+  });
+
+  it('follows the user’s apps when they change', async () => {
+    let apps: HomeApp[] = [];
+    const s = new HubSearch(
+      () => apps,
+      () => user,
+    );
+    const { calls } = mockApi({
+      'GET search/mail?q=inv': [{ body: { results: [hit('Invoice')], total: 1 } }],
+      'GET search/cal?q=inv': [{ body: { results: [], total: 0 } }],
+    });
+    // Typed before the list arrived: asked once it is there, and not again for the same list.
+    s.setQuery('inv');
+    await settle();
+    expect(calls).toEqual([]);
+    apps = APPS;
+    s.appsChanged();
+    await settle();
+    expect(calls.map((c) => c.path)).toEqual(['search/mail?q=inv', 'search/cal?q=inv']);
+    s.appsChanged();
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(s.results.mail).toMatchObject({ state: 'done', total: 1 });
+    // A scope whose app is gone falls back to everywhere; one that stays is kept.
+    s.setScope('cal');
+    apps = [MAIL, CAL];
+    s.appsChanged();
+    expect(s.scope).toBe('cal');
+    mockApi({ 'GET search/mail?q=inv': [{ body: { results: [], total: 0 } }] });
+    apps = [MAIL];
+    s.appsChanged();
+    expect(s.scope).toBe('all');
+    await settle();
+    expect(Object.keys(s.results)).toEqual(['mail']);
   });
 
   it('moves the mark round over the rows and leaves with Escape', () => {

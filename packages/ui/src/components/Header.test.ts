@@ -153,6 +153,19 @@ describe('header', () => {
     expect(button).toHaveFocus();
   });
 
+  it('leaves the hub’s item to the browser without goHome', async () => {
+    const apps = [{ slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false }];
+    const { getAllByRole } = render(Header, {
+      ...values({ apps, appsOpen: true }),
+      homeHref: '/',
+      toggleApps: vi.fn(),
+    });
+    const hub = getAllByRole('menuitem')[0]!;
+    expect(hub).toHaveAttribute('href', '/');
+    // Not prevented: the link opens the home page itself.
+    expect(await fireEvent.click(hub)).toBe(true);
+  });
+
   it('puts the search between brand and toolbar', () => {
     const search = createRawSnippet(() => ({ render: () => '<input aria-label="Search" />' }));
     const { getByRole } = render(Header, { ...values(), search });

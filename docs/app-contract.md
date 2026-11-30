@@ -1169,7 +1169,7 @@ in the order it finds best, and answers within **3 s** with `200`:
 |---|---|
 | `results` | Up to `limit` hits; more are cut off. |
 | `title` | 1–200 characters, in the user's language where it is the app's own text. |
-| `detail` | Optional, up to 200 characters: sender, date, address … |
+| `detail` | Optional, up to 200 characters: sender, date, address …; empty is the same as missing. |
 | `path` | Where the hit opens, relative to the app's prefix like the manifest's `home` (one leading `/`, no `.` or `..` segments, no `\`, spaces or control characters, up to 1024 bytes); query and fragment allowed. |
 | `icon` | Optional symbol: `mail`, `event`, `contact`, `document`, `folder`, `task`, `note`, `chat`, `link` or `file`. |
 | `initials` | Optional, 1–2 letters or digits shown in place of the symbol, e.g. for a person. |

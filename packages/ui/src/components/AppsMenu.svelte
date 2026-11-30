@@ -82,7 +82,14 @@
 <div class="pop" data-pop="1" {id}>
   <div class="title" id="{uid}-title">{t.title()}</div>
   <div class="grid" role="menu" aria-labelledby="{uid}-title" tabindex="-1" {@attach menu}>
-    <a class="item hub" role="menuitem" tabindex="-1" href={homeHref} aria-current="page" onclick={plainClick(home)}>
+    <a
+      class="item hub"
+      role="menuitem"
+      tabindex="-1"
+      href={homeHref}
+      aria-current="page"
+      onclick={plainClick(goHome && home)}
+    >
       <span class="tile hub-tile" aria-hidden="true"><Logo {logo} /></span>
       <span class="name">{appName}</span>
     </a>

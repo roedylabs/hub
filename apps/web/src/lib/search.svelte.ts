@@ -10,7 +10,10 @@
  * after the last keystroke ({@link DEBOUNCE_MS}); each app's group shows as
  * soon as it answers, three hits and "n more in the app". An app that does
  * not answer (503 or no connection) is named below the hits. A newer search
- * cancels the requests of the one before.
+ * cancels the requests of the one before. The apps get at most
+ * {@link MAX_QUERY_CHARS} characters of the text (the rest is cut off). When
+ * the user's apps change (`appsChanged`), a scope whose app is gone falls
+ * back to everywhere and the current text asks the apps it did not ask yet.
  *
  * Without text the popover shows the recent searches ({@link RECENT_MAX}, in
  * this browser per account, `localStorage`) or a hint. The arrow keys move
@@ -24,6 +27,8 @@ import { panelGroups, type PanelRoute } from '#lib/settings-nav.ts';
 
 /** Wait after the last keystroke before the apps are asked. */
 export const DEBOUNCE_MS = 150;
+/** Longest text the apps are asked with, in characters (`roedy_hub_contract::search::MAX_QUERY_CHARS`). */
+export const MAX_QUERY_CHARS = 200;
 /** Recent searches kept. */
 export const RECENT_MAX = 5;
 /** Hits shown per group. */
@@ -113,6 +118,8 @@ export class HubSearch {
   #user: () => string | null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #abort: AbortController | null = null;
+  /** The text and the apps the last `#schedule` asked (`#asking`), so that an unchanged list asks nobody again. */
+  #asked = '';
 
   constructor(apps: () => HomeApp[], user: () => string | null) {
     this.#apps = apps;
@@ -183,17 +190,33 @@ export class HubSearch {
     if (user) writeRecent(user, this.recent);
   }
 
+  /** The user's apps changed: drops a scope whose app is gone, asks the apps the current text did not ask yet. */
+  appsChanged(): void {
+    if (this.scope !== 'all' && !this.#apps().some((a) => a.search && a.slug === this.scope)) {
+      this.scope = 'all';
+      this.idx = -1;
+    }
+    if (this.#asking().key !== this.#asked) this.#schedule();
+  }
+
   dispose(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#abort?.abort();
+  }
+
+  /** The text the apps get (trimmed, at most {@link MAX_QUERY_CHARS} characters) and the apps to ask. */
+  #asking(): { q: string; apps: HomeApp[]; key: string } {
+    const q = [...this.q.trim()].slice(0, MAX_QUERY_CHARS).join('').trim();
+    const apps = q ? this.searchable() : [];
+    return { q, apps, key: [q, ...apps.map((a) => a.slug)].join('\n') };
   }
 
   #schedule(): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#abort?.abort();
     this.#abort = null;
-    const q = this.q.trim();
-    const apps = q ? this.searchable() : [];
+    const { q, apps, key } = this.#asking();
+    this.#asked = key;
     this.results = Object.fromEntries(apps.map((a): [string, AppResult] => [a.slug, { state: 'pending' }]));
     if (!apps.length) return;
     this.#timer = setTimeout(() => this.#run(q, apps), DEBOUNCE_MS);
