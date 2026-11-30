@@ -634,9 +634,9 @@ export class LoginFlow {
       this.cool(RESEND_S, false);
       this.rsDone = 'sent';
     } catch (error) {
+      // Left "Email sent" meanwhile: no lock, message or "No connection" over another screen.
+      if (req !== this.req || this.view !== 'sent') return;
       if (isApiError(error, 429)) this.cool(retryAfter(error), true);
-      // Left "Email sent" meanwhile: no message or "No connection" over another screen.
-      else if (req !== this.req || this.view !== 'sent') return;
       else if (error instanceof NetworkError && this.hooks.offline) this.hooks.offline();
       else this.rsDone = 'server';
     } finally {

@@ -707,6 +707,36 @@ describe('reset password', () => {
     flow.dispose();
   });
 
+  it('ignores a rate limit that answers after another address was sent', async () => {
+    vi.useFakeTimers();
+    let answer: () => void = () => undefined;
+    mockApi({
+      'POST auth/password/forgot': [
+        { status: 202 },
+        () =>
+          new Promise<{ status: number; body: unknown }>(
+            (resolve) => (answer = () => resolve({ status: 429, body: { error: 'rate_limited', retry_after: 360 } })),
+          ),
+        { status: 202 },
+      ],
+    });
+    const flow = new LoginFlow(hooks());
+    flow.route({ kind: 'forgot' });
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    vi.advanceTimersByTime(30_000);
+    const old = flow.resend();
+    flow.otherEmail();
+    flow.editEmail('other@example.net');
+    await flow.submitForgot();
+    answer();
+    await old;
+    expect(flow.resendLimited).toBe(false);
+    expect(flow.resendNote).toBeNull();
+    expect(flow.resendLabel).toBe('Resend in 0:30');
+    flow.dispose();
+  });
+
   it('returns from “Check your inbox” to the address on “Use a different email”', async () => {
     mockApi({ 'POST auth/password/forgot': [{ status: 202 }] });
     const h = hooks();
