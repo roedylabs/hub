@@ -125,12 +125,16 @@ test('sign-in with password and authenticator app', async ({ browser }) => {
   await page.goto('/admin/apps');
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fapps$/);
   await state(page, 'Welcome back', 'sign-in');
-  await page.locator('#ln-id').fill(admin.email);
-  await page.locator('#ln-pw').fill(admin.password);
+  await page.locator('#si-login').fill(admin.email);
+  await button(page, 'Continue').click();
+
+  await state(page, 'Enter your password', 'sign-in password');
+  await page.locator('#si-pw').fill(admin.password);
   await button(page, 'Sign in').click();
 
-  await state(page, MFA, 'sign-in code');
-  await page.locator('#ln-otp').fill(await app.next());
+  await state(page, 'Verification code', 'sign-in code');
+  await page.locator('#si-otp').fill(await app.next());
+  await button(page, 'Verify').click();
   // Back where the sign-in started.
   await expect(page).toHaveURL(`${env.url}/admin/apps`);
   await state(page, 'Apps', 'apps without any');

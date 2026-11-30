@@ -12,6 +12,11 @@
   step overview shows the progress, so the brand row has no step bars); on
   mobile the step bars run across the width under the top bar.
 
+  The sign-in's frame (`compact`): one narrow card with a hairline and, on
+  desktop, a card in the accent's soft tone tilted behind it (the deck,
+  swinging in once); on mobile the top bar shows "Back" (`topBack`) in place
+  of the brand on the later steps.
+
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthFrame.svelte`).
 -->
 <script lang="ts">
@@ -37,6 +42,10 @@
     langToggle?: boolean | undefined;
     /** The setup's frame: side panel in two columns, step bars under the mobile top bar (see above). */
     panel?: boolean | undefined;
+    /** The sign-in's frame: narrow card, hairline, the deck behind it (see above). */
+    compact?: boolean | undefined;
+    /** Mobile: "Back" in the top bar instead of the brand (`compact`). */
+    topBack?: { label: string; onclick: () => void; disabled?: boolean } | undefined;
     hidden?: boolean | undefined;
     reg: (key: 'heading' | 'card') => Attachment<HTMLElement>;
     /** Number of height levels on mobile or desktop. */
@@ -70,6 +79,8 @@
     themeToggle = false,
     langToggle = false,
     panel = false,
+    compact = false,
+    topBack,
     hidden = false,
     reg,
     levels,
@@ -281,6 +292,42 @@
   {/if}
 {/snippet}
 
+{#snippet cardBox()}
+  <div
+    bind:this={card}
+    class="card"
+    class:panel
+    class:compact
+    class:held={!mobile && cardH !== null}
+    class:mid={mobile && !bars && !columns && !compact}
+    style:height={!mobile && cardH !== null ? `${cardH}px` : undefined}
+    style:min-height={cardMin !== null ? `${cardMin}px` : undefined}
+    style:max-width={look.cardMaxW}
+    style:padding={look.cardPad}
+    {@attach reg('card')}
+  >
+    {#if panelBox}
+      <!-- A layer behind the content: nothing in the layout moves, so the fit levels stay as measured -->
+      <div
+        class="side"
+        aria-hidden="true"
+        style:inset="{panelBox.inset} auto {panelBox.inset}
+        {panelBox.inset}"
+        style:width={panelBox.width}
+        style:border-radius={panelBox.radius}
+      ></div>
+    {/if}
+    {#if !mobile}
+      <div class="brand-row" style:margin={look.stepM}>
+        {@render brand(false)}
+        {@render tools(false)}
+      </div>
+    {/if}
+
+    {@render content(look, fit.level)}
+  </div>
+{/snippet}
+
 <div class="stage" class:mobile style={errorTones(dark)}>
   <div
     bind:this={root}
@@ -301,11 +348,25 @@
     style:--sw-ms="{switchMs}ms"
     {@attach authSwipe(() => gesture)}
   >
-    <div class="column">
+    <div class="column" class:compact>
       {#if mobile}
         <header class="head">
-          <div class="topbar">
-            {@render brand(true)}
+          <div class="topbar" class:compact>
+            {#if topBack}
+              <button
+                type="button"
+                class="top-back"
+                onclick={() => {
+                  if (!topBack.disabled) topBack.onclick();
+                }}
+                aria-disabled={topBack.disabled ? 'true' : undefined}
+              >
+                <Icon name="ti-chevron-left" />
+                <span>{topBack.label}</span>
+              </button>
+            {:else}
+              {@render brand(true)}
+            {/if}
             {@render tools(true)}
           </div>
           {#if barsBelow && bars}
@@ -320,39 +381,16 @@
       {/if}
 
       <!-- Mobile without step bars (sign-in, invitation): 18 px between the panel and the bottom bar's padding -->
-      <main style:padding={mobile && !bars ? '0 10px 18px' : look.mainPad}>
-        <div
-          bind:this={card}
-          class="card"
-          class:panel
-          class:held={!mobile && cardH !== null}
-          class:mid={mobile && !bars && !columns}
-          style:height={!mobile && cardH !== null ? `${cardH}px` : undefined}
-          style:min-height={cardMin !== null ? `${cardMin}px` : undefined}
-          style:max-width={look.cardMaxW}
-          style:padding={look.cardPad}
-          {@attach reg('card')}
-        >
-          {#if panelBox}
-            <!-- A layer behind the content: nothing in the layout moves, so the fit levels stay as measured -->
-            <div
-              class="side"
-              aria-hidden="true"
-              style:inset="{panelBox.inset} auto {panelBox.inset}
-              {panelBox.inset}"
-              style:width={panelBox.width}
-              style:border-radius={panelBox.radius}
-            ></div>
-          {/if}
-          {#if !mobile}
-            <div class="brand-row" style:margin={look.stepM}>
-              {@render brand(false)}
-              {@render tools(false)}
-            </div>
-          {/if}
-
-          {@render content(look, fit.level)}
-        </div>
+      <main style:padding={mobile && !bars && !compact ? '0 10px 18px' : look.mainPad}>
+        {#if compact && !mobile}
+          <!-- The deck: a card in the accent's soft tone tilted behind the card, as large as it; it swings in once -->
+          <div class="deck-wrap" style:max-width={look.cardMaxW}>
+            <div class="deck" aria-hidden="true"></div>
+            {@render cardBox()}
+          </div>
+        {:else}
+          {@render cardBox()}
+        {/if}
       </main>
 
       {#if mobile && bottom}{@render bottom()}{/if}
@@ -715,6 +753,96 @@
     justify-content: space-between;
     gap: 12px;
     min-height: 40px;
+  }
+
+  /* The sign-in's frame: no extra room around the column, a narrower card radius with a hairline */
+  .column.compact {
+    padding: 0;
+  }
+
+  .card.compact {
+    border-radius: 34px;
+    /* fixed value (hairline) */
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh3);
+  }
+
+  .mobile .card.compact {
+    border-radius: 30px;
+    box-shadow: none;
+  }
+
+  .topbar.compact .brand.top {
+    padding-left: 6px;
+  }
+
+  /* The deck and the card in one box as wide as the card: the deck takes the card's size */
+  .deck-wrap {
+    position: relative;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .deck {
+    position: absolute;
+    inset: 0;
+    border-radius: 34px;
+    background: color-mix(in oklab, var(--acc) 30%, var(--surface));
+    /* fixed value (hairline) */
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh2);
+    transform: rotate(3.5deg) translate(10px, 6px);
+    animation: siDeck 700ms cubic-bezier(0.2, 1.2, 0.3, 1);
+    transition: background-color 300ms;
+  }
+
+  @keyframes siDeck {
+    from {
+      opacity: 0;
+      transform: rotate(0deg) translate(0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: rotate(3.5deg) translate(10px, 6px);
+    }
+  }
+
+  /* Mobile top bar of the later sign-in steps: "Back" in place of the brand */
+  .top-back {
+    min-width: 0;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 14px 0 6px;
+    border-radius: 9999px;
+    font-size: 15.5px;
+    font-weight: 800;
+    color: var(--fg);
+    transition: background-color 220ms;
+  }
+
+  .top-back :global(svg) {
+    flex-shrink: 0;
+    font-size: 22px;
+  }
+
+  .top-back span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  [data-input='mouse'] .top-back:hover,
+  .top-back:active {
+    background: var(--hov);
+  }
+
+  .top-back[aria-disabled='true'] {
+    cursor: default;
   }
 
   /* Arrow chip of the swipe back */

@@ -938,6 +938,8 @@ describe('Invitation page', () => {
       await type('Confirm password', 'Safe-enough1');
       await click('Continue');
       const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
+      expect(dialog).toHaveTextContent('You can carry on as soon as you’re back online.');
+      expect(dialog.querySelector('.pic')).not.toBeNull();
       expect(ui.toast).toBeNull();
       // The screen behind is hidden while the message covers it.
       expect(view.getByRole('heading', { level: 1, hidden: true }).closest('[aria-hidden="true"]')).not.toBeNull();

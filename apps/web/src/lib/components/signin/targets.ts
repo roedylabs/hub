@@ -1,13 +1,14 @@
 /**
  * Elements of the sign-in page the page reaches into: the fields of every
- * screen and the heading (focus), and the card that shakes on an error.
+ * screen and the heading (focus), and the card that shakes and the hero
+ * tile that wobbles on an error.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/components/signin/targets.ts`).
  */
 import type { Attachment } from 'svelte/attachments';
 import type { Field } from '#lib/login.svelte.ts';
 
-export type SignInTarget = Field | 'heading' | 'card';
+export type SignInTarget = Field | 'heading' | 'card' | 'tile';
 
 /** Registry of the targets; `reg` as an attachment on the element. */
 export class SignInTargets {

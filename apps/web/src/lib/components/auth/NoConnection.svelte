@@ -1,51 +1,42 @@
 <!--
   "No connection" of the guest pages (`Reconnect`; the page passes its own
-  probe: the setup status, or `public/config`): the screen behind blurs
-  softly, the message sits centred in front of it and covers everything, so
-  nothing behind it takes input. Calm, not alarming: a neutral tile inside a
-  ring that runs empty towards the next attempt and spins while checking; a
-  chip says nothing entered is lost; "Try now" attempts at once. The focus
-  moves to the button and Tab stays on it; closing puts it back.
-
-  The setup's variant (`scene`): it says what is going on. A small scene
-  shows this device and the server with the line between them broken (a
-  rose plug chip in the gap); while checking the line runs in the accent
-  towards the server and the chip spins. A quiet green line says nothing
+  probe: the setup status, or `public/config`): the screen behind blurs and
+  pales, the message sits centred in front of it and covers everything, so
+  nothing behind it takes input. Calm, not alarming, and it says what is
+  going on: a small scene shows this device and the server with the line
+  between them broken (a rose plug chip in the gap); while checking the line
+  runs in the accent towards the server and the chip spins. Under the text,
+  which says how the page's flow goes on, a quiet green line says nothing
   entered is lost; a status panel counts down to the next attempt, its bar
-  running empty (sweeping while checking). Panel and button never change
-  size, so nothing moves between waiting and checking.
+  running empty (sweeping while checking); "Try now" attempts at once. Panel
+  and button never change size, so nothing moves between waiting and
+  checking. The focus moves to the button and Tab stays on it; closing puts
+  it back.
 
-  Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`).
+  Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`),
+  in the setup's design.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { Icon, type Reconnect, ui, waitText } from '@roedy/ui';
+  import { errorTones, Icon, type Reconnect, ui, waitText } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
 
   let {
     net,
     box = $bindable(),
-    scene = false,
     text,
   }: {
     net: Reconnect;
     box?: HTMLDivElement | undefined;
-    /** The setup's variant (see above). */
-    scene?: boolean | undefined;
-    /** Text under the title (default "Check your internet connection."). */
-    text?: string | undefined;
+    /** Text under the title: check the connection, and how the page's flow goes on. */
+    text: string;
   } = $props();
 
   let button: HTMLButtonElement | undefined = $state();
 
-  /** Circumference of the ring (r = 42). */
-  const C = 2 * Math.PI * 42;
   const busy = $derived(net.busy);
-  const dash = $derived(busy ? `${(C * 0.22).toFixed(1)} ${C.toFixed(1)}` : `${C.toFixed(1)} ${C.toFixed(1)}`);
-  const dashOff = $derived(busy ? '0' : (C * (1 - net.left / net.total)).toFixed(1));
-  const ringTr = $derived(busy || net.left >= net.total || !ui.motion ? 'none' : 'stroke-dashoffset 1s linear');
   const status = $derived(busy ? m.net_checking() : m.net_next({ time: waitText(Math.max(1, net.left)) }));
-  /** Scene: the bar of the status panel runs empty towards the next attempt. */
+  /** The bar of the status panel runs empty towards the next attempt. */
   const barW = $derived(
     busy ? '34%' : `${((100 * Math.min(net.left, net.total)) / Math.max(1, net.total)).toFixed(2)}%`,
   );
@@ -69,58 +60,35 @@
   }
 </script>
 
+<!-- The error tones (the rose plug chip) also outside the page's frame -->
 <!-- svelte-ignore a11y_no_static_element_interactions (the layer only keeps the keys and the focus inside) -->
-<div class="layer" class:scene onkeydown={onKey}>
+<div class="layer" style={errorTones(ui.dark)} onkeydown={onKey}>
   <div
     bind:this={box}
     class="box"
-    class:scene
     role="alertdialog"
     aria-modal="true"
     aria-labelledby="net-t"
     aria-describedby="net-d"
   >
-    {#if scene}
-      <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
-      <div class="pic" class:busy aria-hidden="true">
-        <span class="line"><span class="dash"></span><span class="dash far"></span></span>
-        <span class="end here"><Icon name="ti-device-desktop" /></span>
-        <span class="gap">
-          <span class="gap-icon"><Icon name={busy ? 'ti-loader-2' : 'ti-plug-connected-x'} /></span>
-        </span>
-        <span class="end there"><Icon name="ti-server" /></span>
-      </div>
-      <h2 id="net-t" class="scene-h">{m.net_title()}</h2>
-      <p id="net-d">{text ?? m.net_text()} <span class="sr-only">{m.net_kept()}</span></p>
-      <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{m.net_kept()}</span>
-      <div class="panel">
-        <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
-        <span class="track-bar" aria-hidden="true">
-          <span class="fill" class:sweep={busy} style:width={barW} style:transition={barTr}></span>
-        </span>
-      </div>
-    {:else}
-      <div class="ring" aria-hidden="true">
-        <svg viewBox="0 0 96 96" width="96" height="96" class:spin={busy}>
-          <circle cx="48" cy="48" r="42" class="track"></circle>
-          <circle
-            cx="48"
-            cy="48"
-            r="42"
-            transform="rotate(-90 48 48)"
-            class="arc"
-            stroke-dasharray={dash}
-            stroke-dashoffset={dashOff}
-            style:transition={ringTr}
-          ></circle>
-        </svg>
-        <span class="tile"><Icon name="ti-wifi-off" /></span>
-      </div>
-      <h2 id="net-t">{m.net_title()}</h2>
-      <p id="net-d">{m.net_text()} <span class="sr-only">{m.net_kept()}</span></p>
-      <span class="kept" aria-hidden="true"><Icon name="ti-circle-check" />{m.net_kept()}</span>
-      <span class="status">{status}</span>
-    {/if}
+    <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
+    <div class="pic" class:busy aria-hidden="true">
+      <span class="line"><span class="dash"></span><span class="dash far"></span></span>
+      <span class="end here"><Icon name="ti-device-desktop" /></span>
+      <span class="gap">
+        <span class="gap-icon"><Icon name={busy ? 'ti-loader-2' : 'ti-plug-connected-x'} /></span>
+      </span>
+      <span class="end there"><Icon name="ti-server" /></span>
+    </div>
+    <h2 id="net-t">{m.net_title()}</h2>
+    <p id="net-d">{text} <span class="sr-only">{m.net_kept()}</span></p>
+    <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{m.net_kept()}</span>
+    <div class="panel">
+      <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
+      <span class="track-bar" aria-hidden="true">
+        <span class="fill" class:sweep={busy} style:width={barW} style:transition={barTr}></span>
+      </span>
+    </div>
     <button
       bind:this={button}
       type="button"
@@ -129,13 +97,9 @@
       aria-busy={busy ? 'true' : 'false'}
       onclick={() => void net.attempt(true)}
     >
-      {#if scene}
-        <span class="bi" class:spinning={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
-          {busy ? m.net_checking() : m.net_retry()}
-        </span>
-      {:else}
-        <span class="bi"><Icon name="ti-refresh" /></span><span>{m.net_retry()}</span>
-      {/if}
+      <span class="bi" class:spinning={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
+        {busy ? m.net_checking() : m.net_retry()}
+      </span>
     </button>
   </div>
 </div>
@@ -149,61 +113,29 @@
     align-items: center;
     justify-content: center;
     padding: 24px;
-    background: color-mix(in oklab, var(--cnv) 30%, transparent);
-    -webkit-backdrop-filter: blur(5px);
-    backdrop-filter: blur(5px);
+    background: color-mix(in oklab, var(--cnv) 55%, transparent);
+    -webkit-backdrop-filter: blur(8px) saturate(0.75);
+    backdrop-filter: blur(8px) saturate(0.75);
     animation: suFade 280ms ease-out;
   }
 
   .box {
     width: 100%;
-    max-width: 380px;
+    max-width: 400px;
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    padding: 30px 26px 22px;
+    padding: 26px 24px 24px;
     border-radius: 32px;
     background: var(--surface);
     color: var(--fg);
     font-family: var(--font-sans);
-    box-shadow: var(--sh3);
-    animation: suPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1);
-  }
-
-  .ring {
-    position: relative;
-    width: 96px;
-    height: 96px;
-    flex-shrink: 0;
-    display: grid;
-    place-items: center;
-  }
-
-  svg {
-    position: absolute;
-    inset: 0;
-    overflow: visible;
-  }
-
-  svg.spin {
-    animation: suSpin 900ms linear infinite;
-  }
-
-  /* The setup's variant */
-  .layer.scene {
-    background: color-mix(in oklab, var(--cnv) 55%, transparent);
-    -webkit-backdrop-filter: blur(8px) saturate(0.75);
-    backdrop-filter: blur(8px) saturate(0.75);
-  }
-
-  .box.scene {
-    max-width: 400px;
-    padding: 26px 24px 24px;
     /* fixed value (hairline) */
     box-shadow:
       0 0 0 1px var(--bd),
       var(--sh3);
+    animation: suPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
   .pic {
@@ -311,10 +243,6 @@
     animation: suSpin 900ms linear infinite;
   }
 
-  .scene-h {
-    font-size: 27px;
-  }
-
   .kept-line {
     margin-top: 10px;
     display: inline-flex;
@@ -380,10 +308,6 @@
     animation: suSweep 1100ms cubic-bezier(0.45, 0, 0.35, 1) infinite;
   }
 
-  .box.scene .retry[aria-busy='true'] {
-    opacity: 0.7;
-  }
-
   @keyframes suFlow {
     to {
       background-position: 28px 0;
@@ -399,37 +323,11 @@
     }
   }
 
-  .track {
-    fill: none;
-    stroke: var(--sunken);
-    stroke-width: 5;
-  }
-
-  .arc {
-    fill: none;
-    stroke: var(--acc);
-    stroke-width: 5;
-    stroke-linecap: round;
-  }
-
-  .tile {
-    width: 60px;
-    height: 60px;
-    border-radius: 20px;
-    display: grid;
-    place-items: center;
-    background: var(--surface2);
-    color: var(--fg);
-    font-size: 28px;
-    transform: rotate(-6deg);
-    box-shadow: var(--sh-edge), var(--sh1);
-  }
-
   h2 {
     margin: 16px 0 0;
     font-family: var(--font-serif);
     font-weight: 400;
-    font-size: 26px;
+    font-size: 27px;
     line-height: 1.15;
     letter-spacing: -0.01em;
     text-wrap: balance;
@@ -450,34 +348,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  .kept {
-    margin-top: 14px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 12px 5px 8px;
-    border-radius: 9999px;
-    background: var(--accsoft);
-    color: var(--deep);
-    font-size: 13px;
-    font-weight: 800;
-    line-height: 1.3;
-  }
-
-  .kept :global(svg) {
-    font-size: 16px;
-  }
-
-  .status {
-    margin-top: 22px;
-    min-height: 18px;
-    font-size: 13.5px;
-    font-weight: 700;
-    line-height: 1.3;
-    color: var(--mfg);
-    font-variant-numeric: tabular-nums;
   }
 
   .retry {
@@ -506,7 +376,7 @@
   }
 
   .retry[aria-busy='true'] {
-    opacity: 0.6;
+    opacity: 0.7;
     cursor: default;
   }
 

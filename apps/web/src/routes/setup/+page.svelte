@@ -235,4 +235,4 @@
 {:else if flow.step === 6}
   <StepReview {flow} {targets} hidden={net.open} />
 {/if}
-{#if net.open}<NoConnection {net} scene text={m.net_text_setup()} bind:box={netBox} />{/if}
+{#if net.open}<NoConnection {net} text={m.net_text_setup()} bind:box={netBox} />{/if}

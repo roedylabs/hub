@@ -15,6 +15,10 @@
 //! nothing), `invalid_code`, `code_used` (code already used, does not count
 //! towards the limit) and `login_expired` (intermediate step expired or no
 //! longer valid, enter the password again); limits as 429 `rate_limited`.
+//! `invalid_credentials`, `invalid_code` and `code_used` carry `remaining`,
+//! the attempts left before the lock ("4 attempts left"); the last wrong one
+//! answers 429 at once, like the lock itself, with the longest wait of the
+//! limits that apply.
 //!
 //! A sign-in as another account ends the browser's previous session. A
 //! sign-in as the same account (`/login?reauth=1`, docs/app-contract.md ›
@@ -63,7 +67,7 @@ use crate::{
         },
     },
     notices::{self, Outbox, Security},
-    rate_limit::{Key, Policy},
+    rate_limit::{Key, Limited, Policy},
 };
 
 /// Failed attempts per client IP (IPv6 per /64): 20 at once, then one every
@@ -155,6 +159,53 @@ pub fn code_used() -> ApiError {
 
 fn login_expired() -> ApiError {
     rejected("login_expired")
+}
+
+/// Attempts left before the next lock: the smallest allowance of the rules.
+/// Any rule without one answers 429 with the longest wait among them, as
+/// the next attempt would.
+fn attempts_left(state: &AppState, rules: &[(&Policy, Key)]) -> Result<u32, Limited> {
+    let mut left = u32::MAX;
+    let mut wait: Option<Limited> = None;
+    for (policy, key) in rules {
+        match state.limiter.remaining(policy, key) {
+            Ok(n) => left = left.min(n),
+            Err(limited) => {
+                if wait.is_none_or(|w| limited.retry_after > w.retry_after) {
+                    wait = Some(limited);
+                }
+            }
+        }
+    }
+    wait.map_or(Ok(left), Err)
+}
+
+/// `invalid_credentials` with the attempts left for this spelling and IP
+/// address (known and unknown input alike, so it reveals nothing).
+fn wrong_credentials(state: &AppState, ip: ClientIp, key: Key) -> ApiError {
+    let rules = [(&LOGIN_IP, Key::Ip(ip.network())), (&LOGIN_ACCOUNT, key)];
+    match attempts_left(state, &rules) {
+        Ok(left) => rejected("invalid_credentials").with("remaining", left),
+        Err(limited) => limited.into(),
+    }
+}
+
+/// `error` of the second step with the attempts left for this account and
+/// IP address (`invalid_code`, and `code_used`, which uses up none).
+fn code_answer(state: &AppState, ip: ClientIp, user_id: &str, error: ApiError) -> ApiError {
+    let rules = [
+        (&LOGIN_IP, Key::Ip(ip.network())),
+        (&LOGIN_CODE, Key::User(user_id.to_owned())),
+    ];
+    match attempts_left(state, &rules) {
+        Ok(left) => error.with("remaining", left),
+        Err(limited) => limited.into(),
+    }
+}
+
+/// `invalid_code` with the attempts left.
+fn wrong_code(state: &AppState, ip: ClientIp, user_id: &str) -> ApiError {
+    code_answer(state, ip, user_id, invalid_code())
 }
 
 /// Ends the own session (`auth/logout`, `DELETE auth/sessions/:id`) with
@@ -501,7 +552,7 @@ async fn login(
                 record_later(&state, failed(&state, &credentials.user, ip, reason));
             }
             tracing::info!(ip = %ip.0, "sign-in rejected");
-            return Err(rejected("invalid_credentials"));
+            return Err(wrong_credentials(&state, ip, key));
         }
     };
     // The hash ran: the success counts, even if the code or an outdated
@@ -527,7 +578,15 @@ async fn login(
         Method::Password,
         None,
     )
-    .await?;
+    .await
+    // Locked in the meantime: the same answer as a wrong password.
+    .map_err(|error| {
+        if error.is_rejected("invalid_credentials") {
+            wrong_credentials(&state, ip, login_key(&login))
+        } else {
+            error
+        }
+    })?;
     let cookie = match signed {
         SignedIn::Done(user, cookie) => return Ok(signed_in(&user, cookie)),
         SignedIn::Code(cookie) => cookie,
@@ -639,11 +698,11 @@ async fn totp_step(
 ) -> Result<Response, ApiError> {
     let claimed = claim(&state, &headers).await?;
     let code = totp::compact(&body.code);
+    let user_id = claimed.1.id.clone();
     // Not six digits: not an attempt, nothing to count.
     if !totp::is_well_formed(&code) {
-        return Err(invalid_code());
+        return Err(wrong_code(&state, ip, &user_id));
     }
-    let user_id = claimed.1.id.clone();
     let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
     let code_attempt = state
         .limiter
@@ -659,12 +718,16 @@ async fn totp_step(
             let method = Method::Totp { device: name };
             complete(&state, &headers, ip, previous, claimed, method).await
         }
-        Check::Used => Err(code_used()),
+        Check::Used => {
+            // Not an attempt: the reservations go before the attempts left are read.
+            drop((ip_attempt, code_attempt));
+            Err(code_answer(&state, ip, &claimed.1.id, code_used()))
+        }
         Check::Invalid => {
             ip_attempt.count();
             code_attempt.count();
             record_later(&state, failed(&state, &claimed.1, ip, "totp"));
-            Err(invalid_code())
+            Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }
 }
@@ -678,10 +741,10 @@ async fn recovery_step(
     JsonBody(body): JsonBody<CodeBody>,
 ) -> Result<Response, ApiError> {
     let claimed = claim(&state, &headers).await?;
-    let Some(code) = recovery::normalize(&body.code) else {
-        return Err(invalid_code());
-    };
     let user_id = claimed.1.id.clone();
+    let Some(code) = recovery::normalize(&body.code) else {
+        return Err(wrong_code(&state, ip, &user_id));
+    };
     let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
     let code_attempt = state
         .limiter
@@ -696,12 +759,16 @@ async fn recovery_step(
             let method = Method::Recovery { remaining };
             complete(&state, &headers, ip, previous, claimed, method).await
         }
-        Redeem::Used => Err(code_used()),
+        Redeem::Used => {
+            // Not an attempt: the reservations go before the attempts left are read.
+            drop((ip_attempt, code_attempt));
+            Err(code_answer(&state, ip, &claimed.1.id, code_used()))
+        }
         Redeem::Invalid => {
             ip_attempt.count();
             code_attempt.count();
             record_later(&state, failed(&state, &claimed.1, ip, "recovery"));
-            Err(invalid_code())
+            Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }
 }

@@ -201,7 +201,14 @@ steps: setup token, administrator, password, multi-factor authentication with
 the authenticator app's name, recovery codes, review; language and theme as
 buttons in the frame on every step, no welcome and no done screen; plain
 messages under the fields; a tinted side panel with the step overview in two
-columns). Sign-in and invitation follow the new "Roedy Mail" design
+columns). The sign-in follows the canvas page "Sign-in" (three steps: the
+email address only, checked in the browser; the password with the account,
+"Stay signed in" and "Forgot password?"; the code from the authenticator app
+or a recovery code; one narrow card with a tilted card behind it, language and
+theme in the card; plain messages with the attempts left (`remaining` of
+`auth/login`, `auth/totp`, `auth/recovery`), no "Hello" screen – the step
+stays busy until the target page shows; `reauth=1` starts at the password).
+Password reset and invitation follow the new "Roedy Mail" design
 (`.design-live/Sign-in`, `Invitation` in `../mail`) until their pages in the
 canvas are built; account and administration the current Roedy Mail app. The home page has no design yet; it
 is built plainly with the tokens first and finished once there is a draft.

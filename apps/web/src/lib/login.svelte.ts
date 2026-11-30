@@ -1,14 +1,20 @@
 /**
- * Flow of the sign-in page against the login API and "Forgot/reset password":
- * password, code of the authenticator app or recovery code, locks with a
- * countdown, "Reset password" with "Email sent" and "Set a new password" from the
- * link in the mail.
+ * Flow of the sign-in page against the login API and "Forgot/reset password".
+ * The sign-in has three steps: the email address (checked here only, the
+ * server never says whether an account exists), the password with "Stay
+ * signed in", then the code of the authenticator app or a recovery code.
+ * Wrong input names the attempts left (`remaining` of the server), the last
+ * one locks with a countdown. After the sign-in the step stays busy until the
+ * home page (or `next`) shows. "Reset password" with "Email sent" and "Set a
+ * new password" from the link in the mail follow.
  *
  * The routes `/login`, `/login/forgot` and `/login/reset/[token]` show the
  * same page: `route()` opens the matching step, step changes report the route
- * back (`navigate`). Unexpected responses show "Something went wrong".
+ * back (`navigate`). Unexpected answers of the sign-in show "Something went
+ * wrong" in place; those of the other steps an error toast.
  *
- * Taken over from Roedy Mail (`apps/web/src/lib/login.svelte.ts`).
+ * Taken over from Roedy Mail (`apps/web/src/lib/login.svelte.ts`), with the
+ * sign-in split into email and password and without "Hello".
  */
 import { api, clockText, failText, fieldsOf, isApiError, NetworkError, retryAfter, waitText } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
@@ -16,14 +22,12 @@ import { isEmail } from '#lib/email.ts';
 import { PW_RULES, meetsPolicy, tooLong, type PasswordRuleId } from '#lib/password.ts';
 import { m } from '#lib/paraglide/messages.js';
 
-/** Duration from "Hello, ‹name›" to the home page (progress bar of 2.6 s). */
-export const DONE_MS = 2700;
 /** Lifetime of the intermediate step for the second factor. */
 export const STEP_MS = 5 * 60_000;
 /** "Resend" after 30 seconds at the earliest. */
 export const RESEND_S = 30;
 
-export type View = 'login' | 'otp' | 'backup' | 'forgot' | 'sent' | 'newpw' | 'pwdone' | 'linkbad';
+export type View = 'email' | 'login' | 'otp' | 'backup' | 'forgot' | 'sent' | 'newpw' | 'pwdone' | 'linkbad';
 /** Route of the page: `/login`, `/login/forgot` or `/login/reset/[token]`. */
 export type LoginRoute = { kind: 'login' } | { kind: 'forgot' } | { kind: 'newpw'; token: string };
 export type Field = 'id' | 'pw' | 'otp' | 'bc' | 'fg' | 'np' | 'np2';
@@ -32,14 +36,10 @@ export type Field = 'id' | 'pw' | 'otp' | 'bc' | 'fg' | 'np' | 'np2';
 const FG_VIEWS: readonly View[] = ['forgot', 'sent'];
 const LINK_VIEWS: readonly View[] = ['newpw', 'pwdone', 'linkbad'];
 
-/** Values of the page that are not part of the flow (texts, fresh sign-in, back button). */
+/** Values of the page that are not part of the flow (back button of "Reset password"). */
 export interface LoginPageValues {
   fgAuthed: boolean;
   fgBackLabel: string;
-  /** A fresh sign-in of the signed-in account (`reauth=1`): a notice above the fields. */
-  reauth: boolean;
-  loginText: string;
-  loginTitle: string;
 }
 
 /** User from the sign-in response (`api::auth::user_json`). */
@@ -65,15 +65,15 @@ export interface LoginHooks {
   /** "Back to ‹app name›" when signed in on `/login/forgot` (`onFgHome`). */
   home?: () => void;
   /**
-   * After "Hello, ‹name›": load settings and account, go to the home page
-   * (`onLogin`); `false` if the account is not signed in afterwards.
+   * Signed in: load settings and account, go on to the home page or `next`;
+   * `false` if the account is not signed in afterwards.
    */
   signedIn?: () => Promise<boolean>;
-  /** A session just created no longer applies (page left, "Back to sign-in"): sign out. */
+  /** A session just created no longer applies (the step was left meanwhile): sign out. */
   signOut?: () => void;
   /** Password changed via the link: all sessions have ended, also one in this browser. */
   passwordReset?: () => void;
-  /** Errors without their own text: error toast (`ui.toasts.error`). */
+  /** Errors of the reset steps without their own text: error toast (`ui.toasts.error`). */
   error?: (text: string) => void;
   /** A request got no answer: "No connection" (everything typed stays); without it an error toast. */
   offline?: () => void;
@@ -83,6 +83,11 @@ export interface LoginHooks {
 type LockKind = 'pw' | 'code' | 'np' | 'fg' | 'resend';
 
 type LoginAnswer = { status: 'ok'; user: SignedInUser } | { status: 'totp_required' };
+
+/** Message under the password step's row "Stay signed in": wrong (attempts left), server error, maintenance. */
+export type PwNote = { kind: 'wrong'; left: number } | { kind: 'server' } | { kind: 'maintenance' };
+/** Message under the code boxes: wrong (attempts left), already used, server error. */
+export type CodeNote = { kind: 'bad'; left: number } | { kind: 'used' } | { kind: 'server' };
 
 /** Code of the authenticator app: digits only, at most six. */
 export function formatOtp(input: string): string {
@@ -98,31 +103,42 @@ export function formatRecovery(input: string): string {
   return raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
 }
 
+/** Time of a lock in the sentence ("30 s", "15 min"): seconds under a minute, otherwise whole minutes. */
+export function lockTime(seconds: number): string {
+  const s = Math.max(1, Math.ceil(seconds));
+  return s < 60 ? `${s}\u00a0s` : `${Math.ceil(s / 60)}\u00a0min`;
+}
+
+/** `remaining` of a 422 answer, or `null`. */
+function remainingOf(error: unknown): number | null {
+  const body = (error as { body?: { remaining?: unknown } } | null)?.body;
+  const n = body?.remaining;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+}
+
 export class LoginFlow {
-  view = $state<View>('login');
-  /** Signed in: "Hello, ‹name›" until the redirect. */
-  done = $state(false);
-  user = $state<SignedInUser | null>(null);
+  view = $state<View>('email');
+
+  // Step email
+  ident = $state('');
+  idErr = $state<'required' | 'invalid' | null>(null);
 
   // Step password
-  ident = $state('');
   pw = $state('');
   remember = $state(true);
   loading = $state(false);
-  idErr = $state<string | null>(null);
-  pwErr = $state<string | null>(null);
-  authErr = $state(false);
-  /** 422 `login_expired` in the second step: notice until the next submit. */
-  loginExpired = $state(false);
-  /** Length of the running sign-in lock in seconds (the lock bar is full at the answer). */
+  pwErr = $state<'required' | 'too_long' | null>(null);
+  /** The intermediate step ran out (422 `login_expired`): a sentence under the field until the password is edited or sent. */
+  expired = $state(false);
+  pwNote = $state<PwNote | null>(null);
+  /** Length of the running sign-in lock in seconds. */
   pwLockTotal = $state(0);
+
   // Steps code and recovery code
   otp = $state('');
-  otpErr = $state<'short' | 'invalid' | 'used' | null>(null);
-  otpLoading = $state(false);
   bc = $state('');
-  bcErr = $state<'short' | 'invalid' | null>(null);
-  bcLoading = $state(false);
+  codeLoading = $state(false);
+  codeNote = $state<CodeNote | null>(null);
   /** Start of the intermediate step (`stepAt`), for the sentence after long locks. */
   stepAt = $state(0);
   /** Length of the running code lock in seconds (shared by both kinds of code). */
@@ -156,10 +172,17 @@ export class LoginFlow {
   ended = $state(0);
 
   /** Locks and countdown (the clock only runs while one applies). */
+  /** Locks and countdown (the clock only runs while one applies). */
   readonly locks = new Countdown<LockKind>((kind) => this.freed(kind));
-  private doneTimer: ReturnType<typeof setTimeout> | undefined;
-  /** After "Hello" settings and account are loaded; the page leaves right away. */
+  /** Signed in: account and settings are loading, the page leaves for the home page. */
   private signingIn = false;
+  /** A route that came in while signing in; applied if the account does not load. */
+  private routeWhileSigningIn: LoginRoute | null = null;
+  /**
+   * The server signed in, but account and settings did not load: the next "Sign in" / "Verify" loads them again
+   * instead of sending the password or the (already used) code once more.
+   */
+  private handoff = false;
   /** Running request; a step change invalidates its response. */
   private req = 0;
 
@@ -177,22 +200,58 @@ export class LoginFlow {
   private fgLeft = $derived(this.locks.left('fg'));
   private coolLeft = $derived(this.locks.left('resend'));
 
+  /** Under the email field. */
+  idMsg = $derived(
+    this.idErr === 'required' ? m.login_email_required() : this.idErr === 'invalid' ? m.login_email_invalid() : '',
+  );
+  /** Under the password field: its error, or that the intermediate step ran out. */
+  pwMsg = $derived(
+    this.pwErr === 'required'
+      ? m.login_pw_required()
+      : this.pwErr === 'too_long'
+        ? m.password_too_long()
+        : this.expired
+          ? m.login_expired()
+          : '',
+  );
   pwLocked = $derived(this.pwLeft > 0);
-  pwLockText = $derived(this.pwLeft ? m.limit_text({ wait: waitText(this.pwLeft) }) : '');
-  /** The lock bar under the password field: seconds left of the lock's length. */
-  pwLock = $derived(this.pwLeft ? { left: this.pwLeft, total: Math.max(this.pwLockTotal, this.pwLeft) } : null);
+  /**
+   * The password step's message (under "Stay signed in"): the lock with its time (it ticks; screen readers hear
+   * `login_locked_sr`), otherwise the answer of the last attempt.
+   */
+  pwNoteText = $derived.by(() => {
+    if (this.pwLeft) return m.setup_locked_in({ time: lockTime(this.pwLeft) });
+    const note = this.pwNote;
+    if (!note) return '';
+    if (note.kind === 'server') return m.login_server_error();
+    if (note.kind === 'maintenance') return m.login_maintenance();
+    return note.left === 1 ? m.login_wrong_one() : m.login_wrong({ n: note.left });
+  });
 
   codeLocked = $derived(this.codeLeft > 0);
-  codeLockText = $derived.by(() => {
-    if (!this.codeLeft) return '';
-    const text = m.limit_text({ wait: waitText(this.codeLeft) });
-    // The lock lasts longer than the intermediate step: start over afterwards.
-    const after = this.stepAt > 0 && (this.locks.until('code') ?? 0) > this.stepAt + STEP_MS;
-    return after ? `${text} ${m.login_code_lock_after()}` : text;
+  /** The lock lasts longer than the intermediate step: the password is needed again afterwards. */
+  private codeAfter = $derived(
+    this.codeLeft > 0 && this.stepAt > 0 && (this.locks.until('code') ?? 0) > this.stepAt + STEP_MS,
+  );
+  /** Under the code boxes: the lock with its time (it ticks; screen readers hear `codeLockSr`), otherwise the last answer. */
+  codeNoteText = $derived.by(() => {
+    if (this.codeLeft) {
+      const text = m.setup_locked_in({ time: lockTime(this.codeLeft) });
+      return this.codeAfter ? `${text} ${m.login_code_lock_after()}` : text;
+    }
+    const note = this.codeNote;
+    if (!note) return '';
+    if (note.kind === 'server') return m.login_server_error();
+    if (note.kind === 'used') return m.login_code_used();
+    return note.left === 1 ? m.login_code_bad_one() : m.login_code_bad({ n: note.left });
   });
-  /** The lock bar under the code boxes: seconds left of the lock's length. */
-  codeLock = $derived(
-    this.codeLeft ? { left: this.codeLeft, total: Math.max(this.codeLockTotal, this.codeLeft) } : null,
+  /** What screen readers hear of a code lock (the visible sentence ticks). */
+  codeLockSr = $derived(
+    this.codeLeft ? (this.codeAfter ? `${m.login_locked_sr()} ${m.login_code_lock_after()}` : m.login_locked_sr()) : '',
+  );
+  /** "Verify" is greyed out until every box is filled, and while locked. */
+  codeReady = $derived(
+    !this.codeLocked && (this.view === 'backup' ? this.bc.replace('-', '').length === 8 : this.otp.length === 6),
   );
 
   /** "You’ve been signed out on all devices." after "Password changed". */
@@ -236,22 +295,10 @@ export class LoginFlow {
    * A request is running: changes to another step wait for the
    * response (otherwise it would change something on the server that the page no longer shows).
    */
-  busy = $derived(this.loading || this.otpLoading || this.bcLoading || this.fgLoading || this.npLoading);
+  busy = $derived(this.loading || this.codeLoading || this.fgLoading || this.npLoading);
 
   /** Address the link went to: "Check your inbox" names it and "Resend" sends it again (the field may change meanwhile). */
   sentTo = $state('');
-
-  /**
-   * "Hello, ‹name›": first name from the account of the response; without a name, the
-   * part of the identifier before the "@".
-   */
-  greetName = $derived.by(() => {
-    const first = this.user?.display_name.trim().split(/\s+/)[0];
-    if (first) return first;
-    const id = this.ident.trim();
-    const local = id.split('@')[0] || id;
-    return local ? local.charAt(0).toUpperCase() + local.slice(1) : '';
-  });
 
   // ---- Route ----
 
@@ -260,8 +307,12 @@ export class LoginFlow {
    * step if it is not open yet.
    */
   route(to: LoginRoute): void {
-    // Back in the browser during "Hello": the new session does not apply (like "Back to sign-in").
-    if (this.done && !this.leaveDone()) return;
+    // Signed in: the page is leaving; should the account not load, this route applies then.
+    if (this.signingIn) {
+      this.routeWhileSigningIn = to;
+      return;
+    }
+    // A route that stays on the sign-in keeps a pending account retry; leaving for another flow ends it.
     if (to.kind === 'newpw') {
       if (!LINK_VIEWS.includes(this.view) || to.token !== this.token) this.openNewPw(to.token);
     } else if (to.kind === 'forgot') {
@@ -271,39 +322,77 @@ export class LoginFlow {
     }
   }
 
-  // ---- Step password ----
+  /** A fresh sign-in (`reauth=1`) of the signed-in account: straight to the password for its address. */
+  reauth(email: string): void {
+    this.ident = email;
+    this.view = 'login';
+  }
+
+  // ---- Step email ----
 
   editIdent(value: string): void {
     this.ident = value;
     this.idErr = null;
   }
 
+  /** "Continue": the address is only checked here; every address goes on to the password. */
+  submitEmail(): void {
+    const id = this.ident.trim();
+    // The server takes at most 254 bytes (umlauts count double).
+    const fits = new TextEncoder().encode(id).length <= 254;
+    this.idErr = !id ? 'required' : !isEmail(id) || !fits ? 'invalid' : null;
+    if (this.idErr) {
+      this.hooks.fail?.('id');
+      return;
+    }
+    this.ident = id;
+    this.toPassword();
+  }
+
+  // ---- Step password ----
+
   editPw(value: string): void {
     this.pw = value;
     this.pwErr = null;
+    this.expired = false;
+    this.pwNote = null;
   }
 
-  /** "Stay signed in"; fixed while the sign-in runs (the request already carries the choice "Hello" names). */
+  /** "Stay signed in"; fixed while the sign-in runs (the request already carries the choice). */
   toggleRemember(): void {
     if (this.loading) return;
     this.remember = !this.remember;
   }
 
+  /** "Change" and "Back": the email step, the address kept and the password dropped. */
+  toEmail(): void {
+    if (this.busy) return;
+    this.req++;
+    this.handoff = false;
+    this.view = 'email';
+    this.pw = '';
+    this.pwErr = null;
+    this.expired = false;
+    this.pwNote = null;
+    this.hooks.focus?.('id');
+  }
+
   async submit(): Promise<void> {
     if (this.loading || this.pwLocked) return;
-    const idErr = this.ident.trim() ? null : m.login_id_required();
-    const pwErr = !this.pw ? m.login_pw_required() : tooLong(this.pw) ? m.password_too_long() : null;
-    if (idErr || pwErr) {
-      this.idErr = idErr;
-      this.pwErr = pwErr;
-      this.authErr = false;
-      this.loginExpired = false;
-      this.hooks.fail?.(idErr ? 'id' : 'pw');
+    if (this.handoff) {
+      this.loading = true;
+      this.pwNote = null;
+      await this.finish();
+      return;
+    }
+    this.pwErr = !this.pw ? 'required' : tooLong(this.pw) ? 'too_long' : null;
+    this.expired = false;
+    this.pwNote = null;
+    if (this.pwErr) {
+      this.hooks.fail?.('pw');
       return;
     }
     this.loading = true;
-    this.authErr = false;
-    this.loginExpired = false;
     const req = ++this.req;
     try {
       const res = await api<LoginAnswer>('POST', 'auth/login', {
@@ -316,39 +405,39 @@ export class LoginFlow {
         if (res.status === 'ok') this.hooks.signOut?.();
         return;
       }
-      this.loading = false;
       if (res.status === 'ok') {
-        this.finish(res.user);
+        await this.finish();
         return;
       }
+      this.loading = false;
       this.view = 'otp';
-      this.otp = '';
-      this.otpErr = null;
+      this.pw = '';
+      this.clearCodes();
       this.stepAt = Date.now();
       this.hooks.focus?.('otp');
     } catch (error) {
       if (req !== this.req) return;
       this.loading = false;
       if (isApiError(error, 422, 'invalid_credentials')) {
-        // Locked accounts too, deliberately without a difference.
-        this.authErr = true;
+        // Unknown and locked accounts too, deliberately without a difference.
+        const left = remainingOf(error);
         this.pw = '';
+        this.pwNote = left === null ? { kind: 'server' } : { kind: 'wrong', left };
         this.hooks.fail?.('pw');
       } else if (isApiError(error, 429)) {
         this.pw = '';
         this.pwLockTotal = retryAfter(error);
         this.locks.start('pw', this.pwLockTotal);
-        this.hooks.fail?.('pw');
+        this.hooks.fail?.();
       } else if (isApiError(error, 422, 'invalid') && fieldsOf(error).password?.code === 'too_long') {
-        this.pwErr = m.password_too_long();
+        this.pwErr = 'too_long';
         this.hooks.fail?.('pw');
-      } else if (isApiError(error, 422, 'invalid') && fieldsOf(error).login?.code === 'too_long') {
-        // Over 254 bytes (umlauts count double): such an account does not exist.
-        this.authErr = true;
-        this.pw = '';
-        this.hooks.fail?.('pw');
+      } else if (error instanceof NetworkError && this.hooks.offline) {
+        this.hooks.offline();
       } else {
-        this.failed(error);
+        // Maintenance mode: only administrators sign in.
+        this.pwNote = isApiError(error, 503, 'maintenance') ? { kind: 'maintenance' } : { kind: 'server' };
+        this.hooks.fail?.();
       }
     }
   }
@@ -357,58 +446,64 @@ export class LoginFlow {
 
   editOtp(value: string): void {
     this.otp = formatOtp(value);
-    this.otpErr = null;
-    if (this.otp.length === 6) void this.submitOtp();
-  }
-
-  async submitOtp(): Promise<void> {
-    if (this.otpLoading || this.codeLocked) return;
-    if (this.otp.length < 6) {
-      this.otpErr = 'short';
-      this.hooks.fail?.('otp');
-      return;
-    }
-    this.otpLoading = true;
-    this.otpErr = null;
-    await this.sendCode('otp', 'auth/totp', this.otp);
+    this.codeNote = null;
   }
 
   editBc(value: string): void {
     this.bc = formatRecovery(value);
-    this.bcErr = null;
-    if (this.bc.length === 9) void this.submitBc();
+    this.codeNote = null;
   }
 
-  async submitBc(): Promise<void> {
-    if (this.bcLoading || this.codeLocked) return;
-    if (this.bc.replace('-', '').length < 8) {
-      this.bcErr = 'short';
-      this.hooks.fail?.('bc');
+  /** "Verify": greyed out until every box is filled; Enter then only moves the focus to the boxes. */
+  async submitCode(): Promise<void> {
+    if (this.codeLoading || this.codeLocked) return;
+    if (this.handoff) {
+      this.codeLoading = true;
+      this.codeNote = null;
+      await this.finish();
       return;
     }
-    this.bcLoading = true;
-    this.bcErr = null;
-    await this.sendCode('bc', 'auth/recovery', this.bc);
+    const kind = this.view === 'backup' ? 'bc' : 'otp';
+    if (!this.codeReady) {
+      this.hooks.missing?.(kind);
+      return;
+    }
+    this.codeLoading = true;
+    this.codeNote = null;
+    const req = ++this.req;
+    const path = kind === 'otp' ? 'auth/totp' : 'auth/recovery';
+    try {
+      await api<{ status: 'ok'; user: SignedInUser }>('POST', path, { code: kind === 'otp' ? this.otp : this.bc });
+      if (req !== this.req) {
+        // Step left meanwhile: do not leave a created session behind.
+        this.hooks.signOut?.();
+        return;
+      }
+      await this.finish();
+    } catch (error) {
+      if (req !== this.req) return;
+      this.codeLoading = false;
+      this.codeFailed(kind, error);
+    }
   }
 
-  /** "Use a recovery code". */
-  useBackup(): void {
-    if (!this.busy) this.switchCode('backup');
+  /** "Use a recovery code" and "Use the code from your app". */
+  switchCode(): void {
+    if (this.busy) return;
+    this.req++;
+    const view = this.view === 'backup' ? 'otp' : 'backup';
+    this.clearCodes();
+    this.view = view;
+    this.hooks.focus?.(view === 'otp' ? 'otp' : 'bc');
   }
 
-  /** "Use a code from the app". */
-  useApp(): void {
-    if (!this.busy) this.switchCode('otp');
-  }
-
-  /** "Back to sign-in" from a code step: identifier stays, password empty. */
+  /** "Back" from a code step: the password step, address kept, password empty. */
   leaveOtp(): void {
     if (this.busy) return;
     this.req++;
+    this.handoff = false;
     this.clearCodes();
-    this.view = 'login';
-    this.pw = '';
-    this.hooks.focus?.('pw');
+    this.toPassword();
   }
 
   // ---- Reset password ----
@@ -417,13 +512,14 @@ export class LoginFlow {
   openForgot(): void {
     if (this.busy) return;
     this.req++;
+    this.handoff = false;
     this.view = 'forgot';
     this.fgErr = null;
     this.fgLoading = false;
-    this.authErr = false;
-    this.loginExpired = false;
     this.idErr = null;
     this.pwErr = null;
+    this.expired = false;
+    this.pwNote = null;
     this.hooks.focus?.('fg');
     this.hooks.navigate?.('forgot');
   }
@@ -576,13 +672,13 @@ export class LoginFlow {
 
   /** "Go to sign-in" after "Password changed": fields empty. */
   pwDoneLogin(): void {
-    this.view = 'login';
+    this.view = 'email';
     this.ident = '';
     this.pw = '';
     this.idErr = null;
     this.pwErr = null;
-    this.authErr = false;
-    this.loginExpired = false;
+    this.expired = false;
+    this.pwNote = null;
     this.hooks.focus?.('id');
     this.hooks.navigate?.('login');
   }
@@ -599,180 +695,147 @@ export class LoginFlow {
     this.hooks.navigate?.('forgot');
   }
 
-  // ---- Signed in ----
+  // ---- Leaving ----
 
   /**
-   * "Back to sign-in" below "Hello, ‹name›": the session already exists,
-   * it ends again (otherwise one would be signed in despite the form).
-   */
-  reset(): void {
-    if (!this.leaveDone()) return;
-    this.pw = '';
-    this.authErr = false;
-    this.hooks.focus?.('pw');
-  }
-
-  /**
-   * When leaving the page: stop clocks and timers, discard responses of
-   * running requests (a created session is signed out).
+   * When leaving the page: stop clocks, discard responses of running
+   * requests (a created session is signed out).
    */
   dispose(): void {
     this.req++;
     this.locks.stop();
-    if (this.done && !this.signingIn) this.leaveDone();
-    clearTimeout(this.doneTimer);
   }
 
   // ---- Internal ----
 
-  private finish(user: SignedInUser): void {
-    this.loading = this.otpLoading = this.bcLoading = false;
-    this.user = user;
-    this.done = true;
-    this.view = 'login';
-    this.pw = '';
-    this.clearCodes();
-    clearTimeout(this.doneTimer);
-    this.doneTimer = setTimeout(() => void this.signIn(), DONE_MS);
-  }
-
-  /** After "Hello": load settings and account; if that fails, back to the form with a toast. */
-  private async signIn(): Promise<void> {
+  /**
+   * Signed in: the step stays busy ("Signing in …", "Checking …") while account and settings load and the page
+   * leaves for the home page or `next`. If that fails, the step is usable again with "Something went wrong".
+   */
+  private async finish(): Promise<void> {
     this.signingIn = true;
+    this.handoff = false;
+    this.routeWhileSigningIn = null;
     const ok = (await this.hooks.signedIn?.()) ?? true;
-    // Signed in: the page goes to the home page, "Hello" stays until then (also on teardown).
     if (ok) return;
     this.signingIn = false;
-    this.done = false;
-    this.user = null;
-    this.hooks.error?.(m.error_cookie());
-    this.hooks.focus?.(this.ident.trim() ? 'pw' : 'id');
+    this.loading = false;
+    this.codeLoading = false;
+    // The session exists: trying again loads the account, it sends nothing again.
+    this.handoff = true;
+    if (this.view === 'login') this.pwNote = { kind: 'server' };
+    else this.codeNote = { kind: 'server' };
+    const to = this.routeWhileSigningIn;
+    this.routeWhileSigningIn = null;
+    if (to) this.route(to);
+    else this.hooks.fail?.();
   }
 
-  /**
-   * Leaves "Hello" and signs out the new session; `false` if account and
-   * settings are already being loaded (then the page goes to the home page right away).
-   */
-  private leaveDone(): boolean {
-    if (this.signingIn) return false;
-    clearTimeout(this.doneTimer);
-    this.done = false;
-    this.user = null;
-    this.hooks.signOut?.();
-    return true;
-  }
-
-  private async sendCode(kind: 'otp' | 'bc', path: string, code: string): Promise<void> {
-    const req = ++this.req;
-    try {
-      const res = await api<{ status: 'ok'; user: SignedInUser }>('POST', path, { code });
-      if (req !== this.req) {
-        // Step left meanwhile: do not leave a created session behind.
-        this.hooks.signOut?.();
-        return;
-      }
-      this.finish(res.user);
-    } catch (error) {
-      if (req !== this.req) return;
-      this.codeFailed(kind, error);
-    }
-  }
-
-  /** Responses of the code steps (`codeRes`): 429 locks both, `code_used` does not count. */
+  /** Answers of the code steps: 429 locks both kinds, `code_used` does not count, an expired step needs the password. */
   private codeFailed(kind: 'otp' | 'bc', error: unknown): void {
-    this.otpLoading = this.bcLoading = false;
-    const field: Field = kind;
-    if (isApiError(error, 422, 'login_expired')) {
-      this.toLogin();
-      this.loginExpired = true;
+    if (isApiError(error, 422, 'login_expired') || isApiError(error, 422, 'invalid_credentials')) {
+      this.clearCodes();
       this.stepAt = 0;
+      this.toPassword();
+      this.expired = true;
       return;
     }
     if (isApiError(error, 429)) {
-      this.setCode(kind, '', null);
+      this.setCode(kind, '');
       this.codeLockTotal = retryAfter(error);
       this.locks.start('code', this.codeLockTotal);
       this.hooks.fail?.();
       return;
     }
     if (isApiError(error, 422, 'code_used')) {
-      this.setCode(kind, '', kind === 'otp' ? 'used' : 'invalid');
-      this.hooks.fail?.(field);
+      this.setCode(kind, '');
+      // A used recovery code is wrong for the sign-in; it uses up no attempt, the server names those left.
+      const left = remainingOf(error);
+      this.codeNote = kind === 'otp' ? { kind: 'used' } : left === null ? { kind: 'server' } : { kind: 'bad', left };
+      this.hooks.fail?.(kind);
       return;
     }
     if (isApiError(error, 422, 'invalid_code')) {
-      this.setCode(kind, '', 'invalid');
-      this.hooks.fail?.(field);
+      const left = remainingOf(error);
+      this.setCode(kind, '');
+      this.codeNote = left === null ? { kind: 'server' } : { kind: 'bad', left };
+      this.hooks.fail?.(kind);
       return;
     }
-    this.failed(error);
-  }
-
-  private setCode(kind: 'otp' | 'bc', value: string, err: 'invalid' | 'used' | null): void {
-    if (kind === 'otp') {
-      this.otp = value;
-      this.otpErr = err;
-    } else {
-      this.bc = value;
-      this.bcErr = err === 'used' ? 'invalid' : err;
+    if (error instanceof NetworkError && this.hooks.offline) {
+      this.hooks.offline();
+      return;
     }
+    this.codeNote = { kind: 'server' };
+    this.hooks.fail?.();
   }
 
-  private switchCode(view: 'otp' | 'backup'): void {
-    this.req++;
-    this.clearCodes();
-    this.view = view;
-    this.hooks.focus?.(view === 'otp' ? 'otp' : 'bc');
+  private setCode(kind: 'otp' | 'bc', value: string): void {
+    if (kind === 'otp') this.otp = value;
+    else this.bc = value;
   }
 
   private clearCodes(): void {
     this.otp = '';
-    this.otpErr = null;
-    this.otpLoading = false;
     this.bc = '';
-    this.bcErr = null;
-    this.bcLoading = false;
+    this.codeNote = null;
+    this.codeLoading = false;
   }
 
-  /** Step password without a route change (back in the browser, expired intermediate step). */
+  /** The password step (from the email step, back from a code step, an expired intermediate step). */
+  private toPassword(): void {
+    this.view = 'login';
+    this.pw = '';
+    this.pwErr = null;
+    this.expired = false;
+    this.pwNote = null;
+    this.hooks.focus?.('pw');
+  }
+
+  /** Back to the sign-in without a route change (back in the browser, "Back to sign-in" of the reset steps). */
   private toLogin(): void {
     this.req++;
     // A sign-in left running on another route no longer answers here (its session is signed out on arrival).
     this.loading = false;
     this.clearCodes();
-    if (this.view === 'otp' || this.view === 'backup') this.pw = '';
-    this.view = 'login';
     this.fgLoading = false;
     this.fgErr = null;
     this.clearNp();
     this.npLoading = false;
-    this.hooks.focus?.(this.ident.trim() ? 'pw' : 'id');
+    // With an address the password step, otherwise the address.
+    if (isEmail(this.ident.trim())) {
+      this.toPassword();
+    } else {
+      this.view = 'email';
+      this.pw = '';
+      this.hooks.focus?.('id');
+    }
   }
 
   /** `/login/forgot` directly (`openFgDirect`): field empty. */
   private openFgDirect(): void {
     this.req++;
+    this.handoff = false;
     this.view = 'forgot';
     this.ident = '';
     this.fgErr = null;
     this.fgLoading = false;
-    this.authErr = false;
-    this.loginExpired = false;
     this.idErr = null;
     this.pwErr = null;
+    this.expired = false;
+    this.pwNote = null;
     this.loading = false;
-    this.done = false;
     this.hooks.focus?.('fg');
   }
 
   private openNewPw(token: string): void {
     this.req++;
+    this.handoff = false;
     this.loading = false;
     this.token = token;
     this.view = 'newpw';
     this.clearNp();
     this.npLoading = false;
-    this.done = false;
     this.hooks.focus?.('np');
   }
 
@@ -818,8 +881,8 @@ export class LoginFlow {
   /** A lock has expired: notice gone, the field ready again. */
   private freed(kind: LockKind): void {
     if (kind === 'resend') this.rsLimit = false;
-    else if (kind === 'pw' && this.view === 'login' && !this.done) this.hooks.unlocked?.('pw');
-    else if (kind === 'code' && this.view === 'otp' && !this.done) this.hooks.unlocked?.('otp');
-    else if (kind === 'code' && this.view === 'backup' && !this.done) this.hooks.unlocked?.('bc');
+    else if (kind === 'pw' && this.view === 'login') this.hooks.unlocked?.('pw');
+    else if (kind === 'code' && this.view === 'otp') this.hooks.unlocked?.('otp');
+    else if (kind === 'code' && this.view === 'backup') this.hooks.unlocked?.('bc');
   }
 }

@@ -1,7 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/login.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
-import { DONE_MS, LoginFlow, formatOtp, formatRecovery, type Field } from '#lib/login.svelte.ts';
+import { LoginFlow, formatOtp, formatRecovery, lockTime, type Field } from '#lib/login.svelte.ts';
 
 const USER = { id: '01J', username: 'max', email: 'max@example.net', display_name: 'Max Example', role: 'user' };
 const TOKEN = 'a'.repeat(64);
@@ -28,10 +28,11 @@ function hooks() {
   };
 }
 
-/** Flow with identifier and password in the password step. */
+/** Flow in the password step with address and password. */
 function filled(h = hooks()) {
   const flow = new LoginFlow(h);
   flow.editIdent('max@example.net');
+  flow.submitEmail();
   flow.editPw('Safe-enough1');
   return { flow, h };
 }
@@ -51,6 +52,56 @@ describe('helpers', () => {
     expect(formatRecovery('abcd efgh x')).toBe('ABCD-EFGH');
     expect(formatRecovery('ab-c')).toBe('ABC');
   });
+
+  it('names a lock in seconds under a minute, otherwise in whole minutes', () => {
+    expect(lockTime(30)).toBe('30 s');
+    expect(lockTime(0.2)).toBe('1 s');
+    expect(lockTime(61)).toBe('2 min');
+    expect(lockTime(900)).toBe('15 min');
+  });
+});
+
+describe('step email', () => {
+  it('starts with the address and checks it here only, without a request', () => {
+    const h = hooks();
+    const { calls } = mockApi({});
+    const flow = new LoginFlow(h);
+    expect(flow.view).toBe('email');
+    flow.submitEmail();
+    expect(flow.idMsg).toBe('Enter your email address.');
+    expect(h.fail).toHaveBeenCalledWith('id');
+    flow.editIdent('max');
+    expect(flow.idMsg).toBe('');
+    flow.submitEmail();
+    expect(flow.idMsg).toBe('Enter a valid email address.');
+    expect(flow.view).toBe('email');
+    // More than the server's 254 bytes (umlauts count double), though under 254 characters.
+    flow.editIdent(`${'ä'.repeat(130)}@example.net`);
+    flow.submitEmail();
+    expect(flow.idMsg).toBe('Enter a valid email address.');
+    flow.editIdent('  max@example.net ');
+    flow.submitEmail();
+    expect(flow.view).toBe('login');
+    expect(flow.ident).toBe('max@example.net');
+    expect(h.focus).toHaveBeenLastCalledWith('pw');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('goes back from the password with the address kept and the password dropped', () => {
+    const { flow, h } = filled();
+    flow.toEmail();
+    expect(flow.view).toBe('email');
+    expect(flow.ident).toBe('max@example.net');
+    expect(flow.pw).toBe('');
+    expect(h.focus).toHaveBeenLastCalledWith('id');
+  });
+
+  it('starts a fresh sign-in at the password of the given account', () => {
+    const flow = new LoginFlow(hooks());
+    flow.reauth('max@example.net');
+    expect(flow.view).toBe('login');
+    expect(flow.ident).toBe('max@example.net');
+  });
 });
 
 describe('step password', () => {
@@ -59,7 +110,7 @@ describe('step password', () => {
     mockApi({
       'POST auth/login': [
         () => new Promise((resolve) => (answer = resolve)),
-        { status: 422, body: { error: 'invalid_credentials' } },
+        { status: 422, body: { error: 'invalid_credentials', remaining: 8 } },
       ],
       'POST auth/logout': [{ status: 204 }],
     });
@@ -69,88 +120,84 @@ describe('step password', () => {
     flow.route({ kind: 'newpw', token: 'tok' });
     flow.route({ kind: 'login' });
     expect(flow.loading).toBe(false);
+    expect(flow.view).toBe('login');
     // The late success of the left sign-in is signed out, not applied.
     answer({ status: 200, body: { status: 'ok', user: USER } });
     await first;
     expect(h.signOut).toHaveBeenCalledOnce();
-    expect(flow.done).toBe(false);
+    expect(h.signedIn).not.toHaveBeenCalled();
     flow.editPw('Safe-enough1');
     await flow.submit();
-    expect(flow.authErr).toBe(true);
+    expect(flow.pwNoteText).toBe('Email address or password is incorrect – 8 attempts left.');
   });
 
-  it('requires identifier and password before asking', async () => {
+  it('requires the password before asking, and one that fits', async () => {
     const h = hooks();
     const { calls } = mockApi({});
-    const flow = new LoginFlow(h);
+    const { flow } = filled(h);
+    flow.editPw('');
     await flow.submit();
-    expect(flow.idErr).toBe('Please enter your email address or username.');
-    expect(flow.pwErr).toBe('Please enter your password.');
-    expect(h.fail).toHaveBeenCalledWith('id');
-    flow.editIdent('max');
-    expect(flow.idErr).toBeNull();
-    flow.editPw('é'.repeat(513));
-    await flow.submit();
-    expect(flow.pwErr).toBe('The password is too long.');
+    expect(flow.pwMsg).toBe('Enter your password.');
     expect(h.fail).toHaveBeenLastCalledWith('pw');
+    flow.editPw('é'.repeat(513));
+    expect(flow.pwMsg).toBe('');
+    await flow.submit();
+    expect(flow.pwMsg).toBe('The password is too long.');
     expect(calls).toHaveLength(0);
   });
 
-  it('reports wrong credentials and clears the password', async () => {
-    const { calls } = mockApi({ 'POST auth/login': [{ status: 422, body: { error: 'invalid_credentials' } }] });
+  it('names the attempts left on wrong credentials and clears the password', async () => {
+    const { calls } = mockApi({
+      'POST auth/login': [
+        { status: 422, body: { error: 'invalid_credentials', remaining: 4 } },
+        { status: 422, body: { error: 'invalid_credentials', remaining: 1 } },
+      ],
+    });
     const { flow, h } = filled();
-    flow.toggleRemember();
     await flow.submit();
-    expect(calls[0]?.body).toEqual({ login: 'max@example.net', password: 'Safe-enough1', remember: false });
-    expect(flow.authErr).toBe(true);
+    expect(calls[0]!.body).toEqual({ login: 'max@example.net', password: 'Safe-enough1', remember: true });
     expect(flow.pw).toBe('');
-    expect(flow.ident).toBe('max@example.net');
-    expect(h.fail).toHaveBeenCalledWith('pw');
+    expect(flow.pwNoteText).toBe('Email address or password is incorrect – 4 attempts left.');
+    expect(h.fail).toHaveBeenLastCalledWith('pw');
+    flow.editPw('x');
+    expect(flow.pwNoteText).toBe('');
+    await flow.submit();
+    expect(flow.pwNoteText).toBe('Email address or password is incorrect – 1 attempt left.');
   });
 
-  it('locks after 429 with a countdown, the fields stay editable', async () => {
+  it('locks after 429 with a ticking time, then frees the field', async () => {
     vi.useFakeTimers();
     mockApi({ 'POST auth/login': [{ status: 429, body: { error: 'rate_limited', retry_after: 300 } }] });
     const { flow, h } = filled();
     await flow.submit();
     expect(flow.pwLocked).toBe(true);
-    expect(flow.pwLockText).toBe('Try again in 5 minutes.');
-    // The lock bar: full at the answer, empty at `retry_after`.
-    expect(flow.pwLock).toEqual({ left: 300, total: 300 });
-    expect(flow.authErr).toBe(false);
     expect(flow.pw).toBe('');
-    expect(h.fail).toHaveBeenCalledWith('pw');
-    flow.editPw('once-more');
-    expect(flow.pw).toBe('once-more');
-    // Locked: a submit sends nothing.
+    expect(flow.pwNoteText).toBe('Too many attempts – try again in 5 min.');
+    vi.advanceTimersByTime(271_000);
+    expect(flow.pwNoteText).toBe('Too many attempts – try again in 29 s.');
+    // Locked: no request.
+    flow.editPw('again');
     await flow.submit();
-    expect(flow.loading).toBe(false);
-    vi.advanceTimersByTime(275_000);
-    expect(flow.pwLockText).toBe('Try again in 25 seconds.');
-    expect(flow.pwLock).toEqual({ left: 25, total: 300 });
-    expect(h.unlocked).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(25_000);
+    vi.advanceTimersByTime(30_000);
     expect(flow.pwLocked).toBe(false);
-    expect(flow.pwLock).toBeNull();
-    expect(flow.pwLockText).toBe('');
-    // Ran out: the message goes and the password field may take the focus.
+    expect(flow.pwNoteText).toBe('');
     expect(h.unlocked).toHaveBeenCalledWith('pw');
+    flow.dispose();
   });
 
   it('keeps “Stay signed in” while the sign-in runs', async () => {
-    let answer: (value: { body: unknown }) => void = () => undefined;
+    let answer: (a: { status: number; body: unknown }) => void = () => {};
     mockApi({ 'POST auth/login': [() => new Promise((resolve) => (answer = resolve))] });
     const { flow } = filled();
-    const sent = flow.submit();
-    flow.toggleRemember();
-    expect(flow.remember).toBe(true);
-    answer({ body: { status: 'ok', user: USER } });
-    await sent;
-    expect(flow.done).toBe(true);
-    expect(flow.remember).toBe(true);
-    flow.reset();
     flow.toggleRemember();
     expect(flow.remember).toBe(false);
+    const run = flow.submit();
+    flow.toggleRemember();
+    expect(flow.remember).toBe(false);
+    answer({ status: 422, body: { error: 'invalid_credentials', remaining: 9 } });
+    await run;
+    flow.toggleRemember();
+    expect(flow.remember).toBe(true);
   });
 
   it('shows “No connection” without an answer, everything typed stays', async () => {
@@ -158,202 +205,108 @@ describe('step password', () => {
     const { flow, h } = filled();
     await flow.submit();
     expect(h.offline).toHaveBeenCalledOnce();
-    expect(h.error).not.toHaveBeenCalled();
-    expect(flow.loading).toBe(false);
-    expect(flow.ident).toBe('max@example.net');
     expect(flow.pw).toBe('Safe-enough1');
-    expect(flow.authErr).toBe(false);
+    expect(flow.pwNoteText).toBe('');
   });
 
-  it('says that only administrators sign in during maintenance', async () => {
+  it('says in place that only administrators sign in during maintenance', async () => {
     mockApi({ 'POST auth/login': [{ status: 503, body: { error: 'maintenance' } }] });
     const { flow, h } = filled();
     await flow.submit();
-    expect(h.error).toHaveBeenCalledWith(
+    expect(flow.pwNoteText).toBe(
       'Maintenance is under way: only administrators can sign in right now. Please try again later.',
     );
-    expect(flow.pw).toBe('Safe-enough1');
+    expect(h.error).not.toHaveBeenCalled();
   });
 
-  it('reports a busy server as an error toast, the input stays', async () => {
+  it('shows other answers as “Something went wrong” in place, the input stays', async () => {
     mockApi({ 'POST auth/login': [{ status: 503, body: { error: 'busy' } }] });
     const { flow, h } = filled();
     await flow.submit();
-    expect(h.error).toHaveBeenCalledWith('That didn’t work. Please try again.');
-    expect(h.offline).not.toHaveBeenCalled();
+    expect(flow.pwNoteText).toBe('Something went wrong. Please try again.');
     expect(flow.pw).toBe('Safe-enough1');
+    expect(h.fail).toHaveBeenLastCalledWith();
+    expect(h.error).not.toHaveBeenCalled();
   });
 
-  it('clears the failed and expired notices on a rejected submit', async () => {
-    mockApi({ 'POST auth/login': [{ status: 422, body: { error: 'invalid_credentials' } }] });
-    const { flow } = filled();
-    await flow.submit();
-    expect(flow.authErr).toBe(true);
-    flow.loginExpired = true;
-    // Typing keeps the messages until the next submit.
-    flow.editIdent('');
-    expect(flow.authErr).toBe(true);
-    await flow.submit();
-    expect(flow.authErr).toBe(false);
-    expect(flow.loginExpired).toBe(false);
-    expect(flow.idErr).toBe('Please enter your email address or username.');
-    expect(flow.pwErr).toBe('Please enter your password.');
-  });
-
-  it('shows “Hello, ‹first name›” and reports the sign-in afterwards', async () => {
-    vi.useFakeTimers();
+  it('stays busy after the sign-in until the page leaves', async () => {
     mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
     const { flow, h } = filled();
     await flow.submit();
-    expect(flow.done).toBe(true);
-    expect(flow.greetName).toBe('Max');
-    expect(flow.pw).toBe('');
-    vi.advanceTimersByTime(DONE_MS - 1);
-    expect(h.signedIn).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
     expect(h.signedIn).toHaveBeenCalledOnce();
-  });
-
-  it('“Back to sign-in” after sign-in ends the new session', async () => {
-    vi.useFakeTimers();
-    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
-    const { flow, h } = filled();
-    await flow.submit();
-    flow.reset();
-    expect(flow.done).toBe(false);
-    expect(h.signOut).toHaveBeenCalledOnce();
-    // The form with the identifier, the password cleared, the focus in the password field.
-    expect(flow.view).toBe('login');
-    expect(flow.ident).toBe('max@example.net');
-    expect(flow.pw).toBe('');
-    expect(h.focus).toHaveBeenLastCalledWith('pw');
-    vi.advanceTimersByTime(DONE_MS);
-    expect(h.signedIn).not.toHaveBeenCalled();
-  });
-
-  it('ends the new session also on “Back” in the browser during “Hello”', async () => {
-    vi.useFakeTimers();
-    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
-    const { flow, h } = filled();
-    await flow.submit();
+    expect(flow.loading).toBe(true);
+    expect(flow.busy).toBe(true);
+    // Back in the browser meanwhile: the page is leaving anyway.
     flow.route({ kind: 'forgot' });
-    expect(flow.done).toBe(false);
+    expect(flow.view).toBe('login');
+  });
+
+  it('is usable again with “Something went wrong” if the account is not signed in afterwards', async () => {
+    const { calls } = mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce(false);
+    const { flow } = filled(h);
+    await flow.submit();
+    expect(flow.loading).toBe(false);
+    expect(flow.pwNoteText).toBe('Something went wrong. Please try again.');
+    // Signed in at the server already: "Sign in" loads the account again, it sends nothing again.
+    await flow.submit();
+    expect(calls).toHaveLength(1);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the account retry when a route that came in meanwhile stays on the sign-in', async () => {
+    const { calls } = mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
+    const h = hooks();
+    let done: (ok: boolean) => void = () => {};
+    h.signedIn.mockImplementationOnce(() => new Promise((resolve) => (done = resolve)));
+    const { flow } = filled(h);
+    const run = flow.submit();
+    await vi.waitFor(() => expect(h.signedIn).toHaveBeenCalled());
+    // Forward to /login/forgot and back: the last route is the sign-in's own.
+    flow.route({ kind: 'forgot' });
+    flow.route({ kind: 'login' });
+    done(false);
+    await run;
+    expect(flow.view).toBe('login');
+    await flow.submit();
+    expect(calls).toHaveLength(1);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies a route that came in while the account loaded, if it does not load', async () => {
+    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
+    const h = hooks();
+    let done: (ok: boolean) => void = () => {};
+    h.signedIn.mockImplementationOnce(() => new Promise((resolve) => (done = resolve)));
+    const { flow } = filled(h);
+    const run = flow.submit();
+    await vi.waitFor(() => expect(h.signedIn).toHaveBeenCalled());
+    flow.route({ kind: 'forgot' });
+    expect(flow.view).toBe('login');
+    done(false);
+    await run;
     expect(flow.view).toBe('forgot');
-    expect(h.signOut).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(DONE_MS);
-    expect(h.signedIn).not.toHaveBeenCalled();
-  });
-
-  it('keeps “Hello” as soon as account and settings load', async () => {
-    vi.useFakeTimers();
-    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
-    const h = hooks();
-    let loaded: (ok: boolean) => void = () => undefined;
-    h.signedIn.mockImplementation(() => new Promise<boolean>((resolve) => (loaded = resolve)));
-    const { flow } = filled(h);
-    await flow.submit();
-    vi.advanceTimersByTime(DONE_MS);
-    expect(h.signedIn).toHaveBeenCalledOnce();
-    flow.reset();
-    flow.route({ kind: 'forgot' });
-    flow.dispose();
-    expect(flow.done).toBe(true);
-    expect(h.signOut).not.toHaveBeenCalled();
-    loaded(true);
-  });
-
-  it('goes back to the form and names cookies if the account is not signed in afterwards', async () => {
-    vi.useFakeTimers();
-    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
-    const h = hooks();
-    h.signedIn.mockResolvedValue(false);
-    const { flow } = filled(h);
-    await flow.submit();
-    await vi.advanceTimersByTimeAsync(DONE_MS);
-    expect(flow.done).toBe(false);
-    expect(flow.view).toBe('login');
-    expect(h.error).toHaveBeenCalledWith('Couldn’t sign in. Allow cookies for this site and try again.');
-    expect(flow.ident).toBe('max@example.net');
-    expect(h.focus).toHaveBeenLastCalledWith('pw');
-  });
-
-  it('greets with the part before the “@” without a name', async () => {
-    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: { ...USER, display_name: '  ' } } }] });
-    const { flow } = filled();
-    await flow.submit();
-    expect(flow.greetName).toBe('Max');
-    flow.reset();
-    flow.editIdent('anna');
-    expect(flow.greetName).toBe('Anna');
-  });
-
-  it('signs out a session whose response only arrives after leaving', async () => {
-    let answer: (value: { body: unknown }) => void = () => undefined;
-    mockApi({ 'POST auth/login': [() => new Promise((resolve) => (answer = resolve))] });
-    const { flow, h } = filled();
-    const pending = flow.submit();
-    flow.dispose();
-    answer({ body: { status: 'ok', user: USER } });
-    await pending;
-    expect(flow.done).toBe(false);
-    expect(h.signOut).toHaveBeenCalledOnce();
   });
 
   it('does not change the step while a request is running', async () => {
-    let answer: (value: { status: number; body: unknown }) => void = () => undefined;
+    let answer: (a: { status: number; body: unknown }) => void = () => {};
     mockApi({ 'POST auth/login': [() => new Promise((resolve) => (answer = resolve))] });
-    const { flow, h } = filled();
-    const pending = flow.submit();
-    expect(flow.busy).toBe(true);
+    const { flow } = filled();
+    const run = flow.submit();
+    flow.toEmail();
     flow.openForgot();
     expect(flow.view).toBe('login');
-    expect(h.navigate).not.toHaveBeenCalled();
-    answer({ status: 422, body: { error: 'invalid_credentials' } });
-    await pending;
-    expect(flow.authErr).toBe(true);
+    answer({ status: 422, body: { error: 'invalid_credentials', remaining: 9 } });
+    await run;
   });
 
-  it('names a too long identifier like wrong credentials', async () => {
-    mockApi({
-      'POST auth/login': [{ status: 422, body: { error: 'invalid', fields: { login: { code: 'too_long' } } } }],
-    });
-    const { flow } = filled();
-    await flow.submit();
-    expect(flow.authErr).toBe(true);
-    expect(flow.pw).toBe('');
-  });
-
-  it('names the part of the identifier before the "@" without a display name', async () => {
-    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: { ...USER, display_name: '' } } }] });
-    const { flow } = filled();
-    await flow.submit();
-    expect(flow.greetName).toBe('Max');
-    flow.dispose();
-  });
-
-  it('goes to the code step with active multi-factor', async () => {
+  it('goes to the code step with active multi-factor, the password dropped', async () => {
     const { flow, h } = await atCode();
     expect(flow.view).toBe('otp');
-    expect(flow.stepAt).toBeGreaterThan(0);
-    expect(h.focus).toHaveBeenCalledWith('otp');
-  });
-
-  it('reports other errors via toast, without a connection with its own text', async () => {
-    mockApi({ 'POST auth/login': [{ status: 500, body: {} }] });
-    const { flow, h } = filled();
-    await flow.submit();
-    expect(h.error).toHaveBeenCalledWith('That didn’t work. Please try again.');
+    expect(flow.pw).toBe('');
     expect(flow.loading).toBe(false);
-    // Without a server response (`fetch` fails) and without "No connection" on the page: its own text.
-    const rest: Partial<ReturnType<typeof hooks>> = hooks();
-    delete rest.offline;
-    const bare = new LoginFlow(rest);
-    bare.editIdent('max');
-    bare.editPw('Safe-enough1');
-    mockApi({});
-    await bare.submit();
-    expect(rest.error).toHaveBeenLastCalledWith('No connection. Please try again.');
-    expect(bare.loading).toBe(false);
+    expect(h.focus).toHaveBeenLastCalledWith('otp');
   });
 });
 
@@ -391,74 +344,100 @@ describe('resend', () => {
 });
 
 describe('steps code and recovery code', () => {
-  it('requires six digits and sends by itself on the sixth', async () => {
+  it('keeps “Verify” greyed out until every box is filled; Enter then only moves to the boxes', async () => {
     const { flow, h } = await atCode();
     const { calls } = mockApi({ 'POST auth/totp': [{ body: { status: 'ok', user: USER } }] });
-    await flow.submitOtp();
-    expect(flow.otpErr).toBe('short');
-    expect(h.fail).toHaveBeenCalledWith('otp');
-    flow.editOtp('12a345');
+    flow.editOtp('12 34 5');
     expect(flow.otp).toBe('12345');
+    expect(flow.codeReady).toBe(false);
+    await flow.submitCode();
+    expect(h.missing).toHaveBeenCalledWith('otp');
     expect(calls).toHaveLength(0);
+    // The sixth digit does not send by itself.
     flow.editOtp('123456');
-    await vi.waitFor(() => expect(flow.done).toBe(true));
-    expect(calls[0]?.body).toEqual({ code: '123456' });
-    flow.dispose();
+    expect(flow.codeReady).toBe(true);
+    expect(calls).toHaveLength(0);
+    await flow.submitCode();
+    expect(calls[0]!.body).toEqual({ code: '123456' });
+    expect(h.signedIn).toHaveBeenCalledOnce();
+    expect(flow.codeLoading).toBe(true);
   });
 
-  it('reports wrong and already used codes', async () => {
+  it('names the attempts left on a wrong code and a used code by itself', async () => {
     const { flow, h } = await atCode();
     mockApi({
       'POST auth/totp': [
-        { status: 422, body: { error: 'invalid_code' } },
+        { status: 422, body: { error: 'invalid_code', remaining: 3 } },
         { status: 422, body: { error: 'code_used' } },
       ],
     });
     flow.editOtp('111111');
-    await vi.waitFor(() => expect(flow.otpErr).toBe('invalid'));
+    await flow.submitCode();
     expect(flow.otp).toBe('');
+    expect(flow.codeNoteText).toBe('Invalid code – 3 attempts left.');
     expect(h.fail).toHaveBeenLastCalledWith('otp');
     flow.editOtp('222222');
-    await vi.waitFor(() => expect(flow.otpErr).toBe('used'));
-    expect(flow.otp).toBe('');
+    expect(flow.codeNoteText).toBe('');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Code already used – wait for the next one in your app.');
   });
 
-  it('reports a used recovery code as invalid', async () => {
+  it('loads the account again after a code was accepted, without sending the code again', async () => {
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce(false);
+    const { flow } = await atCode(h);
+    const { calls } = mockApi({ 'POST auth/totp': [{ body: { status: 'ok', user: USER } }] });
+    flow.editOtp('123456');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Something went wrong. Please try again.');
+    await flow.submitCode();
+    expect(calls).toHaveLength(1);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('names the attempts left for a used recovery code', async () => {
     const { flow } = await atCode();
-    flow.useBackup();
-    expect(flow.view).toBe('backup');
-    const { calls } = mockApi({ 'POST auth/recovery': [{ status: 422, body: { error: 'code_used' } }] });
-    await flow.submitBc();
-    expect(flow.bcErr).toBe('short');
-    flow.editBc('abcd-efgh');
-    await vi.waitFor(() => expect(flow.bcErr).toBe('invalid'));
-    expect(calls[0]?.body).toEqual({ code: 'ABCD-EFGH' });
-    expect(flow.bc).toBe('');
+    flow.switchCode();
+    mockApi({ 'POST auth/recovery': [{ status: 422, body: { error: 'code_used', remaining: 3 } }] });
+    flow.editBc('ABCD-EFGH');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Invalid code – 3 attempts left.');
   });
 
-  it('locks both steps after 429; beyond the intermediate step from the start', async () => {
-    vi.useFakeTimers();
+  it('switches to the recovery code and back, the code cleared', async () => {
     const { flow, h } = await atCode();
-    mockApi({ 'POST auth/totp': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }] });
-    flow.editOtp('123456');
-    await vi.waitFor(() => expect(flow.codeLocked).toBe(true));
-    expect(flow.codeLockText).toBe('Try again in 15 minutes. After that, enter your password again.');
-    expect(flow.codeLock).toEqual({ left: 900, total: 900 });
+    flow.editOtp('123');
+    flow.switchCode();
+    expect(flow.view).toBe('backup');
     expect(flow.otp).toBe('');
-    // A code while locked sends nothing.
-    flow.editOtp('123456');
-    await flow.submitOtp();
-    expect(flow.otpLoading).toBe(false);
-    flow.useBackup();
+    expect(h.focus).toHaveBeenLastCalledWith('bc');
+    const { calls } = mockApi({
+      'POST auth/recovery': [{ status: 422, body: { error: 'invalid_code', remaining: 1 } }],
+    });
+    flow.editBc('abcd efgh');
+    expect(flow.bc).toBe('ABCD-EFGH');
+    expect(flow.codeReady).toBe(true);
+    await flow.submitCode();
+    expect(calls[0]!.body).toEqual({ code: 'ABCD-EFGH' });
+    expect(flow.codeNoteText).toBe('Invalid code – 1 attempt left.');
+    flow.switchCode();
+    expect(flow.view).toBe('otp');
+  });
+
+  it('locks both kinds after 429; beyond the intermediate step the password is needed again', async () => {
+    vi.useFakeTimers();
+    const { flow } = await atCode();
+    mockApi({ 'POST auth/totp': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }] });
+    flow.editOtp('111111');
+    await flow.submitCode();
     expect(flow.codeLocked).toBe(true);
-    vi.advanceTimersByTime(300_000);
-    expect(flow.codeLock).toEqual({ left: 600, total: 900 });
-    flow.useApp();
-    expect(h.unlocked).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(600_000);
-    expect(flow.codeLocked).toBe(false);
-    expect(flow.codeLock).toBeNull();
-    expect(h.unlocked).toHaveBeenLastCalledWith('otp');
+    expect(flow.codeReady).toBe(false);
+    expect(flow.codeNoteText).toBe('Too many attempts – try again in 15 min. Enter your password again afterwards.');
+    expect(flow.codeLockSr).toBe(
+      'Too many attempts. Entry is locked for a moment. Enter your password again afterwards.',
+    );
+    flow.switchCode();
+    expect(flow.codeLocked).toBe(true);
     flow.dispose();
   });
 
@@ -466,41 +445,48 @@ describe('steps code and recovery code', () => {
     vi.useFakeTimers();
     const { flow } = await atCode();
     mockApi({ 'POST auth/totp': [{ status: 429, body: { error: 'rate_limited', retry_after: 30 } }] });
-    flow.editOtp('654321');
-    await vi.waitFor(() => expect(flow.codeLocked).toBe(true));
-    expect(flow.codeLockText).toBe('Try again in 30 seconds.');
-    expect(flow.codeLock).toEqual({ left: 30, total: 30 });
+    flow.editOtp('111111');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Too many attempts – try again in 30 s.');
+    expect(flow.codeLockSr).toBe('Too many attempts. Entry is locked for a moment.');
     flow.dispose();
   });
 
-  it('goes back to the password with a notice on login_expired', async () => {
+  it('goes back to the password with “Sign-in expired” on login_expired', async () => {
     const { flow, h } = await atCode();
     mockApi({ 'POST auth/totp': [{ status: 422, body: { error: 'login_expired' } }] });
-    flow.editOtp('123456');
-    await vi.waitFor(() => expect(flow.view).toBe('login'));
-    expect(flow.loginExpired).toBe(true);
-    expect(flow.ident).toBe('max@example.net');
-    expect(flow.pw).toBe('');
+    flow.editOtp('111111');
+    await flow.submitCode();
+    expect(flow.view).toBe('login');
+    expect(flow.pwMsg).toBe('Sign-in expired – enter your password again.');
     expect(h.focus).toHaveBeenLastCalledWith('pw');
-    mockApi({ 'POST auth/login': [{ status: 422, body: { error: 'invalid_credentials' } }] });
-    flow.editPw('wrong');
-    await flow.submit();
-    expect(flow.loginExpired).toBe(false);
+    flow.editPw('a');
+    expect(flow.pwMsg).toBe('');
   });
 
-  it('“Back to sign-in” waits for the response of the code', async () => {
-    const { flow, h } = await atCode();
-    let answer: (value: { status: number; body: unknown }) => void = () => undefined;
+  it('shows other answers as “Something went wrong” under the boxes', async () => {
+    const { flow } = await atCode();
+    mockApi({ 'POST auth/totp': [{ status: 500, body: { error: 'internal' } }] });
+    flow.editOtp('111111');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Something went wrong. Please try again.');
+    expect(flow.otp).toBe('111111');
+  });
+
+  it('“Back” waits for the response of the code, then returns to the password', async () => {
+    const { flow } = await atCode();
+    let answer: (a: { status: number; body: unknown }) => void = () => {};
     mockApi({ 'POST auth/totp': [() => new Promise((resolve) => (answer = resolve))] });
-    flow.editOtp('123456');
+    flow.editOtp('111111');
+    const run = flow.submitCode();
     flow.leaveOtp();
-    flow.useBackup();
     expect(flow.view).toBe('otp');
-    answer({ status: 422, body: { error: 'invalid_code' } });
-    await vi.waitFor(() => expect(flow.otpErr).toBe('invalid'));
+    answer({ status: 422, body: { error: 'invalid_code', remaining: 4 } });
+    await run;
     flow.leaveOtp();
     expect(flow.view).toBe('login');
-    expect(h.focus).toHaveBeenLastCalledWith('pw');
+    expect(flow.ident).toBe('max@example.net');
+    expect(flow.pw).toBe('');
   });
 });
 
@@ -753,7 +739,7 @@ describe('set a new password', () => {
     expect([flow.np, flow.np2]).toEqual(['', '']);
     expect(h.passwordReset).toHaveBeenCalledOnce();
     flow.pwDoneLogin();
-    expect(flow.view).toBe('login');
+    expect(flow.view).toBe('email');
     expect(flow.ident).toBe('');
     expect(flow.pw).toBe('');
     expect(h.navigate).toHaveBeenCalledWith('login');
@@ -779,7 +765,7 @@ describe('set a new password', () => {
     answer({ body: { status: 'ok', sessions_ended: 1 } });
     await pending;
     expect(h.passwordReset).toHaveBeenCalledOnce();
-    expect(flow.view).toBe('login');
+    expect(flow.view).toBe('email');
   });
 
   it('shows “Link expired or invalid”, the passwords discarded, and requests a new one', async () => {
@@ -927,6 +913,6 @@ describe('set a new password', () => {
     expect(flow.token).toBe('b'.repeat(64));
     expect([flow.np, flow.np2]).toEqual(['', '']);
     flow.route({ kind: 'login' });
-    expect(flow.view).toBe('login');
+    expect(flow.view).toBe('email');
   });
 });

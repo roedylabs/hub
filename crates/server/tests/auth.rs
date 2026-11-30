@@ -73,7 +73,11 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
     ] {
         let reply = env.login(login, password).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{login}");
-        assert_eq!(reply.json(), json!({ "error": "invalid_credentials" }));
+        // One attempt of ten per spelling used up, for known and unknown input alike.
+        assert_eq!(
+            reply.json(),
+            json!({ "error": "invalid_credentials", "remaining": 9 })
+        );
         assert!(reply.cookie(session::COOKIE).is_none());
     }
     // Only known accounts in the audit log, never the input.
@@ -102,16 +106,39 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
 async fn wrong_passwords_lock_the_spelling() {
     let env = env().await;
     env.add_user("max", "max@example.com", Role::User).await;
-    for _ in 0..10 {
+    for left in (1..10).rev() {
         let reply = env.login("max", "Summer2026?").await;
         assert_eq!(reply.error(), "invalid_credentials");
+        assert_eq!(reply.json()["remaining"], left);
     }
+    // The tenth wrong password locks at once.
+    let reply = env.login("max", "Summer2026?").await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     let reply = env.login("MAX", PASSWORD).await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     assert!(reply.header("retry-after").is_some());
     // The address is another spelling with its own counter.
     let reply = env.login("max@example.com", PASSWORD).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}
+
+#[tokio::test]
+async fn the_lock_names_the_longest_wait_of_the_limits() {
+    let env = env().await;
+    for spelling in ["max", "eva"] {
+        for _ in 0..9 {
+            let reply = env.login(spelling, "Summer2026?").await;
+            assert_eq!(reply.error(), "invalid_credentials");
+        }
+    }
+    // The 19th wrong password from this address: one left for it, none for "max".
+    let reply = env.login("max", "Summer2026?").await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    // The 20th: the address and "eva" are locked; the answer names the longer wait (the account's five minutes).
+    let reply = env.login("eva", "Summer2026?").await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    let wait: u64 = reply.header("retry-after").unwrap().parse().unwrap();
+    assert!(wait > 60, "{wait}");
 }
 
 #[tokio::test]
@@ -201,9 +228,11 @@ async fn second_factor_with_codes_valid_once() {
     // The intermediate step is used up.
     assert_eq!(step(current.clone()).await.error(), "login_expired");
 
-    // The same code cannot sign in a second time.
+    // The same code cannot sign in a second time; it uses up no attempt.
     let again = env.login_with_code("max", &current).await;
     assert_eq!(again.error(), "code_used", "{}", again.body);
+    // One wrong code above: four left, the used one took none.
+    assert_eq!(again.json()["remaining"], 4);
     let method: String = env
         .sql(|c| {
             c.query_row(
@@ -222,12 +251,14 @@ async fn five_wrong_codes_lock_the_second_step() {
     let id = env.add_user("max", "max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
     let wrong = wrong_code(&secret);
-    for _ in 0..5 {
-        assert_eq!(
-            env.login_with_code("max", &wrong).await.error(),
-            "invalid_code"
-        );
+    for left in (1..5).rev() {
+        let reply = env.login_with_code("max", &wrong).await;
+        assert_eq!(reply.error(), "invalid_code");
+        assert_eq!(reply.json()["remaining"], left);
     }
+    // The fifth wrong code locks at once.
+    let reply = env.login_with_code("max", &wrong).await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     let reply = env.login_with_code("max", &code(&secret, 0)).await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 }

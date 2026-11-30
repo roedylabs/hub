@@ -16,6 +16,14 @@ vi.mock('$app/state', () => ({ page: nav.page }));
 
 const empty = createRawSnippet(() => ({ render: () => '<span></span>' }));
 
+/** The sign-in up to its password step (where "Forgot password?" is). */
+async function atPassword(path: string) {
+  const view = renderAt(path);
+  await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'alex@example.net' } });
+  await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  return view;
+}
+
 function renderAt(path: string, params: Record<string, string> = {}) {
   nav.page.url = new URL(`http://localhost${path}`);
   nav.page.params = params;
@@ -30,7 +38,7 @@ afterEach(() => {
 
 describe('Login routes', () => {
   it('selects the step by the address', () => {
-    expect(renderAt('/login').getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(renderAt('/login').getByRole('button', { name: 'Continue' })).toBeInTheDocument();
     expect(renderAt('/login/forgot').getByRole('heading', { name: 'Reset password' })).toBeInTheDocument();
     const token = 'd'.repeat(64);
     expect(
@@ -39,14 +47,14 @@ describe('Login routes', () => {
   });
 
   it('follows step changes with the address', async () => {
-    const view = renderAt('/login');
+    const view = await atPassword('/login');
     await fireEvent.click(view.getByRole('link', { name: 'Forgot password?' }));
     // Without resetting the focus (`reset: false`), otherwise it would go to <body>.
     expect(nav.goto).toHaveBeenCalledWith('/login/forgot', { reset: false });
   });
 
   it('keeps `next` and `reauth` on the way to "Reset password" and back', async () => {
-    const view = renderAt('/login?next=%2Fmail%2F');
+    const view = await atPassword('/login?next=%2Fmail%2F');
     await fireEvent.click(view.getByRole('link', { name: 'Forgot password?' }));
     expect(nav.goto).toHaveBeenCalledWith('/login/forgot?next=%2Fmail%2F', { reset: false });
   });
