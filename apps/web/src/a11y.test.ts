@@ -59,6 +59,7 @@ const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 afterEach(() => {
   setPhone(false);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   nav.goto.mockClear();
   session.config = null;
   session.user = null;
@@ -99,6 +100,64 @@ async function invite(step: 1 | 2 | 3 | 'expired') {
   await fireEvent.input(view.getByLabelText('Confirm password'), { target: { value: 'Safe-enough1' } });
   await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
   await view.findByLabelText('Verification code');
+  return view;
+}
+
+type Answer = { status?: number; body?: unknown };
+
+/**
+ * Password reset up to `step`: "Reset password" (with `answer` to "Send link", or an empty field sent), "Check your
+ * inbox" (with `answer` to "Resend"), "Set a new password" (with `answer` to "Save password"), "Password changed" or
+ * "Link expired or invalid".
+ */
+async function reset(
+  step: 'forgot' | 'forgot-empty' | 'sent' | 'newpw' | 'newpw-mismatch' | 'done' | 'linkbad',
+  answer?: Answer,
+) {
+  mockApi({
+    'POST auth/password/forgot': [{ status: 202 }, ...(answer ? [answer] : [])],
+    'GET auth/password/reset/tok': [
+      step === 'linkbad' ? { status: 422, body: { error: 'invalid_token' } } : { body: { email: 'max@example.com' } },
+    ],
+    'POST auth/password/reset/tok': [step === 'done' ? { body: { status: 'ok', sessions_ended: 1 } } : (answer ?? {})],
+  });
+  if (step === 'forgot' || step === 'forgot-empty' || step === 'sent') {
+    // "Resend" counts down 30 s first.
+    if (step === 'sent' && answer) vi.useFakeTimers({ shouldAdvanceTime: true });
+    if (step === 'forgot' && answer) {
+      mockApi({ 'POST auth/password/forgot': [answer] });
+    }
+    const view = login({ kind: 'forgot' }, 'http://localhost/login/forgot');
+    if (step === 'forgot' && !answer) return view;
+    if (step !== 'forgot-empty') {
+      await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'max@example.com' } });
+    }
+    await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
+    if (step === 'forgot-empty') return view;
+    if (step === 'forgot') {
+      await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).not.toBeNull());
+      return view;
+    }
+    await view.findByRole('heading', { name: 'Check your inbox' });
+    if (!answer) return view;
+    vi.advanceTimersByTime(30_000);
+    await fireEvent.click(await view.findByRole('button', { name: 'Resend' }));
+    await vi.waitFor(() => expect(view.container.querySelector('#si-sent')).not.toBeNull());
+    return view;
+  }
+  const view = login({ kind: 'newpw', token: 'tok' }, 'http://localhost/login/reset/tok');
+  if (step === 'linkbad') {
+    await view.findByRole('heading', { name: 'Link expired or invalid' });
+    return view;
+  }
+  if (step === 'newpw' && !answer) return view;
+  await fireEvent.input(view.getByLabelText('New password'), { target: { value: 'New-password-1' } });
+  const confirm = step === 'newpw-mismatch' ? 'New-password-2' : 'New-password-1';
+  await fireEvent.input(view.getByLabelText('Confirm password'), { target: { value: confirm } });
+  await fireEvent.click(view.getByRole('button', { name: 'Save password' }));
+  if (step === 'done') await view.findByRole('heading', { name: 'Password changed' });
+  else if (step === 'newpw')
+    await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).not.toBeNull());
   return view;
 }
 
@@ -315,11 +374,32 @@ const CASES: Case[] = [
       return Promise.resolve(login({ kind: 'login' }, 'http://localhost/login?reauth=1&next=%2Fmail%2F'));
     },
   ],
-  ['reset password', () => Promise.resolve(login({ kind: 'forgot' }, 'http://localhost/login/forgot'))],
+  ['reset password', () => reset('forgot')],
+  ['reset password: email missing', () => reset('forgot-empty')],
+  ['reset password: locked', () => reset('forgot', { status: 429, body: { error: 'rate_limited', retry_after: 360 } })],
+  ['reset password: server error', () => reset('forgot', { status: 500, body: { error: 'internal' } })],
   [
-    'set a new password',
-    () => Promise.resolve(login({ kind: 'newpw', token: 'tok' }, 'http://localhost/login/reset/tok')),
+    'reset password: no connection',
+    async () => {
+      const view = await reset('forgot');
+      window.dispatchEvent(new Event('offline'));
+      await view.findByRole('alertdialog');
+      return view;
+    },
   ],
+  ['check your inbox', () => reset('sent')],
+  ['check your inbox: sent again', () => reset('sent', { status: 202 })],
+  ['check your inbox: locked', () => reset('sent', { status: 429, body: { error: 'rate_limited', retry_after: 360 } })],
+  ['check your inbox: server error', () => reset('sent', { status: 500, body: { error: 'internal' } })],
+  ['set a new password', () => reset('newpw')],
+  ['set a new password: mismatch', () => reset('newpw-mismatch')],
+  [
+    'set a new password: locked',
+    () => reset('newpw', { status: 429, body: { error: 'rate_limited', retry_after: 900 } }),
+  ],
+  ['set a new password: server error', () => reset('newpw', { status: 500, body: { error: 'internal' } })],
+  ['password changed', () => reset('done')],
+  ['link expired or invalid', () => reset('linkbad')],
   ['invitation: welcome', () => invite(1)],
   ['invitation: account', () => invite(2)],
   ['invitation: authenticator app', () => invite(3)],

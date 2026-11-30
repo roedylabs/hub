@@ -62,7 +62,7 @@ describe('Login routes', () => {
   it('leads from /login/forgot to the home page when signed in', async () => {
     session.user = sessionOf({ id: '01J', email: 'alex@example.net', name: 'Alex Example' }).user;
     const view = renderAt('/login/forgot');
-    await fireEvent.click(view.getByRole('button', { name: 'Back to Roedy Hub' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     expect(nav.goto).toHaveBeenCalledWith('/');
   });
 });

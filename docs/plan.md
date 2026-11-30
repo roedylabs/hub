@@ -208,9 +208,15 @@ or a recovery code; one narrow card with a tilted card behind it, language and
 theme in the card; plain messages with the attempts left (`remaining` of
 `auth/login`, `auth/totp`, `auth/recovery`), no "Hello" screen – the step
 stays busy until the target page shows; `reauth=1` starts at the password).
-Password reset and invitation follow the new "Roedy Mail" design
-(`.design-live/Sign-in`, `Invitation` in `../mail`) until their pages in the
-canvas are built; account and administration the current Roedy Mail app. The home page has no design yet; it
+The password reset follows the canvas page "Password reset" on the sign-in's
+frame (reset password with the address only; check your inbox with a preview
+of the real reset mail, "Resend" counting down; set a new password with the
+setup's check card, the link checked on opening with `GET
+auth/password/reset/:token`; password changed; link expired or invalid; plain
+messages, also for the request and save locks). The invitation follows the
+new "Roedy Mail" design (`.design-live/Invitation` in `../mail`) until its
+page in the canvas is built; account and administration the current Roedy
+Mail app. The home page has no design yet; it
 is built plainly with the tokens first and finished once there is a draft.
 
 ## 6. Milestones
@@ -255,7 +261,8 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       `invitations`), `admin/system-mail` (get, set, test), `invites`
       (list, create, resend, copy link, revoke; accept with password and an
       optional authenticator app), `auth/password/forgot` and
-      `auth/password/reset/:token`, the email change in two steps in
+      `auth/password/reset/:token` (`GET` checks the link, `POST` sets the
+      password), the email change in two steps in
       `PATCH auth/me` with `auth/email/check|confirm`, resend and discard.
       Mails use the default time zone (Europe/Berlin) until the settings
       offer one; their links point to `/login/forgot`, `/login/reset/…`,

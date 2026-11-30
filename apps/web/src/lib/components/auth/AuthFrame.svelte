@@ -46,6 +46,8 @@
     compact?: boolean | undefined;
     /** Mobile: "Back" in the top bar instead of the brand (`compact`). */
     topBack?: { label: string; onclick: () => void; disabled?: boolean } | undefined;
+    /** Mobile: the card's content centred in the panel (`compact`'s result screens). */
+    center?: boolean | undefined;
     hidden?: boolean | undefined;
     reg: (key: 'heading' | 'card') => Attachment<HTMLElement>;
     /** Number of height levels on mobile or desktop. */
@@ -81,6 +83,7 @@
     panel = false,
     compact = false,
     topBack,
+    center = false,
     hidden = false,
     reg,
     levels,
@@ -299,7 +302,7 @@
     class:panel
     class:compact
     class:held={!mobile && cardH !== null}
-    class:mid={mobile && !bars && !columns && !compact}
+    class:mid={mobile && ((!bars && !columns && !compact) || center)}
     style:height={!mobile && cardH !== null ? `${cardH}px` : undefined}
     style:min-height={cardMin !== null ? `${cardMin}px` : undefined}
     style:max-width={look.cardMaxW}

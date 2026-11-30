@@ -356,7 +356,7 @@ describe('page sign-in, password', () => {
     mockApi({ 'POST auth/password/forgot': [{ status: 202 }] });
     const view = show({ kind: 'forgot' });
     expect(view.getByLabelText('Email address')).toHaveValue('');
-    await fireEvent.click(view.getByRole('button', { name: 'Back to Roedy Hub' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     expect(view.home).toHaveBeenCalledOnce();
   });
 });
@@ -515,15 +515,27 @@ async function atSent(routes: Parameters<typeof mockApi>[0] = {}) {
   return view;
 }
 
+/** The plain sentence under the fields (`#si-form-msg`), once it shows. */
+async function formMsg(view: ReturnType<typeof show>) {
+  return vi.waitFor(() => {
+    const el = view.container.querySelector('#si-form-msg');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+}
+
 describe('page reset password', () => {
-  it('shows the field, the mail preview, Back and "Send link" on the shared shell', async () => {
+  it('shows the key tile, the field, Back and "Send link" on the sign-in frame', async () => {
     const view = atForgot();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Reset password');
     expect(view.getByText(m.login_forgot_intro())).toBeInTheDocument();
     expect(guest.title).toBe('Reset password · Roedy Hub');
-    expect(view.container.querySelector('.login')).toBeNull();
+    // The sign-in's narrow card with the deck; no overview, no mail preview.
+    expect(view.container.querySelector('.card.compact')).not.toBeNull();
+    expect(view.queryByRole('list')).toBeNull();
+    expect(view.queryByRole('figure')).toBeNull();
     const field = view.getByLabelText('Email address');
-    expect(field).toHaveAttribute('id', 'ln-fg');
+    expect(field).toHaveAttribute('id', 'si-fg');
     expect(field).toHaveAttribute('type', 'email');
     expect(field).toHaveAttribute('name', 'email');
     expect(field).toHaveAttribute('autocomplete', 'email');
@@ -532,59 +544,45 @@ describe('page reset password', () => {
     expect(field).toHaveAttribute('spellcheck', 'false');
     expect(field).toHaveAttribute('maxlength', '254');
     expect(field).toHaveAttribute('placeholder', 'name@example.com');
-    const back = view.getByRole('button', { name: 'Back to sign-in' });
-    expect(back).toHaveTextContent('Back');
     // Back sits left of "Send link".
+    const back = view.getByRole('button', { name: 'Back' });
     const send = view.getByRole('button', { name: 'Send link' });
     expect(back.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(send.style.padding).toBe('0px 18px');
-    expect(send.querySelector('.nowrap')).toHaveTextContent('Send link');
+    expect(send).toHaveAttribute('aria-disabled', 'false');
     // Entering on desktop: the field.
     await vi.waitFor(() => expect(document.activeElement).toBe(field));
   });
 
-  it('fills the mail preview live from the field, without saying whether an account exists', async () => {
-    const view = atForgot();
-    const preview = () => view.container.querySelector('.acct')!;
-    expect(preview()).toHaveAttribute('aria-hidden', 'true');
-    expect(preview()).toHaveTextContent('Reset your password');
-    expect(preview().querySelector('.who-email')).toHaveTextContent('To: name@example.com');
-    expect(preview().querySelector('.who-email')).toHaveClass('empty');
-    expect(preview()).toHaveTextContent('Reset link');
-    expect(preview()).toHaveTextContent('Valid for 60 minutes');
-    expect(preview()).toHaveTextContent('Works only once');
-    await type('Email address', ' max@example.net ');
-    expect(preview().querySelector('.who-email')).toHaveTextContent('To: max@example.net');
-    expect(preview().querySelector('.who-email')).not.toHaveClass('empty');
-  });
-
-  it('focuses the heading when entering on mobile', async () => {
+  it('focuses the heading when entering on mobile; "Back" in the top bar, "Send link" in the bottom bar', async () => {
     await onPhone(async () => {
       const view = atForgot();
       await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('heading', { level: 1 })));
+      expect(view.getByRole('button', { name: 'Back' }).closest('.topbar')).not.toBeNull();
+      expect(view.getByRole('button', { name: 'Send link' }).closest('.bottom')).not.toBeNull();
     });
   });
 
-  it('shows what is missing under the field and moves the focus there, on mobile too', async () => {
+  it('shows what is missing as a sentence under the field and moves the focus there, on mobile too', async () => {
     await onPhone(async () => {
       const view = atForgot();
       const field = view.getByLabelText('Email address');
       await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
-      const err = view.container.querySelector('#ln-fg-err');
-      expect(err).toHaveTextContent('Please enter your email address.');
+      const err = view.container.querySelector('#si-fg-err');
+      expect(err).toHaveTextContent('Enter your email address.');
+      expect(err).toHaveClass('plain');
       expect(err).toHaveAttribute('role', 'alert');
       expect(field).toHaveAttribute('aria-invalid', 'true');
-      expect(field).toHaveAttribute('aria-describedby', 'ln-fg-err');
+      expect(field).toHaveAttribute('aria-describedby', 'si-fg-err');
       await vi.waitFor(() => expect(document.activeElement).toBe(field));
       await type('Email address', 'max@example');
-      expect(view.container.querySelector('#ln-fg-err')).toBeNull();
+      expect(view.container.querySelector('#si-fg-err')).toBeNull();
       await fireEvent.submit(field.closest('form')!);
-      expect(view.container.querySelector('#ln-fg-err')).toHaveTextContent('Please enter a valid email address.');
+      expect(view.container.querySelector('#si-fg-err')).toHaveTextContent('Enter a valid email address.');
       expect(view.calls).toHaveLength(0);
     });
   });
 
-  it('shows the request lock under the field; the field stays editable, "Send link" greyed out', async () => {
+  it('shows the request lock as a sentence; the field stays editable, "Send link" greyed out', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const view = atForgot({
       'POST auth/password/forgot': [{ status: 429, body: { error: 'rate_limited', retry_after: 360 } }],
@@ -592,40 +590,50 @@ describe('page reset password', () => {
     const field = view.getByLabelText('Email address');
     await type('Email address', 'max@example.net');
     await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
-    const lock = await vi.waitFor(() => {
-      const el = view.container.querySelector('#ln-fg-lock');
-      expect(el).not.toBeNull();
-      return el!;
-    });
+    const lock = await formMsg(view);
     expect(lock).toHaveAttribute('role', 'alert');
-    expect(lock).toHaveTextContent('Too many requests.');
-    expect(lock).toHaveTextContent('Try again in 6 minutes.');
-    expect(lock).toHaveTextContent('6:00');
-    expect(field.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(field).toHaveAttribute('aria-describedby', 'ln-fg-err ln-fg-lock');
+    expect(lock).toHaveClass('plain');
+    // The visible sentence ticks; screen readers hear a still one.
+    expect(lock.querySelector('.plain-text')).toHaveTextContent('Too many attempts – try again in 6 min.');
+    expect(lock.querySelector('.plain-text')).toHaveAttribute('aria-hidden', 'true');
+    expect(lock.querySelector('.sr-only')).toHaveTextContent('Too many attempts. Entry is locked for a moment.');
+    expect(field).toHaveAttribute('aria-describedby', 'si-form-msg');
     expect(field).not.toBeDisabled();
     expect(field).toHaveValue('max@example.net');
-    // The normal label, greyed out: the time left is only in the lock message.
     const send = view.getByRole('button', { name: 'Send link' });
     expect(send).toHaveAttribute('aria-disabled', 'true');
-    expect(view.queryByText(/Send link in/)).toBeNull();
-    // Enter while locked checks nothing (no error line under the lock).
+    expect(send).toHaveClass('off');
+    // Enter while locked checks nothing.
     await type('Email address', '');
     await fireEvent.submit(field.closest('form')!);
-    expect(view.container.querySelector('#ln-fg-err')).toBeNull();
-    expect(field).toHaveAttribute('aria-describedby', 'ln-fg-err ln-fg-lock');
-    await type('Email address', 'max');
+    expect(view.container.querySelector('#si-fg-err')).toBeNull();
+    await type('Email address', 'max@example.net');
     vi.advanceTimersByTime(360_000);
-    await vi.waitFor(() => expect(view.container.querySelector('#ln-fg-lock')).toBeNull());
+    await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).toBeNull());
     expect(view.getByRole('button', { name: 'Send link' })).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('says "Something went wrong" under the field after an unexpected answer', async () => {
+    const view = atForgot({ 'POST auth/password/forgot': [{ status: 500, body: { error: 'internal' } }] });
+    await type('Email address', 'max@example.net');
     await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
-    expect(field).toHaveAttribute('aria-describedby', 'ln-fg-err');
+    expect(await formMsg(view)).toHaveTextContent('Something went wrong. Please try again.');
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Reset password');
+    await type('Email address', 'max@example.org');
+    expect(view.container.querySelector('#si-form-msg')).toBeNull();
   });
 
   it('sends with a spinner and shows "No connection" without an answer, the address kept', async () => {
-    const view = atForgot();
+    let answer: () => void = () => undefined;
+    const view = atForgot({
+      'POST auth/password/forgot': [
+        () => new Promise<{ status: number }>((_, reject) => (answer = () => reject(new TypeError('offline')))),
+      ],
+    });
     await type('Email address', 'max@example.net');
     await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
+    expect(view.getByRole('button', { name: 'Sending …' })).toHaveAttribute('aria-busy', 'true');
+    answer();
     const dialog = await view.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('Password reset continues as soon as you’re back online.');
     expect(view.getByLabelText('Email address', { selector: 'input' })).toHaveValue('max@example.net');
@@ -634,7 +642,7 @@ describe('page reset password', () => {
   it('takes the typed address back to sign-in, the focus in the password', async () => {
     const view = atForgot();
     await type('Email address', 'max@example.net');
-    await fireEvent.click(view.getByRole('button', { name: 'Back to sign-in' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     expect(view.navigate).toHaveBeenLastCalledWith('login');
     // With an address the password step of the sign-in.
     expect(view.container.querySelector('.acct')).toHaveTextContent('max@example.net');
@@ -643,26 +651,35 @@ describe('page reset password', () => {
 });
 
 describe('page check your inbox', () => {
-  it('shows the address, the link chips and "Back to sign-in"; the focus on the heading', async () => {
+  it('shows the address, the link chips, the mail preview and "Back to sign-in"; the focus on the heading', async () => {
     const view = await atSent();
     const heading = view.getByRole('heading', { level: 1 });
     expect(guest.title).toBe('Check your inbox · Roedy Hub');
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
-    const status = view.getByRole('status');
-    expect(status).toHaveTextContent(
+    const intro = view.container.querySelector('.intro')!;
+    expect(intro).toHaveTextContent(
       'If an account exists for max@example.net, you’ll receive an email with a reset link shortly.',
     );
-    expect(status.querySelector('strong')).toHaveTextContent('max@example.net');
+    expect(intro.querySelector('strong')).toHaveTextContent('max@example.net');
+    expect(view.container.querySelector('.float.on')).not.toBeNull();
     const chips = view.getByRole('list', { name: 'About the link' });
     expect(chips).toHaveTextContent('Valid for 60 minutes');
     expect(chips).toHaveTextContent('Works only once');
+    // The mail as it arrives, with the hub's own texts; its button is only a picture.
+    const preview = view.getByRole('figure', { name: 'Preview of the email in your inbox' });
+    expect(preview).toHaveTextContent('Roedy Hub');
+    expect(preview).toHaveTextContent('Reset your Roedy Hub password');
+    expect(preview).toHaveTextContent('A new password was requested for your Roedy Hub account.');
+    expect(preview.querySelector('.fake')).toHaveTextContent('Set password');
+    expect(preview.querySelector('.fake')).toHaveAttribute('aria-hidden', 'true');
+    expect(preview.querySelector('a, button')).toBeNull();
     expect(view.getByText('Didn’t get an email?')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Back to sign-in' }));
     expect(view.navigate).toHaveBeenLastCalledWith('login');
     expect(view.container.querySelector('.acct')).toHaveTextContent('max@example.net');
   });
 
-  it('counts "Resend" down for 30 s, sends the same address with a spinner and counts again', async () => {
+  it('counts "Resend" down for 30 s, sends the same address with a spinner and says so', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let answer: () => void = () => undefined;
     const view = await atSent({
@@ -672,21 +689,26 @@ describe('page check your inbox', () => {
       ],
     });
     const resend = view.getByRole('button', { name: 'Resend in 0:30' });
-    expect(resend).toBeDisabled();
+    expect(resend).toHaveAttribute('aria-disabled', 'true');
     vi.advanceTimersByTime(30_000);
-    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Resend' })).not.toBeDisabled());
+    await vi.waitFor(() =>
+      expect(view.getByRole('button', { name: 'Resend' })).toHaveAttribute('aria-disabled', 'false'),
+    );
     await fireEvent.click(view.getByRole('button', { name: 'Resend' }));
-    const busy = view.getByRole('button', { name: 'Resend' });
-    expect(busy).toBeDisabled();
+    const busy = view.getByRole('button', { name: 'Sending …' });
+    expect(busy).toHaveAttribute('aria-disabled', 'true');
     expect(busy).toHaveAttribute('aria-busy', 'true');
     expect(busy.querySelector('.spin')).not.toBeNull();
     answer();
     expect(await view.findByRole('button', { name: 'Resend in 0:30' })).toHaveAttribute('aria-busy', 'false');
     expect(view.calls.map((c) => c.body)).toEqual([{ email: 'max@example.net' }, { email: 'max@example.net' }]);
+    const sent = view.getByRole('status');
+    expect(sent).toHaveTextContent('Email sent again.');
+    expect(sent).toHaveClass('ok');
     expect(view.queryByRole('alert')).toBeNull();
   });
 
-  it('counts down to retry_after after a 429 with a red line under "Resend"', async () => {
+  it('counts down to retry_after after a 429 with a red sentence under "Resend"', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const view = await atSent({
       'POST auth/password/forgot': [
@@ -696,29 +718,60 @@ describe('page check your inbox', () => {
     });
     vi.advanceTimersByTime(30_000);
     await fireEvent.click(await view.findByRole('button', { name: 'Resend' }));
-    expect(await view.findByRole('button', { name: 'Resend in 6:00' })).toBeDisabled();
+    expect(await view.findByRole('button', { name: 'Resend in 6:00' })).toHaveAttribute('aria-disabled', 'true');
     const line = view.getByRole('alert');
-    expect(line).toHaveTextContent('Too many requests. Try again in 6 minutes.');
-    expect(line.querySelector('strong')).toHaveTextContent('Too many requests.');
+    expect(line).toHaveClass('plain');
+    expect(line.querySelector('.plain-text')).toHaveTextContent('Too many attempts – try again in 6 min.');
+    expect(line.querySelector('.sr-only')).toHaveTextContent('Too many attempts. Entry is locked for a moment.');
     vi.advanceTimersByTime(360_000);
     await vi.waitFor(() => expect(view.queryByRole('alert')).toBeNull());
-    expect(view.getByRole('button', { name: 'Resend' })).not.toBeDisabled();
+    expect(view.getByRole('button', { name: 'Resend' })).toHaveAttribute('aria-disabled', 'false');
   });
 
-  it('puts "Back to sign-in" into the bottom bar on mobile', async () => {
+  it('says "Something went wrong" under "Resend" after an unexpected answer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = await atSent({
+      'POST auth/password/forgot': [{ status: 202 }, { status: 500, body: { error: 'internal' } }],
+    });
+    vi.advanceTimersByTime(30_000);
+    await fireEvent.click(await view.findByRole('button', { name: 'Resend' }));
+    expect(await view.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(view.getByRole('button', { name: 'Resend' })).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('returns to the address on "Use a different email"', async () => {
+    const view = await atSent();
+    await fireEvent.click(view.getByRole('button', { name: 'Use a different email' }));
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Reset password');
+    expect(view.getByLabelText('Email address')).toHaveValue('max@example.net');
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByLabelText('Email address')));
+  });
+
+  it('leads signed in back to the home page with "Back to ‹app name›"', async () => {
+    session.user = SESSION.user;
+    const view = await atSent();
+    await fireEvent.click(view.getByRole('button', { name: 'Back to Roedy Hub' }));
+    expect(view.home).toHaveBeenCalledOnce();
+  });
+
+  it('puts "Back to sign-in" into the bottom bar and "Back" into the top bar on mobile', async () => {
     await onPhone(async () => {
       const view = await atSent();
-      const back = view.getByRole('button', { name: 'Back to sign-in' });
-      expect(back.closest('.bottom')).not.toBeNull();
+      expect(view.getByRole('button', { name: 'Back to sign-in' }).closest('.bottom')).not.toBeNull();
+      await fireEvent.click(view.getByRole('button', { name: 'Back' }));
+      expect(view.getByLabelText('Email address')).toHaveValue('max@example.net');
     });
   });
 });
 
-/** Opens the link from the mail (`/login/reset/‹token›`). */
-function atNewPw(routes: Parameters<typeof mockApi>[0] = {}) {
-  const { calls } = mockApi(routes);
+/** Opens the link from the mail (`/login/reset/‹token›`); the link check answers `check` (default: valid). */
+function atNewPw(routes: Parameters<typeof mockApi>[0] = {}, check: { status?: number; body?: unknown } = {}) {
+  const { calls } = mockApi({
+    [`GET auth/password/reset/${TOKEN}`]: [{ body: { email: 'max@example.net' }, ...check }],
+    ...routes,
+  });
   const view = show({ kind: 'newpw', token: TOKEN });
-  return { ...view, calls };
+  return { ...view, calls, saves: () => calls.filter((c) => c.method === 'POST') };
 }
 
 /** Both passwords filled in, "Save password" ready. */
@@ -730,49 +783,60 @@ async function fillNewPw(pw = 'New-password-1', pw2 = pw) {
 const save = () => screen.getByRole('button', { name: 'Save password' });
 
 describe('page set a new password', () => {
-  it('shows the check card, both fields, Back and "Save password" on the shared shell', async () => {
+  it('shows the check card, both fields and "Save password" on the sign-in frame', async () => {
     const view = atNewPw();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Set a new password');
     expect(view.getByText(m.login_newpw_intro())).toBeInTheDocument();
-    expect(guest.title).toBe('Set a new password · Roedy Hub');
-    expect(view.container.querySelector('.login')).toBeNull();
+    expect(guest.title).toBe('New password · Roedy Hub');
+    expect(view.container.querySelector('.card.compact')).not.toBeNull();
     const rules = view.getByRole('list', { name: 'Password requirements' });
-    expect(rules).toHaveAttribute('id', 'ln-np-rules');
+    expect(rules).toHaveAttribute('id', 'si-np-rules');
     expect(rules).toHaveTextContent('At least 10 characters');
     expect(rules).toHaveTextContent('Passwords match');
+    expect(view.container.querySelector('.check.compact')).not.toBeNull();
     expect(view.getByText('Not set yet')).toBeInTheDocument();
     const pw = view.getByLabelText('New password');
-    expect(pw).toHaveAttribute('id', 'ln-np');
+    expect(pw).toHaveAttribute('id', 'si-np');
     expect(pw).toHaveAttribute('type', 'password');
     expect(pw).toHaveAttribute('name', 'new-password');
     expect(pw).toHaveAttribute('autocomplete', 'new-password');
     expect(pw).toHaveAttribute('placeholder', 'New password');
-    expect(pw).toHaveAttribute('aria-describedby', 'ln-np-rules ln-np-kbd');
+    expect(pw).toHaveAttribute('aria-describedby', 'si-np-rules si-np-kbd');
     const pw2 = view.getByLabelText('Confirm password');
-    expect(pw2).toHaveAttribute('id', 'ln-np2');
+    expect(pw2).toHaveAttribute('id', 'si-np2');
     expect(pw2).toHaveAttribute('name', 'confirm-password');
     expect(pw2).toHaveAttribute('autocomplete', 'new-password');
     expect(pw2).toHaveAttribute('placeholder', 'Enter it again');
-    // The rules come before the fields; no hidden username field (the link does not name the account).
     expect(rules.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(view.container.querySelector('input[autocomplete="username"]')).toBeNull();
-    const back = view.getByRole('button', { name: 'Back to sign-in' });
-    expect(back).toHaveTextContent('Back');
-    expect(back.compareDocumentPosition(save()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // No "Back": the page behind the link has only "Save password".
+    expect(view.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(save()).toHaveAttribute('aria-disabled', 'true');
-    // Its own padding (here the mobile bottom bar's) and a label on one line.
-    expect(save().style.padding).toBe('0px 18px');
-    expect(save().querySelector('.nowrap')).toHaveTextContent('Save password');
     // Entering on desktop: the new password.
     await vi.waitFor(() => expect(document.activeElement).toBe(pw));
   });
 
-  it('gives each field its own eye, out of the Tab order', async () => {
+  it('checks the link on opening and names its account for password managers', async () => {
+    const view = atNewPw();
+    const user = view.container.querySelector<HTMLInputElement>('input[autocomplete="username"]')!;
+    expect(user).toHaveAttribute('hidden');
+    await vi.waitFor(() => expect(user).toHaveValue('max@example.net'));
+    expect(view.calls[0]).toMatchObject({ method: 'GET', path: `auth/password/reset/${TOKEN}` });
+  });
+
+  it('opens "Link expired or invalid" at once for a spent link', async () => {
+    const view = atNewPw({}, { status: 422, body: { error: 'invalid_token' } });
+    const heading = await view.findByRole('heading', { name: 'Link expired or invalid' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(view.saves()).toHaveLength(0);
+  });
+
+  it('gives each field its own eye, out of the Tab order, the shortcut in the tooltip', async () => {
     const view = atNewPw();
     const eye = view.getByRole('button', { name: 'Show password' });
     const eye2 = view.getByRole('button', { name: 'Show confirmed password' });
     expect(eye).toHaveAttribute('tabindex', '-1');
     expect(eye2).toHaveAttribute('tabindex', '-1');
+    expect(eye.getAttribute('title')).toContain('Alt+Shift+P');
     await fireEvent.click(eye);
     expect(view.getByLabelText('New password')).toHaveAttribute('type', 'text');
     expect(view.getByLabelText('Confirm password')).toHaveAttribute('type', 'password');
@@ -785,6 +849,7 @@ describe('page set a new password', () => {
     await onPhone(async () => {
       const view = atNewPw();
       await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('heading', { level: 1 })));
+      expect(view.queryByRole('button', { name: 'Back' })).toBeNull();
     });
   });
 
@@ -800,43 +865,44 @@ describe('page set a new password', () => {
       await fireEvent.submit(pw.closest('form')!);
       await vi.waitFor(() => expect(document.activeElement).toBe(pw2));
       // Nothing to say yet: no error line, no request.
-      expect(view.container.querySelector('#ln-np2-err')).toBeNull();
+      expect(view.container.querySelector('#si-np2-err')).toBeNull();
       await type('Confirm password', 'New-password-1');
       expect(save()).toHaveAttribute('aria-disabled', 'false');
-      expect(view.container.querySelector('#ln-np2-ok')).toHaveTextContent('Passwords match');
-      expect(view.calls).toHaveLength(0);
+      expect(view.container.querySelector('#si-np2-ok')).toHaveTextContent('Passwords match');
+      expect(view.saves()).toHaveLength(0);
     });
   });
 
-  it('shows the mismatch under the confirmation with the focus there', async () => {
+  it('shows the mismatch as a sentence under the confirmation with the focus there', async () => {
     const view = atNewPw();
     await fillNewPw('New-password-1', 'New-password-2');
     const pw2 = view.getByLabelText('Confirm password');
     await fireEvent.click(save());
-    const err = view.container.querySelector('#ln-np2-err');
+    const err = view.container.querySelector('#si-np2-err');
     expect(err).toHaveTextContent('The passwords don’t match.');
+    expect(err).toHaveClass('plain');
     expect(err).toHaveAttribute('role', 'alert');
     expect(pw2).toHaveAttribute('aria-invalid', 'true');
-    expect(pw2).toHaveAttribute('aria-describedby', 'ln-np2-err ln-np2-ok ln-np2-kbd');
+    expect(pw2).toHaveAttribute('aria-describedby', 'si-np2-err si-np2-ok si-np2-kbd');
     await vi.waitFor(() => expect(document.activeElement).toBe(pw2));
     await type('Confirm password', 'New-password-1');
-    expect(view.container.querySelector('#ln-np2-err')).toBeNull();
-    expect(view.calls).toHaveLength(0);
+    expect(view.container.querySelector('#si-np2-err')).toBeNull();
+    expect(view.saves()).toHaveLength(0);
   });
 
   it('shows "too long" under the field while typing', async () => {
     const view = atNewPw();
     const pw = view.getByLabelText('New password');
     await fillNewPw(`Aa1${'ü'.repeat(511)}`);
-    expect(view.container.querySelector('#ln-np-err')).toHaveTextContent('The password is too long.');
+    expect(view.container.querySelector('#si-np-err')).toHaveTextContent('The password is too long.');
     expect(pw).toHaveAttribute('aria-invalid', 'true');
-    expect(pw).toHaveAttribute('aria-describedby', 'ln-np-err ln-np-rules ln-np-kbd');
+    expect(pw).toHaveAttribute('aria-describedby', 'si-np-err si-np-rules si-np-kbd');
     expect(save()).toHaveAttribute('aria-disabled', 'true');
     await type('New password', 'New-password-1');
-    expect(view.container.querySelector('#ln-np-err')).toBeNull();
+    expect(view.container.querySelector('#si-np-err')).toBeNull();
   });
 
-  it('shows the rules the server named under the field and as red chips; typing clears them', async () => {
+  it('shows the rule the server named under the field and as a red chip; typing clears them', async () => {
     const view = atNewPw({
       [`POST auth/password/reset/${TOKEN}`]: [
         { status: 422, body: { error: 'invalid', fields: { password: { code: 'policy', rules: ['num'] } } } },
@@ -846,67 +912,65 @@ describe('page set a new password', () => {
     const pw = view.getByLabelText('New password');
     await fireEvent.click(save());
     await vi.waitFor(() =>
-      expect(view.container.querySelector('#ln-np-err')).toHaveTextContent(
+      expect(view.container.querySelector('#si-np-err')).toHaveTextContent(
         'The new password needs a number or special character.',
       ),
     );
     const num = view.getByText('A number or special character').closest('li')!;
     expect(num).toHaveClass('bad');
-    expect(num).toHaveTextContent('not met yet');
     expect(pw).toHaveAttribute('aria-invalid', 'true');
-    expect(pw).toHaveAttribute('aria-describedby', 'ln-np-err ln-np-rules ln-np-kbd');
     expect(pw).toHaveValue('New-password-1');
-    expect(view.getByLabelText('Confirm password')).toHaveValue('New-password-1');
     expect(save()).toHaveAttribute('aria-disabled', 'true');
     await vi.waitFor(() => expect(document.activeElement).toBe(pw));
     await type('New password', 'New-password-12');
-    expect(view.container.querySelector('#ln-np-err')).toBeNull();
+    expect(view.container.querySelector('#si-np-err')).toBeNull();
     expect(view.getByText('A number or special character').closest('li')).not.toHaveClass('bad');
   });
 
-  it('shows the save lock under the fields; they stay editable, "Save password" greyed out', async () => {
+  it('shows the save lock as a sentence under the fields; they stay editable, "Save password" greyed out', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const view = atNewPw({
       [`POST auth/password/reset/${TOKEN}`]: [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
     });
     await fillNewPw();
     await fireEvent.click(save());
-    const lock = await vi.waitFor(() => {
-      const el = view.container.querySelector('#ln-np-lock');
-      expect(el).not.toBeNull();
-      return el!;
-    });
+    const lock = await formMsg(view);
     expect(lock).toHaveAttribute('role', 'alert');
-    expect(lock).toHaveTextContent('Too many requests.');
-    expect(lock).toHaveTextContent('Try again in 15 minutes.');
-    expect(lock).toHaveTextContent('15:00');
+    expect(lock.querySelector('.plain-text')).toHaveTextContent('Too many attempts – try again in 15 min.');
+    expect(lock.querySelector('.sr-only')).toHaveTextContent('Too many attempts. Entry is locked for a moment.');
     const pw2 = view.getByLabelText('Confirm password');
     expect(pw2.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(pw2).not.toBeDisabled();
     expect(pw2).toHaveValue('New-password-1');
-    // The normal label, greyed out: the time left is only in the lock message.
     expect(save()).toHaveAttribute('aria-disabled', 'true');
-    expect(view.queryByText(/Save password in/)).toBeNull();
     vi.advanceTimersByTime(900_000);
-    await vi.waitFor(() => expect(view.container.querySelector('#ln-np-lock')).toBeNull());
+    await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).toBeNull());
     expect(save()).toHaveAttribute('aria-disabled', 'false');
   });
 
-  it('saves with a spinner and shows "No connection" without an answer, the passwords kept', async () => {
-    const view = atNewPw();
+  it('says "Something went wrong" under the fields after an unexpected answer', async () => {
+    const view = atNewPw({ [`POST auth/password/reset/${TOKEN}`]: [{ status: 500, body: { error: 'internal' } }] });
     await fillNewPw();
     await fireEvent.click(save());
+    expect(await formMsg(view)).toHaveTextContent('Something went wrong. Please try again.');
+    await type('Confirm password', 'New-password-1');
+    expect(view.container.querySelector('#si-form-msg')).toBeNull();
+  });
+
+  it('saves with a spinner and shows "No connection" without an answer, the passwords kept', async () => {
+    let answer: () => void = () => undefined;
+    const view = atNewPw({
+      [`POST auth/password/reset/${TOKEN}`]: [
+        () => new Promise<{ status: number }>((_, reject) => (answer = () => reject(new TypeError('offline')))),
+      ],
+    });
+    await fillNewPw();
+    await fireEvent.click(save());
+    expect(view.getByRole('button', { name: 'Saving …' })).toHaveAttribute('aria-busy', 'true');
+    answer();
     expect(await view.findByRole('alertdialog')).toBeInTheDocument();
     expect(view.getByLabelText('New password', { selector: 'input' })).toHaveValue('New-password-1');
     expect(view.getByLabelText('Confirm password', { selector: 'input' })).toHaveValue('New-password-1');
-  });
-
-  it('goes back to sign-in', async () => {
-    const view = atNewPw();
-    await fillNewPw();
-    await fireEvent.click(view.getByRole('button', { name: 'Back to sign-in' }));
-    expect(view.navigate).toHaveBeenLastCalledWith('login');
-    expect(view.getByLabelText('Email address')).toBeInTheDocument();
   });
 });
 
@@ -922,13 +986,13 @@ describe('page password changed', () => {
     const heading = await view.findByRole('heading', { name: 'Password changed' });
     expect(guest.title).toBe('Password changed · Roedy Hub');
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
-    const status = view.getByRole('status');
-    expect(status).toHaveTextContent(m.login_done_text());
-    expect(status).toHaveTextContent('You’ve been signed out on all devices.');
+    expect(view.getByText(m.login_done_text())).toBeInTheDocument();
+    expect(view.getByText('You’ve been signed out on all devices.')).toBeInTheDocument();
+    expect(view.container.querySelector('.tile.ok')).not.toBeNull();
     expect(session.user).toBeNull();
     // Guest afterwards: the theme switches only in the browser again.
     expect(prefs.remote).toBe(false);
-    expect(view.calls.map((c) => [c.path, c.body])).toEqual([
+    expect(view.saves().map((c) => [c.path, c.body])).toEqual([
       [`auth/password/reset/${TOKEN}`, { password: 'New-password-1' }],
     ]);
     await fireEvent.click(view.getByRole('button', { name: 'Go to sign-in' }));
@@ -938,12 +1002,23 @@ describe('page password changed', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(view.getByLabelText('Email address')));
   });
 
-  it('leaves the chip out when no session ended', async () => {
+  it('shows the chip also when no other session ended', async () => {
     const view = atNewPw({ [`POST auth/password/reset/${TOKEN}`]: [{ body: { status: 'ok', sessions_ended: 0 } }] });
     await fillNewPw();
     await fireEvent.click(save());
     await view.findByRole('heading', { name: 'Password changed' });
-    expect(view.queryByText('You’ve been signed out on all devices.')).toBeNull();
+    expect(view.getByText('You’ve been signed out on all devices.')).toBeInTheDocument();
+  });
+
+  it('centres the content on mobile with "Go to sign-in" in the bottom bar', async () => {
+    await onPhone(async () => {
+      const view = atNewPw({ [`POST auth/password/reset/${TOKEN}`]: [{ body: { status: 'ok', sessions_ended: 1 } }] });
+      await fillNewPw();
+      await fireEvent.click(save());
+      await view.findByRole('heading', { name: 'Password changed' });
+      expect(view.container.querySelector('.card.mid')).not.toBeNull();
+      expect(view.getByRole('button', { name: 'Go to sign-in' }).closest('.bottom')).not.toBeNull();
+    });
   });
 });
 
@@ -955,9 +1030,10 @@ describe('page link expired or invalid', () => {
     await fillNewPw();
     await fireEvent.click(save());
     const heading = await view.findByRole('heading', { name: 'Link expired or invalid' });
-    expect(guest.title).toBe('Link expired or invalid · Roedy Hub');
+    expect(guest.title).toBe('Link invalid · Roedy Hub');
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
-    expect(view.getByRole('alert')).toHaveTextContent(m.login_link_bad_text());
+    expect(view.getByText(m.login_link_bad_text())).toBeInTheDocument();
+    expect(view.container.querySelector('.tile.bad')).not.toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Request a new link' }));
     expect(view.navigate).toHaveBeenCalledWith('forgot');
     expect(view.getByRole('heading', { name: 'Reset password' })).toBeInTheDocument();
@@ -965,12 +1041,10 @@ describe('page link expired or invalid', () => {
   });
 
   it('goes back to sign-in with the identifier kept, the focus in the password', async () => {
-    mockApi({ [`POST auth/password/reset/${TOKEN}`]: [{ status: 422, body: { error: 'invalid_token' } }] });
+    mockApi({ [`GET auth/password/reset/${TOKEN}`]: [{ status: 422, body: { error: 'invalid_token' } }] });
     const view = show();
     await type('Email address', 'max@example.net');
     await view.rerender({ route: { kind: 'newpw', token: TOKEN } });
-    await fillNewPw();
-    await fireEvent.click(save());
     await view.findByRole('heading', { name: 'Link expired or invalid' });
     await fireEvent.click(view.getByRole('button', { name: 'Back to sign-in' }));
     expect(view.navigate).toHaveBeenLastCalledWith('login');

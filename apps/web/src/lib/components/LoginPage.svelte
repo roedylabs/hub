@@ -105,7 +105,6 @@
     passwordReset: () => {
       if (session.authed) forgetAccount();
     },
-    error: (text) => ui.toasts.error(text),
     offline: () => net.show(),
   });
 

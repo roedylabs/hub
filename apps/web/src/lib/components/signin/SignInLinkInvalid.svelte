@@ -1,15 +1,18 @@
 <!--
-  Link expired or invalid: "Save password" answered `422 invalid_token`
-  (expired, used, replaced or unknown, without a difference), still on
-  `/login/reset/‹token›`; the typed passwords are discarded. A dead end:
-  the muted link-off tile on neutral rings, `role="alert"`. "Request a new
-  link" opens "Reset password" with an empty field; "Back to sign-in" keeps
-  the identifier. The focus goes to the heading on entering.
+  Link expired or invalid: the link behind "Set a new password" is expired,
+  used, replaced or unknown (checked on opening, or `422 invalid_token` when
+  saving, without a difference), still on `/login/reset/‹token›`, on the
+  sign-in's frame; typed passwords are discarded. Not the user's mistake: a
+  calm rose tile with the broken link and a way back. "Request a new link"
+  opens "Reset password" with an empty field; "Back to sign-in" keeps the
+  address. On mobile the content sits in the middle of the panel; the focus
+  goes to the heading on entering.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInLinkInvalid.svelte`).
 -->
 <script lang="ts">
-  import AuthResult from '#lib/components/auth/AuthResult.svelte';
+  import SignInShell from '#lib/components/signin/SignInShell.svelte';
+  import { Icon } from '@roedy/ui';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
   import type { LoginFlow } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -18,18 +21,54 @@
   let { flow, targets, hidden = false }: { flow: LoginFlow; targets: SignInTargets; hidden?: boolean } = $props();
 </script>
 
-{#snippet text()}{m.login_link_bad_text()}{/snippet}
-
-<AuthResult
-  docTitle={m.login_doc_title({ screen: m.login_link_bad_title(), app: session.appName })}
+<SignInShell
+  docTitle={m.login_doc_title({ screen: m.login_doc_linkbad(), app: session.appName })}
   title={m.login_link_bad_title()}
-  themeToggle
+  intro={m.login_link_bad_text()}
+  tile={{ icon: 'ti-link-off', bad: true }}
   {hidden}
+  form={false}
+  center
+  primary={{ label: m.login_new_link(), icon: 'ti-refresh', onclick: () => flow.reqNewLink() }}
   reg={targets.reg}
-  tone="muted"
-  icon="ti-link-off"
-  role="alert"
-  {text}
-  primary={{ label: m.login_new_link(), icon: 'ti-send', onclick: () => flow.reqNewLink() }}
-  quiet={{ label: m.login_back(), icon: 'ti-arrow-left', onclick: () => flow.backToLogin() }}
-/>
+>
+  {#snippet after()}
+    <div class="back">
+      <button type="button" class="quiet" onclick={() => flow.backToLogin()}>
+        <span class="qi"><Icon name="ti-arrow-left" /></span><span>{m.login_back()}</span>
+      </button>
+    </div>
+  {/snippet}
+</SignInShell>
+
+<style>
+  .back {
+    margin-top: 10px;
+    display: flex;
+    justify-content: center;
+  }
+
+  .quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 9999px;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--deep);
+    transition: background-color 220ms;
+  }
+
+  :global([data-input='mouse']) .quiet:hover,
+  .quiet:active {
+    background: var(--hov);
+  }
+
+  .qi {
+    display: grid;
+    flex-shrink: 0;
+    font-size: 17px;
+  }
+</style>
