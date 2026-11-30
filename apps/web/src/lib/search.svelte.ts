@@ -41,6 +41,30 @@ export function limitQuery(text: string): string {
   const chars = [...text.slice(lead)];
   return chars.length <= MAX_QUERY_CHARS ? text : text.slice(0, lead) + chars.slice(0, MAX_QUERY_CHARS).join('');
 }
+
+/**
+ * An edit of the field from `before` to `after` within the limit: of what was
+ * typed or pasted only as much as there is room for is kept, wherever the
+ * caret is (a full field stays as it was; deleting and replacing a selection
+ * work as usual). `caret` is where the caret goes when the text had to be cut.
+ */
+export function fitQuery(before: string, after: string): { q: string; caret: number | null } {
+  if (limitQuery(after) === after) return { q: after, caret: null };
+  const a = [...before];
+  const b = [...after];
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const start = b.slice(0, head).join('');
+  const end = b.slice(b.length - tail).join('');
+  const room = Math.max(0, MAX_QUERY_CHARS - [...(start + end).trimStart()].length);
+  const typed = b
+    .slice(head, b.length - tail)
+    .slice(0, room)
+    .join('');
+  return { q: limitQuery(start + typed + end), caret: (start + typed).length };
+}
 /** Recent searches kept. */
 export const RECENT_MAX = 5;
 /** Hits shown per group. */

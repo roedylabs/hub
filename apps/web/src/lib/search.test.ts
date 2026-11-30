@@ -4,6 +4,7 @@ import {
   DEBOUNCE_MS,
   HubSearch,
   MAX_QUERY_CHARS,
+  fitQuery,
   forgetRecent,
   limitQuery,
   marked,
@@ -189,6 +190,27 @@ describe('search across apps', () => {
     await settle();
     expect(calls.map((c) => c.path)).toEqual([`search/mail?q=${cut}`, `search/cal?q=${cut}`]);
     expect(values(s).late).toBeNull();
+  });
+
+  it('keeps typing and pasting at the limit to the room left, wherever the caret is', () => {
+    const full = 'a'.repeat(MAX_QUERY_CHARS);
+    // Typed at the start or in the middle of a full field: nothing changes.
+    expect(fitQuery(full, `x${full}`)).toEqual({ q: full, caret: 0 });
+    expect(fitQuery(full, `${'a'.repeat(50)}x${'a'.repeat(150)}`)).toEqual({ q: full, caret: 50 });
+    // A paste into room for three keeps three characters, the text after the caret stays.
+    const almost = 'b'.repeat(MAX_QUERY_CHARS - 3);
+    expect(fitQuery(almost, `bb😀😀😀😀😀${almost.slice(2)}`)).toEqual({
+      q: `bb😀😀😀${almost.slice(2)}`,
+      caret: 'bb😀😀😀'.length,
+    });
+    // Replacing a selection uses the room it frees; deleting and text within the limit pass.
+    expect(fitQuery(full, `${'a'.repeat(190)}xyz`).q).toBe(`${'a'.repeat(190)}xyz`);
+    expect(fitQuery(full, full.slice(1))).toEqual({ q: full.slice(1), caret: null });
+    // A long paste into an empty field is cut.
+    expect(fitQuery('', 'c'.repeat(MAX_QUERY_CHARS + 5))).toEqual({
+      q: 'c'.repeat(MAX_QUERY_CHARS),
+      caret: MAX_QUERY_CHARS,
+    });
   });
 
   it('follows the user’s apps when they change', async () => {

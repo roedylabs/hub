@@ -12,7 +12,7 @@
   import { resolve } from '$app/paths';
   import { Icon, ui } from '@roedy/ui';
   import SearchBody from './SearchBody.svelte';
-  import { searchKey, searchValues, type HubSearch, type SearchRow } from '#lib/search.svelte.ts';
+  import { fitQuery, searchKey, searchValues, type HubSearch, type SearchRow } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -42,11 +42,15 @@
     s.open = true;
   }
 
-  /** The field shows what the search keeps (a paste over the limit is cut). */
+  /** The field shows what the search keeps: at the limit only what fits of the typed text. */
   function onInput(event: Event & { currentTarget: HTMLInputElement }) {
     const field = event.currentTarget;
-    s.setQuery(field.value);
-    if (field.value !== s.q) field.value = s.q;
+    const { q, caret } = fitQuery(s.q, field.value);
+    s.setQuery(q);
+    if (field.value !== q) {
+      field.value = q;
+      if (caret !== null) field.setSelectionRange(caret, caret);
+    }
   }
 
   function activate(row: SearchRow, event: MouseEvent) {
