@@ -17,9 +17,12 @@
   The password reset's screens use the same frame. Its result screens
   ("Check your inbox", "Password changed", "Link expired or invalid") have
   no form (`form={false}`): their content, the primary button (a plain
-  button with `primary.onclick`) and quiet links under it (`after`); the
-  heading gets the focus on entering and, on mobile, the content sits in the
-  middle of the panel (`center`). The hero tile may be sage (`ok`) or float.
+  button with `primary.onclick`, busy or greyed out like the form's; none
+  once a result screen has nothing left to do) and quiet links under it
+  (`after`); the heading gets the focus on entering and, on mobile, the
+  content sits in the middle of the panel (`center`). The hero tile may be
+  sage (`ok`) or float. The invitation's "Invitation expired", "Request
+  sent", "Invitation invalid" and "Invitation not loaded" use them too.
 -->
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
@@ -48,16 +51,18 @@
     deskBack?: boolean | undefined;
     /**
      * The primary button: its icon (default an arrow), `onclick` on a screen without a form; greyed out (`off`) it is
-     * not clickable; busy it shows `busyLabel` with a spinner.
+     * not clickable; busy it shows `busyLabel` with a spinner. A result screen may have none.
      */
-    primary: {
-      label: string;
-      busyLabel?: string | undefined;
-      busy?: boolean | undefined;
-      off?: boolean | undefined;
-      icon?: IconName | undefined;
-      onclick?: (() => void) | undefined;
-    };
+    primary?:
+      | {
+          label: string;
+          busyLabel?: string | undefined;
+          busy?: boolean | undefined;
+          off?: boolean | undefined;
+          icon?: IconName | undefined;
+          onclick?: (() => void) | undefined;
+        }
+      | undefined;
     /** `false`: no form (a result screen), see above. */
     form?: boolean | undefined;
     onsubmit?: (() => void) | undefined;
@@ -104,8 +109,8 @@
 
   let form: HTMLFormElement | undefined = $state();
   let heading: HTMLElement | undefined = $state();
-  const busy = $derived(!!primary.busy);
-  const off = $derived(!!primary.off);
+  const busy = $derived(!!primary?.busy);
+  const off = $derived(!!primary?.off);
 
   /** A result screen: the heading gets the focus on entering (desktop without scrolling), under "No connection" later. */
   const focusNow = () =>
@@ -154,8 +159,16 @@
   };
 </script>
 
+{#snippet primaryInner(p: NonNullable<Props['primary']>)}
+  {#if busy}
+    <span class="spin"><Icon name="ti-loader-2" /></span><span>{p.busyLabel ?? p.label}</span>
+  {:else}
+    <span class="ell">{p.label}</span><span class="bi"><Icon name={p.icon ?? 'ti-arrow-right'} /></span>
+  {/if}
+{/snippet}
+
 {#snippet primaryBtn(mobile: boolean)}
-  {#if hasForm}
+  {#if primary && hasForm}
     <button
       type="submit"
       form="si-form"
@@ -165,15 +178,21 @@
       aria-disabled={off || busy ? 'true' : 'false'}
       aria-busy={busy ? 'true' : 'false'}
     >
-      {#if busy}
-        <span class="spin"><Icon name="ti-loader-2" /></span><span>{primary.busyLabel ?? primary.label}</span>
-      {:else}
-        <span class="ell">{primary.label}</span><span class="bi"><Icon name={primary.icon ?? 'ti-arrow-right'} /></span>
-      {/if}
+      {@render primaryInner(primary)}
     </button>
-  {:else}
-    <button type="button" class="primary" class:mobile onclick={() => primary.onclick?.()}>
-      <span class="ell">{primary.label}</span><span class="bi"><Icon name={primary.icon ?? 'ti-arrow-right'} /></span>
+  {:else if primary}
+    <button
+      type="button"
+      class="primary"
+      class:mobile
+      class:off
+      aria-disabled={off || busy ? 'true' : undefined}
+      aria-busy={busy ? 'true' : undefined}
+      onclick={() => {
+        if (!off && !busy) primary.onclick?.();
+      }}
+    >
+      {@render primaryInner(primary)}
     </button>
   {/if}
 {/snippet}
@@ -225,7 +244,7 @@
       </form>
     {:else}
       {@render fields?.(look.mobile)}
-      {#if !look.mobile}
+      {#if !look.mobile && primary}
         <div class="actions result" style:margin-top={actionsTop ?? '24px'}>{@render primaryBtn(false)}</div>
       {/if}
       {@render after?.()}
@@ -251,7 +270,7 @@
   lookOf={(w: number) => lookOf(w)}
   onkey={onKey}
   {content}
-  {bottom}
+  bottom={primary ? bottom : undefined}
 />
 
 <style>

@@ -1,41 +1,50 @@
 <!--
   Invitation page at `/invite/[token]`: one route, the screen comes from the
-  flow's state (`#lib/invite.svelte.ts`). Each screen is its own component
-  inside the shared frame (`#lib/components/invite/`): loading, load error,
-  step 1 (the invitation), name and password, authenticator app, recovery
-  codes, "Welcome, ‹first name›", invitation expired and request sent.
-  Unknown links show the 404 error page. "No connection" covers every screen
-  when the window goes offline or a request of a step gets no answer.
+  flow's state (`#lib/invite.svelte.ts`). The six steps share the setup's
+  frame and its steps 3–6 (`#lib/components/setup/`): the invitation
+  (placeholders while it loads), the account, the password, multi-factor
+  authentication, the recovery codes and the review. Beside them, on the
+  sign-in's frame: "Invitation expired" / "Request sent", "Invitation
+  invalid" and "Invitation not loaded" (`InviteNotice`). After "Activate
+  account" the page loads the signed-in session and opens the home page with
+  "Welcome to ‹organisation›." ("Activating …" stays until then). "No
+  connection" covers every screen when the window goes offline or a request
+  gets no answer.
 
-  Taken over from Roedy Mail (`apps/web/src/routes/invite/[token]/+page.svelte`).
+  Design: the "Roedy Hub" design canvas, page "Invitation". Taken over from
+  Roedy Mail (`apps/web/src/routes/invite/[token]/+page.svelte`).
 -->
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { api, ErrorView, NetworkError, Reconnect, ui } from '@roedy/ui';
+  import { api, NetworkError, Reconnect, ui } from '@roedy/ui';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
-  import InviteExpired from '#lib/components/invite/InviteExpired.svelte';
-  import InviteLoadError from '#lib/components/invite/InviteLoadError.svelte';
-  import InviteLoading from '#lib/components/invite/InviteLoading.svelte';
-  import InviteRequested from '#lib/components/invite/InviteRequested.svelte';
+  import InviteAccount from '#lib/components/invite/InviteAccount.svelte';
+  import InviteNotice from '#lib/components/invite/InviteNotice.svelte';
   import InviteStep1 from '#lib/components/invite/InviteStep1.svelte';
-  import InviteStep2 from '#lib/components/invite/InviteStep2.svelte';
-  import InviteStep3 from '#lib/components/invite/InviteStep3.svelte';
-  import InviteStep4 from '#lib/components/invite/InviteStep4.svelte';
-  import InviteWelcome from '#lib/components/invite/InviteWelcome.svelte';
-  import { InviteTargets } from '#lib/components/invite/targets.ts';
+  import StepCodes from '#lib/components/setup/StepCodes.svelte';
+  import StepMfa from '#lib/components/setup/StepMfa.svelte';
+  import StepPassword from '#lib/components/setup/StepPassword.svelte';
+  import StepReview from '#lib/components/setup/StepReview.svelte';
+  import { SetupTargets } from '#lib/components/setup/targets.ts';
   import { isMobileWidth } from '#lib/auth-layout.ts';
-  import { InviteFlow, type InviteField } from '#lib/invite.svelte.ts';
+  import { InviteFlow } from '#lib/invite.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { shake } from '#lib/shake.ts';
   import { forgetAccount, loadSignedIn } from '#lib/state/account.ts';
   import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
+  import type { Focus } from '#lib/wizard.svelte.ts';
 
   const token = $derived(page.params.token ?? '');
 
-  const targets = new InviteTargets();
+  const targets = new SetupTargets();
+  /** Controls a user may have moved to while a step waits (see `refocus`). */
+  const CONTROLS = 'a[href],button,input,select,textarea,[role="button"],[role="radio"],[role="alertdialog"]';
+  /** Pending focus timers of entered steps (see `entered`); cleared when the page goes. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping only, no state
+  const enterTimers = new Set<ReturnType<typeof setTimeout>>();
   let netBox: HTMLDivElement | undefined = $state();
   /**
    * Accounts created on this page (`accept`) and how many of them the last finished load covers. A load brings the
@@ -73,37 +82,25 @@
     if (created > covered) void loadAccount();
   }
 
-  /** Fields of the screens on the shared shell: on mobile entering one focuses the heading (no on-screen keyboard). */
-  const SHELL_FIELDS: readonly InviteField[] = ['name', 'pw', 'pw2', 'otp'];
-
-  /**
-   * Moves the focus to `field` once the screen is there. `entering` a shell screen: desktop the field without
-   * scrolling, mobile the heading instead. A rejected or missing field of step 2 gets the focus on mobile too (as the
-   * checkbox of step 4); the code field on mobile only on entering (the heading): after an answer the on-screen
-   * keyboard stays as it is.
-   */
-  function focus(field: InviteField, entering: boolean) {
-    void tick().then(() => {
-      // "No connection" keeps the focus until it closes.
-      if (net.open) return;
-      const shell = SHELL_FIELDS.includes(field);
-      const mobile = isMobileWidth(ui.width);
-      if (mobile && field === 'otp' && !entering) return;
-      const el = targets.get(shell && mobile && entering ? 'heading' : field);
-      el?.focus(mobile ? undefined : { preventScroll: true });
-    });
-  }
-
   const flow = new InviteFlow({
     fail: (field) => {
       void tick().then(() => {
-        shake(targets.get('card'), undefined);
+        shake(targets.get('card'), targets.get('tile'));
         if (field) focus(field, false);
       });
     },
-    focus: (field) => focus(field, true),
-    missing: (field) => focus(field, false),
-    unlocked: () => focus('otp', false),
+    focus: (field) => focus(field, false),
+    entered: (_step, target) => {
+      if (!target) return;
+      // Only after the step has switched; if someone has chosen a field of the card themselves in the meantime (fast
+      // typing, autofill), the focus stays there instead of jumping in the middle of the input.
+      const before = document.activeElement;
+      focusLater(target, (now) => now === before || !targets.get('card')?.contains(now));
+    },
+    // Same step: only while no control has the focus (the heading, the page; not after a Tab to Back meanwhile).
+    refocus: (target) => focusLater(target, (now) => !now?.closest(CONTROLS)),
+    error: (text) => ui.toasts.error(text),
+    offline: () => net.show(),
     // A previous session of this browser has ended.
     accepted: (left) => {
       created++;
@@ -113,13 +110,44 @@
     },
     signedIn: async () => {
       if (!(await loadAccount())) return false;
-      if (!leaving) void goto(resolve('/'));
+      if (!leaving) {
+        await goto(resolve('/'), { replace: true });
+        ui.toasts.show(m.invite_welcome({ app: session.appName }));
+      }
       return true;
     },
+    // No session (cookie rejected): the sign-in, as after the setup.
     toLogin: () => void goto(resolve('/login')),
-    error: (text) => ui.toasts.error(text),
-    offline: () => net.show(),
   });
+
+  /**
+   * Focuses `target` 40 ms from now if `may` still allows it with the element that has the focus then. The latest
+   * request wins (step 4: the heading on entering, the code field once the key is there).
+   */
+  function focusLater(target: Focus, may: (now: Element | null) => boolean) {
+    for (const timer of enterTimers) clearTimeout(timer);
+    enterTimers.clear();
+    const timer = setTimeout(() => {
+      enterTimers.delete(timer);
+      if (may(document.activeElement)) focus(target);
+    }, 40);
+    enterTimers.add(timer);
+  }
+
+  /**
+   * Entering a step (`entering`): desktop the step's target without scrolling; on mobile the heading instead of a
+   * field, so the on-screen keyboard does not open at once, and instead of step 4's "Try again". A rejected field
+   * gets the focus on mobile too.
+   */
+  function focus(target: Focus, entering = true) {
+    // "No connection" keeps the focus until it closes.
+    if (net.open) return;
+    const mobile = isMobileWidth(ui.width);
+    const keyboard = target !== 'heading';
+    const el = targets.get(mobile && entering && keyboard ? 'heading' : target) ?? targets.get('heading');
+    if (!el || (el instanceof HTMLInputElement && el.disabled)) return;
+    el.focus(mobile ? undefined : { preventScroll: true });
+  }
 
   /** An attempt of "No connection": any answer of `public/config` counts, a server error too. */
   async function probe(signal: AbortSignal): Promise<boolean> {
@@ -130,10 +158,16 @@
       return !(error instanceof NetworkError);
     }
   }
-  const net = new Reconnect({ probe, stayed: () => shake(netBox, undefined) });
+  const net = new Reconnect({
+    probe,
+    stayed: () => shake(netBox, undefined),
+    // Loading the invitation or step 4's key asks again for what got no answer.
+    answered: () => flow.online(),
+  });
 
   onDestroy(() => {
     leaving = true;
+    for (const timer of enterTimers) clearTimeout(timer);
     flow.dispose();
     net.close();
     // Page left after the account was created: the new session applies.
@@ -153,25 +187,25 @@
 
 <svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
 
-{#if flow.status === 'missing'}
-  <ErrorView code="404" appName={session.appName} support={session.config?.org.email ?? null} />
+{#if flow.status === 'invalid'}
+  <InviteNotice {flow} kind="invalid" {targets} hidden={net.open} />
 {:else if flow.status === 'failed'}
-  <InviteLoadError {flow} {targets} hidden={net.open} />
-{:else if flow.status !== 'ready'}
-  <InviteLoading {targets} hidden={net.open} />
-{:else if flow.showDone}
-  <InviteWelcome {flow} {targets} hidden={net.open} />
-{:else if flow.showRequested}
-  <InviteRequested {flow} {targets} hidden={net.open} />
-{:else if flow.showExpired}
-  <InviteExpired {flow} {targets} hidden={net.open} />
+  <InviteNotice {flow} kind="failed" {targets} hidden={net.open} />
+{:else if flow.status === 'loading'}
+  <InviteStep1 {flow} {targets} loading hidden={net.open} />
+{:else if flow.expired}
+  <InviteNotice {flow} kind="expired" {targets} hidden={net.open} />
 {:else if flow.step === 1}
   <InviteStep1 {flow} {targets} hidden={net.open} />
 {:else if flow.step === 2}
-  <InviteStep2 {flow} {targets} hidden={net.open} />
+  <InviteAccount {flow} {targets} hidden={net.open} />
 {:else if flow.step === 3}
-  <InviteStep3 {flow} {targets} hidden={net.open} />
+  <StepPassword {flow} {targets} hidden={net.open} />
+{:else if flow.step === 4}
+  <StepMfa {flow} {targets} hidden={net.open} />
+{:else if flow.step === 5}
+  <StepCodes {flow} {targets} hidden={net.open} />
 {:else}
-  <InviteStep4 {flow} {targets} hidden={net.open} />
+  <StepReview {flow} {targets} hidden={net.open} />
 {/if}
-{#if net.open && flow.status !== 'missing'}<NoConnection {net} text={m.net_text_invite()} bind:box={netBox} />{/if}
+{#if net.open}<NoConnection {net} text={m.net_text_invite()} bind:box={netBox} />{/if}

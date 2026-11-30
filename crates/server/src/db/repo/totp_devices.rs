@@ -176,7 +176,7 @@ pub fn delete_all(conn: &Connection, user_id: &str) -> rusqlite::Result<usize> {
 }
 
 /// Time steps fit into `i64` until well after the year 3000.
-fn step_value(step: u64) -> i64 {
+pub(crate) fn step_value(step: u64) -> i64 {
     i64::try_from(step).unwrap_or(i64::MAX)
 }
 

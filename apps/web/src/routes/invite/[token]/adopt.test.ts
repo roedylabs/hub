@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { BRAND0, ui } from '@roedy/ui';
+import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 
@@ -13,8 +14,6 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 const { page } = await import('#lib/test/page.svelte.ts');
 
-const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-
 afterEach(() => {
   vi.unstubAllGlobals();
   nav.goto.mockClear();
@@ -23,37 +22,17 @@ afterEach(() => {
   session.status = 'idle';
   prefs.reset();
   ui.reset();
+  sessionStorage.clear();
 });
 
-/** Answers for an invitation that is accepted without an app ("Set up later"). */
+/** Answers for an invitation that is accepted. */
 function invitation(token: string, email: string) {
-  return {
-    [`GET invites/${token}`]: [
-      {
-        body: {
-          email,
-          name: 'Jonas Schulz',
-          role: 'user',
-          inviter: null,
-          expires_at: '2026-12-03T10:00:00Z',
-          expired: false,
-        },
-      },
-    ],
-    [`POST invites/${token}/totp`]: [{ body: { secret: SECRET, uri: `otpauth://totp/x?secret=${SECRET}` } }],
-    [`POST invites/${token}/accept`]: [
-      { status: 201, body: { user: { id: token, email, display_name: 'Jonas Schulz' }, recovery_codes: null } },
-    ],
-  };
+  return inviteRoutes(token, inviteInfo(email, { name: 'Jonas Schulz', inviter: null }));
 }
 
-async function acceptWithoutApp() {
-  await fireEvent.click(await screen.findByRole('button', { name: 'Accept invitation' }));
-  await fireEvent.input(screen.getByLabelText('Choose a password'), { target: { value: 'Safe-enough1' } });
-  await fireEvent.input(screen.getByLabelText('Confirm password'), { target: { value: 'Safe-enough1' } });
-  await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  await fireEvent.click(await screen.findByRole('button', { name: 'Set up later' }));
-  await vi.waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Welcome, Jonas'));
+/** Through every step to "Activate account". */
+async function acceptAll() {
+  await throughInvite('done');
 }
 
 describe('Invitation page: the accounts of several invitations', () => {
@@ -71,12 +50,12 @@ describe('Invitation page: the accounts of several invitations', () => {
     session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
-    await acceptWithoutApp();
+    await acceptAll();
 
     // Another invitation in the same page: A's account starts to load, B is accepted meanwhile, then the page goes.
     page.params = { token: 'b' };
     await vi.waitFor(() => expect(calls.map((c) => c.path)).toContain('session'));
-    await acceptWithoutApp();
+    await acceptAll();
     view.unmount();
 
     // A's load fails: B's adoption follows instead of being lost.
@@ -100,10 +79,10 @@ describe('Invitation page: the accounts of several invitations', () => {
     session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
-    await acceptWithoutApp();
+    await acceptAll();
     page.params = { token: 'b' };
     await vi.waitFor(() => expect(calls.map((c) => c.path)).toContain('session'));
-    await acceptWithoutApp();
+    await acceptAll();
 
     // Invitation C opens while A's load still runs: B's account stays queued.
     page.params = { token: 'c' };
@@ -132,17 +111,17 @@ describe('Invitation page: the accounts of several invitations', () => {
     session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
-    await acceptWithoutApp();
+    await acceptAll();
     page.params = { token: 'b' };
     await vi.waitFor(() => expect(calls.filter((c) => c.path === 'session')).toHaveLength(1));
-    await acceptWithoutApp();
+    await acceptAll();
     page.params = { token: 'c' };
     await screen.findByRole('button', { name: 'Accept invitation' });
 
     // A's load fails: B's load starts. C is accepted while it runs, then the page goes.
     first({ status: 500, body: { error: 'internal' } });
     await vi.waitFor(() => expect(calls.filter((c) => c.path === 'session')).toHaveLength(2));
-    await acceptWithoutApp();
+    await acceptAll();
     view.unmount();
 
     // B's load brings B's account, but C came after it started: C's load follows.
@@ -150,8 +129,7 @@ describe('Invitation page: the accounts of several invitations', () => {
     await vi.waitFor(() => expect(session.user?.email).toBe('c@example.com'));
   });
 
-  it('loads the welcome’s account after a pending load, so that the older settings do not win', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  it('loads the second account after a pending load, so that the older settings do not win', async () => {
     let older: (a: { status: number; body: unknown }) => void = () => {};
     const { calls } = mockApi({
       ...invitation('a', 'a@example.com'),
@@ -171,19 +149,17 @@ describe('Invitation page: the accounts of several invitations', () => {
     session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
-    await acceptWithoutApp();
-    // B opens while A's settings are still on their way; B's welcome signs in after its 2.7 s.
+    await acceptAll();
+    // B opens while A's settings are still on their way; B is accepted and signs in.
     page.params = { token: 'b' };
-    await acceptWithoutApp();
-    await vi.advanceTimersByTimeAsync(2700);
+    await acceptAll();
     older({ status: 200, body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } });
     await vi.waitFor(() => expect(session.user?.email).toBe('b@example.com'));
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/'));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/', { replace: true }));
     await vi.waitFor(() => expect(prefs.values.mode).toBe('dark'));
     // One load after the other: B's settings are only asked for once A's load has ended.
     const paths = calls.map((c) => c.path).filter((p) => p === 'settings' || p === 'session');
     expect(paths.slice(0, 4)).toEqual(['settings', 'session', 'settings', 'session']);
     view.unmount();
-    vi.useRealTimers();
   });
 });

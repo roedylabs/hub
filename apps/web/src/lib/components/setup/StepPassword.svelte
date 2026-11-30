@@ -7,7 +7,7 @@
   bytes shows a message at once; Caps Lock shows a neutral hint under the
   focused field (physical keyboard only). Continue stays greyed out until all
   four chips are met; Enter then moves to the field that is missing
-  something, or shows the mismatch (`SetupFlow.submitPw`). Both passwords
+  something, or shows the mismatch (`WizardFlow.submitPw`). Both passwords
   live in the wizard's memory only.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepPassword.svelte`).
@@ -23,9 +23,9 @@
   import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { tooLong } from '#lib/password.ts';
-  import { errorText, type SetupFlow } from '#lib/setup.svelte.ts';
+  import { errorText, type WizardFlow } from '#lib/wizard.svelte.ts';
 
-  let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
+  let { flow, targets, hidden = false }: { flow: WizardFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
   /** Per level: size of the strength tile in px (the card gets slimmer below 42). */
   const DESK_X = [48, 46, 42, 38, 36, 34, 32].map((tile) => ({ tile }));
@@ -49,11 +49,11 @@
   const match = $derived(!!flow.pw2 && flow.pw2 === flow.pw && !flow.err.pw2);
 </script>
 
-{#snippet intro(short: boolean)}{short ? m.setup_pw_intro_short() : m.setup_pw_intro()}{/snippet}
+{#snippet intro(short: boolean)}{short ? flow.copy.pwIntroShort() : flow.copy.pwIntro()}{/snippet}
 
 <AuthShell
   {...setupFrame(flow, 3)}
-  docTitle={m.setup_doc_title({ step: m.setup_step_password() })}
+  docTitle={flow.copy.docTitle(m.setup_step_password())}
   title={m.setup_pw_title()}
   {intro}
   {desk}
@@ -97,7 +97,6 @@
         invalid={bad.pw}
         error={pwErr}
         describedby={pwErr ? 'su-pw-err su-pw-rules' : 'su-pw-rules'}
-        plain
         capsText={m.setup_caps()}
         bind:input={pwInput}
       />
@@ -115,7 +114,6 @@
         describedby="su-pw2-err su-pw2-ok"
         showLabel={m.setup_pw2_show()}
         hideLabel={m.setup_pw2_hide()}
-        plain
         capsText={m.setup_caps()}
         bind:input={pw2Input}
       />

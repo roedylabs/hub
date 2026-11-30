@@ -22,6 +22,7 @@ import { sessionOf } from '#lib/test/session.ts';
 import { setPhone } from '#lib/test/signed-in.ts';
 import ConfirmEmail from './routes/account/confirm-email/[token]/+page.svelte';
 import Invite from './routes/invite/[token]/+page.svelte';
+import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
 import Layout from './routes/+layout.svelte';
 import Home from './routes/+page.svelte';
 import Setup from './routes/setup/+page.svelte';
@@ -46,15 +47,7 @@ const CONFIG: PublicConfig = {
   },
   setup_required: false,
 };
-const INVITE = {
-  email: 'jordan@example.com',
-  name: 'Jordan Hale',
-  role: 'user',
-  inviter: 'Alex Example',
-  expires_at: '2026-12-03T10:00:00Z',
-  expired: false,
-};
-const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+const INVITE = inviteInfo();
 
 afterEach(() => {
   setPhone(false);
@@ -84,22 +77,40 @@ const login = (route: LoginRoute, url = 'http://localhost/login') => {
   return render(LoginPage, { route, navigate: () => {}, home: () => {} }) as RenderResult<never>;
 };
 
-async function invite(step: 1 | 2 | 3 | 'expired') {
+/**
+ * The invitation at `step` (its steps, or a page beside them); `routes` replace answers (the key, the acceptance,
+ * the request).
+ */
+async function invite(
+  step: 'loading' | 1 | 2 | 3 | 4 | 5 | 6 | 'done' | 'expired' | 'invalid' | 'failed',
+  routes: Record<string, Answer[]> = {},
+) {
+  const info = { ...INVITE, expired: step === 'expired' };
   mockApi({
-    'GET invites/tok': [{ body: { ...INVITE, expired: step === 'expired' } }],
-    'POST invites/tok/totp': [{ body: { secret: SECRET, uri: `otpauth://totp/x?secret=${SECRET}` } }],
+    ...inviteRoutes('tok', info),
+    'GET invites/tok':
+      step === 'loading'
+        ? [() => new Promise(() => {})]
+        : step === 'invalid'
+          ? [{ status: 404, body: { error: 'not_found' } }]
+          : step === 'failed'
+            ? [{ status: 500, body: { error: 'internal' } }]
+            : [{ body: info }],
+    ...routes,
   });
   page.params = { token: 'tok' };
   ready();
   const view = render(Invite) as RenderResult<never>;
   await vi.waitFor(() => expect(view.container.querySelector('h1')).not.toBeNull());
-  if (step === 1 || step === 'expired') return view;
-  await fireEvent.click(view.getByRole('button', { name: 'Accept invitation' }));
-  if (step === 2) return view;
-  await fireEvent.input(view.getByLabelText('Choose a password'), { target: { value: 'Safe-enough1' } });
-  await fireEvent.input(view.getByLabelText('Confirm password'), { target: { value: 'Safe-enough1' } });
-  await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
-  await view.findByLabelText('Verification code');
+  if (typeof step === 'string' && step !== 'done') {
+    if (step !== 'loading') await vi.waitFor(() => expect(view.queryByText('Loading the invitation …')).toBeNull());
+    return view;
+  }
+  if (step === 1) {
+    await view.findByText('Alex Example');
+    return view;
+  }
+  await throughInvite(step);
   return view;
 }
 
@@ -400,10 +411,65 @@ const CASES: Case[] = [
   ['set a new password: server error', () => reset('newpw', { status: 500, body: { error: 'internal' } })],
   ['password changed', () => reset('done')],
   ['link expired or invalid', () => reset('linkbad')],
-  ['invitation: welcome', () => invite(1)],
+  ['invitation: loading', () => invite('loading')],
+  ['invitation: invitation', () => invite(1)],
   ['invitation: account', () => invite(2)],
-  ['invitation: authenticator app', () => invite(3)],
+  [
+    'invitation: invalid name',
+    async () => {
+      const view = await invite(2);
+      await fireEvent.input(view.getByLabelText('Your name'), { target: { value: 'Jordan (2)' } });
+      return view;
+    },
+  ],
+  ['invitation: password', () => invite(3)],
+  ['invitation: authenticator app', () => invite(4)],
+  [
+    'invitation: key locked',
+    async () => {
+      const view = await invite(3, {
+        'POST invites/tok/totp': [{ status: 429, body: { error: 'rate_limited', retry_after: 360 } }],
+      });
+      await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+      await view.findByRole('alert');
+      return view;
+    },
+  ],
+  ['invitation: recovery codes', () => invite(5)],
+  ['invitation: review', () => invite(6)],
+  [
+    'invitation: maintenance',
+    async () => {
+      const view = await invite('done', {
+        'POST invites/tok/accept': [{ status: 503, body: { error: 'maintenance' } }],
+      });
+      await view.findByRole('alert');
+      return view;
+    },
+  ],
   ['invitation: expired', () => invite('expired')],
+  [
+    'invitation: request locked',
+    async () => {
+      const view = await invite('expired', {
+        'POST invites/tok/request': [{ status: 429, body: { error: 'rate_limited', retry_after: 360 } }],
+      });
+      await fireEvent.click(view.getByRole('button', { name: 'Request a new invitation' }));
+      await view.findByRole('alert');
+      return view;
+    },
+  ],
+  [
+    'invitation: request sent',
+    async () => {
+      const view = await invite('expired', { 'POST invites/tok/request': [{ status: 202 }] });
+      await fireEvent.click(view.getByRole('button', { name: 'Request a new invitation' }));
+      await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Request sent'));
+      return view;
+    },
+  ],
+  ['invitation: invalid', () => invite('invalid')],
+  ['invitation: not loaded', () => invite('failed')],
   ['confirm email: valid', () => confirmEmail('valid')],
   ['confirm email: invalid', () => confirmEmail('invalid')],
   ['confirm email: already confirmed', () => confirmEmail('already_confirmed')],

@@ -55,7 +55,7 @@ function at(step: 2 | 3 | 4 | 5 | 6, h = hooks()) {
   flow.email = 'anna@example.com';
   flow.pw = 'Safe-enough1';
   flow.pw2 = 'Safe-enough1';
-  if (step >= 4) flow.key = { email: 'anna@example.com', secret: SECRET, uri: URI };
+  if (step >= 4) flow.key = { owner: 'anna@example.com', secret: SECRET, uri: URI };
   if (step >= 4) flow.app = 'iPhone';
   if (step >= 5) flow.codes = [...CODES];
   if (step === 6) flow.saved = true;
@@ -524,7 +524,7 @@ describe('Step 4: authenticator app', () => {
     second({ body: { secret: 'B'.repeat(32), uri: URI } });
     await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
     expect(flow.keyNow?.secret).toBe('B'.repeat(32));
-    expect(flow.key?.email).toBe('ben@example.com');
+    expect(flow.key?.owner).toBe('ben@example.com');
   });
 
   it('does not send a waiting key request once a newer one waits behind it', async () => {
@@ -548,6 +548,31 @@ describe('Step 4: authenticator app', () => {
     // Anna's request and Cleo's; Ben's was never sent.
     expect(calls.map((c) => c.body)).toEqual([{ email: 'anna@example.com' }, { email: 'cleo@example.com' }]);
     expect(flow.keyNow?.secret).toBe('C'.repeat(32));
+  });
+
+  it('sends a waiting key request for the email it was asked for, even if the field changed meanwhile', async () => {
+    let first: (a: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'POST setup/totp': [
+        () => new Promise((resolve) => (first = resolve)),
+        { body: { secret: 'B'.repeat(32), uri: URI } },
+      ],
+    });
+    const { flow } = intoMfa();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    flow.revisit(2);
+    flow.edit('email', 'ben@example.com');
+    flow.submitAdmin();
+    flow.submitPw();
+    // Back to the email while Ben's request still waits: the field changes, no new request.
+    flow.revisit(2);
+    flow.edit('email', 'cleo@example.com');
+    first({ body: { secret: SECRET, uri: URI } });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    // Ben's key, asked for and stored as Ben's.
+    expect(calls[1]?.body).toEqual({ email: 'ben@example.com' });
+    await vi.waitFor(() => expect(flow.key?.owner).toBe('ben@example.com'));
+    expect(flow.key?.secret).toBe('B'.repeat(32));
   });
 
   it('shows the failed key with "Try again", which asks again', async () => {

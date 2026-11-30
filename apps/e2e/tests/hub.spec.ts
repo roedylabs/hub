@@ -476,25 +476,40 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   expect(link).toMatch(new RegExp(`^${env.url}/invite/`));
   member.link = link;
 
-  // The invitation on a phone, without an authenticator app ("Set up later").
+  // The invitation on a phone, in the setup's six steps; every account gets an authenticator app.
   const context = await newContext(browser, { view: 'mobile', theme: 'light' });
   const page = await newPage(context);
   await page.goto(link);
-  await state(page, 'Welcome to Roedy Hub', 'invitation');
-  await button(page, /^(Accept invitation|Continue)$/).click();
-  await expect(page.locator('#in-name')).toBeVisible();
-  await expectAccessible(page, 'invitation name and password');
-  await page.locator('#in-name').fill(member.name);
-  await page.locator('#in-pw').fill(member.password);
-  await page.locator('#in-pw2').fill(member.password);
-  await button(page, /^(Continue|Activate account)$/).click();
-  await expect(page.locator('#in-otp')).toBeAttached();
-  await expectAccessible(page, 'invitation authenticator app');
-  await button(page, 'Set up later').click();
-  await state(page, /^Welcome, Sam/, 'invitation welcome');
+  await state(page, 'Join Roedy Hub', 'invitation');
+  await expect(page.getByText('invited you to Roedy Hub')).toBeVisible();
+  await button(page, 'Accept invitation').click();
 
-  // Signed in without apps; the example answers with the hub's 403 page.
-  await page.goto('/');
+  // The name from the invitation; the address comes from it and has no field.
+  await state(page, 'Create your account', 'invitation account');
+  await expect(page.locator('#su-name')).toHaveValue(member.name);
+  await button(page, 'Continue').click();
+
+  await state(page, 'Set password', 'invitation password');
+  await page.locator('#su-pw').fill(member.password);
+  await page.locator('#su-pw2').fill(member.password);
+  await button(page, 'Continue').click();
+
+  await state(page, MFA, 'invitation authenticator app');
+  const key = (await page.locator('.key-value').innerText()).replace(/\s/g, '');
+  expect(key).toMatch(/^[A-Z2-7]{16,}$/);
+  await page.locator('#su-app').fill('Sam phone');
+  await page.locator('#su-otp').fill(totp(key));
+
+  await state(page, 'Recovery codes', 'invitation recovery codes');
+  await page.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }).click();
+  await button(page, 'Continue').click();
+
+  await state(page, 'All set?', 'invitation review');
+  await expect(page.getByRole('list', { name: 'Your details' })).toContainText('Sam phone');
+  await button(page, 'Activate account').click();
+
+  // Signed in right away without apps; the example answers with the hub's 403 page.
+  await expect(page).toHaveURL(`${env.url}/`);
   await state(page, 'Hello, Sam', 'home page without access');
   await expect(page.getByText('No apps yet')).toBeVisible();
   const denied = await page.goto('/example/');

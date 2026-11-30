@@ -1,21 +1,20 @@
 <!--
-  Frame of every form screen of the guest pages (setup steps, sign-in,
-  invitation; `#lib/auth-layout.ts`). Desktop (≥ 520 px): an empty
-  background and a centred card whose top row holds the brand, the step bars
-  and the light/dark button; in two columns heading, intro and overview
-  left, fields and actions right. Mobile: a top bar with the same, the card
-  as a scrolling panel, Back and the primary button in a bottom bar; swiping
-  the page right goes back.
+  Frame of the steps of the setup and the invitation (`#lib/auth-layout.ts`).
+  Desktop (≥ 520 px): an empty background and a centred card whose top row
+  holds the brand, the step bars (one column), the language and the
+  light/dark button; in two columns heading, intro and overview left, fields
+  and actions right. Mobile: a top bar with the same, the card as a scrolling
+  panel, Back and the primary button in a bottom bar; swiping the page right
+  goes back.
 
   Each screen is one `<form>`: Enter anywhere on it (fields, heading, empty
   space) does what the primary button does. The card steps down through
   denser height levels until it fits (`AuthFit`).
 
-  The setup's look (`panel`): the overview lies on a tinted side panel
-  (`AuthFrame`) at the bottom of the left column, its last row on the line
-  of the actions, with rails between the tiles; "Back" on the panel is
-  card-coloured. A greyed-out primary button keeps the accent as a soft tint
-  (`softOff`).
+  The overview lies on a tinted side panel (`AuthFrame`) at the bottom of the
+  left column, its last row on the line of the actions, with rails between
+  the tiles; "Back" on the panel is card-coloured. A greyed-out primary
+  button keeps the accent as a soft tint.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthShell.svelte`).
 -->
@@ -23,7 +22,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import AuthFrame from '#lib/components/auth/AuthFrame.svelte';
-  import type { Back, Bars, Overview, Primary, SlideBack } from '#lib/components/auth/types.ts';
+  import type { Back, Bars, Overview, Primary } from '#lib/components/auth/types.ts';
   import { Icon } from '@roedy/ui';
   import {
     DESK_LEVELS,
@@ -46,24 +45,10 @@
     title?: string | undefined;
     /** Largest heading size in `cqi` of the left column (default 13.7, see `StepHead`). */
     titleCqi?: number | undefined;
-    /**
-     * Intro under the heading: a text, or a snippet that gets `short` at the denser levels. A text uses `introShort`
-     * there (without it the long one).
-     */
+    /** Intro under the heading: a text, or a snippet that gets `short` at the denser levels. */
     intro?: string | Snippet<[short: boolean]> | undefined;
-    introShort?: string | undefined;
-    /** Under the intro, in the heading's cell (the invitation's "Invitation from …"); the other screens' heads leave no room for it. */
-    headExtra?: Snippet<[look: Look]> | undefined;
     /** Step bars in the brand row and the mobile top bar; none without. */
     bars?: Bars | undefined;
-    /** Light/dark button at the end of the brand row and the mobile top bar. */
-    themeToggle?: boolean | undefined;
-    /** Language button (DE/EN) before it. */
-    langToggle?: boolean | undefined;
-    /** The setup's look: side panel and overview (see above). */
-    panel?: boolean | undefined;
-    /** A greyed-out primary button keeps the accent as a soft tint (beside the neutral "Back"). */
-    softOff?: boolean | undefined;
     /** Heading and intro of every screen of the page family in every language (the space kept above the overview). */
     heads: StepHead[];
     overview?: Overview | undefined;
@@ -78,11 +63,7 @@
     hidden?: boolean | undefined;
     /** "Back" left of the primary button (locked while it is busy); without it the primary takes the full width. */
     back?: Back | undefined;
-    /** Mobile: swiping right runs `back` (default on when `back` is set). */
-    swipeBack?: boolean | undefined;
     primary?: Primary | undefined;
-    /** Width of the action row in two columns, at its right edge (default: the right column). */
-    actionsW?: string | undefined;
     onsubmit?: (() => void) | undefined;
     /** Submit while the primary button is greyed out (the screen is incomplete): no error, the screen may move the focus. */
     onblocked?: (() => void) | undefined;
@@ -90,31 +71,6 @@
     reg: (key: 'heading' | 'card') => Attachment<HTMLElement>;
     /** Fields of the screen (right column), with the current values and level. */
     fields: Snippet<[look: Look, level: number]>;
-    /** Shown in the card instead of heading, fields and actions while the page's first request is pending. */
-    skeleton?: Snippet | undefined;
-    /** A line under the actions; on mobile and at the two densest two-column levels at the end of the panel. */
-    below?: Snippet | undefined;
-    /** "Back" sliding in left of the primary button (⅓ : ⅔ of the slot), for a screen's inline editor. */
-    slideBack?: SlideBack | undefined;
-    /**
-     * Mobile bottom bar: `row` (the setup) holds the buttons in one row, 16 px above the window's edge; `stack` (sign-in,
-     * invitation) is a column 8 px apart with the buttons in a row inside it, 10 px above the edge.
-     */
-    bottomBar?: 'row' | 'stack' | undefined;
-    /**
-     * Desktop: the card keeps this height (px) while a screen's inline editor is open; only the fields column
-     * scrolls. A change eases on the switch's curve.
-     */
-    cardH?: number | null | undefined;
-    /** The height level stays (an inline editor is open); a size change meanwhile refits once released. */
-    frozen?: boolean | undefined;
-    /** The card (the scrolling panel on mobile). */
-    cardEl?: HTMLDivElement | undefined;
-    /**
-     * Before each measurement of the height fit: brings values the screen reads from the layout up to date (such as
-     * the columns of a grid); `true` if one changed.
-     */
-    sync?: (() => boolean) | undefined;
   }
 
   let {
@@ -122,13 +78,7 @@
     title = '',
     titleCqi,
     intro,
-    introShort,
-    headExtra,
     bars,
-    themeToggle = false,
-    langToggle = false,
-    panel = false,
-    softOff = false,
     heads,
     overview,
     desk,
@@ -137,21 +87,11 @@
     contentKey = '',
     hidden = false,
     back,
-    swipeBack = true,
     primary,
-    actionsW,
     onsubmit,
     onblocked,
     reg,
     fields,
-    skeleton,
-    below,
-    slideBack,
-    bottomBar = 'row',
-    cardH = null,
-    frozen = false,
-    cardEl = $bindable(),
-    sync,
   }: Props = $props();
 
   let form: HTMLFormElement | undefined = $state();
@@ -174,28 +114,11 @@
 
   const off = $derived(!!primary?.disabled);
   const busy = $derived(!!primary?.busy);
-  const dim = $derived(!!primary?.dim);
-
-  /** Width of the sliding "Back": a third of its slot without the 10 px gap. */
-  let slideW = $state(0);
-  const measureSlot: Attachment<HTMLElement> = (el) => {
-    const measure = () => {
-      const cs = getComputedStyle(el);
-      const w = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-      const next = Math.max(0, Math.round((w - 10) / 3));
-      if (next !== slideW) slideW = next;
-    };
-    measure();
-    if (typeof ResizeObserver !== 'function') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  };
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
-    if (off || dim) onblocked?.();
+    if (off) onblocked?.();
     else onsubmit?.();
   }
 
@@ -213,35 +136,14 @@
   const goBack = () => {
     if (back && !busy) back.onback();
   };
-  const swipe = $derived(back && swipeBack && !busy && !skeleton ? goBack : null);
-
-  const introText = (short: boolean): string =>
-    typeof intro === 'string' ? (short ? (introShort ?? intro) : intro) : '';
+  const swipe = $derived(back && !busy ? goBack : null);
 </script>
-
-<!-- Slides in from the left: the wrapper grows from 0 to a third of the slot, the button (already that wide) anchored
-     at its right edge, clipped only on the left; hidden once gone, so Tab and screen readers skip it -->
-{#snippet slideBackBtn(sb: SlideBack, cls: string)}
-  <div
-    class="sb"
-    class:open={sb.open}
-    style:width="{sb.open ? slideW : 0}px"
-    aria-hidden={sb.open ? undefined : 'true'}
-    inert={!sb.open}
-  >
-    <button type="button" class="back {cls}" style:width="{slideW}px" onclick={sb.onclick}>
-      <span class="bi"><Icon name="ti-arrow-left" /></span><span class="ell">{sb.label}</span>
-    </button>
-  </div>
-{/snippet}
 
 {#snippet primaryInner()}
   {#if busy}
-    <span class="spin"><Icon name="ti-loader-2" /></span><span class:nowrap={primary?.nowrap}>
-      {primary?.busyLabel}
-    </span>
+    <span class="spin"><Icon name="ti-loader-2" /></span><span>{primary?.busyLabel}</span>
   {:else}
-    <span class:nowrap={primary?.nowrap}>{primary?.label}</span><span class="bi">
+    <span>{primary?.label}</span><span class="bi">
       <Icon name={primary?.icon ?? 'ti-arrow-right'} />
     </span>
   {/if}
@@ -251,9 +153,7 @@
   <button
     type="button"
     class="back {cls}"
-    class:fade={!!b.fadeBusy && busy}
     data-g-back={mobile ? '' : undefined}
-    aria-label={b.ariaLabel}
     aria-disabled={busy ? 'true' : undefined}
     onclick={goBack}
   >
@@ -261,20 +161,13 @@
   </button>
 {/snippet}
 
-{#snippet deskButtons(p: Primary)}
+{#snippet deskButtons()}
   {#if back}{@render backBtn(back, 'lift press', false)}{/if}
-  {#if slideBack}{@render slideBackBtn(slideBack, 'lift press')}{/if}
   <button
     type="submit"
-    class="primary lift-sh press"
+    class="primary lift-sh press soft"
     class:off
-    class:soft={softOff}
-    class:dim
-    class:alt={slideBack?.open}
-    style:background={p.bg}
-    style:color={p.ink}
-    style:padding={p.pad?.desk}
-    aria-disabled={off || busy || dim ? 'true' : 'false'}
+    aria-disabled={off || busy ? 'true' : 'false'}
     aria-busy={busy ? 'true' : 'false'}
   >
     {@render primaryInner()}
@@ -282,145 +175,94 @@
 {/snippet}
 
 {#snippet introBody(short: boolean)}
-  {#if typeof intro === 'string'}{introText(short)}{:else if intro}{@render intro(short)}{/if}
+  {#if typeof intro === 'string'}{intro}{:else if intro}{@render intro(short)}{/if}
 {/snippet}
 
 {#snippet content(look: Look, level: number)}
-  {#if skeleton}
-    <div class="skeleton" role="status" aria-busy="true">{@render skeleton()}</div>
-  {:else}
-    {@const inPanel = !!below && (look.mobile || look.btnLeft)}
-    <form
-      bind:this={form}
-      onsubmit={submit}
-      novalidate
-      class:two={look.two}
-      class:btn-left={look.btnLeft}
-      class:on-panel={panel && look.two}
-      class:held={!look.mobile && cardH !== null}
-      style:grid-template-columns={look.cols}
-      style:column-gap={look.colGap}
-      style:--f-h1={look.h1}
-      style:--f-gap-l={look.gapL}
-      style:--f-gap-m={look.gapM}
-      style:--f-gap-f={look.gapF}
-      style:--f-ctl={look.ctl}
-      style:--f-pm={look.pm}
-      style:--f-pfs={look.pfs}
-    >
-      <div class="left">
-        <div class="head">
-          <div class="head-now">
-            <h1 tabindex="-1" style:--cqi={titleCqi ? `${titleCqi}cqi` : undefined} {@attach reg('heading')}>
-              {title}
-            </h1>
-            {#if intro && look.intro}<p class="intro">{@render introBody(look.introShort)}</p>{/if}
-            {#if headExtra}{@render headExtra(look)}{/if}
-          </div>
-          {#if look.two}
-            {#each heads as h, i (i)}
-              {@const parts = look.introShort ? h.short : h.long}
-              <div class="head-ghost" aria-hidden="true">
-                <div class="ghost-h1" data-text={h.title} style:--cqi={h.cqi ? `${h.cqi}cqi` : undefined}></div>
-                {#if intro && look.intro}
-                  <div class="intro">
-                    <span data-text={parts[0]}></span><b data-text={parts[1]}></b><span data-text={parts[2]}></span>
-                  </div>
-                {/if}
-              </div>
-            {/each}
-          {/if}
+  <form
+    bind:this={form}
+    onsubmit={submit}
+    novalidate
+    class:two={look.two}
+    class:btn-left={look.btnLeft}
+    class:on-panel={look.two}
+    style:grid-template-columns={look.cols}
+    style:column-gap={look.colGap}
+    style:--f-h1={look.h1}
+    style:--f-gap-l={look.gapL}
+    style:--f-gap-m={look.gapM}
+    style:--f-gap-f={look.gapF}
+    style:--f-ctl={look.ctl}
+    style:--f-pm={look.pm}
+    style:--f-pfs={look.pfs}
+  >
+    <div class="left">
+      <div class="head">
+        <div class="head-now">
+          <h1 tabindex="-1" style:--cqi={titleCqi ? `${titleCqi}cqi` : undefined} {@attach reg('heading')}>
+            {title}
+          </h1>
+          {#if intro && look.intro}<p class="intro">{@render introBody(look.introShort)}</p>{/if}
         </div>
-        {#if look.two && overview && panel}
-          <!-- At the bottom of the column, moved down beside the actions (a transform: the column keeps its height) -->
-          <ol
-            class="overview panel"
-            aria-label={overview.label}
-            style:padding-top={look.listTop}
-            style:gap={look.listGap}
-            style:--rail={look.listGap}
-            style:transform={look.btnLeft
-              ? undefined
-              : `translateY(${parseFloat(look.btnTop) + parseFloat(look.ctl)}px)`}
-          >
-            {#each overview.items as label, i (i)}
-              {@const n = i + 1}
-              {@const cur = n === overview.current}
-              {@const past = n < overview.current}
-              <li class:cur class:past aria-current={cur ? 'step' : undefined}>
-                {#if n < overview.items.length}<span class="rail" aria-hidden="true"></span>{/if}
-                <span class="num">
-                  {#if past}<Icon name="ti-check" />{:else}<span>{n}</span>{/if}
-                </span>
-                <span>{label}</span>
-              </li>
-            {/each}
-          </ol>
-        {:else if look.two && overview}
-          <ol class="overview" aria-label={overview.label} style:margin-top={look.listTop} style:gap={look.listGap}>
-            {#each overview.items as label, i (i)}
-              {@const n = i + 1}
-              {@const cur = n === overview.current}
-              {@const past = n < overview.current}
-              <li class:cur class:past aria-current={cur ? 'step' : undefined}>
-                <span class="num">
-                  {#if past}<Icon name="ti-check" />{:else}<span>{n}</span>{/if}
-                </span>
-                <span>{label}</span>
-              </li>
-            {/each}
-          </ol>
+        {#if look.two}
+          {#each heads as h, i (i)}
+            {@const parts = look.introShort ? h.short : h.long}
+            <div class="head-ghost" aria-hidden="true">
+              <div class="ghost-h1" data-text={h.title} style:--cqi={h.cqi ? `${h.cqi}cqi` : undefined}></div>
+              {#if intro && look.intro}
+                <div class="intro">
+                  <span data-text={parts[0]}></span><b data-text={parts[1]}></b><span data-text={parts[2]}></span>
+                </div>
+              {/if}
+            </div>
+          {/each}
         {/if}
       </div>
-
-      <!-- Held (an inline editor open): only this column scrolls, without scroll anchoring; 8 px of padding, offset by a
-           negative margin (nothing moves), keeps rings and focus outlines unclipped -->
-      <div
-        class="right"
-        style:margin={!look.mobile && cardH !== null
-          ? `calc(${look.fieldsTop === '0' ? '0px' : look.fieldsTop} - 8px) -8px -8px`
-          : `${look.fieldsTop} 0 0`}
-      >
-        {@render fields(look, level)}
-        {#if below && inPanel}<div class="below" style:margin-top={look.gapM}>{@render below()}</div>{/if}
-      </div>
-
-      {#if !look.mobile && primary}
-        <div
-          class="actions"
-          class:slide={!!slideBack}
-          class:stack={!!below && !inPanel}
-          {@attach !!slideBack && measureSlot}
-          style:margin-top={look.btnLeft ? '16px' : look.btnTop}
-          style:width={look.two && !look.btnLeft ? actionsW : undefined}
-          style:margin-left={look.two && !look.btnLeft && actionsW ? 'auto' : undefined}
+      {#if look.two && overview}
+        <!-- At the bottom of the column, moved down beside the actions (a transform: the column keeps its height) -->
+        <ol
+          class="overview panel"
+          aria-label={overview.label}
+          style:padding-top={look.listTop}
+          style:gap={look.listGap}
+          style:--rail={look.listGap}
+          style:transform={look.btnLeft ? undefined : `translateY(${parseFloat(look.btnTop) + parseFloat(look.ctl)}px)`}
         >
-          {#if below && !inPanel}
-            <div class="row">{@render deskButtons(primary)}</div>
-            <div class="below" style:margin-top={look.two ? '14px' : '12px'}>{@render below()}</div>
-          {:else}
-            {@render deskButtons(primary)}
-          {/if}
-        </div>
+          {#each overview.items as label, i (i)}
+            {@const n = i + 1}
+            {@const cur = n === overview.current}
+            {@const past = n < overview.current}
+            <li class:cur class:past aria-current={cur ? 'step' : undefined}>
+              {#if n < overview.items.length}<span class="rail" aria-hidden="true"></span>{/if}
+              <span class="num">
+                {#if past}<Icon name="ti-check" />{:else}<span>{n}</span>{/if}
+              </span>
+              <span>{label}</span>
+            </li>
+          {/each}
+        </ol>
       {/if}
-    </form>
-  {/if}
+    </div>
+
+    <div class="right" style:margin="{look.fieldsTop} 0 0">
+      {@render fields(look, level)}
+    </div>
+
+    {#if !look.mobile && primary}
+      <div class="actions" style:margin-top={look.btnLeft ? '16px' : look.btnTop}>
+        {@render deskButtons()}
+      </div>
+    {/if}
+  </form>
 {/snippet}
 
-{#snippet bottomButtons(p: Primary)}
+{#snippet bottomButtons()}
   {#if back}{@render backBtn(back, 'press', true)}{/if}
-  {#if slideBack}{@render slideBackBtn(slideBack, 'press')}{/if}
   <button
     type="button"
-    class="primary press"
+    class="primary press soft"
     class:off
-    class:soft={softOff}
-    class:dim
-    class:alt={slideBack?.open}
-    style:background={p.bg}
-    style:color={p.ink}
-    style:padding={p.pad?.mob}
-    aria-disabled={off || busy || dim ? 'true' : 'false'}
+    aria-disabled={off || busy ? 'true' : 'false'}
     aria-busy={busy ? 'true' : 'false'}
     onclick={() => form?.requestSubmit()}
   >
@@ -429,27 +271,17 @@
 {/snippet}
 
 {#snippet bottom()}
-  {#if primary && !skeleton}
-    {#if bottomBar === 'stack'}
-      <div class="bottom stack">
-        <div class="row" class:slide={!!slideBack} {@attach !!slideBack && measureSlot}>
-          {@render bottomButtons(primary)}
-        </div>
-      </div>
-    {:else}
-      <div class="bottom" class:slide={!!slideBack} {@attach !!slideBack && measureSlot}>
-        {@render bottomButtons(primary)}
-      </div>
-    {/if}
+  {#if primary}
+    <div class="bottom">{@render bottomButtons()}</div>
   {/if}
 {/snippet}
 
 <AuthFrame
   {docTitle}
   {bars}
-  {themeToggle}
-  {langToggle}
-  {panel}
+  themeToggle
+  langToggle
+  panel
   {hidden}
   {reg}
   levels={levelsOf}
@@ -458,10 +290,6 @@
   {lookOf}
   {cardMinOf}
   contentKey="{contentKey}|{headsKey}"
-  {cardH}
-  {frozen}
-  bind:cardEl
-  {sync}
   {swipe}
   onkey={onKey}
   {content}
@@ -489,40 +317,6 @@
   form.two.btn-left {
     grid-template-areas: 'left right' 'actions right';
     grid-template-rows: 1fr auto;
-  }
-
-  form.held {
-    flex: 1 1 0;
-    min-height: 0;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-
-  form.held.two {
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-
-  form.held .right {
-    min-height: 0;
-    padding: 8px;
-    overflow-y: auto;
-    overflow-anchor: none;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-
-  form.held .right::-webkit-scrollbar {
-    display: none;
-  }
-
-  /* Its blocks never shrink: while held they overflow and scroll */
-  form.held .right > :global(*) {
-    flex-shrink: 0;
-  }
-
-  .skeleton {
-    flex: 1 0 auto;
-    display: flex;
-    flex-direction: column;
   }
 
   .left {
@@ -721,53 +515,12 @@
     gap: 10px;
   }
 
-  /* With a line under the buttons: the buttons in a row, the line under them */
-  .actions.stack {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
-
-  .actions .row {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  /* With a sliding "Back": its wrapper keeps the gap (10 px open), the slot is the container of the open labels */
-  .actions.slide,
-  .bottom.slide {
-    gap: 0;
-    container-type: inline-size;
-  }
-
   .bottom {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 12px 10px 16px;
-  }
-
-  /* Sign-in and invitation: a column with the buttons in a row inside it */
-  .bottom.stack {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding-bottom: 10px;
-  }
-
-  .bottom .row {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .bottom .row.slide {
-    gap: 0;
-    container-type: inline-size;
   }
 
   .back,
@@ -793,11 +546,6 @@
       transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
       background-color 300ms,
       opacity 220ms;
-  }
-
-  .back.fade {
-    opacity: 0.55;
-    pointer-events: none;
   }
 
   .primary {
@@ -829,68 +577,6 @@
     padding: 0 22px;
   }
 
-  .sb {
-    flex: 0 0 auto;
-    margin-right: 0;
-    display: flex;
-    justify-content: flex-end;
-    clip-path: inset(-16px -16px -16px 0);
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      width var(--switch),
-      margin-right var(--switch),
-      opacity calc(var(--sw-ms) * 0.45) ease,
-      visibility 0s linear var(--sw-ms);
-  }
-
-  .sb.open {
-    margin-right: 10px;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--switch),
-      margin-right var(--switch),
-      opacity calc(var(--sw-ms) * 0.6) ease,
-      visibility 0s;
-  }
-
-  .sb .back {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-
-  /* The pill while the editor is open: in the colour being chosen, faded while the hex code is invalid */
-  .primary.alt {
-    padding: 0 22px;
-    transition:
-      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
-      box-shadow 220ms,
-      background-color 150ms,
-      color 150ms,
-      opacity 200ms;
-  }
-
-  .primary.dim {
-    opacity: 0.55;
-  }
-
-  @container (width < 336px) {
-    .sb .back {
-      padding: 0 8px;
-    }
-
-    .primary.alt {
-      padding: 0 12px;
-    }
-  }
-
-  @container (width < 296px) {
-    .primary.alt .bi {
-      display: none;
-    }
-  }
-
   .primary.off {
     background: var(--surface2);
     color: var(--mfg);
@@ -913,10 +599,6 @@
     display: grid;
     flex-shrink: 0;
     font-size: 19px;
-  }
-
-  .nowrap {
-    white-space: nowrap;
   }
 
   .ell {

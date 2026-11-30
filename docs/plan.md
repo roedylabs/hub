@@ -214,9 +214,15 @@ of the real reset mail, "Resend" counting down; set a new password with the
 setup's check card, the link checked on opening with `GET
 auth/password/reset/:token`; password changed; link expired or invalid; plain
 messages, also for the request and save locks). The invitation follows the
-new "Roedy Mail" design (`.design-live/Invitation` in `../mail`) until its
-page in the canvas is built; account and administration the current Roedy
-Mail app. The home page has no design yet; it
+canvas page "Invitation" in the setup's six steps and frame (the invitation
+with who invited, address, role and expiry; the account with the name only –
+the address comes from the invitation; password; multi-factor authentication,
+mandatory for every invited account, confirmed with `invites/:token/totp/verify`;
+recovery codes; review with "Activate account", which creates the account with
+`invites/:token/accept`; no done screen) and, on the sign-in's frame,
+"Invitation expired" / "Request sent", "Invitation invalid" and "Invitation not
+loaded". So every guest page follows the canvas; account and administration the
+current Roedy Mail app. The home page has no design yet; it
 is built plainly with the tokens first and finished once there is a draft.
 
 ## 6. Milestones
@@ -259,8 +265,8 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       `events::security` and outbox without notifications in the app),
       migration 0003 (`known_devices`, `password_resets`, `email_changes`,
       `invitations`), `admin/system-mail` (get, set, test), `invites`
-      (list, create, resend, copy link, revoke; accept with password and an
-      optional authenticator app), `auth/password/forgot` and
+      (list, create, resend, copy link, revoke; accept with password and the
+      authenticator app confirmed with `totp/verify`), `auth/password/forgot` and
       `auth/password/reset/:token` (`GET` checks the link, `POST` sets the
       password), the email change in two steps in
       `PATCH auth/me` with `auth/email/check|confirm`, resend and discard.
@@ -305,8 +311,9 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
          `roedy.hub.prefs`, storage keys under `roedy.hub.`; `next` only for
          same-origin paths (`#lib/next.ts`), the hub's pages open in the
          web app, an app's with a full page load; `reauth=1` asks the
-         signed-in account again and keeps the session; the invitation's
-         authenticator app is optional ("Set up later"); error pages for
+         signed-in account again and keeps the session; every invited
+         account gets an authenticator app (since the invitation's canvas
+         design); error pages for
          403, 404, 500, 502, 503, 504 and offline – the gateway serves the
          web app with `<meta name="roedy-error" content="<code>">` (codes of
          contract § 12) and the page shows that error at the same address;
@@ -755,8 +762,8 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       on the home page opens `/example/` through the gateway, the example
       verified the identity (`whoami`: `iss`, `aud`, email, roles); SSE (three
       events as they are sent) and WebSocket (text, binary, a clean close) in
-      the browser; an invitation without access accepted on a phone with "Set
-      up later", the home page without apps and the `403` page "No access to
+      the browser; an invitation without access accepted on a phone in its six
+      steps with the code from the shown key, the home page without apps and the `403` page "No access to
       this app"; sign-in, home, apps, app details, users, the example and the
       `403` page in desktop and mobile × light and dark; sign-out from the
       account menu in another tab: `Clear-Site-Data: "cache", "storage"`, the

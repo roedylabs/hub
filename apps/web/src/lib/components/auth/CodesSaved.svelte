@@ -20,13 +20,11 @@
     /** Id of the message (`su-saved-err`, `in-saved-err`). */
     errId: string;
     ontoggle: () => void;
-    /** The setup's message: a plain sentence under the box (`MessageBox` variant `plain`). */
-    plain?: boolean | undefined;
     /** Registers the checkbox (focus after the error). */
     reg?: Attachment<HTMLElement> | undefined;
   }
 
-  let { saved, error, errId, ontoggle, reg, plain = false }: Props = $props();
+  let { saved, error, errId, ontoggle, reg }: Props = $props();
   const noop: Attachment<HTMLElement> = () => {};
 </script>
 
@@ -47,13 +45,7 @@
     <span class="label">{m.invite_saved()}</span>
   </button>
   {#if error}
-    <MessageBox
-      variant={plain ? 'plain' : 'line'}
-      id={errId}
-      role="alert"
-      icon={plain ? undefined : 'ti-alert-circle'}
-      text={m.invite_saved_required()}
-    />
+    <MessageBox id={errId} role="alert" text={m.invite_saved_required()} />
   {/if}
 </div>
 

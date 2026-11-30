@@ -20,30 +20,11 @@ export interface Primary {
   busyLabel?: string;
   /** Greyed out and inert. */
   disabled?: boolean;
-  /** Faded (55 %): a press only reaches `onblocked` (the screen shows why). */
-  dim?: boolean;
-  /** Background and ink instead of the accent's (a colour being chosen). */
-  bg?: string | undefined;
-  ink?: string | undefined;
-  /** Own padding on desktop and in the mobile bottom bar (default: 0 and 0 22px). */
-  pad?: { desk: string; mob: string } | undefined;
-  /** The label (and the busy label) stays on one line instead of wrapping. */
-  nowrap?: boolean | undefined;
 }
 
-/** "Back" that slides in left of the primary button while a screen's inline editor is open, and closes it. */
-export interface SlideBack {
-  open: boolean;
-  label: string;
-  onclick: () => void;
-}
-
-/** "Back" in the ⅓ slot left of the primary button; `ariaLabel` (containing `label`) when it needs a longer name. */
+/** "Back" in the ⅓ slot left of the primary button. */
 export interface Back {
   label: string;
-  ariaLabel?: string;
-  /** Faded to 55 % while the primary button is busy (the sign-in's code screens); otherwise only inert. */
-  fadeBusy?: boolean;
   onback: () => void;
 }
 

@@ -1,8 +1,10 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthShell.svelte.test.ts`).
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { createRawSnippet, flushSync } from 'svelte';
+import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { prefs } from '#lib/state/prefs.svelte.ts';
+import { AuthFit } from '#lib/auth-fit.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { fitLang, prefs } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
 import AuthShell from '#lib/components/auth/AuthShell.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
@@ -47,16 +49,17 @@ describe('AuthShell', () => {
     expect(items.map((b) => b.classList.contains('on'))).toEqual([true, true, false, false]);
   });
 
-  it('has no step bars and no light/dark button without them', () => {
+  it('has no step bars without them; the language and light/dark buttons always', () => {
     const view = shell();
     expect(view.queryByRole('img')).toBeNull();
-    expect(view.queryByRole('button', { name: /theme/ })).toBeNull();
+    expect(view.getByRole('button', { name: 'EN Auf Deutsch umstellen' })).toBeInTheDocument();
+    expect(view.getAllByRole('button', { name: /theme/ }).length).toBeGreaterThan(0);
   });
 
   it('switches between light and dark with the button in the brand row', async () => {
     prefs.set({ mode: 'light' });
     flushSync();
-    const view = shell({ themeToggle: true });
+    const view = shell();
     const toDark = view.getByRole('button', { name: 'Dark theme' });
     expect(toDark).toHaveAttribute('title', 'Dark theme');
     await fireEvent.click(toDark);
@@ -79,11 +82,10 @@ describe('AuthShell', () => {
     expect(items[2]).not.toHaveAttribute('aria-current');
   });
 
-  it('names "Back" in full where it needs it and locks it while the primary button is busy', async () => {
+  it('runs "Back" and locks it while the primary button is busy', async () => {
     const onback = vi.fn();
-    const view = shell({ back: { label: 'Back', ariaLabel: 'Back to sign-in', onback } });
-    const back = view.getByRole('button', { name: 'Back to sign-in' });
-    expect(back).toHaveTextContent('Back');
+    const view = shell({ back: { label: 'Back', onback } });
+    const back = view.getAllByRole('button', { name: 'Back' }).at(-1)!;
     await fireEvent.click(back);
     expect(onback).toHaveBeenCalledOnce();
 
@@ -102,37 +104,6 @@ describe('AuthShell', () => {
     expect(within(actions as HTMLElement).getAllByRole('button')).toHaveLength(1);
   });
 
-  it('gives the primary button its own padding and a label on one line only when asked', () => {
-    desktop();
-    const plain = shell();
-    const btn = () => plain.getByRole('button', { name: 'Continue' });
-    expect(btn().style.padding).toBe('');
-    expect(btn().querySelector('.nowrap')).toBeNull();
-    plain.unmount();
-    const view = shell({
-      primary: { label: 'Continue', icon: 'ti-arrow-right', pad: { desk: '0 14px', mob: '0 18px' }, nowrap: true },
-    });
-    const own = view.getByRole('button', { name: 'Continue' });
-    expect(own.style.padding).toBe('0px 14px');
-    expect(own.querySelector('.nowrap')).toHaveTextContent('Continue');
-  });
-
-  it('uses the mobile padding in the bottom bar and keeps the busy label on one line', () => {
-    const view = shell({
-      primary: {
-        label: 'Continue',
-        icon: 'ti-arrow-right',
-        busy: true,
-        busyLabel: 'Saving …',
-        pad: { desk: '0 14px', mob: '0 18px' },
-        nowrap: true,
-      },
-    });
-    const btn = view.getByRole('button', { name: 'Saving …' });
-    expect(btn.style.padding).toBe('0px 18px');
-    expect(btn.querySelector('.nowrap')).toHaveTextContent('Saving …');
-  });
-
   it('submits on Enter in a field and sets the document title', async () => {
     const onsubmit = vi.fn();
     const view = shell({ onsubmit });
@@ -143,49 +114,49 @@ describe('AuthShell', () => {
     expect(guest.title).toBeNull();
   });
 
-  it('shows the skeleton instead of the form while the first request is pending', () => {
-    const skeleton = createRawSnippet(() => ({ render: () => '<span>Loading</span>' }));
-    const view = shell({ skeleton });
-    const busy = view.getByRole('status');
-    expect(busy).toHaveAttribute('aria-busy', 'true');
-    expect(busy).toHaveTextContent('Loading');
-    expect(view.container.querySelector('form')).toBeNull();
-  });
-
-  it('puts a text intro in place and its short variant falls back to the long one', () => {
+  it('puts a text intro in place', () => {
     const view = shell({ intro: 'Long intro' });
     expect(view.container.querySelector('.intro')).toHaveTextContent('Long intro');
   });
 
-  it('keeps the line under the actions on desktop and in the panel on mobile', () => {
-    const below = createRawSnippet(() => ({ render: () => '<p>Already registered?</p>' }));
-    desktop();
-    const view = shell({ below });
-    expect(view.container.querySelector('.actions .below')).toHaveTextContent('Already registered?');
-    view.unmount();
-    // Mobile: at the end of the panel.
-    vi.restoreAllMocks();
-    const phone = shell({ below });
-    expect(phone.container.querySelector('.right .below')).toHaveTextContent('Already registered?');
-    expect(phone.container.querySelector('.bottom .below')).toBeNull();
-  });
-
-  it('keeps the setup’s bottom bar as one row and stacks it for sign-in and invitation', () => {
+  it('holds Back and the primary button in one row of the mobile bottom bar', () => {
     const back = { label: 'Back', onback: () => {} };
     // jsdom has no layout: the mobile layout, with the bottom bar.
     const row = shell({ back });
     const bar = row.container.querySelector('.bottom')!;
-    expect(bar).not.toHaveClass('stack');
-    expect([...bar.children].map((el) => el.tagName)).toEqual(['BUTTON', 'BUTTON']);
-    row.unmount();
+    expect([...bar.children].map((el) => el.textContent?.trim())).toEqual(['Back', 'Continue']);
+  });
 
-    const stacked = shell({ back, bottomBar: 'stack' });
-    const stack = stacked.container.querySelector('.bottom.stack')!;
-    const inner = stack.querySelector(':scope > .row')!;
-    expect(
-      within(inner as HTMLElement)
-        .getAllByRole('button')
-        .map((b) => b.textContent?.trim()),
-    ).toEqual(['Back', 'Continue']);
+  it('settles with a content key in the language: measuring the other language is no content change', async () => {
+    desktop();
+    // Capped, so that a loop fails the test instead of freezing it.
+    const relayout = Reflect.get(AuthFit.prototype, 'relayout');
+    let calls = 0;
+    vi.spyOn(AuthFit.prototype, 'relayout').mockImplementation(function (this: AuthFit, w, h) {
+      calls += 1;
+      if (calls <= 50) relayout.call(this, w, h);
+    });
+    // `mount` keeps the getter (`render` reads props once): the key follows the language as a component's would.
+    const target = document.body.appendChild(document.createElement('div'));
+    const app = mount(AuthShell, {
+      target,
+      props: {
+        docTitle: 'Screen · Test',
+        title: 'Heading',
+        heads: [],
+        reg,
+        fields,
+        primary: { label: 'Continue', icon: 'ti-arrow-right' },
+        // Like the name's messages: a text that follows the language the fit measures in.
+        get contentKey() {
+          return m.setup_name_digits();
+        },
+      },
+    });
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toBeLessThan(10);
+    expect(fitLang.value).toBeNull();
+    await unmount(app);
+    target.remove();
   });
 });

@@ -1,18 +1,16 @@
 /**
- * What every setup step passes to `AuthShell`: the six step bars, the step
- * overview, the heads of all steps (the space kept above the overview),
- * "Back" from step 2 on, the setup's look (language and light/dark buttons,
- * side panel, tinted greyed-out button) and its height levels.
+ * What every step of the setup and the invitation passes to `AuthShell`: the
+ * six step bars, the step overview, the heads of all steps (the space kept
+ * above the overview), "Back" from step 2 on and the height levels. The
+ * texts come from the flow's `copy`.
  *
- * Design: the "Roedy Hub" design canvas, page "Setup". Taken over from Roedy
- * Mail (`apps/web/src/lib/components/setup/frame.ts`).
+ * Design: the "Roedy Hub" design canvas, pages "Setup" and "Invitation".
+ * Taken over from Roedy Mail (`apps/web/src/lib/components/setup/frame.ts`).
  */
 import type { Back, Bars, Overview } from '#lib/components/auth/types.ts';
 import { DESK_LEVELS, MOB_LEVELS, SHARED_FIT, type FitTable, type MobLevel, type StepHead } from '#lib/auth-layout.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { setupHeads } from '#lib/setup-heads.ts';
-import { STEPS, type SetupFlow, type Step } from '#lib/setup.svelte.ts';
-import { session } from '#lib/state/session.svelte.ts';
+import { STEPS, type Step, type WizardFlow } from '#lib/wizard.svelte.ts';
 
 /**
  * Mobile height levels of the setup: the shared ones with one more before the last. The last two are equally dense:
@@ -49,34 +47,15 @@ export interface SetupFrame {
   overview: Overview;
   heads: StepHead[];
   back: Back | undefined;
-  themeToggle: true;
-  langToggle: true;
-  panel: true;
-  softOff: true;
   fit: FitTable;
 }
 
-export function setupFrame(flow: SetupFlow, step: Step): SetupFrame {
+export function setupFrame(flow: WizardFlow, step: Step): SetupFrame {
   return {
-    bars: { n: step, total: STEPS, label: m.setup_step({ n: step }) },
-    overview: {
-      label: m.setup_steps_label(),
-      items: [
-        m.setup_step_token(),
-        m.setup_step_admin(),
-        m.setup_step_password(),
-        m.setup_step_mfa(),
-        m.setup_step_codes(),
-        m.setup_step_review(),
-      ],
-      current: step,
-    },
-    heads: setupHeads(session.appName),
+    bars: { n: step, total: STEPS, label: flow.copy.step(step) },
+    overview: { label: flow.copy.stepsLabel(), items: flow.copy.steps(), current: step },
+    heads: flow.copy.heads(),
     back: flow.canBack ? { label: m.setup_back(), onback: () => flow.back() } : undefined,
-    themeToggle: true,
-    langToggle: true,
-    panel: true,
-    softOff: true,
     fit: SETUP_FIT,
   };
 }

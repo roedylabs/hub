@@ -28,11 +28,12 @@
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import type { Look } from '#lib/auth-layout.ts';
   import { APP_NAME_WARN, MAX_APP_NAME, nameLength } from '#lib/name.ts';
+  import { lockTime } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
-  import { errorText, type SetupFlow } from '#lib/setup.svelte.ts';
+  import { errorText, type WizardFlow } from '#lib/wizard.svelte.ts';
 
-  let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
+  let { flow, targets, hidden = false }: { flow: WizardFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
   /** Per level: size of the QR code in px and height of the code boxes. */
   const x = (qr: number, otH: number) => ({ qr, otH: `${otH}px` });
@@ -52,11 +53,11 @@
   const note = $derived(flow.codeLocked ? 'locked' : err === 'invalid' || err === 'server' ? err : null);
   const left = $derived(flow.codeLeft);
   /** "Too many attempts – try again in 15 min." (whole minutes, rounded up; seconds under a minute). */
-  const lockTime = $derived(left < 60 ? `${Math.max(1, left)}\u00a0s` : `${Math.ceil(left / 60)}\u00a0min`);
+  const lockText = $derived(lockTime(left));
   const remaining = $derived(flow.otpRemaining);
   const noteText = $derived(
     note === 'locked'
-      ? m.setup_locked_in({ time: lockTime })
+      ? m.setup_locked_in({ time: lockText })
       : note === 'server'
         ? m.setup_server_error()
         : remaining === null
@@ -74,11 +75,11 @@
   const appDescribed = $derived([appErr ? 'su-app-err' : '', counted ? 'su-app-count' : ''].join(' ').trim());
 </script>
 
-{#snippet intro(short: boolean)}{short ? m.setup_mfa_intro_short() : m.setup_mfa_intro()}{/snippet}
+{#snippet intro(short: boolean)}{short ? flow.copy.mfaIntroShort() : flow.copy.mfaIntro()}{/snippet}
 
 <AuthShell
   {...setupFrame(flow, 4)}
-  docTitle={m.setup_doc_title({ step: m.setup_review_app() })}
+  docTitle={flow.copy.docTitle(m.setup_review_app())}
   title={m.setup_mfa_title()}
   titleCqi={MFA_TITLE_CQI}
   {intro}
@@ -104,6 +105,9 @@
       secret={flow.keyNow?.secret ?? ''}
       state={status}
       onretry={() => flow.retryKey()}
+      failText={flow.copy.keyError()}
+      lockText={m.setup_locked_in({ time: lockTime(flow.keyLeft) })}
+      lockSr={`${m.limit_title()} ${m.limit_text({ wait: waitText(Math.max(1, flow.keyLeft)) })}`}
       size={lv.qr}
       {narrow}
       alertId="su-key-alert"
@@ -141,7 +145,7 @@
             aria-describedby={appDescribed || undefined}
           />
         </div>
-        {#if appErr}<MessageBox variant="plain" id="su-app-err" role="alert" text={appErr} />{/if}
+        {#if appErr}<MessageBox id="su-app-err" role="alert" text={appErr} />{/if}
       </div>
 
       <div class="fld">
@@ -165,7 +169,6 @@
         />
         {#if note}
           <MessageBox
-            variant="plain"
             id="su-code-alert"
             role="alert"
             strong
@@ -176,7 +179,7 @@
           />
         {/if}
         {#if err === 'short'}
-          <MessageBox variant="plain" id="su-otp-err" role="alert" text={m.invite_otp_short()} />
+          <MessageBox id="su-otp-err" role="alert" text={m.invite_otp_short()} />
         {/if}
       </div>
     </div>

@@ -202,6 +202,29 @@ impl Env {
         self.send(CLIENT, method, path, body, cookies, &[]).await
     }
 
+    /// The invitation page's "Multi-factor" step for the link's `token`: a
+    /// key, confirmed under the app name "iPhone"; returns the key's name for
+    /// `accept`.
+    pub async fn confirm_invite_key(&self, token: &str) -> String {
+        let enrolled = self
+            .request(Method::POST, &format!("/invites/{token}/totp"), None, &[])
+            .await;
+        assert_eq!(enrolled.status, StatusCode::OK, "{}", enrolled.body);
+        let secret = totp_rs::Secret::try_from_base32(enrolled.json()["secret"].as_str().unwrap())
+            .unwrap()
+            .to_vec();
+        let verified = self
+            .request(
+                Method::POST,
+                &format!("/invites/{token}/totp/verify"),
+                Some(json!({ "code": code(&secret, 0), "name": "iPhone" })),
+                &[],
+            )
+            .await;
+        assert_eq!(verified.status, StatusCode::OK, "{}", verified.body);
+        verified.json()["key"].as_str().unwrap().to_owned()
+    }
+
     /// A request from `ip` with further `headers`.
     pub async fn send(
         &self,

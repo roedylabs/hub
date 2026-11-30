@@ -273,9 +273,15 @@ CREATE TABLE invitations (
     expires_at      TEXT NOT NULL,
     -- Last successful send; empty = "Not sent".
     mail_sent_at    TEXT,
-    -- Authenticator app secret from the invitation's "Multi-factor" step,
-    -- encrypted; accepting turns it into the first app.
-    totp_secret_enc BLOB,
+    -- The "Multi-factor" step's key: the authenticator app's secret and ten
+    -- recovery codes, sealed together (purpose `invitations.totp`, row = ID);
+    -- a new key replaces both and the confirmation.
+    totp_enc        BLOB,
+    -- Time step of the code that confirmed the key and the app's name given
+    -- with it; NULL until confirmed. Accepting needs a confirmed key and turns
+    -- it into the account's first app and its recovery codes.
+    totp_step       INTEGER CHECK (totp_step IS NULL OR totp_step >= 0),
+    totp_name       TEXT CHECK (totp_name IS NULL OR totp_name <> ''),
     -- Last "Request new invitation" (at most once per 24 hours).
     requested_at    TEXT
 ) STRICT;

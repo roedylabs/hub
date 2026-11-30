@@ -86,13 +86,7 @@
         bind:input={codeInput}
       />
       {#if note}
-        <MessageBox
-          variant="plain"
-          id="si-otp-err"
-          role="alert"
-          text={note}
-          sr={locked ? flow.codeLockSr : undefined}
-        />
+        <MessageBox id="si-otp-err" role="alert" text={note} sr={locked ? flow.codeLockSr : undefined} />
       {/if}
       <div id="si-otp-hint" class="hint">
         <span class="hint-icon"><Icon name={rc ? 'ti-info-circle' : 'ti-clock'} /></span>

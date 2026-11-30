@@ -34,14 +34,24 @@
 //! 404 and count towards the per-IP limit like the other links from mails):
 //!
 //! - `GET`: address, name, role, inviter, expiry (`expired`).
-//! - `POST …/totp`: secret for the optional "Multi-factor" step.
-//! - `POST …/accept` (`{name, password, code?}`): with `code` (from the app
-//!   of the "Multi-factor" step) the account gets that app and recovery
-//!   codes, without it only the password. In one transaction the account,
-//!   the first app, the codes and the session; the invitation is gone
-//!   afterwards. 201 with the codes (`null` without an app) and the session
-//!   cookie. In maintenance mode `503 maintenance` unless the invitation is
-//!   for an administrator.
+//! - `POST …/totp`: a new key for the "Multi-factor" step (secret and ten
+//!   recovery codes, in place of an earlier key and its confirmation);
+//!   answers secret and otpauth URI.
+//! - `POST …/totp/verify` (`{code, name}`): confirms the key with a code from
+//!   the app under the app's name and answers the recovery codes (the same
+//!   ones on every confirmation of the same key; a later one renames the
+//!   app) and `key`, an opaque name of this key for `accept`. Like the setup's: an invalid name 422 with its field error (no
+//!   attempt used), a wrong code 422 `invalid_code` with `remaining` (the
+//!   fifth within 15 minutes answers 429 and locks for 15 minutes), a time
+//!   step accepted already 422 `code_used`, no key 422 `totp_required`.
+//! - `POST …/accept` (`{name, password, key}`): needs the confirmed key that
+//!   `key` names (otherwise 422 `totp_required`: every account gets an
+//!   authenticator app, and the one whose recovery codes were saved – another
+//!   tab may have replaced the key since). In one
+//!   transaction the account, its first app (under the confirmed name), the
+//!   recovery codes and the session; the invitation is gone afterwards. 201
+//!   with the session cookie. In maintenance mode `503 maintenance` unless
+//!   the invitation is for an administrator.
 //! - `POST …/request`: "Request a new invitation" for an expired invitation
 //!   (otherwise 422 `invite_valid`); always 202. At most once per 24 hours
 //!   it is recorded (`requested_at` in the list, `users.invite_request` in
@@ -49,7 +59,8 @@
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/invites.rs`) without
 //! the notifications in the app (a request shows in the list instead); the
-//! multi-factor step is optional here.
+//! key is confirmed in its own step before the account is created, as in the
+//! setup.
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -64,14 +75,16 @@ use axum::{
     response::{IntoResponse as _, Response},
     routing::{get, post},
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::Timestamp;
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::{
     ApiError, FieldErrors, JsonBody, auth,
-    me::{check_display_name, check_email, check_new_password},
+    me::{check_app_name, check_display_name, check_email, check_new_password},
     password::LINK_IP,
 };
 use crate::{
@@ -86,7 +99,9 @@ use crate::{
             audit_log::{self, Category, Entry},
             email_changes,
             events::Reason,
-            invitations::{self, Found, Invitation, NewInvitation, TOKEN_PURPOSE, TOTP_PURPOSE},
+            invitations::{
+                self, Confirm, Found, Invitation, NewInvitation, TOKEN_PURPOSE, TOTP_PURPOSE,
+            },
             known_devices, sessions, totp_devices,
             users::{self, NewAccess, NewUser, Role},
         },
@@ -98,7 +113,7 @@ use crate::{
         templates::Invite,
     },
     rate_limit::{Key, Policy},
-    settings,
+    settings, setup_totp,
 };
 
 /// At most this many addresses at once.
@@ -107,8 +122,8 @@ const MAX_INVITES: usize = 50;
 /// (also "Resend") – a hijacked session should not be able to write to any
 /// number of addresses through the system mail.
 const INVITE_MAIL: Policy = Policy::rate("invites.mail", 50, Duration::from_secs(60 * 60));
-/// Wrong codes in the "Multi-factor" step per invitation: five in
-/// 15 minutes, then a 15-minute lockout (like `auth.login.code`).
+/// Wrong codes in the "Multi-factor" step (`totp/verify`) per invitation:
+/// five in 15 minutes, then a 15-minute lockout (like `auth.login.code`).
 const INVITE_CODE: Policy = Policy::lockout(
     "invites.code",
     5,
@@ -124,6 +139,7 @@ pub fn routes() -> Router<AppState> {
         .route("/invites/{key}/renew", post(renew))
         .route("/invites/{key}/link", get(link))
         .route("/invites/{key}/totp", post(enroll))
+        .route("/invites/{key}/totp/verify", post(verify))
         .route("/invites/{key}/accept", post(accept))
         .route("/invites/{key}/request", post(request))
 }
@@ -849,8 +865,9 @@ async fn show(
     })))
 }
 
-/// "Multi-factor" step: new secret for the authenticator app (an earlier one
-/// of the invitation then no longer applies).
+/// "Multi-factor" step: a new key for the authenticator app with ten recovery
+/// codes (an earlier key of the invitation and its confirmation then no
+/// longer apply).
 async fn enroll(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -862,7 +879,13 @@ async fn enroll(
         return Err(expired());
     }
     let secret = totp::generate_secret()?;
-    let sealed = state.secrets.seal(TOTP_PURPOSE, &invite.id, &secret)?;
+    let sealed = setup_totp::seal(
+        &state.secrets,
+        TOTP_PURPOSE,
+        &invite.id,
+        &secret,
+        recovery::generate()?,
+    )?;
     let (base32, uri) = totp::enrollment(&secret, &state.issuer(), &invite.email)?;
     let id = invite.id;
     let stored = db::call(&state.db, move |conn| {
@@ -877,34 +900,95 @@ async fn enroll(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct VerifyBody {
+    /// Code from the app.
+    code: String,
+    /// Name of the app (`me::check_app_name`).
+    name: String,
+}
+
+/// Checks a code from the app against the invitation's key and confirms it
+/// under the app's name; answers the key's recovery codes.
+async fn verify(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Path(token): Path<String>,
+    JsonBody(body): JsonBody<VerifyBody>,
+) -> Result<Json<Value>, ApiError> {
+    let (_, found) = find(&state, ip, &token).await?;
+    let invite = found.invitation;
+    if invite.expired {
+        return Err(expired());
+    }
+    let mut errors = FieldErrors::default();
+    let name = body.name.trim().to_owned();
+    check_app_name(&mut errors, "name", &name);
+    if !errors.is_empty() {
+        return Err(errors.into_error());
+    }
+    let Some(key) = found.totp else {
+        return Err(rejected("totp_required"));
+    };
+    let code = totp::compact(&body.code);
+    // Not six digits: not an attempt, nothing to count.
+    if !totp::is_well_formed(&code) {
+        return Err(auth::invalid_code());
+    }
+    let limit = Key::User(format!("invite:{}", invite.id));
+    let attempt = state.limiter.reserve(&INVITE_CODE, limit.clone())?;
+    let opened = setup_totp::open(&state.secrets, TOTP_PURPOSE, &invite.id, &key.sealed)?;
+    let Some(step) = totp::matching_step(&opened.secret, &code, totp::now())? else {
+        attempt.count();
+        // The attempts left ("4 attempts left"); the fifth wrong code locks at once.
+        let remaining = state.limiter.remaining(&INVITE_CODE, &limit)?;
+        return Err(auth::invalid_code().with("remaining", remaining));
+    };
+    drop(attempt);
+    let id = invite.id;
+    let name_of_key = key_name(&key.sealed);
+    let confirmed = db::call(&state.db, move |conn| {
+        let tx = conn.transaction()?;
+        let confirmed = invitations::confirm_totp(&tx, &id, &key.sealed, step, &name)?;
+        tx.commit()?;
+        Ok(confirmed)
+    })
+    .await?;
+    match confirmed {
+        Confirm::Done => Ok(Json(json!({
+            "recovery_codes": opened.codes,
+            "key": name_of_key,
+        }))),
+        Confirm::Used => Err(auth::code_used()),
+        // A new key, or the invitation accepted, withdrawn or expired in the
+        // meantime: the code belonged to the old state.
+        Confirm::Gone => Err(auth::invalid_code()),
+    }
+}
+
+/// Opaque name of an invitation's key for `accept`: every new key is sealed
+/// anew (random secret and nonce), so its sealed form names it.
+fn key_name(sealed: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(&Sha256::digest(sealed)[..16])
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AcceptBody {
     name: String,
     password: String,
-    /// Code from the app of the "Multi-factor" step; without it the account
-    /// signs in with the password only.
-    #[serde(default)]
-    code: Option<String>,
-}
-
-/// The authenticator app from the "Multi-factor" step, checked.
-struct App {
-    /// The secret as stored in the invitation (checked again in the
-    /// transaction).
-    sealed: Vec<u8>,
-    device_id: String,
-    device_secret: Vec<u8>,
-    step: u64,
+    /// The confirmed key whose recovery codes were saved (`totp/verify`).
+    key: String,
 }
 
 /// Result of the transaction in [`accept`].
 struct Accepted {
     user: AuthUser,
     cookie: HeaderValue,
-    codes: Option<Vec<String>>,
 }
 
-/// "Activate account": name, password and optionally the code from the app;
-/// signed in afterwards.
+/// "Activate account": name and password; the confirmed key becomes the
+/// account's first authenticator app with its recovery codes. Signed in
+/// afterwards.
 async fn accept(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -923,52 +1007,26 @@ async fn accept(
         return Err(state.instance.maintenance().error(Timestamp::now()));
     }
     let name = body.name.trim().to_owned();
-    let code = body
-        .code
-        .as_deref()
-        .map(totp::compact)
-        .filter(|code| !code.is_empty());
     let mut errors = FieldErrors::default();
     check_display_name(&mut errors, "name", &name);
     check_new_password(&mut errors, "password", &body.password);
-    if code
-        .as_deref()
-        .is_some_and(|code| !totp::is_well_formed(code))
-    {
-        errors.code("code", "invalid");
-    }
     if !errors.is_empty() {
         return Err(errors.into_error());
     }
-
-    // The code before the hash: a wrong one costs no computing time.
-    let app = match code {
-        Some(code) => {
-            let Some(sealed) = found.totp_secret_enc else {
-                return Err(rejected("totp_required"));
-            };
-            let attempt = state
-                .limiter
-                .reserve(&INVITE_CODE, Key::User(format!("invite:{}", invite.id)))?;
-            let secret = state.secrets.open(TOTP_PURPOSE, &invite.id, &sealed)?;
-            let Some(step) = totp::matching_step(&secret, &code, totp::now())? else {
-                attempt.count();
-                return Err(auth::invalid_code());
-            };
-            drop(attempt);
-            let device_id = db::new_id()?;
-            let device_secret = state
-                .secrets
-                .seal(totp::SECRET_PURPOSE, &device_id, &secret)?;
-            Some(App {
-                sealed,
-                device_id,
-                device_secret,
-                step,
-            })
-        }
-        None => None,
+    // Every account gets an authenticator app: the key confirmed in the
+    // "Multi-factor" step, the one whose recovery codes the page saved (not
+    // one another tab created and confirmed since).
+    let Some(key) = found
+        .totp
+        .filter(|key| key.step.is_some() && key_name(&key.sealed) == body.key)
+    else {
+        return Err(rejected("totp_required"));
     };
+    let opened = setup_totp::open(&state.secrets, TOTP_PURPOSE, &invite.id, &key.sealed)?;
+    let device_id = db::new_id()?;
+    let device_secret = state
+        .secrets
+        .seal(totp::SECRET_PURPOSE, &device_id, &opened.secret)?;
     let password_hash = state.hasher.hash(&body.password).await?;
     let origin = auth::origin(&state, &headers, ip);
     let previous = previous.map(|CurrentUser(user)| user);
@@ -977,19 +1035,22 @@ async fn accept(
     let instance = state.instance.clone();
     let accepted = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
-        // Accepted, revoked, expired or a new secret created in the meantime:
-        // the check applied to a different state.
+        // Accepted, revoked, expired or a new key created in the meantime:
+        // the check applied to a different state. The key's confirmation as
+        // of now: a later code may have renamed the app.
         let Some(now) = invitations::by_token(&tx, &hash)? else {
             return Ok(Err(ApiError::NotFound));
         };
         if now.invitation.expired {
             return Ok(Err(expired()));
         }
-        if let Some(app) = &app
-            && now.totp_secret_enc.as_deref() != Some(app.sealed.as_slice())
-        {
-            return Ok(Err(auth::invalid_code()));
-        }
+        let Some((step, app_name)) = now
+            .totp
+            .filter(|now| now.sealed == key.sealed)
+            .and_then(|now| Some((now.step?, now.name)))
+        else {
+            return Ok(Err(rejected("totp_required")));
+        };
         let invite = now.invitation;
         // Again with the role the account gets: an administrator may have
         // changed it, or turned maintenance mode on, while the hash ran.
@@ -1011,22 +1072,13 @@ async fn accept(
             NewAccess::Invitation(&invite.id),
         )?;
         let granted = app_access::of_user(&tx, &user_id)?;
-        let codes = match &app {
-            Some(app) => {
-                // No settings yet: the app name in the default language.
-                let app_name = totp::default_name(&[], settings::Language::default());
-                totp_devices::insert_confirmed(
-                    &tx,
-                    &app.device_id,
-                    &user_id,
-                    &app_name,
-                    &app.device_secret,
-                    app.step,
-                )?;
-                Some(recovery::replace(&tx, &user_id)?)
-            }
-            None => None,
-        };
+        // The code from the key's confirmation is used up: it cannot also
+        // sign in. Confirmed without a name (not possible from the page): the
+        // default name.
+        let app_name =
+            app_name.unwrap_or_else(|| totp::default_name(&[], settings::Language::default()));
+        totp_devices::insert_confirmed(&tx, &device_id, &user_id, &app_name, &device_secret, step)?;
+        recovery::store(&tx, &user_id, &opened.codes)?;
         invitations::delete(&tx, &invite.id)?;
         // Like a sign-in: an earlier session of the browser ends.
         if let Some(previous) = &previous {
@@ -1056,7 +1108,7 @@ async fn accept(
                     "role": user.role.as_str(),
                     "invitation": invite.id,
                     "invited_by": invite.invited_by,
-                    "mfa": app.is_some(),
+                    "mfa": true,
                     "apps": granted,
                 })),
         )?;
@@ -1072,7 +1124,6 @@ async fn accept(
         Ok(Ok(Accepted {
             user,
             cookie: started.cookie,
-            codes,
         }))
     })
     .await??;
@@ -1080,10 +1131,7 @@ async fn accept(
         state.end_session(&previous);
     }
     tracing::info!(user = %accepted.user.id, "invitation accepted");
-    let body = Json(json!({
-        "user": auth::user_json(&accepted.user),
-        "recovery_codes": accepted.codes,
-    }));
+    let body = Json(json!({ "user": auth::user_json(&accepted.user) }));
     Ok((
         StatusCode::CREATED,
         [(header::SET_COOKIE, accepted.cookie)],

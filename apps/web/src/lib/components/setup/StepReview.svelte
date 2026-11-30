@@ -1,13 +1,16 @@
 <!--
   Step 6: "All set?". A summary with one row per entry, in the order of the
-  steps (setup token, administrator, email, password – never shown,
-  authenticator app, recovery codes), each with a tilted accent tile, label
-  and value (a long value wraps, nothing is cut off) and "Change" (a pencil
-  button on narrow screens), then a note on what comes next. "Finish setup" is always ready and sends
-  `setup/complete` (`SetupFlow.finish`); while it runs the rows dim and
-  Back and "Change" are locked. A server error takes the note's place (same
-  slot, the card keeps its size). After `setup/complete` "Setting up …"
-  stays until the signed-in home page shows (there is no done screen).
+  steps (the setup: setup token, administrator, email, password – never
+  shown, authenticator app, recovery codes; the invitation: who invited with
+  the organisation in a quieter second line, name, email and the same last
+  three), each with a tilted accent tile, label and value (a long value
+  wraps, nothing is cut off) and "Change" (a pencil button on narrow
+  screens; none for what can't be changed here), then a note on what comes
+  next. The last action ("Finish setup", "Activate account") is always ready
+  (`WizardFlow.finish`); while it runs the rows dim and Back and "Change"
+  are locked. A server error takes the note's place (same slot, the card
+  keeps its size). Afterwards the busy label stays until the signed-in home
+  page shows (there is no done screen).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepReview.svelte`).
 -->
@@ -20,22 +23,22 @@
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { Look } from '#lib/auth-layout.ts';
   import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
-  import type { SetupFlow } from '#lib/setup.svelte.ts';
+  import type { WizardFlow } from '#lib/wizard.svelte.ts';
 
-  let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
+  let { flow, targets, hidden = false }: { flow: WizardFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
-  /** Per level: the note shows, row height and tile size in px. */
-  const x = (note: boolean, rowH: number, tile: number) => ({ note, rowH, tile });
+  /** Per level: the note shows, row height and tile size in px, a row's second line shows. */
+  const x = (note: boolean, rowH: number, tile: number, sub: boolean) => ({ note, rowH, tile, sub });
   const DESK_X = [
-    x(true, 62, 40),
-    x(true, 60, 38),
-    x(true, 56, 36),
-    x(false, 54, 34),
-    x(false, 48, 32),
-    x(false, 46, 30),
-    x(false, 44, 30),
+    x(true, 62, 40, true),
+    x(true, 60, 38, true),
+    x(true, 56, 36, true),
+    x(false, 54, 34, true),
+    x(false, 48, 32, false),
+    x(false, 46, 30, false),
+    x(false, 44, 30, false),
   ];
-  const MOB_X = [x(true, 60, 38), x(true, 56, 36), x(false, 52, 34), x(false, 48, 32)];
+  const MOB_X = [x(true, 60, 38, true), x(true, 56, 36, true), x(false, 52, 34, true), x(false, 48, 32, false)];
   /** Space between the summary and the note per level (tighter than the other steps). */
   const DESK_GAP_M = ['20px', '18px', '14px', '12px', '12px', '10px', '10px'];
   /** In one column the summary starts one section gap (`gap`) below the intro. */
@@ -48,30 +51,29 @@
   const busy = $derived(flow.loading);
 </script>
 
-{#snippet intro(short: boolean)}{short ? m.setup_review_intro_short() : m.setup_review_intro()}{/snippet}
+{#snippet intro(short: boolean)}{short ? flow.copy.reviewIntroShort() : flow.copy.reviewIntro()}{/snippet}
 
 {#snippet errorLine(live: boolean)}
   <MessageBox
-    variant="plain"
     class="slot-box err {live ? 'live' : ''}"
     id={live ? 'su-finish-err' : undefined}
     role={live ? 'alert' : undefined}
     hidden={!live}
     strong
-    text={m.setup_server_error()}
+    text={flow.finishMsg()}
   />
 {/snippet}
 
 <AuthShell
   {...setupFrame(flow, 6)}
-  docTitle={m.setup_doc_title({ step: m.setup_step_review() })}
+  docTitle={flow.copy.docTitle(m.setup_step_review())}
   title={m.setup_review_title()}
   {intro}
   {desk}
   {mob}
   contentKey={flow.finishErr ? 'err' : ''}
   {hidden}
-  primary={{ label: m.setup_finish(), icon: 'ti-check', busy, busyLabel: m.setup_finishing() }}
+  primary={{ label: flow.copy.finish(), icon: 'ti-check', busy, busyLabel: flow.copy.finishing() }}
   onsubmit={() => void flow.finish()}
   reg={targets.reg}
 >
@@ -101,19 +103,23 @@
               {#if row.key === 'email'}{#each parts(row.value) as part, i (i)}{part}<wbr
                   />{/each}{:else}{row.value}{/if}
             </span>
+            {#if row.sub && lv.sub}<span class="sub">{row.sub}</span>{/if}
           </div>
           <!-- After "Change" the user walks forward through the following steps again (no shortcut back here). -->
-          <button
-            type="button"
-            class="edit"
-            class:icon={narrow}
-            aria-label={label}
-            title={label}
-            aria-disabled={busy ? 'true' : 'false'}
-            onclick={() => flow.revisit(row.step)}
-          >
-            {#if narrow}<Icon name="ti-pencil" />{:else}<span>{m.setup_review_edit()}</span>{/if}
-          </button>
+          {#if row.step !== null}
+            {@const step = row.step}
+            <button
+              type="button"
+              class="edit"
+              class:icon={narrow}
+              aria-label={label}
+              title={label}
+              aria-disabled={busy ? 'true' : 'false'}
+              onclick={() => flow.revisit(step)}
+            >
+              {#if narrow}<Icon name="ti-pencil" />{:else}<span>{m.setup_review_edit()}</span>{/if}
+            </button>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -127,8 +133,8 @@
         <div class="slot-box note" class:gone={flow.finishErr} aria-hidden={flow.finishErr ? 'true' : undefined}>
           <span class="note-icon" aria-hidden="true"><Icon name="ti-grid-dots" /></span>
           <div class="note-text">
-            <strong>{m.setup_review_next_title()}</strong>
-            {m.setup_review_next_text()}
+            <strong>{flow.copy.nextTitle()}</strong>
+            {flow.copy.nextText()}
           </div>
         </div>
         {@render errorLine(false)}
@@ -222,6 +228,16 @@
     line-height: 1.35;
     color: var(--fg);
     overflow-wrap: anywhere;
+  }
+
+  /* A quieter second line (the invitation's organisation), on one line */
+  .sub {
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--mfg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .value.mono {

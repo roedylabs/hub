@@ -4,7 +4,9 @@
   so every camera reads it) and the key for manual entry in groups of four
   with "Copy key"; the key column wraps under the QR code. While the key is
   being created the box shows a spinner above "Creating the key …"; a key
-  that could not be created shows the error with "Try again" in the box.
+  that could not be created shows the error with "Try again" in the box
+  (`failText` says what to do); after too many requests (`locked`, the
+  invitation) the lock's sentence, with "Try again" greyed out until it ends.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthenticatorBox.svelte`).
 -->
@@ -20,8 +22,13 @@
     /** `otpauth://` URI and its key (Base32), once there. */
     uri: string;
     secret: string;
-    state: 'loading' | 'ready' | 'failed';
+    state: 'loading' | 'ready' | 'failed' | 'locked';
     onretry: () => void;
+    /** Under "Something went wrong." when the key could not be created: what to do. */
+    failText: string;
+    /** `locked`: the lock's sentence (it ticks) and what screen readers hear instead. */
+    lockText?: string | undefined;
+    lockSr?: string | undefined;
     /** Size of the QR code in px (from the level); the box gets slimmer below 120. */
     size: number;
     /** Mobile: a smaller key. */
@@ -32,7 +39,20 @@
     retryEl?: HTMLButtonElement | undefined;
   }
 
-  let { uri, secret, state, onretry, size, narrow = false, alertId, retryEl = $bindable() }: Props = $props();
+  let {
+    uri,
+    secret,
+    state,
+    onretry,
+    failText,
+    lockText,
+    lockSr,
+    size,
+    narrow = false,
+    alertId,
+    retryEl = $bindable(),
+  }: Props = $props();
+  const locked = $derived(state === 'locked');
 
   const qr = $derived(state === 'ready' && uri ? qrSymbol(uri) : null);
   const secretLabel = $derived((secret.match(/.{1,4}/g) ?? []).join(' '));
@@ -96,8 +116,11 @@
       <span class="spin" aria-hidden="true"><Icon name="ti-loader-2" /></span>
       <span class="wait-text" aria-hidden="true">{m.setup_mfa_key_loading()}</span>
     </div>
-  {:else if state === 'failed'}
-    <!-- Not created: in the QR code's place an empty dashed tile (not on mobile), the error, what failed, "Try again" -->
+  {:else if state === 'failed' || locked}
+    <!--
+      Not created: in the QR code's place an empty dashed tile (not on mobile), the error, what failed, "Try again".
+      Locked: the lock's sentence, "Try again" greyed out until it has run out.
+    -->
     <div class="layer fail" id={alertId} role="alert">
       {#if !narrow}
         <div class="qr-gone" aria-hidden="true" style:width="{size}px" style:height="{size}px">
@@ -105,9 +128,23 @@
         </div>
       {/if}
       <div class="fail-text">
-        <MessageBox variant="plain" strong text={m.setup_server_error()} />
-        <p>{m.setup_mfa_key_error()}</p>
-        <button type="button" class="retry" class:wide={narrow} bind:this={retryEl} onclick={onretry}>
+        {#if locked}
+          <MessageBox strong text={lockText ?? ''} sr={lockSr} />
+        {:else}
+          <MessageBox strong text={m.setup_server_error()} />
+          <p>{failText}</p>
+        {/if}
+        <button
+          type="button"
+          class="retry"
+          class:wide={narrow}
+          class:off={locked}
+          aria-disabled={locked ? 'true' : undefined}
+          bind:this={retryEl}
+          onclick={() => {
+            if (!locked) onretry();
+          }}
+        >
           <Icon name="ti-refresh" /><span>{m.error_retry()}</span>
         </button>
       </div>
@@ -318,6 +355,13 @@
 
   .retry :global(svg) {
     font-size: 17px;
+  }
+
+  /* Locked: greyed out until the lock has run out */
+  .retry.off {
+    opacity: 0.55;
+    cursor: default;
+    pointer-events: none;
   }
 
   :global([data-input='mouse']) .retry:hover {

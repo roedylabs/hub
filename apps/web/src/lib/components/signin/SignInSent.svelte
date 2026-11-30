@@ -94,7 +94,6 @@
     </div>
     {#if note}
       <MessageBox
-        variant="plain"
         id="si-sent"
         role={note.tone === 'ok' ? 'status' : 'alert'}
         tone={note.tone}

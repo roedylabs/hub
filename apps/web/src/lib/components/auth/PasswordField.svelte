@@ -46,8 +46,6 @@
     link?: { label: string; href: string; onclick?: (e: MouseEvent) => void; disabled?: boolean } | undefined;
     /** Text of the Caps Lock hint. */
     capsText?: string | undefined;
-    /** The setup's messages: plain sentences under the field, no boxes (`MessageBox` variant `plain`). */
-    plain?: boolean | undefined;
     /** Locked (the sign-in's lock): the field and its eye disabled. */
     disabled?: boolean | undefined;
     input?: HTMLInputElement | undefined;
@@ -69,7 +67,6 @@
     hideLabel,
     link,
     capsText,
-    plain = false,
     disabled = false,
     input = $bindable(),
   }: Props = $props();
@@ -194,20 +191,13 @@
   </div>
   <!-- The hint is read by the page's status region instead -->
   {#if capsHere}<MessageBox
-      variant={plain ? 'plain' : 'line'}
       tone="soft"
       class="caps"
       icon="ti-arrow-big-up-lines"
       text={capsText ?? m.setup_pw_caps()}
       hidden
     />{/if}
-  {#if error}<MessageBox
-      variant={plain ? 'plain' : 'line'}
-      id="{id}-err"
-      role="alert"
-      icon={plain ? undefined : 'ti-lock-x'}
-      text={error}
-    />{/if}
+  {#if error}<MessageBox id="{id}-err" role="alert" text={error} />{/if}
 </div>
 
 <style>
