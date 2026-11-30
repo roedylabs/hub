@@ -21,7 +21,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import type { Look } from '#lib/auth-layout.ts';
   import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
-  import { nameMessages, type SetupFlow } from '#lib/setup.svelte.ts';
+  import { errorText, nameMessages, type SetupFlow } from '#lib/setup.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
@@ -57,7 +57,7 @@
   const nameErrs = $derived(nameMessages(flow.name));
   const nameErr = $derived(nameErrs.length > 0);
   /** Only from the server (`setup/complete`): while typing the address shows no message. */
-  const emailErr = $derived(typeof flow.err.email === 'string' ? flow.err.email : '');
+  const emailErr = $derived(errorText(flow.err.email));
   const nameDescribed = $derived([nameErr ? 'su-name-err' : '', counted ? 'su-name-count' : ''].join(' ').trim());
 </script>
 
@@ -72,7 +72,7 @@
   {intro}
   {desk}
   {mob}
-  contentKey={[nameErr ? 'n' : '', emailErr ? 'e' : ''].join('|')}
+  contentKey={[nameErrs.join('\u0001'), emailErr ? 'e' : ''].join('|')}
   {hidden}
   primary={{ label: m.setup_next(), icon: 'ti-arrow-right', disabled: !flow.adminReady }}
   onsubmit={() => flow.submitAdmin()}

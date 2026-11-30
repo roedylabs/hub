@@ -178,8 +178,16 @@ export function storeChoice(patch: Partial<Pick<SetupChoices, 'lang' | 'mode'>>)
   if (patch.mode !== undefined) writeSession('dark', MODE_KEYS[patch.mode]);
 }
 
-/** `true` marks a field without its own text (password rules as chips). */
-export type FieldError = string | true;
+/**
+ * Error of a field: its message (a message function, resolved when shown, so it follows a language switch), or
+ * `true` for a field without a text of its own (the name's messages come from `nameMessages`).
+ */
+export type FieldError = (() => string) | true;
+
+/** The text of a field error in the current language; empty without one or for `true`. */
+export function errorText(error: FieldError | undefined): string {
+  return typeof error === 'function' ? error() : '';
+}
 /** Errors per field. */
 export type Errors = { [K in Field]?: FieldError | undefined };
 
@@ -261,15 +269,15 @@ export function nameMessages(value: string): string[] {
   );
 }
 
-/** Message of the app name's check while typing (invalid characters), empty otherwise. */
-function appNameText(value: string): string {
+/** Message of the app name's check while typing (invalid characters), none otherwise. */
+function appNameMessage(value: string): (() => string) | undefined {
   const bad = appNameError(value);
-  return bad === 'invalid' ? m.setup_app_invalid() : bad === 'too_long' ? m.setup_app_long() : '';
+  return bad === 'invalid' ? m.setup_app_invalid : bad === 'too_long' ? m.setup_app_long : undefined;
 }
 
 /** Message of a field error of the app name from the server (`setup/totp/verify`). */
-function appFieldText(code: string): string {
-  return code === 'required' ? m.setup_app_empty() : code === 'too_long' ? m.setup_app_long() : m.setup_app_invalid();
+function appFieldMessage(code: string): () => string {
+  return code === 'required' ? m.setup_app_empty : code === 'too_long' ? m.setup_app_long : m.setup_app_invalid;
 }
 
 export class SetupFlow {
@@ -429,8 +437,8 @@ export class SetupFlow {
     const err = { ...this.err, [field]: undefined };
     if (field === 'pw') err.pw2 = undefined;
     if (field === 'name' && nameError(value) === 'invalid') err.name = true;
-    if (field === 'app') err.app = appNameText(value) || undefined;
-    if (field === 'pw' && tooLong(value)) err.pw = m.setup_pw_too_long();
+    if (field === 'app') err.app = appNameMessage(value);
+    if (field === 'pw' && tooLong(value)) err.pw = m.setup_pw_too_long;
     this.err = err;
   }
 
@@ -474,8 +482,8 @@ export class SetupFlow {
       if (focus === 'otp' && !normalizeName(this.app)) focus = 'app';
       else if (focus === 'otp' && (!ready || this.otpOff)) focus = 'heading';
       // An invalid name kept from before (Back, reload) shows its message again.
-      const text = appNameText(this.app);
-      if (text) this.err = { app: text };
+      const message = appNameMessage(this.app);
+      if (message) this.err = { app: message };
     }
     this.hooks.entered?.(step, focus);
   }
@@ -548,7 +556,7 @@ export class SetupFlow {
       return;
     }
     if (this.pwOk && this.pw2) {
-      this.failWith({ pw2: m.setup_pw2_mismatch() }, ['pw2']);
+      this.failWith({ pw2: m.setup_pw2_mismatch }, ['pw2']);
       return;
     }
     this.hooks.focus?.(this.pwOk ? 'pw2' : 'pw');
@@ -640,9 +648,9 @@ export class SetupFlow {
   async submitOtp(): Promise<void> {
     if (this.step !== 4 || this.loading || this.otpOff) return;
     const name = normalizeName(this.app);
-    const nameText = name ? appNameText(this.app) : m.setup_app_empty();
-    if (nameText) {
-      this.err = { ...this.err, app: nameText };
+    const nameMessage = name ? appNameMessage(this.app) : m.setup_app_empty;
+    if (nameMessage) {
+      this.err = { ...this.err, app: nameMessage };
       this.hooks.fail?.('app');
       return;
     }
@@ -677,7 +685,7 @@ export class SetupFlow {
       if (key !== this.keyReq) return;
       const field = error instanceof ApiError ? fieldsOf(error).name : undefined;
       if (field) {
-        this.err = { ...this.err, app: appFieldText(field.code) };
+        this.err = { ...this.err, app: appFieldMessage(field.code) };
         this.hooks.fail?.('app');
       } else if (isApiError(error, 422, 'invalid_code') || isApiError(error, 422, 'code_used')) {
         const remaining = error.body.remaining;

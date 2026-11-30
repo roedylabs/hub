@@ -817,6 +817,10 @@ describe('Step 4: authenticator app', () => {
     expect(otp()).toHaveValue('123456');
     await type('Name', 'iPhone (privat)');
     expect(view.getByRole('alert')).toHaveTextContent('Special characters aren’t allowed.');
+    // The message follows a switch of the language.
+    await fireEvent.click(view.getByRole('button', { name: 'EN Auf Deutsch umstellen' }));
+    expect(view.getByRole('alert')).toHaveTextContent('Sonderzeichen sind nicht erlaubt.');
+    await fireEvent.click(view.getByRole('button', { name: 'DE Switch to English' }));
     const count = view.container.querySelector('#su-app-count')!;
     expect(count).not.toHaveClass('on');
     await type('Name', 'x'.repeat(50));
@@ -1242,6 +1246,10 @@ describe('Step 2: administrator', () => {
       'Digits aren’t allowed.',
       'Special characters aren’t allowed.',
     ]);
+    // A further problem adds a line: the card refits (its content key names every message).
+    await type('Your name', 'Anna Becker 1');
+    expect(view.getByRole('alert').querySelectorAll('.plain')).toHaveLength(1);
+    await type('Your name', 'Anna Becker (Admin 1)');
     const name = view.getByLabelText('Your name');
     expect(name).toHaveAttribute('aria-invalid', 'true');
     expect(name).toHaveAttribute('aria-describedby', 'su-name-err');

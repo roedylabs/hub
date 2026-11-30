@@ -23,7 +23,7 @@
   import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { tooLong } from '#lib/password.ts';
-  import type { SetupFlow } from '#lib/setup.svelte.ts';
+  import { errorText, type SetupFlow } from '#lib/setup.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
@@ -42,10 +42,10 @@
   const capsAt = $derived(capsLockAt());
 
   /** Also for a too long password kept from before (Back and forward again clear the step's errors). */
-  const pwErr = $derived(typeof flow.err.pw === 'string' ? flow.err.pw : tooLong(flow.pw) ? m.setup_pw_too_long() : '');
+  const pwErr = $derived(errorText(flow.err.pw) || (tooLong(flow.pw) ? m.setup_pw_too_long() : ''));
   /** Field marked invalid: its message, or the server's rules error without a text (`true`). */
   const bad = $derived({ pw: !!pwErr || !!flow.err.pw, pw2: !!flow.err.pw2 });
-  const pw2Err = $derived(typeof flow.err.pw2 === 'string' ? flow.err.pw2 : '');
+  const pw2Err = $derived(errorText(flow.err.pw2));
   const match = $derived(!!flow.pw2 && flow.pw2 === flow.pw && !flow.err.pw2);
 </script>
 

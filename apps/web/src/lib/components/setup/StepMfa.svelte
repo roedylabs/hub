@@ -30,7 +30,7 @@
   import { APP_NAME_WARN, MAX_APP_NAME, nameLength } from '#lib/name.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
-  import type { SetupFlow } from '#lib/setup.svelte.ts';
+  import { errorText, type SetupFlow } from '#lib/setup.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
@@ -67,7 +67,7 @@
   );
   const described = $derived(err === 'short' ? 'su-otp-err' : note ? 'su-code-alert' : undefined);
 
-  const appErr = $derived(typeof flow.err.app === 'string' ? flow.err.app : '');
+  const appErr = $derived(errorText(flow.err.app));
   const appLen = $derived(nameLength(flow.app));
   const counted = $derived(appLen >= APP_NAME_WARN);
   const full = $derived(appLen >= MAX_APP_NAME);

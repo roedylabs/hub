@@ -7,6 +7,7 @@ import {
   SetupFlow,
   choicesOf,
   clearSession,
+  errorText,
   formatToken,
   nameMessages,
   readSession,
@@ -395,7 +396,7 @@ describe('Steps 2 and 3', () => {
     expect(flow.err).toEqual({});
     // Too long shows while typing and goes again as soon as it fits.
     flow.edit('pw', `A1${'a'.repeat(1023)}`);
-    expect(flow.err.pw).toBe('The password is too long (1024 bytes at most).');
+    expect(errorText(flow.err.pw)).toBe('The password is too long (1024 bytes at most).');
     flow.submitPw();
     expect(h.focus).toHaveBeenLastCalledWith('pw');
     flow.edit('pw', 'Safe-enough1');
@@ -407,7 +408,7 @@ describe('Steps 2 and 3', () => {
     flow.edit('pw2', 'Safe-enough2');
     expect(flow.pwReady).toBe(false);
     flow.submitPw();
-    expect(flow.err.pw2).toBe('The passwords don’t match.');
+    expect(errorText(flow.err.pw2)).toBe('The passwords don’t match.');
     expect(h.fail).toHaveBeenCalledWith('pw2');
     flow.edit('pw', 'Safe-enough2');
     expect(flow.err.pw2).toBeUndefined();
@@ -663,12 +664,12 @@ describe('Step 4: authenticator app', () => {
     flow.edit('app', '  ');
     flow.editOtp('123456');
     await Promise.resolve();
-    expect(flow.err.app).toBe('Please enter a name.');
+    expect(errorText(flow.err.app)).toBe('Please enter a name.');
     expect(h.fail).toHaveBeenLastCalledWith('app');
     expect([flow.otp, flow.loading, calls.length]).toEqual(['123456', false, 0]);
     // Invalid characters show at once; the name is cut at 64 characters.
     flow.edit('app', 'iPhone (privat)');
-    expect(flow.err.app).toBe('Special characters aren’t allowed.');
+    expect(errorText(flow.err.app)).toBe('Special characters aren’t allowed.');
     await flow.submitOtp();
     expect(h.fail).toHaveBeenLastCalledWith('app');
     expect(calls).toHaveLength(0);
@@ -678,7 +679,7 @@ describe('Step 4: authenticator app', () => {
     expect(readSession('app')).toBe(flow.app);
     // Rejected by the server: under the field, no attempt.
     await flow.submitOtp();
-    expect(flow.err.app).toBe('The name is too long.');
+    expect(errorText(flow.err.app)).toBe('The name is too long.');
     expect([flow.otpErr, flow.otp, flow.step]).toEqual([null, '123456', 4]);
     flow.edit('app', ' Annas iPhone 16 ');
     await flow.submitOtp();
@@ -694,7 +695,7 @@ describe('Step 4: authenticator app', () => {
     expect(h.entered).toHaveBeenLastCalledWith(4, 'app');
     flow.app = 'Handy (alt)';
     flow.revisit(4);
-    expect(flow.err.app).toBe('Special characters aren’t allowed.');
+    expect(errorText(flow.err.app)).toBe('Special characters aren’t allowed.');
     // Read-only while the code is checked.
     flow.app = 'iPhone';
     flow.loading = true;
