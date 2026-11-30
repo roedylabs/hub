@@ -162,6 +162,10 @@
   let lastKey: string | null = null;
   $effect(() => {
     const key = `${contentKey}|${prefs.lang}`;
+    // Only in the chosen language: while the fit measures the other one, a key with texts (the name's messages)
+    // reads that language's. Taken as a change, each switch of the measuring language restarted the fit, which
+    // switched it again: an endless loop of microtasks that froze the page.
+    if (fitLang.value !== null) return;
     if (lastKey !== null && key !== lastKey) untrack(() => fit.relayout());
     lastKey = key;
   });

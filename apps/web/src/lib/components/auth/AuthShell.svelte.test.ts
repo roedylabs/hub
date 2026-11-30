@@ -1,8 +1,10 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthShell.svelte.test.ts`).
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { createRawSnippet, flushSync } from 'svelte';
+import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { prefs } from '#lib/state/prefs.svelte.ts';
+import { AuthFit } from '#lib/auth-fit.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { fitLang, prefs } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
 import AuthShell from '#lib/components/auth/AuthShell.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
@@ -123,5 +125,38 @@ describe('AuthShell', () => {
     const row = shell({ back });
     const bar = row.container.querySelector('.bottom')!;
     expect([...bar.children].map((el) => el.textContent?.trim())).toEqual(['Back', 'Continue']);
+  });
+
+  it('settles with a content key in the language: measuring the other language is no content change', async () => {
+    desktop();
+    // Capped, so that a loop fails the test instead of freezing it.
+    const relayout = Reflect.get(AuthFit.prototype, 'relayout');
+    let calls = 0;
+    vi.spyOn(AuthFit.prototype, 'relayout').mockImplementation(function (this: AuthFit, w, h) {
+      calls += 1;
+      if (calls <= 50) relayout.call(this, w, h);
+    });
+    // `mount` keeps the getter (`render` reads props once): the key follows the language as a component's would.
+    const target = document.body.appendChild(document.createElement('div'));
+    const app = mount(AuthShell, {
+      target,
+      props: {
+        docTitle: 'Screen · Test',
+        title: 'Heading',
+        heads: [],
+        reg,
+        fields,
+        primary: { label: 'Continue', icon: 'ti-arrow-right' },
+        // Like the name's messages: a text that follows the language the fit measures in.
+        get contentKey() {
+          return m.setup_name_digits();
+        },
+      },
+    });
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toBeLessThan(10);
+    expect(fitLang.value).toBeNull();
+    await unmount(app);
+    target.remove();
   });
 });
