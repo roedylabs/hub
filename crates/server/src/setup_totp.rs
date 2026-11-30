@@ -33,6 +33,10 @@ pub struct Pending {
     sealed: String,
     /// Time step of the last accepted code; `None` until confirmed.
     pub step: Option<u64>,
+    /// Name of the app given with the last confirmation; `None` until
+    /// confirmed.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// What [`Pending`] keeps sealed.
@@ -68,6 +72,7 @@ impl Pending {
             email: email.to_owned(),
             sealed,
             step: None,
+            name: None,
         })
     }
 
@@ -107,9 +112,10 @@ pub enum Confirm {
 }
 
 /// Marks the enrollment `id` as confirmed with a code of time step `step`
-/// (in the caller's transaction). Like the devices' `last_step`, every time
-/// step counts only once.
-pub fn confirm(conn: &Connection, id: &str, step: u64) -> anyhow::Result<Confirm> {
+/// under the app's `name` (in the caller's transaction). Like the devices'
+/// `last_step`, every time step counts only once. A later confirmation of the
+/// same enrollment renames the app.
+pub fn confirm(conn: &Connection, id: &str, step: u64, name: &str) -> anyhow::Result<Confirm> {
     let Some(mut pending) = get(conn)?.filter(|pending| pending.id == id) else {
         return Ok(Confirm::Gone);
     };
@@ -117,6 +123,7 @@ pub fn confirm(conn: &Connection, id: &str, step: u64) -> anyhow::Result<Confirm
         return Ok(Confirm::Used);
     }
     pending.step = Some(step);
+    pending.name = Some(name.to_owned());
     replace(conn, &pending)?;
     Ok(Confirm::Done)
 }
@@ -159,6 +166,7 @@ mod tests {
         let stored = get(&conn).unwrap().unwrap();
         assert_eq!(stored, pending);
         assert_eq!(stored.step, None);
+        assert_eq!(stored.name, None);
         let opened = stored.open(&secrets).unwrap();
         assert_eq!(opened.secret, b"0123456789abcdefghij");
         assert_eq!(opened.codes, codes);
@@ -194,17 +202,26 @@ mod tests {
         let secrets = SecretKey::random().unwrap();
         let (first, _) = pending(&secrets);
         replace(&conn, &first).unwrap();
-        assert_eq!(confirm(&conn, &first.id, 100).unwrap(), Confirm::Done);
+        assert_eq!(
+            confirm(&conn, &first.id, 100, "iPhone").unwrap(),
+            Confirm::Done
+        );
 
         let (second, _) = pending(&secrets);
         assert_ne!(first.id, second.id);
         replace(&conn, &second).unwrap();
         assert_eq!(get(&conn).unwrap(), Some(second.clone()));
-        assert_eq!(confirm(&conn, &first.id, 101).unwrap(), Confirm::Gone);
+        assert_eq!(
+            confirm(&conn, &first.id, 101, "iPhone").unwrap(),
+            Confirm::Gone
+        );
 
         assert!(delete(&conn).unwrap());
         assert_eq!(get(&conn).unwrap(), None);
-        assert_eq!(confirm(&conn, &second.id, 101).unwrap(), Confirm::Gone);
+        assert_eq!(
+            confirm(&conn, &second.id, 101, "iPhone").unwrap(),
+            Confirm::Gone
+        );
     }
 
     #[test]
@@ -213,12 +230,25 @@ mod tests {
         let secrets = SecretKey::random().unwrap();
         let (pending, _) = pending(&secrets);
         replace(&conn, &pending).unwrap();
-        assert_eq!(confirm(&conn, &pending.id, 100).unwrap(), Confirm::Done);
+        assert_eq!(
+            confirm(&conn, &pending.id, 100, "iPhone").unwrap(),
+            Confirm::Done
+        );
         assert_eq!(get(&conn).unwrap().unwrap().step, Some(100));
         for step in [100, 99] {
-            assert_eq!(confirm(&conn, &pending.id, step).unwrap(), Confirm::Used);
+            assert_eq!(
+                confirm(&conn, &pending.id, step, "Pixel").unwrap(),
+                Confirm::Used
+            );
         }
-        assert_eq!(confirm(&conn, &pending.id, 101).unwrap(), Confirm::Done);
-        assert_eq!(get(&conn).unwrap().unwrap().step, Some(101));
+        assert_eq!(get(&conn).unwrap().unwrap().name.as_deref(), Some("iPhone"));
+        // A later confirmation renames the app.
+        assert_eq!(
+            confirm(&conn, &pending.id, 101, "Pixel").unwrap(),
+            Confirm::Done
+        );
+        let now = get(&conn).unwrap().unwrap();
+        assert_eq!(now.step, Some(101));
+        assert_eq!(now.name.as_deref(), Some("Pixel"));
     }
 }

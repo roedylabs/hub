@@ -1,11 +1,12 @@
 <!--
-  Step 2: setup token from the container log, checked against
+  Step 1: setup token from the container log, checked against
   `POST setup/token`. A terminal box (dark in the dark theme, a light card in
   the light theme) shows the command and the log line; the token goes into twelve boxes in three groups
   (`CodeField`: typing, pasting with or without dashes and Backspace).
   Continue stays greyed out until all twelve characters are there. Under the
-  boxes: invalid token with the attempts left, the lock with a countdown, a
-  server error, or the accepted token (coming back to this step).
+  boxes one plain sentence: invalid token with the attempts left, the lock
+  with its countdown, a server error, or the accepted token (coming back to
+  this step).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepToken.svelte`).
 -->
@@ -20,8 +21,9 @@
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import { Copied } from '#lib/clipboard.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { DESK_LEVELS, MOB_LEVELS, type DeskLevel, type Look, type MobLevel } from '#lib/auth-layout.ts';
-  import { LOG_CMD, LOG_LINES, TOKEN_LOCK_S, TOKEN_TRIES, type SetupFlow } from '#lib/setup.svelte.ts';
+  import type { Look } from '#lib/auth-layout.ts';
+  import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
+  import { LOG_CMD, LOG_LINES, type SetupFlow } from '#lib/setup.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -44,8 +46,8 @@
     { hint: false, tkH: '44px' },
     { hint: false, tkH: '44px' },
   ];
-  const desk: (DeskLevel & Extra)[] = DESK_LEVELS.map((l, i) => ({ ...l, ...DESK_X[i]! }));
-  const mob: (MobLevel & Extra)[] = MOB_LEVELS.map((l, i) => ({ ...l, ...MOB_X[i]! }));
+  const desk = deskLevels(DESK_X);
+  const mob = mobLevels(MOB_X);
 
   /**
    * The command in parts with light syntax colours: programs in the accent (`--t-prog`),
@@ -113,16 +115,30 @@
   /** Red borders for an invalid token and a server error (not while locked: the boxes are empty and dimmed). */
   const bad = $derived(te === 'invalid' || te === 'server');
   const ok = $derived(flow.tokOk && !te);
-  const left = $derived(flow.remaining ?? TOKEN_TRIES);
-  /** Five bars, the remaining attempts filled. */
-  const triesOn = $derived(Array.from({ length: TOKEN_TRIES }, (_, i) => i < left));
+  /**
+   * The sentence under the boxes: "Invalid token – n attempts left." (without a count from the server "Invalid
+   * token."), the lock with the time left ("Too many attempts – try again in 30 s."; it ticks, so screen readers hear
+   * the still sentence instead), or the server error alone (no attempt is used up).
+   */
+  const left = $derived(flow.remaining);
+  const errText = $derived(
+    te === 'locked'
+      ? m.setup_locked_in({ time: `${Math.max(1, flow.tokLeft)}\u00a0s` })
+      : te === 'server'
+        ? m.setup_server_error()
+        : left === null
+          ? m.setup_token_invalid_title()
+          : left === 1
+            ? m.setup_token_invalid_one()
+            : m.setup_token_invalid_left({ n: left }),
+  );
   const described = $derived(te ? 'su-token-err' : ok ? 'su-token-ok' : undefined);
 </script>
 
 {#snippet intro(short: boolean)}{short ? m.setup_token_intro_short() : m.setup_token_intro()}{/snippet}
 
 <AuthShell
-  {...setupFrame(flow, 2)}
+  {...setupFrame(flow, 1)}
   docTitle={m.setup_doc_title({ step: m.setup_step_token() })}
   title={m.setup_token_title({ app: session.appName })}
   {intro}
@@ -223,42 +239,16 @@
         />
 
         {#if te}
-          {#snippet tries()}
-            <div class="tries" aria-hidden="true">
-              {#each triesOn as on, i (i)}<span class:on></span>{/each}
-            </div>
-            <span class="extra-label">
-              {left === 1 ? m.setup_token_remaining_one() : m.setup_token_remaining({ n: left })}
-            </span>
-          {/snippet}
           <MessageBox
+            variant="plain"
             id="su-token-err"
             role="alert"
-            icon={te === 'locked' ? 'ti-lock' : te === 'server' ? 'ti-server-off' : 'ti-key-off'}
-            title={te === 'locked'
-              ? m.limit_title()
-              : te === 'server'
-                ? m.setup_token_server_title()
-                : m.setup_token_invalid_title()}
-            text={te === 'locked'
-              ? m.setup_token_locked_text()
-              : te === 'server'
-                ? m.setup_token_server_text()
-                : m.setup_token_invalid_text()}
-            extra={te === 'invalid' && flow.remaining !== null ? tries : undefined}
-            lock={te === 'locked' ? { left: flow.tokLeft, total: TOKEN_LOCK_S, read: true } : null}
-            top="4px"
+            strong
+            text={errText}
+            sr={te === 'locked' ? `${m.limit_title()} ${m.setup_token_locked_text()}` : undefined}
           />
         {:else if ok}
-          <MessageBox
-            id="su-token-ok"
-            role="status"
-            tone="ok"
-            icon="ti-check"
-            title={m.setup_token_accepted()}
-            text={m.setup_token_accepted_text()}
-            top="4px"
-          />
+          <MessageBox variant="plain" id="su-token-ok" role="status" tone="ok" strong text={m.setup_token_accepted()} />
         {/if}
       </div>
     </div>
@@ -539,26 +529,5 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .tries {
-    display: flex;
-    gap: 4px;
-  }
-
-  .tries span {
-    width: 18px;
-    height: 6px;
-    border-radius: 9999px;
-    background: color-mix(in oklab, var(--errfg) 20%, transparent);
-  }
-
-  .tries span.on {
-    background: var(--errfg);
-  }
-
-  .extra-label {
-    font-size: 12.5px;
-    font-weight: 800;
   }
 </style>

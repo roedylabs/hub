@@ -4,7 +4,11 @@
   accepted value). With `lock` a bar that runs empty and the time left
   (`m:ss`) under the text; screen readers hear the text (which names the wait
   in whole minutes), not every second. The `line` variant is the short note
-  under a field: a smaller tile and one sentence.
+  under a field: a smaller tile and one sentence. The `plain` variant (the
+  setup) is a sentence under a field without a box: a red X and red text for
+  an error, a green check and green text for a success, the accent's deep
+  tone for a hint; with `sr` the visible sentence (that ticks) is hidden from
+  screen readers, which hear `sr` instead.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/MessageBox.svelte`).
 -->
@@ -18,8 +22,9 @@
     /** `alert` or `status`; none for a note screen readers get elsewhere (with `hidden`). */
     role?: 'alert' | 'status' | undefined;
     tone?: 'err' | 'soft' | 'ok' | undefined;
-    variant?: 'card' | 'line' | undefined;
-    icon: IconName;
+    variant?: 'card' | 'line' | 'plain' | undefined;
+    /** Icon of the card or note; the plain variant has its tone's (an X, a check) unless given. */
+    icon?: IconName | undefined;
     /** Bold first line (card only). */
     title?: string | undefined;
     text: string;
@@ -38,6 +43,10 @@
     class?: string | undefined;
     /** Hidden from screen readers (they hear it from a status region elsewhere). */
     hidden?: boolean | undefined;
+    /** Plain variant: the text in bold (the token's and the code's sentences). */
+    strong?: boolean | undefined;
+    /** Plain variant: what screen readers hear in place of the visible text (a ticking countdown). */
+    sr?: string | undefined;
   }
 
   let {
@@ -53,13 +62,25 @@
     action,
     top,
     hidden = false,
+    strong = false,
+    sr,
     class: cls = '',
   }: Props = $props();
+
+  const plainIcon = $derived<IconName>(
+    icon ?? (tone === 'ok' ? 'ti-check' : tone === 'soft' ? 'ti-info-circle' : 'ti-x'),
+  );
 
   const lockPct = $derived(lock ? `${Math.round(Math.min(1, lock.left / lock.total) * 100)}%` : '0%');
 </script>
 
-{#if variant === 'line'}
+{#if variant === 'plain'}
+  <div class="plain {tone} {cls}" {id} {role} aria-hidden={hidden ? 'true' : undefined} style:margin-top={top}>
+    <span class="plain-icon" aria-hidden="true"><Icon name={plainIcon} stroke={2.6} /></span>
+    <span class="plain-text" class:strong aria-hidden={sr ? 'true' : undefined}>{text}</span>
+    {#if sr}<span class="sr-only">{sr}</span>{/if}
+  </div>
+{:else if variant === 'line'}
   <div
     class="note {tone} {cls}"
     {id}
@@ -69,7 +90,7 @@
     style:--sage={tone === 'ok' ? ACCENTS.sage.base : undefined}
     style:--sage-ink={tone === 'ok' ? ACCENTS.sage.ink : undefined}
   >
-    <span class="note-icon" aria-hidden="true"><Icon name={icon} /></span><span>{text}</span>
+    <span class="note-icon" aria-hidden="true"><Icon name={icon ?? 'ti-alert-circle'} /></span><span>{text}</span>
   </div>
 {:else}
   <div
@@ -83,7 +104,7 @@
     style:--sage-ink={tone === 'ok' ? ACCENTS.sage.ink : undefined}
   >
     <div class="msg-row">
-      <span class="msg-icon" aria-hidden="true"><Icon name={icon} /></span>
+      <span class="msg-icon" aria-hidden="true"><Icon name={icon ?? 'ti-alert-circle'} /></span>
       <div class="msg-text">
         {#if title}<strong>{title}</strong>{/if}
         <span>{text}</span>
@@ -233,6 +254,47 @@
     font-size: 12.5px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* A sentence under a field, no box */
+  .plain {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 0 4px;
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.45;
+    animation: suPop 340ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .plain.err {
+    color: var(--errfg);
+  }
+
+  .plain.ok {
+    color: var(--okfg);
+  }
+
+  .plain.soft {
+    color: var(--deep);
+  }
+
+  .plain-icon {
+    display: grid;
+    flex-shrink: 0;
+    margin-top: 1px;
+    font-size: 17px;
+  }
+
+  .plain-text {
+    min-width: 0;
+    text-wrap: pretty;
+  }
+
+  .plain-text.strong {
+    font-weight: 800;
   }
 
   /* The short note under a field */

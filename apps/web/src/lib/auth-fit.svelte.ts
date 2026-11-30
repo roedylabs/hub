@@ -36,7 +36,7 @@ export interface FitTargets {
   card: () => HTMLElement | undefined;
   /** Number of levels of the tier at width `w`. */
   levels: (mobile: boolean) => number;
-  /** Two columns possible at all (not on the done screen). */
+  /** Two columns possible at all (not on the result screens). */
   columns: boolean;
   /**
    * Language the texts render in while measuring: `other()` is the language not chosen, `set` switches the texts

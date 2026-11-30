@@ -1,5 +1,5 @@
 <!--
-  Step 4: password and confirmation. A check card above the fields fills
+  Step 3: password and confirmation. A check card above the fields fills
   live while typing: the strength (tilted tile, word and four bars) and the
   three rules of `#lib/password.ts` plus "Passwords match" as chips
   (`PasswordCheck`). Each field has its own eye (`PasswordField`); a hidden username field
@@ -19,7 +19,8 @@
   import PasswordField from '#lib/components/auth/PasswordField.svelte';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { DESK_LEVELS, MOB_LEVELS, type DeskLevel, type Look, type MobLevel } from '#lib/auth-layout.ts';
+  import type { Look } from '#lib/auth-layout.ts';
+  import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { tooLong } from '#lib/password.ts';
   import type { SetupFlow } from '#lib/setup.svelte.ts';
@@ -27,12 +28,11 @@
   let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
   /** Per level: size of the strength tile in px (the card gets slimmer below 42). */
-  type Extra = { tile: number };
-  const DESK_X = [48, 46, 42, 38, 36, 34, 32];
-  const MOB_X = [44, 40, 36, 34];
+  const DESK_X = [48, 46, 42, 38, 36, 34, 32].map((tile) => ({ tile }));
+  const MOB_X = [44, 40, 36, 34].map((tile) => ({ tile }));
   /** In one column the check card starts one section gap (`gap`) below the intro. */
-  const desk: (DeskLevel & Extra)[] = DESK_LEVELS.map((l, i) => ({ ...l, fieldsTop: l.gap, tile: DESK_X[i]! }));
-  const mob: (MobLevel & Extra)[] = MOB_LEVELS.map((l, i) => ({ ...l, fieldsTop: l.gap, tile: MOB_X[i]! }));
+  const desk = deskLevels(DESK_X).map((l) => ({ ...l, fieldsTop: l.gap }));
+  const mob = mobLevels(MOB_X).map((l) => ({ ...l, fieldsTop: l.gap }));
 
   let pwInput: HTMLInputElement | undefined = $state();
   let pw2Input: HTMLInputElement | undefined = $state();
@@ -49,14 +49,10 @@
   const match = $derived(!!flow.pw2 && flow.pw2 === flow.pw && !flow.err.pw2);
 </script>
 
-{#snippet intro(short: boolean)}
-  {m.setup_pw_intro_before()}<strong class="who">{flow.email.trim()}</strong>{short
-    ? m.setup_pw_intro_after_short()
-    : m.setup_pw_intro_after()}
-{/snippet}
+{#snippet intro(short: boolean)}{short ? m.setup_pw_intro_short() : m.setup_pw_intro()}{/snippet}
 
 <AuthShell
-  {...setupFrame(flow, 4)}
+  {...setupFrame(flow, 3)}
   docTitle={m.setup_doc_title({ step: m.setup_step_password() })}
   title={m.setup_pw_title()}
   {intro}
@@ -77,7 +73,7 @@
 
     <div class="flds">
       <!-- The Caps Lock hint for screen readers: a status region that stays mounted, so the change is announced -->
-      <span class="sr-only" role="status">{capsAt ? m.setup_pw_caps() : ''}</span>
+      <span class="sr-only" role="status">{capsAt ? m.setup_caps() : ''}</span>
       <!-- For password managers: the account the new password belongs to; hidden, not focusable -->
       <input
         type="text"
@@ -101,6 +97,8 @@
         invalid={bad.pw}
         error={pwErr}
         describedby={pwErr ? 'su-pw-err su-pw-rules' : 'su-pw-rules'}
+        plain
+        capsText={m.setup_caps()}
         bind:input={pwInput}
       />
       <PasswordField
@@ -117,6 +115,8 @@
         describedby="su-pw2-err su-pw2-ok"
         showLabel={m.setup_pw2_show()}
         hideLabel={m.setup_pw2_hide()}
+        plain
+        capsText={m.setup_caps()}
         bind:input={pw2Input}
       />
       <span id="su-pw2-ok" class="sr-only" aria-live="polite">{match ? m.setup_pw_match() : ''}</span>
@@ -125,12 +125,6 @@
 </AuthShell>
 
 <style>
-  .who {
-    font-weight: 800;
-    color: var(--fg);
-    overflow-wrap: anywhere;
-  }
-
   /* Fields */
   .flds {
     margin-top: var(--f-gap-m);

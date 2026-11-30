@@ -84,3 +84,38 @@ export function initials(value: string): string {
   if (words.length === 0) return '';
   return (first(words[0]) + (words.length > 1 ? first(words.at(-1)) : '')).toUpperCase();
 }
+
+/**
+ * What is wrong with a name, one entry per kind (each has a short message of its own on the setup's administrator
+ * step): digits, other characters that are no letter, space, hyphen or apostrophe, too long. Empty for a valid name.
+ */
+export function nameProblems(value: string): ('digits' | 'chars' | 'long')[] {
+  const name = normalizeName(value);
+  const out: ('digits' | 'chars' | 'long')[] = [];
+  if (/\p{N}/u.test(name)) out.push('digits');
+  if (/[^\p{L}\p{M}\p{N} '’-]/u.test(name)) out.push('chars');
+  if ([...name].length > MAX_NAME) out.push('long');
+  return out;
+}
+
+/** Name of an authenticator app in the setup as the backend accepts it (`api::me::check_app_name`): at most 64 characters. */
+export const MAX_APP_NAME = 64;
+
+/** Length from which the setup shows a live counter next to the app name's label. */
+export const APP_NAME_WARN = 50;
+
+/** Characters of an app name: those of a display name plus digits ("iPhone 16"). */
+const APP_NAME = /^[\p{L}\p{M}\p{N} '’-]*$/u;
+
+/** Error of an app name: other characters or too long, otherwise empty (also for an empty name). */
+export function appNameError(value: string): '' | 'too_long' | 'invalid' {
+  const name = normalizeName(value);
+  if (!APP_NAME.test(name)) return 'invalid';
+  return [...name].length > MAX_APP_NAME ? 'too_long' : '';
+}
+
+/** An app name cut at `MAX_APP_NAME` characters (code points, never half a character). */
+export function limitAppName(value: string): string {
+  const chars = [...value];
+  return chars.length <= MAX_APP_NAME ? value : chars.slice(0, MAX_APP_NAME).join('');
+}

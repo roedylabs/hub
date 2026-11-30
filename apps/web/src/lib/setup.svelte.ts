@@ -1,46 +1,49 @@
 /**
- * Flow of the setup wizard against the setup API in seven steps: language
- * and appearance, setup token, administrator, password, authenticator app,
- * recovery codes and review, then `setup/complete`. The setup token goes along in the header
- * `X-Setup-Token`; every response can reject it (back to the token step)
- * or report that the setup is already complete (then the page reloads the
- * session and the layout redirects to the sign-in). A request without an
- * answer shows "No connection" (`offline`); everything entered stays.
+ * Flow of the setup wizard against the setup API in six steps: setup token,
+ * administrator, password, multi-factor authentication (authenticator app),
+ * recovery codes and review, then `setup/complete`. The setup token goes
+ * along in the header `X-Setup-Token`; every response can reject it (back to
+ * the token step) or report that the setup is already complete (then the
+ * page reloads the session and the layout redirects to the sign-in). A
+ * request without an answer shows "No connection" (`offline`); everything
+ * entered stays.
+ *
+ * Language and theme have no step of their own: the frame's buttons switch
+ * them on every step (`prefs`), the page keeps them in this tab's session
+ * and `setup/complete` stores them as the administrator's settings (with the
+ * default accent).
  *
  * Session of this browser tab (`sessionStorage`, keys `roedy.hub.setup.*`):
- * language, theme, accent, the recently used colours, name and email, and
- * the step to return to on a reload. The setup token, the passwords, the
- * authenticator app's key and the recovery codes live in memory only. A reload on
- * steps 3–7 returns to step 2 with the stored values prefilled; a tab
- * without setup data starts with language System, theme System, accent
- * Apricot.
+ * language, theme, name, email and the authenticator app's name. The setup
+ * token, the passwords, the authenticator app's key and the recovery codes
+ * live in memory only: a reload starts again at the token step with the
+ * stored values prefilled.
  *
- * Apps and system emails are added afterwards under Administration;
- * the public address comes from `ROEDY_PUBLIC_URL`.
+ * There is no done screen: "Finish setup" keeps "Setting up …" until the
+ * signed-in home page opens (`signedIn`). Apps and system emails are added
+ * afterwards under Administration; the public address comes from
+ * `ROEDY_PUBLIC_URL`.
  *
- * Taken over from Roedy Mail (`apps/web/src/lib/setup.svelte.ts`).
+ * Design: the "Roedy Hub" design canvas, page "Setup". Taken over from Roedy
+ * Mail (`apps/web/src/lib/setup.svelte.ts`).
  */
-import { ACCENTS, DEFAULT_ACCENT, type AccentName } from '@roedy/tokens';
+import { DEFAULT_ACCENT } from '@roedy/tokens';
 import {
   type AccentChoice,
   api,
   ApiError,
-  customName,
   failText,
-  type HexColor,
+  fieldsOf,
   type IconName,
   isApiError,
-  isHexColor,
   type ModeName,
   NetworkError,
-  parseHex,
-  PRESETS,
   retryAfter,
 } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
-import { initials, limitName, nameError, normalizeName } from '#lib/name.ts';
+import { appNameError, initials, limitAppName, limitName, nameError, nameProblems, normalizeName } from '#lib/name.ts';
 import { meetsPolicy, tooLong } from '#lib/password.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { isLocale } from '#lib/paraglide/runtime.js';
@@ -60,40 +63,34 @@ export const LOG_LINES = {
   token: 'Setup-Token: ',
   sample: 'XXXX-XXXX-XXXX',
 } as const;
-/** Length of the token lock the attempt bar is relative to (seconds). */
-export const TOKEN_LOCK_S = 30;
-/** Failed attempts until the lock. */
+/** Failed attempts until the token lock. */
 export const TOKEN_TRIES = 5;
-/** Length of the lock after too many wrong codes from the app, the lock bar is relative to (seconds). */
+/** Length of the lock after too many wrong codes from the app when the answer names none (seconds). */
 export const CODE_LOCK_S = 900;
 
-/** Duration of the done screen until the sign-in (its bar fills in 2.6 s). */
-export const DONE_MS = 2700;
-
-/** Number of steps (step indicator "Step {n} of 7"). */
-export const STEPS = 7;
+/** Number of steps (step indicator "Step {n} of 6"). */
+export const STEPS = 6;
 
 /**
- * 1 language and appearance, 2 setup token, 3 administrator, 4 password,
- * 5 authenticator app, 6 recovery codes, 7 review.
+ * 1 setup token, 2 administrator, 3 password, 4 multi-factor authentication
+ * (authenticator app), 5 recovery codes, 6 review.
  */
-export type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7;
-/** First step the wizard shows: language and appearance. */
+export type Step = 1 | 2 | 3 | 4 | 5 | 6;
+/** First step the wizard shows: the setup token. */
 export const FIRST_STEP: Step = 1;
 
-export type Field = 'token' | 'name' | 'email' | 'pw' | 'pw2';
+export type Field = 'token' | 'name' | 'email' | 'pw' | 'pw2' | 'app';
 /**
  * Where focus goes when a step opens: a field, the code field of the
  * authenticator app (`otp`), its "Try again" (`retry`), the checkbox of the
- * recovery codes (`saved`, when it is not ticked), the selected language card
- * (`lang`, step 1) or the step heading.
+ * recovery codes (`saved`, when it is not ticked) or the step heading.
  */
-export type Focus = Field | 'otp' | 'retry' | 'saved' | 'lang' | 'heading';
+export type Focus = Field | 'otp' | 'retry' | 'saved' | 'heading';
 
 // ---- Session of this browser tab ----
 
 /** Keys in `sessionStorage` (with the prefix `roedy.hub.setup.`); token and passwords are never stored. */
-export type SessionKey = 'lang' | 'dark' | 'accent' | 'accentHex' | 'accRecent' | 'name' | 'email' | 'step';
+export type SessionKey = 'lang' | 'dark' | 'name' | 'email' | 'app';
 export const SESSION_PREFIX = 'roedy.hub.setup.';
 
 function store(): Storage | null {
@@ -136,7 +133,7 @@ export function writeSession(key: SessionKey, value: string | null): void {
   unsaved[key] = value;
 }
 
-/** Removes all `roedy.hub.setup.*` keys (the done screen, once it has read the first name). */
+/** Removes all `roedy.hub.setup.*` keys (after `setup/complete`). */
 export function clearSession(): void {
   unsaved = {};
   try {
@@ -151,7 +148,7 @@ export function clearSession(): void {
   }
 }
 
-/** Language, theme and accent of the first step; stored as the administrator's settings by `setup/complete`. */
+/** Language, theme and accent; stored as the administrator's settings by `setup/complete`. */
 export interface SetupChoices {
   lang: LangChoice;
   mode: ModeName;
@@ -161,147 +158,24 @@ export interface SetupChoices {
 /** Theme in the session: `sys`, `1` (dark) or `0` (light). */
 const MODE_KEYS: Record<ModeName, string> = { system: 'sys', dark: '1', light: '0' };
 
-/** Stored choices; a tab without setup data: language System, theme System, accent Apricot. */
+/**
+ * Stored choices; a tab without setup data: language and theme System. The
+ * accent has no choice in the setup: the default (Apricot).
+ */
 export function choicesOf(): SetupChoices {
   const lang = readSession('lang');
   const dark = readSession('dark');
-  const accent = readSession('accent');
-  const hex = parseHex(readSession('accentHex') ?? '');
-  const named = (Object.keys(ACCENTS) as AccentName[]).find((a) => a === accent);
   return {
     lang: lang !== null && isLocale(lang) ? lang : 'system',
     mode: dark === '1' ? 'dark' : dark === '0' ? 'light' : 'system',
-    accent: accent === 'custom' && hex ? hex : (named ?? DEFAULT_ACCENT),
+    accent: DEFAULT_ACCENT,
   };
 }
 
-/** Custom accent of the session, `null` without one (a named accent drops it). */
-export function customHexOf(): HexColor | null {
-  return parseHex(readSession('accentHex') ?? '');
-}
-
-/** Stores one choice of the first step. */
-export function storeChoice(patch: Partial<SetupChoices>): void {
+/** Stores the language or the theme (the buttons of the frame). */
+export function storeChoice(patch: Partial<Pick<SetupChoices, 'lang' | 'mode'>>): void {
   if (patch.lang !== undefined) writeSession('lang', patch.lang);
   if (patch.mode !== undefined) writeSession('dark', MODE_KEYS[patch.mode]);
-  if (patch.accent !== undefined) {
-    const custom = isHexColor(patch.accent);
-    writeSession('accent', custom ? 'custom' : patch.accent);
-    writeSession('accentHex', custom ? patch.accent : null);
-  }
-}
-
-// ---- Accent colours of the first step ----
-
-/** Recently used colours kept in the session (most recent first). */
-export const RECENT_MAX = 12;
-
-/** Recently used colours of the session: valid hex codes only, normalised, without duplicates, at most `RECENT_MAX`. */
-export function recentOf(): HexColor[] {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readSession('accRecent') ?? '[]');
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(raw)) return [];
-  const hexes = raw.map((x) => (typeof x === 'string' ? parseHex(x) : null)).filter((x) => x !== null);
-  return hexes.filter((x, i) => hexes.indexOf(x) === i).slice(0, RECENT_MAX);
-}
-
-/** `recent` with `hex` in front: moved there if it was in the list already, the oldest dropped beyond `RECENT_MAX`. */
-export function withRecent(recent: readonly HexColor[], hex: HexColor): HexColor[] {
-  return [hex, ...recent.filter((x) => x !== hex)].slice(0, RECENT_MAX);
-}
-
-/** Stores a colour picked in "More colors" as the most recently used one; returns the new list. */
-export function rememberColor(hex: HexColor): HexColor[] {
-  const next = withRecent(recentOf(), hex);
-  writeSession('accRecent', JSON.stringify(next));
-  return next;
-}
-
-/** A tile of the accent grid: one of the five accents, a preset or an own hex code. */
-export interface ColorTile {
-  hex: HexColor;
-  /** Set for the five accents (picked as the named accent). */
-  accent?: AccentName;
-}
-
-const ACCENT_NAMES = Object.keys(ACCENTS) as AccentName[];
-
-/** The named accent whose colour is `hex`, if any. */
-export function accentOfHex(hex: HexColor): AccentName | undefined {
-  return ACCENT_NAMES.find((a) => ACCENTS[a].base === hex);
-}
-
-/** The colour of a choice: a named accent's base, or the hex code itself. */
-export function accentHex(accent: AccentChoice): HexColor {
-  return isHexColor(accent) ? accent : ACCENTS[accent].base;
-}
-
-/**
- * All colours of the accent grid in one order: the recently used ones (most
- * recent first), then the five accents, then the presets, each once. A
- * `current` own colour that is in none of them (a session without its
- * recently used list) follows the recently used ones, ahead of the accents,
- * so it shows in the closed row while picks in "More colors" still lead.
- */
-export function colorOrder(recent: readonly HexColor[], current?: AccentChoice): ColorTile[] {
-  const tile = (hex: HexColor): ColorTile => {
-    const accent = accentOfHex(hex);
-    return accent ? { hex, accent } : { hex };
-  };
-  const base = [...ACCENT_NAMES.map((a) => ACCENTS[a].base), ...PRESETS.map(([, hex]) => hex)];
-  const own = current !== undefined && isHexColor(current) && ![...recent, ...base].includes(current) ? [current] : [];
-  const all = [...recent, ...own, ...base];
-  return all.filter((x, i) => all.indexOf(x) === i).map(tile);
-}
-
-/**
- * Tiles of the closed grid with `cols` columns: one row (two or more only
- * where fewer than five columns fit, so the five accents still show), never
- * more than there are colours.
- */
-export function closedCount(cols: number, total = Number.POSITIVE_INFINITY): number {
-  const c = Math.max(1, Math.floor(cols));
-  return Math.min(total, Math.ceil(ACCENT_NAMES.length / c) * c);
-}
-
-/**
- * The closed grid: the first `closedCount(cols)` tiles of `order`. If the
- * selected colour (`sel`) is further back (a preset picked in the row before
- * the grid lost a column), it takes the row's last place, so the current
- * accent always shows and the count stays the same.
- */
-export function closedTiles(order: readonly ColorTile[], cols: number, sel: HexColor): ColorTile[] {
-  const row = order.slice(0, closedCount(cols, order.length));
-  const picked = order.find((t) => t.hex === sel);
-  if (!picked || row.includes(picked)) return row;
-  return [...row.slice(0, -1), picked];
-}
-
-/**
- * The open grid ("More colors"): the closed row as it is (its tiles stay
- * put), then the rest of `order`.
- */
-export function openTiles(closed: readonly ColorTile[], order: readonly ColorTile[]): ColorTile[] {
-  const shown = closed.map((t) => t.hex);
-  return [...closed, ...order.filter((t) => !shown.includes(t.hex))];
-}
-
-/** Columns of a grid from its computed `grid-template-columns` (resolved tracks in px); 0 while not laid out. */
-export function trackCount(template: string): number {
-  const tracks = template.trim().split(/\s+/).filter(Boolean);
-  return tracks.length && tracks.every((t) => /^[\d.]+px$/.test(t)) ? tracks.length : 0;
-}
-
-/**
- * Step after a reload: step 1 stays, steps 2–7 return to step 2 (token and
- * password must be entered again, step 5 asks for a new key).
- */
-export function resumeStep(): Step {
-  return Number(readSession('step')) >= 2 ? 2 : FIRST_STEP;
 }
 
 /** `true` marks a field without its own text (password rules as chips). */
@@ -309,20 +183,18 @@ export type FieldError = string | true;
 /** Errors per field. */
 export type Errors = { [K in Field]?: FieldError | undefined };
 
-/** Values of the page. */
-export interface SetupPageValues {
-  appVersion: string;
-}
-
-/** A row of the summary on step 7: the step it changes, its tile (initials or icon), label, value and an optional second line. */
+/** A row of the summary on step 6: the step it changes, its tile (initials or icon), label and value. */
 export interface ReviewRow {
-  step: 1 | 3 | 4 | 5;
+  /** Key of the row (tests, `{#each}`). */
+  key: 'token' | 'admin' | 'email' | 'pw' | 'app' | 'codes';
+  step: Exclude<Step, 6>;
   icon: IconName;
   /** Initials in place of the icon (administrator). */
   ini: string;
   label: string;
   value: string;
-  sub: string;
+  /** Monospace like its field (the setup token). */
+  mono: boolean;
   /** The value is a placeholder (the password): wider letter spacing. */
   masked: boolean;
 }
@@ -330,41 +202,15 @@ export interface ReviewRow {
 /** Placeholder of the password in the summary: it is never shown. */
 export const MASKED_PW = '••••••••••';
 
-/** Names of the named accents. */
-export const ACCENT_LABELS: Record<AccentName, () => string> = {
-  apricot: m.appearance_accent_apricot,
-  sage: m.appearance_accent_sage,
-  lavender: m.appearance_accent_lavender,
-  sky: m.appearance_accent_sky,
-  rose: m.appearance_accent_rose,
-};
-
-/**
- * Language and appearance in one line, e.g. "English · Dark · Apricot": the
- * language by its own name (or "System"), the theme, the accent by name, a
- * custom one as its preset name or "Custom #RRGGBB".
- */
-export function choicesSummary(c: SetupChoices): string {
-  const lang = c.lang === 'de' ? m.region_lang_de() : c.lang === 'en' ? m.region_lang_en() : m.setup_lang_system();
-  const mode =
-    c.mode === 'dark'
-      ? m.appearance_mode_dark()
-      : c.mode === 'light'
-        ? m.appearance_mode_light()
-        : m.appearance_mode_system();
-  const accent = isHexColor(c.accent) ? customName(c.accent) : ACCENT_LABELS[c.accent]();
-  return `${lang} · ${mode} · ${accent}`;
-}
-
 export interface SetupHooks {
-  /** Input rejected: shake the card, focus the field (step 5: its code field; step 6: the checkbox). */
+  /** Input rejected: shake the card, focus the field (step 4: the app name or the code field; step 5: the checkbox). */
   fail?: (field?: Field | 'otp' | 'saved') => void;
   /** Incomplete step: focus the field, no message. */
   focus?: (field: Field) => void;
   /** Step changed: focus the field or heading (`null`: the focus follows from `fail`). */
   entered?: (step: Step, focus: Focus | null) => void;
   /**
-   * The same step changed its state (step 5: the key arrived or failed, the lock ended): focus as on entering it, but
+   * The same step changed its state (step 4: the key arrived or failed, the lock ended): focus as on entering it, but
    * only while no control has the focus (not after a Tab to Back meanwhile).
    */
   refocus?: (focus: Focus) => void;
@@ -374,7 +220,7 @@ export interface SetupHooks {
   offline?: () => void;
   /** Reload the session: on `setup_done` the layout then shows the sign-in. */
   reload?: () => Promise<void>;
-  /** After completion (the done screen's bar has filled): load the signed-in session and open the home page. */
+  /** After completion: load the signed-in session and open the home page ("Setting up …" stays until then). */
   signedIn?: () => Promise<void>;
 }
 
@@ -386,8 +232,8 @@ export function formatToken(input: string): string {
   return (raw.match(/.{1,4}/g) ?? []).join('-');
 }
 
-/** Focus when a step opens: its first field or the selected language card, otherwise its heading. */
-const FIRST: Partial<Record<Step, Focus>> = { 1: 'lang', 2: 'token', 3: 'name', 4: 'pw', 5: 'otp' };
+/** Focus when a step opens: its first field, otherwise its heading (step 4 decides on entering it). */
+const FIRST: Partial<Record<Step, Focus>> = { 1: 'token', 2: 'name', 3: 'pw', 4: 'otp' };
 
 /** Key of the authenticator app from `setup/totp`, for the email it was requested for. */
 export interface TotpKey {
@@ -398,7 +244,7 @@ export interface TotpKey {
   uri: string;
 }
 
-/** The key on step 5: there, being requested (placeholders), or not created (a server error, "Try again"). */
+/** The key on step 4: there, being created (a message in the box), or not created (a server error, "Try again"). */
 export type KeyStatus = 'ready' | 'loading' | 'failed';
 
 /** Errors of the code field: fewer than six digits, a wrong or used code, or the check failed on the server. */
@@ -408,25 +254,42 @@ export function focusOf(step: Step): Focus {
   return FIRST[step] ?? 'heading';
 }
 
+/** Messages of the administrator's name, one per problem (digits, other characters, too long). */
+export function nameMessages(value: string): string[] {
+  return nameProblems(value).map((p) =>
+    p === 'digits' ? m.setup_name_digits() : p === 'chars' ? m.setup_name_chars() : m.error_name_long(),
+  );
+}
+
+/** Message of the app name's check while typing (invalid characters), empty otherwise. */
+function appNameText(value: string): string {
+  const bad = appNameError(value);
+  return bad === 'invalid' ? m.setup_app_invalid() : bad === 'too_long' ? m.setup_app_long() : '';
+}
+
+/** Message of a field error of the app name from the server (`setup/totp/verify`). */
+function appFieldText(code: string): string {
+  return code === 'required' ? m.setup_app_empty() : code === 'too_long' ? m.setup_app_long() : m.setup_app_invalid();
+}
+
 export class SetupFlow {
   step = $state<Step>(FIRST_STEP);
-  view = $state<'form' | 'done'>('form');
   loading = $state(false);
   err = $state<Errors>({});
 
-  // Step 2 (the token lives in memory only)
+  // Step 1 (the token lives in memory only)
   token = $state('');
   /** Invalid token, locked after too many attempts, or the check failed on the server. */
   tokErr = $state<'invalid' | 'locked' | 'server' | null>(null);
   /** Attempts until the lock from `remaining`. */
   remaining = $state<number | null>(null);
-  /** The server accepted the token: coming back to step 2 needs no new check until it is edited. */
+  /** The server accepted the token: coming back to step 1 needs no new check until it is edited. */
   tokOk = $state(false);
 
-  /** Step 7: `setup/complete` failed on the server; shown in place of the note until the next "Finish setup". */
+  /** Step 6: `setup/complete` failed on the server; shown in place of the note until the next "Finish setup". */
   finishErr = $state(false);
 
-  // Step 5 (key, code and recovery codes live in memory only)
+  // Step 4 (key, code and recovery codes live in memory only)
   /** The last key from `setup/totp`; it belongs to `key.email`. */
   key = $state<TotpKey | null>(null);
   /**
@@ -439,24 +302,27 @@ export class SetupFlow {
   /** Code from the app, digits only. */
   otp = $state('');
   otpErr = $state<OtpError | null>(null);
-  /** The ten recovery codes of the confirmed key (step 6). */
+  /** Attempts until the code lock, from the last wrong code (`remaining`). */
+  otpRemaining = $state<number | null>(null);
+  /** The ten recovery codes of the confirmed key (step 5). */
   codes = $state<string[]>([]);
 
-  // Step 6 (memory only, like the codes)
+  // Step 5 (memory only, like the codes)
   /** "I’ve saved the codes in a safe place" is ticked; it belongs to `codes` and goes with them. */
   saved = $state(false);
   /** Continue with the box unticked: the error under it until it is ticked. */
   savedErr = $state(false);
 
-  // Steps 3 and 4
+  // Steps 2–4
   name = $state('');
   email = $state('');
   pw = $state('');
   pw2 = $state('');
+  /** Name of the authenticator app (step 4). */
+  app = $state('');
 
   /** Locks of the setup token and of the codes from the app, with countdown (the clock only runs while one applies). */
   readonly locks = new Countdown<'token' | 'code'>((kind) => this.freed(kind));
-  private doneTimer: ReturnType<typeof setTimeout> | undefined;
   /** Requests of `setup/totp`: only the answer of the last one counts. */
   private keyReq = 0;
   /** The running `setup/totp`, settled either way: the next request waits for it. */
@@ -466,11 +332,10 @@ export class SetupFlow {
 
   constructor(hooks: SetupHooks = {}) {
     this.hooks = hooks;
-    // Reload: back to step 1 or 2 with the stored values.
-    this.step = resumeStep();
+    // Reload: the token step with the stored values.
     this.name = readSession('name') ?? '';
     this.email = readSession('email') ?? '';
-    writeSession('step', String(this.step));
+    this.app = readSession('app') ?? '';
   }
 
   /** Opening the wizard: focus as on entering the step. */
@@ -497,63 +362,52 @@ export class SetupFlow {
   otpOff = $derived(this.codeLocked || this.keyStatus !== 'ready');
 
   /**
-   * Summary of step 7, one row per step with input: language and appearance,
-   * administrator (initials, name, email), password (never shown),
-   * multi-factor authentication (steps 5 and 6; "Change" leads to step 5 with
-   * the same key). Read fresh each time (the choices of step 1 live in the
-   * session storage).
+   * Summary of step 6, one row per entry in the order of the steps: setup token, administrator (initials, name),
+   * email, password (never shown), authenticator app (its name), recovery codes. "Change" leads to the entry's step.
    */
   get review(): ReviewRow[] {
     const name = normalizeName(this.name);
-    const ini = initials(name);
+    const row = (r: Omit<ReviewRow, 'ini' | 'mono' | 'masked'> & Partial<ReviewRow>): ReviewRow => ({
+      ini: '',
+      mono: false,
+      masked: false,
+      ...r,
+    });
     return [
-      {
-        step: 1,
-        icon: 'ti-palette',
-        ini: '',
-        label: m.setup_review_prefs(),
-        value: choicesSummary(choicesOf()),
-        sub: '',
-        masked: false,
-      },
-      {
-        step: 3,
+      row({ key: 'token', step: 1, icon: 'ti-key', label: m.setup_review_token(), value: this.token, mono: true }),
+      row({
+        key: 'admin',
+        step: 2,
         icon: 'ti-user-shield',
-        ini,
+        ini: initials(name),
         label: m.setup_review_admin(),
         value: name,
-        sub: this.email.trim(),
-        masked: false,
-      },
-      {
+      }),
+      row({ key: 'email', step: 2, icon: 'ti-mail', label: m.setup_review_email(), value: this.email.trim() }),
+      row({ key: 'pw', step: 3, icon: 'ti-lock', label: m.setup_review_pw(), value: MASKED_PW, masked: true }),
+      row({
+        key: 'app',
         step: 4,
-        icon: 'ti-lock',
-        ini: '',
-        label: m.setup_review_pw(),
-        value: MASKED_PW,
-        sub: m.setup_review_pw_set(),
-        masked: true,
-      },
-      {
+        icon: 'ti-device-mobile',
+        label: m.setup_review_app(),
+        value: normalizeName(this.app),
+      }),
+      row({
+        key: 'codes',
         step: 5,
-        icon: 'ti-shield-check',
-        ini: '',
-        label: m.setup_review_mfa(),
-        value: m.setup_review_mfa_value(),
-        sub: m.setup_review_mfa_set(),
-        masked: false,
-      },
+        icon: 'ti-lifebuoy',
+        label: m.setup_review_codes(),
+        value: m.setup_review_codes_value(),
+      }),
     ];
   }
 
-  firstName = $derived(normalizeName(this.name).split(' ')[0] ?? '');
-
-  /** Step 3 complete: a name with allowed characters only and a valid email address (Continue is greyed out until then). */
+  /** Step 2 complete: a name with allowed characters only and a valid email address (Continue is greyed out until then). */
   adminReady = $derived(!!normalizeName(this.name) && !nameError(this.name) && isEmail(this.email.trim()));
 
   /** The password meets the rules and fits (1024 bytes). */
   pwOk = $derived(meetsPolicy(this.pw) && !tooLong(this.pw));
-  /** Step 4 complete: the password is fine and the confirmation equals it (Continue is greyed out until then). */
+  /** Step 3 complete: the password is fine and the confirmation equals it (Continue is greyed out until then). */
   pwReady = $derived(this.pwOk && !!this.pw2 && this.pw2 === this.pw);
 
   // ---- Inputs ----
@@ -561,16 +415,21 @@ export class SetupFlow {
   /**
    * Changes a field and discards its error. The name is checked while
    * typing: at most 100 characters (pasting is cut off too), invalid
-   * characters show their message at once. So is the password's length (over
-   * 1024 bytes); a new password discards the mismatch of the confirmation.
+   * characters show their messages at once. So is the app's name (at most 64
+   * characters) and the password's length (over 1024 bytes); a new password
+   * discards the mismatch of the confirmation. The app's name is read-only
+   * while the code is checked.
    */
   edit(field: Exclude<Field, 'token'>, value: string): void {
+    if (field === 'app' && this.loading) return;
     if (field === 'name') value = limitName(value);
+    if (field === 'app') value = limitAppName(value);
     this[field] = value;
-    if (field === 'name' || field === 'email') writeSession(field, value);
+    if (field === 'name' || field === 'email' || field === 'app') writeSession(field, value);
     const err = { ...this.err, [field]: undefined };
     if (field === 'pw') err.pw2 = undefined;
-    if (field === 'name' && nameError(value) === 'invalid') err.name = m.setup_name_invalid_text();
+    if (field === 'name' && nameError(value) === 'invalid') err.name = true;
+    if (field === 'app') err.app = appNameText(value) || undefined;
     if (field === 'pw' && tooLong(value)) err.pw = m.setup_pw_too_long();
     this.err = err;
   }
@@ -597,8 +456,8 @@ export class SetupFlow {
 
   /**
    * "Change" in the summary: to that step, from where the user walks forward
-   * through the following steps again; the accepted token and the passwords
-   * stay. Not while completion is running.
+   * through the following steps again; the accepted token, the passwords and
+   * the key stay. Not while completion is running.
    */
   revisit(step: Step): void {
     if (!this.loading) this.go(step);
@@ -609,22 +468,22 @@ export class SetupFlow {
     this.loading = false;
     this.err = {};
     this.savedErr = false;
-    writeSession('step', String(step));
-    // Step 5 without its key yet or still locked: the heading until the code field is enabled.
-    if (step === 5 && !this.enterMfa() && focus === 'otp') focus = 'heading';
-    if (step === 5 && focus === 'otp' && this.otpOff) focus = 'heading';
+    if (step === 4) {
+      const ready = this.enterMfa();
+      // The app's name first while it is empty; the code field only once the key is there.
+      if (focus === 'otp' && !normalizeName(this.app)) focus = 'app';
+      else if (focus === 'otp' && (!ready || this.otpOff)) focus = 'heading';
+      // An invalid name kept from before (Back, reload) shows its message again.
+      const text = appNameText(this.app);
+      if (text) this.err = { app: text };
+    }
     this.hooks.entered?.(step, focus);
   }
 
   // ---- Steps ----
 
-  /** "Get started" on step 1: nothing is sent, the choices are already in the session. */
-  start(): void {
-    if (this.step === 1) this.go(2);
-  }
-
   /**
-   * "Continue" on step 2: checks the token (incomplete: nothing happens, the
+   * "Continue" on step 1: checks the token (incomplete: nothing happens, the
    * button is greyed out); an accepted token goes on without a new check.
    * Any answer other than accepted, `invalid_token`, the lock or
    * `setup_done` shows the server error in place; no attempt is used up.
@@ -632,7 +491,7 @@ export class SetupFlow {
   async submitToken(): Promise<void> {
     if (this.loading || this.locked || !this.tokFull) return;
     if (this.tokOk) {
-      this.go(3);
+      this.go(2);
       return;
     }
     this.loading = true;
@@ -642,7 +501,7 @@ export class SetupFlow {
       if (this.gone) return;
       this.remaining = null;
       this.tokOk = true;
-      this.go(3);
+      this.go(2);
     } catch (error) {
       if (this.gone) return;
       this.loading = false;
@@ -654,8 +513,8 @@ export class SetupFlow {
   }
 
   /**
-   * "Continue" on step 3 (Enter too while it is greyed out): moves the focus
-   * to the first empty field, shows the name's message (with the shake) or
+   * "Continue" on step 2 (Enter too while it is greyed out): moves the focus
+   * to the first empty field, shows the name's messages (with the shake) or
    * moves the focus to an invalid address; no message for the address.
    */
   submitAdmin(): void {
@@ -665,9 +524,8 @@ export class SetupFlow {
       this.hooks.focus?.(name ? 'email' : 'name');
       return;
     }
-    const bad = nameError(this.name);
-    if (bad) {
-      this.failWith({ name: bad === 'invalid' ? m.setup_name_invalid_text() : m.error_name_long() }, ['name']);
+    if (nameError(this.name)) {
+      this.failWith({ name: true }, ['name']);
       return;
     }
     if (!isEmail(email)) {
@@ -676,17 +534,17 @@ export class SetupFlow {
     }
     writeSession('name', this.name.trim());
     writeSession('email', email);
-    this.go(4);
+    this.go(3);
   }
 
   /**
-   * "Continue" on step 4 (Enter too while it is greyed out): a filled
+   * "Continue" on step 3 (Enter too while it is greyed out): a filled
    * confirmation that differs shows its message (with the shake); otherwise
    * the focus moves to the field that is missing something, no message.
    */
   submitPw(): void {
     if (this.pwReady) {
-      this.go(5);
+      this.go(4);
       return;
     }
     if (this.pwOk && this.pw2) {
@@ -696,11 +554,11 @@ export class SetupFlow {
     this.hooks.focus?.(this.pwOk ? 'pw2' : 'pw');
   }
 
-  // ---- Step 5: authenticator app ----
+  // ---- Step 4: authenticator app ----
 
   /**
-   * Entering step 5: an empty code field and the key for the current email. A key for another email (changed on step
-   * 3 meanwhile) is dropped with its recovery codes and the ticked box of step 6; a new one is requested unless it is
+   * Entering step 4: an empty code field and the key for the current email. A key for another email (changed on step
+   * 2 meanwhile) is dropped with its recovery codes and the ticked box of step 5; a new one is requested unless it is
    * already on its way. `true` if the key is there.
    */
   private enterMfa(): boolean {
@@ -738,23 +596,23 @@ export class SetupFlow {
       if (req !== this.keyReq || !res) return;
       this.key = { email, secret: res.secret, uri: res.uri };
       this.keyState = 'idle';
-      if (this.step === 5) this.hooks.refocus?.(this.otpOff ? 'heading' : 'otp');
+      if (this.step === 4) this.hooks.refocus?.(!normalizeName(this.app) ? 'app' : this.otpOff ? 'heading' : 'otp');
     } catch (error) {
       if (req !== this.keyReq) return;
       this.keyState = error instanceof NetworkError ? 'offline' : 'failed';
-      if (this.step !== 5) return;
+      if (this.step !== 4) return;
       await this.rejected(error, () => this.hooks.refocus?.('retry'));
     }
   }
 
   /** "Try again" after the key was not created. */
   retryKey(): void {
-    if (this.step === 5 && this.keyStatus === 'failed') void this.requestKey();
+    if (this.step === 4 && this.keyStatus === 'failed') void this.requestKey();
   }
 
-  /** The server answers again ("No connection" closed): step 5 asks again for a key that got no answer. */
+  /** The server answers again ("No connection" closed): step 4 asks again for a key that got no answer. */
   online(): void {
-    if (this.step === 5 && this.keyState === 'offline' && !this.keyNow) void this.requestKey();
+    if (this.step === 4 && this.keyState === 'offline' && !this.keyNow) void this.requestKey();
   }
 
   /**
@@ -771,13 +629,23 @@ export class SetupFlow {
   }
 
   /**
-   * "Confirm" (or the sixth digit): under six digits "Please enter all 6 digits." with the shake. Otherwise
-   * `setup/totp/verify`: `200` keeps the recovery codes and goes on; a wrong or used code clears the field and shows
-   * "Invalid code."; `429` locks the field for `retry_after`; no key on the server any more asks for a new one; any
-   * other answer keeps the code and shows the server error (not counted towards the lock).
+   * "Confirm" (or the sixth digit). The app's name comes first: without one "Please enter a name.", with invalid
+   * characters their message (shake, focus in the name field; the code stays, nothing is sent). Under six digits
+   * "Please enter all 6 digits." with the shake. Otherwise `setup/totp/verify` with the name: `200` keeps the
+   * recovery codes and goes on; a wrong or used code clears the field and shows "Invalid code" with the attempts
+   * left; `429` locks the field for `retry_after`; a rejected name shows under its field (no attempt is used up); no
+   * key on the server any more asks for a new one; any other answer keeps the code and shows the server error (not
+   * counted towards the lock).
    */
   async submitOtp(): Promise<void> {
-    if (this.step !== 5 || this.loading || this.otpOff) return;
+    if (this.step !== 4 || this.loading || this.otpOff) return;
+    const name = normalizeName(this.app);
+    const nameText = name ? appNameText(this.app) : m.setup_app_empty();
+    if (nameText) {
+      this.err = { ...this.err, app: nameText };
+      this.hooks.fail?.('app');
+      return;
+    }
     if (this.otp.length < 6) {
       this.otpErr = 'short';
       this.hooks.fail?.('otp');
@@ -790,22 +658,30 @@ export class SetupFlow {
       const res = await api<{ recovery_codes: string[] }>(
         'POST',
         'setup/totp/verify',
-        { code: this.otp },
+        { code: this.otp, name },
         this.withToken(),
       );
       // Left the step meanwhile (its own request reset `loading`), or the code belonged to an older key.
-      if (this.step !== 5) return;
+      if (this.step !== 4) return;
       this.loading = false;
       if (key !== this.keyReq) return;
+      this.otpRemaining = null;
       // The same key brings the same codes again (the box stays as it was); other codes are a box to tick anew.
       if (res.recovery_codes.join('\n') !== this.codes.join('\n')) this.saved = false;
       this.codes = res.recovery_codes;
-      this.go(6);
+      writeSession('app', this.app);
+      this.go(5);
     } catch (error) {
-      if (this.step !== 5) return;
+      if (this.step !== 4) return;
       this.loading = false;
       if (key !== this.keyReq) return;
-      if (isApiError(error, 422, 'invalid_code') || isApiError(error, 422, 'code_used')) {
+      const field = error instanceof ApiError ? fieldsOf(error).name : undefined;
+      if (field) {
+        this.err = { ...this.err, app: appFieldText(field.code) };
+        this.hooks.fail?.('app');
+      } else if (isApiError(error, 422, 'invalid_code') || isApiError(error, 422, 'code_used')) {
+        const remaining = error.body.remaining;
+        this.otpRemaining = typeof remaining === 'number' ? remaining : null;
         this.otp = '';
         this.otpErr = 'invalid';
         this.hooks.fail?.('otp');
@@ -814,6 +690,7 @@ export class SetupFlow {
         // the countdown passes the token check again, and an `invalid_token` then goes through `rejected` as on
         // every step.
         this.otp = '';
+        this.otpRemaining = null;
         this.locks.start('code', retryAfter(error, CODE_LOCK_S));
         this.hooks.fail?.();
       } else if (isApiError(error, 422, 'totp_required')) {
@@ -830,49 +707,50 @@ export class SetupFlow {
     }
   }
 
-  // ---- Step 6: recovery codes ----
+  // ---- Step 5: recovery codes ----
 
   /** The checkbox "I’ve saved the codes in a safe place"; either way it clears the error. */
   toggleSaved(): void {
-    if (this.step !== 6) return;
+    if (this.step !== 5) return;
     this.saved = !this.saved;
     this.savedErr = false;
   }
 
   /**
-   * "Continue" on step 6 (Enter too; never greyed out): sends nothing, the codes came with the confirmed code on step
-   * 5 and become valid with "Finish setup". Unticked → the error under the checkbox, the shake and the focus on it;
+   * "Continue" on step 5 (Enter too; never greyed out): sends nothing, the codes came with the confirmed code on step
+   * 4 and become valid with "Finish setup". Unticked → the error under the checkbox, the shake and the focus on it;
    * ticked → the review.
    */
   submitCodes(): void {
-    if (this.step !== 6) return;
+    if (this.step !== 5) return;
     if (!this.saved) {
       this.savedErr = true;
       this.hooks.fail?.('saved');
       return;
     }
-    this.go(7);
+    this.go(6);
   }
 
   /**
-   * "Finish setup": `setup/complete` with the administrator and the choices
-   * of step 1. `201` → the done screen, then the sign-in; no answer → "No
-   * connection"; `setup_done` → reload (sign-in); a wrong or locked token →
-   * the token step; no confirmed key for the email (`totp_required`) → step 5
-   * with a new key; any other answer → the server error in place of the note
-   * (with the shake), until the next "Finish setup".
+   * "Finish setup": `setup/complete` with the administrator, the language and
+   * the theme. `201` → "Setting up …" stays, the session keys go and the
+   * signed-in home page opens (`signedIn`); no answer → "No connection";
+   * `setup_done` → reload (sign-in); a wrong or locked token → the token
+   * step; no confirmed key for the email (`totp_required`) → step 4 with a
+   * new key; any other answer → the server error in place of the note (with
+   * the shake), until the next "Finish setup".
    *
-   * Never without step 6: without recovery codes nothing is sent and step 5
-   * opens, without the ticked box step 6 with its error.
+   * Never without step 5: without recovery codes nothing is sent and step 4
+   * opens, without the ticked box step 5 with its error.
    */
   async finish(): Promise<void> {
     if (this.loading) return;
     if (!this.codes.length) {
-      this.go(5);
+      this.go(4);
       return;
     }
     if (!this.saved) {
-      this.go(6, null);
+      this.go(5, null);
       this.submitCodes();
       return;
     }
@@ -889,21 +767,20 @@ export class SetupFlow {
       await api('POST', 'setup/complete', body, this.withToken());
       // The administrator exists and is signed in; the page that would show it has gone (its layout takes over).
       if (this.gone) return;
-      this.loading = false;
-      this.view = 'done';
-      // Token, password, key and recovery codes are no longer needed.
+      // Token, password, key and recovery codes are no longer needed; the session keys neither (the look stays applied).
       this.pw = this.pw2 = this.token = this.otp = '';
       this.tokOk = false;
       this.dropKey();
-      this.hooks.entered?.(this.step, 'heading');
-      this.doneTimer = setTimeout(() => void this.hooks.signedIn?.(), DONE_MS);
+      clearSession();
+      // "Setting up …" stays until the home page shows.
+      void this.hooks.signedIn?.();
     } catch (error) {
       if (this.gone) return;
       this.loading = false;
       if (isApiError(error, 422, 'totp_required')) {
-        // The key the code confirmed is gone (another tab asked for a new one): back to step 5 with a new key.
+        // The key the code confirmed is gone (another tab asked for a new one): back to step 4 with a new key.
         this.dropKey();
-        this.go(5);
+        this.go(4);
         return;
       }
       await this.rejected(error, () => {
@@ -913,15 +790,14 @@ export class SetupFlow {
     }
   }
 
-  /** The page has left (`dispose`): answers that arrive later change nothing and start no timer. */
+  /** The page has left (`dispose`): answers that arrive later change nothing. */
   private gone = false;
 
-  /** Stops clocks and timers and drops the answers of running requests (when leaving the page). */
+  /** Stops clocks and drops the answers of running requests (when leaving the page). */
   dispose(): void {
     this.gone = true;
     this.keyReq++;
     this.locks.stop();
-    clearTimeout(this.doneTimer);
   }
 
   // ---- internal ----
@@ -949,11 +825,11 @@ export class SetupFlow {
   /** A lock has expired: release the field (focus as on entering its step). */
   private freed(kind: 'token' | 'code'): void {
     if (kind === 'code') {
-      if (this.step === 5 && !this.otpOff) this.hooks.refocus?.('otp');
+      if (this.step === 4 && !this.otpOff) this.hooks.refocus?.('otp');
       return;
     }
     this.tokErr = null;
-    if (this.step === 2) this.hooks.entered?.(2, 'token');
+    if (this.step === 1) this.hooks.entered?.(1, 'token');
   }
 
   /**
@@ -976,13 +852,13 @@ export class SetupFlow {
         const remaining = error.body.remaining;
         this.remaining = typeof remaining === 'number' ? remaining : null;
         this.tokOk = false;
-        if (this.step !== 2) this.go(2, null);
+        if (this.step !== 1) this.go(1, null);
         this.tokErr = 'invalid';
         this.hooks.fail?.('token');
         return;
       }
       if (error.status === 429) {
-        if (this.step !== 2) this.go(2, null);
+        if (this.step !== 1) this.go(1, null);
         this.token = '';
         this.tokOk = false;
         this.tokErr = 'locked';

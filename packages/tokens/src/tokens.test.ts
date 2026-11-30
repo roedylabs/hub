@@ -115,6 +115,13 @@ describe('flag star', () => {
   });
 });
 
+describe('success text', () => {
+  it('defines --okfg per mode: a dark green in light, sage in dark (4.5:1 on the surfaces)', () => {
+    expect(MODES.light['--okfg']).toBe('#3a7a41');
+    expect(MODES.dark['--okfg']).toBe(ACCENTS.sage.base);
+  });
+});
+
 describe('constants', () => {
   it('have the same token names in both modes', () => {
     expect(Object.keys(MODES.dark)).toEqual(Object.keys(MODES.light));

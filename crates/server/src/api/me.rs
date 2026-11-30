@@ -104,6 +104,27 @@ pub fn check_display_name(errors: &mut FieldErrors, field: &str, name: &str) {
     }
 }
 
+/// Longest name of an authenticator app given in the setup (characters).
+pub const MAX_APP_NAME: usize = 64;
+
+/// Checks the name of the administrator's authenticator app in the setup:
+/// required, at most [`MAX_APP_NAME`] characters, the display name's
+/// characters plus digits ("iPhone 16") – the same rule as in the web app.
+pub fn check_app_name(errors: &mut FieldErrors, field: &str, name: &str) {
+    if name.is_empty() {
+        errors.code(field, "required");
+    } else if name.chars().count() > MAX_APP_NAME {
+        errors.code(field, "too_long");
+    } else if !name.chars().all(|c| is_name_char(c) || is_digit(c)) {
+        errors.code(field, "invalid");
+    }
+}
+
+/// A number of any script (`N*`).
+fn is_digit(c: char) -> bool {
+    GeneralCategoryGroup::Number.contains(CodePointMapData::<GeneralCategory>::new().get(c))
+}
+
 /// Letter (`L*`) or mark (`M*`, e.g. a combining umlaut), space, hyphen or
 /// apostrophe.
 fn is_name_char(c: char) -> bool {

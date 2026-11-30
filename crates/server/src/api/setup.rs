@@ -9,12 +9,14 @@
 //! - `POST setup/totp` (`{email}`): new secret for the authenticator app and
 //!   ten recovery codes as the pending enrollment (`setup_totp`), in place of
 //!   an earlier one; answers secret and otpauth URI.
-//! - `POST setup/totp/verify` (`{code}`): confirms the pending enrollment
-//!   with a code from the app and answers the recovery codes (the same ones
-//!   on every confirmation of the same enrollment).
+//! - `POST setup/totp/verify` (`{code, name}`): confirms the pending
+//!   enrollment with a code from the app under the app's name and answers the
+//!   recovery codes (the same ones on every confirmation of the same
+//!   enrollment; a later one renames the app).
 //! - `POST setup/complete`: needs a confirmed enrollment for the same
 //!   address; creates the administrator with their appearance settings,
-//!   authenticator app and recovery codes in one transaction, deletes token
+//!   authenticator app (under the confirmed name) and recovery codes in one
+//!   transaction, deletes token
 //!   and enrollment and signs the administrator in.
 //!
 //! Nothing is stored for the administrator before `setup/complete`. System
@@ -234,18 +236,27 @@ async fn enroll(
 struct VerifyBody {
     /// Code from the app.
     code: String,
+    /// Name of the app (`me::check_app_name`).
+    name: String,
 }
 
 /// Checks a code from the app against the pending enrollment and confirms
-/// it; answers the enrollment's recovery codes. Without an enrollment 422
-/// `totp_required`, a wrong code 422 `invalid_code` (five within 15 minutes
-/// lock for 15 minutes), a time step that was already accepted 422
-/// `code_used`.
+/// it under the app's name; answers the enrollment's recovery codes. An
+/// invalid name 422 with its field error (no attempt is used up), without
+/// an enrollment 422 `totp_required`, a wrong code 422 `invalid_code` with
+/// `remaining` (the fifth within 15 minutes answers 429 and locks for 15
+/// minutes), a time step that was already accepted 422 `code_used`.
 async fn verify(
     State(state): State<AppState>,
     _: SetupToken,
     JsonBody(body): JsonBody<VerifyBody>,
 ) -> Result<Json<Value>, ApiError> {
+    let mut errors = FieldErrors::default();
+    let name = body.name.trim().to_owned();
+    me::check_app_name(&mut errors, "name", &name);
+    if !errors.is_empty() {
+        return Err(errors.into_error());
+    }
     let pending = pending(&state).await?.ok_or_else(totp_required)?;
     let code = totp::compact(&body.code);
     // Not six digits: not an attempt, nothing to count.
@@ -256,7 +267,10 @@ async fn verify(
     let opened = pending.open(&state.secrets)?;
     let Some(step) = totp::matching_step(&opened.secret, &code, totp::now())? else {
         attempt.count();
-        return Err(auth::invalid_code());
+        // Like the token: the attempts left ("4 attempts left"), the fifth
+        // wrong code locks at once.
+        let remaining = state.limiter.remaining(&SETUP_CODE, &Key::Global)?;
+        return Err(auth::invalid_code().with("remaining", remaining));
     };
     drop(attempt);
     let id = pending.id;
@@ -265,7 +279,7 @@ async fn verify(
         if users::admin_exists(&tx)? {
             return Ok(None);
         }
-        let confirmed = setup_totp::confirm(&tx, &id, step)?;
+        let confirmed = setup_totp::confirm(&tx, &id, step, &name)?;
         tx.commit()?;
         Ok(Some(confirmed))
     })
@@ -287,7 +301,8 @@ struct CompleteBody {
     settings: AppearanceBody,
 }
 
-/// Language and appearance from the first step; all three are required.
+/// Language and appearance (the setup's language and theme buttons, the
+/// default accent); all three are required.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AppearanceBody {
@@ -375,10 +390,10 @@ async fn complete(
         // A new secret in the meantime: the check applied to a different
         // enrollment. The step as of now: a later confirmation may have
         // moved it on.
-        let Some(step) = setup_totp::get(&tx)?
-            .filter(|now| now.id == pending.id)
-            .and_then(|now| now.step)
-        else {
+        let Some(now) = setup_totp::get(&tx)?.filter(|now| now.id == pending.id) else {
+            return Ok(Outcome::TotpRequired);
+        };
+        let Some(step) = now.step else {
             return Ok(Outcome::TotpRequired);
         };
         let username = users::unique_username(&tx, &plan.email)?;
@@ -398,7 +413,10 @@ async fn complete(
         }
         // The code from the app's confirmation is used up: it cannot also
         // sign in.
-        let app = totp::default_name(&[], plan.settings.lang);
+        // Confirmed before the name was asked for: the default name.
+        let app = now
+            .name
+            .unwrap_or_else(|| totp::default_name(&[], plan.settings.lang));
         totp_devices::insert_confirmed(&tx, &device_id, &user_id, &app, &device_secret, step)?;
         recovery::store(&tx, &user_id, &opened.codes)?;
         let client = origin.client();
@@ -546,15 +564,64 @@ mod tests {
     }
 
     #[test]
-    fn verification_takes_only_the_code() {
+    fn verification_takes_the_code_and_the_name() {
         let verify = |value: Value| serde_json::from_value::<VerifyBody>(value);
+        let body = verify(json!({ "code": "123 456", "name": "iPhone" })).unwrap();
         assert_eq!(
-            verify(json!({ "code": "123 456" })).unwrap().code,
-            "123 456"
+            (body.code.as_str(), body.name.as_str()),
+            ("123 456", "iPhone")
         );
         assert!(verify(json!({})).is_err());
-        assert!(verify(json!({ "code": "123456", "email": "max@example.com" })).is_err());
-        assert!(verify(json!({ "code": 123_456 })).is_err());
+        assert!(
+            verify(json!({ "code": "123456" })).is_err(),
+            "the name is required"
+        );
+        assert!(
+            verify(json!({ "code": "123456", "name": "iPhone", "email": "max@example.com" }))
+                .is_err()
+        );
+        assert!(verify(json!({ "code": 123_456, "name": "iPhone" })).is_err());
+    }
+
+    #[test]
+    fn app_names_follow_the_rule_of_the_page() {
+        let check = |name: &str| {
+            let mut errors = FieldErrors::default();
+            me::check_app_name(&mut errors, "name", name);
+            errors.into_value()
+        };
+        for name in [
+            "iPhone 16",
+            "Pixel 10 Pro",
+            "Annas Telefon",
+            "O’Brien's phone",
+            "Zweit-Handy",
+        ] {
+            assert_eq!(check(name), json!({}), "{name}");
+        }
+        assert_eq!(check(""), json!({ "name": { "code": "required" } }));
+        assert_eq!(
+            check(&"x".repeat(me::MAX_APP_NAME)),
+            json!({}),
+            "at the limit"
+        );
+        assert_eq!(
+            check(&"x".repeat(me::MAX_APP_NAME + 1)),
+            json!({ "name": { "code": "too_long" } })
+        );
+        for name in [
+            "iPhone (privat)",
+            "Phone_1",
+            "a/b",
+            "Tab\there",
+            "zero\u{200b}width",
+        ] {
+            assert_eq!(
+                check(name),
+                json!({ "name": { "code": "invalid" } }),
+                "{name}"
+            );
+        }
     }
 
     #[test]

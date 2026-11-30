@@ -1,12 +1,13 @@
 <!--
-  Step 7: "All set?". A summary with one row per step with input (language
-  and appearance, administrator, password – never shown, multi-factor
-  authentication), each with a tilted accent tile and "Change" (a pencil
-  button on narrow screens), then a note
-  on what comes next. "Finish setup" is always ready and sends
+  Step 6: "All set?". A summary with one row per entry, in the order of the
+  steps (setup token, administrator, email, password – never shown,
+  authenticator app, recovery codes), each with a tilted accent tile, label
+  and value (a long value wraps, nothing is cut off) and "Change" (a pencil
+  button on narrow screens), then a note on what comes next. "Finish setup" is always ready and sends
   `setup/complete` (`SetupFlow.finish`); while it runs the rows dim and
   Back and "Change" are locked. A server error takes the note's place (same
-  slot, the card keeps its size).
+  slot, the card keeps its size). After `setup/complete` "Setting up …"
+  stays until the signed-in home page shows (there is no done screen).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepReview.svelte`).
 -->
@@ -16,52 +17,53 @@
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { DESK_LEVELS, MOB_LEVELS, type DeskLevel, type Look, type MobLevel } from '#lib/auth-layout.ts';
+  import MessageBox from '#lib/components/auth/MessageBox.svelte';
+  import type { Look } from '#lib/auth-layout.ts';
+  import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import type { SetupFlow } from '#lib/setup.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
-  /** Per level: the note shows, the rows' second lines show, row height and tile size in px. */
-  type Extra = { note: boolean; sub: boolean; rowH: number; tile: number };
-  const x = (note: boolean, sub: boolean, rowH: number, tile: number): Extra => ({ note, sub, rowH, tile });
+  /** Per level: the note shows, row height and tile size in px. */
+  const x = (note: boolean, rowH: number, tile: number) => ({ note, rowH, tile });
   const DESK_X = [
-    x(true, true, 62, 40),
-    x(true, true, 60, 38),
-    x(true, true, 56, 36),
-    x(false, true, 54, 34),
-    x(false, false, 48, 32),
-    x(false, false, 46, 30),
-    x(false, false, 44, 30),
+    x(true, 62, 40),
+    x(true, 60, 38),
+    x(true, 56, 36),
+    x(false, 54, 34),
+    x(false, 48, 32),
+    x(false, 46, 30),
+    x(false, 44, 30),
   ];
-  const MOB_X = [x(true, true, 60, 38), x(true, true, 56, 36), x(false, true, 52, 34), x(false, false, 48, 32)];
+  const MOB_X = [x(true, 60, 38), x(true, 56, 36), x(false, 52, 34), x(false, 48, 32)];
   /** Space between the summary and the note per level (tighter than the other steps). */
   const DESK_GAP_M = ['20px', '18px', '14px', '12px', '12px', '10px', '10px'];
   /** In one column the summary starts one section gap (`gap`) below the intro. */
-  const desk: (DeskLevel & Extra)[] = DESK_LEVELS.map((l, i) => ({
-    ...l,
-    gapM: DESK_GAP_M[i]!,
-    fieldsTop: l.gap,
-    ...DESK_X[i]!,
-  }));
-  const mob: (MobLevel & Extra)[] = MOB_LEVELS.map((l, i) => ({ ...l, fieldsTop: l.gap, ...MOB_X[i]! }));
+  const desk = deskLevels(DESK_X).map((l, i) => ({ ...l, gapM: DESK_GAP_M[i]!, fieldsTop: l.gap }));
+  const mob = mobLevels(MOB_X).map((l) => ({ ...l, fieldsTop: l.gap }));
+
+  /** A long address wraps after "@", ".", "-" and "_", not in the middle of a word. */
+  const parts = (value: string) => value.split(/(?<=[@._-])/);
 
   const busy = $derived(flow.loading);
 </script>
 
 {#snippet intro(short: boolean)}{short ? m.setup_review_intro_short() : m.setup_review_intro()}{/snippet}
 
-{#snippet errorBox(live: boolean)}
-  <div class="slot-box err" class:live role={live ? 'alert' : undefined} aria-hidden={live ? undefined : 'true'}>
-    <span class="err-icon" aria-hidden="true"><Icon name="ti-server-off" /></span>
-    <div class="err-text">
-      <strong>{m.setup_finish_error_title()}</strong>
-      <span>{m.setup_finish_error_text()}</span>
-    </div>
-  </div>
+{#snippet errorLine(live: boolean)}
+  <MessageBox
+    variant="plain"
+    class="slot-box err {live ? 'live' : ''}"
+    id={live ? 'su-finish-err' : undefined}
+    role={live ? 'alert' : undefined}
+    hidden={!live}
+    strong
+    text={m.setup_server_error()}
+  />
 {/snippet}
 
 <AuthShell
-  {...setupFrame(flow, 7)}
+  {...setupFrame(flow, 6)}
   docTitle={m.setup_doc_title({ step: m.setup_step_review() })}
   title={m.setup_review_title()}
   {intro}
@@ -87,7 +89,7 @@
       style:--tile-icon="{Math.round(lv.tile * 0.47)}px"
       style:--tile-ini="{Math.round(lv.tile * 0.4)}px"
     >
-      {#each flow.review as row (row.step)}
+      {#each flow.review as row (row.key)}
         {@const label = m.setup_review_edit_label({ label: row.label })}
         <li style:min-height="{lv.rowH}px">
           <span class="tile" aria-hidden="true">
@@ -95,8 +97,10 @@
           </span>
           <div class="text">
             <span class="label">{row.label}</span>
-            <span class="value" class:masked={row.masked}>{row.value}</span>
-            {#if row.sub && lv.sub}<span class="sub">{row.sub}</span>{/if}
+            <span class="value" class:masked={row.masked} class:mono={row.mono}>
+              {#if row.key === 'email'}{#each parts(row.value) as part, i (i)}{part}<wbr
+                  />{/each}{:else}{row.value}{/if}
+            </span>
           </div>
           <!-- After "Change" the user walks forward through the following steps again (no shortcut back here). -->
           <button
@@ -121,14 +125,14 @@
     {#if lv.note || flow.finishErr}
       <div class="slot" style:margin-top={look.gapM}>
         <div class="slot-box note" class:gone={flow.finishErr} aria-hidden={flow.finishErr ? 'true' : undefined}>
-          <span class="note-icon" aria-hidden="true"><Icon name="ti-plug" /></span>
+          <span class="note-icon" aria-hidden="true"><Icon name="ti-grid-dots" /></span>
           <div class="note-text">
             <strong>{m.setup_review_next_title()}</strong>
             {m.setup_review_next_text()}
           </div>
         </div>
-        {@render errorBox(false)}
-        {#if flow.finishErr}{@render errorBox(true)}{/if}
+        {@render errorLine(false)}
+        {#if flow.finishErr}{@render errorLine(true)}{/if}
       </div>
     {/if}
   {/snippet}
@@ -211,28 +215,22 @@
     color: var(--mfg);
   }
 
-  .value,
-  .sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
+  /* No second lines: a long value wraps, nothing is cut off (the row grows) */
   .value {
     font-size: 14.5px;
     font-weight: 800;
     line-height: 1.35;
     color: var(--fg);
+    overflow-wrap: anywhere;
+  }
+
+  .value.mono {
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
   }
 
   .value.masked {
     letter-spacing: 0.14em;
-  }
-
-  .sub {
-    font-size: 13px;
-    line-height: 1.35;
-    color: var(--mfg);
   }
 
   .edit {
@@ -282,6 +280,11 @@
     grid-template-areas: 's';
   }
 
+  .slot > :global(.slot-box) {
+    grid-area: s;
+    align-self: start;
+  }
+
   .slot-box {
     grid-area: s;
     align-self: start;
@@ -297,7 +300,7 @@
   }
 
   .note.gone,
-  .err:not(.live) {
+  .slot > :global(.err:not(.live)) {
     visibility: hidden;
   }
 
@@ -326,52 +329,6 @@
   .note-text strong {
     font-weight: 800;
     color: var(--fg);
-  }
-
-  .err {
-    border-radius: 18px;
-    background: var(--errsoft);
-    color: var(--errfg);
-  }
-
-  .err.live {
-    animation: suPop 340ms cubic-bezier(0.2, 1.2, 0.3, 1);
-  }
-
-  .err-icon {
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    border-radius: 11px;
-    background: var(--errfg);
-    color: var(--errsoft);
-    display: grid;
-    place-items: center;
-    transform: rotate(-6deg);
-    box-shadow: var(--sh1);
-    font-size: 17px;
-  }
-
-  .err-text {
-    min-width: 0;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding-top: 1px;
-  }
-
-  .err-text strong {
-    font-size: 14.5px;
-    font-weight: 800;
-    line-height: 1.35;
-  }
-
-  .err-text span {
-    font-size: 13.5px;
-    font-weight: 600;
-    line-height: 1.45;
-    text-wrap: pretty;
   }
 
   @keyframes suPop {

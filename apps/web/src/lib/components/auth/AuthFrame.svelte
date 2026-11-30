@@ -7,6 +7,11 @@
   through denser height levels until it fits (`AuthFit`); swiping the page
   right on mobile runs `swipe`.
 
+  The setup's frame (`panel`, `langToggle`): a language button (DE/EN) next
+  to light/dark; in two columns a tinted panel behind the left column (the
+  step overview shows the progress, so the brand row has no step bars); on
+  mobile the step bars run across the width under the top bar.
+
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthFrame.svelte`).
 -->
 <script lang="ts">
@@ -28,6 +33,10 @@
     docTitle: string;
     bars?: Bars | undefined;
     themeToggle?: boolean | undefined;
+    /** Language button (DE/EN) before the light/dark button. */
+    langToggle?: boolean | undefined;
+    /** The setup's frame: side panel in two columns, step bars under the mobile top bar (see above). */
+    panel?: boolean | undefined;
     hidden?: boolean | undefined;
     reg: (key: 'heading' | 'card') => Attachment<HTMLElement>;
     /** Number of height levels on mobile or desktop. */
@@ -59,6 +68,8 @@
     docTitle,
     bars,
     themeToggle = false,
+    langToggle = false,
+    panel = false,
     hidden = false,
     reg,
     levels,
@@ -190,6 +201,39 @@
   }
   const modeLabel = $derived(dark ? m.theme_light() : m.theme_dark());
 
+  /**
+   * The language button shows the current language's code and switches to the other one; its name is the code and
+   * the switch in the other language ("EN Auf Deutsch umstellen", "DE Switch to English"), that part marked with its
+   * `lang` for screen readers.
+   */
+  const otherLang = $derived(locales.find((l) => l !== prefs.lang) ?? prefs.lang);
+  const langLabel = $derived(m.lang_switch({}, { locale: otherLang }));
+  function toggleLang() {
+    prefs.set({ lang: otherLang });
+  }
+
+  /**
+   * Side panel behind the left column (two columns): as wide as the card's left padding, the left column and half of
+   * the column gap. Roomy levels inset it from the card's edge with a concentric radius; at the dense levels (card
+   * padding under 34 px) the brand would touch an inset edge, so it runs to the card's edge.
+   */
+  const CARD_R = 36;
+  const panelBox = $derived.by(() => {
+    if (!panel || mobile || !look.two) return null;
+    const px = parseFloat(look.cardPad.split(' ')[1] ?? '0') || 0;
+    const col = parseFloat(look.colGap) || 0;
+    const share = look.full ? 0.4 : 1 / 2.8;
+    const inset = px >= 40 ? 12 : px >= 34 ? 10 : 0;
+    return {
+      inset: `${inset}px`,
+      radius: inset ? `${CARD_R - inset}px` : `${CARD_R}px 0 0 ${CARD_R}px`,
+      width: `calc((100% - ${2 * px + col}px) * ${share} + ${px - inset + col / 2}px)`,
+    };
+  });
+  /** Step bars: not in the brand row while the panel's overview shows the progress; on mobile under the top bar. */
+  const barsInRow = $derived(!panel || (!mobile && !look.two));
+  const barsBelow = $derived(panel && mobile && !!bars);
+
   /** Duration of the switch of an inline editor (slide of "Back", the card's height); 0 with motion off. */
   const switchMs = $derived(ui.motion ? FOLD_MS : 0);
 
@@ -204,7 +248,7 @@
 {/snippet}
 
 {#snippet stepBars(cls: string)}
-  {#if bars}
+  {#if bars && barsInRow}
     <div class="bars {cls}" role="img" aria-label={bars.label}>
       {#each barList as bar, i (i)}
         <span class="bar" class:long={bar.long} class:on={bar.on}></span>
@@ -214,12 +258,23 @@
 {/snippet}
 
 {#snippet tools(top: boolean)}
-  {#if themeToggle}
+  {#if themeToggle || langToggle}
     <div class="tools" class:top>
       {@render stepBars(top ? 'top-bars' : '')}
-      <button type="button" class="mode" onclick={toggleMode} aria-label={modeLabel} title={modeLabel}>
-        <Icon name={dark ? 'ti-sun' : 'ti-moon'} />
-      </button>
+      <div class="switches">
+        {#if langToggle}
+          <!-- The visible code is part of the name (WCAG 2.5.3), the switch follows in the other language -->
+          <button type="button" class="mode lang" onclick={toggleLang} title={langLabel}>
+            <span class="code">{prefs.lang.toUpperCase()}</span>
+            <span class="sr-only" lang={otherLang}>{langLabel}</span>
+          </button>
+        {/if}
+        {#if themeToggle}
+          <button type="button" class="mode" onclick={toggleMode} aria-label={modeLabel} title={modeLabel}>
+            <Icon name={dark ? 'ti-sun' : 'ti-moon'} />
+          </button>
+        {/if}
+      </div>
     </div>
   {:else}
     {@render stepBars(top ? 'top-bars' : '')}
@@ -248,9 +303,19 @@
   >
     <div class="column">
       {#if mobile}
-        <header class="topbar">
-          {@render brand(true)}
-          {@render tools(true)}
+        <header class="head">
+          <div class="topbar">
+            {@render brand(true)}
+            {@render tools(true)}
+          </div>
+          {#if barsBelow && bars}
+            <!-- One bar per step across the width, the current one three times as long -->
+            <div class="bars below" role="img" aria-label={bars.label}>
+              {#each barList as bar, i (i)}
+                <span class="bar" class:long={bar.long} class:on={bar.on}></span>
+              {/each}
+            </div>
+          {/if}
         </header>
       {/if}
 
@@ -259,6 +324,7 @@
         <div
           bind:this={card}
           class="card"
+          class:panel
           class:held={!mobile && cardH !== null}
           class:mid={mobile && !bars && !columns}
           style:height={!mobile && cardH !== null ? `${cardH}px` : undefined}
@@ -267,6 +333,17 @@
           style:padding={look.cardPad}
           {@attach reg('card')}
         >
+          {#if panelBox}
+            <!-- A layer behind the content: nothing in the layout moves, so the fit levels stay as measured -->
+            <div
+              class="side"
+              aria-hidden="true"
+              style:inset="{panelBox.inset} auto {panelBox.inset}
+              {panelBox.inset}"
+              style:width={panelBox.width}
+              style:border-radius={panelBox.radius}
+            ></div>
+          {/if}
           {#if !mobile}
             <div class="brand-row" style:margin={look.stepM}>
               {@render brand(false)}
@@ -376,6 +453,10 @@
     padding: 0;
   }
 
+  .head {
+    flex-shrink: 0;
+  }
+
   /* Mobile top bar: brand, step bars and the light/dark button */
   .topbar {
     flex-shrink: 0;
@@ -465,6 +546,25 @@
     width: 24px;
   }
 
+  /* Mobile (the setup): across the width under the top bar, the current bar three times as long as the others */
+  .bars.below {
+    margin-top: -2px;
+    padding: 0 10px 10px;
+  }
+
+  .bars.below .bar {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    transition:
+      flex-grow 340ms cubic-bezier(0.3, 1.4, 0.5, 1),
+      background-color 300ms;
+  }
+
+  .bars.below .bar.long {
+    flex-grow: 3;
+  }
+
   /* Step bars and the light/dark button at the end of the brand row (14 px apart) or of the top bar (6 px) */
   .tools {
     flex-shrink: 0;
@@ -496,6 +596,32 @@
       color 220ms;
   }
 
+  /* Language and light/dark: two quiet round buttons */
+  .switches {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .tools.top .switches {
+    gap: 2px;
+  }
+
+  .switches .mode:not(:last-child) {
+    margin-right: 0;
+  }
+
+  .lang .code {
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1;
+  }
+
+  .tools.top .lang .code {
+    font-size: 15px;
+  }
+
   .tools.top .mode {
     width: 44px;
     height: 44px;
@@ -525,6 +651,7 @@
   }
 
   .card {
+    position: relative;
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -535,6 +662,26 @@
     transition:
       background-color 300ms,
       box-shadow 300ms;
+  }
+
+  /* The setup's card: a hairline around it */
+  .card.panel {
+    /* fixed value (hairline) */
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh3);
+  }
+
+  /* Side panel behind the left column (two columns), tinted with the accent */
+  .side {
+    position: absolute;
+    background: color-mix(in oklab, var(--acc) 7%, var(--surface2));
+    transition: background-color 300ms;
+  }
+
+  /* Brand row and form above the panel */
+  .card.panel > :global(:not(.side)) {
+    position: relative;
   }
 
   /* Held while an inline editor is open (desktop): its height is fixed, a change eases on the switch's curve */

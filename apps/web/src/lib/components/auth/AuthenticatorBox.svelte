@@ -1,10 +1,10 @@
 <!--
-  Authenticator box of the guest pages (setup step 5, invitation): the QR
+  Authenticator box of the guest pages (setup step 4, invitation): the QR
   code of the `otpauth://` URI (always dark modules on white, in both themes,
   so every camera reads it) and the key for manual entry in groups of four
   with "Copy key"; the key column wraps under the QR code. While the key is
-  being created placeholders show; a key that could not be created shows a
-  message with "Try again" instead.
+  being created the box shows a spinner above "Creating the key …"; a key
+  that could not be created shows the error with "Try again" in the box.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthenticatorBox.svelte`).
 -->
@@ -36,6 +36,8 @@
 
   const qr = $derived(state === 'ready' && uri ? qrSymbol(uri) : null);
   const secretLabel = $derived((secret.match(/.{1,4}/g) ?? []).join(' '));
+  /** A key of 32 characters in groups of four: the room the key takes before it is there. */
+  const DUMMY = Array.from({ length: 8 }, () => 'XXXX').join(' ');
 
   const copied = new Copied<'key'>();
   onDestroy(() => copied.stop());
@@ -46,29 +48,15 @@
   const copyLabel = $derived(copied.key === 'key' ? m.invite_copied() : m.invite_key_copy());
 </script>
 
-{#snippet retry()}
-  <button type="button" class="retry" bind:this={retryEl} onclick={onretry}>
-    <Icon name="ti-refresh" /><span>{m.error_retry()}</span>
-  </button>
-{/snippet}
-
-<!-- Announces the key being created; outside the busy box, so screen readers read it at once -->
+<!-- Announces the key being created; outside the busy layer, so screen readers read it at once -->
 <span class="sr-only" role="status">{state === 'loading' ? m.setup_mfa_key_loading() : ''}</span>
-{#if state === 'failed'}
-  <MessageBox
-    id={alertId}
-    role="alert"
-    icon="ti-server-off"
-    title={m.setup_token_server_title()}
-    text={m.setup_mfa_key_error()}
-    action={retry}
-  />
-{:else}
-  <div
-    class="auth"
-    aria-busy={state === 'loading' ? 'true' : undefined}
-    style:padding={size >= 120 ? '16px 18px' : '12px 14px'}
-  >
+<!--
+  The box keeps its size in all three states of the key, so the fields below never move: the layer with the QR code
+  and the key is always laid out and only invisible until the key is there (with an empty tile and a dummy key); the
+  other two states lie over it in the same grid cell.
+-->
+<div class="auth" style:padding={size >= 120 ? '16px 18px' : '12px 14px'}>
+  <div class="layer ready" class:off={state !== 'ready'} aria-hidden={state === 'ready' ? undefined : 'true'}>
     {#if qr}
       <div
         class="qr"
@@ -83,36 +71,54 @@
         </svg>
       </div>
     {:else}
-      <div class="qr-ph" aria-hidden="true" style:width="{size}px" style:height="{size}px"></div>
+      <div class="qr" style:width="{size}px" style:height="{size}px"></div>
     {/if}
     <div class="key">
       <span class="key-label">{m.invite_key_manual()}</span>
-      {#if state === 'ready'}
-        <span class="key-value" style:font-size={narrow ? '13px' : '14px'}>{secretLabel}</span>
-        <button
-          type="button"
-          class="copy"
-          class:done={copied.key === 'key'}
-          aria-label={copyLabel}
-          onclick={() => void copyKey()}
-        >
-          <Icon name={copied.key === 'key' ? 'ti-check' : 'ti-copy'} /><span>{copyLabel}</span>
-        </button>
-      {:else}
-        <span class="ph ph-long" aria-hidden="true"></span>
-        <span class="ph ph-short" aria-hidden="true"></span>
-      {/if}
+      <span class="key-value" style:font-size={narrow ? '13px' : '14px'}>
+        {state === 'ready' ? secretLabel : DUMMY}
+      </span>
+      <button
+        type="button"
+        class="copy"
+        class:done={copied.key === 'key'}
+        aria-label={copyLabel}
+        onclick={() => void copyKey()}
+      >
+        <Icon name={copied.key === 'key' ? 'ti-check' : 'ti-copy'} /><span>{copyLabel}</span>
+      </button>
     </div>
   </div>
-{/if}
+
+  {#if state === 'loading'}
+    <!-- Being created: one message in the middle of the box, a spinner above "Creating the key …" -->
+    <div class="layer wait" aria-busy="true">
+      <span class="spin" aria-hidden="true"><Icon name="ti-loader-2" /></span>
+      <span class="wait-text" aria-hidden="true">{m.setup_mfa_key_loading()}</span>
+    </div>
+  {:else if state === 'failed'}
+    <!-- Not created: in the QR code's place an empty dashed tile (not on mobile), the error, what failed, "Try again" -->
+    <div class="layer fail" id={alertId} role="alert">
+      {#if !narrow}
+        <div class="qr-gone" aria-hidden="true" style:width="{size}px" style:height="{size}px">
+          <Icon name="ti-key-off" />
+        </div>
+      {/if}
+      <div class="fail-text">
+        <MessageBox variant="plain" strong text={m.setup_server_error()} />
+        <p>{m.setup_mfa_key_error()}</p>
+        <button type="button" class="retry" class:wide={narrow} bind:this={retryEl} onclick={onretry}>
+          <Icon name="ti-refresh" /><span>{m.error_retry()}</span>
+        </button>
+      </div>
+    </div>
+  {/if}
+</div>
 
 <style>
   /* Like the password check card: QR code and key, the key column wraps under the QR code */
   .auth {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px 18px;
+    display: grid;
     border-radius: 22px;
     background: var(--surface2);
     box-shadow: var(--sh-edge), var(--sh1);
@@ -199,36 +205,97 @@
     background: var(--hov);
   }
 
-  /* Placeholders while the key is being created */
-  .qr-ph,
-  .ph {
-    background: var(--surface);
-    animation: var(--shim);
+  /* The three states in one grid cell */
+  .layer {
+    grid-area: 1 / 1;
+    min-width: 0;
   }
 
-  .qr-ph {
+  .ready {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 18px;
+    animation: suFade 260ms ease-out;
+  }
+
+  .ready.off {
+    visibility: hidden;
+    animation: none;
+  }
+
+  .wait {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    animation: suFade 200ms ease-out;
+  }
+
+  .spin {
+    display: grid;
+    font-size: 24px;
+    color: var(--deep);
+    animation: suSpin 800ms linear infinite;
+  }
+
+  .wait-text {
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .fail {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    animation: suPop 340ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .qr-gone {
     flex-shrink: 0;
     border-radius: 16px;
-    box-shadow: var(--sh1);
+    border: 2px dashed var(--bdhi);
+    display: grid;
+    place-items: center;
+    color: var(--dim);
+    font-size: 34px;
     transform: rotate(-2deg);
   }
 
-  .ph {
-    display: block;
-    height: 12px;
-    border-radius: 9999px;
+  .fail-text {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
   }
 
-  .ph-long {
+  .fail-text :global(.plain) {
+    padding: 0;
+    font-size: 14.5px;
+    line-height: 1.3;
+  }
+
+  .fail-text p {
+    margin: 1px 0 0;
+    padding-left: 25px;
+    font-size: 13.5px;
+    line-height: 1.4;
+    color: var(--mfg);
+    text-wrap: pretty;
+  }
+
+  .retry.wide {
     width: 100%;
-    max-width: 240px;
-    margin: 5px 0 2px;
+    justify-content: center;
   }
 
-  .ph-short {
-    width: 55%;
-    max-width: 130px;
-    margin: 2px 0 5px;
+  .fail .retry {
+    margin-top: 12px;
   }
 
   .retry {
@@ -267,5 +334,31 @@
 
   .retry:active {
     transform: scale(0.98);
+  }
+
+  @keyframes suFade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes suSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 </style>

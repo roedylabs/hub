@@ -1,5 +1,5 @@
 <!--
-  Result screen of the guest pages (the setup's done screen; sign-in Hello,
+  Result screen of the guest pages (sign-in Hello,
   Check your inbox, Password changed, Link expired or invalid; invitation
   Welcome, Expired, Requested): one centred column at every width, in a card
   of up to 560 px on desktop. A tilted tile on two soft rings (good: the

@@ -192,15 +192,55 @@ const SHELL: Case[] = [
   ],
 ];
 
+/** The setup's token step after a check with the answer `reply` (a message under the boxes). */
+async function setupToken(reply: { status: number; body: unknown }): Promise<RenderResult<never>> {
+  mockApi({ 'POST setup/token': [reply] });
+  const view = render(Setup) as RenderResult<never>;
+  await fireEvent.input(view.getByLabelText('Setup token'), { target: { value: 'ABCD-EFGH-JKLM' } });
+  await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  await vi.waitFor(() => expect(view.getByRole('alert')).toBeInTheDocument());
+  return view;
+}
+
+/**
+ * The setup at the administrator step with an invalid name, at the authenticator app whose key was not created, or
+ * with "No connection" over the token step.
+ */
+async function setupAt(at: 'admin' | 'mfa' | 'offline'): Promise<RenderResult<never>> {
+  mockApi({ 'POST setup/token': [{ body: {} }], 'POST setup/totp': [{ status: 500, body: {} }] });
+  const view = render(Setup) as RenderResult<never>;
+  if (at === 'offline') {
+    window.dispatchEvent(new Event('offline'));
+    await view.findByRole('alertdialog');
+    return view;
+  }
+  const type = (label: string | RegExp, value: string) =>
+    fireEvent.input(view.getByLabelText(label), { target: { value } });
+  const next = () => fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  await type('Setup token', 'ABCD-EFGH-JKLM');
+  await next();
+  await vi.waitFor(() => expect(view.getByLabelText('Your name')).toBeInTheDocument());
+  await type('Email address', 'alex@example.com');
+  if (at === 'admin') {
+    await type('Your name', 'Alex Example (2)');
+    return view;
+  }
+  await type('Your name', 'Alex Example');
+  await next();
+  await type(/^Password$/, 'Safe-enough1');
+  await type('Confirm password', 'Safe-enough1');
+  await next();
+  await vi.waitFor(() => expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument());
+  return view;
+}
+
 const CASES: Case[] = [
-  ['setup: language and appearance', () => Promise.resolve(render(Setup) as RenderResult<never>)],
-  [
-    'setup: token',
-    () => {
-      sessionStorage.setItem('roedy.hub.setup.step', '2');
-      return Promise.resolve(render(Setup) as RenderResult<never>);
-    },
-  ],
+  ['setup: token', () => Promise.resolve(render(Setup) as RenderResult<never>)],
+  ['setup: token, invalid', () => setupToken({ status: 422, body: { error: 'invalid_token', remaining: 3 } })],
+  ['setup: token, locked', () => setupToken({ status: 429, body: { error: 'rate_limited', retry_after: 30 } })],
+  ['setup: administrator, invalid name', () => setupAt('admin')],
+  ['setup: authenticator app, key not created', () => setupAt('mfa')],
+  ['setup: no connection', () => setupAt('offline')],
   ['sign-in', () => Promise.resolve(login({ kind: 'login' }))],
   [
     'sign-in again (reauth)',

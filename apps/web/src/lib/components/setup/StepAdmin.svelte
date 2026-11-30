@@ -1,9 +1,10 @@
 <!--
-  Step 3: name and email address of the administrator. A live preview of
+  Step 2: name and email address of the administrator. A live preview of
   the new account sits above the fields (avatar with the initials, name,
   address, the role as a chip and what the account may do). The name is
   checked while typing (`#lib/name.ts`): at most 100 characters with a
-  counter from 80, invalid characters show a message card at once.
+  counter from 80, invalid characters show their messages at once (one
+  line each: digits, other characters, too long).
   Continue stays greyed out until the name and the address are valid; Enter
   then moves to the first empty or invalid field (`SetupFlow.submitAdmin`).
 
@@ -16,10 +17,11 @@
   import { Icon } from '@roedy/ui';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { MAX_NAME, NAME_WARN, initials, limitNameEdit, nameError, nameLength, normalizeName } from '#lib/name.ts';
+  import { MAX_NAME, NAME_WARN, initials, limitNameEdit, nameLength, normalizeName } from '#lib/name.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { DESK_LEVELS, MOB_LEVELS, type DeskLevel, type Look, type MobLevel } from '#lib/auth-layout.ts';
-  import type { SetupFlow } from '#lib/setup.svelte.ts';
+  import type { Look } from '#lib/auth-layout.ts';
+  import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
+  import { nameMessages, type SetupFlow } from '#lib/setup.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
@@ -42,8 +44,8 @@
     { rights: false, av: 40 },
   ];
   /** In one column the preview starts one section gap (`gap`) below the intro. */
-  const desk: (DeskLevel & Extra)[] = DESK_LEVELS.map((l, i) => ({ ...l, fieldsTop: l.gap, ...DESK_X[i]! }));
-  const mob: (MobLevel & Extra)[] = MOB_LEVELS.map((l, i) => ({ ...l, fieldsTop: l.gap, ...MOB_X[i]! }));
+  const desk = deskLevels(DESK_X).map((l) => ({ ...l, fieldsTop: l.gap }));
+  const mob = mobLevels(MOB_X).map((l) => ({ ...l, fieldsTop: l.gap }));
 
   const name = $derived(normalizeName(flow.name));
   const email = $derived(flow.email.trim());
@@ -51,14 +53,9 @@
   const len = $derived(nameLength(flow.name));
   const counted = $derived(len >= NAME_WARN);
   const full = $derived(len >= MAX_NAME);
-  /** The message of a rejected name; also for an invalid name kept from before (back, reload). */
-  const nameErr = $derived(
-    typeof flow.err.name === 'string'
-      ? flow.err.name
-      : nameError(flow.name) === 'invalid'
-        ? m.setup_name_invalid_text()
-        : '',
-  );
+  /** The name's messages, one per problem; also for an invalid name kept from before (back, reload). */
+  const nameErrs = $derived(nameMessages(flow.name));
+  const nameErr = $derived(nameErrs.length > 0);
   /** Only from the server (`setup/complete`): while typing the address shows no message. */
   const emailErr = $derived(typeof flow.err.email === 'string' ? flow.err.email : '');
   const nameDescribed = $derived([nameErr ? 'su-name-err' : '', counted ? 'su-name-count' : ''].join(' ').trim());
@@ -69,7 +66,7 @@
     : m.setup_admin_intro()}{/snippet}
 
 <AuthShell
-  {...setupFrame(flow, 3)}
+  {...setupFrame(flow, 2)}
   docTitle={m.setup_doc_title({ step: m.setup_step_admin() })}
   title={m.setup_admin_title()}
   {intro}
@@ -135,14 +132,10 @@
           />
         </div>
         {#if nameErr}
-          <!-- Invalid name: a message card like the invalid token on step 2 -->
-          <MessageBox
-            id="su-name-err"
-            role="alert"
-            icon="ti-user-x"
-            title={m.setup_name_invalid_title()}
-            text={nameErr}
-          />
+          <!-- One short message per problem: a name with a digit and a bracket shows two lines -->
+          <div id="su-name-err" class="msgs" role="alert">
+            {#each nameErrs as text (text)}<MessageBox variant="plain" {text} />{/each}
+          </div>
         {/if}
       </div>
       <div class="fld">
@@ -166,7 +159,7 @@
           />
         </div>
         {#if emailErr}
-          <div class="err" id="su-email-err"><Icon name="ti-alert-circle" /><span>{emailErr}</span></div>
+          <MessageBox variant="plain" id="su-email-err" role="alert" text={emailErr} />
         {/if}
       </div>
     </div>
@@ -174,6 +167,12 @@
 </AuthShell>
 
 <style>
+  .msgs {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
   /* Fields */
   .flds {
     margin-top: var(--f-gap-m);
@@ -279,18 +278,4 @@
   }
 
   /* Rejected by the server only (`setup/complete`) */
-  .err {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 4px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--errfg);
-  }
-
-  .err :global(svg) {
-    flex-shrink: 0;
-    font-size: 15px;
-  }
 </style>

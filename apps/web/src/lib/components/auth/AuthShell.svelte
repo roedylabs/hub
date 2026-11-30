@@ -11,6 +11,12 @@
   space) does what the primary button does. The card steps down through
   denser height levels until it fits (`AuthFit`).
 
+  The setup's look (`panel`): the overview lies on a tinted side panel
+  (`AuthFrame`) at the bottom of the left column, its last row on the line
+  of the actions, with rails between the tiles; "Back" on the panel is
+  card-coloured. A greyed-out primary button keeps the accent as a soft tint
+  (`softOff`).
+
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthShell.svelte`).
 -->
 <script lang="ts" generics="D extends DeskLevel, M extends MobLevel">
@@ -38,6 +44,8 @@
     /** Document title of the screen ("Setup token · Setup"). */
     docTitle: string;
     title?: string | undefined;
+    /** Largest heading size in `cqi` of the left column (default 13.7, see `StepHead`). */
+    titleCqi?: number | undefined;
     /**
      * Intro under the heading: a text, or a snippet that gets `short` at the denser levels. A text uses `introShort`
      * there (without it the long one).
@@ -50,6 +58,12 @@
     bars?: Bars | undefined;
     /** Light/dark button at the end of the brand row and the mobile top bar. */
     themeToggle?: boolean | undefined;
+    /** Language button (DE/EN) before it. */
+    langToggle?: boolean | undefined;
+    /** The setup's look: side panel and overview (see above). */
+    panel?: boolean | undefined;
+    /** A greyed-out primary button keeps the accent as a soft tint (beside the neutral "Back"). */
+    softOff?: boolean | undefined;
     /** Heading and intro of every screen of the page family in every language (the space kept above the overview). */
     heads: StepHead[];
     overview?: Overview | undefined;
@@ -106,11 +120,15 @@
   let {
     docTitle,
     title = '',
+    titleCqi,
     intro,
     introShort,
     headExtra,
     bars,
     themeToggle = false,
+    langToggle = false,
+    panel = false,
+    softOff = false,
     heads,
     overview,
     desk,
@@ -149,8 +167,8 @@
   const cardMinOf = (w: number, two: boolean, level: number): number | null => sharedCardH(w, two, level, table);
 
   /**
-   * The heads change the space above the overview (the setup's password intro names the email so far): a refit
-   * from level 0 like other content.
+   * The heads change the space above the overview (another app name in the titles): a refit from level 0 like other
+   * content.
    */
   const headsKey = $derived(heads.map((h) => [h.title, ...h.long, ...h.short].join('\u0001')).join('\u0002'));
 
@@ -250,6 +268,7 @@
     type="submit"
     class="primary lift-sh press"
     class:off
+    class:soft={softOff}
     class:dim
     class:alt={slideBack?.open}
     style:background={p.bg}
@@ -277,6 +296,7 @@
       novalidate
       class:two={look.two}
       class:btn-left={look.btnLeft}
+      class:on-panel={panel && look.two}
       class:held={!look.mobile && cardH !== null}
       style:grid-template-columns={look.cols}
       style:column-gap={look.colGap}
@@ -291,7 +311,9 @@
       <div class="left">
         <div class="head">
           <div class="head-now">
-            <h1 tabindex="-1" {@attach reg('heading')}>{title}</h1>
+            <h1 tabindex="-1" style:--cqi={titleCqi ? `${titleCqi}cqi` : undefined} {@attach reg('heading')}>
+              {title}
+            </h1>
             {#if intro && look.intro}<p class="intro">{@render introBody(look.introShort)}</p>{/if}
             {#if headExtra}{@render headExtra(look)}{/if}
           </div>
@@ -299,7 +321,7 @@
             {#each heads as h, i (i)}
               {@const parts = look.introShort ? h.short : h.long}
               <div class="head-ghost" aria-hidden="true">
-                <div class="ghost-h1" data-text={h.title}></div>
+                <div class="ghost-h1" data-text={h.title} style:--cqi={h.cqi ? `${h.cqi}cqi` : undefined}></div>
                 {#if intro && look.intro}
                   <div class="intro">
                     <span data-text={parts[0]}></span><b data-text={parts[1]}></b><span data-text={parts[2]}></span>
@@ -309,7 +331,32 @@
             {/each}
           {/if}
         </div>
-        {#if look.two && overview}
+        {#if look.two && overview && panel}
+          <!-- At the bottom of the column, moved down beside the actions (a transform: the column keeps its height) -->
+          <ol
+            class="overview panel"
+            aria-label={overview.label}
+            style:padding-top={look.listTop}
+            style:gap={look.listGap}
+            style:--rail={look.listGap}
+            style:transform={look.btnLeft
+              ? undefined
+              : `translateY(${parseFloat(look.btnTop) + parseFloat(look.ctl)}px)`}
+          >
+            {#each overview.items as label, i (i)}
+              {@const n = i + 1}
+              {@const cur = n === overview.current}
+              {@const past = n < overview.current}
+              <li class:cur class:past aria-current={cur ? 'step' : undefined}>
+                {#if n < overview.items.length}<span class="rail" aria-hidden="true"></span>{/if}
+                <span class="num">
+                  {#if past}<Icon name="ti-check" />{:else}<span>{n}</span>{/if}
+                </span>
+                <span>{label}</span>
+              </li>
+            {/each}
+          </ol>
+        {:else if look.two && overview}
           <ol class="overview" aria-label={overview.label} style:margin-top={look.listTop} style:gap={look.listGap}>
             {#each overview.items as label, i (i)}
               {@const n = i + 1}
@@ -367,6 +414,7 @@
     type="button"
     class="primary press"
     class:off
+    class:soft={softOff}
     class:dim
     class:alt={slideBack?.open}
     style:background={p.bg}
@@ -400,6 +448,8 @@
   {docTitle}
   {bars}
   {themeToggle}
+  {langToggle}
+  {panel}
   {hidden}
   {reg}
   levels={levelsOf}
@@ -505,10 +555,10 @@
     text-wrap: balance;
   }
 
-  /* A line break in the title (the welcome step: "Willkommen" / "bei Roedy Mail") is kept in every layout */
+  /* A line break in the title is kept in every layout */
   form h1,
   .ghost-h1 {
-    font-size: min(var(--f-h1), 13.7cqi);
+    font-size: min(var(--f-h1), var(--cqi, 13.7cqi));
     white-space: pre-line;
   }
 
@@ -607,6 +657,58 @@
     background: var(--acc);
     color: var(--accink);
     transform: rotate(-6deg);
+  }
+
+  /* On the side panel: at the bottom of the column; to come = a card-coloured tile with a hairline, done = a soft
+     accent tile with a check, current = the accent tile (tilted, lifted); the rail under a tile is accent-coloured once
+     its step is done */
+  .overview.panel {
+    margin-top: auto;
+  }
+
+  .overview.panel li {
+    position: relative;
+  }
+
+  .overview.panel .num {
+    position: relative;
+    background: var(--surface);
+    color: var(--mfg);
+    box-shadow: inset 0 0 0 1px var(--bd);
+  }
+
+  .overview.panel .past .num {
+    background: color-mix(in oklab, var(--acc) 30%, var(--surface));
+    color: var(--deep);
+    box-shadow: none;
+  }
+
+  .overview.panel .cur .num {
+    background: var(--acc);
+    color: var(--accink);
+    /* fixed value (tile edge) */
+    box-shadow:
+      inset 0 -2px 0 rgba(0, 0, 0, 0.08),
+      var(--sh1);
+  }
+
+  .rail {
+    position: absolute;
+    left: 13px;
+    top: 100%;
+    width: 2px;
+    height: var(--rail);
+    background: var(--bdhi);
+    transition: background-color 300ms;
+  }
+
+  .past .rail {
+    background: color-mix(in oklab, var(--acc) 60%, var(--surface));
+  }
+
+  /* "Back" on the side panel (the densest levels) is card-coloured, so it stands out from the panel's tint */
+  form.on-panel.btn-left .actions .back {
+    background: var(--surface);
   }
 
   /* Actions: Back directly left of the primary button, 1/3 : 2/3 */
@@ -794,6 +896,12 @@
     color: var(--mfg);
     box-shadow: none;
     cursor: default;
+  }
+
+  /* Not ready yet: the pill keeps the accent as a soft tint, so it still reads as the main action */
+  .primary.off.soft {
+    background: color-mix(in oklab, var(--acc) 24%, var(--surface));
+    color: color-mix(in oklab, var(--deep) 58%, var(--surface));
   }
 
   .primary[aria-busy='true'],

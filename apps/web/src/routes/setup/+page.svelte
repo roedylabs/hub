@@ -1,29 +1,32 @@
 <!--
   Setup wizard: one route, the step comes from the wizard's state
   (`#lib/setup.svelte.ts`). Each step is its own component inside the shared
-  frame (`AuthShell`); the done screen signs in via `session.load()` and
-  opens the home page. "No connection" covers every step
-  and the loading of the setup status before the first one.
+  frame (`AuthShell`). Language and theme switch in the frame (`prefs`); the
+  page keeps them in this tab's session for `setup/complete`. After
+  "Finish setup" the wizard signs in via `session.load()` and opens the home
+  page with "‹App› is set up." ("Setting up …" stays until then). "No
+  connection" covers every step and the loading of the setup status before
+  the first one.
 
-  Taken over from Roedy Mail (`apps/web/src/routes/setup/+page.svelte`).
+  Design: the "Roedy Hub" design canvas, page "Setup". Taken over from Roedy
+  Mail (`apps/web/src/routes/setup/+page.svelte`).
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
-  import SetupDone from '#lib/components/setup/SetupDone.svelte';
   import StepAdmin from '#lib/components/setup/StepAdmin.svelte';
   import StepCodes from '#lib/components/setup/StepCodes.svelte';
   import StepMfa from '#lib/components/setup/StepMfa.svelte';
   import StepPassword from '#lib/components/setup/StepPassword.svelte';
   import StepReview from '#lib/components/setup/StepReview.svelte';
   import StepToken from '#lib/components/setup/StepToken.svelte';
-  import StepWelcome from '#lib/components/setup/StepWelcome.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
   import { api, NET_PROBE_MS, NetworkError, Reconnect, ui } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
-  import { choicesOf, SetupFlow, type Focus } from '#lib/setup.svelte.ts';
+  import { choicesOf, SetupFlow, storeChoice, type Focus } from '#lib/setup.svelte.ts';
+  import { m } from '#lib/paraglide/messages.js';
   import { shake } from '#lib/shake.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
@@ -78,15 +81,15 @@
   /**
    * Entering a step (`entering`): desktop the step's target without
    * scrolling; on mobile the heading instead of a field, so the on-screen
-   * keyboard does not open at once (the language card of step 1 opens none),
-   * and instead of step 5's "Try again" (the heading keeps the focus there).
+   * keyboard does not open at once, and instead of step 4's "Try again" (the
+   * heading keeps the focus there).
    * A rejected field gets the focus on mobile too.
    */
   function focus(target: Focus, entering = true) {
     // "No connection" keeps the focus until it closes.
     if (net.open) return;
     const mobile = isMobileWidth(ui.width);
-    const keyboard = target !== 'lang' && target !== 'heading';
+    const keyboard = target !== 'heading';
     const el = targets.get(mobile && entering && keyboard ? 'heading' : target) ?? targets.get('heading');
     if (!el || (el instanceof HTMLInputElement && el.disabled)) return;
     el.focus(mobile ? undefined : { preventScroll: true });
@@ -125,8 +128,8 @@
   }
 
   /**
-   * After the done screen: load the signed-in session and open the home page. The done screen stays
-   * until that page is there (no detour via the home page). Without an answer (the session or the page's code)
+   * After "Finish setup": load the signed-in session and open the home page with "‹App› is set up."; "Setting
+   * up …" stays until that page is there. Without an answer (the session or the page's code)
    * "No connection" shows, and the sign-in goes on once the server answers. A run ends when the page goes or a newer
    * run starts.
    */
@@ -152,7 +155,7 @@
       return;
     }
     try {
-      // Settings are optional here: a deadline, so that a request without an answer does not hold the done screen.
+      // Settings are optional here: a deadline, so that a request without an answer does not hold "Setting up …".
       await prefs.load(deadline(NET_PROBE_MS));
     } catch {
       // The look chosen in the wizard stays applied.
@@ -160,21 +163,22 @@
     if (!owns()) return;
     try {
       await goto(resolve('/'), { replace: true });
+      ui.toasts.show(m.setup_done_text({ app: session.appName }));
     } catch {
-      // The page did not load (no answer): stay on the done screen and try again with the next answer.
+      // The page did not load (no answer): stay on the review and try again with the next answer.
       if (owns()) retryOnAnswer();
     }
   }
 
   /** The wizard opened with "No connection" (no step entered yet): enter it once the server answers. */
   let enterOnAnswer = false;
-  /** The sign-in after the done screen got no answer: go on once the server answers. */
+  /** The sign-in after "Finish setup" got no answer: go on once the server answers. */
   let signInOnAnswer = false;
   const net = new Reconnect({
     probe,
     stayed: () => shake(netBox, undefined),
     answered: () => {
-      // Step 5 asks again for a key that got no answer.
+      // Step 4 asks again for a key that got no answer.
       flow.online();
       if (signInOnAnswer) {
         signInOnAnswer = false;
@@ -187,13 +191,26 @@
   });
 
   onMount(() => {
-    // The stored choices of the first step apply to every step (this tab's session).
-    prefs.set(choicesOf());
+    // The stored language and theme apply to every step (this tab's session).
+    const { lang, mode } = choicesOf();
+    prefs.set({ lang, mode });
+    synced = true;
     if (session.status === 'error') {
       enterOnAnswer = true;
       net.show();
     } else flow.enter();
   });
+  /**
+   * The frame's buttons change `prefs`: kept in the session (reload, `setup/complete`); only once the stored ones are
+   * applied, and not once the setup is done.
+   */
+  let synced = $state(false);
+  $effect(() => {
+    const lang = prefs.values.lang;
+    const mode = prefs.values.mode ?? 'system';
+    if (synced && !guest.setupLeaving) storeChoice({ lang, mode });
+  });
+
   onDestroy(() => {
     gone = true;
     for (const timer of enterTimers) clearTimeout(timer);
@@ -205,21 +222,17 @@
 
 <svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
 
-{#if flow.view === 'done'}
-  <SetupDone {flow} {targets} hidden={net.open} />
-{:else if flow.step === 1}
-  <StepWelcome {flow} {targets} hidden={net.open} />
-{:else if flow.step === 2}
+{#if flow.step === 1}
   <StepToken {flow} {targets} hidden={net.open} />
-{:else if flow.step === 3}
+{:else if flow.step === 2}
   <StepAdmin {flow} {targets} hidden={net.open} />
-{:else if flow.step === 4}
+{:else if flow.step === 3}
   <StepPassword {flow} {targets} hidden={net.open} />
-{:else if flow.step === 5}
+{:else if flow.step === 4}
   <StepMfa {flow} {targets} hidden={net.open} />
-{:else if flow.step === 6}
+{:else if flow.step === 5}
   <StepCodes {flow} {targets} hidden={net.open} />
-{:else if flow.step === 7}
+{:else if flow.step === 6}
   <StepReview {flow} {targets} hidden={net.open} />
 {/if}
-{#if net.open}<NoConnection {net} bind:box={netBox} />{/if}
+{#if net.open}<NoConnection {net} scene text={m.net_text_setup()} bind:box={netBox} />{/if}

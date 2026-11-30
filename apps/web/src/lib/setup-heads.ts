@@ -1,10 +1,8 @@
 /**
  * Heading and intro of every setup step in every language, for the space the
  * shell keeps for them on desktop: the step overview below them stays in the
- * same place on every step and in both languages. An intro is three parts,
- * the middle one bold (the administrator's email on the password step). The
- * password step comes twice: with the email so far and with the placeholder
- * address, so the space is there before the email is typed.
+ * same place on every step and in both languages. No intro holds anything
+ * typed, so the space never changes while typing.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/setup-heads.ts`).
  */
@@ -12,18 +10,14 @@ import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 
-export function setupHeads(app: string, email: string): StepHead[] {
+/** Largest size of the multi-factor step's heading in `cqi` of its column (the other steps: 13.7). */
+export const MFA_TITLE_CQI = 11.2;
+
+export function setupHeads(app: string): StepHead[] {
   return locales.flatMap((locale) => {
     const o = { locale };
     const plain = (text: string): IntroParts => [text, '', ''];
-    const before = m.setup_pw_intro_before({}, o);
-    const mails = [...new Set([m.setup_email_placeholder({}, o), email].filter(Boolean))];
     return [
-      {
-        title: m.setup_welcome_title({ app }, o),
-        long: plain(m.setup_welcome_intro({ app }, o)),
-        short: plain(m.setup_welcome_intro_short({}, o)),
-      },
       {
         title: m.setup_token_title({ app }, o),
         long: plain(m.setup_token_intro({}, o)),
@@ -34,13 +28,15 @@ export function setupHeads(app: string, email: string): StepHead[] {
         long: plain(m.setup_admin_intro({}, o)),
         short: plain(m.setup_admin_intro_short({ app }, o)),
       },
-      ...mails.map((mail) => ({
+      {
         title: m.setup_pw_title({}, o),
-        long: [before, mail, m.setup_pw_intro_after({}, o)] as const,
-        short: [before, mail, m.setup_pw_intro_after_short({}, o)] as const,
-      })),
+        long: plain(m.setup_pw_intro({}, o)),
+        short: plain(m.setup_pw_intro_short({}, o)),
+      },
       {
         title: m.setup_mfa_title({}, o),
+        // Never breaks inside a word: "Authentifizierung" fits one line of the column.
+        cqi: MFA_TITLE_CQI,
         long: plain(m.setup_mfa_intro({}, o)),
         short: plain(m.setup_mfa_intro_short({}, o)),
       },

@@ -81,9 +81,6 @@ test('setup with the mandatory authenticator app', async ({ browser }) => {
   const page = await newPage(await newContext(browser, { view: 'desktop', theme: 'light' }));
   await page.goto('/');
   await expect(page).toHaveURL(/\/setup$/);
-  await state(page, 'Welcome to Roedy Hub');
-  await button(page, 'Get started').click();
-
   await state(page, 'Set up Roedy Hub', 'setup token');
   await page.locator('#su-token').fill(env.setupToken);
   await button(page, 'Continue').click();
@@ -98,10 +95,11 @@ test('setup with the mandatory authenticator app', async ({ browser }) => {
   await page.locator('#su-pw2').fill(admin.password);
   await button(page, 'Continue').click();
 
-  // The authenticator app: the key shown next to the QR code, a code from it.
+  // The authenticator app: the key shown next to the QR code, the app's name, a code from it.
   await state(page, MFA, 'authenticator app');
   const key = (await page.locator('.key-value').innerText()).replace(/\s/g, '');
   expect(key).toMatch(/^[A-Z2-7]{16,}$/);
+  await page.locator('#su-app').fill('Test phone');
   await page.locator('#su-otp').fill(totp(key));
   admin.app = new Authenticator(key);
 
@@ -111,10 +109,10 @@ test('setup with the mandatory authenticator app', async ({ browser }) => {
   await button(page, 'Continue').click();
 
   await state(page, 'All set?');
+  await expect(page.getByRole('list', { name: 'Your details' })).toContainText('Test phone');
   await button(page, 'Finish setup').click();
-  await state(page, 'Welcome, Alex');
 
-  // Signed in right away: the home page without apps yet.
+  // Signed in right away (no done screen): the home page without apps yet.
   await expect(page).toHaveURL(`${env.url}/`);
   await state(page, 'Hello, Alex', 'home page without apps');
   await expect(page.getByText('Add your first app')).toBeVisible();

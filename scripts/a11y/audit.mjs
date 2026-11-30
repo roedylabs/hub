@@ -155,16 +155,17 @@ async function setupStep(page, n) {
     'su-email': 'alex@example.com',
     'su-pw': PASSWORD,
     'su-pw2': PASSWORD,
+    'su-app': 'iPhone',
     'su-otp': '123456',
   };
   for (let guard = 0; guard < 12; guard++) {
-    const label =
-      (await page
-        .locator('.bars')
-        .first()
-        .getAttribute('aria-label')
-        .catch(() => null)) ?? '';
-    const at = Number(/Step (\d)/.exec(label)?.[1] ?? 0);
+    // The step bars (one column, mobile), or the current step of the overview on the side panel (two columns).
+    const at = await page.evaluate(() => {
+      const bars = /Step (\d)/.exec(document.querySelector('.bars')?.getAttribute('aria-label') ?? '');
+      if (bars) return Number(bars[1]);
+      const li = document.querySelector('ol.overview li[aria-current="step"]');
+      return li?.parentElement ? [...li.parentElement.children].indexOf(li) + 1 : 0;
+    });
     if (at === n) return;
     if (at > n || !at) throw new Error(`setup: step ${n} not reached (at ${at})`);
     for (const [id, value] of Object.entries(values)) {
@@ -183,20 +184,42 @@ async function setupStep(page, n) {
 const gateway = (code) => ({ id: `gateway ${code}`, path: '/mail/', opts: mock(), gateway: code });
 
 const SCENARIOS = [
-  ...[1, 2, 3, 4, 5, 6, 7].map((n) => ({
+  ...[1, 2, 3, 4, 5, 6].map((n) => ({
     id: `setup step ${n}`,
     path: '/setup',
     opts: mock({ setup: true, routes: setupApi }),
     prepare: (page) => setupStep(page, n),
   })),
   {
-    id: 'setup done',
+    id: 'setup token invalid',
+    path: '/setup',
+    opts: mock({
+      setup: true,
+      routes: { 'POST setup/token': { status: 422, body: { error: 'invalid_token', remaining: 4 } } },
+    }),
+    prepare: async (page) => {
+      await fill(page, '#su-token', 'ABCD-EFGH-JKLM');
+      await submit(page);
+      await page.locator('#su-token-err').waitFor();
+    },
+  },
+  {
+    id: 'setup key not created',
+    path: '/setup',
+    opts: mock({ setup: true, routes: { ...setupApi, 'POST setup/totp': { status: 500, body: {} } } }),
+    prepare: async (page) => {
+      await setupStep(page, 4);
+      await page.locator('#su-key-alert').waitFor();
+    },
+  },
+  {
+    id: 'setup no connection',
     path: '/setup',
     opts: mock({ setup: true, routes: setupApi }),
     prepare: async (page) => {
-      await setupStep(page, 7);
-      await submit(page);
-      await page.getByText('Welcome, Alex').waitFor();
+      await page.locator('#su-token').waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.getByRole('alertdialog').waitFor();
     },
   },
   { id: 'login', path: '/login', opts: mock() },
