@@ -53,8 +53,11 @@ impl Setup {
     }
 
     async fn verify(&self, code: &str) -> Reply {
-        self.post("/setup/totp/verify", json!({ "code": code }))
-            .await
+        self.post(
+            "/setup/totp/verify",
+            json!({ "code": code, "name": "iPhone" }),
+        )
+        .await
     }
 
     /// The administrator's authenticator app, set up and confirmed: secret and
@@ -147,7 +150,10 @@ async fn the_steps_need_the_token() {
     let s = setup().await;
     for (path, body) in [
         ("/setup/totp", json!({ "email": EMAIL })),
-        ("/setup/totp/verify", json!({ "code": "123456" })),
+        (
+            "/setup/totp/verify",
+            json!({ "code": "123456", "name": "iPhone" }),
+        ),
         ("/setup/complete", complete_body()),
     ] {
         let reply = s.post_from(CLIENT, path, None, body.clone()).await;
@@ -214,9 +220,13 @@ async fn five_wrong_codes_lock_the_verification() {
     let s = setup().await;
     let secret = s.enroll(EMAIL).await;
     let wrong = wrong_code(&secret);
-    for _ in 0..5 {
-        assert_eq!(s.verify(&wrong).await.error(), "invalid_code");
+    for remaining in (1..5).rev() {
+        let reply = s.verify(&wrong).await;
+        assert_eq!(reply.error(), "invalid_code");
+        assert_eq!(reply.json()["remaining"], remaining);
     }
+    // The fifth wrong code locks at once.
+    assert_eq!(s.verify(&wrong).await.status, StatusCode::TOO_MANY_REQUESTS);
     let reply = s.verify(&code(&secret, 0)).await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     // A new enrollment does not lift the lock.
@@ -228,6 +238,39 @@ async fn five_wrong_codes_lock_the_verification() {
 }
 
 #[tokio::test]
+async fn an_invalid_app_name_uses_up_no_attempt() {
+    let s = setup().await;
+    let secret = s.enroll(EMAIL).await;
+    let wrong = wrong_code(&secret);
+    for (name, error) in [(" ", "required"), ("iPhone (privat)", "invalid")] {
+        for _ in 0..5 {
+            let reply = s
+                .post("/setup/totp/verify", json!({ "code": wrong, "name": name }))
+                .await;
+            assert_eq!(
+                reply.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{}",
+                reply.body
+            );
+            assert_eq!(
+                reply.json()["fields"]["name"]["code"],
+                error,
+                "{}",
+                reply.body
+            );
+        }
+    }
+    let long = "x".repeat(65);
+    let reply = s
+        .post("/setup/totp/verify", json!({ "code": wrong, "name": long }))
+        .await;
+    assert_eq!(reply.json()["fields"]["name"]["code"], "too_long");
+    // Not locked: none of them was an attempt.
+    assert_eq!(s.verify(&code(&secret, 0)).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn completion_needs_a_confirmed_enrollment_for_the_address() {
     let s = setup().await;
     assert_eq!(s.complete().await.error(), "totp_required");
@@ -236,7 +279,10 @@ async fn completion_needs_a_confirmed_enrollment_for_the_address() {
     // Confirmed for another address.
     s.enroll("eva@example.com").await;
     let reply = s
-        .post("/setup/totp/verify", json!({ "code": code(&secret, 0) }))
+        .post(
+            "/setup/totp/verify",
+            json!({ "code": code(&secret, 0), "name": "iPhone" }),
+        )
         .await;
     assert_eq!(reply.error(), "invalid_code", "the secret was replaced");
     let other = s.enroll("eva@example.com").await;
@@ -319,8 +365,8 @@ async fn completion_creates_and_signs_in_the_administrator() {
         .await;
     let devices = devices.json();
     assert_eq!(devices["devices"].as_array().unwrap().len(), 1);
-    // The default name in the administrator's language.
-    assert_eq!(devices["devices"][0]["name"], "Authenticator-App");
+    // The name given with the confirmation.
+    assert_eq!(devices["devices"][0]["name"], "iPhone");
     assert_eq!(devices["recovery"]["unused"], 10);
 
     // Token and enrollment are gone, every step answers `setup_done`.

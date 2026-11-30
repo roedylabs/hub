@@ -25,6 +25,8 @@ export interface StepHead {
   title: string;
   long: IntroParts;
   short: IntroParts;
+  /** Largest heading size in `cqi` of its column (default 13.7; a long word that must not break needs less). */
+  cqi?: number;
 }
 
 export const MOBILE_MAX = 520;
@@ -229,7 +231,7 @@ export const MOB_LEVELS: readonly MobLevel[] = [
   { h1: '24px', gap: '14px', gapM: '12px', gapF: '12px', cpad: '18px 14px 16px', intro: 'none' },
 ];
 
-/** Desktop levels of the result screens (the setup's done screen, sign-in and invitation results). */
+/** Desktop levels of the result screens (sign-in and invitation results). */
 export const DONE_LEVELS: readonly DoneLevel[] = [
   {
     h1: '44px',

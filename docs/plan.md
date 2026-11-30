@@ -196,9 +196,14 @@ Routes: `/` (home page), `/login` (+ `forgot`, `reset/[token]`), `/setup`,
 `apps/[slug]`, `audit-log`, `branding`, `organization`, `email`), 403 and
 error pages for the gateway. SvelteKit's asset directory is `/_hub/`.
 
-Design: sign-in, setup and invitation follow the new "Roedy Mail" design
-(`.design-live/Sign-in`, `Setup`, `Invitation` in `../mail`); account and
-administration the current Roedy Mail app. The home page has no design yet; it
+Design: the setup follows the "Roedy Hub" design canvas, page "Setup" (six
+steps: setup token, administrator, password, multi-factor authentication with
+the authenticator app's name, recovery codes, review; language and theme as
+buttons in the frame on every step, no welcome and no done screen; plain
+messages under the fields; a tinted side panel with the step overview in two
+columns). Sign-in and invitation follow the new "Roedy Mail" design
+(`.design-live/Sign-in`, `Invitation` in `../mail`) until their pages in the
+canvas are built; account and administration the current Roedy Mail app. The home page has no design yet; it
 is built plainly with the tokens first and finished once there is a draft.
 
 ## 6. Milestones
@@ -729,7 +734,7 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       `scripts/e2e.sh --pair` and stops everything again. The browser trusts only the
       test certificate (`--ignore-certificate-errors-spki-list`), Node gets it
       as `NODE_EXTRA_CA_CERTS`; no TLS check is switched off. One serial flow:
-      `308` from plain HTTP and HSTS; the setup's seven steps with the code
+      `308` from plain HTTP and HSTS; the setup's six steps with the code
       from the shown key (desktop, light); sign-in with password and code and
       `next` (mobile, dark); Administration › Apps › Add, the pairing code,
       the example paired and online, its details (desktop, dark); the tile
