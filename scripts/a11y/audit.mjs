@@ -499,7 +499,8 @@ function invitation() {
       { 'POST invites/x/accept': { status: 503, body: { error: 'maintenance' } } },
       async (page) => {
         await submit(page);
-        await page.getByText('Maintenance is under way').first().waitFor();
+        // The slot holds a hidden copy of the sentence for its height: the visible one.
+        await page.getByText('Maintenance is under way').filter({ visible: true }).first().waitFor();
       },
     ),
     step('no connection', 1, {}, async (page) => {
