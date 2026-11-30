@@ -28,6 +28,7 @@ export const HOME_APPS = [
     url: '/mail/',
     icon: iconUrl('mail'),
     status: 'online',
+    search: true,
   },
   {
     slug: 'calendar',
@@ -36,6 +37,7 @@ export const HOME_APPS = [
     url: '/calendar/',
     icon: iconUrl('calendar'),
     status: 'online',
+    search: true,
   },
   {
     slug: 'notes',
@@ -44,6 +46,7 @@ export const HOME_APPS = [
     url: '/notes/',
     icon: iconUrl('notes'),
     status: 'offline',
+    search: false,
   },
 ];
 
@@ -72,6 +75,8 @@ const paired = (slug, name, description, over = {}) => ({
   icon: iconUrl(slug),
   roles: roles(description),
   access_default: 'all',
+  enabled: true,
+  disabled_at: null,
   position: 0,
   health: 'online',
   health_at: at(0.01),

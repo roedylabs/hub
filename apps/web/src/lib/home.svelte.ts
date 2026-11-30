@@ -12,14 +12,18 @@
  * The list loads again when the tab becomes visible again (an app may have
  * come back online or access may have changed), quietly: a failure then
  * keeps the tiles. Only the latest request writes; nothing after `dispose`.
+ * Without an answer at all (no connection) the page calls `offline` – the
+ * page shows "No connection" over everything – instead of the load card;
+ * "Try again" of the card keeps it and shows "Loading …" on its button.
+ * What loaded is handed to the header's apps menu and the search (`myApps`).
  *
- * The page has no design yet (docs/plan.md › Web app): it is built plainly
- * with the tokens.
+ * Design: canvas "Startseite".
  */
-import { api, loadFailText, Loading } from '@roedy/ui';
+import { api, loadFailText, Loading, NetworkError } from '@roedy/ui';
 import { appName, type AdminApp, type HomeApp } from '#lib/apps.ts';
 import { normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 export type HomeStatus = 'loading' | 'ready' | 'failed';
@@ -29,6 +33,8 @@ export class HomePage {
   status = $state<HomeStatus>('loading');
   /** Reason the first load failed (text of the card). */
   failure = $state('');
+  /** "Try again" of the card is running. */
+  retrying = $state(false);
   readonly loading = new Loading();
   /** Administrators: names of the apps waiting for pairing (`admin/apps`); otherwise empty. */
   pending = $state<string[]>([]);
@@ -38,6 +44,12 @@ export class HomePage {
   #seq = 0;
   #adminSeq = 0;
   #disposed = false;
+  #offline: () => void;
+
+  /** `offline`: a request got no answer (no connection). */
+  constructor(hooks: { offline?: () => void } = {}) {
+    this.#offline = hooks.offline ?? (() => {});
+  }
 
   /** First load: the tiles and, for administrators, the apps of the administration. */
   start(): void {
@@ -53,8 +65,14 @@ export class HomePage {
       if (seq !== this.#seq || this.#disposed) return;
       this.apps = apps;
       this.status = 'ready';
+      myApps.set(apps);
     } catch (error) {
-      if (seq !== this.#seq || this.#disposed || this.status === 'ready') return;
+      if (seq !== this.#seq || this.#disposed) return;
+      if (error instanceof NetworkError) {
+        this.#offline();
+        return;
+      }
+      if (this.status === 'ready') return;
       this.failure = loadFailText(error);
       this.status = 'failed';
     }
@@ -79,10 +97,15 @@ export class HomePage {
     if (session.isAdmin) void this.#loadAdmin();
   }
 
-  /** "Try again" of the card. */
+  /** "Try again" of the card: the card stays until the answer. */
   async retry(): Promise<void> {
-    this.status = 'loading';
-    await this.load();
+    if (this.retrying) return;
+    this.retrying = true;
+    try {
+      await this.load();
+    } finally {
+      this.retrying = false;
+    }
   }
 
   dispose(): void {
@@ -109,13 +132,14 @@ export interface HomeValues {
   emptyTitle: string;
   emptyText: string;
   /** Administrators: to Administration › Apps from the empty state. */
-  emptyAction: { label: string; onClick: () => void } | null;
-  /** Administrators while apps wait for pairing. */
-  pendingHint: { text: string; label: string; onClick: () => void } | null;
+  emptyAction: { label: string; href: string; onClick: () => void } | null;
+  /** Administrators while apps wait for pairing (with the tiles or the empty state). */
+  pendingHint: { text: string; label: string; href: string; onClick: () => void } | null;
 }
 
 export interface HomeContext {
-  /** Administration › Apps. */
+  /** Administration › Apps: its address and the app's navigation to it. */
+  appsHref: string;
   openApps: () => void;
 }
 
@@ -140,12 +164,13 @@ export function homeValues(p: HomePage, ctx: HomeContext): HomeValues {
     empty,
     emptyTitle: noApps ? m.home_empty_admin_title() : m.home_empty_title(),
     emptyText: !admin ? m.home_empty_text() : noApps ? m.home_empty_admin_text() : m.home_empty_access_text(),
-    emptyAction: admin && empty ? { label: m.home_open_apps(), onClick: ctx.openApps } : null,
+    emptyAction: admin && empty ? { label: m.home_open_apps(), href: ctx.appsHref, onClick: ctx.openApps } : null,
     pendingHint:
-      admin && n > 0
+      admin && n > 0 && p.status === 'ready'
         ? {
             text: n === 1 ? m.home_pending_one({ name: p.pending[0] ?? '' }) : m.home_pending_many({ n }),
             label: m.home_pending_go(),
+            href: ctx.appsHref,
             onClick: ctx.openApps,
           }
         : null,

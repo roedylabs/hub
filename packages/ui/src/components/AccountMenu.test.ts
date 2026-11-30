@@ -2,20 +2,9 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AccountMenu from './AccountMenu.svelte';
-import { hideTooltip, TIP_DELAY, TIP_FADE } from '../actions/tooltip.ts';
+import { hideTooltip } from '../actions/tooltip.ts';
 import { ui } from '../state/ui.svelte.ts';
 import type { AccountMenuValues } from '../shell.ts';
-
-async function tipOf(el: Element): Promise<string | undefined> {
-  vi.useFakeTimers();
-  await fireEvent.pointerEnter(el, { pointerType: 'mouse' });
-  vi.advanceTimersByTime(TIP_DELAY);
-  const text = ui.tip?.text;
-  await fireEvent.pointerLeave(el, { pointerType: 'mouse' });
-  vi.advanceTimersByTime(TIP_FADE + TIP_DELAY);
-  vi.useRealTimers();
-  return text;
-}
 
 afterEach(() => {
   hideTooltip();
@@ -34,17 +23,10 @@ function values(patch: Partial<AccountMenuValues> = {}): AccountMenuValues {
       { label: 'Dark', icon: 'ti-moon', on: true, onClick: () => {} },
     ],
     langSeg: [
-      {
-        id: 'system',
-        code: '',
-        name: 'System',
-        label: 'System – Browser: English',
-        on: false,
-        onClick: () => {},
-      },
       { id: 'de', code: 'DE', name: 'Deutsch', label: 'DE Deutsch', on: true, onClick: () => {} },
       { id: 'en', code: 'EN', name: 'English', label: 'EN English', on: false, onClick: () => {} },
     ],
+    accountHref: '/account/profile',
     openAccountSettings: () => {},
     logout: () => {},
     ...patch,
@@ -59,9 +41,7 @@ describe('account menu', () => {
     const v = values({ logout, openAccountSettings });
     v.modeSeg[0]!.onClick = light;
     const english = vi.fn();
-    v.langSeg[2]!.onClick = english;
-    const system = vi.fn();
-    v.langSeg[0]!.onClick = system;
+    v.langSeg[1]!.onClick = english;
     const { getAllByRole, getByRole, getByText, queryByRole } = render(AccountMenu, { ...v, id: 'account-pop' });
     // Named group behind the avatar instead of `role="menu"` (disclosure pattern).
     const pop = getByRole('group', { name: 'Doe, Jane' });
@@ -82,29 +62,47 @@ describe('account menu', () => {
     expect(getByRole('radio', { name: 'DE Deutsch' })).toBeChecked();
     await fireEvent.click(en);
     expect(english).toHaveBeenCalled();
-    // "System" first, icon only: named with the browser's language, no `lang` of its own.
-    const radios = getAllByRole('radio').slice(2);
-    expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual([
-      'System – Browser: English',
-      'DE Deutsch',
-      'EN English',
-    ]);
-    expect(radios[0]).toHaveTextContent('');
-    expect(radios[0]!.querySelector('.tabler-icon-world')).not.toBeNull();
-    expect(await tipOf(radios[0]!)).toBe('System');
-    expect(radios[0]).not.toHaveAttribute('lang');
-    expect(radios[0]).not.toBeChecked();
-    await fireEvent.click(radios[0]!);
-    expect(system).toHaveBeenCalled();
-    await fireEvent.click(getByRole('button', { name: 'Manage account' }));
+    // The codes only, in this order.
+    expect(
+      getAllByRole('radio')
+        .slice(2)
+        .map((r) => r.getAttribute('aria-label')),
+    ).toEqual(['DE Deutsch', 'EN English']);
+    expect(getByText('Appearance')).toBeInTheDocument();
+    // "Manage account" is a link the app opens itself; a modifier click is the browser's.
+    const manage = getByRole('link', { name: 'Manage account' });
+    expect(manage).toHaveAttribute('href', '/account/profile');
+    await fireEvent.click(manage, { ctrlKey: true });
+    expect(openAccountSettings).not.toHaveBeenCalled();
+    await fireEvent.click(manage);
     expect(openAccountSettings).toHaveBeenCalled();
+    // No administration or settings rows on the desktop: the header has them.
+    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
+    expect(queryByRole('link', { name: 'Settings' })).toBeNull();
     await fireEvent.click(getByRole('button', { name: 'Sign out' }));
     expect(logout).toHaveBeenCalled();
   });
 
-  it('shows the content without a popover on mobile', () => {
-    const { queryByRole, getByRole } = render(AccountMenu, values({ isMobile: true }));
+  it('shows the content without a popover on mobile, with administration and settings first', async () => {
+    const openAdmin = vi.fn();
+    const openSettings = vi.fn();
+    const { queryByRole, getByRole, getAllByRole } = render(
+      AccountMenu,
+      values({ isMobile: true, adminHref: '/admin/users', openAdmin, settingsHref: '/account/profile', openSettings }),
+    );
     expect(queryByRole('group', { name: 'Doe, Jane' })).toBeNull();
     expect(getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    const links = getAllByRole('link').map((l) => l.textContent?.trim());
+    expect(links).toEqual(['Manage account', 'Administration', 'Settings']);
+    await fireEvent.click(getByRole('link', { name: 'Administration' }));
+    expect(openAdmin).toHaveBeenCalled();
+    await fireEvent.click(getByRole('link', { name: 'Settings' }));
+    expect(openSettings).toHaveBeenCalled();
+  });
+
+  it('leaves the administration out for users', () => {
+    const { queryByRole } = render(AccountMenu, values({ isMobile: true, settingsHref: '/x', openSettings: () => {} }));
+    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
+    expect(queryByRole('link', { name: 'Settings' })).not.toBeNull();
   });
 });

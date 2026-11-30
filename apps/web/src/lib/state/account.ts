@@ -12,6 +12,9 @@ import { push } from '#lib/push.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
+import { forgetRecent } from '#lib/search.svelte.ts';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
+import { hubSearch } from '#lib/state/search.svelte.ts';
 
 /**
  * After a new session (sign-in, invitation accepted, setup): first the settings (the account's theme), then the
@@ -43,12 +46,15 @@ session.onEnd((next) => {
   if (next) void loadSignedIn();
 });
 
-/** Discards the account's state: toasts, settings and the account. */
+/** Discards the account's state: toasts, settings, the apps, the search and its recent searches, and the account. */
 export function forgetAccount(): void {
   ui.reset();
   guest.reset();
   prefs.reset();
   push.reset();
+  myApps.reset();
+  hubSearch.clear();
+  forgetRecent();
   session.forget();
   // Other tabs of the same account ask the server and discard their state as well.
   session.announce();

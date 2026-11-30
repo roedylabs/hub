@@ -28,6 +28,10 @@ export const MODES = {
     '--warn': '#9a5d0a',
     '--star': '#a77000',
     '--okfg': '#3a7a41',
+    /** The "online" dot on the avatar, always with a ring; fixed, never the status on its own. */
+    '--online': '#5fbf73',
+    /** Error text (sign-out, messages under fields): 6.6:1 on --surface. */
+    '--errfg': '#a3344a',
     '--sh1': '0 1px 2px rgba(60,35,10,0.06), 0 4px 12px -2px rgba(60,35,10,0.07)',
     '--sh2': '0 2px 4px rgba(60,35,10,0.04), 0 24px 56px -16px rgba(60,35,10,0.2)',
     '--sh3': '0 2px 6px rgba(60,35,10,0.06), 0 40px 90px -24px rgba(60,35,10,0.38)',
@@ -52,6 +56,8 @@ export const MODES = {
     '--warn': '#eec27c',
     '--star': '#e3a93a',
     '--okfg': '#94c48d',
+    '--online': '#5fbf73',
+    '--errfg': '#f5abb9',
     '--sh1': '0 1px 2px rgba(0,0,0,0.3), 0 4px 12px -2px rgba(0,0,0,0.25)',
     '--sh2': '0 2px 4px rgba(0,0,0,0.25), 0 24px 56px -16px rgba(0,0,0,0.55)',
     '--sh3': '0 2px 6px rgba(0,0,0,0.3), 0 40px 90px -24px rgba(0,0,0,0.7)',

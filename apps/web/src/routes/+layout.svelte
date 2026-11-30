@@ -61,6 +61,7 @@
     setInMain,
     SettingsNav,
     Sheet,
+    TabBar,
     themeOf,
     type TipState,
     Toast,
@@ -73,6 +74,8 @@
   // Defines `<roedy-notification-bell>`, the bell the apps get from the frame.
   import '../frame/bell.ts';
   import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
+  import HubSearchField from '#lib/components/search/HubSearchField.svelte';
+  import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
   import { langChoices } from '#lib/language.ts';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
   import { logout } from '#lib/logout.ts';
@@ -96,6 +99,8 @@
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
   import { guest } from '#lib/state/guest.svelte.ts';
+  import { myApps } from '#lib/state/my-apps.svelte.ts';
+  import { hubSearch } from '#lib/state/search.svelte.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -352,7 +357,66 @@
     showAdmin: session.isAdmin,
     adminOn: section === 'admin',
     settingsOn: section === 'account',
+    adminHref: resolve(FIRST_PAGE.admin),
+    settingsHref: resolve(FIRST_PAGE.account),
+    appsOpen: ui.menu === 'apps',
+    apps: myApps.apps.map((a) => ({
+      slug: a.slug,
+      name: a.name,
+      url: a.url,
+      icon: a.icon,
+      offline: a.status === 'offline',
+    })),
   });
+
+  /** The apps menu: its apps, fresh when it opens. */
+  function toggleApps() {
+    if (ui.menu !== 'apps') void myApps.load();
+    ui.toggleMenu('apps');
+  }
+
+  /** The brand: home; on the home page itself back to its top. */
+  function brandHome() {
+    if (path === HOME_PATH) {
+      ui.closeMenu();
+      scroller?.scrollTo({ top: 0, behavior: 'smooth' });
+    } else go(HOME);
+  }
+
+  // The search is the signed-in user's: closed and empty on every other page.
+  $effect(() => {
+    void path;
+    untrack(() => {
+      hubSearch.close();
+      if (hubSearch.screen) hubSearch.closeScreen();
+    });
+  });
+  $effect(() => () => hubSearch.dispose());
+
+  let searchInput = $state<HTMLInputElement | undefined>();
+
+  /** "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "," the settings. */
+  function onShortcut(event: KeyboardEvent) {
+    if (!(shell || home) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
+      return;
+    if (ui.confirm || pageDialog) return;
+    if (event.key === '/') {
+      if (!ui.isMobile && searchInput) {
+        event.preventDefault();
+        ui.closeMenu();
+        searchInput.focus();
+      } else if (ui.isMobile && home) {
+        event.preventDefault();
+        ui.closeMenu();
+        hubSearch.screen = true;
+      }
+    } else if (event.key === ',') {
+      event.preventDefault();
+      go(resolve(FIRST_PAGE.account));
+    }
+  }
 
   const account: AccountMenuValues = $derived({
     isMobile: ui.isMobile,
@@ -372,9 +436,14 @@
         if (prefs.values.mode !== mode) prefs.set({ mode });
       },
     })),
-    langSeg: langChoices(prefs.values.lang, prefs.browserLang, (patch) => prefs.set(patch)),
+    // The menu offers the codes only; "System" stays a choice under Settings › Language.
+    langSeg: langChoices(prefs.values.lang, prefs.browserLang, (patch) => prefs.set(patch)).filter((l) => l.code),
+    accountHref: resolve('/account/profile'),
     openAccountSettings: () => go(resolve('/account/profile')),
+    adminHref: resolve(FIRST_PAGE.admin),
     openAdmin: ui.isMobile && session.isAdmin ? () => go(resolve(FIRST_PAGE.admin)) : undefined,
+    settingsHref: resolve(FIRST_PAGE.account),
+    openSettings: ui.isMobile ? () => go(resolve(FIRST_PAGE.account)) : undefined,
     logout: () => void logout(),
   });
 
@@ -424,6 +493,7 @@
 
 <svelte:document onmousedown={onDocDown} onchange={onNoticesChange} />
 <svelte:window onkeydown={onKey} />
+<svelte:body onkeydown={onShortcut} />
 
 <!-- Page content; administration without admin rights "Access denied". -->
 {#snippet content()}
@@ -437,6 +507,8 @@
 {#snippet notices()}
   {#if noticeBar}<roedy-notice-bar theme={ui.dark ? 'dark' : 'light'}></roedy-notice-bar>{/if}
 {/snippet}
+
+{#snippet search()}<HubSearchField s={hubSearch} bind:input={searchInput} />{/snippet}
 
 {#snippet bell()}<roedy-notification-bell theme={ui.dark ? 'dark' : 'light'} lang={prefs.lang}
   ></roedy-notification-bell>{/snippet}
@@ -494,11 +566,14 @@
       <Header
         {...header}
         {accountPop}
+        {search}
         tools={bell}
-        goHome={() => go(HOME)}
+        homeHref={HOME}
+        goHome={brandHome}
         openAdmin={() => go(resolve(FIRST_PAGE.admin))}
         openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
         toggleAccount={() => ui.toggleMenu('account')}
+        {toggleApps}
       />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
@@ -506,7 +581,7 @@
         {#if !forbidden}<SettingsNav {...settingsNav} />{/if}
       {:else if panelList}
         <!-- The area's list: brand (home) and avatar (account menu with sign-out and, for administrators, administration). -->
-        <Header {...header} tools={bell} goHome={() => go(HOME)} openAccountSheet={() => ui.toggleMenu('account')} />
+        <Header {...header} tools={bell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
       {:else}
         <header class="m-back">
           <button type="button" onclick={panelBack}>
@@ -557,18 +632,41 @@
       <Header
         {...header}
         {accountPop}
+        {search}
         tools={bell}
-        goHome={() => go(HOME)}
+        homeHref={HOME}
+        goHome={brandHome}
         openAdmin={() => go(resolve(FIRST_PAGE.admin))}
         openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
         toggleAccount={() => ui.toggleMenu('account')}
+        {toggleApps}
       />
-    {:else}
-      <Header {...header} tools={bell} goHome={() => go(HOME)} openAccountSheet={() => ui.toggleMenu('account')} />
+    {:else if !hubSearch.screen}
+      <Header {...header} tools={bell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
     {/if}
+    <!-- The phone's search screen takes the page's place in the one `main`. -->
     <main class="home no-scrollbar" bind:this={scroller} {@attach !ui.isMobile && scrollbar}>
-      {@render children()}
+      {#if ui.isMobile && hubSearch.screen}<HubSearchScreen s={hubSearch} />{:else}{@render children()}{/if}
     </main>
+    {#if ui.isMobile && !hubSearch.screen}
+      <TabBar
+        label={m.tabs_label()}
+        tabs={[
+          { id: 'home', label: m.tab_home(), icon: 'ti-home', current: true, onClick: brandHome },
+          {
+            id: 'search',
+            label: m.tab_search(),
+            icon: 'ti-search',
+            current: false,
+            onClick: () => {
+              ui.closeMenu();
+              hubSearch.screen = true;
+            },
+          },
+          { id: 'more', label: m.tab_more(), icon: 'ti-dots', current: false, onClick: () => ui.toggleMenu('account') },
+        ]}
+      />
+    {/if}
     {#if sheet === 'account'}
       <Sheet label={session.userName} onclose={() => ui.closeMenu()}>
         <AccountMenu {...account} />

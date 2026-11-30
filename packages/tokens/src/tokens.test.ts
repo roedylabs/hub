@@ -116,6 +116,16 @@ describe('flag star', () => {
 });
 
 describe('success text', () => {
+  it('defines the online dot the same in both modes', () => {
+    expect(MODES.light['--online']).toBe('#5fbf73');
+    expect(MODES.dark['--online']).toBe('#5fbf73');
+  });
+
+  it('defines the error text per mode, as the guest pages have it', () => {
+    expect(MODES.light['--errfg']).toBe('#a3344a');
+    expect(MODES.dark['--errfg']).toBe('#f5abb9');
+  });
+
   it('defines --okfg per mode: a dark green in light, sage in dark (4.5:1 on the surfaces)', () => {
     expect(MODES.light['--okfg']).toBe('#3a7a41');
     expect(MODES.dark['--okfg']).toBe(ACCENTS.sage.base);

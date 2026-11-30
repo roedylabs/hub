@@ -6,8 +6,8 @@
  * type-checked.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/shell.ts`), trimmed to the
- * shared shell: no search, notifications, apps menu, sidebar, folders, tags or
- * banners. The palette's commands and the shortcut list come from the app; the
+ * shared shell: no notifications, sidebar, folders, tags or banners (the search
+ * across apps is the hub's own, `apps/web`). The palette's commands and the shortcut list come from the app; the
  * palette's keyboard (`paletteKey`) is Mail's `onPalKey` from its layout.
  */
 import { texts } from './i18n.ts';
@@ -36,6 +36,24 @@ export interface HeaderValues {
   adminOn: boolean;
   /** Settings (`/account/…`) currently open. */
   settingsOn: boolean;
+  /** Addresses of the administration and the settings: the toolbar's links. */
+  adminHref: string;
+  settingsHref: string;
+  /** Desktop: the apps menu (Roedy Hub first, then the user's apps) is open. */
+  appsOpen?: boolean;
+  /** The user's apps in the apps menu. */
+  apps?: AppsMenuItem[];
+}
+
+/** An app in the apps menu (`GET /api/v1/apps`). */
+export interface AppsMenuItem {
+  slug: string;
+  name: string;
+  /** `/<slug><home>`: the app opens in this tab. */
+  url: string;
+  /** Address of the app's icon. */
+  icon: string;
+  offline: boolean;
 }
 
 export interface HeaderActions {
@@ -47,6 +65,8 @@ export interface HeaderActions {
   toggleAccount?: () => void;
   /** Mobile: the account menu as a sheet. */
   openAccountSheet?: () => void;
+  /** Desktop: the apps menu below its button. */
+  toggleApps?: () => void;
 }
 
 // --- Settings navigation ---
@@ -94,14 +114,14 @@ export interface ModeSegment {
   onClick: () => void;
 }
 
-/** Language in the account menu's segment: `system` shows `ti-world` instead of a code. */
+/** Language in the account menu's segment, by its code. */
 export interface LangSegment {
   id: string;
-  /** Code on the segment ("DE"); empty for "System". */
+  /** Code on the segment ("DE"). */
   code: string;
-  /** Name in the language itself ("Deutsch"); the tooltip of "System". */
+  /** Name in the language itself ("Deutsch"). */
   name: string;
-  /** Name for screen readers ("EN English", "System – Browser: English"). */
+  /** Name for screen readers ("EN English"). */
   label: string;
   on: boolean;
   onClick: () => void;
@@ -115,9 +135,15 @@ export interface AccountMenuValues {
   modeSeg: ModeSegment[];
   /** Languages like on the page Settings › Language. */
   langSeg: LangSegment[];
+  /** "Manage account": its address and the app's navigation to it. */
+  accountHref: string;
   openAccountSettings: () => void;
   /** "Administration" (only for administrators, on mobile where the header has no shield). */
+  adminHref?: string;
   openAdmin?: (() => void) | undefined;
+  /** "Settings" (on mobile, where the header has no gear). */
+  settingsHref?: string;
+  openSettings?: (() => void) | undefined;
   logout: () => void;
 }
 

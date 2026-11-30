@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdminApp, HomeApp } from '#lib/apps.ts';
 import { HomePage, homeValues } from '#lib/home.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 
 const MAIL: HomeApp = {
@@ -11,16 +12,18 @@ const MAIL: HomeApp = {
   url: '/mail/',
   icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
   status: 'online',
+  search: false,
 };
 const NOTES: HomeApp = { ...MAIL, slug: 'notes', name: 'Notes', description: 'Shared notes', url: '/notes/' };
 
 const admin = (slug: string, state: 'pending' | 'paired', name?: string) =>
   ({ slug, state, name: name ? { en: name, de: name } : null }) as unknown as AdminApp;
 
-const ctx = { openApps: vi.fn() };
+const ctx = { appsHref: '/admin/apps', openApps: vi.fn() };
 
 afterEach(() => {
   resetSignedIn();
+  myApps.reset();
   ctx.openApps.mockClear();
 });
 
@@ -88,7 +91,7 @@ describe('home page', () => {
       'GET admin/apps': [{ body: { apps: [admin('mail', 'paired', 'Mail'), admin('wiki', 'pending')] } }],
     });
     await vi.waitFor(() => expect(p.pending).toEqual(['wiki']));
-    expect(v().pendingHint?.text).toBe('wiki is waiting for pairing.');
+    expect(v().pendingHint).toMatchObject({ text: 'wiki is waiting for pairing.', label: 'Open', href: '/admin/apps' });
     v().pendingHint?.onClick();
     expect(ctx.openApps).toHaveBeenCalled();
     p.pending = ['wiki', 'chat'];
@@ -124,6 +127,50 @@ describe('home page', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(p.status).toBe('ready');
     expect(p.apps).toEqual([MAIL]);
+  });
+
+  it('keeps the card while "Try again" runs', async () => {
+    signIn('user');
+    let release: (v: { status: number; body: unknown }) => void = () => {};
+    const { p } = await started({
+      'GET apps': [
+        { status: 500, body: { error: 'internal' } },
+        () => new Promise((r) => (release = r)),
+        { status: 503, body: { error: 'unavailable' } },
+      ],
+    });
+    const running = p.retry();
+    expect(p.retrying).toBe(true);
+    expect(p.status).toBe('failed');
+    // A second press does nothing while the first runs.
+    void p.retry();
+    release({ status: 500, body: { error: 'internal' } });
+    await running;
+    expect(p.retrying).toBe(false);
+    expect(p.status).toBe('failed');
+  });
+
+  it('calls "offline" without an answer instead of failing, and hands the apps to the header', async () => {
+    signIn('user');
+    mockApi({ 'GET apps': [() => Promise.reject(new TypeError('offline')), { body: { apps: [MAIL] } }] });
+    const offline = vi.fn();
+    const p = new HomePage({ offline });
+    p.start();
+    await vi.waitFor(() => expect(offline).toHaveBeenCalled());
+    expect(p.status).toBe('loading');
+    await p.load();
+    expect(p.status).toBe('ready');
+    expect(myApps.apps).toEqual([MAIL]);
+  });
+
+  it('shows the pairing hint only with the tiles or the empty state', async () => {
+    signIn('admin');
+    const { p, v } = await started({
+      'GET apps': [{ status: 500, body: { error: 'internal' } }],
+      'GET admin/apps': [{ body: { apps: [admin('wiki', 'pending')] } }],
+    });
+    await vi.waitFor(() => expect(p.pending).toEqual(['wiki']));
+    expect(v().pendingHint).toBeNull();
   });
 
   it('writes only the latest load and nothing after leaving', async () => {

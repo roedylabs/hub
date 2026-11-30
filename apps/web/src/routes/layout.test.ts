@@ -2,6 +2,8 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
+import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { BRAND0, ui } from '@roedy/ui';
@@ -303,8 +305,8 @@ describe('shell of settings and administration (desktop)', () => {
     expect(within(nav).getByRole('button', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Administration' })).toHaveAttribute('aria-current', 'page');
-    expect(view.getByRole('button', { name: 'Settings' })).not.toHaveAttribute('aria-current');
+    expect(view.getByRole('link', { name: 'Administration' })).toHaveAttribute('aria-current', 'page');
+    expect(view.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
     await vi.waitFor(() => expect(document.title).toBe('Users – Example Org'));
   });
 
@@ -315,7 +317,7 @@ describe('shell of settings and administration (desktop)', () => {
     // The open page again replaces its entry.
     await fireEvent.click(within(view.getByRole('navigation')).getByRole('button', { name: 'Security' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/account/security', { replace: true });
-    await fireEvent.click(view.getByRole('button', { name: 'Administration' }));
+    await fireEvent.click(view.getByRole('link', { name: 'Administration' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
     await fireEvent.click(view.getByRole('button', { name: 'Back to home' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
@@ -337,7 +339,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.queryByText('Page heading')).toBeNull();
     expect(view.queryByRole('navigation')).toBeNull();
     expect(view.getAllByRole('main')).toHaveLength(1);
-    expect(view.queryByRole('button', { name: 'Administration' })).toBeNull();
+    expect(view.queryByRole('link', { name: 'Administration' })).toBeNull();
     await vi.waitFor(() => expect(document.title).toBe('Access denied – Example Org'));
     // No way on to the first page either.
     nav.goto.mockClear();
@@ -373,8 +375,8 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getByRole('main')).toHaveTextContent('Page content');
     expect(view.queryByRole('navigation')).toBeNull();
     // A user: settings, no administration.
-    expect(view.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-    expect(view.queryByRole('button', { name: 'Administration' })).toBeNull();
+    expect(view.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    expect(view.queryByRole('link', { name: 'Administration' })).toBeNull();
     // The account menu with "Sign out" opens from the avatar.
     await fireEvent.click(view.getByRole('button', { name: 'Alex Example' }));
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
@@ -387,7 +389,7 @@ describe('shell of settings and administration (desktop)', () => {
     const menu = view.getByRole('group', { name: 'Alex Example' });
     expect(avatar).toHaveAttribute('aria-expanded', 'true');
     expect(menu).toHaveTextContent('alex@example.com');
-    const manage = within(menu).getByRole('button', { name: 'Manage account' });
+    const manage = within(menu).getByRole('link', { name: 'Manage account' });
     manage.focus();
     await fireEvent.keyDown(manage, { key: 'Escape' });
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
@@ -405,7 +407,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(prefs.values.mode).toBe('dark');
     await prefs.settled();
     expect(prefs.values.mode).toBe('dark');
-    await fireEvent.click(view.getByRole('button', { name: 'Manage account' }));
+    await fireEvent.click(view.getByRole('link', { name: 'Manage account' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/account/profile', { replace: true });
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
   });
@@ -454,7 +456,7 @@ describe('shell of settings and administration (mobile)', () => {
     await fireEvent.click(view.getByRole('button', { name: /Alex Example/ }));
     const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
     expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
-    await fireEvent.click(within(sheet).getByRole('button', { name: 'Administration' }));
+    await fireEvent.click(within(sheet).getByRole('link', { name: 'Administration' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
   });
 
@@ -462,7 +464,7 @@ describe('shell of settings and administration (mobile)', () => {
     const { view } = await shellAt('/account', 'user', true);
     await fireEvent.click(view.getByRole('button', { name: /Alex Example/ }));
     const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
-    expect(within(sheet).queryByRole('button', { name: 'Administration' })).toBeNull();
+    expect(within(sheet).queryByRole('link', { name: 'Administration' })).toBeNull();
   });
 
   it('shows the page with "Back" to its area’s list', async () => {
@@ -576,5 +578,100 @@ describe('"Back" of the shell', () => {
     navigation.entries = () => entries('/', '/account', '/account/profile');
     await fireEvent.click(view.getByRole('button', { name: 'Settings' }));
     expect(back).toHaveBeenCalledOnce();
+  });
+});
+
+const APPS = [
+  {
+    slug: 'mail',
+    name: 'Mail',
+    description: 'Email for the team',
+    url: '/mail/',
+    icon: '/api/v1/apps/mail/icon.svg',
+    status: 'online',
+    search: true,
+  },
+];
+
+/** The home page of the layout (`/`), signed in, with `routes` for further answers. */
+async function homeAt(phone: boolean, routes: Parameters<typeof mockApi>[0] = {}) {
+  setPhone(phone);
+  page.url = new URL('http://localhost/');
+  const api = mockApi({
+    'GET public/config': [{ body: CONFIG }],
+    'GET session': [{ body: SESSION }],
+    'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+    'GET apps': [{ body: { apps: APPS } }, { body: { apps: APPS } }],
+    ...routes,
+  });
+  const view = render(Layout, { children: content });
+  await view.findByText('Page content');
+  return { view, ...api };
+}
+
+describe('header of the home page', () => {
+  afterEach(() => {
+    hubSearch.closeScreen();
+    hubSearch.close();
+    myApps.reset();
+  });
+
+  it('opens the search under its field, "/" focuses it, Escape closes it', async () => {
+    const { view } = await homeAt(false, {
+      'GET search/mail?q=quar': [{ body: { results: [], total: 0 } }],
+    });
+    const field = view.getByRole('combobox', { name: 'Search' });
+    expect(field).toHaveAttribute('placeholder', 'Search Example Org');
+    expect(field).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.keyDown(document.body, { key: '/' });
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-expanded', 'true');
+    expect(view.getByText('Search for apps, mail, events, people and settings.')).toBeInTheDocument();
+    // The apps with a search are scopes.
+    expect(await view.findByRole('radio', { name: 'Mail' })).toBeInTheDocument();
+    await fireEvent.input(field, { target: { value: 'quar' } });
+    expect(await view.findByText('No results for “quar”', {}, { timeout: 2000 })).toBeInTheDocument();
+    await fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field).toHaveValue('');
+    await fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('opens the apps menu with Roedy Hub first and the user’s apps', async () => {
+    const { view } = await homeAt(false);
+    await fireEvent.click(view.getByRole('button', { name: 'Apps' }));
+    await vi.waitFor(() => expect(view.getAllByRole('menuitem')).toHaveLength(2));
+    const items = view.getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Example Org', 'Mail']);
+    await fireEvent.keyDown(items[0]!, { key: 'Escape' });
+    expect(view.queryByRole('menu')).toBeNull();
+    expect(view.getByRole('button', { name: 'Apps' })).toHaveFocus();
+  });
+
+  it('opens the settings with ","', async () => {
+    await homeAt(false);
+    await fireEvent.keyDown(document.body, { key: ',' });
+    expect(nav.goto).toHaveBeenLastCalledWith('/account/profile');
+  });
+
+  it('shows the tab bar on the phone: Search opens the search screen, More the account sheet', async () => {
+    const { view } = await homeAt(true);
+    const tabs = view.getByRole('navigation', { name: 'Navigation' });
+    expect(within(tabs).getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+    await fireEvent.click(within(tabs).getByRole('button', { name: 'Search' }));
+    const field = await view.findByRole('combobox', { name: 'Search' });
+    expect(field).toHaveAttribute('placeholder', 'Search everything');
+    // Header, tab bar and page give way: the screen is the one main, with its heading.
+    expect(view.queryByRole('banner')).toBeNull();
+    expect(view.queryByRole('navigation', { name: 'Navigation' })).toBeNull();
+    expect(view.queryByText('Page content')).toBeNull();
+    expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Search' })).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('button', { name: 'Back' }));
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    await fireEvent.click(
+      within(view.getByRole('navigation', { name: 'Navigation' })).getByRole('button', { name: 'More' }),
+    );
+    const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
+    expect(within(sheet).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/account/profile');
   });
 });

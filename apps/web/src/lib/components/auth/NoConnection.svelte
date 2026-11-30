@@ -25,11 +25,14 @@
     net,
     box = $bindable(),
     text,
+    kept = m.net_kept(),
   }: {
     net: Reconnect;
     box?: HTMLDivElement | undefined;
     /** Text under the title: check the connection, and how the page's flow goes on. */
     text: string;
+    /** The quiet green line: what is kept (default: "Your details are kept."). */
+    kept?: string;
   } = $props();
 
   let button: HTMLButtonElement | undefined = $state();
@@ -81,8 +84,8 @@
       <span class="end there"><Icon name="ti-server" /></span>
     </div>
     <h2 id="net-t">{m.net_title()}</h2>
-    <p id="net-d">{text} <span class="sr-only">{m.net_kept()}</span></p>
-    <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{m.net_kept()}</span>
+    <p id="net-d">{text} <span class="sr-only">{kept}</span></p>
+    <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{kept}</span>
     <div class="panel">
       <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
       <span class="track-bar" aria-hidden="true">

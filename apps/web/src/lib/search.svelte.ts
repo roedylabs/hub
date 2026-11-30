@@ -1,0 +1,469 @@
+/**
+ * The search across apps in the header (desktop: the field and its popover;
+ * mobile: the search screen), canvas "Startseite" and docs/app-contract.md ›
+ * Search across apps.
+ *
+ * Where it looks (`scope`): everywhere or in one app. Everywhere it finds the
+ * user's apps by name and the hub's own pages (settings; administration for
+ * administrators) by name and description – at once, in the browser – and
+ * asks every app with `search` (`GET search/<slug>`) in parallel, shortly
+ * after the last keystroke ({@link DEBOUNCE_MS}); each app's group shows as
+ * soon as it answers, three hits and "n more in the app". An app that does
+ * not answer (503 or no connection) is named below the hits. A newer search
+ * cancels the requests of the one before.
+ *
+ * Without text the popover shows the recent searches ({@link RECENT_MAX}, in
+ * this browser per account, `localStorage`) or a hint. The arrow keys move
+ * over the rows (recent searches, otherwise the hits in order), Enter opens
+ * the marked one or the first hit, Escape empties the field, then closes.
+ */
+import { api, ApiError, type IconName } from '@roedy/ui';
+import type { HomeApp } from '#lib/apps.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { panelGroups, type PanelRoute } from '#lib/settings-nav.ts';
+
+/** Wait after the last keystroke before the apps are asked. */
+export const DEBOUNCE_MS = 150;
+/** Recent searches kept. */
+export const RECENT_MAX = 5;
+/** Hits shown per group. */
+export const PER_GROUP = 3;
+export const RECENT_KEY = 'roedy.hub.recent-searches';
+
+/** A hit of an app (`GET search/<slug>`). */
+export interface AppHit {
+  title: string;
+  detail: string | null;
+  url: string;
+  icon: string | null;
+  initials: string | null;
+}
+
+export type AppResult =
+  | { state: 'pending' }
+  | { state: 'done'; hits: AppHit[]; total: number }
+  /** No answer: offline, too slow, or no connection. */
+  | { state: 'late' };
+
+/** The symbols of the contract (`icon` of a hit) as the hub draws them. */
+export const HIT_ICONS: Readonly<Record<string, IconName>> = {
+  mail: 'ti-mail',
+  event: 'ti-calendar-event',
+  contact: 'ti-user',
+  document: 'ti-file-text',
+  folder: 'ti-folder',
+  task: 'ti-list-check',
+  note: 'ti-note',
+  chat: 'ti-messages',
+  link: 'ti-link',
+  file: 'ti-file',
+};
+
+function storage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The recent searches of `user` in this browser. */
+export function readRecent(user: string): string[] {
+  try {
+    const raw = JSON.parse(storage()?.getItem(RECENT_KEY) ?? 'null') as { user?: unknown; items?: unknown } | null;
+    if (raw?.user !== user || !Array.isArray(raw.items)) return [];
+    return raw.items.filter((x): x is string => typeof x === 'string').slice(0, RECENT_MAX);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecent(user: string, items: string[]): void {
+  try {
+    storage()?.setItem(RECENT_KEY, JSON.stringify({ user, items }));
+  } catch {
+    // Without storage the list lives as long as the page.
+  }
+}
+
+/** Forgets the recent searches of this browser (sign-out). */
+export function forgetRecent(): void {
+  try {
+    storage()?.removeItem(RECENT_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
+
+export class HubSearch {
+  q = $state('');
+  /** `all` or an app's slug. */
+  scope = $state('all');
+  /** Desktop: the popover under the field is open. */
+  open = $state(false);
+  /** Mobile: the search screen is open. */
+  screen = $state(false);
+  /** Marked row (arrow keys), `-1` for none. */
+  idx = $state(-1);
+  recent = $state<string[]>([]);
+  /** The apps' answers to the current search, by slug. */
+  results = $state<Record<string, AppResult>>({});
+
+  #apps: () => HomeApp[];
+  #user: () => string | null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
+  #abort: AbortController | null = null;
+
+  constructor(apps: () => HomeApp[], user: () => string | null) {
+    this.#apps = apps;
+    this.#user = user;
+  }
+
+  /** The apps asked in the current scope. */
+  searchable(): HomeApp[] {
+    return this.#apps().filter((a) => a.search && (this.scope === 'all' || this.scope === a.slug));
+  }
+
+  loadRecent(): void {
+    const user = this.#user();
+    this.recent = user ? readRecent(user) : [];
+  }
+
+  setQuery(q: string): void {
+    this.q = q;
+    this.idx = -1;
+    this.open = true;
+    this.#schedule();
+  }
+
+  setScope(scope: string): void {
+    this.scope = scope;
+    this.idx = -1;
+    this.#schedule();
+  }
+
+  clear(): void {
+    this.q = '';
+    this.idx = -1;
+    this.#schedule();
+  }
+
+  close(): void {
+    this.open = false;
+    this.idx = -1;
+  }
+
+  /** Mobile: leaves the search screen, empty. */
+  closeScreen(): void {
+    this.screen = false;
+    this.clear();
+  }
+
+  /** Moves the mark by `by` rows over `count` rows, round. */
+  move(by: 1 | -1, count: number): void {
+    if (!count) return;
+    this.open = true;
+    this.idx = this.idx < 0 ? (by > 0 ? 0 : count - 1) : (this.idx + by + count) % count;
+  }
+
+  /** Keeps `q` first among the recent searches. */
+  remember(q: string = this.q): void {
+    const text = q.trim();
+    const user = this.#user();
+    if (!text || !user) return;
+    const lower = text.toLowerCase();
+    this.recent = [text, ...this.recent.filter((x) => x.toLowerCase() !== lower)].slice(0, RECENT_MAX);
+    writeRecent(user, this.recent);
+  }
+
+  forget(q: string): void {
+    const user = this.#user();
+    this.recent = this.recent.filter((x) => x !== q);
+    this.idx = -1;
+    if (user) writeRecent(user, this.recent);
+  }
+
+  dispose(): void {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#abort?.abort();
+  }
+
+  #schedule(): void {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#abort?.abort();
+    this.#abort = null;
+    const q = this.q.trim();
+    const apps = q ? this.searchable() : [];
+    this.results = Object.fromEntries(apps.map((a): [string, AppResult] => [a.slug, { state: 'pending' }]));
+    if (!apps.length) return;
+    this.#timer = setTimeout(() => this.#run(q, apps), DEBOUNCE_MS);
+  }
+
+  #run(q: string, apps: HomeApp[]): void {
+    const abort = new AbortController();
+    this.#abort = abort;
+    for (const app of apps) {
+      api<{ results: AppHit[]; total: number }>(
+        'GET',
+        `search/${encodeURIComponent(app.slug)}?q=${encodeURIComponent(q)}`,
+        undefined,
+        { signal: abort.signal },
+      )
+        .then(({ results, total }) => {
+          if (!abort.signal.aborted) this.results[app.slug] = { state: 'done', hits: results, total };
+        })
+        .catch((error: unknown) => {
+          if (abort.signal.aborted) return;
+          // An app the user can no longer open (404) is left out quietly.
+          this.results[app.slug] =
+            error instanceof ApiError && error.status === 404
+              ? { state: 'done', hits: [], total: 0 }
+              : { state: 'late' };
+        });
+    }
+  }
+}
+
+// ---- Values for the view ----
+
+/** A row the arrow keys reach. */
+export interface SearchRow {
+  /** Position among the rows (`idx`). */
+  n: number;
+  kind: 'recent' | 'app' | 'page' | 'hit';
+  /** The title around the match: `pre`, the match itself, `post`; a recent search is `pre` only. */
+  pre: string;
+  hit: string;
+  post: string;
+  meta: string;
+  /** Recent search: the text. */
+  text: string;
+  /** Where the row leads: an app's address (`external`), a hub page (`route`). */
+  href: string;
+  route: PanelRoute | null;
+  /** An app's icon (address); the symbol or initials of a hit. */
+  appIcon: string | null;
+  icon: IconName | null;
+  initials: string | null;
+  selected: boolean;
+}
+
+export interface SearchGroup {
+  key: string;
+  title: string;
+  /** "n more in the app"; `null` without more. */
+  more: string | null;
+  rows: SearchRow[];
+}
+
+export interface SearchScope {
+  key: string;
+  label: string;
+  /** An app's icon (address); `null` for "Everywhere". */
+  icon: string | null;
+  on: boolean;
+}
+
+export interface SearchView {
+  idle: boolean;
+  recent: SearchRow[];
+  groups: SearchGroup[];
+  /** Every row in order, for the arrow keys and Enter. */
+  rows: SearchRow[];
+  none: boolean;
+  noneTitle: string;
+  noneText: string;
+  /** "Calendar didn't answer in time."; `null` while every app answered. */
+  late: string | null;
+  scopes: SearchScope[];
+  scoped: boolean;
+  /** Name of the scope button: "Search in: Everywhere". */
+  scopeLabel: string;
+  /** Index of the marked row among `rows`, `-1` for none. */
+  active: number;
+}
+
+export interface SearchContext {
+  apps: HomeApp[];
+  isAdmin: boolean;
+  /** The hub's language, for the list of late apps. */
+  lang: string;
+}
+
+/** `title` split around the first match of `q` (case-insensitive). */
+export function marked(title: string, q: string): Pick<SearchRow, 'pre' | 'hit' | 'post'> {
+  const at = q ? title.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (at < 0) return { pre: title, hit: '', post: '' };
+  return { pre: title.slice(0, at), hit: title.slice(at, at + q.length), post: title.slice(at + q.length) };
+}
+
+function listOf(names: string[], lang: string): string {
+  try {
+    return new Intl.ListFormat(lang, { type: 'conjunction' }).format(names);
+  } catch {
+    return names.join(', ');
+  }
+}
+
+export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
+  const q = s.q.trim();
+  const lower = q.toLowerCase();
+  const idle = !q;
+  const blank = {
+    text: '',
+    href: '',
+    route: null,
+    appIcon: null,
+    icon: null,
+    initials: null,
+    meta: '',
+  } satisfies Partial<SearchRow>;
+  let n = 0;
+  const row = (r: Omit<SearchRow, 'n' | 'selected'>): SearchRow => {
+    const at = n++;
+    return { ...r, n: at, selected: s.idx === at };
+  };
+
+  const recent = idle
+    ? s.recent.map((text) => row({ ...blank, kind: 'recent', text, pre: text, hit: '', post: '' }))
+    : [];
+
+  const groups: SearchGroup[] = [];
+  const push = (
+    key: string,
+    title: string,
+    rows: Omit<SearchRow, 'n' | 'selected'>[],
+    total: number,
+    more: (k: number) => string,
+  ) => {
+    if (!rows.length) return;
+    const shown = rows.slice(0, PER_GROUP);
+    const rest = Math.max(total, rows.length) - shown.length;
+    groups.push({ key, title, more: rest > 0 ? more(rest) : null, rows: shown.map(row) });
+  };
+
+  if (!idle && s.scope === 'all') {
+    const apps = ctx.apps.filter((a) => a.name.toLowerCase().includes(lower));
+    push(
+      'apps',
+      m.search_group_apps(),
+      apps.map((a) => ({
+        ...blank,
+        kind: 'app',
+        ...marked(a.name, q),
+        meta: a.description,
+        href: a.url,
+        appIcon: a.icon,
+      })),
+      apps.length,
+      (k) => m.search_more_hub({ n: k }),
+    );
+    const pages = (['account', 'admin'] as const)
+      .filter((section) => section === 'account' || ctx.isAdmin)
+      .flatMap((section) =>
+        panelGroups(section).flatMap((g) =>
+          g.pages.map((p) => ({
+            title: `${section === 'admin' ? m.search_prefix_admin() : m.search_prefix_account()} › ${p.label}`,
+            desc: p.desc,
+            route: p.route,
+            icon: p.icon,
+          })),
+        ),
+      )
+      .filter((p) => p.title.toLowerCase().includes(lower) || p.desc.toLowerCase().includes(lower));
+    push(
+      'pages',
+      m.search_group_pages(),
+      pages.map((p) => ({ ...blank, kind: 'page', ...marked(p.title, q), meta: p.desc, route: p.route, icon: p.icon })),
+      pages.length,
+      (k) => m.search_more_hub({ n: k }),
+    );
+  }
+  const late: string[] = [];
+  for (const app of idle ? [] : s.searchable()) {
+    const result = s.results[app.slug];
+    if (result?.state === 'late') late.push(app.name);
+    if (result?.state !== 'done') continue;
+    push(
+      app.slug,
+      app.name,
+      result.hits.map((h) => ({
+        ...blank,
+        kind: 'hit',
+        ...marked(h.title, q),
+        meta: h.detail ?? '',
+        href: h.url,
+        icon: h.initials ? null : (HIT_ICONS[h.icon ?? ''] ?? 'ti-file'),
+        initials: h.initials,
+      })),
+      result.total,
+      (k) => m.search_more({ n: k }),
+    );
+  }
+
+  const pending = !idle && s.searchable().some((a) => s.results[a.slug]?.state === 'pending');
+  const rows = idle ? recent : groups.flatMap((g) => g.rows);
+  const scopeApps = ctx.apps.filter((a) => a.search);
+  const scopes: SearchScope[] = [
+    { key: 'all', label: m.search_all(), icon: null, on: s.scope === 'all' },
+    ...scopeApps.map((a) => ({ key: a.slug, label: a.name, icon: a.icon, on: s.scope === a.slug })),
+  ];
+  const scopeName = scopes.find((x) => x.on)?.label ?? m.search_all();
+  return {
+    idle,
+    recent,
+    groups,
+    rows,
+    none: !idle && !pending && !groups.length,
+    noneTitle: m.search_none_title({ q }),
+    noneText: s.scope === 'all' ? m.search_none_text_all() : m.search_none_text(),
+    late: late.length
+      ? late.length === 1
+        ? m.search_late_one({ app: late[0] ?? '' })
+        : m.search_late_many({ apps: listOf(late, ctx.lang) })
+      : null,
+    scopes,
+    scoped: s.scope !== 'all',
+    scopeLabel: m.search_scope_in({ scope: scopeName }),
+    active: s.idx >= 0 && s.idx < rows.length ? s.idx : -1,
+  };
+}
+
+/**
+ * Keys in the search field: ↑/↓ mark a row (round), Enter opens the marked
+ * one or the first hit, Escape empties the field first, then closes (on the
+ * phone it leaves the search screen), Tab closes the desktop popover.
+ */
+export function searchKey(event: KeyboardEvent, s: HubSearch, v: SearchView, idBase: string, mobile: boolean): void {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    // The layout must not close anything else with the same press.
+    event.stopPropagation();
+    if (mobile) return s.closeScreen();
+    if (s.q) return s.clear();
+    s.close();
+    (event.target as HTMLElement | null)?.blur();
+    return;
+  }
+  if (event.key === 'Tab' && !mobile) return s.close();
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (!v.rows.length) return;
+    event.preventDefault();
+    s.move(event.key === 'ArrowDown' ? 1 : -1, v.rows.length);
+    queueMicrotask(() => document.getElementById(`${idBase}-${s.idx}`)?.scrollIntoView?.({ block: 'nearest' }));
+    return;
+  }
+  if (event.key === 'Delete' && v.idle && v.active >= 0) {
+    const row = v.rows[v.active];
+    if (row?.kind === 'recent') {
+      event.preventDefault();
+      s.forget(row.text);
+    }
+    return;
+  }
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    const n = v.active >= 0 ? v.active : v.idle ? -1 : 0;
+    if (n >= 0 && v.rows[n]) document.getElementById(`${idBase}-${n}`)?.click();
+  }
+}

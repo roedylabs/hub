@@ -60,7 +60,16 @@ pub struct Manifest {
     /// it the hub only shows the installed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdateSource>,
+    /// The app answers the hub's search across apps (contract § 8, § 7.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<Search>,
 }
+
+/// The app takes part in the search across apps (`search` in the manifest):
+/// it answers `GET /<slug>/_roedy/v1/search` (contract § 7.3). An object, so
+/// that options can follow; unknown fields in it are ignored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Search {}
 
 /// What the app tells its users about (`notifications` in the manifest).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,6 +250,7 @@ impl Manifest {
         let stalwart = errors.stalwart(object);
         let notifications = errors.notifications(object);
         let updates = errors.updates(object);
+        let search = errors.search(object);
         match (id, version, name, description, icon, home, roles) {
             (
                 Some(id),
@@ -262,6 +272,7 @@ impl Manifest {
                 stalwart,
                 notifications,
                 updates,
+                search,
             }),
             _ => Err(errors.into_error()),
         }
@@ -421,6 +432,18 @@ impl Errors {
             }
         };
         Some(Stalwart { backend })
+    }
+
+    /// The optional `search` object; unknown fields in it are ignored.
+    fn search(&mut self, object: &Map<String, Value>) -> Option<Search> {
+        match object.get("search") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(_)) => Some(Search {}),
+            Some(_) => {
+                self.add("search", "invalid");
+                None
+            }
+        }
     }
 
     /// The optional `notifications` object with up to [`MAX_TOPICS`] topics
@@ -1083,6 +1106,25 @@ mod tests {
         assert!(Manifest::parse(&empty_description).is_ok());
         let forty = with(|v| v["name"]["de"] = json!("ä".repeat(40)));
         assert!(Manifest::parse(&forty).is_ok(), "characters, not bytes");
+    }
+
+    #[test]
+    fn search_across_apps() {
+        assert_eq!(Manifest::parse(&example()).unwrap().search, None);
+        let parsed = Manifest::parse(&with(|v| v["search"] = json!({ "x-later": 1 }))).unwrap();
+        assert_eq!(parsed.search, Some(Search {}));
+        // Stored as an empty object, and it parses again.
+        let stored = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(stored["search"], json!({}));
+        assert_eq!(Manifest::parse(&stored).unwrap(), parsed);
+        let null = with(|v| v["search"] = Value::Null);
+        assert_eq!(Manifest::parse(&null).unwrap().search, None);
+        for wrong in [json!(true), json!("yes"), json!([])] {
+            assert_eq!(
+                fields(&with(|v| v["search"] = wrong)),
+                [("search".to_owned(), "invalid")]
+            );
+        }
     }
 
     #[test]

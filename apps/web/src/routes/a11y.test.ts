@@ -1,7 +1,8 @@
 /**
  * axe-core over the home page in every state (tiles with an offline app, the
  * pairing hint, empty for a user and for an administrator, skeleton, failure
- * card), desktop and mobile, light and dark. The colour contrast is left to
+ * card, "Try again" running, "No connection"), desktop and mobile, light and
+ * dark. The colour contrast is left to
  * the browser audit (`scripts/a11y/scenarios/home.mjs`).
  */
 import type { RenderResult } from '@testing-library/svelte';
@@ -22,6 +23,7 @@ const APPS: HomeApp[] = [
     url: '/mail/',
     icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
     status: 'online',
+    search: false,
   },
   {
     slug: 'notes',
@@ -30,6 +32,7 @@ const APPS: HomeApp[] = [
     url: '/notes/',
     icon: '/api/v1/apps/notes/icon.svg?v=0123456789abcdef',
     status: 'offline',
+    search: false,
   },
 ];
 
@@ -60,7 +63,7 @@ const CASES: [string, () => Promise<View>][] = [
   ['empty, user (desktop)', () => home({ role: 'user', api: empty(), wait: (v) => v.findByText('No apps yet') })],
   [
     'empty, administrator (mobile)',
-    () => home({ phone: true, api: empty(), wait: (v) => v.findByRole('button', { name: 'Manage apps' }) }),
+    () => home({ phone: true, api: empty(), wait: (v) => v.findByRole('link', { name: 'Manage apps' }) }),
   ],
   [
     'skeleton (desktop)',
@@ -79,6 +82,28 @@ const CASES: [string, () => Promise<View>][] = [
         role: 'user',
         api: { 'GET apps': [{ status: 500, body: { error: 'internal' } }] },
         wait: (v) => v.findByRole('alert'),
+      }),
+  ],
+  [
+    'failure card, "Try again" running (desktop)',
+    () =>
+      home({
+        role: 'user',
+        api: { 'GET apps': [{ status: 500, body: { error: 'internal' } }, () => new Promise(() => {})] },
+        wait: async (v) => {
+          (await v.findByRole('button', { name: 'Try again' })).click();
+          return v.findByRole('button', { name: 'Loading …' });
+        },
+      }),
+  ],
+  [
+    'no connection (mobile)',
+    () =>
+      home({
+        phone: true,
+        role: 'user',
+        api: { 'GET apps': [() => Promise.reject(new TypeError('offline')), () => new Promise(() => {})] },
+        wait: (v) => v.findByRole('alertdialog'),
       }),
   ],
 ];

@@ -1,0 +1,198 @@
+<!--
+  The phone's search screen (canvas "Startseite", tab "Search"): it takes the
+  place of header, page and tab bar. "Back" and the field at the top, then the
+  same body as the desktop popover with larger rows and without the key
+  hints; the keyboard comes up with the field, Enter opens the first hit.
+  Flow and values in `#lib/search.svelte.ts`.
+-->
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { Icon } from '@roedy/ui';
+  import SearchBody from './SearchBody.svelte';
+  import { searchKey, searchValues, type HubSearch, type SearchRow } from '#lib/search.svelte.ts';
+  import { m } from '#lib/paraglide/messages.js';
+  import { myApps } from '#lib/state/my-apps.svelte.ts';
+  import { prefs } from '#lib/state/prefs.svelte.ts';
+  import { session } from '#lib/state/session.svelte.ts';
+
+  let { s }: { s: HubSearch } = $props();
+
+  const uid = $props.id();
+  const listId = `${uid}-list`;
+  const idBase = `${uid}-o`;
+  let input: HTMLInputElement | undefined = $state();
+
+  const v = $derived(searchValues(s, { apps: myApps.apps, isAdmin: session.isAdmin, lang: prefs.lang }));
+
+  $effect(() => {
+    s.loadRecent();
+    void myApps.load();
+    input?.focus();
+  });
+
+  function activate(row: SearchRow, event: MouseEvent) {
+    if (row.kind === 'recent') {
+      event.preventDefault();
+      s.setQuery(row.text);
+      input?.focus();
+      return;
+    }
+    s.remember();
+    if (row.kind === 'page' && row.route) {
+      event.preventDefault();
+      const route = row.route;
+      s.closeScreen();
+      void goto(resolve(route));
+    }
+  }
+</script>
+
+<!-- The screen is the page while it is open (in the layout's `main`), with its own heading. -->
+<div class="screen">
+  <h1 class="sr-only">{m.search_label()}</h1>
+  <div class="bar">
+    <button type="button" class="back" aria-label={m.search_back()} onclick={() => s.closeScreen()}>
+      <Icon name="ti-arrow-left" />
+    </button>
+    <div class="wrap">
+      <input
+        bind:this={input}
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls={listId}
+        aria-expanded="true"
+        aria-activedescendant={v.active >= 0 ? `${idBase}-${v.active}` : undefined}
+        aria-label={m.search_label()}
+        placeholder={m.search_placeholder_mobile()}
+        enterkeyhint="search"
+        class:has-q={!!s.q}
+        value={s.q}
+        oninput={(e) => s.setQuery(e.currentTarget.value)}
+        onkeydown={(e) => searchKey(e, s, v, idBase, true)}
+      />
+      {#if s.q}
+        <button
+          type="button"
+          class="clear"
+          aria-label={m.search_clear()}
+          onclick={() => {
+            s.clear();
+            input?.focus();
+          }}
+        >
+          <Icon name="ti-x" />
+        </button>
+      {/if}
+    </div>
+  </div>
+  <div class="scroll no-scrollbar">
+    <SearchBody
+      {v}
+      mobile
+      {listId}
+      {idBase}
+      pickScope={(key: string) => {
+        s.setScope(key);
+        input?.focus();
+      }}
+      {activate}
+      hover={() => {}}
+      forget={(text: string) => s.forget(text)}
+    />
+  </div>
+</div>
+
+<style>
+  .screen {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    animation: snFade 200ms ease-out;
+  }
+
+  .bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px 8px 6px;
+  }
+
+  .back {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    color: var(--fg);
+    font-size: 22px;
+  }
+
+  .back:active {
+    background: var(--hov);
+  }
+
+  .wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  input {
+    width: 100%;
+    height: 50px;
+    border-radius: 9999px;
+    border: 1.5px solid var(--acc);
+    outline: none;
+    padding: 0 20px;
+    font: inherit;
+    font-size: 16px;
+    color: var(--fg);
+    background: var(--surface);
+    box-shadow:
+      0 0 0 4px var(--accsoft),
+      var(--sh1);
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  input.has-q {
+    padding-right: 48px;
+  }
+
+  input::placeholder {
+    color: var(--mfg);
+    opacity: 1;
+  }
+
+  input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .clear {
+    position: absolute;
+    right: 6px;
+    width: 38px;
+    height: 38px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    color: var(--mfg);
+    font-size: 18px;
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 10px 16px;
+  }
+</style>

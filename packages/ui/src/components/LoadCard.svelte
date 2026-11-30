@@ -15,9 +15,11 @@
   const t = texts({
     en: {
       retry: 'Try again',
+      retrying: 'Loading …',
     },
     de: {
       retry: 'Erneut versuchen',
+      retrying: 'Wird geladen …',
     },
   });
 
@@ -28,18 +30,34 @@
     text: string;
     /** Loading failed: "Try again" runs it again. */
     onRetry?: (() => void) | null;
+    /** "Try again" is running: a spinner and "Loading …" on the button, which then does nothing. */
+    busy?: boolean;
+    /** An empty state that tells what the page shows (`role="status"`). */
+    status?: boolean;
   }
 
-  let { icon = 'ti-cloud-off', title, text, onRetry = null }: Props = $props();
+  let { icon = 'ti-cloud-off', title, text, onRetry = null, busy = false, status = false }: Props = $props();
 </script>
 
-<div class="card" class:fail={!!onRetry} role={onRetry ? 'alert' : undefined}>
+<div class="card" class:fail={!!onRetry} role={onRetry ? 'alert' : status ? 'status' : undefined}>
   <span class="tile"><Icon name={icon} /></span>
   <div class="title">{title}</div>
   <div class="text">{text}</div>
   {#if onRetry}
     <div class="actions">
-      <button type="button" class="btn retry" onclick={onRetry}><Icon name="ti-refresh" />{t.retry()}</button>
+      <button
+        type="button"
+        class="btn retry"
+        class:busy
+        aria-busy={busy}
+        onclick={() => {
+          if (!busy) onRetry?.();
+        }}
+      >
+        <span class="ico" class:spin={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span>{busy
+          ? t.retrying()
+          : t.retry()}
+      </button>
     </div>
   {/if}
 </div>
@@ -125,7 +143,22 @@
     padding: 0 18px 0 14px;
   }
 
-  .retry:hover {
-    background: var(--sunken);
+  @media (hover: hover) {
+    .retry:not(.busy):hover {
+      background: var(--sunken);
+    }
+  }
+
+  .retry.busy {
+    opacity: 0.7;
+    cursor: default;
+  }
+
+  .ico {
+    display: grid;
+  }
+
+  .spin {
+    animation: snSpin 800ms linear infinite;
   }
 </style>
