@@ -208,7 +208,13 @@ describe('page sign-in, password', () => {
     expect(calls[0]?.body).toEqual({ login: 'max@example.net', password: 'Secure-enough1', remember: false });
     expect(msg).toHaveTextContent('Email address or password is incorrect – 4 attempts left.');
     expect(msg).toHaveAttribute('role', 'alert');
-    expect(view.getByLabelText('Password')).toHaveValue('');
+    const pw = view.getByLabelText('Password');
+    expect(pw).toHaveValue('');
+    // The field is marked wrong and names the sentence under the row.
+    expect(pw).toHaveAttribute('aria-invalid', 'true');
+    expect(pw).toHaveAttribute('aria-describedby', 'si-form-msg si-pw-kbd');
+    await type('Password', 'x');
+    expect(pw).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('locks with the time in the sentence, the field and "Sign in" locked, the tile rose', async () => {
@@ -412,6 +418,26 @@ describe('page code steps', () => {
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAttribute('aria-describedby', 'si-otp-err si-otp-hint');
     expect(field).toHaveValue('');
+  });
+
+  it('keeps the boxes as they are after a server error, the sentence under them', async () => {
+    const view = await atCode({ 'POST auth/totp': [{ status: 500, body: { error: 'internal' } }] });
+    await type('Code from your app', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
+    expect(await view.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    expect(view.getByLabelText('Code from your app')).toHaveAttribute('aria-invalid', 'false');
+    expect(view.container.querySelector('.box.bad')).toBeNull();
+  });
+
+  it('moves the focus to the boxes on "Verify" with too few digits, on mobile too', async () => {
+    await onPhone(async () => {
+      const view = await atCode();
+      await type('Code from your app', '12');
+      const verify = view.getByRole('button', { name: 'Verify' });
+      verify.focus();
+      await fireEvent.click(verify);
+      await vi.waitFor(() => expect(document.activeElement).toBe(view.getByLabelText('Code from your app')));
+    });
   });
 
   it('names an already used code by itself', async () => {

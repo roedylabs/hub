@@ -123,6 +123,25 @@ async fn wrong_passwords_lock_the_spelling() {
 }
 
 #[tokio::test]
+async fn the_lock_names_the_longest_wait_of_the_limits() {
+    let env = env().await;
+    for spelling in ["max", "eva"] {
+        for _ in 0..9 {
+            let reply = env.login(spelling, "Summer2026?").await;
+            assert_eq!(reply.error(), "invalid_credentials");
+        }
+    }
+    // The 19th wrong password from this address: one left for it, none for "max".
+    let reply = env.login("max", "Summer2026?").await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    // The 20th: the address and "eva" are locked; the answer names the longer wait (the account's five minutes).
+    let reply = env.login("eva", "Summer2026?").await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    let wait: u64 = reply.header("retry-after").unwrap().parse().unwrap();
+    assert!(wait > 60, "{wait}");
+}
+
+#[tokio::test]
 async fn remember_me_controls_cookie_lifetime() {
     let env = env().await;
     env.add_user("max", "max@example.com", Role::User).await;
@@ -209,9 +228,11 @@ async fn second_factor_with_codes_valid_once() {
     // The intermediate step is used up.
     assert_eq!(step(current.clone()).await.error(), "login_expired");
 
-    // The same code cannot sign in a second time.
+    // The same code cannot sign in a second time; it uses up no attempt.
     let again = env.login_with_code("max", &current).await;
     assert_eq!(again.error(), "code_used", "{}", again.body);
+    // One wrong code above: four left, the used one took none.
+    assert_eq!(again.json()["remaining"], 4);
     let method: String = env
         .sql(|c| {
             c.query_row(

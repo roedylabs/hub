@@ -104,8 +104,9 @@
       placeholder={m.login_pw_placeholder()}
       value={flow.pw}
       oninput={(value: string) => flow.editPw(value)}
-      invalid={!!flow.pwErr}
+      invalid={!!flow.pwErr || flow.pwNote?.kind === 'wrong'}
       error={flow.pwMsg}
+      describedby={note ? 'si-form-msg' : undefined}
       disabled={locked}
       plain
       bind:input={pwInput}

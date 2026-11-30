@@ -274,7 +274,12 @@ const SCENARIOS = [
     prepare: async (page) => {
       await toPassword(page);
       await fill(page, '#si-pw', PASSWORD);
+      // The held request after the sign-in: registered before "Sign in", so the capture shows "Signing in …" there.
+      const held = page.waitForRequest(
+        (req) => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/api/v1/session'),
+      );
       await submit(page);
+      await held;
       await page.locator('button.primary[aria-busy="true"]').filter({ visible: true }).waitFor();
     },
   },

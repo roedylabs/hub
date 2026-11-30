@@ -60,15 +60,15 @@
   /**
    * Moves the focus to `field` once the screen is there. `entering` a shell screen: desktop the field without
    * scrolling, mobile the heading instead. A rejected or missing field gets the focus on mobile too, except the code
-   * boxes.
+   * boxes, unless the user asked for it (`asked`: "Verify" with too few characters).
    */
-  function focus(field: Field, entering: boolean) {
+  function focus(field: Field, entering: boolean, asked = false) {
     void tick().then(() => {
       // "No connection" keeps the focus until it closes.
       if (net.open) return;
       const shell = SHELL_FIELDS.includes(field);
       const mobile = isMobileWidth(ui.width);
-      if (mobile && !entering && CODE_FIELDS.includes(field)) return;
+      if (mobile && !entering && !asked && CODE_FIELDS.includes(field)) return;
       const el = targets.get(shell && mobile && entering ? 'heading' : field);
       if (!el || (el instanceof HTMLInputElement && el.disabled)) return;
       el.focus(shell && !mobile ? { preventScroll: true } : undefined);
@@ -84,8 +84,9 @@
       });
     },
     focus: (field) => focus(field, true),
-    // "Save password" on an incomplete screen, "Verify" with too few characters: the field, without the shake.
-    missing: (field) => focus(field, false),
+    // "Save password" on an incomplete screen, "Verify" with too few characters: the field, without the shake, on mobile
+    // too (an explicit action, unlike a rejected code).
+    missing: (field) => focus(field, false, true),
     // Only with a pointer and keyboard: on mobile the focus stays where it is.
     unlocked: (field) => {
       if (!isMobileWidth(ui.width)) focus(field, true);

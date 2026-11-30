@@ -75,6 +75,10 @@ describe('step email', () => {
     flow.submitEmail();
     expect(flow.idMsg).toBe('Enter a valid email address.');
     expect(flow.view).toBe('email');
+    // More than the server's 254 bytes (umlauts count double), though under 254 characters.
+    flow.editIdent(`${'ä'.repeat(130)}@example.net`);
+    flow.submitEmail();
+    expect(flow.idMsg).toBe('Enter a valid email address.');
     flow.editIdent('  max@example.net ');
     flow.submitEmail();
     expect(flow.view).toBe('login');
@@ -238,13 +242,32 @@ describe('step password', () => {
   });
 
   it('is usable again with “Something went wrong” if the account is not signed in afterwards', async () => {
-    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
+    const { calls } = mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
     const h = hooks();
     h.signedIn.mockResolvedValueOnce(false);
     const { flow } = filled(h);
     await flow.submit();
     expect(flow.loading).toBe(false);
     expect(flow.pwNoteText).toBe('Something went wrong. Please try again.');
+    // Signed in at the server already: "Sign in" loads the account again, it sends nothing again.
+    await flow.submit();
+    expect(calls).toHaveLength(1);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies a route that came in while the account loaded, if it does not load', async () => {
+    mockApi({ 'POST auth/login': [{ body: { status: 'ok', user: USER } }] });
+    const h = hooks();
+    let done: (ok: boolean) => void = () => {};
+    h.signedIn.mockImplementationOnce(() => new Promise((resolve) => (done = resolve)));
+    const { flow } = filled(h);
+    const run = flow.submit();
+    await vi.waitFor(() => expect(h.signedIn).toHaveBeenCalled());
+    flow.route({ kind: 'forgot' });
+    expect(flow.view).toBe('login');
+    done(false);
+    await run;
+    expect(flow.view).toBe('forgot');
   });
 
   it('does not change the step while a request is running', async () => {
@@ -338,6 +361,28 @@ describe('steps code and recovery code', () => {
     expect(flow.codeNoteText).toBe('');
     await flow.submitCode();
     expect(flow.codeNoteText).toBe('Code already used – wait for the next one in your app.');
+  });
+
+  it('loads the account again after a code was accepted, without sending the code again', async () => {
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce(false);
+    const { flow } = await atCode(h);
+    const { calls } = mockApi({ 'POST auth/totp': [{ body: { status: 'ok', user: USER } }] });
+    flow.editOtp('123456');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Something went wrong. Please try again.');
+    await flow.submitCode();
+    expect(calls).toHaveLength(1);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('names the attempts left for a used recovery code', async () => {
+    const { flow } = await atCode();
+    flow.switchCode();
+    mockApi({ 'POST auth/recovery': [{ status: 422, body: { error: 'code_used', remaining: 3 } }] });
+    flow.editBc('ABCD-EFGH');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Invalid code – 3 attempts left.');
   });
 
   it('switches to the recovery code and back, the code cleared', async () => {

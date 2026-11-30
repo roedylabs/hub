@@ -33,8 +33,8 @@
   const rc = $derived(kind === 'bc');
   const locked = $derived(flow.codeLocked);
   const note = $derived(flow.codeNoteText);
-  /** Red boxes with any answer under them (not for the lock). */
-  const red = $derived(!!flow.codeNote);
+  /** Red boxes for a rejected or used code; a server error rejected nothing (not for the lock either). */
+  const red = $derived(!!flow.codeNote && flow.codeNote.kind !== 'server');
 
   let codeInput: HTMLInputElement | undefined = $state();
   $effect(() => targets.hold(kind, codeInput));
@@ -133,6 +133,12 @@
     font-weight: 800;
     line-height: 1.3;
     transition: background-color 300ms;
+  }
+
+  /* A very long address wraps inside the chip */
+  .chip > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .chip :global(svg) {

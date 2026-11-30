@@ -176,6 +176,13 @@ export class LoginFlow {
   readonly locks = new Countdown<LockKind>((kind) => this.freed(kind));
   /** Signed in: account and settings are loading, the page leaves for the home page. */
   private signingIn = false;
+  /** A route that came in while signing in; applied if the account does not load. */
+  private routeWhileSigningIn: LoginRoute | null = null;
+  /**
+   * The server signed in, but account and settings did not load: the next "Sign in" / "Verify" loads them again
+   * instead of sending the password or the (already used) code once more.
+   */
+  private handoff = false;
   /** Running request; a step change invalidates its response. */
   private req = 0;
 
@@ -300,8 +307,12 @@ export class LoginFlow {
    * step if it is not open yet.
    */
   route(to: LoginRoute): void {
-    // Signed in: the page is leaving anyway.
-    if (this.signingIn) return;
+    // Signed in: the page is leaving; should the account not load, this route applies then.
+    if (this.signingIn) {
+      this.routeWhileSigningIn = to;
+      return;
+    }
+    this.handoff = false;
     if (to.kind === 'newpw') {
       if (!LINK_VIEWS.includes(this.view) || to.token !== this.token) this.openNewPw(to.token);
     } else if (to.kind === 'forgot') {
@@ -327,7 +338,9 @@ export class LoginFlow {
   /** "Continue": the address is only checked here; every address goes on to the password. */
   submitEmail(): void {
     const id = this.ident.trim();
-    this.idErr = !id ? 'required' : !isEmail(id) ? 'invalid' : null;
+    // The server takes at most 254 bytes (umlauts count double).
+    const fits = new TextEncoder().encode(id).length <= 254;
+    this.idErr = !id ? 'required' : !isEmail(id) || !fits ? 'invalid' : null;
     if (this.idErr) {
       this.hooks.fail?.('id');
       return;
@@ -355,6 +368,7 @@ export class LoginFlow {
   toEmail(): void {
     if (this.busy) return;
     this.req++;
+    this.handoff = false;
     this.view = 'email';
     this.pw = '';
     this.pwErr = null;
@@ -365,6 +379,12 @@ export class LoginFlow {
 
   async submit(): Promise<void> {
     if (this.loading || this.pwLocked) return;
+    if (this.handoff) {
+      this.loading = true;
+      this.pwNote = null;
+      await this.finish();
+      return;
+    }
     this.pwErr = !this.pw ? 'required' : tooLong(this.pw) ? 'too_long' : null;
     this.expired = false;
     this.pwNote = null;
@@ -437,6 +457,12 @@ export class LoginFlow {
   /** "Verify": greyed out until every box is filled; Enter then only moves the focus to the boxes. */
   async submitCode(): Promise<void> {
     if (this.codeLoading || this.codeLocked) return;
+    if (this.handoff) {
+      this.codeLoading = true;
+      this.codeNote = null;
+      await this.finish();
+      return;
+    }
     const kind = this.view === 'backup' ? 'bc' : 'otp';
     if (!this.codeReady) {
       this.hooks.missing?.(kind);
@@ -475,6 +501,7 @@ export class LoginFlow {
   leaveOtp(): void {
     if (this.busy) return;
     this.req++;
+    this.handoff = false;
     this.clearCodes();
     this.toPassword();
   }
@@ -686,14 +713,21 @@ export class LoginFlow {
    */
   private async finish(): Promise<void> {
     this.signingIn = true;
+    this.handoff = false;
+    this.routeWhileSigningIn = null;
     const ok = (await this.hooks.signedIn?.()) ?? true;
     if (ok) return;
     this.signingIn = false;
     this.loading = false;
     this.codeLoading = false;
+    // The session exists: trying again loads the account, it sends nothing again.
+    this.handoff = true;
     if (this.view === 'login') this.pwNote = { kind: 'server' };
     else this.codeNote = { kind: 'server' };
-    this.hooks.fail?.();
+    const to = this.routeWhileSigningIn;
+    this.routeWhileSigningIn = null;
+    if (to) this.route(to);
+    else this.hooks.fail?.();
   }
 
   /** Answers of the code steps: 429 locks both kinds, `code_used` does not count, an expired step needs the password. */
@@ -714,7 +748,9 @@ export class LoginFlow {
     }
     if (isApiError(error, 422, 'code_used')) {
       this.setCode(kind, '');
-      this.codeNote = kind === 'otp' ? { kind: 'used' } : { kind: 'bad', left: remainingOf(error) ?? 0 };
+      // A used recovery code is wrong for the sign-in; it uses up no attempt, the server names those left.
+      const left = remainingOf(error);
+      this.codeNote = kind === 'otp' ? { kind: 'used' } : left === null ? { kind: 'server' } : { kind: 'bad', left };
       this.hooks.fail?.(kind);
       return;
     }
