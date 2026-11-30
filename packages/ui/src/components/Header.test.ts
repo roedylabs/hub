@@ -132,7 +132,7 @@ describe('header', () => {
     await rerender({ ...values({ apps, appsOpen: true }), toggleApps, goHome });
     const items = getAllByRole('menuitem');
     expect(items.map((i) => i.textContent?.trim())).toEqual(['Example Org', 'Mail', 'Calendar']);
-    expect(items[0]).toHaveAttribute('aria-current', 'page');
+    expect(items[0]).toHaveAttribute('aria-current', 'true');
     expect(items[1]).toHaveAttribute('href', '/mail/');
     expect(items[2]).toHaveAccessibleDescription('Offline');
     expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toContainElement(items[0]!);

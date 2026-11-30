@@ -1,7 +1,8 @@
 <!--
   The apps menu of the header (desktop): "Apps" over a grid of three columns,
-  Roedy Hub first (its logo, marked as the current page), then the apps the
-  user can open, each with its icon and name; an offline app is pale. The
+  Roedy Hub first (its logo, marked as the current app: `aria-current="true"`,
+  not "page", since the menu shows on every page of the hub), then the apps
+  the user can open, each with its icon and name; an offline app is pale. The
   hub's item runs `goHome`, an app's opens its address in this tab.
 
   Menu pattern (WAI-ARIA APG): the first item takes the focus when the menu
@@ -87,7 +88,7 @@
       role="menuitem"
       tabindex="-1"
       href={homeHref}
-      aria-current="page"
+      aria-current="true"
       onclick={plainClick(goHome && home)}
     >
       <span class="tile hub-tile" aria-hidden="true"><Logo {logo} /></span>
@@ -159,7 +160,7 @@
       transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
   }
 
-  .item[aria-current='page'] {
+  .item[aria-current='true'] {
     background: var(--surface2);
   }
 
@@ -169,7 +170,7 @@
       transform: translateY(-2px);
     }
 
-    .item[aria-current='page']:hover {
+    .item[aria-current='true']:hover {
       background: var(--sunken);
     }
   }
