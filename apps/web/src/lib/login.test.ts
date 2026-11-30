@@ -681,6 +681,32 @@ describe('reset password', () => {
     flow.dispose();
   });
 
+  it('ignores a resend that answers after another address was sent', async () => {
+    vi.useFakeTimers();
+    let answer: () => void = () => undefined;
+    mockApi({
+      'POST auth/password/forgot': [
+        { status: 202 },
+        () => new Promise<{ status: number }>((resolve) => (answer = () => resolve({ status: 202 }))),
+        { status: 202 },
+      ],
+    });
+    const flow = new LoginFlow(hooks());
+    flow.route({ kind: 'forgot' });
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    vi.advanceTimersByTime(30_000);
+    const old = flow.resend();
+    flow.otherEmail();
+    flow.editEmail('other@example.net');
+    await flow.submitForgot();
+    expect(flow.sentTo).toBe('other@example.net');
+    answer();
+    await old;
+    expect(flow.resendNote).toBeNull();
+    flow.dispose();
+  });
+
   it('returns from “Check your inbox” to the address on “Use a different email”', async () => {
     mockApi({ 'POST auth/password/forgot': [{ status: 202 }] });
     const h = hooks();

@@ -629,6 +629,8 @@ export class LoginFlow {
     const req = this.req;
     try {
       await api('POST', 'auth/password/forgot', { email: this.sentTo });
+      // Left "Email sent" meanwhile (another address sent since): its screen says nothing about this resend.
+      if (req !== this.req || this.view !== 'sent') return;
       this.cool(RESEND_S, false);
       this.rsDone = 'sent';
     } catch (error) {
