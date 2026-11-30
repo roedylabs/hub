@@ -42,6 +42,13 @@
     s.open = true;
   }
 
+  /** The field shows what the search keeps (a paste over the limit is cut). */
+  function onInput(event: Event & { currentTarget: HTMLInputElement }) {
+    const field = event.currentTarget;
+    s.setQuery(field.value);
+    if (field.value !== s.q) field.value = s.q;
+  }
+
   function activate(row: SearchRow, event: MouseEvent) {
     if (row.kind === 'recent') {
       event.preventDefault();
@@ -82,7 +89,7 @@
     placeholder={m.search_placeholder({ app: session.appName })}
     class:has-q={!!s.q}
     value={s.q}
-    oninput={(e) => s.setQuery(e.currentTarget.value)}
+    oninput={onInput}
     onfocus={openPop}
     onclick={openPop}
     onkeydown={(e) => searchKey(e, s, v, idBase, false)}

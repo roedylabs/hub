@@ -5,6 +5,7 @@ import {
   HubSearch,
   MAX_QUERY_CHARS,
   forgetRecent,
+  limitQuery,
   marked,
   readRecent,
   RECENT_KEY,
@@ -172,17 +173,20 @@ describe('search across apps', () => {
     expect(values(s)).toMatchObject({ idle: true, groups: [] });
   });
 
-  it('asks the apps with at most 200 characters of the text', async () => {
-    const long = '😀'.repeat(MAX_QUERY_CHARS) + 'tail';
-    const cut = encodeURIComponent('😀'.repeat(MAX_QUERY_CHARS));
+  it('keeps at most 200 characters of the text and asks the apps with exactly that', async () => {
+    const kept = '😀'.repeat(MAX_QUERY_CHARS);
+    expect(limitQuery(`  ${kept}tail`)).toBe(`  ${kept}`);
+    expect(limitQuery(' short ')).toBe(' short ');
+    const cut = encodeURIComponent(kept);
     const { calls } = mockApi({
       [`GET search/mail?q=${cut}`]: [{ body: { results: [], total: 0 } }],
       [`GET search/cal?q=${cut}`]: [{ body: { results: [], total: 0 } }],
     });
     const s = make();
-    s.setQuery(`  ${long}`);
-    await settle();
+    s.setQuery(`${kept}tail`);
     // Counted in characters like the server, not in UTF-16 units.
+    expect(s.q).toBe(kept);
+    await settle();
     expect(calls.map((c) => c.path)).toEqual([`search/mail?q=${cut}`, `search/cal?q=${cut}`]);
     expect(values(s).late).toBeNull();
   });

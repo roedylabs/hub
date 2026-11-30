@@ -637,6 +637,18 @@ describe('header of the home page', () => {
     expect(field).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('takes at most 200 characters in the search field', async () => {
+    const { view } = await homeAt(false);
+    const field = view.getByRole('combobox', { name: 'Search' });
+    const kept = 'é'.repeat(200);
+    await fireEvent.input(field, { target: { value: `${kept}more` } });
+    expect(field).toHaveValue(kept);
+    // Typing on at the limit changes nothing.
+    await fireEvent.input(field, { target: { value: `${kept}x` } });
+    expect(field).toHaveValue(kept);
+    await fireEvent.keyDown(field, { key: 'Escape' });
+  });
+
   it('opens the apps menu with Roedy Hub first and the user’s apps', async () => {
     const { view } = await homeAt(false);
     await fireEvent.click(view.getByRole('button', { name: 'Apps' }));

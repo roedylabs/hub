@@ -10,8 +10,9 @@
  * after the last keystroke ({@link DEBOUNCE_MS}); each app's group shows as
  * soon as it answers, three hits and "n more in the app". An app that does
  * not answer (503 or no connection) is named below the hits. A newer search
- * cancels the requests of the one before. The apps get at most
- * {@link MAX_QUERY_CHARS} characters of the text (the rest is cut off). When
+ * cancels the requests of the one before. The field takes at most
+ * {@link MAX_QUERY_CHARS} characters ({@link limitQuery}), so the apps are
+ * asked with exactly what the user sees. When
  * the user's apps change (`appsChanged`), a scope whose app is gone falls
  * back to everywhere and the current text asks the apps it did not ask yet.
  *
@@ -27,8 +28,19 @@ import { panelGroups, type PanelRoute } from '#lib/settings-nav.ts';
 
 /** Wait after the last keystroke before the apps are asked. */
 export const DEBOUNCE_MS = 150;
-/** Longest text the apps are asked with, in characters (`roedy_hub_contract::search::MAX_QUERY_CHARS`). */
+/** Longest search text, in characters (`roedy_hub_contract::search::MAX_QUERY_CHARS`). */
 export const MAX_QUERY_CHARS = 200;
+
+/**
+ * The text the field keeps: at most {@link MAX_QUERY_CHARS} characters after
+ * the leading spaces, counted like the server (code points, not UTF-16 units,
+ * which a `maxlength` would count); the rest of a longer paste is dropped.
+ */
+export function limitQuery(text: string): string {
+  const lead = text.length - text.trimStart().length;
+  const chars = [...text.slice(lead)];
+  return chars.length <= MAX_QUERY_CHARS ? text : text.slice(0, lead) + chars.slice(0, MAX_QUERY_CHARS).join('');
+}
 /** Recent searches kept. */
 export const RECENT_MAX = 5;
 /** Hits shown per group. */
@@ -137,7 +149,7 @@ export class HubSearch {
   }
 
   setQuery(q: string): void {
-    this.q = q;
+    this.q = limitQuery(q);
     this.idx = -1;
     this.open = true;
     this.#schedule();
@@ -204,9 +216,9 @@ export class HubSearch {
     this.#abort?.abort();
   }
 
-  /** The text the apps get (trimmed, at most {@link MAX_QUERY_CHARS} characters) and the apps to ask. */
+  /** The text the apps get (trimmed) and the apps to ask. */
   #asking(): { q: string; apps: HomeApp[]; key: string } {
-    const q = [...this.q.trim()].slice(0, MAX_QUERY_CHARS).join('').trim();
+    const q = this.q.trim();
     const apps = q ? this.searchable() : [];
     return { q, apps, key: [q, ...apps.map((a) => a.slug)].join('\n') };
   }
