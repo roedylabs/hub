@@ -15,6 +15,8 @@
 
   interface Tile {
     icon: IconName;
+    /** An image instead of the icon (an app's icon). */
+    img?: string | null | undefined;
     /** Colours as tokens, e.g. `var(--rose)` and `var(--rose-ink)`. */
     bg: string;
     fg: string;
@@ -84,7 +86,9 @@
 {:else}
   <section class="card" class:mob={isMobile} class:danger aria-labelledby={hid} style:animation-delay={delay}>
     <div class="head">
-      {#if tile}<span class="htile" style:background={tile.bg} style:color={tile.fg}><Icon name={tile.icon} /></span>{/if}
+      {#if tile}<span class="htile" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}
+          >{#if tile.img}<img src={tile.img} alt="" />{:else}<Icon name={tile.icon} />{/if}</span
+        >{/if}
       <div class="htext">
         <h2 id={hid}>{title}</h2>
         {#if desc}<p>{desc}</p>{/if}
@@ -156,6 +160,12 @@
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh1);
+  }
+
+  .htile img {
+    width: 26px;
+    height: 26px;
+    display: block;
   }
 
   .htext {

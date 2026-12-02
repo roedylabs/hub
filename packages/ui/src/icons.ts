@@ -35,6 +35,7 @@ import IconBeach from '@tabler/icons-svelte-runes/icons/beach';
 import IconBell from '@tabler/icons-svelte-runes/icons/bell';
 import IconBellCheck from '@tabler/icons-svelte-runes/icons/bell-check';
 import IconBellOff from '@tabler/icons-svelte-runes/icons/bell-off';
+import IconBan from '@tabler/icons-svelte-runes/icons/ban';
 import IconBellRinging from '@tabler/icons-svelte-runes/icons/bell-ringing';
 import IconBolt from '@tabler/icons-svelte-runes/icons/bolt';
 import IconBrandDocker from '@tabler/icons-svelte-runes/icons/brand-docker';
@@ -83,6 +84,7 @@ import IconDatabaseX from '@tabler/icons-svelte-runes/icons/database-x';
 import IconDeviceDesktop from '@tabler/icons-svelte-runes/icons/device-desktop';
 import IconDeviceDesktopOff from '@tabler/icons-svelte-runes/icons/device-desktop-off';
 import IconDeviceMobile from '@tabler/icons-svelte-runes/icons/device-mobile';
+import IconDeviceMobileMessage from '@tabler/icons-svelte-runes/icons/device-mobile-message';
 import IconDeviceMobileShare from '@tabler/icons-svelte-runes/icons/device-mobile-share';
 import IconDeviceTablet from '@tabler/icons-svelte-runes/icons/device-tablet';
 import IconDevices from '@tabler/icons-svelte-runes/icons/devices';
@@ -301,6 +303,7 @@ export const icons = registry({
   'ti-arrows-minimize': IconArrowsMinimize,
   'ti-at': IconAt,
   'ti-beach': IconBeach,
+  'ti-ban': IconBan,
   'ti-bell': IconBell,
   'ti-bell-check': IconBellCheck,
   'ti-bell-off': IconBellOff,
@@ -352,6 +355,7 @@ export const icons = registry({
   'ti-device-desktop': IconDeviceDesktop,
   'ti-device-desktop-off': IconDeviceDesktopOff,
   'ti-device-mobile': IconDeviceMobile,
+  'ti-device-mobile-message': IconDeviceMobileMessage,
   'ti-device-mobile-share': IconDeviceMobileShare,
   'ti-device-tablet': IconDeviceTablet,
   'ti-devices': IconDevices,

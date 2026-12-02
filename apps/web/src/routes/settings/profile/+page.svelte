@@ -11,6 +11,7 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import {
     avatarColors,
     SettingsButton,
@@ -37,7 +38,13 @@
 
   const p = new ProfilePage();
   onMount(() => {
-    void p.load();
+    void p.load().then(() => {
+      // `?change=email`: the email form open (Notifications › "Change address").
+      if (page.url.searchParams.get('change') === 'email' && p.me && !p.me.email_change) {
+        p.openEmail();
+        setTimeout(() => document.getElementById('st-f-em')?.focus(), 40);
+      }
+    });
     void myApps.load();
   });
   onDestroy(() => p.dispose());
