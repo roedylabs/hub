@@ -403,7 +403,7 @@ pub(crate) mod tests {
     }
 
     fn add(conn: &Connection, name: &str, role: Role) -> String {
-        users::tests::add(conn, name, &format!("{name}@example.com"), role)
+        users::tests::add(conn, &format!("{name}@example.com"), role)
     }
 
     fn new<'a>(id: &'a str, user: &'a str, app: Option<&'a str>, key: Option<&'a str>) -> New<'a> {

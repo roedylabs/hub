@@ -396,11 +396,9 @@ async fn complete(
         let Some(step) = now.step else {
             return Ok(Outcome::TotpRequired);
         };
-        let username = users::unique_username(&tx, &plan.email)?;
         let user_id = users::insert(
             &tx,
             &NewUser {
-                username: &username,
                 email: &plan.email,
                 display_name: &plan.name,
                 role: Role::Admin,
@@ -427,7 +425,6 @@ async fn complete(
         setup_totp::delete(&tx)?;
         let admin = AuthUser {
             id: user_id,
-            username,
             email: plan.email.clone(),
             display_name: plan.name.clone(),
             role: Role::Admin,

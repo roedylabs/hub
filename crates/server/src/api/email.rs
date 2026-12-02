@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 
 use super::{
     ApiError, FieldErrors, JsonBody, auth,
-    me::{Guard, ProfileChange, Reauth, apply_profile, username_taken},
+    me::{Guard, ProfileChange, Reauth, apply_profile},
     password::LINK_IP,
 };
 use crate::{
@@ -148,8 +148,8 @@ struct Request {
     holder: Holder,
     /// Request instead of resend (audit log).
     first: bool,
-    /// Display name and username from the same `PATCH auth/me`: they apply
-    /// only with the link, so that nothing is stored on failure.
+    /// Display name from the same `PATCH auth/me`: it applies only with
+    /// the link, so that nothing is stored on failure.
     profile: Option<ProfileChange>,
 }
 
@@ -291,10 +291,7 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
         }
         let mut user = req.user.clone();
         if let Some(change) = &req.profile {
-            match apply_profile(&tx, &user, change, req.origin.ip)? {
-                Some(changed) => user = changed,
-                None => return rejected(tx, username_taken()),
-            }
+            user = apply_profile(&tx, &user, change, req.origin.ip)?;
         }
         if !email_changes::release(&tx, &id)? {
             // Discarded in the meantime (e.g. "sign out all others" or a
@@ -629,13 +626,12 @@ mod tests {
     /// the "resend" request for it.
     fn resend_request() -> (Connection, String, Request) {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let started = session::start(&conn, &id, &Client::default(), true).unwrap();
         let change = email_changes::reserve(&conn, &id, "new@example.com", &[7; 32]).unwrap();
         assert!(email_changes::release(&conn, &change).unwrap());
         let profile = Profile {
             id: id.clone(),
-            username: "max".into(),
             email: "max@example.com".into(),
             display_name: "Max".into(),
             role: Role::User,

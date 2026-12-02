@@ -945,7 +945,6 @@ mod tests {
         Signed {
             user: crate::auth::session::AuthUser {
                 id: "u1".into(),
-                username: "max".into(),
                 email: "max@example.com".into(),
                 display_name: "Max Example".into(),
                 role,

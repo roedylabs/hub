@@ -164,10 +164,10 @@ async fn hub() -> Hub {
     signing::rotate_now(&env.state.db, env.state.secrets.clone(), &env.state.keys)
         .await
         .unwrap();
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let alex_id = env.add_user("alex", "alex@example.com", Role::User).await;
-    let anna = env.session_for("anna").await;
-    let alex = env.session_for("alex").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let alex_id = env.add_user("alex@example.com", Role::User).await;
+    let anna = env.session_for("anna@example.com").await;
+    let alex = env.session_for("alex@example.com").await;
     let mail = Server::start(Options::default()).await;
     env.configure_mail(&mail.url, MAIL_USER, MAIL_PASSWORD)
         .await;

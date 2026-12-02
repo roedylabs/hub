@@ -81,7 +81,7 @@ pub fn generate_password() -> anyhow::Result<String> {
 }
 
 /// Selects the administrator: without `login` the only one, otherwise the one
-/// with this email address or username.
+/// with this email address.
 pub fn select(conn: &Connection, login: Option<&str>) -> anyhow::Result<Credentials> {
     let admins = users::admins(conn)?;
     ensure!(
@@ -96,7 +96,7 @@ pub fn select(conn: &Connection, login: Option<&str>) -> anyhow::Result<Credenti
         let list: Vec<&str> = admins.iter().map(|a| a.user.email.as_str()).collect();
         bail!(
             "There are several administrators ({}); please choose one with \
-             --user <email address or username>.",
+             --user <email address>.",
             list.join(", ")
         );
     };
@@ -192,25 +192,34 @@ mod tests {
                 .to_string()
                 .contains("setup-token")
         );
-        let max = add(&conn, "max", "max@example.com", Role::Admin);
-        add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::Admin);
+        add(&conn, "eva@example.com", Role::User);
         assert_eq!(select(&conn, None).unwrap().user.id, max);
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
         let err = select(&conn, None).unwrap_err().to_string();
         assert!(err.contains("max@example.com, anna@example.com"), "{err}");
         assert_eq!(
             select(&conn, Some("ANNA@example.com")).unwrap().user.id,
             anna
         );
-        assert_eq!(select(&conn, Some("max")).unwrap().user.id, max);
+        assert_eq!(
+            select(&conn, Some(" max@example.com ")).unwrap().user.id,
+            max
+        );
         assert!(
-            select(&conn, Some("eva"))
+            select(&conn, Some("max"))
+                .unwrap_err()
+                .to_string()
+                .contains("No user")
+        );
+        assert!(
+            select(&conn, Some("eva@example.com"))
                 .unwrap_err()
                 .to_string()
                 .contains("not an administrator")
         );
         assert!(
-            select(&conn, Some("moritz"))
+            select(&conn, Some("moritz@example.com"))
                 .unwrap_err()
                 .to_string()
                 .contains("No user")
@@ -220,7 +229,7 @@ mod tests {
     /// An administrator with everything `reset` removes: authenticator app,
     /// recovery codes, two sessions, open links, locked.
     fn compromised(conn: &Connection) -> String {
-        let max = add(conn, "max", "max@example.com", Role::Admin);
+        let max = add(conn, "max@example.com", Role::Admin);
         // Open links from mails (such as a change made by an attacker).
         let change = email_changes::reserve(conn, &max, "stranger@example.com", &[1; 32]).unwrap();
         email_changes::release(conn, &change).unwrap();
@@ -278,7 +287,7 @@ mod tests {
     fn reset_with_a_link_stores_only_the_link() {
         let mut conn = conn();
         let max = compromised(&conn);
-        let admin = select(&conn, Some("max")).unwrap();
+        let admin = select(&conn, Some("max@example.com")).unwrap();
         let token = Token::generate().unwrap();
         let hash = token.hash();
         let reset = reset(&mut conn, &admin, Secret::Link(token), "$argon2id$unknown").unwrap();

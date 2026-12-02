@@ -74,7 +74,7 @@ pub fn authenticate(
     let found = conn
         .query_row(
             "SELECT s.id, s.last_seen_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2), \
-                    u.id, u.username, u.email, u.display_name, u.role, s.persistent, \
+                    u.id, u.email, u.display_name, u.role, s.persistent, \
                     CAST(strftime('%s', s.auth_time) AS INTEGER) \
              FROM sessions s JOIN users u ON u.id = s.user_id \
              WHERE s.token_hash = ?1 \
@@ -82,18 +82,17 @@ pub fn authenticate(
                AND u.status = 'active'",
             (token_hash.as_slice(), TOUCH_AFTER),
             |row| {
-                let role: String = row.get(6)?;
+                let role: String = row.get(5)?;
                 Ok((
                     row.get::<_, bool>(1)?,
-                    row.get::<_, bool>(7)?,
+                    row.get::<_, bool>(6)?,
                     AuthUser {
                         session_id: row.get(0)?,
                         id: row.get(2)?,
-                        username: row.get(3)?,
-                        email: row.get(4)?,
-                        display_name: row.get(5)?,
+                        email: row.get(3)?,
+                        display_name: row.get(4)?,
                         role: Role::parse(&role).unwrap_or(Role::User),
-                        auth_time: row.get(8)?,
+                        auth_time: row.get(7)?,
                     },
                 ))
             },
@@ -355,7 +354,7 @@ mod tests {
     #[test]
     fn authenticates_active_sessions_only() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::Admin);
+        let user = add(&conn, "max@example.com", Role::Admin);
         let (hash, id) = token_hash(&conn, &user);
 
         let found = authenticate(&conn, &hash).unwrap().unwrap();
@@ -389,8 +388,8 @@ mod tests {
     #[test]
     fn auth_time_in_unix_seconds_and_renewed_by_reauthentication() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
-        let other = add(&conn, "eva", "eva@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
+        let other = add(&conn, "eva@example.com", Role::User);
         let (hash, id) = token_hash(&conn, &user);
         set(
             &conn,
@@ -418,7 +417,7 @@ mod tests {
     #[test]
     fn touch_extends_session_and_last_seen() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         let (hash, id) = token_hash(&conn, &user);
         set(
             &conn,
@@ -446,7 +445,7 @@ mod tests {
     #[test]
     fn failed_touch_keeps_request_authenticated() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         let (hash, id) = token_hash(&conn, &user);
         set(
             &conn,
@@ -475,8 +474,8 @@ mod tests {
     #[test]
     fn deletes_single_and_all_but_one() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         let (_, a) = token_hash(&conn, &max);
         let (_, b) = token_hash(&conn, &max);
         token_hash(&conn, &max);
@@ -516,7 +515,7 @@ mod tests {
     #[test]
     fn user_agent_is_truncated() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         let long = format!("Mozilla/5.0 {}", "é".repeat(600));
         let client = Client {
             user_agent: Some(&long),
@@ -538,8 +537,8 @@ mod tests {
     #[test]
     fn lists_valid_sessions_and_cleans_up_expired() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         let hamburg = Place {
             en: "Hamburg, Germany".into(),
             de: "Hamburg, Deutschland".into(),
@@ -589,8 +588,8 @@ mod tests {
     #[test]
     fn new_session_ends_the_least_recently_used_beyond_the_limit() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let kai = add(&conn, "kai", "kai@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let kai = add(&conn, "kai@example.com", Role::User);
         let other = session::start(&conn, &kai, &Client::default(), true)
             .unwrap()
             .id;
@@ -635,7 +634,7 @@ mod tests {
     #[test]
     fn deleting_user_removes_sessions() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         token_hash(&conn, &user);
         conn.execute("DELETE FROM users WHERE id = ?1", [&user])
             .unwrap();

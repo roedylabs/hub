@@ -141,7 +141,7 @@ pub struct Member {
     pub app_role: String,
 }
 
-const MEMBERS: &str = "SELECT u.id, u.username, u.email, u.display_name, u.role, u.status, \
+const MEMBERS: &str = "SELECT u.id, u.email, u.display_name, u.role, u.status, \
                               x.app_role \
                        FROM app_access x JOIN users u ON u.id = x.user_id";
 
@@ -150,7 +150,7 @@ fn member(row: &rusqlite::Row<'_>) -> rusqlite::Result<Member> {
     Ok(Member {
         profile,
         active,
-        app_role: row.get(6)?,
+        app_role: row.get(5)?,
     })
 }
 
@@ -313,7 +313,7 @@ pub struct UserAccess {
 /// name.
 pub fn users_of(conn: &Connection, app_id: &str) -> rusqlite::Result<Vec<UserAccess>> {
     conn.prepare(
-        "SELECT u.id, u.username, u.email, u.display_name, u.role, u.status, x.app_role \
+        "SELECT u.id, u.email, u.display_name, u.role, u.status, x.app_role \
          FROM users u LEFT JOIN app_access x ON x.user_id = u.id AND x.app_id = ?1 \
          ORDER BY u.display_name COLLATE NOCASE, u.id",
     )?
@@ -322,7 +322,7 @@ pub fn users_of(conn: &Connection, app_id: &str) -> rusqlite::Result<Vec<UserAcc
         Ok(UserAccess {
             profile,
             active,
-            app_role: row.get(6)?,
+            app_role: row.get(5)?,
         })
     })?
     .collect()
@@ -452,8 +452,8 @@ mod tests {
     #[test]
     fn defaults_after_pairing_and_for_new_users() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
+        let max = add(&conn, "max@example.com", Role::User);
         let mail = apps::insert(&conn, "mail", "http://mail.test").unwrap();
         let notes = apps::insert(&conn, "notes", "http://notes.test").unwrap();
         conn.execute(
@@ -462,7 +462,7 @@ mod tests {
         )
         .unwrap();
         // Pending apps give no access to new users.
-        let early = add(&conn, "early", "early@example.com", Role::User);
+        let early = add(&conn, "early@example.com", Role::User);
         assert_eq!(role_of(&conn, &early, &mail).unwrap(), None);
 
         apps::pair(&conn, &mail, &manifest(), &[1; 32]).unwrap();
@@ -497,7 +497,7 @@ mod tests {
 
         // A new user gets the default role of "everyone" apps only (the
         // `users::insert` path).
-        let lena = add(&conn, "lena", "lena@example.com", Role::Admin);
+        let lena = add(&conn, "lena@example.com", Role::Admin);
         assert_eq!(
             role_of(&conn, &lena, &mail).unwrap().as_deref(),
             Some("user")
@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn set_reports_changes_and_writes_events() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         let mail = apps::insert(&conn, "mail", "http://mail.test").unwrap();
         apps::pair(&conn, &mail, &manifest(), &[1; 32]).unwrap();
         let events = |conn: &Connection| -> i64 {
@@ -605,8 +605,8 @@ mod tests {
     #[test]
     fn removed_roles_fall_back_to_the_default() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
+        let max = add(&conn, "max@example.com", Role::User);
         let mail = apps::insert(&conn, "mail", "http://mail.test").unwrap();
         apps::pair(&conn, &mail, &manifest(), &[1; 32]).unwrap();
         grant_after_pairing(&conn, &mail, &manifest()).unwrap();

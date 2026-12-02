@@ -7,7 +7,6 @@ use anyhow::Context as _;
 use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::{
-    auth::username,
     db::{
         self,
         repo::{app_access, deleted_users, events},
@@ -41,7 +40,6 @@ impl Role {
 
 /// Fields of a new user; [`insert`] sets `id`, status and timestamps.
 pub struct NewUser<'a> {
-    pub username: &'a str,
     pub email: &'a str,
     pub display_name: &'a str,
     pub role: Role,
@@ -63,8 +61,7 @@ pub enum NewAccess<'a> {
 /// Creates an active user and returns its ID; the user gets access to the
 /// apps whose default is "everyone" (`app_access::grant_to_new_user`, with
 /// `access.changed` for those apps). If
-/// the username or email address is taken, the call fails on the uniqueness
-/// constraint (`rusqlite::ErrorCode::ConstraintViolation`).
+/// the email address is taken, the call fails on the uniqueness constraint (`rusqlite::ErrorCode::ConstraintViolation`).
 pub fn insert(conn: &Connection, user: &NewUser<'_>) -> anyhow::Result<String> {
     insert_with(conn, user, NewAccess::Defaults)
 }
@@ -75,19 +72,13 @@ pub fn insert_with(
     user: &NewUser<'_>,
     access: NewAccess<'_>,
 ) -> anyhow::Result<String> {
-    anyhow::ensure!(
-        username::is_valid(user.username),
-        "invalid username \"{}\"",
-        user.username
-    );
     let id = db::new_id()?;
     db::atomic(conn, |conn| {
         conn.execute(
-            "INSERT INTO users (id, username, email, display_name, role, password_hash) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO users (id, email, display_name, role, password_hash) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             (
                 &id,
-                user.username,
                 user.email.trim(),
                 user.display_name.trim(),
                 user.role.as_str(),
@@ -143,26 +134,24 @@ impl std::fmt::Debug for Credentials {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
     pub id: String,
-    pub username: String,
     pub email: String,
     pub display_name: String,
     pub role: Role,
 }
 
-const CREDENTIALS: &str = "SELECT id, username, email, display_name, role, status, password_hash, \
+const CREDENTIALS: &str = "SELECT id, email, display_name, role, status, password_hash, \
                                   password_changed_at FROM users";
 
-/// Profile and status from the first six columns (`id, username, email,
+/// Profile and status from the first five columns (`id, email,
 /// display_name, role, status`).
 pub(crate) fn profile(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Profile, bool)> {
-    let role: String = row.get(4)?;
-    let status: String = row.get(5)?;
+    let role: String = row.get(3)?;
+    let status: String = row.get(4)?;
     Ok((
         Profile {
             id: row.get(0)?,
-            username: row.get(1)?,
-            email: row.get(2)?,
-            display_name: row.get(3)?,
+            email: row.get(1)?,
+            display_name: row.get(2)?,
             role: Role::parse(&role).unwrap_or(Role::User),
         },
         status == "active",
@@ -174,37 +163,25 @@ fn credentials(row: &rusqlite::Row<'_>) -> rusqlite::Result<Credentials> {
     Ok(Credentials {
         user,
         active,
-        password_hash: row.get(6)?,
-        password_changed_at: row.get(7)?,
+        password_hash: row.get(5)?,
+        password_changed_at: row.get(6)?,
     })
 }
 
-/// Sign-in input the way [`find_for_login`] searches for it: with `@` the
-/// address in ASCII lowercase (like `COLLATE NOCASE`, which folds only
-/// ASCII), otherwise the username in lowercase. Equal values mean "the same
-/// lookup"; the sign-in lockout counts on that (`api::auth::login_key`).
+/// Sign-in address the way [`find_for_login`] searches for it: trimmed and
+/// in ASCII lowercase (like `COLLATE NOCASE`, which folds only ASCII). Equal
+/// values mean "the same lookup"; the sign-in lockout counts on that
+/// (`api::auth::login_key`).
 pub fn normalize_login(login: &str) -> String {
-    let login = login.trim();
-    if login.contains('@') {
-        login.to_ascii_lowercase()
-    } else {
-        login.to_lowercase()
-    }
+    login.trim().to_ascii_lowercase()
 }
 
-/// User for the sign-in input: with `@` the email address (case-insensitive),
-/// otherwise the username (which cannot contain `@`). Locked users too, so
+/// User for the sign-in address (case-insensitive). Locked users too, so
 /// that the check takes equally long.
 pub fn find_for_login(conn: &Connection, login: &str) -> rusqlite::Result<Option<Credentials>> {
-    let login = normalize_login(login);
-    let column = if login.contains('@') {
-        "email"
-    } else {
-        "username"
-    };
     conn.query_row(
-        &format!("{CREDENTIALS} WHERE {column} = ?1"),
-        [login],
+        &format!("{CREDENTIALS} WHERE email = ?1"),
+        [normalize_login(login)],
         credentials,
     )
     .optional()
@@ -304,30 +281,12 @@ pub fn set_email(conn: &Connection, id: &str, email: &str) -> rusqlite::Result<(
     })
 }
 
-/// Whether the username belongs to a user other than `except`.
-pub fn username_taken(conn: &Connection, username: &str, except: &str) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1 AND id <> ?2)",
-        (username, except),
-        |row| row.get(0),
-    )
-}
-
-/// Changes display name and username (`None` = unchanged). If the username
-/// has been taken in the meantime, the call fails on the uniqueness
-/// constraint (`rusqlite::ErrorCode::ConstraintViolation`). A change gives
-/// `user.updated` for the apps.
-pub fn update_profile(
-    conn: &Connection,
-    id: &str,
-    display_name: Option<&str>,
-    username: Option<&str>,
-) -> rusqlite::Result<()> {
+/// Changes the display name. A change gives `user.updated` for the apps.
+pub fn set_display_name(conn: &Connection, id: &str, display_name: &str) -> rusqlite::Result<()> {
     events::tracking_user(conn, id, |conn| {
         conn.execute(
-            "UPDATE users SET display_name = coalesce(?2, display_name), \
-                              username = coalesce(?3, username) WHERE id = ?1",
-            (id, display_name.map(str::trim), username),
+            "UPDATE users SET display_name = ?2 WHERE id = ?1",
+            (id, display_name.trim()),
         )?;
         Ok(())
     })
@@ -397,7 +356,7 @@ pub struct DirectoryEntry {
     pub email: String,
 }
 
-/// The active users by name (then login name), with `app_id` only those
+/// The active users by name (then address), with `app_id` only those
 /// with access to that app. Locked users are left out; deleted ones and open
 /// invitations are no users.
 pub fn directory(conn: &Connection, app_id: Option<&str>) -> rusqlite::Result<Vec<DirectoryEntry>> {
@@ -405,7 +364,7 @@ pub fn directory(conn: &Connection, app_id: Option<&str>) -> rusqlite::Result<Ve
         "SELECT u.id, u.display_name, u.email FROM users u \
          WHERE u.status = 'active' AND (?1 IS NULL OR EXISTS \
              (SELECT 1 FROM app_access x WHERE x.user_id = u.id AND x.app_id = ?1)) \
-         ORDER BY u.display_name COLLATE NOCASE, u.username",
+         ORDER BY u.display_name COLLATE NOCASE, u.email",
     )?
     .query_map([app_id], |row| {
         Ok(DirectoryEntry {
@@ -470,7 +429,7 @@ pub struct Listed {
     pub created_at: String,
 }
 
-const LISTED: &str = "SELECT u.id, u.username, u.email, u.display_name, u.role, u.status, \
+const LISTED: &str = "SELECT u.id, u.email, u.display_name, u.role, u.status, \
                               EXISTS (SELECT 1 FROM totp_devices t \
                                       WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL), \
                               u.last_seen_at, u.created_at \
@@ -481,9 +440,9 @@ fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
     Ok(Listed {
         profile,
         active,
-        mfa: row.get(6)?,
-        last_seen_at: row.get(7)?,
-        created_at: row.get(8)?,
+        mfa: row.get(5)?,
+        last_seen_at: row.get(6)?,
+        created_at: row.get(7)?,
     })
 }
 
@@ -516,34 +475,6 @@ pub fn delete(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     })
 }
 
-/// Free username from the email address: the suggestion from
-/// [`username::from_email`], with an appended number if needed (`max2`,
-/// `max3` …).
-pub fn unique_username(conn: &Connection, email: &str) -> rusqlite::Result<String> {
-    let base = username::from_email(email);
-    let taken = |name: &str| -> rusqlite::Result<bool> {
-        conn.query_row(
-            "SELECT 1 FROM users WHERE username = ?1",
-            [name],
-            |_| Ok(()),
-        )
-        .optional()
-        .map(|row| row.is_some())
-    };
-    if !taken(&base)? {
-        return Ok(base);
-    }
-    for n in 2u32.. {
-        let suffix = n.to_string();
-        let keep = username::MAX_LEN - suffix.len();
-        let candidate = format!("{}{suffix}", &base[..base.len().min(keep)]);
-        if !taken(&candidate)? {
-            return Ok(candidate);
-        }
-    }
-    unreachable!("infinitely many candidates")
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -557,11 +488,10 @@ pub(crate) mod tests {
     }
 
     /// Adds an active user; returns the ID.
-    pub(crate) fn add(conn: &Connection, username: &str, email: &str, role: Role) -> String {
+    pub(crate) fn add(conn: &Connection, email: &str, role: Role) -> String {
         insert(
             conn,
             &NewUser {
-                username,
                 email,
                 display_name: "Max Example",
                 role,
@@ -575,16 +505,16 @@ pub(crate) mod tests {
     fn admin_exists_only_with_the_admin_role() {
         let conn = conn();
         assert!(!admin_exists(&conn).unwrap());
-        add(&conn, "eva", "eva@example.com", Role::User);
+        add(&conn, "eva@example.com", Role::User);
         assert!(!admin_exists(&conn).unwrap());
-        add(&conn, "max", "max@example.com", Role::Admin);
+        add(&conn, "max@example.com", Role::Admin);
         assert!(admin_exists(&conn).unwrap());
     }
 
     #[test]
     fn since_compares_password_and_status() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let checked = credentials_by_id(&conn, &id).unwrap().unwrap();
         let at = checked.password_changed_at;
         assert!(matches!(since(&conn, &id, &at).unwrap(), Since::Unchanged(p) if p.id == id));
@@ -621,11 +551,10 @@ pub(crate) mod tests {
     #[test]
     fn email_is_unique_without_case() {
         let conn = conn();
-        add(&conn, "max", "Max@Example.com", Role::User);
+        add(&conn, "Max@Example.com", Role::User);
         let err = insert(
             &conn,
             &NewUser {
-                username: "max2",
                 email: " max@example.COM ",
                 display_name: "Max",
                 role: Role::User,
@@ -640,49 +569,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rejects_invalid_username() {
+    fn finds_users_by_email() {
         let conn = conn();
-        let err = insert(
-            &conn,
-            &NewUser {
-                username: "Max",
-                email: "max@example.com",
-                display_name: "Max",
-                role: Role::User,
-                password_hash: "x",
-            },
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("username"), "{err}");
-    }
-
-    #[test]
-    fn unique_username_appends_number() {
-        let conn = conn();
-        assert_eq!(unique_username(&conn, "max@a.example.com").unwrap(), "max");
-        add(&conn, "max", "max@a.example.com", Role::User);
-        assert_eq!(unique_username(&conn, "Max@b.example.com").unwrap(), "max2");
-        add(&conn, "max2", "max@b.example.com", Role::User);
-        assert_eq!(unique_username(&conn, "max@c.example.com").unwrap(), "max3");
-
-        let long = format!("{}@a.example.com", "m".repeat(40));
-        let base = unique_username(&conn, &long).unwrap();
-        assert_eq!(base.len(), username::MAX_LEN);
-        add(&conn, &base, &long, Role::User);
-        let next = unique_username(&conn, &format!("{}@b.example.com", "m".repeat(40))).unwrap();
-        assert_eq!(next, format!("{}2", "m".repeat(username::MAX_LEN - 1)));
-    }
-
-    #[test]
-    fn finds_users_by_email_or_username() {
-        let conn = conn();
-        let id = add(&conn, "max", "Max@Example.com", Role::Admin);
-        for login in ["max@example.com", " MAX@EXAMPLE.COM ", "max", "Max "] {
+        let id = add(&conn, "Max@Example.com", Role::Admin);
+        for login in ["max@example.com", " MAX@EXAMPLE.COM "] {
             let found = find_for_login(&conn, login).unwrap().unwrap();
             assert_eq!(found.user.id, id, "{login}");
             assert!(found.active);
         }
-        for login in ["", "moritz", "max@example", "max@example.com.x"] {
+        for login in ["", "max", "moritz", "max@example", "max@example.com.x"] {
             assert!(find_for_login(&conn, login).unwrap().is_none(), "{login}");
         }
         assert_eq!(
@@ -696,7 +591,7 @@ pub(crate) mod tests {
     #[test]
     fn password_updates() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::Admin);
+        let id = add(&conn, "max@example.com", Role::Admin);
         let before = credentials_by_id(&conn, &id).unwrap().unwrap();
         assert!(!rehash_password(&conn, &id, "other", "new").unwrap());
         assert!(rehash_password(&conn, &id, "$argon2id$test", "new").unwrap());
@@ -723,28 +618,16 @@ pub(crate) mod tests {
     #[test]
     fn profile_updates() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        add(&conn, "eva", "eva@example.com", Role::User);
-        assert!(username_taken(&conn, "eva", &max).unwrap());
-        assert!(!username_taken(&conn, "max", &max).unwrap());
-        update_profile(&conn, &max, Some(" Max M. "), None).unwrap();
-        update_profile(&conn, &max, None, Some("maxi")).unwrap();
-        let err = update_profile(&conn, &max, None, Some("eva")).unwrap_err();
-        assert_eq!(
-            err.sqlite_error_code(),
-            Some(rusqlite::ErrorCode::ConstraintViolation)
-        );
+        let max = add(&conn, "max@example.com", Role::User);
+        set_display_name(&conn, &max, " Max M. ").unwrap();
         let user = credentials_by_id(&conn, &max).unwrap().unwrap().user;
-        assert_eq!(
-            (user.display_name.as_str(), user.username.as_str()),
-            ("Max M.", "maxi")
-        );
+        assert_eq!(user.display_name, "Max M.");
     }
 
     #[test]
     fn sign_in_language() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         assert_eq!(sign_in_lang(&conn, &max).unwrap(), None);
         set_sign_in_lang(&conn, &max, Language::German).unwrap();
         set_sign_in_lang(&conn, &max, Language::System).unwrap();
@@ -755,12 +638,12 @@ pub(crate) mod tests {
     #[test]
     fn sole_admin_counts_only_other_active_admins() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
+        let max = add(&conn, "max@example.com", Role::User);
         assert!(sole_admin(&conn, &anna).unwrap());
         assert!(!sole_admin(&conn, &max).unwrap(), "not an administrator");
 
-        let lukas = add(&conn, "lukas", "lukas@example.com", Role::Admin);
+        let lukas = add(&conn, "lukas@example.com", Role::Admin);
         assert!(!sole_admin(&conn, &anna).unwrap());
         conn.execute("UPDATE users SET status = 'locked' WHERE id = ?1", [&lukas])
             .unwrap();
@@ -785,7 +668,7 @@ pub(crate) mod tests {
     #[test]
     fn lock_unlock_and_role() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         assert!(lock(&conn, &max).unwrap());
         assert!(!lock(&conn, &max).unwrap(), "already locked");
         assert!(!credentials_by_id(&conn, &max).unwrap().unwrap().active);
@@ -803,9 +686,9 @@ pub(crate) mod tests {
     #[test]
     fn list_admins_and_listed_rows() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::Admin);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::Admin);
         lock(&conn, &eva).unwrap();
         conn.execute(
             "INSERT INTO totp_devices (id, user_id, name, secret_enc, confirmed_at) \
@@ -824,14 +707,14 @@ pub(crate) mod tests {
         let rows = list(&conn).unwrap();
         let summary: Vec<(&str, bool, bool)> = rows
             .iter()
-            .map(|row| (row.profile.username.as_str(), row.active, row.mfa))
+            .map(|row| (row.profile.email.as_str(), row.active, row.mfa))
             .collect();
         assert_eq!(
             summary,
             [
-                ("anna", true, true),
-                ("max", true, false),
-                ("eva", false, false)
+                ("anna@example.com", true, true),
+                ("max@example.com", true, false),
+                ("eva@example.com", false, false)
             ],
             "only confirmed apps count"
         );

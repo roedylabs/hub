@@ -47,9 +47,6 @@ CREATE TABLE assets (
 -- Hub accounts. The ID is the `sub` the apps receive.
 CREATE TABLE users (
     id                  TEXT PRIMARY KEY,
-    -- Login name next to the email address (lowercase, 2 to 32 characters).
-    username            TEXT NOT NULL UNIQUE
-                        CHECK (username = lower(username) AND length(username) BETWEEN 2 AND 32),
     -- Unique ignoring case (NOCASE folds ASCII only).
     email               TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (email <> ''),
     display_name        TEXT NOT NULL,

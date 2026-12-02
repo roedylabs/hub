@@ -677,7 +677,7 @@ mod tests {
     fn pending_session_ends_are_sent_again() {
         let (live, copy) = (conn(), conn());
         let app = paired(&live, "mail", 1);
-        let anna = add(&live, "anna", "anna@example.com", Role::Admin);
+        let anna = add(&live, "anna@example.com", Role::Admin);
         copy_rows(&live, &copy, "apps", "id = ?1", &[&app]).unwrap();
         copy_rows(&live, &copy, "users", "id = ?1", &[&anna]).unwrap();
         events::session_revoked(&live, &anna, "old-sid", Reason::Logout).unwrap();
@@ -750,10 +750,10 @@ mod tests {
     #[test]
     fn deletions_stay_final() {
         let (live, copy) = (conn(), conn());
-        let anna = add(&live, "anna", "anna@example.com", Role::Admin);
-        let later = add(&live, "later", "later@example.com", Role::User);
+        let anna = add(&live, "anna@example.com", Role::Admin);
+        let later = add(&live, "later@example.com", Role::User);
         copy_rows(&live, &copy, "users", "id = ?1", &[&anna]).unwrap();
-        let gone = add(&copy, "gone", "gone@example.com", Role::User);
+        let gone = add(&copy, "gone@example.com", Role::User);
         live.execute("INSERT INTO deleted_users (sub) VALUES (?1)", [&gone])
             .unwrap();
 

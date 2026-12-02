@@ -29,8 +29,8 @@ const CONFIG: PublicConfig = {
 };
 
 /** User of the sign-in response (`api::auth::user_json`). */
-const ME = { id: '01J', username: 'max', email: 'max@example.net', display_name: 'Jane Doe', role: 'user' };
-const SESSION = sessionOf({ id: '01J', username: 'max', email: 'max@example.net', name: 'Jane Doe' });
+const ME = { id: '01J', email: 'max@example.net', display_name: 'Jane Doe', role: 'user' };
+const SESSION = sessionOf({ id: '01J', email: 'max@example.net', name: 'Jane Doe' });
 
 const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));

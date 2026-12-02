@@ -40,10 +40,10 @@ struct Team {
 
 async fn team() -> Team {
     let env = env().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let max_id = env.add_user("max", "max@example.com", Role::User).await;
-    let admin = env.session_for("anna").await;
-    let user = env.session_for("max").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let max_id = env.add_user("max@example.com", Role::User).await;
+    let admin = env.session_for("anna@example.com").await;
+    let user = env.session_for("max@example.com").await;
     Team {
         env,
         admin,
@@ -375,7 +375,7 @@ async fn the_job_prunes_with_the_retention_saved_then() {
 #[tokio::test]
 async fn a_restore_resets_the_data_in_maintenance_mode() {
     let t = team().await;
-    t.env.add_user("lea", "lea@example.com", Role::User).await;
+    t.env.add_user("lea@example.com", Role::User).await;
     t.admin(Method::PUT, "/admin/org", Some(json!({ "name": "Before" })))
         .await;
     let row = t.back_up().await;
@@ -385,12 +385,12 @@ async fn a_restore_resets_the_data_in_maintenance_mode() {
     // session the backup does not know.
     t.admin(Method::PUT, "/admin/org", Some(json!({ "name": "After" })))
         .await;
-    let eva_id = t.env.add_user("eva", "eva@example.com", Role::User).await;
+    let eva_id = t.env.add_user("eva@example.com", Role::User).await;
     let reply = t
         .admin(Method::DELETE, &format!("/users/{}", t.max_id), None)
         .await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
-    let lea = t.env.session_for("lea").await;
+    let lea = t.env.session_for("lea@example.com").await;
 
     // Only in maintenance mode.
     let entries = t.env.count("audit_log").await;
@@ -410,7 +410,7 @@ async fn a_restore_resets_the_data_in_maintenance_mode() {
         .env
         .sql(|c| {
             let users = c
-                .prepare("SELECT username FROM users ORDER BY username")?
+                .prepare("SELECT email FROM users ORDER BY email")?
                 .query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             let deleted = c
@@ -420,7 +420,7 @@ async fn a_restore_resets_the_data_in_maintenance_mode() {
             Ok((users, deleted))
         })
         .await;
-    assert_eq!(users, ["anna", "lea"]);
+    assert_eq!(users, ["anna@example.com", "lea@example.com"]);
     let mut expected = vec![t.max_id.clone(), eva_id];
     expected.sort();
     assert_eq!(deleted, expected);

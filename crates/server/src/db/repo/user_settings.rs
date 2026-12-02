@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn versions_follow_each_other() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         assert_eq!(get(&conn, &max).unwrap(), None);
         // Without a row only version 0 is valid.
         assert_eq!(save(&conn, &max, r#"{"a":1}"#, 1).unwrap(), None);
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn removed_with_the_user() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         save(&conn, &max, "{}", 0).unwrap();
         conn.execute("DELETE FROM users WHERE id = ?1", [&max])
             .unwrap();

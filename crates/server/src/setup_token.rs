@@ -135,9 +135,9 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         migrations::run(&mut conn).unwrap();
         ensure(&conn).unwrap().unwrap();
-        add(&conn, "eva", "eva@example.com", Role::User);
+        add(&conn, "eva@example.com", Role::User);
         assert!(ensure(&conn).unwrap().is_some(), "user without admin role");
-        add(&conn, "max", "max@example.com", Role::Admin);
+        add(&conn, "max@example.com", Role::Admin);
         assert_eq!(ensure(&conn).unwrap(), None);
     }
 
@@ -165,7 +165,7 @@ mod tests {
 
         let token = ensure(&conn).unwrap();
         assert_eq!(current(&conn).unwrap(), token);
-        add(&conn, "max", "max@example.com", Role::Admin);
+        add(&conn, "max@example.com", Role::Admin);
         assert_eq!(current(&conn).unwrap(), None);
     }
 

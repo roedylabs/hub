@@ -71,9 +71,9 @@ async fn hub_with(schedule: Schedule) -> Hub {
     signing::rotate_now(&env.state.db, env.state.secrets.clone(), &env.state.keys)
         .await
         .unwrap();
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let internal = format!("http://{}", listener.local_addr().unwrap());
     let router = internal_router(env.state.clone());
@@ -86,7 +86,7 @@ async fn hub_with(schedule: Schedule) -> Hub {
         .unwrap();
     });
     let delivery = events::start(&env.state).await.unwrap();
-    let anna = env.session_for("anna").await;
+    let anna = env.session_for("anna@example.com").await;
     let mut hub = Hub {
         env,
         internal,
@@ -146,14 +146,12 @@ impl Hub {
         self.env.as_user(&self.anna, method, path, body).await
     }
 
-    async fn user_id(&self, username: &'static str) -> String {
+    async fn user_id(&self, email: &'static str) -> String {
         self.env
             .sql(move |c| {
-                c.query_row(
-                    "SELECT id FROM users WHERE username = ?1",
-                    [username],
-                    |r| r.get(0),
-                )
+                c.query_row("SELECT id FROM users WHERE email = ?1", [email], |r| {
+                    r.get(0)
+                })
             })
             .await
     }
@@ -285,11 +283,11 @@ fn revoked(event: &(String, Value), sub: &str, reason: &str) -> bool {
         && event.1["sid"].as_str().is_some_and(|sid| sid.len() == 26)
 }
 
-fn updated(sub: &str, username: &str, name: &str, role: &str, locale: &str) -> (String, Value) {
+fn updated(sub: &str, email: &str, name: &str, role: &str, locale: &str) -> (String, Value) {
     (
         "user.updated".into(),
         json!({
-            "sub": sub, "username": username, "email": format!("{username}@example.com"),
+            "sub": sub, "email": email,
             "name": name, "role": role, "locale": locale, "prefs": auto_prefs(locale),
         }),
     )
@@ -311,10 +309,10 @@ fn auto_prefs(locale: &str) -> Value {
 #[tokio::test]
 async fn shared_settings_reach_the_apps_backends() {
     let hub = hub().await;
-    let max = hub.user_id("max").await;
+    let max = hub.user_id("max@example.com").await;
     let example = &hub.example;
     arrived(example, 0, 3).await;
-    let session = hub.env.session_for("max").await;
+    let session = hub.env.session_for("max@example.com").await;
     let put = async |version: i64, settings: Value| {
         let reply = hub
             .env
@@ -371,9 +369,9 @@ async fn shared_settings_reach_the_apps_backends() {
 async fn every_change_reaches_the_apps_it_concerns() {
     let hub = hub().await;
     let (anna, max, eva) = (
-        hub.user_id("anna").await,
-        hub.user_id("max").await,
-        hub.user_id("eva").await,
+        hub.user_id("anna@example.com").await,
+        hub.user_id("max@example.com").await,
+        hub.user_id("eva@example.com").await,
     );
     let example = &hub.example;
 
@@ -405,15 +403,12 @@ async fn every_change_reaches_the_apps_it_concerns() {
     let later_id = hub.app_id("later").await;
 
     // A new user: access where the default is "everyone".
-    let lena = hub
-        .env
-        .add_user("lena", "lena@example.com", Role::User)
-        .await;
+    let lena = hub.env.add_user("lena@example.com", Role::User).await;
     assert_eq!(arrived(example, 3, 1).await, [access(&lena, "user")]);
 
     // Profile, role and language: `user.updated` with the new values; an
     // unchanged profile gives none.
-    let max_session = hub.env.session_for("max").await;
+    let max_session = hub.env.session_for("max@example.com").await;
     let patch = json!({ "display_name": "Max Miller" });
     for _ in 0..2 {
         let reply = hub
@@ -424,7 +419,7 @@ async fn every_change_reaches_the_apps_it_concerns() {
     }
     assert_eq!(
         arrived(example, 4, 1).await,
-        [updated(&max, "max", "Max Miller", "user", "en")]
+        [updated(&max, "max@example.com", "Max Miller", "user", "en")]
     );
     let reply = hub
         .admin(
@@ -447,13 +442,13 @@ async fn every_change_reaches_the_apps_it_concerns() {
     assert_eq!(
         arrived(example, 5, 2).await,
         [
-            updated(&max, "max", "Max Miller", "admin", "en"),
-            updated(&max, "max", "Max Miller", "admin", "de"),
+            updated(&max, "max@example.com", "Max Miller", "admin", "en"),
+            updated(&max, "max@example.com", "Max Miller", "admin", "de"),
         ]
     );
 
     // Signing out, locking (with the session), unlocking, removing.
-    let eva_session = hub.env.session_for("eva").await;
+    let eva_session = hub.env.session_for("eva@example.com").await;
     let reply = hub
         .env
         .as_user(&eva_session, Method::POST, "/auth/logout", None)
@@ -475,7 +470,10 @@ async fn every_change_reaches_the_apps_it_concerns() {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let events = arrived(example, 8, 3).await;
-    assert_eq!(events[0], updated(&max, "max", "Max Miller", "user", "de"));
+    assert_eq!(
+        events[0],
+        updated(&max, "max@example.com", "Max Miller", "user", "de")
+    );
     assert_eq!(events[1], of_user("user.locked", &max));
     assert!(revoked(&events[2], &max, "locked"), "{events:?}");
     let reply = hub
@@ -496,8 +494,8 @@ async fn every_change_reaches_the_apps_it_concerns() {
 
     // A password change ends the other sessions; expired ones end in the
     // cleanup.
-    let first = hub.env.session_for("max").await;
-    let _second = hub.env.session_for("max").await;
+    let first = hub.env.session_for("max@example.com").await;
+    let _second = hub.env.session_for("max@example.com").await;
     let reply = hub
         .env
         .as_user(
@@ -561,7 +559,7 @@ async fn every_change_reaches_the_apps_it_concerns() {
 
     // Access per user in the administration (the cleanup above ended
     // Anna's session): a new role, then none – only to this app.
-    let admin = hub.env.session_for("anna").await;
+    let admin = hub.env.session_for("anna@example.com").await;
     let path = format!("/users/{lena}/apps/example");
     let reply = hub
         .env
@@ -592,7 +590,7 @@ async fn retries_with_backoff_in_order() {
     let hub = hub().await;
     let example = &hub.example;
     arrived(example, 0, 3).await;
-    let eva = hub.user_id("eva").await;
+    let eva = hub.user_id("eva@example.com").await;
 
     // 5xx: the same event again after the backoff, nothing overtakes it.
     example.fail_events(Some(500));
@@ -662,9 +660,7 @@ async fn gives_up_and_resumes_when_the_app_is_back() {
     let example = &hub.example;
     arrived(example, 0, 3).await;
     example.fail_events(Some(503));
-    hub.env
-        .add_user("lena", "lena@example.com", Role::User)
-        .await;
+    hub.env.add_user("lena@example.com", Role::User).await;
     until_async("giving up", || async {
         let state = hub.state(&hub.app_id).await;
         state.attempts > 0 && state.retry_at.is_none()
@@ -708,7 +704,7 @@ async fn catching_up_pages_and_answers_410_after_the_retention() {
     arrived(&hub.example, 0, 3).await;
     for name in ["lena", "otto"] {
         hub.env
-            .add_user(name, &format!("{name}@example.com"), Role::User)
+            .add_user(&format!("{name}@example.com"), Role::User)
             .await;
     }
     arrived(&hub.example, 3, 2).await;
@@ -802,7 +798,7 @@ async fn a_gap_in_the_delivery_makes_the_app_catch_up() {
     let hub = hub().await;
     let example = &hub.example;
     arrived(example, 0, 3).await;
-    let eva = hub.user_id("eva").await;
+    let eva = hub.user_id("eva@example.com").await;
     // The hub skips event 4 (as after a lost acknowledgement of a catch-up):
     // event 5 shows the app the gap.
     example.fail_events(Some(503));
@@ -843,13 +839,13 @@ async fn a_restore_makes_the_apps_reconcile() {
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     let id = reply.json()["id"].as_str().unwrap().to_owned();
     // Since the backup: event 4, which the backup does not know.
-    let eva = hub.user_id("eva").await;
+    let eva = hub.user_id("eva@example.com").await;
     hub.admin(Method::POST, &format!("/users/{eva}/lock"), None)
         .await;
     assert_eq!(arrived(example, 3, 1).await, [of_user("user.locked", &eva)]);
     // Max's session ends with the restore.
-    hub.env.session_for("max").await;
-    let max = hub.user_id("max").await;
+    hub.env.session_for("max@example.com").await;
+    let max = hub.user_id("max@example.com").await;
     let reply = hub
         .admin(
             Method::PUT,
@@ -939,7 +935,6 @@ async fn the_example_rejects_forged_events() {
         iss: ORIGIN.into(),
         aud: "example".into(),
         sub: "01JDX2Q7B5W3Y1Z9X7V5T3R1P0".into(),
-        username: "alex".into(),
         email: "alex@example.com".into(),
         name: "Alex Example".into(),
         role: "user".into(),
@@ -987,7 +982,7 @@ async fn a_switched_off_app_gets_its_events_once_it_is_on_again() {
     .await;
     let example = &hub.example;
     arrived(example, 0, 3).await;
-    let eva = hub.user_id("eva").await;
+    let eva = hub.user_id("eva@example.com").await;
     example.fail_events(Some(503));
     hub.admin(Method::POST, &format!("/users/{eva}/lock"), None)
         .await;
@@ -1047,10 +1042,8 @@ async fn removing_an_app_stops_its_delivery_and_deletes_its_events() {
     let app_id = hub.app_id.clone();
     let state = hub.env.sql(move |c| repo::state(c, &app_id)).await;
     assert_eq!(state, None);
-    hub.env
-        .add_user("lena", "lena@example.com", Role::User)
-        .await;
-    let eva = hub.user_id("eva").await;
+    hub.env.add_user("lena@example.com", Role::User).await;
+    let eva = hub.user_id("eva@example.com").await;
     hub.admin(Method::POST, &format!("/users/{eva}/lock"), None)
         .await;
     tokio::time::sleep(ms(300)).await;

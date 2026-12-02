@@ -18,7 +18,7 @@ const CONFIG: PublicConfig = {
   org: { name: null, website: null, help: null, email: null, imprint: null, privacy: null, terms: null, source: null },
   setup_required: false,
 };
-const ME: Me = sessionOf({ id: 'u0', username: 'max', email: 'max@example.com', name: 'Max Example' }).user;
+const ME: Me = sessionOf({ id: 'u0', email: 'max@example.com', name: 'Max Example' }).user;
 const TOKEN = 'a'.repeat(64);
 
 let ctx: EmailConfirmContext;

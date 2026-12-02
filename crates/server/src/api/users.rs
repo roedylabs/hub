@@ -112,7 +112,6 @@ fn user_json(user: &Listed, apps: &BTreeMap<String, String>) -> Value {
         "status": if user.active { "active" } else { "locked" },
         "name": p.display_name,
         "email": p.email,
-        "username": p.username,
         "role": p.role.as_str(),
         "mfa": user.mfa,
         "last_seen_at": user.last_seen_at,
@@ -715,8 +714,8 @@ mod tests {
     #[test]
     fn the_last_admin_keeps_access_and_role() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let eva = add(&conn, "eva", "eva@example.com", Role::Admin);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
+        let eva = add(&conn, "eva@example.com", Role::Admin);
         let admin = AuthUser::new(profile(&conn, &eva), "s".into(), 0);
         let actor = Actor {
             admin: &admin,

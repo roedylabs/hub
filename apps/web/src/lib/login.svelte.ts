@@ -45,7 +45,6 @@ export interface LoginPageValues {
 /** User from the sign-in response (`api::auth::user_json`). */
 export interface SignedInUser {
   id: string;
-  username: string | null;
   email: string;
   display_name: string;
   role: 'admin' | 'user';

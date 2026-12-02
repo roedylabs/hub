@@ -1213,7 +1213,6 @@ mod tests {
             iss: "https://app.example.com".into(),
             aud: aud.into(),
             sub: "01JDX2Q7B5W3Y1Z9X7V5T3R1P0".into(),
-            username: "alex".into(),
             email: "alex@example.com".into(),
             name: "Alex <Example>".into(),
             role: "user".into(),
@@ -1282,7 +1281,7 @@ mod tests {
             get(&example, "/example/whoami", &[(IDENTITY_HEADER, &token)]).await;
         assert_eq!(status, StatusCode::OK);
         let claims: Identity = serde_json::from_slice(&body).unwrap();
-        assert_eq!(claims.username, "alex");
+        assert_eq!(claims.email, "alex@example.com");
 
         let other = key().sign(&identity("mail")).unwrap();
         for (headers, reason) in [

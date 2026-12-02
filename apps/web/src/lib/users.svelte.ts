@@ -98,7 +98,6 @@ export interface ListedUser {
   /** Display name; for invitations only if it was in the form. */
   name: string | null;
   email: string;
-  username?: string | null;
   role: Role;
   /** Confirmed authenticator app (users only). */
   mfa?: boolean;

@@ -656,7 +656,7 @@ mod tests {
     #[test]
     fn every_event_has_its_mail() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let profile = users::credentials_by_id(&conn, &id).unwrap().unwrap().user;
         let mut outbox = Outbox::default();
         let device = seen().device;
@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn security_notices_cannot_be_turned_off() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         crate::db::repo::notifications::set_channels(&conn, &id, "", "security", Some(&[]))
             .unwrap();
         let profile = users::credentials_by_id(&conn, &id).unwrap().unwrap().user;
@@ -774,8 +774,8 @@ mod tests {
     #[test]
     fn sole_admin_is_sent_to_the_server_operator() {
         let conn = conn();
-        let admin = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let admin = add(&conn, "anna@example.com", Role::Admin);
+        let user = add(&conn, "max@example.com", Role::User);
         let mut outbox = Outbox::default();
         for id in [&admin, &user] {
             let profile = users::credentials_by_id(&conn, id).unwrap().unwrap().user;
@@ -795,7 +795,7 @@ mod tests {
     #[test]
     fn mails_in_the_users_language() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         users::set_sign_in_lang(&conn, &id, settings::Language::German).unwrap();
         let settings = settings::Settings {
             lang: settings::Language::German,
@@ -818,7 +818,7 @@ mod tests {
     #[test]
     fn the_place_instead_of_the_ip_address() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let settings = settings::Settings {
             lang: settings::Language::German,
             ..settings::Settings::default()

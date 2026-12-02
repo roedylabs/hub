@@ -36,7 +36,6 @@ const PRUNE_FROM: usize = 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subject {
     pub sub: String,
-    pub username: String,
     pub email: String,
     pub name: String,
     pub role: Role,
@@ -55,7 +54,6 @@ impl Subject {
     pub fn new(user: &AuthUser, app_role: impl Into<String>, locale: Language) -> Self {
         Self {
             sub: user.id.clone(),
-            username: user.username.clone(),
             email: user.email.clone(),
             name: user.display_name.clone(),
             role: user.role,
@@ -71,7 +69,6 @@ impl Subject {
             iss: iss.to_owned(),
             aud: aud.to_owned(),
             sub: self.sub.clone(),
-            username: self.username.clone(),
             email: self.email.clone(),
             name: self.name.clone(),
             role: self.role.as_str().to_owned(),
@@ -216,7 +213,6 @@ mod tests {
     fn user() -> AuthUser {
         AuthUser {
             id: "01JDX2Q7B5W3Y1Z9X7V5T3R1P0".into(),
-            username: "alex".into(),
             email: "alex@example.com".into(),
             display_name: "Alex Example".into(),
             role: Role::Admin,
@@ -286,7 +282,6 @@ mod tests {
                 iss: "https://app.example.com".into(),
                 aud: "mail".into(),
                 sub: "01JDX2Q7B5W3Y1Z9X7V5T3R1P0".into(),
-                username: "alex".into(),
                 email: "alex@example.com".into(),
                 name: "Alex Example".into(),
                 role: "admin".into(),
@@ -340,8 +335,7 @@ mod tests {
         let hub = Hub::new();
         let first = hub.issue("mail", &subject(), t0());
         type Change = fn(&mut Subject);
-        let changes: [(&str, Change); 8] = [
-            ("username", |s| s.username = "alexa".into()),
+        let changes: [(&str, Change); 7] = [
             ("email", |s| s.email = "alexa@example.com".into()),
             ("name", |s| s.name = "Alexa Example".into()),
             ("role", |s| s.role = Role::User),

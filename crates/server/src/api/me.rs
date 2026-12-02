@@ -35,7 +35,7 @@ use super::{
 };
 use crate::{
     app::AppState,
-    auth::{AuthUser, CurrentUser, email, password, session, totp, username},
+    auth::{AuthUser, CurrentUser, email, password, session, totp},
     client_ip::ClientIp,
     db::{
         self,
@@ -411,7 +411,6 @@ async fn me(
 #[serde(deny_unknown_fields)]
 struct ProfileBody {
     display_name: Option<String>,
-    username: Option<String>,
     email: Option<String>,
     /// Current password for a new email address (second step).
     password: Option<String>,
@@ -419,21 +418,19 @@ struct ProfileBody {
     code: Option<String>,
 }
 
-/// Account › Profile: display name and username apply immediately, a new
-/// email address only after confirmation – in two steps (save the name, then
+/// Account › Profile: the display name applies immediately, a new email
+/// address only after confirmation – in two steps (save the name, then
 /// confirm the address change):
 ///
-/// 1. Without `password`: all fields by format, username and address also
-///    for "taken" – the address only among the active users. Otherwise name
-///    and username are saved and the address waits (`status:
-///    reauth_required`).
+/// 1. Without `password`: all fields by format, the address also for
+///    "taken" – only among the active users. Otherwise the name is saved and
+///    the address waits (`status: reauth_required`).
 /// 2. With `password` (and `code`): the full check, then `security_email`
 ///    and `email_confirm` go out (`status: email_sent` with
-///    `email_change`); see `api::email::request`. Name and username from the
-///    same request apply only with the link.
+///    `email_change`); see `api::email::request`. A name from the same
+///    request applies only with the link.
 ///
-/// Without a new address `status: ok`. A taken username is 422 `invalid`
-/// with `fields.username.code` = `taken`; on an error nothing is saved.
+/// Without a new address `status: ok`; on an error nothing is saved.
 async fn update(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -445,15 +442,6 @@ async fn update(
     let name = body.display_name.as_deref().map(str::trim);
     if let Some(name) = name {
         check_display_name(&mut errors, "display_name", name);
-    }
-    let username = body.username.as_deref().map(str::trim);
-    if let Some(username) = username.filter(|u| !username::is_valid(u)) {
-        let code = if username.is_empty() {
-            "required"
-        } else {
-            "invalid"
-        };
-        errors.code("username", code);
     }
     // A different letter case is a new address as well.
     let new_email = body
@@ -476,38 +464,25 @@ async fn update(
         return Err(errors.into_error());
     }
 
-    let (id, login, address) = (
-        user.id.clone(),
-        username.filter(|u| *u != user.username).map(str::to_owned),
-        new_email.map(str::to_owned),
-    );
-    let (login_taken, address_taken) = db::call(&state.db, move |conn| {
-        let login_taken = match &login {
-            Some(login) => users::username_taken(conn, login, &id)?,
-            None => false,
-        };
-        let address_taken = match &address {
-            Some(address) => users::email_taken(conn, address, &id, true)?,
-            None => false,
-        };
-        Ok((login_taken, address_taken))
-    })
-    .await?;
-    if login_taken {
-        return Err(username_taken());
-    }
-    if address_taken {
-        return Err(email_taken());
+    if let Some(address) = new_email.map(str::to_owned) {
+        let id = user.id.clone();
+        let taken = db::call(&state.db, move |conn| {
+            Ok(users::email_taken(conn, &address, &id, true)?)
+        })
+        .await?;
+        if taken {
+            return Err(email_taken());
+        }
     }
 
-    let change = ProfileChange {
-        display_name: name.filter(|n| *n != user.display_name).map(str::to_owned),
-        username: username.filter(|u| *u != user.username).map(str::to_owned),
-    };
-    let change = change.is_some().then_some(change);
+    let change = name
+        .filter(|n| *n != user.display_name)
+        .map(|n| ProfileChange {
+            display_name: n.to_owned(),
+        });
     let (Some(new_email), Some(password)) = (new_email, body.password.as_deref()) else {
-        // Without a new address or without a password: name and username
-        // right away, the address waits for the second step.
+        // Without a new address or without a password: the name right
+        // away, the address waits for the second step.
         let updated = match change {
             Some(change) => save_profile(&state, &user, change, ip).await?,
             None => user,
@@ -532,47 +507,23 @@ async fn update(
     })))
 }
 
-/// Display name and username from `PATCH auth/me`; `None` = unchanged.
+/// A new display name from `PATCH auth/me`.
 #[derive(Debug, Clone)]
 pub struct ProfileChange {
-    pub display_name: Option<String>,
-    pub username: Option<String>,
-}
-
-impl ProfileChange {
-    fn is_some(&self) -> bool {
-        self.display_name.is_some() || self.username.is_some()
-    }
-}
-
-/// A username that is taken.
-pub fn username_taken() -> ApiError {
-    let mut errors = FieldErrors::default();
-    errors.code("username", "taken");
-    errors.into_error()
+    pub display_name: String,
 }
 
 /// Saves `change` with an audit entry in the caller's transaction and
 /// returns the user with the profile as stored now (with changes another
-/// request saved meanwhile); `None` if the username is taken (then nothing is
-/// changed).
+/// request saved meanwhile).
 pub fn apply_profile(
     conn: &Connection,
     user: &AuthUser,
     change: &ProfileChange,
     ip: IpAddr,
-) -> anyhow::Result<Option<AuthUser>> {
-    let (name, username) = (change.display_name.as_deref(), change.username.as_deref());
-    if let Err(error) = users::update_profile(conn, &user.id, name, username) {
-        if error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
-            return Ok(None);
-        }
-        return Err(error.into());
-    }
-    let fields: Vec<&str> = [name.map(|_| "display_name"), username.map(|_| "username")]
-        .into_iter()
-        .flatten()
-        .collect();
+) -> anyhow::Result<AuthUser> {
+    users::set_display_name(conn, &user.id, &change.display_name)?;
+    let fields = ["display_name"];
     audit_log::insert(
         conn,
         &Entry::new(Category::Login, "auth.profile_change")
@@ -584,15 +535,15 @@ pub fn apply_profile(
     let profile = users::credentials_by_id(conn, &user.id)?
         .context("user deleted during the profile change")?
         .user;
-    Ok(Some(AuthUser::new(
+    Ok(AuthUser::new(
         profile,
         user.session_id.clone(),
         user.auth_time,
-    )))
+    ))
 }
 
-/// Saves display name and username – only while the own session still
-/// exists (otherwise 401 like any ended session).
+/// Saves the display name – only while the own session still exists
+/// (otherwise 401 like any ended session).
 async fn save_profile(
     state: &AppState,
     user: &AuthUser,
@@ -605,9 +556,7 @@ async fn save_profile(
         if !sessions::is_valid(&tx, &user.id, &user.session_id)? {
             return Ok(Err(ApiError::Unauthorized));
         }
-        let Some(updated) = apply_profile(&tx, &user, &change, ip.0)? else {
-            return Ok(Err(username_taken()));
-        };
+        let updated = apply_profile(&tx, &user, &change, ip.0)?;
         tx.commit()?;
         Ok(Ok(updated))
     })
@@ -874,11 +823,10 @@ mod tests {
     #[test]
     fn guard_fails_after_concurrent_changes() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let started = session::start(&conn, &id, &Client::default(), true).unwrap();
         let profile = Profile {
             id: id.clone(),
-            username: "max".into(),
             email: "max@example.com".into(),
             display_name: "Max".into(),
             role: Role::User,

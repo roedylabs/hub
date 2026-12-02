@@ -290,8 +290,8 @@ mod tests {
     fn upsert_moves_the_endpoint_to_the_latest_session() {
         let conn = conn();
         let secrets = SecretKey::random().unwrap();
-        let alex = add(&conn, "alex", "alex@example.com", Role::User);
-        let kim = add(&conn, "kim", "kim@example.com", Role::User);
+        let alex = add(&conn, "alex@example.com", Role::User);
+        let kim = add(&conn, "kim@example.com", Role::User);
         session(&conn, &alex, "s1", LATER);
         session(&conn, &kim, "s2", LATER);
         let endpoint = "https://push.example.com/a";
@@ -314,7 +314,7 @@ mod tests {
     fn endpoint_and_secret_are_sealed() {
         let conn = conn();
         let secrets = SecretKey::random().unwrap();
-        let alex = add(&conn, "alex", "alex@example.com", Role::User);
+        let alex = add(&conn, "alex@example.com", Role::User);
         session(&conn, &alex, "s1", LATER);
         let endpoint = "https://push.example.com/secret-path";
         upsert(&conn, &secrets, &alex, "s1", &new(endpoint)).unwrap();
@@ -338,8 +338,8 @@ mod tests {
     fn ends_with_the_session_and_keeps_the_newest() {
         let conn = conn();
         let secrets = SecretKey::random().unwrap();
-        let alex = add(&conn, "alex", "alex@example.com", Role::User);
-        let kim = add(&conn, "kim", "kim@example.com", Role::User);
+        let alex = add(&conn, "alex@example.com", Role::User);
+        let kim = add(&conn, "kim@example.com", Role::User);
         session(&conn, &alex, "s1", LATER);
         session(&conn, &kim, "s2", LATER);
         // kim's browser, subscribed first, later moves to alex.
@@ -387,7 +387,7 @@ mod tests {
     fn expired_sessions_count_as_none() {
         let conn = conn();
         let secrets = SecretKey::random().unwrap();
-        let alex = add(&conn, "alex", "alex@example.com", Role::User);
+        let alex = add(&conn, "alex@example.com", Role::User);
         session(&conn, &alex, "old", "2000-01-01T00:00:00Z");
         upsert(
             &conn,
@@ -405,7 +405,7 @@ mod tests {
     fn expired_and_gone_are_removed() {
         let conn = conn();
         let secrets = SecretKey::random().unwrap();
-        let alex = add(&conn, "alex", "alex@example.com", Role::User);
+        let alex = add(&conn, "alex@example.com", Role::User);
         session(&conn, &alex, "s1", LATER);
         let soon = New {
             expires_at: Some("2026-11-04T10:00:00Z"),

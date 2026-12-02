@@ -391,7 +391,6 @@ mod tests {
             iss: ISSUER.into(),
             aud: "mail".into(),
             sub: "01JDX2Q7B5W3Y1Z9X7V5T3R1P0".into(),
-            username: "alex".into(),
             email: "alex@example.com".into(),
             name: "Alex Example".into(),
             role: "user".into(),

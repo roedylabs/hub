@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { LoginFlow, formatOtp, formatRecovery, lockTime, type Field } from '#lib/login.svelte.ts';
 
-const USER = { id: '01J', username: 'max', email: 'max@example.net', display_name: 'Max Example', role: 'user' };
+const USER = { id: '01J', email: 'max@example.net', display_name: 'Max Example', role: 'user' };
 const TOKEN = 'a'.repeat(64);
 
 afterEach(() => {

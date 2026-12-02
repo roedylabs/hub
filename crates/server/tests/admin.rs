@@ -28,10 +28,10 @@ struct Team {
 
 async fn team() -> Team {
     let env = env().await;
-    let admin_id = env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let user_id = env.add_user("max", "max@example.com", Role::User).await;
-    let admin = env.session_for("anna").await;
-    let user = env.session_for("max").await;
+    let admin_id = env.add_user("anna@example.com", Role::Admin).await;
+    let user_id = env.add_user("max@example.com", Role::User).await;
+    let admin = env.session_for("anna@example.com").await;
+    let user = env.session_for("max@example.com").await;
     Team {
         env,
         admin_id,
@@ -195,7 +195,7 @@ async fn list_and_details_show_users_and_invitations() {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let user = &reply.json()["user"];
-    assert_eq!(user["username"], "max");
+    assert_eq!(user["email"], "max@example.com");
     assert_eq!(user["sessions"].as_array().unwrap().len(), 1);
     assert!(user["sessions"][0].get("ip").is_none(), "no IP addresses");
     assert!(user["recovery_codes"].is_null());
@@ -240,7 +240,7 @@ async fn locking_ends_sessions_and_pending_sign_ins() {
     let t = team().await;
     let secret = t.env.add_device(&t.user_id, "Phone").await;
     // A sign-in waiting for the code.
-    let first = t.env.login("max", PASSWORD).await;
+    let first = t.env.login("max@example.com", PASSWORD).await;
     let challenge = first.cookie(challenge::COOKIE).unwrap();
 
     let reply = t
@@ -250,7 +250,7 @@ async fn locking_ends_sessions_and_pending_sign_ins() {
     assert_eq!(reply.json()["user"]["status"], "locked");
     let session = t.env.as_user(&t.user, Method::GET, "/session", None).await;
     assert_eq!(session.status, StatusCode::UNAUTHORIZED);
-    let again = t.env.login("max", PASSWORD).await;
+    let again = t.env.login("max@example.com", PASSWORD).await;
     assert_ne!(again.status, StatusCode::OK);
 
     // Locking twice changes nothing; unlocking lets the user in again – but
@@ -279,7 +279,7 @@ async fn locking_ends_sessions_and_pending_sign_ins() {
         old_step.body
     );
     assert!(old_step.cookie(session::COOKIE).is_none());
-    let reply = t.env.login("max", PASSWORD).await;
+    let reply = t.env.login("max@example.com", PASSWORD).await;
     assert_eq!(reply.json()["status"], "totp_required", "{}", reply.body);
     let fresh = reply.cookie(challenge::COOKIE).unwrap();
     let signed_in = totp(&fresh).await;
@@ -361,8 +361,8 @@ async fn roles_change_and_a_demoted_admin_can_no_longer_act() {
 #[tokio::test]
 async fn a_locked_admin_session_can_no_longer_act() {
     let t = team().await;
-    let eva_id = t.env.add_user("eva", "eva@example.com", Role::Admin).await;
-    let eva = t.env.session_for("eva").await;
+    let eva_id = t.env.add_user("eva@example.com", Role::Admin).await;
+    let eva = t.env.session_for("eva@example.com").await;
     t.admin(Method::POST, &format!("/users/{eva_id}/lock"), None)
         .await;
     let reply = t
@@ -407,7 +407,7 @@ async fn reset_mfa_removes_apps_and_codes() {
     // The session stays; the password alone signs in now.
     let session = t.env.as_user(&t.user, Method::GET, "/session", None).await;
     assert_eq!(session.status, StatusCode::OK);
-    let reply = t.env.login("max", PASSWORD).await;
+    let reply = t.env.login("max@example.com", PASSWORD).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let rows = audit_rows(&t.env, "users.mfa_reset").await;
     assert!(rows[0].1.contains(r#""devices":2"#), "{}", rows[0].1);
@@ -447,7 +447,7 @@ async fn removing_a_user_deletes_the_account() {
 #[tokio::test]
 async fn bulk_actions_change_what_fits() {
     let t = team().await;
-    let eva = t.env.add_user("eva", "eva@example.com", Role::User).await;
+    let eva = t.env.add_user("eva@example.com", Role::User).await;
     let created = t
         .admin(
             Method::POST,
@@ -1147,7 +1147,7 @@ async fn reset_admin_restores_the_sign_in() {
         StatusCode::UNAUTHORIZED,
         "the session is gone, also after unlocking"
     );
-    let reply = t.env.login("anna", &password).await;
+    let reply = t.env.login("anna@example.com", &password).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.json()["status"], "ok", "{}", reply.body);
     let admin = reply.cookie(session::COOKIE).unwrap();

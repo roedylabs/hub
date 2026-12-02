@@ -603,8 +603,8 @@ mod tests {
         );
         pair(&conn, "notes", None);
 
-        let admin = add(&conn, "alex", "alex@example.com", Role::Admin);
-        let user = add(&conn, "kim", "kim@example.com", Role::User);
+        let admin = add(&conn, "alex@example.com", Role::Admin);
+        let user = add(&conn, "kim@example.com", Role::User);
 
         // Installed 1.0.0: nothing to report.
         assert!(

@@ -5,7 +5,6 @@
 export default ({ mock, fill, button, USER, PASSWORD }) => {
   const ME = {
     id: USER.id,
-    username: USER.username,
     email: USER.email,
     display_name: USER.name,
     role: USER.role,
@@ -17,7 +16,6 @@ export default ({ mock, fill, button, USER, PASSWORD }) => {
   };
   const PROFILE_USER = {
     id: USER.id,
-    username: USER.username,
     email: USER.email,
     display_name: USER.name,
     role: USER.role,
@@ -46,8 +44,8 @@ export default ({ mock, fill, button, USER, PASSWORD }) => {
       prepare: async (page) => {
         await button(page, 'Edit display name');
         await fill(page, 'input[aria-label="Display name"]', 'Alex Rivera');
-        await button(page, 'Edit Username');
-        await fill(page, 'input[aria-label="Username"]', 'Alex!');
+        await button(page, 'Edit Email');
+        await fill(page, 'input[aria-label="Email"]', 'no-at');
         await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
         await page.locator('.row-err').waitFor();
       },

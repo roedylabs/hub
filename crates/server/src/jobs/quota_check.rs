@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn every_attempt_counts_and_results_are_stored() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         accounts::insert(&conn, &new_account("A1", &max, "a")).unwrap();
         let account = accounts::get(&conn, &max, "A1").unwrap().unwrap();
         record(&conn, &account, Outcome::Failed).unwrap();

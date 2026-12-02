@@ -328,7 +328,6 @@ async fn completion_creates_and_signs_in_the_administrator() {
     let reply = s.complete().await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     let user = reply.json()["user"].clone();
-    assert_eq!(user["username"], "max");
     assert_eq!(user["email"], EMAIL);
     assert_eq!(user["display_name"], "Max Example");
     assert_eq!(user["role"], "admin");
@@ -387,7 +386,7 @@ async fn completion_creates_and_signs_in_the_administrator() {
     );
 
     // Signing in again needs the app; the code of the confirmation is used up.
-    let first = s.env.login("max", PASSWORD).await;
+    let first = s.env.login("max@example.com", PASSWORD).await;
     assert_eq!(first.json()["status"], "totp_required");
     let mfa = first.cookie(challenge::COOKIE).unwrap();
     let reply = s

@@ -1,5 +1,5 @@
 <!--
-  Account › Profile: display name, username and email address of the hub
+  Account › Profile: display name and email address of the hub
   account, and "Delete account". A new address requires the password and,
   with multi-factor, a code before the confirmation link is sent; until
   confirmed, "Confirmation pending" shows with "Resend link" and "Discard

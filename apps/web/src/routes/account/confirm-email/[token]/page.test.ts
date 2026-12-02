@@ -81,7 +81,7 @@ describe('Confirm email address page', () => {
   });
 
   it('shows “Link expired or invalid” when signed in with the way to the profile', async () => {
-    session.user = sessionOf({ id: 'u0', username: 'alex', email: 'alex@example.com', name: 'Alex' }).user;
+    session.user = sessionOf({ id: 'u0', email: 'alex@example.com', name: 'Alex' }).user;
     mockApi({ 'POST auth/email/check': [{ body: { state: 'invalid', own_session: true } }] });
     const view = render(Page);
     expect(await view.findByRole('heading', { name: 'Link expired or invalid' })).toBeInTheDocument();

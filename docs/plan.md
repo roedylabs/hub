@@ -54,7 +54,7 @@ origin in each file's module comment:
 - **Auth:** Argon2id hasher with placeholder hash, sessions (opaque token,
   SHA-256 in the DB, 30 days idle, "Stay signed in"), multi-step sign-in
   challenge, TOTP with replay protection, recovery codes, known devices,
-  username and email rules, CSRF (`X-Requested-With` + Fetch Metadata).
+  email rules, CSRF (`X-Requested-With` + Fetch Metadata).
 - **API modules:** setup, auth, me, password, mfa, sessions, users, invites,
   email change, audit (with texts), branding/organization, public config.
 - **Web:** SvelteKit SPA set-up, Paraglide, `#lib/…` imports, icon registry,
@@ -341,7 +341,7 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
          `/account` and `/admin` open the first page on desktop, 403 inside
          the shell for users), the confirmation dialog, `DirtyBar`, the
          loading and failure cards and the colour editor; the pages with
-         Mail's markup on the hub's API: profile (name, username, email
+         Mail's markup on the hub's API: profile (name, email
          change with password and code, pending confirmation with resend and
          discard, deleting the account with the typed word and
          `last_admin`; `DELETE auth/me` now also takes the confirmed
@@ -485,7 +485,7 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       `db::repo::events`: the functions that change users, sessions and
       access write their events in the same transaction (`db::atomic`, a
       savepoint) – `users` (`user.locked`, `user.unlocked`, `user.deleted`,
-      `user.updated` for name, username, email, role and the sign-in
+      `user.updated` for name, email, role and the sign-in
       language when it decides the language), `settings::save` (`locale`),
       `sessions` (`session.revoked`: `logout` for sign-out and a replaced
       browser session, `revoked` for devices, "Sign out all others" and the

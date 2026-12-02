@@ -10,7 +10,6 @@ export function sessionOf(
   authTime = 1_795_600_000,
 ): SessionInfo {
   const full: Me = {
-    username: user.email.split('@')[0] ?? 'user',
     role: 'user',
     locale: 'en',
     ...user,

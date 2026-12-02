@@ -34,7 +34,7 @@ mod tests {
     #[test]
     fn deleting_a_user_leaves_a_tombstone() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         assert_eq!(deleted_at(&conn, &max).unwrap(), None);
         assert!(users::delete(&conn, &max).unwrap());
         let at = deleted_at(&conn, &max).unwrap().unwrap();

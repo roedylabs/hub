@@ -1,10 +1,10 @@
 //! Sign-in and sign-out.
 //!
-//! - `POST auth/login` (`{login, password, remember?}`): email address or
-//!   username. Without an authenticator app, signed in right away (`status:
-//!   ok` with the session cookie), otherwise `status: totp_required` with the
-//!   intermediate step in the cookie `__Host-roedy_hub_mfa`
-//!   (`auth::challenge`, five minutes).
+//! - `POST auth/login` (`{login, password, remember?}`): `login` is the
+//!   email address. Without an authenticator app, signed in right away
+//!   (`status: ok` with the session cookie), otherwise `status:
+//!   totp_required` with the intermediate step in the cookie
+//!   `__Host-roedy_hub_mfa` (`auth::challenge`, five minutes).
 //! - `POST auth/totp` (`{code}`, code from an authenticator app) and
 //!   `POST auth/recovery` (`{code}`, recovery code) complete the sign-in.
 //! - `POST auth/logout` ends the session (docs/app-contract.md › Signing
@@ -99,7 +99,7 @@ const LOGIN_CODE: Policy = Policy::lockout(
     Duration::from_secs(15 * 60),
 );
 
-/// Longest input for email address or username.
+/// Longest email address.
 const MAX_LOGIN: usize = 254;
 /// Argon2 handles any length; no password needs more (also for setup and
 /// "change password").
@@ -117,7 +117,6 @@ pub fn routes() -> Router<AppState> {
 pub fn user_json(user: &AuthUser) -> Value {
     json!({
         "id": user.id,
-        "username": user.username,
         "email": user.email,
         "display_name": user.display_name,
         "role": user.role.as_str(),
@@ -526,8 +525,7 @@ async fn login(
         Ok(users::find_for_login(conn, &lookup)?)
     })
     .await?;
-    // Known and unknown input count the same, per spelling: a key per
-    // account would reveal that address and username belong together.
+    // Known and unknown input count the same, per spelling of the address.
     let key = login_key(&login);
     let account_attempt = state.limiter.reserve(&LOGIN_ACCOUNT, key.clone())?;
     // Successes are limited too: before the hash only check, without
@@ -876,14 +874,14 @@ mod tests {
     #[test]
     fn unknown_devices_and_recovery_codes_send_notices() {
         let mut conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let at = checked_at(&conn, &id);
         let (_, sent) = start_with(&mut conn, &id, &at, None, &Method::Password);
         assert_eq!(sent, ["security_login"]);
         let (_, sent) = start_with(&mut conn, &id, &at, None, &Method::Password);
         assert!(sent.is_empty(), "{sent:?}");
 
-        let other = add(&conn, "eva", "eva@example.com", Role::User);
+        let other = add(&conn, "eva@example.com", Role::User);
         let at = checked_at(&conn, &other);
         known_devices::remember(&conn, &other, &[7; 32]).unwrap();
         totp_devices::insert_pending(&conn, "d2", &other, b"secret").unwrap();
@@ -898,8 +896,8 @@ mod tests {
     #[test]
     fn only_administrators_sign_in_during_maintenance() {
         let mut conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
-        let admin = add(&conn, "ada", "ada@example.com", Role::Admin);
+        let user = add(&conn, "max@example.com", Role::User);
+        let admin = add(&conn, "ada@example.com", Role::Admin);
         let mut outbox = Outbox::default();
         for (id, expected) in [(&user, false), (&admin, true)] {
             let at = checked_at(&conn, id);
@@ -930,7 +928,7 @@ mod tests {
     #[test]
     fn no_session_after_concurrent_password_change_or_lock() {
         let mut conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let old = checked_at(&conn, &id);
         // The password was changed while the old one was being checked.
         conn.execute(
@@ -1005,7 +1003,7 @@ mod tests {
     #[test]
     fn password_only_needs_code_once_an_app_is_confirmed() {
         let mut conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         // An app was confirmed between the password check and the session.
         totp_devices::insert_pending(&conn, "d1", &id, b"secret").unwrap();
         totp_devices::confirm(&conn, "d1", "Phone", 0).unwrap();
@@ -1037,8 +1035,8 @@ mod tests {
     #[test]
     fn same_account_renews_the_session_another_replaces_it() {
         let mut conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         let at = checked_at(&conn, &max);
         let Started::Done(first, Some(_)) = start(&mut conn, &max, &at, None, &Method::Password)
         else {

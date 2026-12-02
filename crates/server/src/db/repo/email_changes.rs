@@ -265,8 +265,8 @@ mod tests {
     #[test]
     fn links_to_an_invited_address_end() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         let first = reserve(&conn, &max, "New@example.com", &[1; 32]).unwrap();
         release(&conn, &first).unwrap();
         let other = reserve(&conn, &eva, "other@example.com", &[2; 32]).unwrap();
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn reserved_links_only_work_once_released() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let first = reserve(&conn, &id, "new@example.com", &[1; 32]).unwrap();
         assert_eq!(state(&conn, 1), Some(State::Invalid));
         assert_eq!(open(&conn, &id).unwrap(), None);
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn confirmed_links_say_so_until_they_expire() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let link = reserve(&conn, &id, "new@example.com", &[1; 32]).unwrap();
         release(&conn, &link).unwrap();
         assert!(confirm(&conn, &link).unwrap());
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn invalid_when_expired_locked_or_taken() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let link = reserve(&conn, &id, "New@Example.com", &[1; 32]).unwrap();
         release(&conn, &link).unwrap();
 
@@ -345,7 +345,7 @@ mod tests {
 
         // Taken in the meantime, also by a locked account and ignoring
         // case.
-        let other = add(&conn, "new", "new@example.com", Role::User);
+        let other = add(&conn, "new@example.com", Role::User);
         conn.execute("UPDATE users SET status = 'locked' WHERE id = ?1", [&other])
             .unwrap();
         assert_eq!(state(&conn, 1), Some(State::Invalid));
@@ -374,8 +374,8 @@ mod tests {
     #[test]
     fn invitations_invalidate_open_changes() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
+        let id = add(&conn, "max@example.com", Role::User);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
         let link = reserve(&conn, &id, "New@Example.com", &[1; 32]).unwrap();
         release(&conn, &link).unwrap();
         assert_eq!(state(&conn, 1), Some(State::Valid));
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn stale_reservations_are_cleaned_up() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         reserve(&conn, &id, "new@example.com", &[1; 32]).unwrap();
         assert_eq!(delete_stale(&conn).unwrap(), 0);
         conn.execute(

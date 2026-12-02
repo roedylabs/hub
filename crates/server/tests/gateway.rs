@@ -77,9 +77,9 @@ async fn hub_with(limits: Limits, web: Option<&Path>) -> Hub {
     signing::rotate_now(&env.state.db, env.state.secrets.clone(), &env.state.keys)
         .await
         .unwrap();
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let eva_id = env.add_user("eva", "eva@example.com", Role::User).await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    let eva_id = env.add_user("eva@example.com", Role::User).await;
 
     let internal = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let internal_addr = internal.local_addr().unwrap();
@@ -106,7 +106,7 @@ async fn hub_with(limits: Limits, web: Option<&Path>) -> Hub {
             .unwrap();
     });
 
-    let anna = env.session_for("anna").await;
+    let anna = env.session_for("anna@example.com").await;
     let reply = env
         .as_user(
             &anna,
@@ -128,8 +128,8 @@ async fn hub_with(limits: Limits, web: Option<&Path>) -> Hub {
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    let max = env.session_for("max").await;
-    let eva = env.session_for("eva").await;
+    let max = env.session_for("max@example.com").await;
+    let eva = env.session_for("eva@example.com").await;
 
     let public = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let public_addr = public.local_addr().unwrap();
@@ -196,14 +196,12 @@ impl Hub {
         json_of(self.get(path, session).await).await
     }
 
-    async fn user_id(&self, username: &'static str) -> String {
+    async fn user_id(&self, email: &'static str) -> String {
         self.env
             .sql(move |c| {
-                c.query_row(
-                    "SELECT id FROM users WHERE username = ?1",
-                    [username],
-                    |r| r.get(0),
-                )
+                c.query_row("SELECT id FROM users WHERE email = ?1", [email], |r| {
+                    r.get(0)
+                })
             })
             .await
     }
@@ -263,7 +261,7 @@ fn all(headers: &HeaderMap, name: &str) -> Vec<String> {
 #[tokio::test]
 async fn forwards_path_query_body_and_clean_headers() {
     let hub = hub().await;
-    let max_id = hub.user_id("max").await;
+    let max_id = hub.user_id("max@example.com").await;
     let forged = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.";
     let cookies = format!(
         "{}; __Host-roedy-example_pref=1; __Host-roedy-mail_token=2; theme=dark",
@@ -416,7 +414,6 @@ fn claims(sub: &str) -> Identity {
         iss: ORIGIN.into(),
         aud: "example".into(),
         sub: sub.into(),
-        username: "max".into(),
         email: "max@example.com".into(),
         name: "Max Example".into(),
         role: "user".into(),
@@ -432,7 +429,10 @@ fn claims(sub: &str) -> Identity {
 #[tokio::test]
 async fn the_app_verifies_the_identity() {
     let hub = hub().await;
-    let (max_id, anna_id) = (hub.user_id("max").await, hub.user_id("anna").await);
+    let (max_id, anna_id) = (
+        hub.user_id("max@example.com").await,
+        hub.user_id("anna@example.com").await,
+    );
 
     // Through the hub: the identity of the session, with the app role.
     let (status, _, me) = hub.json("/example/whoami", Some(&hub.max)).await;
@@ -1133,7 +1133,7 @@ async fn ending_a_session_closes_its_streams() {
     // Signed out while the app still prepares its answer: the response
     // registers after the sign-out and ends at once – before its headers or
     // right after them (the job does not run in this test).
-    let late = hub.env.session_for("max").await;
+    let late = hub.env.session_for("max@example.com").await;
     let request = Request::get(format!(
         "http://{}/example/slow?ms=800&body_ms=5000",
         hub.public
@@ -1159,7 +1159,7 @@ async fn ending_a_session_closes_its_streams() {
     // The same for a WebSocket whose upgrade the app holds, with a frame the
     // browser sent right after its request – buffered at the hub until the
     // upgrade: the app never receives it.
-    let late = hub.env.session_for("max").await;
+    let late = hub.env.session_for("max@example.com").await;
     let mut tcp = TcpStream::connect(hub.public).await.unwrap();
     let mut handshake = format!(
         "GET /example/ws HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\n\
@@ -1200,9 +1200,9 @@ async fn ending_a_session_closes_its_streams() {
     );
 
     // Locked by an administrator: every session of the user.
-    let max = hub.env.session_for("max").await;
+    let max = hub.env.session_for("max@example.com").await;
     let mut stream = open_stream(&hub, &max).await;
-    let max_id = hub.user_id("max").await;
+    let max_id = hub.user_id("max@example.com").await;
     let reply = hub
         .env
         .as_user(
@@ -1219,9 +1219,9 @@ async fn ending_a_session_closes_its_streams() {
     );
 
     // Ended without the API (expired, another process): the job finds it.
-    let anna = hub.env.session_for("anna").await;
+    let anna = hub.env.session_for("anna@example.com").await;
     let mut stream = open_stream(&hub, &anna).await;
-    let anna_id = hub.user_id("anna").await;
+    let anna_id = hub.user_id("anna@example.com").await;
     let ended: Vec<String> = hub
         .env
         .sql(move |c| {
@@ -1259,7 +1259,7 @@ async fn ending_a_session_closes_its_streams() {
 async fn access_changes_reach_the_gateway_at_once() {
     let hub = hub().await;
     let within = Duration::from_secs(5);
-    let eva = hub.user_id("eva").await;
+    let eva = hub.user_id("eva@example.com").await;
     let access = format!("/users/{eva}/apps/example");
 
     // Without access: 403. Granting it applies to the next request, even
@@ -1485,7 +1485,7 @@ async fn switching_the_app_off_and_on() {
 
     // A request whose session ends while it waits for the app is still
     // stopped when the app is switched off afterwards.
-    let late = hub.env.session_for("max").await;
+    let late = hub.env.session_for("max@example.com").await;
     let started = Instant::now();
     let (waiting, _) = tokio::join!(hub.get("/example/slow?ms=5000", Some(&late)), async {
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1737,7 +1737,7 @@ async fn maintenance_mode_keeps_everyone_but_administrators_out() {
     let reply = hub.env.as_user(&hub.anna, Method::GET, "/apps", None).await;
     assert_eq!(reply.status, StatusCode::OK);
     // Only administrators sign in.
-    let reply = hub.env.login("max", common::PASSWORD).await;
+    let reply = hub.env.login("max@example.com", common::PASSWORD).await;
     assert_eq!(
         reply.status,
         StatusCode::SERVICE_UNAVAILABLE,
@@ -1746,7 +1746,7 @@ async fn maintenance_mode_keeps_everyone_but_administrators_out() {
     );
     assert_eq!(reply.error(), "maintenance");
     assert!(reply.set_cookies().is_empty());
-    let reply = hub.env.login("anna", common::PASSWORD).await;
+    let reply = hub.env.login("anna@example.com", common::PASSWORD).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 
     // Off: the user's session goes on where it was.
@@ -1787,7 +1787,7 @@ async fn maintenance_mode_keeps_everyone_but_administrators_out() {
     // A request whose session ends while it waits for the app is still
     // stopped when maintenance mode goes on afterwards.
     maintenance(&hub, json!({ "on": false })).await;
-    let late = hub.env.session_for("max").await;
+    let late = hub.env.session_for("max@example.com").await;
     let started = Instant::now();
     let (waiting, _) = tokio::join!(hub.get("/example/slow?ms=5000", Some(&late)), async {
         tokio::time::sleep(Duration::from_millis(200)).await;

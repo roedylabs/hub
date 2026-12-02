@@ -78,10 +78,10 @@ fn token_after(mail: &Value, path: &str) -> String {
 async fn administrators_set_and_test_the_sending_account() {
     let env = env().await;
     let fake = Server::start(Options::default()).await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let admin = env.session_for("anna").await;
-    let user = env.session_for("max").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    let admin = env.session_for("anna@example.com").await;
+    let user = env.session_for("max@example.com").await;
     let server = env.add_server("s1", &fake.url).await;
 
     let shown = env
@@ -171,8 +171,8 @@ async fn administrators_set_and_test_the_sending_account() {
 #[tokio::test]
 async fn forgot_password_sends_a_link_that_works_once() {
     let (env, fake) = with_mail().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
-    let other = env.session_for("max").await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let other = env.session_for("max@example.com").await;
     let forgot = |email: &str| {
         env.request(
             Method::POST,
@@ -230,10 +230,13 @@ async fn forgot_password_sends_a_link_that_works_once() {
     let me = env.as_user(&other, Method::GET, "/auth/me", None).await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
     assert_eq!(
-        env.login("max", PASSWORD).await.error(),
+        env.login("max@example.com", PASSWORD).await.error(),
         "invalid_credentials"
     );
-    assert_eq!(env.login("max", "Winter2026!").await.status, StatusCode::OK);
+    assert_eq!(
+        env.login("max@example.com", "Winter2026!").await.status,
+        StatusCode::OK
+    );
 
     // "Password reset" notice to the account.
     mail(&fake, "max@example.com", "Your password was reset").await;
@@ -311,9 +314,9 @@ async fn forgot_password_is_limited_per_ip() {
 #[tokio::test]
 async fn email_change_in_two_steps_with_confirmation() {
     let (env, fake) = with_mail().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let patch = |body: Value| env.as_user(&token, Method::PATCH, "/auth/me", Some(body));
 
     // Taken by another account.
@@ -411,8 +414,8 @@ async fn email_change_notice_with_the_place() {
         ..Config::default()
     };
     env.state.geoip = Some(Arc::new(GeoIp::open(&config).unwrap().unwrap()));
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let reply = env
         .as_user(
             &token,
@@ -451,8 +454,8 @@ async fn email_change_notice_with_the_place() {
 #[tokio::test]
 async fn open_links_end_with_password_change_and_sign_out() {
     let (env, fake) = with_mail().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let patch = |body: Value| env.as_user(&token, Method::PATCH, "/auth/me", Some(body));
     let reply = patch(json!({ "email": "new@example.com", "password": PASSWORD })).await;
     assert_eq!(reply.json()["status"], "email_sent", "{}", reply.body);
@@ -495,8 +498,8 @@ async fn open_links_end_with_password_change_and_sign_out() {
 #[tokio::test]
 async fn email_change_without_system_mail_fails() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let reply = env
         .as_user(
             &token,
@@ -513,10 +516,10 @@ async fn email_change_without_system_mail_fails() {
 #[tokio::test]
 async fn invitations_are_sent_and_accepted() {
     let (env, fake) = with_mail().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let admin = env.session_for("anna").await;
-    let user = env.session_for("max").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    let admin = env.session_for("anna@example.com").await;
+    let user = env.session_for("max@example.com").await;
 
     let create = async |session: &str, body: Value| {
         env.as_user(session, Method::POST, "/invites", Some(body))
@@ -664,8 +667,8 @@ async fn invitations_are_sent_and_accepted() {
 #[tokio::test]
 async fn invitations_with_an_authenticator_app() {
     let (env, _fake) = with_mail().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let admin = env.session_for("anna").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let admin = env.session_for("anna@example.com").await;
     let reply = env
         .as_user(
             &admin,
@@ -772,8 +775,8 @@ async fn invitations_with_an_authenticator_app() {
 #[tokio::test]
 async fn wrong_invitation_codes_lock_the_step() {
     let (env, _fake) = with_mail().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let admin = env.session_for("anna").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let admin = env.session_for("anna@example.com").await;
     let reply = env
         .as_user(
             &admin,
@@ -837,8 +840,8 @@ async fn wrong_invitation_codes_lock_the_step() {
 #[tokio::test]
 async fn invitations_without_system_mail_are_only_created_and_can_be_revoked() {
     let env = env().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let admin = env.session_for("anna").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let admin = env.session_for("anna@example.com").await;
     let reply = env
         .as_user(
             &admin,
@@ -874,12 +877,12 @@ async fn invitations_without_system_mail_are_only_created_and_can_be_revoked() {
 #[tokio::test]
 async fn new_devices_get_a_sign_in_notice() {
     let (env, fake) = with_mail().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    env.session_for("max@example.com").await;
     let first = mail(&fake, "max@example.com", NEW_SIGN_IN).await;
     assert!(MailState::text(&first).contains("Firefox on Linux"));
     assert!(MailState::text(&first).contains("203.0.x.x"));
-    env.session_for("max").await;
+    env.session_for("max@example.com").await;
     settle().await;
     assert_eq!(fake.mail().sent_to("max@example.com").len(), 1);
 
@@ -888,7 +891,7 @@ async fn new_devices_get_a_sign_in_notice() {
             [198, 51, 100, 9],
             Method::POST,
             "/auth/login",
-            Some(json!({ "login": "max", "password": PASSWORD })),
+            Some(json!({ "login": "max@example.com", "password": PASSWORD })),
             &[],
             &[],
         )
@@ -902,8 +905,8 @@ async fn new_devices_get_a_sign_in_notice() {
 #[tokio::test]
 async fn authenticator_changes_send_notices() {
     let (env, fake) = with_mail().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     mail(&fake, "max@example.com", NEW_SIGN_IN).await;
     let secret = env.add_device(&id, "Phone").await;
     let reply = env
@@ -920,7 +923,7 @@ async fn authenticator_changes_send_notices() {
         serde_json::from_value(reply.json()["recovery_codes"].clone()).unwrap();
 
     // Sign-in with a recovery code: its own notice, no "New sign-in".
-    let first = env.login("max", PASSWORD).await;
+    let first = env.login("max@example.com", PASSWORD).await;
     let mfa = first
         .cookie(roedy_hub_server::auth::challenge::COOKIE)
         .unwrap();
@@ -965,8 +968,11 @@ async fn unreachable_server_does_not_block_sign_in() {
     let env = env().await;
     env.configure_mail(&fake_stalwart::unreachable_url(), MAIL_USER, MAIL_PASSWORD)
         .await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    assert_eq!(env.login("max", PASSWORD).await.status, StatusCode::OK);
+    env.add_user("max@example.com", Role::User).await;
+    assert_eq!(
+        env.login("max@example.com", PASSWORD).await.status,
+        StatusCode::OK
+    );
 }
 
 /// 50 invitation mails per administrator per hour count every mail that goes
@@ -974,8 +980,8 @@ async fn unreachable_server_does_not_block_sign_in() {
 #[tokio::test]
 async fn invitation_mails_count_even_when_the_request_is_cancelled() {
     let (env, fake) = with_mail().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let admin = env.session_for("anna").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let admin = env.session_for("anna@example.com").await;
     let emails: Vec<String> = (0..50).map(|i| format!("u{i}@example.com")).collect();
     let request = env.as_user(
         &admin,

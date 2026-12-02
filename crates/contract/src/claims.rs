@@ -16,7 +16,6 @@ pub struct Identity {
     pub aud: String,
     /// User ID (ULID), stable for the user's lifetime.
     pub sub: String,
-    pub username: String,
     pub email: String,
     pub name: String,
     /// Hub role: `admin` or `user`.

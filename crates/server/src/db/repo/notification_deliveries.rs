@@ -73,7 +73,7 @@ pub fn insert(
 /// (RFC 3339).
 pub fn owners(conn: &Connection, channel: Channel, now: &str) -> rusqlite::Result<Vec<Owner>> {
     conn.prepare(
-        "SELECT u.id, u.username, u.email, u.display_name, u.role, u.status FROM users AS u \
+        "SELECT u.id, u.email, u.display_name, u.role, u.status FROM users AS u \
          WHERE u.id IN (SELECT user_id FROM notification_deliveries \
              WHERE channel = ?1 AND (retry_at IS NULL \
                  OR retry_at <= strftime('%Y-%m-%dT%H:%M:%fZ', ?2))) \
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn pending_oldest_first_with_the_notification() {
         let conn = conn();
-        let user = add(&conn, "alex", "alex@example.com", Role::User);
+        let user = add(&conn, "alex@example.com", Role::User);
         notify(&conn, "N1", &user, true);
         notify(&conn, "N2", &user, false);
         insert(&conn, "N2", &user, Channel::Email).unwrap();
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn failed_waits_and_gives_up() {
         let conn = conn();
-        let user = add(&conn, "alex", "alex@example.com", Role::User);
+        let user = add(&conn, "alex@example.com", Role::User);
         notify(&conn, "N1", &user, true);
         insert(&conn, "N1", &user, Channel::Email).unwrap();
         let ids = [pending(&conn, Channel::Email, &user, NOW).unwrap()[0]

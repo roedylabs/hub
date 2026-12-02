@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn only_the_latest_link_works_and_only_once() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         insert(&conn, &id, &[1; 32]).unwrap();
         insert(&conn, &id, &[2; 32]).unwrap();
         // The older one is discarded.
@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn expired_and_locked_links_do_not_work() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         insert(&conn, &id, &[1; 32]).unwrap();
         conn.execute(
             "UPDATE password_resets SET expires_at = '2000-01-01T00:00:00.000Z'",
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn link_is_valid_for_sixty_minutes() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         insert(&conn, &id, &[1; 32]).unwrap();
         let minutes: f64 = conn
             .query_row(

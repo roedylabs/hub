@@ -155,8 +155,8 @@ mod tests {
     #[test]
     fn redeems_each_code_once() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
-        let other = add(&conn, "eva", "eva@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
+        let other = add(&conn, "eva@example.com", Role::User);
         let codes = replace(&conn, &user).unwrap();
         assert_eq!(codes.len(), COUNT);
         let mut unique = codes.clone();
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn stores_a_generated_set_later() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         let codes = generate().unwrap();
         assert_eq!(codes.len(), COUNT);
         // Nothing is stored before `store`.
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn stores_only_hashes() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         let codes = replace(&conn, &user).unwrap();
         let stored: Vec<Vec<u8>> = conn
             .prepare("SELECT code_hash FROM recovery_codes")
