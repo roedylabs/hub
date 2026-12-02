@@ -5,9 +5,10 @@
  * a sign-in. Multi-factor and the email accounts come from the server when
  * the settings open (`load`); the rest from the session and the settings.
  */
-import { api, formatTime, type SettingsNavGroup, type SettingsNavRow, type StalwartAccount } from '@roedy/ui';
+import { api, type SettingsNavGroup, type SettingsNavRow, type StalwartAccount } from '@roedy/ui';
 import { accentLabel, modeLabel } from '#lib/appearance.ts';
 import { langName } from '#lib/language.ts';
+import { pauseText } from '#lib/notifications-page.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { panelGroups, pageOf } from '#lib/settings-nav.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
@@ -65,7 +66,7 @@ export function settingsSubs(input: SubInput): Record<string, string> {
   const pause = v.pause_until ? Date.parse(v.pause_until) : NaN;
   const notifications =
     pause > input.now
-      ? m.settings_sub_paused({ t: formatTime(pause) })
+      ? m.settings_sub_paused({ t: pauseText(pause, input.now, v.time_zone) })
       : !v.bell
         ? m.settings_sub_bell_off()
         : v.quiet_hours

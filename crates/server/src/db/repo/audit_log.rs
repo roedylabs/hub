@@ -420,11 +420,13 @@ pub fn own(
     rows.collect()
 }
 
-/// The last entry of `action` by the user within `minutes` minutes, with its
-/// details: a change of the settings is added to it instead of a new entry.
+/// The last entry of `action` by the user from the browser of `session_id`
+/// within `minutes` minutes, with its details: a change of the settings is
+/// added to it instead of a new entry.
 pub fn recent_own(
     conn: &Connection,
     user_id: &str,
+    session_id: &str,
     action: &str,
     minutes: u32,
 ) -> rusqlite::Result<Option<(i64, Option<Value>)>> {
@@ -432,8 +434,9 @@ pub fn recent_own(
         "SELECT id, details FROM audit_log \
          WHERE actor_id = ?1 AND action = ?2 \
            AND at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?3) \
+           AND user_agent IS (SELECT substr(user_agent, 1, 512) FROM sessions WHERE id = ?4) \
          ORDER BY id DESC LIMIT 1",
-        (user_id, action, format!("-{minutes} minutes")),
+        (user_id, action, format!("-{minutes} minutes"), session_id),
         |row| {
             let details: Option<String> = row.get(1)?;
             Ok((
@@ -445,9 +448,13 @@ pub fn recent_own(
     .optional()
 }
 
-/// Removes one entry (a change of the settings merged into a newer one).
-pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM audit_log WHERE id = ?1", [id])?;
+/// Replaces an entry's details (a change of the settings merged into it;
+/// its time and device stay).
+pub fn set_details(conn: &Connection, id: i64, details: &Value) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE audit_log SET details = ?2 WHERE id = ?1",
+        (id, details.to_string()),
+    )?;
     Ok(())
 }
 

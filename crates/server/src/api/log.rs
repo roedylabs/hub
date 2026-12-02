@@ -10,7 +10,7 @@
 //! `set` (settings) –, the details the text needs (never codes, tokens or
 //! passwords), the device (`key`, `label`, `kind`) and place of the request,
 //! the shortened IP address, `bad` for a blocked sign-in and `unknown` for a
-//! device that never signed in successfully in that time.
+//! device that never got into the account in that time.
 //!
 //! What an administrator did to the account (role, lock, unlock, reset of
 //! the second factor) shows with `by_admin` and without the administrator's
@@ -101,10 +101,15 @@ fn device_of(user_agent: Option<&str>, lang: Language) -> Option<(String, Value)
 
 /// The entries as the page gets them.
 pub fn entries_json(rows: &[OwnRow], user_id: &str, lang: Language) -> Vec<Value> {
-    // Devices that signed in successfully in this time are known.
+    // Devices that signed in or did something in the account in this time
+    // are known (a session may be older than the log reaches back).
     let known: HashSet<String> = rows
         .iter()
-        .filter(|row| row.action == "auth.login")
+        .filter(|row| {
+            row.action != "auth.login_failed"
+                && !row.action.starts_with("users.")
+                && row.action != "stalwart.account_needs_sign_in"
+        })
         .filter_map(|row| device_of(row.user_agent.as_deref(), lang).map(|(key, _)| key))
         .collect();
     rows.iter()

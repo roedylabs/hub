@@ -11,9 +11,10 @@
 //!   `invalid`), and nothing changes. If nothing changes, the version stays
 //!   too – unless the stored document contains something this version
 //!   ignores; then it is rewritten. A change is recorded in the audit log
-//!   (`settings.change` with the changed fields as `keys`); changes within
-//!   [`MERGE_MINUTES`] merge into one entry, so the user's own log shows "Accent
-//!   colour changed" once, not for every click.
+//!   (`settings.change` with the changed fields as `keys`); changes from the
+//!   same browser within [`MERGE_MINUTES`] of the first merge into its entry,
+//!   so the user's own log shows "Accent colour changed" once, not for every
+//!   click.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/settings.rs`) without
 //! the default mail account and "clear local data".
@@ -121,9 +122,15 @@ async fn put_settings(
             .ok_or_else(|| anyhow::anyhow!("settings version has changed"))?;
         let mut keys = changed_keys(&current.settings, &next)?;
         if !keys.is_empty() {
-            if let Some((id, details)) =
-                audit_log::recent_own(&tx, &user.id, "settings.change", MERGE_MINUTES)?
-            {
+            // From the same browser within the minutes: added to that entry,
+            // which keeps its time and device.
+            if let Some((id, details)) = audit_log::recent_own(
+                &tx,
+                &user.id,
+                &user.session_id,
+                "settings.change",
+                MERGE_MINUTES,
+            )? {
                 let earlier = details
                     .as_ref()
                     .and_then(|d| d.get("keys"))
@@ -135,15 +142,16 @@ async fn put_settings(
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
                 keys.splice(0..0, earlier);
-                audit_log::delete(&tx, id)?;
+                audit_log::set_details(&tx, id, &json!({ "keys": keys }))?;
+            } else {
+                audit_log::insert(
+                    &tx,
+                    &Entry::new(Category::Settings, "settings.change")
+                        .actor(&user)
+                        .target(&user.id)
+                        .details(json!({ "keys": keys })),
+                )?;
             }
-            audit_log::insert(
-                &tx,
-                &Entry::new(Category::Settings, "settings.change")
-                    .actor(&user)
-                    .target(&user.id)
-                    .details(json!({ "keys": keys })),
-            )?;
         }
         let saved = settings::load(&tx, &user.id)?;
         tx.commit()?;

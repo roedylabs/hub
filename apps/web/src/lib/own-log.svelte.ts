@@ -6,7 +6,7 @@
  *
  * Categories: `in` sign-ins, `sec` security, `prof` profile, `acc` email
  * accounts, `set` settings. "Unusual": a blocked sign-in or a device that
- * never signed in successfully in that time.
+ * never got into the account in that time.
  */
 import { api, formatTime, type IconName } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';

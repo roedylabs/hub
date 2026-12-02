@@ -36,6 +36,7 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { when } from '../../../frame/bell.ts';
+  import { subscribe } from '../../../frame/live.ts';
   import { BELL_MESSAGES } from '../../../frame/messages.ts';
   import {
     NotificationSettings,
@@ -87,23 +88,22 @@
   let pauseOpen = $state(false);
   let pauseFor = $state<PauseFor>('1');
 
-  function onBellChange() {
-    void recent.load();
-  }
-
   onMount(() => {
     p.start();
     void recent.load();
     // Is this browser subscribed for this session? Without an answer the browser's state stays.
     const user = session.user?.id;
     if (user) push.resume(user).catch(() => {});
-    // The bell's count changed (it bubbles): the newest notices again.
-    document.addEventListener('change', onBellChange);
+    // A new count from the hub's live stream (shared with the bell; also on the phone, where no bell is mounted):
+    // the newest notices again.
+    let first = true;
+    const unsubscribe = subscribe(() => {
+      if (first) first = false;
+      else void recent.load();
+    });
+    return unsubscribe;
   });
-  onDestroy(() => {
-    p.dispose();
-    if (typeof document !== 'undefined') document.removeEventListener('change', onBellChange);
-  });
+  onDestroy(() => p.dispose());
 
   function focusSoon(id: string, ms = 40) {
     setTimeout(() => document.getElementById(id)?.focus(), ms);
@@ -880,10 +880,14 @@
     opacity: 0.62;
   }
 
+  /* The phone's bell only for its sheet: the button hidden, the panel as usual (no inherited opacity or pointer-events). */
   :global(roedy-notification-bell.bell-only) {
     position: fixed;
     top: 8px;
     right: 12px;
+  }
+
+  :global(roedy-notification-bell.bell-only::part(button)) {
     opacity: 0;
     pointer-events: none;
   }
