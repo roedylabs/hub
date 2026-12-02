@@ -267,6 +267,7 @@
 
   .facts,
   .acts {
+    align-self: stretch;
     display: flex;
     flex-wrap: wrap;
     gap: 8px;

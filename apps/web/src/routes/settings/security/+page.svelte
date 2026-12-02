@@ -1,1151 +1,816 @@
 <!--
-  Account › Security: change the password, add and remove authenticator apps
-  with a QR code, regenerate recovery codes, and signed-in devices with "Sign
-  out" and "Sign out all others" (after a confirmation). Flow and values in
+  Settings › Security (canvas "Settings › Account", artboard "Security"): the
+  banner top left (well protected, or the one step that fixes it), then a
+  card per part, each value a tile inside it – the password (its form opens
+  in the tile), multi-factor (one tile per authenticator app; removing asks
+  for password and code inside the tile; the last tile adds one, its setup
+  opens in its place), the recovery codes (ten slots; new codes are confirmed
+  in the tile and then shown there once), the signed-in devices (sign out one,
+  or all others after the confirmation) and the recent activity from the log.
+  `?change=password` opens the password's form (the log's help). Flows in
   `#lib/security.svelte.ts`.
-
-  Taken over from Roedy Mail (`apps/web/src/routes/account/security/+page.svelte`)
-  with the hub's `LoadCard` and `Skeleton`, without place and installed app of
-  a device.
 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
-  import { Icon, LoadCard, Skeleton, tooltip, ui } from '@roedy/ui';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import {
+    ago,
+    Icon,
+    SettingsButton,
+    SettingsCard,
+    SettingsCode,
+    SettingsDialog,
+    SettingsEmpty,
+    SettingsField,
+    SettingsHero,
+    SettingsPage,
+    SettingsRow,
+    ui,
+    type IconName,
+    type SettingsCardSlot,
+  } from '@roedy/ui';
+  import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
   import { loginHref } from '#lib/next.ts';
-  import PlaceSource from '#lib/components/PlaceSource.svelte';
+  import { logTime, shown } from '#lib/own-log.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { scrollToSection } from '#lib/sections.ts';
-  import { MAX_APP_NAME, SecurityPage, securityValues, type PwFieldValues } from '#lib/security.svelte.ts';
-  import { pageOf } from '#lib/settings-nav.ts';
+  import { PW_RULES } from '#lib/password.ts';
+  import { MAX_APP_NAME, SecurityPage, securityDate } from '#lib/security.svelte.ts';
+  import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  const HERE = '/settings/security';
-
-  // A fresh sign-in asked for by the server: back here afterwards.
-  // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with a fixed `next`
-  const newPage = () => new SecurityPage({ reauth: () => void goto(loginHref(HERE, true)) });
-  let p = $state.raw(newPage());
-  /** Account whose data the page shows. */
-  let account: string | undefined;
-  // Another tab signed in a different account: late answers for the previous one change nothing, its lists, codes,
-  // enrolment and inputs go, the new account's data loads.
-  $effect(() => {
-    const id = session.user?.id;
-    untrack(() => {
-      if (!id || id === account) return;
-      const switched = account !== undefined;
-      account = id;
-      if (!switched) return;
-      p.dispose();
-      p = newPage();
-      void p.load();
+  const s = new SecurityPage({
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
+    reauth: () => void goto(loginHref('/settings/security', true)),
+  });
+  onMount(() => {
+    void s.load().then(() => {
+      if (page.url.searchParams.get('change') === 'password') {
+        s.openPassword();
+        queueMicrotask(() => document.getElementById('st-f-pwnew')?.focus());
+      }
     });
   });
-  let root: HTMLElement | undefined = $state();
-  const ctx = { scrollTo: (section: string) => scrollToSection(root, section, ui.motion) };
-  /** Clock for "Last active … ago" and "Last changed …" while the page is open. */
-  let now = $state(Date.now());
-  const v = $derived(securityValues(p, ctx, now));
-  const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf(HERE));
-  type FieldEvent = Event & { currentTarget: HTMLInputElement };
+  onDestroy(() => s.dispose());
 
-  /**
-   * New codes appear (after adding the first app or generating): the closed prompt took the focus with it, so the
-   * list of codes gets it, read with its hint; on mobile without scrolling. Focus elsewhere stays.
-   */
-  function focusCodes(node: HTMLElement): void {
-    const active = document.activeElement;
-    // Only when they appear, not again when the window turns into a phone.
-    if (!active || active === document.body) node.focus({ preventScroll: untrack(() => isMobile) });
+  const isMobile = $derived(ui.isMobile);
+  const app = $derived(session.appName);
+  const now = $state(Date.now());
+  const DAY = 86_400_000;
+  const days = (at: string | null) => (at ? Math.max(0, Math.floor((now - Date.parse(at)) / DAY)) : 0);
+  const date = (at: string) => securityDate(Date.parse(at), prefs.values.time_zone);
+
+  const mfaOn = $derived(s.devices.length > 0);
+  const codesLeft = $derived(s.recovery?.unused ?? null);
+  const low = $derived(mfaOn && codesLeft !== null && codesLeft < 3);
+  const tone = $derived(!mfaOn ? 'warn' : low ? 'low' : 'ok');
+  const appsN = $derived(s.devices.length === 1 ? m.sec_app1() : m.sec_appn({ n: s.devices.length }));
+
+  const appUsed = (a: { id: string; last_used_at: string | null }) => {
+    if (s.fresh.has(a.id) || !a.last_used_at) return m.prof_app_new();
+    const n = days(a.last_used_at);
+    return n <= 1 ? m.prof_app_used1() : m.prof_app_usedn({ n });
+  };
+  const codeApps = $derived(s.devices.map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
+
+  const rules = $derived(PW_RULES.map((r) => ({ label: r.label(), ok: r.test(s.pwNew) })));
+  const others = $derived(s.sessions.filter((x) => !x.current && !s.hidden.has(x.id)));
+  const sessions = $derived(
+    [...s.sessions.filter((x) => !s.hidden.has(x.id))].sort((a, b) => Number(b.current) - Number(a.current)),
+  );
+
+  const DEVICE_ICON: Record<string, IconName> = {
+    desktop: 'ti-device-desktop',
+    mobile: 'ti-device-mobile',
+    tablet: 'ti-device-tablet',
+  };
+
+  function focusSoon(id: string) {
+    setTimeout(() => document.getElementById(id)?.focus(), 40);
   }
 
-  onMount(() => {
-    void p.load();
-    const clock = setInterval(() => (now = Date.now()), 30_000);
+  // The confirmation of "Sign out all others", above the header (`ui.pageDialog`).
+  $effect(() => {
+    if (!s.outAsk) return;
+    untrack(() => {
+      ui.pageDialog = () => ({
+        title: m.devices_out_title(),
+        close: () => (s.outAsk = false),
+        content: outDialog,
+        bare: true,
+      });
+    });
     return () => {
-      clearInterval(clock);
-      p.dispose();
+      ui.pageDialog = null;
     };
+  });
+
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (s.status === 'failed') return [{ key: 'err', col: 'full', card: failed }];
+    if (s.status !== 'ready') return [];
+    return [
+      { key: 'guard', col: 'L', card: guard },
+      { key: 'password', col: 'R', card: password },
+      { key: 'mfa', col: 'L', card: mfa },
+      { key: 'codes', col: 'R', card: codes },
+      { key: 'dev', col: 'R', card: devices },
+      { key: 'act', col: 'L', card: activity },
+    ];
   });
 </script>
 
-{#snippet pwField(f: PwFieldValues)}
-  <input
-    type={f.type}
-    value={f.value}
-    oninput={(e: FieldEvent) => f.onChange(e.currentTarget.value)}
-    onkeydown={v.pwKey}
-    inputmode={f.im}
-    autocomplete={f.ac}
-    aria-label={f.label}
+{#snippet outDialog(mobile: boolean)}
+  <SettingsDialog
+    icon="ti-logout"
+    title={m.devices_out_title()}
+    text={m.devices_out_text()}
+    ok={m.devices_out_all()}
+    busy={s.outBusy}
+    busyLabel={m.devices_out_busy()}
+    onconfirm={() => void s.revokeOthers()}
+    oncancel={() => (s.outAsk = false)}
+    isMobile={mobile}
   />
-  {#if f.hasEye}
-    <button
-      type="button"
-      class="eye"
-      onclick={f.onEye}
-      aria-label={f.eyeTip}
-      use:tooltip={isMobile ? undefined : f.eyeTip}
+{/snippet}
+
+{#snippet failed()}
+  <SettingsEmpty icon="ti-cloud-off" tone="var(--danger)" title={m.sec_load_failed()} text={m.prof_load_failed_text()} alert {isMobile}>
+    {#snippet actions()}
+      <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
+    {/snippet}
+  </SettingsEmpty>
+{/snippet}
+
+{#snippet codeFields(id: string, value: string, set: (v: string) => void, error: string | undefined, enter: () => void)}
+  <SettingsCode
+    {id}
+    appLabel={m.sec_code_from()}
+    codeLabel={m.sec_code()}
+    apps={codeApps}
+    appId={s.codeAppId ?? ''}
+    onapp={(a) => (s.codeApp = a)}
+    {value}
+    oninput={set}
+    {error}
+    onenter={enter}
+    {isMobile}
+  />
+{/snippet}
+
+{#snippet guard()}
+  <SettingsCard id="guard" bare {isMobile}>
+    <SettingsHero
+      id="guard"
+      eyebrow={m.sec_eyebrow({ app })}
+      title={tone === 'ok' ? m.sec_ok_title() : tone === 'warn' ? m.sec_warn_title() : m.sec_low_title()}
+      text={tone === 'ok' ? m.sec_ok_text() : tone === 'warn' ? m.sec_warn_text() : m.sec_low_text({ n: codesLeft ?? 0 })}
+      tile={tone === 'ok'
+        ? { icon: 'ti-shield-check', bg: 'var(--sage)', fg: 'var(--sage-ink)' }
+        : { icon: tone === 'warn' ? 'ti-shield-plus' : 'ti-lifebuoy', bg: 'var(--acc)', fg: 'var(--accink)' }}
+      badge={tone === 'ok' ? 'ti-check' : 'ti-alert-triangle'}
+      facts={tone === 'ok'
+        ? [
+            { icon: 'ti-shield-check', label: m.sec_mfa_f({ apps: appsN }), fg: 'var(--okfg)' },
+            {
+              icon: 'ti-lifebuoy',
+              label: codesLeft === null ? m.sec_f_no_codes() : m.sec_f_codes({ n: codesLeft }),
+              fg: 'var(--okfg)',
+            },
+          ]
+        : []}
+      status
+      {isMobile}
     >
-      <Icon name={f.eyeIcon} />
-    </button>
-  {/if}
+      {#snippet actions()}
+        {#if tone === 'warn' && s.totpMode !== 'setup'}
+          <SettingsButton
+            label={m.sec_mfa_add()}
+            tone="primary"
+            icon="ti-plus"
+            {isMobile}
+            onclick={() => {
+              void s.addApp();
+              focusSoon('st-f-addname');
+            }}
+          />
+        {:else if tone === 'low' && !s.rcForm && !s.codes}
+          <SettingsButton
+            label={m.sec_codes_new()}
+            tone="primary"
+            icon="ti-refresh"
+            {isMobile}
+            onclick={() => {
+              s.openRegen();
+              focusSoon('st-f-cdpw');
+            }}
+          />
+        {/if}
+      {/snippet}
+    </SettingsHero>
+  </SettingsCard>
 {/snippet}
 
-{#snippet credentials(
-  pw: string,
-  code: string,
-  onPw: (value: string) => void,
-  onCode: (value: string) => void,
-  key: (e: KeyboardEvent) => void,
-)}
-  <div class="pair">
-    <input
-      type="password"
-      value={pw}
-      oninput={(e: FieldEvent) => onPw(e.currentTarget.value)}
-      onkeydown={key}
-      placeholder={m.reauth_password_label()}
-      aria-label={m.reauth_password_label()}
-      autocomplete="current-password"
-    />
-    <input
-      class="code"
-      type="text"
-      value={code}
-      oninput={(e: FieldEvent) => onCode(e.currentTarget.value)}
-      onkeydown={key}
-      inputmode="numeric"
-      autocomplete="one-time-code"
-      placeholder={m.security_code_placeholder()}
-      aria-label={m.reauth_code_label()}
-    />
-  </div>
+{#snippet password()}
+  <SettingsCard
+    id="password"
+    title={m.sec_pw()}
+    desc={m.sec_pw_desc_card({ app })}
+    tile={{ icon: 'ti-key', bg: 'var(--honey)', fg: 'var(--honey-ink)' }}
+    pad="tiles"
+    {isMobile}
+  >
+    <SettingsRow
+      id="pw"
+      variant="tok"
+      first
+      last
+      cap={m.sec_pw_cap()}
+      label="••••••••••••"
+      labelStyle="dots"
+      size={isMobile ? 17 : 18}
+      desc={s.pwNow ? m.sec_pw_done_desc() : m.sec_pw_age({ n: days(s.changedAt) })}
+      chips={s.pwNow ? [{ label: m.sec_pw_chip(), tone: 'ok', icon: 'ti-circle-check' }] : []}
+      tile={{ icon: 'ti-key' }}
+      editorOpen={s.pwOpen}
+      {isMobile}
+    >
+      {#snippet controls()}
+        {#if !s.pwOpen}
+          <SettingsButton
+            id="st-b-pw"
+            label={m.sec_pw_change()}
+            tone="tok"
+            icon="ti-pencil"
+            iconOnly
+            {isMobile}
+            onclick={() => {
+              s.openPassword();
+              focusSoon('st-f-pwnew');
+            }}
+          />
+        {/if}
+      {/snippet}
+      {#snippet editor()}
+        <p class="note">{mfaOn ? m.sec_pw_note() : m.sec_pw_note_nomfa()}</p>
+        <div class="grid" class:one={isMobile}>
+          <SettingsField
+            id="st-f-pwnew"
+            label={m.sec_pw_new()}
+            type="password"
+            autocomplete="new-password"
+            value={s.pwNew}
+            oninput={(v) => s.setPw('pwNew', v)}
+            {rules}
+            error={s.pwErr.nw}
+            onenter={() => void s.changePassword()}
+            {isMobile}
+          />
+          <SettingsField
+            id="st-f-pwnew2"
+            label={m.sec_pw_new2()}
+            type="password"
+            autocomplete="new-password"
+            value={s.pwConf}
+            oninput={(v) => s.setPw('pwConf', v)}
+            error={s.pwErr.nw2}
+            onenter={() => void s.changePassword()}
+            {isMobile}
+          />
+          <SettingsField
+            id="st-f-pwcur"
+            label={m.sec_cur_pw()}
+            type="password"
+            autocomplete="current-password"
+            value={s.pwCur}
+            oninput={(v) => s.setPw('pwCur', v)}
+            error={s.pwErr.cur}
+            span
+            link={{ label: m.sec_forgot(), href: resolve('/login/forgot') }}
+            onenter={() => void s.changePassword()}
+            {isMobile}
+          />
+          {#if mfaOn}
+            {@render codeFields('st-f-pwcode', s.pwOtp, (v) => s.setPwOtp(v), s.pwErr.code, () => void s.changePassword())}
+          {/if}
+        </div>
+        <div class="btns">
+          <SettingsButton
+            label={m.sec_cancel()}
+            tone="ghost"
+            {isMobile}
+            onclick={() => {
+              s.cancelPassword();
+              focusSoon('st-b-pw');
+            }}
+          />
+          <SettingsButton
+            label={m.sec_pw_change()}
+            tone="primary"
+            icon="ti-check"
+            busy={s.pwBusy}
+            busyLabel={m.sec_changing()}
+            {isMobile}
+            onclick={() => void s.changePassword()}
+          />
+        </div>
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
 {/snippet}
 
-{#snippet qrTile()}
-  <span class="qr">
-    {#if v.totpQr}
-      <svg
-        viewBox="0 0 {v.totpQr.size} {v.totpQr.size}"
-        shape-rendering="crispEdges"
-        aria-label={m.security_qr_label()}
-        role="img"
+{#snippet mfa()}
+  <SettingsCard
+    id="mfa"
+    title={m.sec_mfa()}
+    desc={m.sec_mfa_desc()}
+    tile={mfaOn
+      ? { icon: 'ti-shield-check', bg: 'var(--sage)', fg: 'var(--sage-ink)' }
+      : { icon: 'ti-shield-off', bg: 'var(--errsoft)', fg: 'var(--errfg)' }}
+    pill={mfaOn
+      ? { label: m.sec_on(), icon: 'ti-circle-check', bg: 'color-mix(in oklab, var(--sage) 18%, var(--surface))', fg: 'var(--okfg)' }
+      : { label: m.sec_off(), icon: 'ti-alert-circle', bg: 'var(--errsoft)', fg: 'var(--errfg)' }}
+    pad="tiles"
+    {isMobile}
+  >
+    {#each s.devices as a, i (a.id)}
+      {@const rm = s.totpMode === 'off' && s.totpTarget === a.id}
+      {@const last = s.devices.length === 1}
+      <SettingsRow
+        id="app-{a.id}"
+        variant="tok"
+        first={i === 0}
+        label={a.name}
+        desc={s.fresh.has(a.id) ? m.sec_app_new() : `${m.sec_app_added({ added: date(a.created_at) })} · ${appUsed(a)}`}
+        tile={{ icon: 'ti-device-mobile' }}
+        editorOpen={rm}
+        {isMobile}
       >
-        <path d={v.totpQr.d} />
-      </svg>
-    {:else}
-      <span class="spin"><Icon name="ti-loader-2" /></span>
-    {/if}
-  </span>
-{/snippet}
-
-{#snippet secretRow()}
-  <div class="secret">
-    <code>{v.totpSecret}</code>
-    <button
-      type="button"
-      class="icon-btn"
-      onclick={v.copyTotp}
-      aria-label={m.security_key_copy()}
-      use:tooltip={isMobile ? undefined : m.security_key_copy()}
-    >
-      <Icon name="ti-copy" />
-    </button>
-  </div>
-{/snippet}
-
-<!-- Adding or removing an app. -->
-{#snippet totpPanel()}
-  <div class="sep"></div>
-  <div class="panel-in">
-    {#if v.totpSetup}
-      <label class="name-field">
-        <span>{m.security_app_name()}</span>
-        <input
-          type="text"
-          value={v.tNameVal}
-          maxlength={MAX_APP_NAME}
-          oninput={(e: FieldEvent) => v.onTName(e.currentTarget.value)}
-          onkeydown={isMobile ? undefined : v.tKey}
-          placeholder={m.security_app_name_placeholder()}
-        />
-        {#if v.hasTNameErr}<span role="alert" class="name-err"><Icon name="ti-alert-circle" />{v.tNameErr}</span>{/if}
-      </label>
-      {#if isMobile}
-        <div class="step-head">
-          <div class="step-title">{m.security_qr_title()}</div>
-          <div class="step-text">{m.security_qr_text_mobile()}</div>
-        </div>
-        <div class="qr-center">{@render qrTile()}</div>
-        {@render secretRow()}
-        <div class="step-title confirm">{m.security_confirm_title()}</div>
-      {:else}
-        <div class="scan">
-          {@render qrTile()}
-          <div class="scan-text">
-            <div class="step-title">{m.security_qr_title()}</div>
-            <div class="step-text">{m.security_qr_text()}</div>
-            {@render secretRow()}
+        {#snippet controls()}
+          {#if !rm}
+            <SettingsButton
+              id="st-b-rm-{a.id}"
+              label={m.sec_mfa_rm({ name: a.name })}
+              tone="tokd"
+              icon="ti-trash"
+              iconOnly
+              {isMobile}
+              onclick={() => {
+                s.askRemove(a.id);
+                focusSoon('st-f-rmpw');
+              }}
+            />
+          {/if}
+        {/snippet}
+        {#snippet editor()}
+          <p class="note">{last ? m.sec_rm_note_last() : m.sec_rm_note()}</p>
+          <div class="grid" class:one={isMobile}>
+            <SettingsField
+              id="st-f-rmpw"
+              label={m.sec_cur_pw()}
+              type="password"
+              autocomplete="current-password"
+              value={s.tPw}
+              oninput={(v) => s.setTPw(v)}
+              error={s.tErr.pw}
+              span
+              onenter={() => void s.confirmTotp()}
+              {isMobile}
+            />
+            {@render codeFields('st-f-rmcode', s.tCode, (v) => s.setTCode(v), s.tErr.code, () => void s.confirmTotp())}
           </div>
-        </div>
-        <div class="step-title">{m.security_confirm_title()}</div>
-      {/if}
-    {/if}
-    <div class="intro">{v.totpIntro}</div>
-    {@render credentials(v.tPwVal, v.tCodeVal, v.onTPw, v.onTCode, v.tKey)}
-    {#if v.tStale}
-      <div role="alert" class="stale" class:mobile={isMobile}>
-        <Icon name="ti-refresh-alert" />
-        <span>{m.security_app_stale()}</span>
-        <button type="button" onclick={v.tRestart}><Icon name="ti-qrcode" />{m.security_app_restart()}</button>
-      </div>
-    {/if}
-    {#if isMobile}
-      {#if v.hasTErr}<div role="alert" class="err">{v.tErr}</div>{/if}
-      <div class="acts">
-        <button type="button" class="cancel" onclick={v.totpCancel}>{m.confirm_cancel()}</button>
-        <button type="button" class="go" class:danger={!v.totpSetup} aria-disabled={v.totpBusy} onclick={v.totpGo}>
-          {v.totpGoLabel}
-        </button>
-      </div>
-    {:else}
-      <div class="acts">
-        <span role="alert" class="err">{v.tErr}</span>
-        <button type="button" class="cancel" onclick={v.totpCancel}>{m.confirm_cancel()}</button>
-        <button type="button" class="go" class:danger={!v.totpSetup} aria-disabled={v.totpBusy} onclick={v.totpGo}>
-          {v.totpGoLabel}
-        </button>
-      </div>
-    {/if}
-  </div>
-{/snippet}
-
-<!-- Codes right after generating them. -->
-{#snippet codesShown()}
-  <div class="codes">
-    <div class="codes-hint">
-      <span class="hint-icon"><Icon name="ti-alert-circle" /></span><span id="rc-hint" class="hint-text">
-        {m.security_rc_hint()}
-      </span>
-    </div>
-    <ol tabindex="-1" aria-label={m.security_rc_title()} aria-describedby="rc-hint" {@attach focusCodes}>
-      {#each v.rcCodes as c (c.n)}
-        <li><span class="n">{c.n}</span>{c.code}</li>
-      {/each}
-    </ol>
-    <div class="codes-acts">
-      <button type="button" class="soft" onclick={v.rcCopy}><Icon name="ti-copy" />{m.security_rc_copy()}</button>
-      <button type="button" class="soft" onclick={v.rcDownload}>
-        <Icon name="ti-download" />{isMobile ? m.security_rc_download_mobile() : m.security_rc_download()}
-      </button>
-      {#if !isMobile}<span class="grow"></span>{/if}
-      <button type="button" class="done" onclick={v.rcDone}>{m.security_rc_done()}</button>
-    </div>
-  </div>
-{/snippet}
-
-<div bind:this={root} class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
-  {/if}
-
-  {#if v.skSet}<Skeleton set="list" {isMobile} note={m.loading_data()} />{/if}
-
-  {#if p.status === 'failed'}
-    <LoadCard icon="ti-cloud-off" title={m.security_load_failed()} text={p.failure} onRetry={() => p.retry()} />
-  {:else if p.status === 'ready'}
-    <div class="tabs no-scrollbar">
-      {#each v.secTabs as t (t.label)}<button type="button" class="tab" onclick={t.onClick}>{t.label}</button>{/each}
-    </div>
-
-    <section data-sec="password" class="sec">
-      <h2>{m.security_pw_title()}</h2>
-      <p class="sec-desc">{v.pwDesc}</p>
-      <div class="box">
-        {#each v.pwFields as f (f.label)}
-          <div>
-            {#if f.sep}<div class="sep"></div>{/if}
-            <div class="field">
-              <div class="field-text">
-                <div class="field-label">{f.label}</div>
-                <div class="field-desc">{f.desc}</div>
+          <div class="btns">
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                s.cancelTotp();
+                focusSoon(`st-b-rm-${a.id}`);
+              }}
+            />
+            <SettingsButton
+              label={m.sec_remove()}
+              tone="danger"
+              icon="ti-trash"
+              busy={s.tBusy}
+              busyLabel={m.sec_removing()}
+              {isMobile}
+              onclick={() => void s.confirmTotp()}
+            />
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {/each}
+    {#if s.totpMode === 'setup'}
+      <SettingsRow
+        id="add"
+        variant="tok"
+        last
+        first={!mfaOn}
+        label={m.sec_mfa_new()}
+        tile={{ icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
+        {isMobile}
+      >
+        {#snippet editor()}
+          <div class="qrbox" class:col={isMobile}>
+            <span class="qr">
+              {#if s.qr}
+                <svg viewBox="0 0 {s.qr.size} {s.qr.size}" shape-rendering="crispEdges" aria-label={m.sec_qr_alt()} role="img"
+                  ><path d={s.qr.d} /></svg
+                >
+              {:else}
+                <span class="spin"><Icon name="ti-loader-2" /></span>
+              {/if}
+            </span>
+            <div class="qrtext">
+              <span class="qt">{m.sec_qr1()}</span>
+              <span class="qx">{m.sec_qr1_text()}</span>
+              <div class="key">
+                <code>{s.enrollment?.secret.replace(/(.{4})/g, '$1 ').trim() ?? ''}</code>
+                <SettingsButton
+                  label={m.sec_copy_key()}
+                  tone="icon"
+                  icon="ti-copy"
+                  iconOnly
+                  {isMobile}
+                  onclick={() => void s.copySecret()}
+                />
               </div>
-              <div class="field-ctl">{@render pwField(f)}</div>
+              <span class="qt q2">{m.sec_qr2()}</span>
+              <span class="qx">{m.sec_qr2_text()}</span>
             </div>
           </div>
-        {/each}
-        {#if isMobile}
-          <div class="pw-foot">
-            {#if v.hasPwMsg}<div role="alert" class="err">{v.pwMsg}</div>{/if}
-            <button
-              type="button"
-              class="pw-go"
-              class:ready={!v.pwDis}
-              aria-disabled={v.pwDis || v.pwBusy}
-              onclick={v.pwSubmit}
-            >
-              {m.security_pw_submit()}
-            </button>
-            <div class="pw-note">{m.security_pw_note()}</div>
+          <div class="grid" class:one={isMobile}>
+            <SettingsField
+              id="st-f-addname"
+              label={m.sec_add_name()}
+              placeholder={m.sec_add_name_ph()}
+              value={s.tName}
+              oninput={(v) => s.setTName(v)}
+              maxlength={MAX_APP_NAME}
+              error={s.tErr.name}
+              span
+              onenter={() => void s.confirmTotp()}
+              {isMobile}
+            />
+            <SettingsField
+              id="st-f-addpw"
+              label={m.sec_cur_pw()}
+              type="password"
+              autocomplete="current-password"
+              value={s.tPw}
+              oninput={(v) => s.setTPw(v)}
+              error={s.tErr.pw}
+              span
+              onenter={() => void s.confirmTotp()}
+              {isMobile}
+            />
+            <SettingsField
+              id="st-f-addcode"
+              label={m.sec_new_code()}
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength={6}
+              mono
+              value={s.tCode}
+              oninput={(v) => s.setTCode(v)}
+              error={s.tErr.code}
+              span
+              onenter={() => void s.confirmTotp()}
+              {isMobile}
+            />
+          </div>
+          {#if s.tStale}<span class="msg" role="alert"><Icon name="ti-x" />{m.sec_add_restart()}</span>{/if}
+          <div class="btns">
+            <SettingsButton label={m.sec_cancel()} tone="ghost" {isMobile} onclick={() => s.cancelTotp()} />
+            {#if s.tStale}
+              <SettingsButton label={m.sec_start_over()} tone="primary" icon="ti-refresh" {isMobile} onclick={() => s.restartApp()} />
+            {:else}
+              <SettingsButton
+                label={m.sec_add()}
+                tone="primary"
+                busy={s.tBusy}
+                busyLabel={m.sec_adding()}
+                {isMobile}
+                onclick={() => void s.confirmTotp()}
+              />
+            {/if}
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {:else}
+      <SettingsRow
+        id="addapp"
+        variant={mfaOn ? 'add' : 'tok'}
+        last
+        first={!mfaOn}
+        label={m.sec_mfa_add()}
+        size={15}
+        desc={mfaOn ? m.sec_add_desc() : m.sec_mfa_none_desc()}
+        tile={mfaOn
+          ? { icon: 'ti-plus', bg: 'transparent', fg: 'var(--deep)', shadow: 'inset 0 0 0 1.5px var(--bdhi)', rotate: 0 }
+          : { icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
+        nav={{
+          href: '#',
+          label: m.sec_mfa_add(),
+          onclick: (e) => {
+            e.preventDefault();
+            void s.addApp();
+            focusSoon('st-f-addname');
+          },
+        }}
+        {isMobile}
+      />
+    {/if}
+  </SettingsCard>
+{/snippet}
+
+{#snippet codes()}
+  {@const none = codesLeft === null}
+  {@const label = none ? m.sec_codes_none() : m.sec_codes_left({ n: codesLeft ?? 0 })}
+  <SettingsCard
+    id="codes"
+    title={m.sec_codes()}
+    desc={m.sec_codes_desc()}
+    tile={{ icon: 'ti-lifebuoy', bg: 'var(--sky)', fg: 'var(--sky-ink)' }}
+    pad="tiles"
+    {isMobile}
+  >
+    {#snippet head()}
+      {#if !none && !s.rcForm && !s.codes}
+        <SettingsButton
+          id="st-b-codes"
+          label={m.sec_codes_new()}
+          icon="ti-refresh"
+          {isMobile}
+          onclick={() => {
+            s.openRegen();
+            focusSoon('st-f-cdpw');
+          }}
+        />
+      {/if}
+    {/snippet}
+    <SettingsRow
+      id="codes"
+      variant="tok"
+      first
+      last
+      {label}
+      chips={low ? [{ label: m.sec_low_chip(), tone: 'err', icon: 'ti-alert-circle' }] : []}
+      desc={none
+        ? m.sec_codes_none_desc()
+        : s.codesNow
+          ? m.sec_codes_now()
+          : m.sec_codes_age({ n: days(s.recovery?.created_at ?? null) })}
+      tile={{
+        icon: 'ti-lifebuoy',
+        bg: low ? 'var(--errsoft)' : none ? 'var(--sunken)' : undefined,
+        fg: low ? 'var(--errfg)' : none ? 'var(--mfg)' : undefined,
+        rotate: none ? 0 : -6,
+      }}
+      editorOpen={s.rcForm || !!s.codes}
+      {isMobile}
+    >
+      {#snippet extra()}
+        {#if !none}
+          <span class="slots" role="img" aria-label={label}>
+            {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
+              <span class="slot" class:on={i < (codesLeft ?? 0)} class:low></span>
+            {/each}
+          </span>
+        {/if}
+      {/snippet}
+      {#snippet editor()}
+        {#if s.codes}
+          <div class="save" role="note"><Icon name="ti-alert-triangle" /><span>{m.sec_codes_save()}</span></div>
+          <ol class="codes" aria-label={m.sec_codes_list()}>
+            {#each s.codes as code, i (code)}
+              <li><span class="n" aria-hidden="true">{i + 1}</span><span class="c">{code}</span></li>
+            {/each}
+          </ol>
+          <div class="btns">
+            <SettingsButton label={m.sec_copy()} icon="ti-copy" {isMobile} onclick={() => void s.copyCodes()} />
+            <SettingsButton label={m.sec_download()} icon="ti-download" {isMobile} onclick={() => s.downloadCodes()} />
+            <SettingsButton label={m.sec_done()} tone="primary" {isMobile} onclick={() => s.doneCodes()} />
           </div>
         {:else}
-          <div class="sep"></div>
-          <div class="pw-foot">
-            <div class="pw-msgs">
-              <span role="alert" class="err">{v.pwMsg}</span>
-              <span class="pw-note">{m.security_pw_note()}</span>
-            </div>
-            <button
-              type="button"
-              class="pw-go"
-              class:ready={!v.pwDis}
-              aria-disabled={v.pwDis || v.pwBusy}
-              onclick={v.pwSubmit}
-            >
-              {m.security_pw_submit()}
-            </button>
+          <p class="note">{m.sec_codes_confirm()}</p>
+          <div class="grid" class:one={isMobile}>
+            <SettingsField
+              id="st-f-cdpw"
+              label={m.sec_cur_pw()}
+              type="password"
+              autocomplete="current-password"
+              value={s.rcPw}
+              oninput={(v) => s.setRcPw(v)}
+              error={s.rcErr.pw}
+              span
+              onenter={() => void s.regenerate()}
+              {isMobile}
+            />
+            {@render codeFields('st-f-cdcode', s.rcCode, (v) => s.setRcCode(v), s.rcErr.code, () => void s.regenerate())}
+          </div>
+          {#if s.rcLocked}<span class="msg" role="alert"><Icon name="ti-lock" />{s.rcLocked}</span>{/if}
+          <div class="btns">
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                s.cancelRegen();
+                focusSoon('st-b-codes');
+              }}
+            />
+            <SettingsButton
+              label={m.sec_codes_new()}
+              tone="primary"
+              disabled={!!s.rcLocked}
+              busy={s.rcBusy}
+              busyLabel={m.sec_generating()}
+              {isMobile}
+              onclick={() => void s.regenerate()}
+            />
           </div>
         {/if}
-      </div>
-    </section>
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
 
-    <section data-sec="2fa" class="sec">
-      <h2>{m.security_mfa_title()}</h2>
-      <p class="sec-desc mfa">{isMobile ? m.security_mfa_desc_mobile() : m.security_mfa_desc()}</p>
-      <div class="box">
-        {#each v.tfaEntries as e (e.id)}
-          <div>
-            {#if e.sep}<div class="sep"></div>{/if}
-            <div class="entry" class:selected={e.selected}>
-              <span class="tile"><Icon name="ti-shield-lock" /></span>
-              <span class="entry-text">
-                <span class="entry-name">{e.name}</span>
-                <span class="entry-sub">{e.sub}</span>
-              </span>
-              <button
-                type="button"
-                class="icon-btn trash"
-                onclick={e.onRemove}
-                aria-label={e.delLabel}
-                use:tooltip={isMobile ? undefined : m.security_remove()}
-              >
-                <Icon name="ti-trash" />
-              </button>
-            </div>
-          </div>
-        {/each}
-        {#if v.tfaEmpty}<div class="empty">{m.security_mfa_empty()}</div>{/if}
-        {#if v.totpPanel}{@render totpPanel()}{/if}
-        {#if v.totpNoPanel}
-          <button type="button" class="add" onclick={v.tfaAdd}><Icon name="ti-plus" />{m.security_add_app()}</button>
-        {/if}
-      </div>
-
-      <div class="rc">
-        <h3>{m.security_rc_title()}</h3>
-        <p class="sec-desc">{m.security_rc_desc()}</p>
-        {#if v.rcShow}{@render codesShown()}{/if}
-        <div class="box rc-box">
-          {#if v.rcOff}<div class="empty">{m.security_rc_off()}</div>{/if}
-          {#if v.rcOn}
-            <div class="entry rc-row">
-              <span class="tile"><Icon name="ti-lifebuoy" /></span>
-              <span class="entry-text">
-                <span class="entry-name">{v.rcSum}</span>
-                <span class="entry-sub">{v.rcSub}</span>
-              </span>
-              {#if v.rcNoForm && !isMobile}
-                <button type="button" class="regen" onclick={v.rcRegen}>
-                  <Icon name="ti-refresh" />{m.security_rc_regen()}
-                </button>
-              {/if}
-            </div>
-            {#if v.rcNoForm && isMobile}
-              <button type="button" class="regen" onclick={v.rcRegen}>
-                <Icon name="ti-refresh" />{m.security_rc_regen()}
-              </button>
-            {/if}
+{#snippet devices()}
+  <SettingsCard
+    id="dev"
+    title={m.sec_dev()}
+    desc={m.sec_dev_desc()}
+    tile={{ icon: 'ti-devices', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }}
+    pad="tiles"
+    foot={m.sec_dev_foot()}
+    {isMobile}
+  >
+    {#snippet head()}
+      {#if others.length > 1}
+        <SettingsButton
+          id="st-dlgo-outOthers"
+          label={m.devices_out_all()}
+          tone="dsoft"
+          icon="ti-logout"
+          {isMobile}
+          onclick={() => s.askRevokeOthers()}
+        />
+      {/if}
+    {/snippet}
+    {#each sessions as d, i (d.id)}
+      {@const n = days(d.last_seen_at)}
+      <SettingsRow
+        id="dev-{d.id}"
+        variant="tok"
+        first={i === 0}
+        last={i === sessions.length - 1}
+        label={d.device}
+        chips={d.current ? [{ label: m.sec_this_dev(), tone: 'ok', icon: 'ti-circle-check' }] : []}
+        desc={d.ip ? (d.place ? m.sec_dev_where({ place: d.place, ip: d.ip }) : m.sec_dev_ip({ ip: d.ip })) : (d.place ?? '')}
+        desc2={(d.current ? m.sec_active_now() : n === 0 ? ago(Date.parse(d.last_seen_at), now) : n === 1 ? m.sec_active_day() : m.sec_active_n({ n })) +
+          ` · ${m.sec_dev_since({ d: date(d.created_at) })}`}
+        tile={{
+          icon: DEVICE_ICON[d.device_type] ?? 'ti-device-desktop',
+          bg: d.current ? undefined : 'var(--sunken)',
+          fg: d.current ? undefined : 'var(--fg)',
+          rotate: d.current ? -6 : 0,
+        }}
+        {isMobile}
+      >
+        {#snippet controls()}
+          {#if !d.current}
+            <SettingsButton
+              label={m.sec_out_dev({ name: d.device })}
+              tone="tok"
+              icon="ti-logout"
+              iconOnly
+              {isMobile}
+              onclick={() => void s.revoke(d.id)}
+            />
           {/if}
-          {#if v.rcForm}
-            <div class="sep"></div>
-            <div class="panel-in">
-              <div class="intro rc-intro">{m.security_rc_form()}</div>
-              {@render credentials(v.rcPwVal, v.rcCodeVal, v.onRcPw, v.onRcCode, v.rcKey)}
-              {#if isMobile}
-                {#if v.hasRcErr}<div role="alert" class="err">{v.rcErr}</div>{/if}
-                <div class="acts">
-                  <button type="button" class="cancel" onclick={v.rcCancel}>{m.confirm_cancel()}</button>
-                  <button type="button" class="go" aria-disabled={v.rcBusy} onclick={v.rcGo}>
-                    {m.security_rc_go_mobile()}
-                  </button>
-                </div>
-              {:else}
-                <div class="acts">
-                  <span role="alert" class="err">{v.rcErr}</span>
-                  <button type="button" class="cancel" onclick={v.rcCancel}>{m.confirm_cancel()}</button>
-                  <button type="button" class="go" aria-disabled={v.rcBusy} onclick={v.rcGo}>
-                    {m.security_rc_regen()}
-                  </button>
-                </div>
-              {/if}
-            </div>
-          {/if}
-        </div>
-      </div>
-    </section>
+        {/snippet}
+      </SettingsRow>
+    {/each}
+    {#if s.placeSources.length}<div class="credit"><PlaceSourceCredit sources={s.placeSources} /></div>{/if}
+  </SettingsCard>
+{/snippet}
 
-    <section data-sec="sessions" class="sec">
-      <h2>{m.security_sessions_title()}</h2>
-      <p class="sec-desc">{isMobile ? m.security_sessions_desc_mobile() : m.security_sessions_desc()}</p>
-      <div class="box sessions">
-        {#each v.sessList as d (d.id)}
-          <div class="session">
-            <span class="tile device"><Icon name={d.icon} /></span>
-            <span class="entry-text">
-              <span class="entry-name">{d.name}</span>
-              <span class="entry-sub wrap">{d.sub}</span>
-            </span>
-            {#if d.current}<span class="this">{m.security_this_device()}</span>{/if}
-            {#if d.notCurrent}
-              {#if isMobile}
-                <button type="button" class="icon-btn" onclick={d.onRevoke} aria-label={m.security_sign_out()}>
-                  <Icon name="ti-logout" />
-                </button>
-              {:else}
-                <button type="button" class="revoke" onclick={d.onRevoke}>{m.security_sign_out()}</button>
-              {/if}
-            {/if}
-          </div>
-        {/each}
-        {#if v.hasOtherSess}
-          <div class="sep sessions-sep"></div>
-          <button type="button" class="others" onclick={v.revokeOthers}>
-            <Icon name="ti-logout" />{isMobile ? m.security_sign_out_others_mobile() : m.security_sign_out_others()}
-          </button>
-        {/if}
-      </div>
-      {#if v.placeSources.length}<PlaceSource sources={v.placeSources} />{/if}
-    </section>
-  {/if}
-</div>
+{#snippet activity()}
+  <SettingsCard
+    id="act"
+    title={m.sec_act_title()}
+    desc={m.sec_act_desc()}
+    tile={{ icon: 'ti-history', bg: 'var(--ink)', fg: 'var(--inkfg)' }}
+    foot={m.sec_act_foot()}
+    {isMobile}
+  >
+    {#snippet head()}
+      <SettingsButton
+        label={m.sec_act_all()}
+        icon="ti-arrow-right"
+        href={resolve('/settings/log') + '?cat=in,sec'}
+        {isMobile}
+      />
+    {/snippet}
+    {#each s.activity ?? [] as e, i (e.id)}
+      {@const v = shown(e)}
+      <SettingsRow
+        id="ev-{e.id}"
+        first={i === 0}
+        label={v.title}
+        size={14.5}
+        desc={v.detail}
+        val={logTime(Date.parse(e.at), now)}
+        minHeight={isMobile ? 62 : 58}
+        tile={{
+          icon: v.icon,
+          size: 38,
+          radius: 13,
+          bg: e.bad ? 'var(--errsoft)' : 'var(--surface)',
+          fg: e.bad ? 'var(--errfg)' : 'var(--fg)',
+          shadow: e.bad ? 'none' : 'var(--sh1)',
+        }}
+        {isMobile}
+      />
+    {/each}
+  </SettingsCard>
+{/snippet}
+
+<SettingsPage title={m.nav_security()} lead={m.nav_security_desc()} cards={slots} busy={s.status === 'loading'} {isMobile} />
 
 <style>
-  .title {
+  .note {
     margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1.5;
     color: var(--mfg);
+    text-wrap: pretty;
   }
 
-  .spin {
+  .grid {
     display: grid;
-    animation: var(--spin, none);
-  }
-
-  /* Tabs */
-  .tabs {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 22px;
-  }
-
-  .mobile .tabs {
-    flex-wrap: nowrap;
-    margin: 20px -18px 0;
-    padding: 0 18px;
-    overflow-x: auto;
-  }
-
-  .tab {
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    background: var(--surface2);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .tab:hover {
-    background: var(--sunken);
-  }
-
-  .mobile .tab {
-    height: 38px;
-    flex-shrink: 0;
-    padding: 0 16px;
-    font-size: 13.5px;
-  }
-
-  .mobile .tab:hover {
-    background: var(--surface2);
-  }
-
-  .mobile .tab:active {
-    background: var(--sunken);
-  }
-
-  /* Sections */
-  .sec {
-    margin-top: 44px;
-  }
-
-  .mobile .sec {
-    margin-top: 34px;
-  }
-
-  h2 {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile h2 {
-    font-size: 22px;
-  }
-
-  h3 {
-    margin: 0;
-    font-size: 17px;
-    font-weight: 800;
-  }
-
-  .mobile h3 {
-    font-size: 16px;
-  }
-
-  .sec-desc {
-    margin: 6px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  /* "Recovery codes": line height 1.5, balanced wrapping on desktop only. */
-  h3 + .sec-desc {
-    margin-top: 4px;
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .mobile .sec-desc {
-    margin-top: 5px;
-    font-size: 14px;
-  }
-
-  .mobile h3 + .sec-desc {
-    margin-top: 4px;
-    text-wrap: wrap;
-  }
-
-  /* "Multi-factor authentication" on mobile. */
-  .mobile .sec-desc.mfa {
-    line-height: 1.5;
-  }
-
-  .box {
-    margin-top: 18px;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 16px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .sep {
-    height: 1px;
-    margin: 0 18px;
-    background: var(--bd);
-  }
-
-  .mobile .sep {
-    margin: 0 14px;
-  }
-
-  input {
-    width: 100%;
-    height: 44px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 9999px;
-    outline: none;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--fg);
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    transition: box-shadow var(--dur, 220ms);
-  }
-
-  input:focus {
-    box-shadow: 0 0 0 3px var(--acc);
-  }
-
-  /* On mobile, fields, tabs, rows and plain buttons change without a transition. */
-  .mobile input,
-  .mobile .tab,
-  .mobile .entry,
-  .mobile .eye,
-  .mobile .icon-btn,
-  .mobile .add,
-  .mobile .cancel,
-  .mobile .regen,
-  .mobile .done,
-  .mobile .others {
-    transition: none;
-  }
-
-  .mobile input {
-    display: block;
-    height: 46px;
-    padding: 0 16px;
-    font-size: 16px;
-  }
-
-  input.code {
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .err {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--danger);
-  }
-
-  .name-err {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--danger);
-  }
-
-  .name-err :global(svg) {
-    font-size: 16px;
-    flex-shrink: 0;
-  }
-
-  /* Setup restarted in another window */
-  .stale {
-    margin-top: 14px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 12px 12px 12px 14px;
-    border-radius: 18px;
-    background: color-mix(in oklab, var(--danger) 12%, var(--surface));
-    color: var(--danger);
-  }
-
-  .stale.mobile {
-    margin-top: 10px;
-  }
-
-  .stale > :global(svg) {
-    font-size: 19px;
-    flex-shrink: 0;
-  }
-
-  .stale span {
-    flex: 1 1 220px;
-    min-width: 0;
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 1.45;
-    text-wrap: pretty;
-  }
-
-  .stale button {
-    height: 40px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 16px 0 13px;
-    border-radius: 9999px;
-    background: var(--surface);
-    color: var(--fg);
-    box-shadow: var(--sh1);
-    font-size: 14px;
-    font-weight: 800;
-    white-space: nowrap;
-  }
-
-  .stale button:hover {
-    background: var(--sunken);
-  }
-
-  .stale button :global(svg) {
-    font-size: 17px;
-  }
-
-  /* Password */
-  .field {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 24px;
-    flex-wrap: wrap;
-    padding: 16px 18px;
-  }
-
-  .mobile .field {
-    display: block;
-    padding: 14px 14px 12px;
-  }
-
-  .field-text {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-
-  .field-label {
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .mobile .field-label {
-    font-size: 15px;
-  }
-
-  .field-desc {
-    margin-top: 3px;
-    font-size: 14px;
-    color: var(--mfg);
-  }
-
-  .mobile .field-desc {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  .field-ctl {
-    position: relative;
-    flex: 0 1 320px;
-    min-width: 0;
-    width: 100%;
-  }
-
-  .mobile .field-ctl {
-    margin-top: 12px;
-  }
-
-  .field-ctl input {
-    display: block;
-    padding-right: 50px;
-  }
-
-  .mobile .field-ctl input {
-    padding-right: 52px;
-  }
-
-  .eye {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 36px;
-    height: 36px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    font-size: 18px;
-    color: var(--mfg);
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .eye:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .mobile .eye {
-    top: 1px;
-    right: 1px;
-    width: 44px;
-    height: 44px;
-    font-size: 19px;
-  }
-
-  .mobile .eye:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  .mobile .eye:active {
-    background: var(--hov);
-  }
-
-  .pw-foot {
-    display: flex;
-    align-items: center;
-    gap: 12px 16px;
-    flex-wrap: wrap;
-    padding: 14px 14px 14px 18px;
-  }
-
-  .mobile .pw-foot {
-    display: block;
-    padding: 6px 10px 10px;
-  }
-
-  .pw-msgs {
-    flex: 1 1 220px;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .mobile .pw-foot .err {
-    padding: 0 4px 10px;
-  }
-
-  .pw-note {
-    font-size: 13.5px;
-    line-height: 1.45;
-    color: var(--mfg);
-    text-wrap: pretty;
-  }
-
-  .mobile .pw-note {
-    padding: 10px 4px 0;
-    font-size: 13px;
-    text-align: center;
-  }
-
-  .pw-go {
-    height: 44px;
-    padding: 0 22px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    color: var(--dim);
-    cursor: default;
-    font-size: 14px;
-    font-weight: 800;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .pw-go.ready {
-    background: var(--acc);
-    color: var(--accink);
-    cursor: pointer;
-  }
-
-  .mobile .pw-go {
-    width: 100%;
-    height: 48px;
-    font-size: 15px;
-  }
-
-  /* Authenticator apps and codes */
-  .entry {
-    display: flex;
-    align-items: center;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
-    padding: 10px;
-    border-radius: 20px;
-    transition:
-      background-color var(--dur, 220ms),
-      box-shadow var(--dur, 220ms);
   }
 
-  .entry.selected {
-    background: var(--surface);
-    box-shadow: var(--sh1);
+  .grid.one {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .mobile .entry {
-    gap: 12px;
-    padding: 8px 6px 8px 10px;
-  }
-
-  .rc-row {
+  .btns {
+    display: flex;
     flex-wrap: wrap;
-  }
-
-  .mobile .rc-row {
-    flex-wrap: nowrap;
-    padding: 8px 10px;
-  }
-
-  .tile {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 15px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    display: grid;
-    place-items: center;
-    font-size: 20px;
-  }
-
-  .tile.device {
-    font-size: 21px;
-  }
-
-  .mobile .tile {
-    width: 42px;
-    height: 42px;
-    border-radius: 14px;
-    font-size: 19px;
-  }
-
-  .mobile .tile.device {
-    font-size: 20px;
-  }
-
-  .entry-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .rc-row .entry-text {
-    flex: 1 1 180px;
-  }
-
-  /* The summary of the codes wraps instead of being cut off. */
-  .rc-row .entry-name {
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
-  }
-
-  .mobile .entry-text,
-  .mobile .rc-row .entry-text {
-    flex: 1;
-    gap: 2px;
-  }
-
-  .entry-name {
-    font-size: 15.5px;
-    font-weight: 700;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mobile .entry-name {
-    font-size: 15px;
-  }
-
-  .entry-sub {
-    font-size: 13.5px;
-    color: var(--mfg);
-  }
-
-  .entry-sub.wrap {
-    overflow-wrap: break-word;
-  }
-
-  .mobile .entry-sub {
-    font-size: 13px;
-  }
-
-  .mobile .entry-sub.wrap {
-    line-height: 1.4;
-  }
-
-  .icon-btn {
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    font-size: 18px;
-    color: var(--mfg);
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .icon-btn:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .icon-btn.trash:hover {
-    color: var(--danger);
-  }
-
-  .mobile .icon-btn {
-    width: 44px;
-    height: 44px;
-    font-size: 19px;
-  }
-
-  .mobile .icon-btn:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  .mobile .icon-btn:active {
-    background: var(--hov);
-  }
-
-  .mobile .icon-btn.trash:active {
-    color: var(--danger);
-  }
-
-  .empty {
-    padding: 16px 18px;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .mobile .empty {
-    padding: 14px;
-    font-size: 14px;
-  }
-
-  .add {
-    width: 100%;
-    margin-top: 4px;
-    height: 52px;
-    display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
-    border-radius: 20px;
-    border: 2px dashed var(--bdhi);
-    font-size: 14.5px;
-    font-weight: 700;
-    color: var(--mfg);
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
+    justify-content: flex-end;
+    gap: 8px;
   }
 
-  .add :global(svg) {
-    width: 18px;
-    height: 18px;
-  }
-
-  .add:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .mobile .add {
-    height: 54px;
-    font-size: 15px;
-  }
-
-  .mobile .add :global(svg) {
-    width: 19px;
-    height: 19px;
-  }
-
-  .mobile .add:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  .mobile .add:active {
-    background: var(--hov);
-  }
-
-  .panel-in {
-    padding: 16px 18px 14px;
-  }
-
-  .mobile .panel-in {
-    padding: 14px 10px 10px;
-  }
-
-  .name-field {
+  .msg {
     display: flex;
-    flex-direction: column;
-    gap: 7px;
-    max-width: 320px;
-  }
-
-  .mobile .name-field {
-    max-width: none;
+    align-items: flex-start;
+    gap: 8px;
     padding: 0 4px;
-  }
-
-  .name-field span {
+    color: var(--errfg);
     font-size: 13.5px;
     font-weight: 700;
-    color: var(--mfg);
+    line-height: 1.45;
   }
 
-  .scan {
-    margin: 22px 0;
+  .msg :global(svg) {
+    font-size: 16px;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .qrbox {
     display: flex;
-    align-items: center;
-    gap: 20px 24px;
-    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 18px;
+    padding: 14px;
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--bd);
   }
 
-  .scan-text {
-    flex: 1 1 240px;
-    min-width: 0;
+  .qrbox.col {
+    flex-direction: column;
+    background: var(--surface2);
   }
 
-  /* white area and dark modules fixed as in the invitation so that every app reads the code */
   .qr {
-    width: 160px;
-    height: 160px;
+    width: 150px;
+    height: 150px;
     flex-shrink: 0;
     padding: 10px;
-    border-radius: 20px;
+    border-radius: 16px;
     background: #fff;
-    box-shadow: var(--sh1);
     display: grid;
     place-items: center;
-    font-size: 24px;
     color: #74665a;
+    font-size: 24px;
   }
 
   .qr svg {
@@ -1158,521 +823,130 @@
     fill: #2b221c;
   }
 
-  .qr-center {
-    margin-top: 14px;
+  .spin {
+    display: inline-flex;
+    animation: var(--spin);
+  }
+
+  .qrtext {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
   }
 
-  .step-head {
-    margin-top: 20px;
-    padding: 0 4px;
+  .qt {
+    font-size: 14.5px;
+    font-weight: 800;
   }
 
-  .step-title {
-    font-size: 15px;
-    font-weight: 700;
+  .q2 {
+    margin-top: 12px;
   }
 
-  .step-title.confirm {
-    margin-top: 20px;
-    padding: 0 4px;
-  }
-
-  .step-text {
-    margin-top: 3px;
+  .qx {
     font-size: 14px;
     line-height: 1.5;
     color: var(--mfg);
-    text-wrap: pretty;
   }
 
-  .mobile .step-text {
-    margin-top: 2px;
-    font-size: 13.5px;
-    text-wrap: wrap;
-  }
-
-  .secret {
-    margin-top: 12px;
+  .key {
+    margin-top: 8px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .mobile .secret {
-    margin-top: 14px;
     gap: 6px;
-    flex-wrap: nowrap;
   }
 
-  .secret code {
+  .key code {
+    flex: 1;
     min-width: 0;
-    min-height: 1em;
-    padding: 10px 14px;
-    border-radius: 14px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 14px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: var(--sunken);
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    letter-spacing: 0.08em;
     overflow-wrap: anywhere;
   }
 
-  .mobile .secret code {
-    flex: 1;
-    padding: 11px 14px;
-    font-size: 13.5px;
-    letter-spacing: 0.03em;
-    text-align: center;
-  }
-
-  .intro {
-    margin-top: 3px;
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--mfg);
-    text-wrap: pretty;
-  }
-
-  .mobile .intro {
-    margin-top: 2px;
-    padding: 0 4px;
-    font-size: 13.5px;
-    text-wrap: wrap;
-  }
-
-  /* Form for new recovery codes: the text starts the panel. */
-  .intro.rc-intro {
-    margin-top: 0;
-  }
-
-  .pair {
-    margin-top: 12px;
+  .slots {
+    margin: 9px 0 3px;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 5px;
+    max-width: 300px;
   }
 
-  .mobile .pair {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .acts {
-    margin-top: 14px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .acts .err {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-
-  .mobile .acts {
-    margin-top: 12px;
-    flex-wrap: nowrap;
-  }
-
-  .mobile .panel-in > .err {
-    margin-top: 10px;
-    padding: 0 4px;
-  }
-
-  .cancel {
-    height: 44px;
-    padding: 0 18px;
+  .slot {
+    height: 10px;
     border-radius: 9999px;
-    font-size: 14px;
-    font-weight: 700;
-    transition: background-color var(--dur, 220ms);
+    box-shadow: inset 0 0 0 1.5px var(--bdhi);
   }
 
-  .cancel:hover {
-    background: var(--hov);
+  .slot.on {
+    background: var(--sky);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.1);
   }
 
-  .go {
-    height: 44px;
-    padding: 0 22px;
-    border-radius: 9999px;
-    background: var(--acc);
-    color: var(--accink);
-    font-size: 14px;
-    font-weight: 800;
-    white-space: nowrap;
+  .slot.on.low {
+    background: var(--errfg);
   }
 
-  .go.danger {
-    background: var(--surface);
-    color: var(--danger);
-    box-shadow: var(--sh1);
-  }
-
-  .mobile .cancel,
-  .mobile .go {
-    flex: 1;
-    height: 48px;
-    font-size: 15px;
-  }
-
-  .mobile .cancel:hover {
-    background: none;
-  }
-
-  .mobile .cancel:active {
-    background: var(--hov);
-  }
-
-  .rc {
-    margin-top: 28px;
-  }
-
-  .mobile .rc {
-    margin-top: 24px;
-  }
-
-  .rc-box {
-    margin-top: 14px;
-  }
-
-  .mobile .rc-box {
-    margin-top: 12px;
-  }
-
-  .regen {
-    height: 40px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 16px 0 12px;
-    border-radius: 9999px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  .regen:hover {
-    transform: translateY(-2px);
-  }
-
-  .regen :global(svg) {
-    width: 17px;
-    height: 17px;
-  }
-
-  .mobile .regen {
-    width: 100%;
-    height: 50px;
-    justify-content: center;
-    gap: 9px;
-    padding: 0;
-    border-radius: 20px;
-    background: none;
-    box-shadow: none;
-    font-size: 15px;
-  }
-
-  .mobile .regen :global(svg) {
-    width: 19px;
-    height: 19px;
-  }
-
-  .mobile .regen:hover {
-    transform: none;
-  }
-
-  .mobile .regen:active {
-    background: var(--hov);
-  }
-
-  .codes {
-    margin-top: 14px;
-    padding: 18px 18px 16px 20px;
-    border-radius: 24px;
-    background: var(--accsoft);
-    animation: snDlg 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
-  }
-
-  .mobile .codes {
-    margin-top: 12px;
-    padding: 16px 14px 14px;
-    border-radius: 22px;
-  }
-
-  .codes-hint {
+  .save {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
-    font-size: 14.5px;
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .mobile .codes-hint {
     gap: 10px;
-    padding: 0 2px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--accsoft);
     font-size: 14px;
-    text-wrap: wrap;
+    line-height: 1.5;
   }
 
-  .hint-text {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .hint-icon {
-    display: grid;
+  .save :global(svg) {
     flex-shrink: 0;
-    font-size: 22px;
+    margin-top: 1px;
+    font-size: 18px;
     color: var(--deep);
   }
 
-  .mobile .hint-icon {
-    font-size: 21px;
-  }
-
-  ol {
-    margin: 14px 0 0;
-    padding: 10px 16px;
+  .codes {
+    margin: 0;
+    padding: 0;
     list-style: none;
-    /* Focus target after new codes (`focusCodes`), not a control. */
-    outline: none;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 2px 20px;
-    border-radius: 16px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-  }
-
-  .mobile ol {
-    margin-top: 12px;
-    padding: 8px 12px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 12px;
-    border-radius: 14px;
+    gap: 8px;
   }
 
-  li {
+  .codes li {
+    min-width: 0;
+    height: 46px;
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 34px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 14.5px;
-    font-weight: 700;
+    gap: 12px;
+    padding: 0 14px;
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--bd);
+  }
+
+  .codes .n {
+    width: 18px;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--mfg);
+    text-align: right;
+  }
+
+  .codes .c {
+    font-family: var(--font-mono);
+    font-size: 15px;
     letter-spacing: 0.06em;
   }
 
-  .mobile li {
-    gap: 8px;
-    font-size: 14px;
-    letter-spacing: 0.04em;
-  }
-
-  .n {
-    width: 18px;
-    flex-shrink: 0;
-    text-align: right;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0;
-    color: var(--mfg);
-  }
-
-  .mobile .n {
-    width: 16px;
-    font-size: 11.5px;
-  }
-
-  .codes-acts {
-    margin-top: 12px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .mobile .codes-acts {
-    margin-top: 10px;
-    flex-wrap: wrap;
-  }
-
-  .grow {
-    flex: 1;
-  }
-
-  .soft {
-    height: 42px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 18px 0 14px;
-    border-radius: 9999px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .soft :global(svg) {
-    width: 17px;
-    height: 17px;
-  }
-
-  .mobile .soft {
-    flex: 1;
-    height: 46px;
-    justify-content: center;
-    padding: 0;
-    font-size: 15px;
-  }
-
-  .mobile .soft :global(svg) {
-    width: 18px;
-    height: 18px;
-  }
-
-  .done {
-    height: 42px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    font-size: 14px;
-    font-weight: 700;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .done:hover {
-    background: var(--hov);
-  }
-
-  .mobile .done {
-    flex-basis: 100%;
-    height: 46px;
-    font-size: 15px;
-  }
-
-  .mobile .done:hover {
-    background: none;
-  }
-
-  .mobile .done:active {
-    background: var(--hov);
-  }
-
-  /* Signed-in devices */
-  .sessions {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .session {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 10px 12px 10px 10px;
-  }
-
-  .mobile .session {
-    gap: 12px;
-    padding: 8px 6px 8px 10px;
-  }
-
-  .this {
-    flex-shrink: 0;
-    height: 28px;
-    padding: 0 11px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    display: grid;
-    place-items: center;
-    font-size: 12.5px;
-    font-weight: 800;
-    color: var(--mfg);
-  }
-
-  .mobile .this {
-    height: 26px;
-    margin-right: 6px;
-    padding: 0 10px;
-    font-size: 12px;
-  }
-
-  .revoke {
-    height: 38px;
-    flex-shrink: 0;
-    padding: 0 16px;
-    border-radius: 9999px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    font-size: 13.5px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  .revoke:hover {
-    transform: translateY(-2px);
-  }
-
-  .sessions-sep {
-    margin: 4px 18px;
-  }
-
-  .mobile .sessions-sep {
-    margin: 2px 14px;
-  }
-
-  .others {
-    height: 48px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    border-radius: 20px;
-    font-size: 14.5px;
-    font-weight: 700;
-    color: var(--danger);
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .others :global(svg) {
-    width: 18px;
-    height: 18px;
-  }
-
-  .others:hover {
-    background: var(--hov);
-  }
-
-  .mobile .others {
-    height: 50px;
-    font-size: 15px;
-  }
-
-  .mobile .others :global(svg) {
-    width: 19px;
-    height: 19px;
-  }
-
-  .mobile .others:hover {
-    background: none;
-  }
-
-  .mobile .others:active {
-    background: var(--hov);
+  .credit {
+    padding: 8px 8px 0;
   }
 </style>

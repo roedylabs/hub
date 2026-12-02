@@ -37,7 +37,7 @@
   }
 
   .ok {
-    background: color-mix(in oklab, var(--sage) 26%, var(--surface));
+    background: color-mix(in oklab, var(--sage) 18%, var(--surface));
     color: var(--okfg);
   }
 
