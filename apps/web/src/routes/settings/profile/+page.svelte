@@ -1,1147 +1,1020 @@
 <!--
-  Account › Profile: display name and email address of the hub
-  account, and "Delete account". A new address requires the password and,
-  with multi-factor, a code before the confirmation link is sent; until
-  confirmed, "Confirmation pending" shows with "Resend link" and "Discard
-  change". The page loads `auth/me` itself (first load with skeleton and
-  "Try again"). Flow and values in `#lib/profile.svelte.ts`.
-
-  Taken over from Roedy Mail (`apps/web/src/routes/account/profile/+page.svelte`,
-  the "Delete account" section from `apps/web/src/routes/settings/general/+page.svelte`)
-  without the number of mail accounts.
+  Settings › Profile (canvas "Settings › Account", artboard "Profile"): the
+  hero (avatar with its camera button, name, address, role and since when),
+  the profile picture (photo or initials on a colour), the personal details
+  as value tiles (display name, email address with its form and "Confirmation
+  pending", user ID), role and access, a summary of sign-in and security,
+  the privacy policy (without one the card is left out) and "Delete account".
+  Desktop: two columns; phone: one stack in the same order. Flow and values in
+  `#lib/profile.svelte.ts`.
 -->
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
-  import { autofocus } from '#lib/actions/autofocus.ts';
-  import { focusback } from '#lib/actions/focusback.ts';
-  import { DirtyBar, FirstLoad, Icon, tooltip, ui } from '@roedy/ui';
-  import { MAX_NAME } from '#lib/name.ts';
+  import {
+    avatarColors,
+    SettingsButton,
+    SettingsCard,
+    SettingsCode,
+    SettingsDialog,
+    SettingsEmpty,
+    SettingsField,
+    SettingsHero,
+    SettingsPage,
+    SettingsRow,
+    Icon,
+    ui,
+    type IconName,
+    type SettingsCardSlot,
+  } from '@roedy/ui';
+  import AppIcon from '#lib/components/AppIcon.svelte';
   import { m } from '#lib/paraglide/messages.js';
-  import { PROFILE_PATH, ProfilePage, profileValues, type AcctRowValues } from '#lib/profile.svelte.ts';
-  import { pageOf } from '#lib/settings-nav.ts';
-  import { session } from '#lib/state/session.svelte.ts';
+  import { AVATAR_COLORS, ProfilePage, daysSince, type AvatarColor } from '#lib/profile.svelte.ts';
+  import { myApps } from '#lib/state/my-apps.svelte.ts';
+  import { prefs } from '#lib/state/prefs.svelte.ts';
+  import { initialsOf, session } from '#lib/state/session.svelte.ts';
+  import { accentLabel } from '#lib/appearance.ts';
 
   const p = new ProfilePage();
-  void p.load();
+  onMount(() => {
+    void p.load();
+    void myApps.load();
+  });
   onDestroy(() => p.dispose());
   // Another tab signed in a different account: show its profile.
   $effect(() => {
     const id = session.user?.id;
     untrack(() => p.follow(id));
   });
+
   const isMobile = $derived(ui.isMobile);
-  const v = $derived(profileValues(p, isMobile));
-  const info = $derived(pageOf(PROFILE_PATH));
-  type FieldEvent = Event & { currentTarget: HTMLInputElement };
+  const app = $derived(session.appName);
+  const me = $derived(p.me);
+  const admin = $derived(me?.role === 'admin');
+  const colors = $derived(avatarColors(me?.avatar.color, ui.dark));
+  const initials = $derived(initialsOf(me?.display_name ?? ''));
+  const dateText = (at: string | undefined) =>
+    at
+      ? new Intl.DateTimeFormat(prefs.lang, {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          timeZone: prefs.values.time_zone,
+        }).format(Date.parse(at))
+      : '';
+  const since = $derived(dateText(me?.created_at));
+
+  let fileInput = $state<HTMLInputElement | undefined>();
+  function pickPhoto() {
+    if (!fileInput) return;
+    fileInput.value = '';
+    fileInput.click();
+  }
+
+  const appUsed = (a: { created_at: string; last_used_at: string | null }) => {
+    if (!a.last_used_at) return m.prof_app_new();
+    const n = daysSince(a.last_used_at);
+    return n <= 1 ? m.prof_app_used1() : m.prof_app_usedn({ n });
+  };
+  const codeApps = $derived((p.apps ?? []).map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
+
+  const COLOR_NAMES: Record<AvatarColor, () => string> = {
+    apricot: () => accentLabel('apricot'),
+    sage: () => accentLabel('sage'),
+    lavender: () => accentLabel('lavender'),
+    sky: () => accentLabel('sky'),
+    rose: () => accentLabel('rose'),
+    honey: () => m.prof_color_honey(),
+  };
+
+  // The security summary.
+  const mfaOn = $derived((p.apps?.length ?? 0) > 0);
+  const low = $derived(mfaOn && p.codesLeft !== null && p.codesLeft < 3);
+  const tone = $derived(!mfaOn ? 'warn' : low ? 'low' : 'ok');
+  const pwDays = $derived(me ? daysSince(me.password_changed_at) : 0);
+  const appsN = $derived((p.apps?.length ?? 0) === 1 ? m.prof_app1() : m.prof_appn({ n: p.apps?.length ?? 0 }));
+
+  interface Stat {
+    icon: IconName;
+    label: string;
+    val: string;
+    ok: boolean;
+    rot: number;
+  }
+  const stats = $derived<Stat[]>([
+    {
+      icon: 'ti-key',
+      label: m.prof_st_pw(),
+      val: pwDays === 0 ? m.prof_st_pw_now() : m.prof_st_pw_age({ n: pwDays }),
+      ok: true,
+      rot: -6,
+    },
+    {
+      icon: mfaOn ? 'ti-shield-check' : 'ti-shield-off',
+      label: m.prof_st_mfa(),
+      val: mfaOn ? m.prof_st_mfa_on({ apps: appsN }) : m.prof_off(),
+      ok: mfaOn,
+      rot: 5,
+    },
+    {
+      icon: 'ti-lifebuoy',
+      label: m.prof_st_codes(),
+      val: p.codesLeft === null ? m.prof_st_codes_none() : m.prof_st_codes_left({ n: p.codesLeft }),
+      ok: p.codesLeft !== null && !low,
+      rot: -4,
+    },
+    {
+      icon: 'ti-devices',
+      label: m.prof_st_dev(),
+      val: p.devices === 1 ? m.prof_st_dev1() : m.prof_st_devn({ n: p.devices ?? 0 }),
+      ok: true,
+      rot: 6,
+    },
+  ]);
+
+  const privacy = $derived(session.legal.privacy);
+  /** Until a colour is picked the avatar follows the accent: its swatch carries the ring. */
+  const accentNow = $derived(
+    typeof prefs.values.accent === 'string' && !prefs.values.accent.startsWith('#')
+      ? prefs.values.accent
+      : session.branding.color,
+  );
+
+  // The confirmation of "Delete account", above the header (`ui.pageDialog`).
+  $effect(() => {
+    if (!p.deleteOpen) return;
+    untrack(() => {
+      ui.pageDialog = () => ({
+        title: m.prof_delete_title({ app }),
+        close: () => (p.deleteOpen = false),
+        content: deleteDialog,
+        bare: true,
+      });
+    });
+    return () => {
+      ui.pageDialog = null;
+      queueMicrotask(() => document.getElementById('st-dlgo-delAcct')?.focus({ preventScroll: true }));
+    };
+  });
+
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (p.status === 'failed') return [{ key: 'err', col: 'full', card: failed }];
+    if (!me) return [];
+    return [
+      { key: 'hero', col: 'L', card: hero },
+      { key: 'pic', col: 'R', card: pic },
+      { key: 'me', col: 'L', card: details },
+      { key: 'access', col: 'R', card: access },
+      { key: 'sign', col: 'R', card: security },
+      ...(privacy ? [{ key: 'data', col: 'L' as const, card: data }] : []),
+      { key: 'del', col: 'L', card: del },
+    ];
+  });
 </script>
 
-<!-- Identity check below the "Email" row (`acctRows[].auth`). -->
-{#snippet auth()}
-  <div role="group" aria-label={m.profile_ea_group()} class="auth">
-    <div class="auth-intro">
-      <span class="auth-icon"><Icon name="ti-shield-lock" /></span><span>{v.eaIntro}</span>
-    </div>
-    {#each v.eaFields as f (f.ac)}
-      <div class="ea-field">
-        {#if !isMobile}<div class="sep"></div>{/if}
-        <div class="ea-row">
-          <div class="row-text">
-            <div class="row-label">{f.label}</div>
-            <div class="row-desc">{f.desc}</div>
-          </div>
-          <div class="ea-ctl">
-            <input
-              type={f.type}
-              value={f.value}
-              use:autofocus={f.focus}
-              oninput={(e: FieldEvent) => f.onChange(e.currentTarget.value)}
-              onkeydown={v.eaKey}
-              inputmode={f.im}
-              autocomplete={f.ac}
-              aria-label={f.label}
-            />
-            {#if f.hasEye}
-              <button
-                type="button"
-                class="eye"
-                onclick={f.onEye}
-                aria-label={f.eyeTip}
-                use:tooltip={isMobile ? undefined : f.eyeTip}
-              >
-                <Icon name={f.eyeIcon} />
-              </button>
-            {/if}
-          </div>
-        </div>
-      </div>
-    {/each}
-    {#if isMobile}
-      {#if v.hasEaMsg}<div role="alert" class="ea-msg">{v.eaMsg}</div>{/if}
-      <button
-        type="button"
-        class="ea-go"
-        class:ready={!v.eaDis}
-        aria-disabled={v.eaDis || v.eaBusy}
-        aria-busy={v.eaBusy}
-        onclick={v.eaGo}
-      >
-        {m.profile_ea_send()}
-      </button>
-      <button type="button" class="ea-cancel" onclick={v.eaCancel}>{m.confirm_cancel()}</button>
-    {:else}
-      <div class="sep"></div>
-      <div class="ea-foot">
-        <span role="alert" class="ea-msg">{v.eaMsg}</span>
-        <button type="button" class="ea-cancel" onclick={v.eaCancel}>{m.confirm_cancel()}</button>
-        <button
-          type="button"
-          class="ea-go"
-          class:ready={!v.eaDis}
-          aria-disabled={v.eaDis || v.eaBusy}
-          aria-busy={v.eaBusy}
-          onclick={v.eaGo}
-        >
-          {m.profile_ea_send()}
-        </button>
-      </div>
-    {/if}
-  </div>
-{/snippet}
-
-<!-- "Confirmation pending" (`acctRows[].pend`). -->
-{#snippet pending(r: AcctRowValues)}
-  <div role="status" class="pend" use:focusback={'button.edit, input.row-input'}>
-    <div class="pend-head">
-      <span class="pend-tile"><Icon name="ti-mail-forward" /></span>
-      <div class="pend-text">
-        <div class="pend-title">{m.profile_pending_title()}</div>
-        <div class="pend-desc">
-          {m.profile_pending_before()}<strong>{r.pendEmail}</strong>{m.profile_pending_after()}
-        </div>
-      </div>
-    </div>
-    {#if r.hasPendErr}
-      <div role="alert" class="pend-err">
-        <span class="pend-err-icon"><Icon name="ti-alert-circle" /></span><span>{r.pendErr}</span>
-      </div>
-    {/if}
-    <div class="pend-acts">
-      <button type="button" class="pend-resend" aria-disabled={r.busy} onclick={r.resend}>
-        <Icon name="ti-send" /><span>{m.profile_resend()}</span>
-      </button>
-      <button type="button" class="pend-discard" aria-disabled={r.busy} onclick={r.discard}>
-        <Icon name="ti-arrow-back-up" /><span>{m.profile_discard()}</span>
-      </button>
-    </div>
-  </div>
-{/snippet}
-
-{#snippet editButton(label: string, onclick: () => void)}
-  <button type="button" class="edit" aria-label={label} use:tooltip={isMobile ? undefined : m.profile_edit()} {onclick}>
-    <Icon name="ti-pencil" />
-  </button>
-{/snippet}
-
-{#snippet rowInput(r: AcctRowValues)}
-  <input
-    class="row-input"
-    class:bad={r.hasErr}
-    type={r.type}
-    value={r.val}
-    use:autofocus
-    oninput={(e: FieldEvent) => r.onChange(e.currentTarget.value)}
-    onblur={r.onBlur}
-    onkeydown={r.onKey}
-    aria-label={r.k}
-    aria-invalid={r.hasErr}
-    autocomplete="off"
-    autocapitalize="off"
-    spellcheck="false"
+{#snippet deleteDialog(mobile: boolean)}
+  <SettingsDialog
+    icon="ti-trash"
+    title={m.prof_delete_title({ app })}
+    text={m.prof_delete_text({ addr: me?.email ?? '', app })}
+    ok={m.prof_delete()}
+    busy={p.deleting}
+    busyLabel={m.prof_deleting()}
+    word={{ word: m.prof_delete_word(), label: m.prof_delete_field() }}
+    onconfirm={() => void p.deleteAccount()}
+    oncancel={() => (p.deleteOpen = false)}
+    isMobile={mobile}
   />
 {/snippet}
 
-{#snippet nameInput()}
-  <input
-    class="row-input"
-    type="text"
-    value={v.acctNameVal}
-    maxlength={MAX_NAME}
-    use:autofocus
-    oninput={(e: FieldEvent) => v.onNameDraft(e.currentTarget.value)}
-    onblur={v.onNameBlur}
-    onkeydown={v.onAcctNameKey}
-    placeholder={m.profile_name_placeholder()}
-    aria-label={m.profile_display_name()}
-  />
-{/snippet}
-
-<div class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
-  {/if}
-
-  <FirstLoad
-    status={p.status}
-    slow={p.loading.slow}
-    title={m.profile_load_failed()}
-    text={p.loadError}
-    onRetry={() => void p.load()}
+{#snippet failed()}
+  <SettingsEmpty
+    icon="ti-cloud-off"
+    tone="var(--danger)"
+    title={m.prof_load_failed()}
+    text={m.prof_load_failed_text()}
+    alert
     {isMobile}
   >
-    <section data-sec="profile" class="sec">
-      <div class="hero">
-        <span class="avatar">{v.acct.initials}</span>
-        <div class="hero-text">
-          <div class="hero-name">{v.acct.name}</div>
-          <div class="hero-sub">{v.acct.sub}</div>
-        </div>
-      </div>
+    {#snippet actions()}
+      <SettingsButton
+        label={p.retrying ? m.prof_retrying() : m.prof_retry()}
+        icon="ti-refresh"
+        busy={p.retrying}
+        {isMobile}
+        onclick={() => p.retry()}
+      />
+    {/snippet}
+  </SettingsEmpty>
+{/snippet}
 
-      <div class="box">
-        <div class="row name-row">
-          <div class="row-main">
-            <div class="row-text">
-              <div class="row-label">{m.profile_display_name()}</div>
-              <div class="row-desc">{m.profile_name_desc()}</div>
-            </div>
-            {#if v.acctNameRead}
-              <div class="row-val">
-                <span class="val">{v.acct.name}</span>
-                {@render editButton(m.profile_name_edit(), v.acctNameEdit)}
-              </div>
+{#snippet hero()}
+  <SettingsCard id="hero" bare {isMobile}>
+    <SettingsHero
+      id="hero"
+      eyebrow={m.prof_hero_eyebrow({ app })}
+      title={p.nameDraft?.trim() || me?.display_name || ''}
+      text={me?.email ?? ''}
+      avatar={{ initials, photo: me?.avatar.photo ?? null, bg: colors.bg, fg: colors.fg }}
+      camera={{ label: m.prof_photo_change(), onclick: pickPhoto }}
+      facts={[
+        { label: admin ? m.prof_admin() : m.prof_user(), icon: admin ? 'ti-shield' : 'ti-user' },
+        { label: m.prof_since_chip({ date: since }), icon: 'ti-calendar' },
+      ]}
+      {isMobile}
+    />
+  </SettingsCard>
+{/snippet}
+
+{#snippet pic()}
+  <SettingsCard
+    id="pic"
+    title={m.prof_pic_title()}
+    desc={m.prof_pic_desc()}
+    tile={{ icon: 'ti-photo', bg: 'var(--rose)', fg: 'var(--rose-ink)' }}
+    {isMobile}
+  >
+    <SettingsRow
+      id="photo"
+      first
+      label={m.prof_photo_label()}
+      desc={m.prof_photo_desc()}
+      tile={{
+        img: me?.avatar.photo ?? undefined,
+        text: me?.avatar.photo ? undefined : initials,
+        size: 52,
+        radius: 17,
+        bg: colors.bg,
+        fg: colors.fg,
+        shadow: 'inset 0 -3px 0 rgba(0,0,0,.08), var(--sh1)',
+        rotate: -6,
+      }}
+      stack
+      editorOpen={!!p.photoErr}
+      {isMobile}
+    >
+      {#snippet controls()}
+        {#if me?.avatar.photo}
+          <SettingsButton label={m.prof_remove()} tone="ghost" {isMobile} onclick={() => void p.removePhoto()} />
+        {/if}
+        <SettingsButton
+          id="st-b-photo"
+          label={me?.avatar.photo ? m.prof_photo_new() : m.prof_photo_up()}
+          icon="ti-upload"
+          busy={p.photoBusy}
+          busyLabel={m.prof_photo_busy()}
+          {isMobile}
+          onclick={pickPhoto}
+        />
+      {/snippet}
+      {#snippet editor()}
+        {#if p.photoErr}
+          <span class="msg" role="alert"
+            ><span class="x" aria-hidden="true">✕</span>{p.photoErr === 'size'
+              ? m.prof_photo_err_size()
+              : m.prof_photo_err_type()}</span
+          >
+        {/if}
+      {/snippet}
+    </SettingsRow>
+    {#if !me?.avatar.photo}
+      <SettingsRow id="avcol" label={m.prof_color()} desc={m.prof_color_desc()} stack {isMobile}>
+        {#snippet controls()}
+          <div class="swatches" role="radiogroup" aria-labelledby="st-l-avcol">
+            {#each AVATAR_COLORS as c (c)}
+              {@const on = (me?.avatar.color ?? accentNow) === c}
+              <button
+                type="button"
+                class="sw"
+                class:on
+                role="radio"
+                aria-checked={on}
+                aria-label={COLOR_NAMES[c]()}
+                title={COLOR_NAMES[c]()}
+                style:background="var(--{c})"
+                onclick={() => void p.setColor(c)}
+              ></button>
+            {/each}
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {/if}
+  </SettingsCard>
+{/snippet}
+
+{#snippet details()}
+  <SettingsCard
+    id="me"
+    title={m.prof_details()}
+    desc={m.prof_details_desc()}
+    tile={{ icon: 'ti-user-edit', bg: 'var(--acc)', fg: 'var(--accink)' }}
+    pad="tiles"
+    {isMobile}
+  >
+    <!-- Display name: Edit opens the field in the tile's place, with Cancel and Save under it -->
+    <SettingsRow
+      id="name"
+      variant="tok"
+      first
+      cap={m.prof_name()}
+      label={me?.display_name ?? ''}
+      desc={m.prof_name_desc()}
+      tile={{ icon: 'ti-user' }}
+      bare={p.nameDraft !== null}
+      editorOpen={p.nameDraft !== null}
+      editorPad={isMobile ? '14px 14px 16px' : '14px 16px 16px'}
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsButton
+          id="st-b-name"
+          label={m.prof_name_edit()}
+          tone="tok"
+          icon="ti-pencil"
+          iconOnly
+          {isMobile}
+          onclick={() => p.editName()}
+        />
+      {/snippet}
+      {#snippet editor()}
+        {#if p.nameDraft !== null}
+          <SettingsField
+            id="st-f-name"
+            label={m.prof_name()}
+            value={p.nameDraft}
+            oninput={(v) => p.setName(v)}
+            placeholder={m.prof_name_ph()}
+            autocomplete="name"
+            error={p.nameErr}
+            focus
+            onenter={() => void p.saveName()}
+            {isMobile}
+          />
+          <div class="btns">
+            <SettingsButton
+              label={m.prof_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                p.cancelName();
+                queueMicrotask(() => document.getElementById('st-b-name')?.focus());
+              }}
+            />
+            <SettingsButton
+              label={m.prof_save()}
+              tone="primary"
+              icon="ti-check"
+              busy={p.saving}
+              {isMobile}
+              onclick={() => void p.saveName()}
+            />
+          </div>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+    <!-- Email: Change opens the form inside the tile; afterwards the tile keeps the current address with Discard and Resend -->
+    <SettingsRow
+      id="email"
+      variant="tok"
+      cap={m.prof_email()}
+      label={me?.email ?? ''}
+      size={15.5}
+      desc={me?.email_change ? m.prof_em_pend_text({ addr: me.email_change.email }) : m.prof_email_desc()}
+      chips={me?.email_change ? [{ label: m.prof_em_pend(), tone: 'acc', icon: 'ti-clock' }] : []}
+      tile={{ icon: 'ti-mail' }}
+      editorOpen={!!p.em || !!me?.email_change}
+      {isMobile}
+    >
+      {#snippet controls()}
+        {#if !p.em && !me?.email_change}
+          <SettingsButton
+            id="st-b-email"
+            label={m.prof_email_edit()}
+            tone="tok"
+            icon="ti-pencil"
+            iconOnly
+            {isMobile}
+            onclick={() => p.openEmail()}
+          />
+        {/if}
+      {/snippet}
+      {#snippet editor()}
+        {#if me?.email_change}
+          {#if p.pendErr}<span class="msg" role="alert"
+              ><span class="x" aria-hidden="true">✕</span>{p.pendErr}</span
+            >{/if}
+          <div class="btns">
+            <SettingsButton
+              label={m.prof_em_drop()}
+              tone="ghost"
+              busy={p.checking}
+              {isMobile}
+              onclick={() => void p.discardChange()}
+            />
+            <SettingsButton
+              label={m.prof_em_resend()}
+              icon="ti-send"
+              busy={p.resending}
+              busyLabel={m.prof_sending()}
+              {isMobile}
+              onclick={() => void p.resend()}
+            />
+          </div>
+        {:else if p.em}
+          <p class="note">{p.mfa ? m.prof_em_note() : m.prof_em_note_pw()}</p>
+          <div class="grid" class:one={isMobile}>
+            <SettingsField
+              id="st-f-em"
+              label={m.prof_em_new()}
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              placeholder={m.prof_em_ph()}
+              value={p.em.email}
+              oninput={(v) => p.setEm('email', v)}
+              error={p.emErr.addr}
+              focus
+              onenter={() => void p.sendLink()}
+              {isMobile}
+            />
+            <SettingsField
+              id="st-f-em2"
+              label={m.prof_em_new2()}
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              placeholder={m.prof_em_ph()}
+              value={p.em.email2}
+              oninput={(v) => p.setEm('email2', v)}
+              error={p.emErr.addr2}
+              onenter={() => void p.sendLink()}
+              {isMobile}
+            />
+            <SettingsField
+              id="st-f-empw"
+              label={m.prof_cur_pw()}
+              type="password"
+              autocomplete="current-password"
+              value={p.em.pw}
+              oninput={(v) => p.setEm('pw', v)}
+              error={p.emErr.pw}
+              span
+              onenter={() => void p.sendLink()}
+              {isMobile}
+            />
+            {#if p.mfa && codeApps.length}
+              <SettingsCode
+                id="st-f-emcode"
+                appLabel={m.prof_code_from()}
+                codeLabel={m.prof_code()}
+                apps={codeApps}
+                appId={p.codeAppId ?? ''}
+                onapp={(id) => (p.codeApp = id)}
+                value={p.em.code}
+                oninput={(v) => p.setEm('code', v)}
+                error={p.emErr.code}
+                onenter={() => void p.sendLink()}
+                {isMobile}
+              />
             {/if}
-            {#if v.acctNameEditing && !isMobile}{@render nameInput()}{/if}
           </div>
-          {#if v.acctNameEditing && isMobile}{@render nameInput()}{/if}
-        </div>
-
-        {#each v.acctRows as r (r.k)}
-          <div>
-            <div class="sep"></div>
-            <div class="row">
-              <div class="row-main">
-                <span class="row-k">{r.k}</span>
-                {#if r.noEdit}
-                  <span class="val static">{r.v}</span>
-                {:else if r.read}
-                  <div class="row-val">
-                    <span class="val">{r.v}</span>
-                    {@render editButton(r.editLabel, r.edit)}
-                  </div>
-                {:else if r.editing && !isMobile}
-                  {@render rowInput(r)}
-                {/if}
-              </div>
-              {#if r.editing && isMobile}{@render rowInput(r)}{/if}
-              {#if r.hasErr}
-                <div role="alert" class="row-err"><Icon name="ti-alert-circle" />{r.err}</div>
-              {/if}
-              {#if isMobile && r.auth}{@render auth()}{/if}
-              {#if isMobile && r.pend}{@render pending(r)}{/if}
-            </div>
-            {#if !isMobile && r.auth}{@render auth()}{/if}
-            {#if !isMobile && r.pend}{@render pending(r)}{/if}
+          <div class="btns">
+            <SettingsButton
+              label={m.prof_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                p.closeEmail();
+                queueMicrotask(() => document.getElementById('st-b-email')?.focus());
+              }}
+            />
+            <SettingsButton
+              label={m.prof_em_send()}
+              tone="primary"
+              icon="ti-send"
+              busy={p.sending}
+              busyLabel={m.prof_sending()}
+              {isMobile}
+              onclick={() => void p.sendLink()}
+            />
           </div>
-        {/each}
-      </div>
-    </section>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+    <!-- User ID: fixed, unique; selects whole on click; Copy puts it on the clipboard -->
+    <SettingsRow
+      id="uid"
+      variant="tok"
+      last
+      cap={m.prof_id()}
+      label={me?.id ?? ''}
+      labelStyle="mono"
+      size={isMobile ? 13 : 14}
+      weight={600}
+      desc={m.prof_id_short()}
+      tile={{ icon: 'ti-id' }}
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsButton
+          label={p.idCopied ? m.prof_id_copied() : m.prof_id_copy()}
+          tone="tok"
+          icon={p.idCopied ? 'ti-check' : 'ti-copy'}
+          iconOnly
+          {isMobile}
+          onclick={() => void p.copyId()}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
 
-    <section data-sec="danger" class="sec danger-sec">
-      <h2 class="sec-title">{m.profile_delete_section()}</h2>
-      <p class="sec-desc">{m.profile_delete_desc()}</p>
-      <div class="danger">
-        <div class="danger-text">
-          <div class="danger-email">{v.del.email}</div>
-          <div class="danger-sub">{v.del.sub}</div>
-          {#if v.del.soleAdm}
-            <a class="users" href={resolve('/admin/users')}>{m.profile_delete_users()}<Icon name="ti-arrow-right" /></a>
-          {/if}
-        </div>
-        <button
-          type="button"
-          class="del"
-          class:locked={v.del.soleAdm}
-          class:busy={v.del.busy}
-          aria-disabled={v.del.dis}
-          aria-busy={v.del.busy}
-          use:tooltip={v.del.tip}
-          onclick={v.del.onClick}
+{#snippet access()}
+  <SettingsCard
+    id="access"
+    title={m.prof_role_title()}
+    desc={m.prof_role_desc({ app })}
+    tile={{ icon: 'ti-id-badge-2', bg: 'var(--sky)', fg: 'var(--sky-ink)' }}
+    {isMobile}
+  >
+    <SettingsRow id="since" first label={m.prof_since()} val={since} tile={{ icon: 'ti-calendar' }} {isMobile} />
+    <SettingsRow
+      id="role"
+      label={m.prof_role()}
+      chips={[
+        admin
+          ? { label: m.prof_admin(), tone: 'acc', icon: 'ti-shield' }
+          : { label: m.prof_user(), tone: 'quiet', icon: 'ti-user' },
+      ]}
+      desc={admin ? m.prof_admin_desc() : m.prof_user_desc()}
+      tile={{ icon: admin ? 'ti-shield' : 'ti-user' }}
+      stack={admin}
+      {isMobile}
+    >
+      {#snippet controls()}
+        {#if admin}
+          <SettingsButton
+            label={m.prof_manage_users()}
+            icon="ti-users"
+            href={resolve('/admin/users')}
+            {isMobile}
+          />
+        {/if}
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow
+      id="apps"
+      label={m.prof_apps()}
+      desc={admin ? m.prof_apps_admin() : m.prof_apps_user()}
+      tile={{ icon: 'ti-grid-dots' }}
+      {isMobile}
+    >
+      {#snippet extra()}
+        {#if myApps.apps.length}
+          <ul class="apps" aria-label={m.prof_apps()}>
+            {#each myApps.apps as a (a.slug)}
+              <li><AppIcon src={a.icon} size={26} />{a.name}</li>
+            {/each}
+          </ul>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+{#snippet security()}
+  <SettingsCard
+    id="sign"
+    title={m.prof_sec_title()}
+    desc={m.prof_sec_desc()}
+    tile={{ icon: 'ti-shield-lock', bg: 'var(--sage)', fg: 'var(--sage-ink)' }}
+    {isMobile}
+  >
+    {#snippet head()}
+      <SettingsButton
+        label={m.prof_sec_go()}
+        icon="ti-arrow-right"
+        href={resolve('/settings/security')}
+        {isMobile}
+      />
+    {/snippet}
+    <div class="stats">
+      <div class="verdict {tone}" role="status">
+        <span class="vtile" aria-hidden="true"
+          ><Icon name={tone === 'ok' ? 'ti-shield-check' : tone === 'warn' ? 'ti-shield-plus' : 'ti-lifebuoy'} /></span
         >
-          {v.del.label}
-        </button>
+        <div class="vtext">
+          <span class="vt">{tone === 'ok' ? m.prof_sec_ok() : tone === 'warn' ? m.prof_sec_warn() : m.prof_sec_low()}</span>
+          <span class="vx"
+            >{tone === 'ok' ? m.prof_sec_ok_text() : tone === 'warn' ? m.prof_sec_warn_text() : m.prof_sec_low_text()}</span
+          >
+        </div>
       </div>
-    </section>
-  </FirstLoad>
+      <ul class="facts">
+        {#each stats as s (s.label)}
+          <li>
+            <a
+              class="stat"
+              href={resolve('/settings/security')}
+              aria-label={`${s.label}: ${s.val}${s.ok ? '' : ` – ${m.prof_st_warn()}`} – ${m.prof_st_open()}`}
+            >
+              <span class="srow" aria-hidden="true">
+                <span class="stile" class:bad={!s.ok} style:transform="rotate({s.rot}deg)"><Icon name={s.icon} /></span>
+                <span class="sstate" class:bad={!s.ok}
+                  ><Icon name={s.ok ? 'ti-circle-check' : 'ti-alert-circle'} /><span class="go"
+                    ><Icon name="ti-arrow-up-right" /></span
+                  ></span
+                >
+              </span>
+              <span class="stext" aria-hidden="true">
+                <span class="sval">{s.val}</span>
+                <span class="slbl">{s.label}</span>
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  </SettingsCard>
+{/snippet}
 
-  {#if v.nameDirty}
-    <DirtyBar onDiscard={v.acctDiscard} onSave={v.acctSave} {isMobile} saving={p.saving} />
-  {/if}
-</div>
+{#snippet data()}
+  <SettingsCard
+    id="data"
+    title={m.prof_data_title()}
+    desc={m.prof_data_desc({ app })}
+    tile={{ icon: 'ti-database', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }}
+    {isMobile}
+  >
+    <SettingsRow
+      id="priv"
+      first
+      label={m.prof_privacy()}
+      desc={m.prof_privacy_desc({ app })}
+      tile={{ icon: 'ti-shield-lock' }}
+      nav={{ href: privacy ?? '#', label: m.prof_privacy(), icon: 'ti-arrow-up-right', external: true }}
+      {isMobile}
+    />
+  </SettingsCard>
+{/snippet}
+
+{#snippet del()}
+  <SettingsCard
+    id="del"
+    title={m.prof_delete()}
+    desc={m.prof_delete_card()}
+    tile={{ icon: 'ti-trash', bg: 'var(--errfg)', fg: 'var(--surface)' }}
+    danger
+    banner={me?.sole_admin && admin
+      ? { tone: 'info', icon: 'ti-shield', title: m.prof_only_title(), text: m.prof_only_text(), actions: onlyActions }
+      : null}
+    {isMobile}
+  >
+    <SettingsRow
+      id="delr"
+      first
+      label={m.prof_delete_label({ app })}
+      desc={m.prof_delete_desc()}
+      tile={{ icon: 'ti-user-x', bg: 'var(--errsoft)', fg: 'var(--errfg)', shadow: 'none' }}
+      stack
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsButton
+          id="st-dlgo-delAcct"
+          label={m.prof_delete()}
+          tone="dsoft"
+          icon="ti-trash"
+          disabled={!!me?.sole_admin}
+          {isMobile}
+          onclick={() => p.askDelete()}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+{#snippet onlyActions()}
+  <SettingsButton label={m.prof_manage_users()} tone="ink" icon="ti-users" href={resolve('/admin/users')} {isMobile} />
+{/snippet}
+
+<SettingsPage
+  title={m.nav_profile()}
+  lead={m.nav_profile_desc()}
+  cards={slots}
+  busy={p.status === 'loading' || p.retrying}
+  {isMobile}
+/>
+
+<input
+  bind:this={fileInput}
+  class="file"
+  type="file"
+  accept="image/jpeg,image/png,image/webp"
+  tabindex="-1"
+  aria-hidden="true"
+  onchange={(e) => {
+    const file = e.currentTarget.files?.[0];
+    if (file) void p.setPhoto(file);
+  }}
+/>
 
 <style>
-  .title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--mfg);
-  }
-
-  .sec {
-    margin-top: 28px;
-  }
-
-  .mobile .sec {
-    margin-top: 20px;
-  }
-
-  /* Header with initials */
-  .hero {
-    display: flex;
-    align-items: center;
-    gap: 18px 22px;
-    flex-wrap: wrap;
-    padding: 24px 26px;
-    border-radius: 26px;
-    background: var(--accsoft);
-  }
-
-  .mobile .hero {
-    flex-direction: column;
-    gap: 0;
-    text-align: center;
-    padding: 26px 18px 22px;
-    border-radius: 24px;
-  }
-
-  .avatar {
-    width: 80px;
-    height: 80px;
-    flex-shrink: 0;
-    background: var(--acc);
-    color: var(--accink);
-    border-radius: 26px;
-    display: grid;
-    place-items: center;
-    font-family: var(--font-serif);
-    font-size: 30px;
-    box-shadow: var(--sh2);
-    transform: rotate(-6deg);
-  }
-
-  .mobile .avatar {
-    width: 72px;
-    height: 72px;
-    border-radius: 24px;
-    font-size: 28px;
-  }
-
-  .hero-text {
-    flex: 1 1 220px;
-    min-width: 0;
-  }
-
-  .mobile .hero-text {
-    flex: none;
-    max-width: 100%;
-    margin-top: 16px;
-  }
-
-  .hero-name {
-    font-family: var(--font-serif);
-    font-size: 28px;
-    line-height: 1.15;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile .hero-name {
-    font-size: 24px;
-    line-height: 1.2;
-  }
-
-  .hero-sub {
-    margin-top: 5px;
-    font-size: 14.5px;
-    font-weight: 700;
-    color: var(--deep);
-    overflow-wrap: anywhere;
-  }
-
-  .mobile .hero-sub {
-    margin-top: 4px;
-    font-size: 14px;
-  }
-
-  /* Rows */
-  .box {
-    margin-top: 12px;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 10px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .sep {
+  .file {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
     height: 1px;
-    margin: 0 18px;
-    background: var(--bd);
+    opacity: 0;
+    pointer-events: none;
   }
 
-  .mobile .sep {
-    margin: 0 14px;
-  }
-
-  .row-main {
+  .btns {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 24px;
     flex-wrap: wrap;
-    padding: 12px 10px 12px 18px;
-    min-height: 60px;
-  }
-
-  .name-row .row-main {
-    min-height: 72px;
-  }
-
-  .mobile .row {
-    padding: 8px 6px 8px 14px;
-  }
-
-  .mobile .row-main {
-    flex-wrap: nowrap;
-    gap: 12px;
-    padding: 0;
-    min-height: 44px;
-  }
-
-  .row-text {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-
-  .mobile .row-text {
-    flex: 1;
-  }
-
-  .row-label,
-  .row-k {
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .row-k {
-    flex-shrink: 0;
-  }
-
-  .mobile .row-label,
-  .mobile .row-k {
-    font-size: 15px;
-  }
-
-  .row-desc {
-    margin-top: 3px;
-    font-size: 14px;
-    color: var(--mfg);
-  }
-
-  .mobile .row-desc {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  .row-val {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .mobile .row-val {
-    gap: 4px;
-  }
-
-  /* Mobile: name and pencil sit directly in the row (gap 12px); only the name is capped at 55 %. */
-  .mobile .name-row .row-val {
-    display: contents;
-  }
-
-  .mobile .name-row .val {
-    max-width: 55%;
-  }
-
-  /* A long name never pushes the label narrower than its longest word; the name wraps instead. */
-  .mobile .name-row .row-text {
-    min-width: min-content;
-  }
-
-  .val {
-    min-width: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--mfg);
-    text-align: right;
-    overflow-wrap: anywhere;
-  }
-
-  .val.static {
-    padding-right: 8px;
-  }
-
-  .mobile .val {
-    font-size: 14.5px;
-  }
-
-  .edit {
-    width: 36px;
-    height: 36px;
-    flex-shrink: 0;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    font-size: 17px;
-    color: var(--mfg);
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .edit:hover,
-  .edit:active {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .mobile .edit {
-    width: 44px;
-    height: 44px;
-    font-size: 19px;
-  }
-
-  .mobile .edit:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  .mobile .edit:active {
-    background: var(--hov);
-  }
-
-  input {
-    border: 0;
-    outline: none;
-    font: inherit;
-    color: var(--fg);
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    transition: box-shadow var(--dur, 220ms);
-  }
-
-  input:focus {
-    box-shadow: 0 0 0 3px var(--acc);
-  }
-
-  /* Mobile fields, the eye, "Cancel" and the pending actions change without a transition. */
-  .mobile input,
-  .mobile .eye,
-  .mobile .ea-cancel,
-  .mobile .pend-acts button {
-    transition: none;
-  }
-
-  .row-input {
-    flex: 0 1 320px;
-    min-width: 0;
-    width: 100%;
-    height: 44px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    text-align: right;
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .row-input.bad {
-    box-shadow: 0 0 0 2px var(--danger);
-  }
-
-  .mobile .row-input {
-    display: block;
-    width: calc(100% - 8px);
-    height: 46px;
-    margin: 8px 0 6px;
-    padding: 0 16px;
-    font-size: 16px;
-  }
-
-  .row-err {
-    display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 0 18px 14px;
+  }
+
+  .note {
+    margin: 0;
     font-size: 14px;
-    font-weight: 600;
-    color: var(--danger);
+    line-height: 1.5;
+    color: var(--mfg);
+    text-wrap: pretty;
   }
 
-  .row-err :global(svg) {
-    flex-shrink: 0;
-    width: 17px;
-    height: 17px;
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
   }
 
-  .mobile .row-err {
-    align-items: flex-start;
-    justify-content: flex-start;
-    margin: 4px 8px 6px 0;
-    padding: 0;
-    font-size: 13.5px;
-    line-height: 1.4;
+  .grid.one {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  /* Identity check */
-  .auth-intro {
+  .msg {
     display: flex;
     align-items: flex-start;
+    gap: 8px;
+    padding: 0 4px;
+    color: var(--errfg);
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.45;
+  }
+
+  .x {
+    flex-shrink: 0;
+    font-weight: 800;
+  }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 5px;
+  }
+
+  .sw {
+    width: 38px;
+    height: 38px;
+    border-radius: 13px;
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+    transition: transform 220ms;
+  }
+
+  .sw.on {
+    box-shadow:
+      0 0 0 3px var(--surface2),
+      0 0 0 5px var(--fg);
+  }
+
+  :global(.mobile) .sw.on {
+    box-shadow:
+      0 0 0 3px var(--surface),
+      0 0 0 5px var(--fg);
+  }
+
+  @media (hover: hover) {
+    .sw:hover {
+      transform: scale(1.08);
+    }
+  }
+
+  .apps {
+    margin: 8px 0 2px;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .apps li {
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px 0 5px;
+    border-radius: 9999px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--bd);
+    font-size: 13.5px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  :global(.mobile) .apps li {
+    background: var(--surface2);
+  }
+
+  .stats {
+    display: flex;
+    flex-direction: column;
     gap: 10px;
-    padding: 0 18px 14px;
-    font-size: 14px;
+    padding: 12px;
+  }
+
+  :global(.mobile) .stats {
+    padding: 10px;
+  }
+
+  .verdict {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px 14px 14px;
+    border-radius: 20px;
+    background: var(--accsoft);
+  }
+
+  .verdict.ok {
+    background: color-mix(in oklab, var(--sage) 22%, var(--surface));
+  }
+
+  .vtile {
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    border-radius: 16px;
+    display: grid;
+    place-items: center;
+    background: var(--acc);
+    color: var(--accink);
+    font-size: 23px;
+    transform: rotate(-6deg);
+    box-shadow:
+      inset 0 -3px 0 rgba(0, 0, 0, 0.08),
+      var(--sh1);
+  }
+
+  .ok .vtile {
+    background: var(--sage);
+    color: var(--sage-ink);
+  }
+
+  .vtext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .vt {
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  .vx {
+    font-size: 13.5px;
     line-height: 1.45;
     color: var(--mfg);
     text-wrap: pretty;
   }
 
-  .auth-icon {
-    display: grid;
-    flex-shrink: 0;
-    font-size: 18px;
-    color: var(--deep);
-  }
-
-  .mobile .auth {
-    margin: 4px 8px 6px 0;
-  }
-
-  .mobile .auth-intro {
-    gap: 8px;
+  .facts {
+    margin: 0;
     padding: 0;
-    font-size: 13.5px;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
-  .mobile .auth-icon {
-    font-size: 17px;
+  .facts li {
+    min-width: 0;
+    display: flex;
   }
 
-  .ea-row {
+  .stat {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 14px 14px 16px;
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--bd);
+    color: var(--fg);
+    transition:
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
+      box-shadow 220ms;
+  }
+
+  :global(.mobile) .stat {
+    background: var(--surface2);
+  }
+
+  .stat:hover {
+    text-decoration: none;
+  }
+
+  @media (hover: hover) {
+    .stat:hover {
+      transform: translateY(-2px);
+      box-shadow:
+        0 0 0 1px var(--bdhi),
+        var(--sh1);
+    }
+
+    .stat:hover .go {
+      transform: translate(2px, -2px);
+    }
+  }
+
+  .stat:active {
+    transform: scale(0.98);
+  }
+
+  .srow {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px 24px;
-    flex-wrap: wrap;
-    padding: 16px 10px 16px 18px;
-  }
-
-  .mobile .ea-field {
-    margin-top: 16px;
-  }
-
-  .mobile .ea-row {
-    display: block;
-    padding: 0;
-  }
-
-  .ea-ctl {
-    position: relative;
-    flex: 0 1 320px;
-    min-width: 0;
-    width: 100%;
-  }
-
-  .mobile .ea-ctl {
-    margin-top: 10px;
-  }
-
-  .ea-ctl input {
-    display: block;
-    width: 100%;
-    height: 44px;
-    padding: 0 50px 0 18px;
-    border-radius: 9999px;
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .mobile .ea-ctl input {
-    height: 46px;
-    padding: 0 52px 0 16px;
-    font-size: 16px;
-  }
-
-  .eye {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 36px;
-    height: 36px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    font-size: 18px;
-    color: var(--mfg);
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .eye:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .mobile .eye {
-    top: 1px;
-    right: 1px;
-    width: 44px;
-    height: 44px;
-    font-size: 19px;
-  }
-
-  .mobile .eye:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  .mobile .eye:active {
-    background: var(--hov);
-  }
-
-  .ea-foot {
-    display: flex;
-    align-items: center;
-    gap: 12px 8px;
-    flex-wrap: wrap;
-    padding: 14px 10px 14px 18px;
-  }
-
-  .ea-msg {
-    flex: 1 1 220px;
-    min-width: 0;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--danger);
-  }
-
-  .mobile .ea-msg {
-    margin-top: 12px;
-    padding: 0 4px;
-  }
-
-  .ea-cancel {
-    height: 44px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--mfg);
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .ea-cancel:hover,
-  .ea-cancel:active {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .ea-go {
-    height: 44px;
-    padding: 0 22px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    color: var(--dim);
-    cursor: default;
-    font-size: 14px;
-    font-weight: 800;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .ea-go.ready {
-    background: var(--acc);
-    color: var(--accink);
-    cursor: pointer;
-  }
-
-  .mobile .ea-go {
-    display: block;
-    margin-top: 16px;
-    width: 100%;
-    height: 48px;
-    font-size: 15px;
-  }
-
-  .mobile .ea-cancel {
-    display: block;
-    margin-top: 4px;
-    width: 100%;
-    font-size: 15px;
-  }
-
-  .mobile .ea-cancel:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  .mobile .ea-cancel:active {
-    background: var(--hov);
-  }
-
-  /* Confirmation pending */
-  .pend {
-    margin: 0 10px 12px 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 16px 16px 10px;
-    border-radius: 20px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-  }
-
-  .mobile .pend {
-    margin: 6px 8px 6px 0;
     gap: 8px;
-    padding: 14px 12px 6px 14px;
-    border-radius: 18px;
   }
 
-  .pend-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .mobile .pend-head {
-    gap: 10px;
-  }
-
-  .pend-tile {
+  .stile {
     width: 36px;
     height: 36px;
     flex-shrink: 0;
     border-radius: 12px;
-    background: var(--accsoft);
-    color: var(--deep);
     display: grid;
     place-items: center;
-    font-size: 18px;
-  }
-
-  .mobile .pend-tile {
-    width: 32px;
-    height: 32px;
-    border-radius: 11px;
-    font-size: 17px;
-  }
-
-  .pend-text {
-    flex: 1;
-    min-width: 0;
-    padding-top: 1px;
-  }
-
-  .mobile .pend-text {
-    padding-top: 0;
-  }
-
-  .pend-title {
-    font-size: 14.5px;
-    font-weight: 800;
-  }
-
-  .pend-desc {
-    margin-top: 3px;
-    font-size: 14px;
-    line-height: 1.45;
-    color: var(--mfg);
-    text-wrap: pretty;
-  }
-
-  .mobile .pend-desc {
-    font-size: 13.5px;
-  }
-
-  .pend-desc strong {
-    font-weight: 800;
+    background: var(--sunken);
     color: var(--fg);
-    overflow-wrap: anywhere;
+    font-size: 19px;
   }
 
-  .pend-err {
-    margin-left: 48px;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 1.45;
-    color: var(--danger);
-    text-wrap: pretty;
+  .stile.bad {
+    background: var(--errsoft);
+    color: var(--errfg);
   }
 
-  .mobile .pend-err {
-    margin-left: 42px;
-    font-size: 13.5px;
-  }
-
-  .pend-err-icon {
-    display: grid;
-    flex-shrink: 0;
-    margin-top: 1px;
-    font-size: 17px;
-  }
-
-  .pend-acts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-left: 40px;
-  }
-
-  .mobile .pend-acts {
-    gap: 2px;
-    margin-left: -6px;
-  }
-
-  .pend-acts button {
-    height: 36px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 0 12px 0 8px;
-    border-radius: 9999px;
-    font-size: 14px;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .pend-acts :global(svg) {
-    width: 17px;
-    height: 17px;
-  }
-
-  .mobile .pend-acts button {
-    height: 44px;
-  }
-
-  .mobile .pend-acts :global(svg) {
-    width: 18px;
-    height: 18px;
-  }
-
-  .pend-resend {
-    font-weight: 800;
-    color: var(--deep);
-  }
-
-  .pend-discard {
-    font-weight: 700;
-    color: var(--mfg);
-  }
-
-  .pend-acts button:hover,
-  .pend-acts button:active {
-    background: var(--hov);
-  }
-
-  .pend-discard:hover {
-    color: var(--fg);
-  }
-
-  .mobile .pend-acts button:hover {
-    background: none;
-  }
-
-  .mobile .pend-acts button:active {
-    background: var(--hov);
-  }
-
-  /* Delete account (from Roedy Mail's Settings › General) */
-  .danger-sec {
-    margin-top: 44px;
-  }
-
-  .mobile .danger-sec {
-    margin-top: 32px;
-  }
-
-  .sec-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile .sec-title {
-    font-size: 22px;
-  }
-
-  .sec-desc {
-    margin: 6px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .mobile .sec-desc {
-    margin: 5px 0 0;
-    font-size: 14px;
-    line-height: 1.5;
-  }
-
-  .danger {
-    margin-top: 18px;
-    display: flex;
-    align-items: center;
-    gap: 12px 18px;
-    flex-wrap: wrap;
-    padding: 18px 18px 18px 22px;
-    border-radius: 26px;
-    background: color-mix(in oklab, var(--danger) 9%, var(--surface2));
-  }
-
-  .mobile .danger {
-    display: block;
-    margin-top: 16px;
-    padding: 16px;
-    border-radius: 24px;
-  }
-
-  .danger-text {
-    flex: 1 1 260px;
-    min-width: 0;
-  }
-
-  .danger-email {
-    font-size: 15.5px;
-    font-weight: 700;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile .danger-email {
-    font-size: 15px;
-  }
-
-  .danger-sub {
-    margin-top: 3px;
-    font-size: 14px;
-    /* A touch towards the text colour: plain --mfg reaches only 4.44:1 on the red-tinted box in the light theme. */
-    color: color-mix(in oklab, var(--mfg) 85%, var(--fg));
-    text-wrap: pretty;
-  }
-
-  .mobile .danger-sub {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  .users {
-    margin-top: 8px;
+  .sstate {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--fg);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    color: var(--okfg);
+    font-size: 18px;
   }
 
-  .users :global(svg) {
-    font-size: 15px;
+  .sstate.bad {
+    color: var(--errfg);
   }
 
-  .mobile .users {
-    min-height: 44px;
-    margin-top: 2px;
-    font-size: 14.5px;
-  }
-
-  .mobile .users :global(svg) {
+  .go {
+    display: grid;
+    color: var(--dim);
     font-size: 16px;
+    transition: transform 220ms;
   }
 
-  .del {
-    height: 44px;
-    padding: 0 20px;
-    border-radius: 9999px;
-    background: var(--surface);
-    color: var(--danger);
-    box-shadow: var(--sh1);
-    font-size: 14px;
+  .stext {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .sval {
+    font-size: 16px;
     font-weight: 800;
-    white-space: nowrap;
-    transition:
-      transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1),
-      opacity var(--dur, 220ms);
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
-  .page:not(.mobile) .del:not(.locked, .busy):hover {
-    transform: translateY(-2px);
-  }
-
-  .del.locked {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .del.busy {
-    cursor: progress;
-  }
-
-  .mobile .del {
-    width: 100%;
-    margin-top: 14px;
-    height: 46px;
-    padding: 0;
-    font-size: 15px;
-    transition: none;
+  .slbl {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--mfg);
   }
 </style>

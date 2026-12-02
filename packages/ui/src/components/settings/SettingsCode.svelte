@@ -120,11 +120,15 @@
         class:open
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-labelledby="{id}-app-l {id}-app"
+        aria-describedby="{id}-app-l"
         onclick={toggle}
       >
         <span class="atile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
-        <span class="atext"><span class="aname">{current?.name}</span><span class="asub">{current?.sub}</span></span>
+        <span class="atext"
+          ><span id="{id}-app-v" class="aname">{current?.name}</span><span id="{id}-app-s" class="asub"
+            >{current?.sub}</span
+          ></span
+        >
         <span class="chev" aria-hidden="true"><Icon name="ti-selector" /></span>
       </button>
       {#if open}

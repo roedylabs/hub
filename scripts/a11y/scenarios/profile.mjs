@@ -1,103 +1,119 @@
-// Account › Profile in the Chromium audit (scripts/a11y/audit.mjs): every
-// state of the page – loaded, load failed, unsaved changes with an error,
-// password and code prompt with a message, confirmation pending with a
-// failure, and the only administrator with "Delete account" locked.
-export default ({ mock, fill, button, USER, PASSWORD }) => {
+import { HOME_APPS, ICONS } from '../apps-data.mjs';
+
+// Settings › Profile: every state of the artboard "Profile" – loaded, with a photo, a refused photo, the name being
+// edited, the email form with a wrong password, confirmation pending, without multi-factor, the question before
+// "Delete account", the only administrator, without a privacy policy, and loading failed.
+export default ({ mock, button, USER, CONFIG, ORG }) => {
   const ME = {
-    id: USER.id,
+    id: '0193a5e2-7c41-7b2e-9f3d-5a8c1e4b6d20',
     email: USER.email,
     display_name: USER.name,
     role: USER.role,
     mfa_enabled: true,
-    password_changed_at: '2026-10-20T10:00:00Z',
+    password_changed_at: new Date(Date.now() - 34 * 86_400_000).toISOString(),
     email_change: null,
     sole_admin: false,
-    system_mail_configured: true,
+    avatar: { photo: null, color: null },
+    created_at: '2026-11-12T10:00:00Z',
   };
-  const PROFILE_USER = {
-    id: USER.id,
-    email: USER.email,
-    display_name: USER.name,
-    role: USER.role,
+  const APPS = {
+    devices: [
+      { id: 't1', name: 'iPhone', created_at: '2026-10-01T09:00:00Z', last_used_at: new Date(Date.now() - 34 * 86_400_000).toISOString() },
+      { id: 't2', name: 'Pixel 10 Pro', created_at: '2026-11-14T09:00:00Z', last_used_at: new Date(Date.now() - 86_400_000).toISOString() },
+    ],
+    recovery: { total: 10, unused: 9, created_at: '2026-10-01T09:00:00Z' },
   };
-  const OPEN = { email: 'new@example.com', expires_at: '2026-12-03T10:00:00Z' };
+  const SESSIONS = { sessions: [{ current: true }, { current: false }, { current: false }] };
+  // A 1 × 1 PNG: the photo the page shows.
+  const PHOTO = '/api/v1/users/u1/avatar?v=1';
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
   const path = '/settings/profile';
-  const at = (routes) => mock({ signedIn: true, routes });
-
+  const api = (me = ME, routes = {}, config = undefined) => {
+    const base = mock({
+      signedIn: true,
+      routes: {
+        'GET auth/me': { body: me },
+        'GET auth/totp/devices': { body: me.mfa_enabled ? APPS : { devices: [], recovery: null } },
+        'GET auth/sessions': { body: SESSIONS },
+        'GET users/u1/avatar': { raw: PNG, contentType: 'image/png' },
+        'GET apps': { body: { apps: HOME_APPS } },
+        ...ICONS,
+        ...routes,
+      },
+    });
+    return config ? { ...base, 'GET public/config': { body: config } } : base;
+  };
+  const loaded = (page) => page.getByText('Personal details').first().waitFor();
   return [
+    { id: 'profile', path, opts: api(), prepare: loaded },
+    { id: 'profile with photo', path, opts: api({ ...ME, avatar: { photo: PHOTO, color: null } }), prepare: loaded },
     {
-      id: 'profile',
+      id: 'profile photo error',
       path,
-      opts: at({ 'GET auth/me': { body: ME } }),
-      prepare: (page) => page.getByText('Shown to other people').waitFor(),
-    },
-    {
-      id: 'profile load failed',
-      path,
-      opts: at({ 'GET auth/me': { status: 500, body: { error: 'internal' } } }),
-      prepare: (page) => page.getByRole('button', { name: 'Try again' }).waitFor(),
-    },
-    {
-      id: 'profile unsaved',
-      path,
-      opts: at({ 'GET auth/me': { body: ME } }),
+      opts: api(),
       prepare: async (page) => {
-        await button(page, 'Edit display name');
-        await fill(page, 'input[aria-label="Display name"]', 'Alex Rivera');
-        await button(page, 'Edit Email');
-        await fill(page, 'input[aria-label="Email"]', 'no-at');
-        await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
-        await page.locator('.row-err').waitFor();
+        await loaded(page);
+        await page.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+        await page.getByText('Choose a JPG, PNG or WebP image.').first().waitFor();
       },
     },
     {
-      id: 'profile email prompt',
+      id: 'profile name being edited',
       path,
-      opts: at({
-        'GET auth/me': { body: ME },
-        'PATCH auth/me': [
-          { body: { status: 'reauth_required', user: PROFILE_USER } },
-          { status: 422, body: { error: 'invalid_password' } },
-        ],
-      }),
+      opts: api(),
       prepare: async (page) => {
-        await button(page, 'Edit Email');
-        const email = page.locator('input[aria-label="Email"]');
-        await email.fill('new@example.com');
-        await email.press('Enter');
-        await page.locator('input[autocomplete="current-password"]').waitFor();
-        await fill(page, 'input[autocomplete="current-password"]', PASSWORD);
-        await fill(page, 'input[autocomplete="one-time-code"]', '123456');
+        await loaded(page);
+        await button(page, 'Edit display name');
+        await page.locator('#st-f-name').fill('Alex Rivera');
+      },
+    },
+    {
+      id: 'profile change email',
+      path,
+      opts: api(ME, { 'PATCH auth/me': { status: 422, body: { error: 'invalid_password' } } }),
+      prepare: async (page) => {
+        await loaded(page);
+        await button(page, 'Change email address');
+        await page.locator('#st-f-em').fill('new@example.com');
+        await page.locator('#st-f-em2').fill('new@example.com');
+        await page.locator('#st-f-empw').fill('wrong');
+        await page.locator('#st-f-emcode').fill('123456');
         await button(page, 'Send confirmation link');
-        await page.getByText('The password is incorrect.').waitFor();
+        await page.getByText('The password is incorrect.').first().waitFor();
       },
     },
     {
       id: 'profile email pending',
       path,
-      opts: at({
-        'GET auth/me': { body: { ...ME, email_change: OPEN } },
-        'POST auth/me/email/resend': { status: 502, body: { error: 'mail_failed', previous_link_valid: true } },
-      }),
-      prepare: async (page) => {
-        await button(page, 'Resend link');
-        await page.locator('.pend-err').waitFor();
-      },
+      opts: api({ ...ME, email_change: { email: 'new@example.com', expires_at: '2026-12-03T10:00:00Z' } }),
+      prepare: loaded,
     },
+    { id: 'profile without multi-factor', path, opts: api({ ...ME, mfa_enabled: false }), prepare: loaded },
     {
-      id: 'profile delete confirmation',
+      id: 'profile delete account',
       path,
-      opts: at({ 'GET auth/me': { body: ME } }),
+      opts: api(),
       prepare: async (page) => {
+        await loaded(page);
         await button(page, 'Delete account');
-        await page.getByRole('alertdialog').waitFor();
+        await page.getByRole('alertdialog').first().waitFor();
       },
     },
+    { id: 'profile only administrator', path, opts: api({ ...ME, sole_admin: true }), prepare: loaded },
     {
-      id: 'profile only administrator',
+      id: 'profile without privacy policy',
       path,
-      opts: at({ 'GET auth/me': { body: { ...ME, sole_admin: true } } }),
-      prepare: (page) => page.getByRole('link', { name: 'Manage users' }).waitFor(),
+      opts: api(ME, {}, { ...CONFIG, org: { ...ORG, privacy: null } }),
+      prepare: loaded,
+    },
+    {
+      id: 'profile load error',
+      path,
+      opts: api(ME, { 'GET auth/me': { status: 500, body: { error: 'internal' } } }),
+      prepare: (page) => page.getByText('Couldn’t load your profile').first().waitFor(),
     },
   ];
 };

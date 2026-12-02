@@ -38,6 +38,8 @@
     onclick?: ((event: MouseEvent) => void) | undefined;
     /** The chevron's icon (`ti-chevron-right`; `ti-arrow-up-right` leads elsewhere). */
     icon?: IconName | undefined;
+    /** Opens in a new tab (another site). */
+    external?: boolean | undefined;
   }
 
   interface Props {
@@ -73,6 +75,8 @@
     editor?: Snippet | undefined;
     /** Inner spacing of the editor. */
     editorPad?: string | undefined;
+    /** Whether the editor shows (default: whenever there is one). */
+    editorOpen?: boolean | undefined;
   }
 
   let {
@@ -99,6 +103,7 @@
     controls,
     editor,
     editorPad,
+    editorOpen = true,
   }: Props = $props();
 
   const lid = $derived(`st-l-${id}`);
@@ -130,7 +135,14 @@
   class:wide={isMobile && stack === 'wide'}
   class:nav={!!nav}
 >
-  {#if nav}<a class="hit" href={nav.href} aria-label={nav.label} onclick={nav.onclick}></a>{/if}
+  {#if nav}<a
+      class="hit"
+      href={nav.href}
+      aria-label={nav.label}
+      onclick={nav.onclick}
+      target={nav.external ? '_blank' : undefined}
+      rel={nav.external ? 'noopener noreferrer' : undefined}
+    ></a>{/if}
   {#if !bare}
     <div class="main" style:min-height={minHeight ? `${minHeight}px` : undefined}>
       <div class="lead">
@@ -175,7 +187,7 @@
       {#if nav}<span class="go" aria-hidden="true"><Icon name={nav.icon ?? 'ti-chevron-right'} /></span>{/if}
     </div>
   {/if}
-  {#if editor}
+  {#if editor && editorOpen}
     <div class="editor" role="group" aria-labelledby={lid} style:padding={pad}>{@render editor()}</div>
   {/if}
 </div>
