@@ -1,214 +1,126 @@
 /**
- * Confirm email address page (`/confirm-email/[token]`) against
- * `auth/email/check` and `auth/email/confirm`: on load the page only queries
- * the state; the address is only taken over via the button, so that link
- * scanners confirm nothing when opening it. `own_session` picks the variant: if
- * the session belongs to the owner, the button leads to the app or the profile,
- * otherwise to sign-in.
+ * Confirm email address (`/confirm-email?token=…`) against `auth/email/check`
+ * and `auth/email/confirm`: on opening the page only checks the link; the
+ * address is only taken over with the button, so that link scanners confirm
+ * nothing by opening it. The old address shows only to the signed-in owner
+ * (`current_email`).
  *
- * Taken over from Roedy Mail (`apps/web/src/lib/email-confirm.svelte.ts`).
+ * Phases (canvas "Settings › Account", artboard "Confirm email"): `checking`
+ * (also while a lock after too many tried links runs – the page checks again
+ * by itself when it ends), `check-failed` (the server didn't answer; "Try
+ * again"), `ask` (the button; a failed confirmation says so under it),
+ * `confirmed`, `already`, `taken` (the address went to another account
+ * meanwhile) and `invalid`.
+ *
+ * Taken over in part from Roedy Mail (`apps/web/src/lib/email-confirm.svelte.ts`).
  */
-import {
-  api,
-  clockText,
-  ERRS,
-  failText,
-  type IconName,
-  isApiError,
-  isOffline,
-  retryAfter,
-  ui,
-  waitText,
-} from '@roedy/ui';
+import { api, isApiError, retryAfter } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
-import { m } from '#lib/paraglide/messages.js';
 import { session } from '#lib/state/session.svelte.ts';
 
 /** `state` of the responses; `confirmed` only from `confirm`. */
-export type LinkState = 'valid' | 'confirmed' | 'already_confirmed' | 'invalid';
+export type LinkState = 'valid' | 'confirmed' | 'already_confirmed' | 'taken' | 'invalid';
 
 interface LinkResponse {
   state: LinkState;
-  /** New address, only for a valid or already confirmed link. */
+  /** The new address (not for an invalid link). */
   email?: string;
   own_session: boolean;
+  /** The account's address now: only for the signed-in owner. */
+  current_email?: string;
 }
 
-export type FlowStatus = 'loading' | 'ready' | 'failed';
+export type Phase = 'checking' | 'check-failed' | 'ask' | 'confirmed' | 'already' | 'taken' | 'invalid';
 
-/** Check failed (`ecCheckErr`): server error, no connection or 429. */
-export type CheckFailure = '500' | 'offline' | '429';
+const PHASES: Record<LinkState, Phase> = {
+  valid: 'ask',
+  confirmed: 'confirmed',
+  already_confirmed: 'already',
+  taken: 'taken',
+  invalid: 'invalid',
+};
 
 export class EmailConfirmFlow {
-  status = $state<FlowStatus>('loading');
-  /** Reason if the check of the link failed (`ecFail` in the card). */
-  failure = $state<CheckFailure>('500');
-  /** "Try again" is running ("Checking …"). */
-  checking = $state(false);
-  /**
-   * Lock of "Try again" after 429 (too many unknown links per IP);
-   * afterwards the page checks again by itself, otherwise the card would name
-   * an expired wait time.
-   */
-  readonly lock = new Countdown<'check'>(() => void this.load());
-  /** State of the link; `null` while the check is running. */
-  link = $state<LinkState | null>(null);
+  phase = $state<Phase>('checking');
   email = $state('');
-  /** The session belongs to the owner of the link. */
-  own = $state(false);
+  /** The current address, if the owner is signed in. */
+  current = $state('');
+  /** "Try again" or "Confirm email address" is running. */
   busy = $state(false);
+  /** Confirming failed: the sentence under the button. */
+  failed = $state(false);
+  /** Too many links tried (429): the lock's sentence; the page checks again when it ends. */
+  readonly lock = new Countdown<'check'>(() => void this.load());
   #token = '';
   #seq = 0;
+  /** A failed "Try again": the page shakes its card. */
+  onrefused: (() => void) | null = null;
 
-  /** New link: query the state. */
+  /** New link: check it. */
   open(token: string): Promise<void> {
     this.#token = token;
-    this.status = 'loading';
-    this.link = null;
+    this.phase = 'checking';
     this.email = '';
+    this.current = '';
+    this.failed = false;
     return this.load();
   }
 
-  /** `check` (also "Try again" of the card); changes nothing on the account. */
+  /** `check` (also "Try again"); changes nothing on the account. */
   async load(): Promise<void> {
     const seq = ++this.#seq;
-    if (this.status === 'failed') this.checking = true;
+    const again = this.phase === 'check-failed';
+    if (again) this.busy = true;
     try {
       const res = await api<LinkResponse>('POST', 'auth/email/check', { token: this.#token });
       if (seq !== this.#seq) return;
       this.#apply(res);
-      this.status = 'ready';
     } catch (error) {
       if (seq !== this.#seq) return;
       if (isApiError(error, 429)) {
-        this.failure = '429';
+        this.phase = 'checking';
         this.lock.start('check', retryAfter(error, 300));
       } else {
-        this.failure = isOffline(error) ? 'offline' : '500';
+        this.phase = 'check-failed';
+        if (again) this.onrefused?.();
       }
-      this.status = 'failed';
     } finally {
-      if (seq === this.#seq) this.checking = false;
+      if (seq === this.#seq) this.busy = false;
     }
   }
 
-  /** "Try again" of the card: not during a check or a lock (429). */
+  /** "Try again" after a failed check. */
   retry(): void {
-    if (!this.checking && !this.lock.active('check')) void this.load();
+    if (!this.busy && !this.lock.active('check')) void this.load();
   }
 
-  /** Leaving the page: stop the clock of the lock. */
-  dispose(): void {
-    this.lock.stop();
-  }
-
-  /** "Confirm email address" (`ecConfirm`). */
+  /** "Confirm email address". */
   async confirm(): Promise<void> {
-    if (this.link !== 'valid' || this.busy) return;
+    if (this.phase !== 'ask' || this.busy) return;
     const seq = this.#seq;
     this.busy = true;
+    this.failed = false;
     try {
       const res = await api<LinkResponse>('POST', 'auth/email/confirm', { token: this.#token });
       if (seq !== this.#seq) return;
       this.#apply(res);
       // The own session now knows the new address (account menu, profile).
       if (res.state === 'confirmed' && res.own_session) void session.refreshUser().catch(() => {});
-    } catch (error) {
-      // Error toast; the button stays.
-      if (seq === this.#seq) ui.toasts.error(failText(error));
+    } catch {
+      if (seq === this.#seq) this.failed = true;
     } finally {
       this.busy = false;
     }
   }
 
-  #apply(res: LinkResponse): void {
-    this.link = res.state;
-    this.email = res.email ?? '';
-    this.own = res.own_session;
+  /** Leaving the page: stop the lock's clock. */
+  dispose(): void {
+    this.lock.stop();
   }
-}
 
-// Values of the page
-
-export interface EmailConfirmValues {
-  /** Link valid: before or after the confirmation. */
-  ecValid: boolean;
-  ecAlready: boolean;
-  ecExpired: boolean;
-  ecEmail: string;
-  /** Signed in as the owner: button to the app or the profile. */
-  ecAuthed: boolean;
-  ecGuest: boolean;
-  ecBtn: string;
-  /** Illustration allowed (branding `loginArt`), from 1000 px width. */
-  loginArt: boolean;
-  themeDark: boolean;
-  /** Theme button (`tgDark`; guests only in the browser). */
-  tgDark: { on: boolean; onClick: () => void };
-  ecConfirm: () => void;
-  ecGo: () => void;
-  // Local state of the page
-  ecAsk: boolean;
-  ecOk: boolean;
-  ecDoConfirm: () => void;
-  /** Confirmation is running. */
-  ecBusy: boolean;
-}
-
-export interface EmailConfirmContext {
-  dark: boolean;
-  toggleDark: () => void;
-  /** Target of the button: sign-in, profile or the app (`/`, the layout redirects). */
-  go: (to: '/login' | '/settings/profile' | '/') => void;
-}
-
-export function emailConfirmValues(flow: EmailConfirmFlow, ctx: EmailConfirmContext): EmailConfirmValues {
-  const authed = flow.own && session.authed;
-  const bad = flow.link === 'invalid';
-  const confirm = () => void flow.confirm();
-  return {
-    ecValid: flow.link === 'valid' || flow.link === 'confirmed',
-    ecAlready: flow.link === 'already_confirmed',
-    ecExpired: bad,
-    ecEmail: flow.email,
-    ecAuthed: authed,
-    ecGuest: !authed,
-    ecBtn: !authed ? m.ec_to_login() : bad ? m.ec_to_profile() : m.ec_to_app({ app: session.appName }),
-    loginArt: true,
-    themeDark: ctx.dark,
-    tgDark: { on: ctx.dark, onClick: ctx.toggleDark },
-    ecConfirm: confirm,
-    ecGo: () => ctx.go(!authed ? '/login' : bad ? '/settings/profile' : '/'),
-    ecAsk: flow.link === 'valid',
-    ecOk: flow.link === 'confirmed',
-    ecDoConfirm: confirm,
-    ecBusy: flow.busy,
-  };
-}
-
-/** Card "Check failed" (`ecFail`). */
-export interface CheckFailValues {
-  icon: IconName;
-  title: string;
-  text: string;
-  retryIcon: IconName;
-  retryLabel: string;
-  /** Locked after 429 (faded button with a clock). */
-  locked: boolean;
-  disabled: boolean;
-}
-
-export function checkFailValues(flow: EmailConfirmFlow): CheckFailValues {
-  const left = flow.lock.left('check');
-  const limited = flow.failure === '429';
-  const page = flow.failure === '429' ? null : ERRS[flow.failure];
-  return {
-    icon: limited ? 'ti-hourglass' : (page?.icon ?? 'ti-alert-triangle'),
-    title: page ? page.title() : m.ec_limit_title(),
-    text: page ? page.text() : m.ec_limit_text({ wait: waitText(left || 1) }),
-    retryIcon: flow.checking ? 'ti-loader-2' : left ? 'ti-lock' : 'ti-refresh',
-    retryLabel: flow.checking ? m.ec_checking() : left ? m.ec_retry_in({ clock: clockText(left) }) : m.error_retry(),
-    locked: left > 0,
-    disabled: flow.checking || left > 0,
-  };
+  #apply(res: LinkResponse): void {
+    this.phase = PHASES[res.state] ?? 'invalid';
+    this.email = res.email ?? '';
+    this.current = res.own_session ? (res.current_email ?? '') : '';
+  }
 }

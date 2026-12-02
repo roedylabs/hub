@@ -167,6 +167,7 @@ import IconMailCheck from '@tabler/icons-svelte-runes/icons/mail-check';
 import IconMailCog from '@tabler/icons-svelte-runes/icons/mail-cog';
 import IconMailForward from '@tabler/icons-svelte-runes/icons/mail-forward';
 import IconMailOff from '@tabler/icons-svelte-runes/icons/mail-off';
+import IconMailX from '@tabler/icons-svelte-runes/icons/mail-x';
 import IconMailOpened from '@tabler/icons-svelte-runes/icons/mail-opened';
 import IconMailPlus from '@tabler/icons-svelte-runes/icons/mail-plus';
 import IconMailQuestion from '@tabler/icons-svelte-runes/icons/mail-question';
@@ -443,6 +444,7 @@ export const icons = registry({
   'ti-mail-question': IconMailQuestion,
   'ti-mailbox': IconMailbox,
   // "mails" is missing in @tabler/icons-svelte-runes; closest icon.
+  'ti-mail-x': IconMailX,
   'ti-mails': IconMailOpened,
   'ti-map-question': IconMapQuestion,
   'ti-menu-2': IconMenu2,

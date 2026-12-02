@@ -69,7 +69,7 @@ const SEP = ' – ';
 
 /** Heading of the page: of an account or administration page, of the start of its area, of "Confirm email". */
 function headingOf(path: string): string {
-  if (path === '/confirm-email') return m.ec_ask_title();
+  if (path === '/confirm-email') return m.ce_confirm();
   const page = pageOf(path);
   if (page) return page.label;
   const section = sectionOf(path);

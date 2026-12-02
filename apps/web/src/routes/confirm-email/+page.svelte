@@ -1,643 +1,334 @@
 <!--
-  Page at `/confirm-email/[token]`: link from the "Confirm email address"
-  mail. On loading, the page only queries the state (`check`); the address is
-  only taken over via the button (`confirm`). Afterwards "confirmed"; also
-  "Link expired or invalid" and "Already confirmed", depending on
-  `own_session` signed in (to the app or the profile) or as a guest (to the
-  login). Flow and values in `#lib/email-confirm.svelte.ts`; frame like the
-  invitation, with graphic from 1000 px width.
-
-  Taken over from Roedy Mail (`apps/web/src/routes/confirm-email/[token]/+page.svelte`).
+  Confirm email address (`/confirm-email?token=…`, the link of the mail
+  "Confirm your new email address"; canvas "Settings › Account", artboard
+  "Confirm email"), on the sign-in's frame (`SignInShell`, a result screen).
+  Opening only checks the link: the heading, grey placeholders for the text
+  and the addresses, the button greyed out – after too many tried links with
+  the lock's sentence under it (the page checks again when it ends); if the
+  server didn't answer, "Try again" (failing again shakes the card). A valid
+  link: the new address (and, for the signed-in owner, the current one struck
+  through), "Confirm email address" and what to do if it wasn't you; a failed
+  confirmation says so under the button. Then "Email address confirmed" (or
+  "Already confirmed") with "Continue to …"; "Address already in use" and
+  "Link invalid or expired" lead to the profile and back to sign-in. Flow in
+  `#lib/email-confirm.svelte.ts`.
 -->
 <script lang="ts">
-  import { Icon, type IconName, Logo, scrollbar, ui } from '@roedy/ui';
   import { untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { parallax } from '#lib/actions/parallax.ts';
-  import EmailConfirmArt from '#lib/components/EmailConfirmArt.svelte';
-  import { EmailConfirmFlow, checkFailValues, emailConfirmValues } from '#lib/email-confirm.svelte.ts';
+  import { Icon, type IconName, waitText } from '@roedy/ui';
+  import MessageBox from '#lib/components/auth/MessageBox.svelte';
+  import SignInShell from '#lib/components/signin/SignInShell.svelte';
+  import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { prefs } from '#lib/state/prefs.svelte.ts';
+  import { shake } from '#lib/shake.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  const token = $derived(page.params.token ?? '');
+  const token = $derived(page.url.searchParams.get('token') ?? '');
   const flow = new EmailConfirmFlow();
 
-  // New link: check from the start.
+  const els = new Map<string, HTMLElement>();
+  const reg =
+    (key: 'heading' | 'card' | 'tile'): Attachment<HTMLElement> =>
+    (el) => {
+      els.set(key, el);
+      return () => {
+        if (els.get(key) === el) els.delete(key);
+      };
+    };
+  flow.onrefused = () => shake(els.get('card'), els.get('tile'), [-6, -15, 1, -10, -6]);
+
+  // A new link: check it from the start.
   $effect(() => {
     const value = token;
     untrack(() => void flow.open(value));
   });
   $effect(() => () => flow.dispose());
 
-  const fail = $derived(checkFailValues(flow));
+  const app = $derived(session.appName);
+  const left = $derived(flow.lock.left('check'));
+  const loading = $derived(flow.phase === 'checking' || flow.phase === 'check-failed');
+  const done = $derived(flow.phase === 'confirmed' || flow.phase === 'already');
+  const dead = $derived(flow.phase === 'taken' || flow.phase === 'invalid');
 
-  const v = $derived(
-    emailConfirmValues(flow, {
-      dark: ui.dark,
-      // Guests change the theme only in the browser (`prefs` without `load()`).
-      toggleDark: () => prefs.set({ mode: ui.dark ? 'light' : 'dark' }),
-      go: (to) => {
-        if (to === '/login') void goto(resolve('/login'));
-        // The profile follows with the account pages.
-        // eslint-disable-next-line svelte/no-navigation-without-resolve -- a fixed path of the hub
-        else if (to === '/settings/profile') void goto('/settings/profile');
-        else void goto(resolve('/'));
-      },
-    }),
+  const title = $derived(
+    flow.phase === 'confirmed'
+      ? m.ce_ok_title()
+      : flow.phase === 'already'
+        ? m.ce_already_title()
+        : flow.phase === 'taken'
+          ? m.ce_taken_title()
+          : flow.phase === 'invalid'
+            ? m.ce_bad_title()
+            : m.ce_title(),
   );
+  const intro = $derived(
+    flow.phase === 'confirmed'
+      ? m.ce_ok_text({ email: flow.email })
+      : flow.phase === 'already'
+        ? m.ce_already_text({ email: flow.email })
+        : flow.phase === 'taken'
+          ? m.ce_taken_text({ email: flow.email })
+          : flow.phase === 'invalid'
+            ? m.ce_bad_text()
+            : m.ce_intro({ app }),
+  );
+  interface Tile {
+    icon: IconName;
+    bad?: boolean;
+    ok?: boolean;
+    float?: boolean;
+  }
+  interface Primary {
+    label: string;
+    icon?: IconName;
+    busy?: boolean;
+    busyLabel?: string;
+    off?: boolean;
+    onclick?: () => void;
+  }
 
-  const year = new Date().getFullYear();
-
-  let width = $state(1280);
-  const narrow = $derived(width < 520);
-  const showArt = $derived(width >= 1000 && v.loginArt);
-  /** Icon of the graphic's large tile per state. */
-  const artIcon: IconName = $derived(
-    flow.status === 'failed'
-      ? fail.icon
-      : v.ecExpired
-        ? 'ti-link-off'
-        : v.ecAlready
-          ? 'ti-circle-check'
-          : v.ecOk
-            ? 'ti-mail-check'
-            : 'ti-mail',
+  const tile: Tile = $derived(
+    flow.phase === 'confirmed'
+      ? { icon: 'ti-mail-check', ok: true }
+      : flow.phase === 'already'
+        ? { icon: 'ti-check', ok: true }
+        : flow.phase === 'taken'
+          ? { icon: 'ti-mail-x', bad: true }
+          : flow.phase === 'invalid'
+            ? { icon: 'ti-link-off', bad: true }
+            : { icon: 'ti-mail-forward', float: true },
+  );
+  const primary: Primary = $derived(
+    flow.phase === 'check-failed'
+      ? {
+          label: m.ce_retry(),
+          icon: 'ti-refresh',
+          busy: flow.busy,
+          busyLabel: m.ce_checking(),
+          onclick: () => flow.retry(),
+        }
+      : flow.phase === 'checking'
+        ? { label: m.ce_confirm(), icon: 'ti-check', off: true }
+        : flow.phase === 'ask'
+          ? {
+              label: m.ce_confirm(),
+              icon: 'ti-check',
+              busy: flow.busy,
+              busyLabel: m.ce_confirming(),
+              onclick: () => void flow.confirm(),
+            }
+          : done
+            ? { label: m.ce_continue({ app }), onclick: () => void goto(resolve('/')) }
+            : { label: m.ce_profile(), icon: 'ti-user', onclick: () => void goto(resolve('/settings/profile')) },
+  );
+  /** Under the button: the check failed, the lock, or the confirmation failed. */
+  const note = $derived(
+    flow.phase === 'check-failed'
+      ? m.ce_check_failed()
+      : flow.phase === 'checking' && left > 0
+        ? m.ce_locked({ t: waitText(left) })
+        : flow.phase === 'ask' && flow.failed
+          ? m.ce_error()
+          : '',
   );
 </script>
 
-{#snippet address()}
-  <div class="addr">
-    <span class="addr-icon"><Icon name="ti-mail" /></span>
-    <div class="addr-text">
-      <span class="addr-label">{m.ec_new_address()}</span>
-      <span class="addr-value">{v.ecEmail}</span>
-    </div>
-  </div>
+{#snippet introText()}
+  {#if loading}
+    <span class="sk" aria-hidden="true"><span style:width="94%"></span><span style:width="62%"></span></span>
+    <span class="sr-only">{m.ce_checking()}</span>
+  {:else}{intro}{/if}
 {/snippet}
 
-{#snippet goButton()}
-  <button type="button" class="primary" onclick={v.ecGo}>
-    <span>{v.ecBtn}</span>
-    <Icon name="ti-arrow-right" />
-  </button>
-{/snippet}
-
-<div bind:clientWidth={width} use:parallax={showArt} class="confirm-page no-scrollbar" {@attach scrollbar}>
-  {#if showArt}<EmailConfirmArt mail={artIcon} />{/if}
-
-  <div class="column">
-    <header>
-      <div class="brand">
-        <span class="logo"><Logo logo={session.logo} /></span>
-        <span class="name">{session.appName}</span>
+{#snippet fields()}
+  {#if loading}
+    <div class="skbox" aria-hidden="true"></div>
+  {:else if flow.phase === 'ask'}
+    <dl class="box">
+      <div class="addr new">
+        <dt>{m.ce_new()}</dt>
+        <dd>{flow.email}</dd>
       </div>
-      <button
-        type="button"
-        class="mode"
-        onclick={v.tgDark.onClick}
-        aria-label={v.themeDark ? m.theme_light() : m.theme_dark()}
-        title={v.themeDark ? m.theme_light() : m.theme_dark()}
-      >
-        <Icon name={v.themeDark ? 'ti-sun' : 'ti-moon'} />
-      </button>
-    </header>
-
-    <main class:narrow>
-      {#if flow.status === 'failed'}
-        <div class="card">
-          <div role="alert" class="view">
-            <span class="tile soft"><Icon name={fail.icon} /></span>
-            <h1>{fail.title}</h1>
-            <p>{fail.text}</p>
-            <button
-              type="button"
-              class="primary retry"
-              class:locked={fail.locked}
-              aria-disabled={fail.disabled}
-              onclick={() => flow.retry()}
-            >
-              <span class="retry-icon" class:spin={flow.checking}><Icon name={fail.retryIcon} /></span>
-              <span>{fail.retryLabel}</span>
-            </button>
-          </div>
-        </div>
-      {:else if flow.status === 'ready'}
-        <div class="card">
-          {#if v.ecAsk}
-            <div class="view">
-              <span class="tile"><Icon name="ti-mail" /></span>
-              <h1>{m.ec_ask_title()}</h1>
-              <p>{m.ec_ask_text({ app: session.appName })}</p>
-              {@render address()}
-              <button type="button" class="primary" aria-disabled={v.ecBusy} onclick={v.ecDoConfirm}>
-                <Icon name="ti-check" />
-                <span>{m.ec_confirm()}</span>
-              </button>
-              <p class="small">{m.ec_not_me()}</p>
-            </div>
-          {:else if v.ecOk}
-            <div role="status" class="view">
-              <span class="tile"><Icon name="ti-mail-check" /></span>
-              <h1>{m.ec_ok_title()}</h1>
-              <p>{m.ec_ok_text({ app: session.appName })}</p>
-              {@render address()}
-              {@render goButton()}
-            </div>
-          {:else if v.ecExpired}
-            <div class="view">
-              <span class="tile soft"><Icon name="ti-link-off" /></span>
-              <h1>{m.ec_bad_title()}</h1>
-              <p>{m.ec_bad_text()}</p>
-              <p>{v.ecAuthed ? m.ec_bad_authed() : m.ec_bad_guest()}</p>
-              {@render goButton()}
-            </div>
-          {:else if v.ecAlready}
-            <div role="status" class="view">
-              <span class="tile soft"><Icon name="ti-circle-check" /></span>
-              <h1>{m.ec_already_title()}</h1>
-              <p>{m.ec_already_before()}<strong>{v.ecEmail}</strong>{m.ec_already_after()}</p>
-              {@render goButton()}
-            </div>
-          {/if}
-        </div>
-      {:else}
-        <!-- Until the response of the check only the skeleton of the card. -->
-        <div class="card">
-          <div class="sk" role="status" aria-busy="true" aria-label={m.ec_checking()}>
-            <span class="sk-tile" aria-hidden="true"></span>
-            <span class="sk-title" aria-hidden="true"></span>
-            <span class="sk-p1" aria-hidden="true"></span>
-            <span class="sk-p2" aria-hidden="true"></span>
-            <div class="sk-addr" aria-hidden="true">
-              <span class="sk-addr-icon"></span>
-              <div class="sk-addr-text"><span class="sk-addr-l"></span><span class="sk-addr-v"></span></div>
-            </div>
-            <span class="sk-btn" aria-hidden="true"></span>
-            <span class="sk-note" aria-hidden="true"></span>
-          </div>
+      {#if flow.current}
+        <div class="addr old">
+          <dt>{m.ce_old()}</dt>
+          <dd><s>{flow.current}</s></dd>
         </div>
       {/if}
-    </main>
+    </dl>
+  {/if}
+{/snippet}
 
-    <footer>
-      <span>{m.login_copyright({ year, app: session.appName })}</span>
-      {#if session.legal.privacy || session.legal.imprint}
-        <nav>
-          <!-- eslint-disable svelte/no-navigation-without-resolve -- external links of the organization -->
-          {#if session.legal.privacy}<a href={session.legal.privacy} target="_blank" rel="noopener noreferrer">
-              {m.login_privacy()}
-            </a>{/if}
-          {#if session.legal.imprint}<a href={session.legal.imprint} target="_blank" rel="noopener noreferrer">
-              {m.login_imprint()}
-            </a>{/if}
-          <!-- eslint-enable svelte/no-navigation-without-resolve -->
-        </nav>
-      {/if}
-    </footer>
-  </div>
-</div>
+{#snippet after()}
+  {#if note}
+    <div class="note">
+      <MessageBox id="ce-msg" role="alert" text={note} />
+    </div>
+  {/if}
+  {#if flow.phase === 'ask'}<p class="fine">{m.ce_fine()}</p>{/if}
+  {#if dead}
+    <div class="back">
+      <a class="quiet" href={resolve('/login')}>
+        <span class="qi"><Icon name="ti-arrow-left" /></span><span>{m.ce_to_sign_in()}</span>
+      </a>
+    </div>
+  {/if}
+{/snippet}
+
+<!-- A new result is a new screen: the heading gets the focus again. -->
+{#key loading ? 'loading' : flow.phase}
+  <SignInShell
+    docTitle={m.ce_doc_title({ app })}
+    {title}
+    intro={introText}
+    {tile}
+    form={false}
+    center
+    {primary}
+    {reg}
+    {fields}
+    {after}
+  />
+{/key}
 
 <style>
-  .confirm-page {
-    position: relative;
-    height: calc(100dvh - var(--sat) - var(--sab));
-    display: flex;
-    gap: 16px;
-    padding: 16px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    background: var(--cnv);
-    color: var(--fg);
-    font-size: 15px;
-    transition:
-      background-color 300ms,
-      color 300ms;
-  }
-
-  .column {
-    position: relative;
-    z-index: 1;
-    flex: 1 1 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 4px 8px 0;
-  }
-
-  header {
-    min-height: 60px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-  }
-
-  .logo {
-    overflow: hidden;
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-    border-radius: 14px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
-    display: grid;
-    place-items: center;
-    /* fixed value (tile edge) */
-    box-shadow:
-      inset 0 -3px 0 rgba(0, 0, 0, 0.08),
-      var(--sh1);
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
-    transition: background-color 300ms;
-  }
-
-  .name {
-    font-family: var(--font-serif);
-    font-size: 21px;
-    line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .mode {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    color: var(--mfg);
-    font-size: 20px;
-    transition:
-      background-color 220ms,
-      color 220ms;
-  }
-
-  .mode:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  main {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 40px 0;
-  }
-
-  main.narrow {
-    padding: 16px 0;
-  }
-
-  /* Skeleton of the card until the response of the check */
   .sk {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    padding: 8px 0;
+    gap: 9px;
+    margin-top: 6px;
   }
 
-  /* Without specificity: the delays of the single bars below keep their value. */
-  :where(.sk > span, .sk-addr-text span) {
+  .sk > span,
+  .skbox {
     display: block;
-    background: var(--surface2);
-    animation: var(--shim, none);
-  }
-
-  .sk-tile {
-    width: 84px;
-    height: 84px;
-    border-radius: 28px;
-    transform: rotate(-5deg);
-  }
-
-  .sk-title {
-    margin-top: 28px;
-    width: 78%;
-    height: 34px;
-    border-radius: 12px;
-    animation-delay: 100ms;
-  }
-
-  .sk-p1,
-  .sk-p2 {
-    height: 14px;
-    border-radius: 7px;
-  }
-
-  .sk-p1 {
-    margin-top: 16px;
-    width: 92%;
-    animation-delay: 200ms;
-  }
-
-  .sk-p2 {
-    margin-top: 9px;
-    width: 66%;
-    animation-delay: 250ms;
-  }
-
-  .sk-addr {
-    margin-top: 24px;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 64px;
-    padding: 6px 16px 6px 6px;
-    border-radius: 24px;
-    background: var(--surface2);
-  }
-
-  .sk-addr-icon {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 16px;
-    background: var(--surface);
-  }
-
-  .sk-addr-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-  }
-
-  .sk-addr-text span {
-    background: var(--sunken);
-    animation-delay: 300ms;
-  }
-
-  .sk-addr-l {
-    width: 40%;
-    height: 10px;
-    border-radius: 5px;
-  }
-
-  .sk-addr-v {
-    width: 64%;
-    height: 12px;
-    border-radius: 6px;
-  }
-
-  .sk-btn {
-    margin-top: 28px;
-    width: 100%;
-    height: 56px;
     border-radius: 9999px;
-    animation-delay: 400ms;
+    background: var(--sunken);
+    animation: siPulse 1.4s ease-in-out infinite;
   }
 
-  .sk-note {
-    margin-top: 18px;
-    width: 84%;
+  .sk > span {
     height: 12px;
-    border-radius: 6px;
-    animation-delay: 450ms;
   }
 
-  .card {
-    width: 100%;
-    max-width: 480px;
-    padding: 44px 40px 40px;
-    border-radius: 36px;
-    background: var(--surface);
-    box-shadow: var(--sh3);
-    transition:
-      background-color 300ms,
-      box-shadow 300ms;
+  .skbox {
+    margin-top: 24px;
+    height: 112px;
+    border-radius: 22px;
+    background: var(--surface2);
   }
 
-  .narrow .card {
-    padding: 32px 22px 28px;
+  @keyframes siPulse {
+    50% {
+      opacity: 0.55;
+    }
   }
 
-  .view {
+  .box {
+    margin: 22px 0 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding: 8px 0;
-    animation: ecPop 440ms cubic-bezier(0.2, 1.2, 0.3, 1);
-  }
-
-  .tile {
-    width: 84px;
-    height: 84px;
-    border-radius: 28px;
-    background: var(--acc);
-    color: var(--accink);
-    display: grid;
-    place-items: center;
-    font-size: 40px;
-    transform: rotate(-5deg);
-    /* fixed value (tile edge) */
-    box-shadow:
-      inset 0 -4px 0 rgba(0, 0, 0, 0.08),
-      var(--sh2);
-  }
-
-  .tile.soft {
+    gap: 2px;
+    padding: 6px;
+    border-radius: 22px;
     background: var(--surface2);
-    color: var(--deep);
-    box-shadow:
-      inset 0 -4px 0 rgba(0, 0, 0, 0.05),
-      var(--sh1);
-  }
-
-  h1 {
-    margin: 28px 0 0;
-    max-width: 100%;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.15;
-    text-wrap: balance;
-  }
-
-  p {
-    margin: 10px 0 0;
-    max-width: 100%;
-    font-size: 15.5px;
-    line-height: 1.5;
-    color: var(--mfg);
-    text-wrap: pretty;
-  }
-
-  p strong {
-    font-weight: 800;
-    color: var(--fg);
-    overflow-wrap: anywhere;
-  }
-
-  p.small {
-    margin-top: 16px;
-    font-size: 13.5px;
+    transition: background-color 300ms;
   }
 
   .addr {
-    margin-top: 24px;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 64px;
-    padding: 6px 16px 6px 6px;
-    border-radius: 24px;
-    background: var(--surface2);
-    text-align: left;
-  }
-
-  .addr-icon {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 16px;
-    background: var(--surface);
-    display: grid;
-    place-items: center;
-    font-size: 20px;
-    color: var(--mfg);
-  }
-
-  .addr-text {
-    flex: 1;
-    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: 16px;
   }
 
-  .addr-label {
+  .addr.new {
+    background: var(--surface);
+    box-shadow: var(--sh1);
+  }
+
+  dt {
     font-size: 12.5px;
-    font-weight: 700;
+    font-weight: 800;
     color: var(--mfg);
   }
 
-  .addr-value {
-    font-size: 15px;
-    font-weight: 700;
+  dd {
+    margin: 0;
+    font-weight: 800;
     overflow-wrap: anywhere;
   }
 
-  .primary {
-    margin-top: 28px;
-    width: 100%;
-    height: 56px;
-    border-radius: 9999px;
+  .new dd {
+    font-size: 17px;
+  }
+
+  .old dd {
+    font-size: 15px;
+    color: var(--mfg);
+  }
+
+  .note {
+    margin-top: 12px;
+  }
+
+  .fine {
+    margin: 14px 4px 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--mfg);
+    text-align: center;
+    text-wrap: pretty;
+  }
+
+  .back {
+    margin-top: 10px;
     display: flex;
-    align-items: center;
     justify-content: center;
-    gap: 10px;
-    background: var(--acc);
-    color: var(--accink);
-    font-size: 16px;
-    font-weight: 800;
-    /* fixed value (button edge) */
-    box-shadow:
-      inset 0 -3px 0 rgba(0, 0, 0, 0.08),
-      var(--sh1);
-    transition:
-      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
-      box-shadow 220ms,
-      background-color 300ms;
   }
 
-  .primary :global(svg) {
-    width: 19px;
-    height: 19px;
-  }
-
-  /* "Try again": fades in the lockout (429); while it checks or is locked no lift and the default cursor */
-  .primary.retry {
-    transition:
-      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
-      box-shadow 220ms,
-      background-color 300ms,
-      opacity 220ms;
-  }
-
-  .primary.retry[aria-disabled='true'] {
-    cursor: default;
-    --htf: none;
-    /* fixed value (button edge) */
-    --hsh: inset 0 -3px 0 rgba(0, 0, 0, 0.08), var(--sh1);
-  }
-
-  .primary.locked {
-    opacity: 0.55;
-  }
-
-  .retry-icon {
-    display: grid;
-  }
-
-  .retry-icon.spin {
-    animation: ecSpin 800ms linear infinite;
-  }
-
-  @keyframes ecSpin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  .primary:hover {
-    transform: var(--htf, translateY(-2px));
-    /* fixed value (button edge) */
-    box-shadow: var(--hsh, inset 0 -3px 0 rgba(0, 0, 0, 0.08), var(--sh2));
-  }
-
-  .primary:active {
-    transform: scale(0.98);
-  }
-
-  footer {
-    display: flex;
-    flex-wrap: wrap;
+  .quiet {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px 20px;
-    padding: 10px 4px 6px;
-    font-size: 13px;
-    color: var(--mfg);
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 9999px;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--deep);
+    transition: background-color 220ms;
   }
 
-  footer nav {
-    display: flex;
-    gap: 18px;
+  :global([data-input='mouse']) .quiet:hover,
+  .quiet:active {
+    background: var(--hov);
   }
 
-  footer a {
-    color: var(--mfg);
-    font-weight: 600;
+  .qi {
+    display: grid;
+    flex-shrink: 0;
+    font-size: 17px;
   }
 
-  footer a:hover {
-    color: var(--fg);
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  @keyframes ecPop {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.94);
-    }
-    to {
-      opacity: 1;
-      transform: none;
+  @media (prefers-reduced-motion: reduce) {
+    .sk > span,
+    .skbox {
+      animation: none;
     }
   }
 </style>
