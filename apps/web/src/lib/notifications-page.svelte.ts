@@ -94,9 +94,7 @@ export function pauseEnd(k: PauseFor, now: number, tz: string): number {
 
 /** Until when, as the page says it: "tomorrow, 08:00" for the next morning, else the time. */
 export function pauseText(until: number, now: number, tz: string): string {
-  return until === tomorrowAt(now, PAUSE_HOUR, tz)
-    ? m.nt_tomorrow({ t: formatTime(until) })
-    : formatTime(until);
+  return until === tomorrowAt(now, PAUSE_HOUR, tz) ? m.nt_tomorrow({ t: formatTime(until) }) : formatTime(until);
 }
 
 /** The end of a running pause, or `null`. */

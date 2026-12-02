@@ -98,7 +98,7 @@ export interface Settings {
   undo_delay: UndoDelay;
   shortcuts: boolean;
   developer: boolean;
-  /** Notifications by email (Account › Notifications). */
+  /** Notifications by email (Settings › Notifications). */
   email_digest: EmailDigest;
   /** No email and push (but security) from `quiet_from` to `quiet_to` in the account's time zone. */
   quiet_hours: boolean;
@@ -197,7 +197,8 @@ export function knownSettings(settings: Partial<Record<keyof Settings, unknown>>
   const { email_digest, quiet_hours, quiet_from, quiet_to, quiet_weekend, bell, pause_until } = settings;
   if (EMAIL_DIGESTS.includes(email_digest as EmailDigest)) known.email_digest = email_digest as EmailDigest;
   if (typeof quiet_hours === 'boolean') known.quiet_hours = quiet_hours;
-  if (typeof quiet_from === 'string' && (QUIET_FROM as readonly string[]).includes(quiet_from)) known.quiet_from = quiet_from;
+  if (typeof quiet_from === 'string' && (QUIET_FROM as readonly string[]).includes(quiet_from))
+    known.quiet_from = quiet_from;
   if (typeof quiet_to === 'string' && (QUIET_TO as readonly string[]).includes(quiet_to)) known.quiet_to = quiet_to;
   if (quiet_weekend === 'night' || quiet_weekend === 'day') known.quiet_weekend = quiet_weekend;
   if (typeof bell === 'boolean') known.bell = bell;

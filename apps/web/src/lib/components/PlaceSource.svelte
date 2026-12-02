@@ -1,5 +1,5 @@
 <!--
-  Credit for the places from GeoIP below the signed-in devices (Account › Security) and the audit log
+  Credit for the places from GeoIP below the signed-in devices (Settings › Security) and the audit log
   (`#lib/place-source.ts`): "IP geolocation by DB-IP" with a link to each database's maker.
 -->
 <script lang="ts">

@@ -93,7 +93,15 @@ function settingsTitle(keys: string[]): { icon: IconName; title: string } {
   if (only === 'mode') return { icon: 'ti-palette', title: m.log_ev_mode() };
   if (only === 'lang') return { icon: 'ti-language', title: m.log_ev_lang() };
   const appearance = ['mode', 'accent', 'font_size', 'density', 'animations'];
-  const notifications = ['email_digest', 'quiet_hours', 'quiet_from', 'quiet_to', 'quiet_weekend', 'bell', 'pause_until'];
+  const notifications = [
+    'email_digest',
+    'quiet_hours',
+    'quiet_from',
+    'quiet_to',
+    'quiet_weekend',
+    'bell',
+    'pause_until',
+  ];
   if (keys.length && keys.every((k) => appearance.includes(k)))
     return { icon: 'ti-palette', title: m.log_ev_appearance() };
   if (keys.length && keys.every((k) => notifications.includes(k)))
@@ -228,7 +236,12 @@ export function logTime(at: number, now: number, tz = prefs.values.time_zone, la
 }
 
 /** The card an entry belongs to: the last seven days, otherwise its month. */
-export function periodOf(at: number, now: number, lang = prefs.lang, tz = prefs.values.time_zone): { key: string; title: string } {
+export function periodOf(
+  at: number,
+  now: number,
+  lang = prefs.lang,
+  tz = prefs.values.time_zone,
+): { key: string; title: string } {
   if (now - at < 7 * DAY) return { key: 'w', title: m.log_last_7() };
   let zone = tz;
   try {
@@ -271,9 +284,9 @@ export function baseOf(entries: LogEntry[], f: LogFilter, now: number): LogEntry
 
 /** The devices the entries name, newest first, once each. */
 export function devicesOf(entries: LogEntry[]): LogDevice[] {
-  const seen = new Map<string, LogDevice>();
-  for (const e of entries) if (e.device && !seen.has(e.device.key)) seen.set(e.device.key, e.device);
-  return [...seen.values()];
+  const seen: LogDevice[] = [];
+  for (const e of entries) if (e.device && !seen.some((d) => d.key === e.device?.key)) seen.push(e.device);
+  return seen;
 }
 
 export function isFiltered(f: LogFilter): boolean {

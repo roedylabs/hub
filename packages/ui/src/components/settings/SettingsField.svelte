@@ -124,8 +124,10 @@
         class="eye"
         aria-label={shown ? t.hide() : t.show()}
         aria-pressed={shown}
-        onclick={() => (shown = !shown)}><Icon name={shown ? 'ti-eye-off' : 'ti-eye'} /></button
+        onclick={() => (shown = !shown)}
       >
+        <Icon name={shown ? 'ti-eye-off' : 'ti-eye'} />
+      </button>
     {/if}
   </div>
   {#if hint}<span id="{id}-h" class="hint">{hint}</span>{/if}

@@ -297,7 +297,7 @@ describe('page sign-in, password', () => {
   });
 
   it("leads a fresh sign-in back to `next` itself, the hub's pages in the web app", async () => {
-    page.url = new URL('http://localhost/login?reauth=1&next=%2Faccount%2Fsecurity');
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
     session.user = SESSION.user;
     mockApi({
       'POST auth/login': [{ body: { status: 'ok', user: ME } }],

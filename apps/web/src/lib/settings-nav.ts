@@ -143,8 +143,7 @@ export const NO_ACCOUNT_PATH = '/settings/no-account';
  */
 export function sectionOf(path: string): PanelSection | null {
   if (within(path, '/admin')) return 'admin';
-  if (within(path, '/settings') && !within(path, NO_ACCOUNT_PATH))
-    return 'account';
+  if (within(path, '/settings') && !within(path, NO_ACCOUNT_PATH)) return 'account';
   return null;
 }
 

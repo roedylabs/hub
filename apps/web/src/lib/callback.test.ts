@@ -66,7 +66,10 @@ describe('Return from the sign-in page', () => {
     const { f } = flow();
     const api = mockApi({
       'POST stalwart/sign-in/complete': [
-        { status: 422, body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/settings/accounts/new' } },
+        {
+          status: 422,
+          body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/settings/accounts/new' },
+        },
       ],
     });
     await f.run(at('state=s&error=access_denied'));

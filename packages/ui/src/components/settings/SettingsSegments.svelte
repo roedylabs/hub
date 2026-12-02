@@ -34,8 +34,10 @@
       tabindex={o.value === value ? 0 : -1}
       onclick={() => {
         if (o.value !== value) onchange(o.value);
-      }}>{o.label}</button
+      }}
     >
+      {o.label}
+    </button>
   {/each}
 </div>
 

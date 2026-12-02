@@ -1,4 +1,4 @@
-//! Changing the own email address (Account › Profile and the "Confirm email
+//! Changing the own email address (Settings › Profile and the "Confirm email
 //! address" page).
 //!
 //! - Request via `PATCH auth/me` with the new address, password and, with

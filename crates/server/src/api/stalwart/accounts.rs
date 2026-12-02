@@ -1,4 +1,4 @@
-//! Users' Stalwart accounts (Account › Accounts), shared by every app.
+//! Users' Stalwart accounts (Settings › Email accounts), shared by every app.
 //!
 //! For the apps (contract § 6.1):
 //!

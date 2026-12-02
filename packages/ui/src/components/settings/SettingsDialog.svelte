@@ -61,7 +61,8 @@
 </script>
 
 <div class="layer" class:mob={isMobile}>
-  <button type="button" class="scrim" data-scrim tabindex="-1" aria-hidden="true" onclick={() => !busy && oncancel()}></button>
+  <button type="button" class="scrim" data-scrim tabindex="-1" aria-hidden="true" onclick={() => !busy && oncancel()}
+  ></button>
   <div
     bind:this={box}
     class="dlg"
@@ -93,8 +94,8 @@
     {/if}
     <div class="btns">
       {#snippet cancel()}
-        <span class="cwrap"
-          ><SettingsButton
+        <span class="cwrap">
+          <SettingsButton
             id="st-dlg-c"
             label={t.cancel()}
             tone="quiet"
@@ -102,8 +103,8 @@
             height={isMobile ? 52 : 48}
             {isMobile}
             onclick={oncancel}
-          /></span
-        >
+          />
+        </span>
       {/snippet}
       {#if !isMobile}{@render cancel()}{/if}
       <SettingsButton

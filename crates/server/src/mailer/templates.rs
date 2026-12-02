@@ -472,7 +472,7 @@ pub struct SecurityPassword<'a> {
     pub name: &'a str,
     pub device: &'a str,
     /// Newly set via the link from "Reset password": all devices are
-    /// already signed out, own advice and button to Account › Security.
+    /// already signed out, own advice and button to Settings › Security.
     /// Otherwise the advice goes via "Forgot password" (signs out all
     /// devices without a code), the button to `/login/forgot`.
     pub reset: bool,
@@ -503,7 +503,7 @@ pub struct SecurityEmail<'a> {
 pub struct SecurityTotpAdded<'a> {
     pub to: &'a str,
     pub name: &'a str,
-    /// Name of the app as in Account › Security.
+    /// Name of the app as in Settings › Security.
     pub app: &'a str,
     /// The first app: multi-factor is thereby on, removing it
     /// and changing the password require a code from exactly this app – the advice
@@ -596,13 +596,13 @@ struct SecurityView<'a> {
     link: String,
 }
 
-/// Account › Security.
+/// Settings › Security.
 const SECURITY_PATH: &str = "/settings/security";
 /// "Forgot password": signs out all devices without a code.
 const FORGOT_PATH: &str = "/login/forgot";
 
 impl<'a> SecurityView<'a> {
-    /// With the button to Account › Security.
+    /// With the button to Settings › Security.
     fn new(
         ctx: &Context<'_>,
         name: &str,

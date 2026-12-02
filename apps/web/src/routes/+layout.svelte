@@ -645,7 +645,7 @@
           label={m.shell_settings()}
           backLabel={m.shell_back_home()}
           homeHref={HOME}
-          goHome={(event) => {
+          goHome={(event: MouseEvent) => {
             event.preventDefault();
             back(HOME);
           }}
@@ -656,7 +656,7 @@
           title={barTitle}
           backLabel={panelList ? m.shell_back_home() : m.settings_back_list()}
           backHref={panelList ? HOME : null}
-          onback={(event) => {
+          onback={(event: MouseEvent) => {
             event.preventDefault();
             panelBack();
           }}
@@ -678,7 +678,7 @@
               bg: avatar.bg,
               fg: avatar.fg,
               href: resolve('/settings/profile'),
-              onclick: (event) => {
+              onclick: (event: MouseEvent) => {
                 event.preventDefault();
                 go(resolve('/settings/profile'));
               },

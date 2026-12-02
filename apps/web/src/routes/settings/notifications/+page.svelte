@@ -21,7 +21,6 @@
   import { resolve } from '$app/paths';
   import {
     clockLabel,
-    formatTime,
     Icon,
     SettingsButton,
     SettingsCard,
@@ -124,6 +123,12 @@
     focusSoon('st-b-pause', 0);
   }
 
+  /** "Change address": the profile with its email form open. */
+  function toAddress() {
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the resolved profile with `?change=email`
+    void goto(`${resolve('/settings/profile')}?change=email`);
+  }
+
   function resume() {
     set({ pause_until: null }, m.nt_resumed(), 'ti-bell-ringing');
   }
@@ -177,7 +182,9 @@
   }
 
   const hub = $derived(p.sources.find((s) => s.app === null)?.topics ?? []);
-  const apps = $derived(p.sources.filter((s): s is NotificationSource & { app: NonNullable<NotificationSource['app']> } => !!s.app));
+  const apps = $derived(
+    p.sources.filter((s): s is NotificationSource & { app: NonNullable<NotificationSource['app']> } => !!s.app),
+  );
   const tables = $derived.by((): Table[] => {
     const own = hub.filter((t) => !ADMIN_TOPICS.includes(t.id));
     const admin = hub.filter((t) => ADMIN_TOPICS.includes(t.id));
@@ -204,12 +211,12 @@
             },
           ]
         : []),
-      ...apps.map((s) => ({
+      ...apps.map((s): Table => ({
         key: `app-${s.app.slug}`,
         slug: s.app.slug,
         title: s.app.name,
         desc: m.nt_app_desc({ app: s.app.name }),
-        tile: { icon: 'ti-apps' as IconName, img: s.app.icon, bg: 'var(--surface)', fg: 'var(--mfg)' },
+        tile: { icon: 'ti-apps', img: s.app.icon, bg: 'var(--surface)', fg: 'var(--mfg)' },
         topics: s.topics,
         admin: false,
       })),
@@ -360,9 +367,7 @@
             },
           ]
         : []}
-      tile={bellOn
-        ? { icon: 'ti-bell' }
-        : { icon: 'ti-bell-off', bg: 'var(--sunken)', fg: 'var(--mfg)', rotate: 0 }}
+      tile={bellOn ? { icon: 'ti-bell' } : { icon: 'ti-bell-off', bg: 'var(--sunken)', fg: 'var(--mfg)', rotate: 0 }}
       {isMobile}
     >
       {#snippet controls()}
@@ -397,14 +402,7 @@
           {isMobile}
           onclick={() => void test.send(addr)}
         />
-        <SettingsButton
-          label={m.nt_addr_edit()}
-          tone="tok"
-          icon="ti-pencil"
-          iconOnly
-          {isMobile}
-          onclick={() => void goto(`${resolve('/settings/profile')}?change=email`)}
-        />
+        <SettingsButton label={m.nt_addr_edit()} tone="tok" icon="ti-pencil" iconOnly {isMobile} onclick={toAddress} />
       {/snippet}
       {#snippet editor()}
         <SettingsChoices
@@ -416,7 +414,7 @@
             { value: 'daily', label: m.nt_digest_daily({ t: hm('07:00') }) },
             { value: 'weekly', label: m.nt_digest_weekly({ t: hm('07:00') }) },
           ]}
-          onchange={(k) => set({ email_digest: k as Settings['email_digest'] })}
+          onchange={(k: string) => set({ email_digest: k as Settings['email_digest'] })}
         />
       {/snippet}
     </SettingsRow>
@@ -540,7 +538,7 @@
               { value: '3', label: m.nt_pause_3() },
               { value: 'tom', label: m.nt_pause_tom({ t: hm('08:00') }) },
             ]}
-            onchange={(k) => (pauseFor = k as PauseFor)}
+            onchange={(k: string) => (pauseFor = k as PauseFor)}
           />
           <div class="btns">
             <SettingsButton
@@ -583,14 +581,14 @@
           label={m.nt_quiet_from()}
           value={v.quiet_from}
           options={QUIET_FROM.map((t) => ({ value: t, label: hm(t) }))}
-          onchange={(k) => set({ quiet_from: k })}
+          onchange={(k: string) => set({ quiet_from: k })}
         />
         <SettingsChoices
           id="st-c-qto"
           label={m.nt_quiet_to()}
           value={v.quiet_to}
           options={QUIET_TO.map((t) => ({ value: t, label: hm(t) }))}
-          onchange={(k) => set({ quiet_to: k })}
+          onchange={(k: string) => set({ quiet_to: k })}
         />
         <SettingsChoices
           id="st-c-qwe"
@@ -600,7 +598,7 @@
             { value: 'night', label: m.nt_quiet_night() },
             { value: 'day', label: m.nt_quiet_day() },
           ]}
-          onchange={(k) => set({ quiet_weekend: k as Settings['quiet_weekend'] })}
+          onchange={(k: string) => set({ quiet_weekend: k as Settings['quiet_weekend'] })}
         />
       {/snippet}
     </SettingsRow>

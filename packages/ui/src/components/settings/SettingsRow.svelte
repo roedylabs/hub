@@ -158,9 +158,9 @@
             style:box-shadow={t.shadow}
             style:transform="rotate({t.rotate}deg)"
           >
-            {#if tile.img}<img src={tile.img} alt="" />{:else if tile.text}<span>{tile.text}</span>{:else if tile.icon}<Icon
-                name={tile.icon}
-              />{/if}
+            {#if tile.img}<img src={tile.img} alt="" />{:else if tile.text}<span>
+                {tile.text}
+              </span>{:else if tile.icon}<Icon name={tile.icon} />{/if}
           </span>
         {/if}
         <div class="text">
@@ -172,8 +172,10 @@
               class:mono={labelStyle === 'mono'}
               class:dots={labelStyle === 'dots'}
               style:font-size="{fs}px"
-              style:font-weight={fw}>{label}</span
+              style:font-weight={fw}
             >
+              {label}
+            </span>
             {#if chips.length}<SettingsChips {chips} />{/if}
           </div>
           {#if desc}<span id={did} class="desc">{desc}</span>{/if}

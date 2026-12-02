@@ -53,6 +53,8 @@
     /** Inner spacing of the box: `rows` (6 px), `tiles` (value tiles: 6 px 14 px 14 px on the desktop), `none`. */
     pad?: 'rows' | 'tiles' | 'none' | undefined;
     foot?: string | undefined;
+    /** Under the box, above the foot note: a credit (where the devices' places come from). */
+    credit?: Snippet | undefined;
     /** Position on the page: the cards come in one after another. */
     index?: number | undefined;
     isMobile: boolean;
@@ -71,6 +73,7 @@
     bare = false,
     pad = 'rows',
     foot,
+    credit,
     index = 0,
     isMobile,
     children,
@@ -86,23 +89,26 @@
 {:else}
   <section class="card" class:mob={isMobile} class:danger aria-labelledby={hid} style:animation-delay={delay}>
     <div class="head">
-      {#if tile}<span class="htile" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}
-          >{#if tile.img}<img src={tile.img} alt="" />{:else}<Icon name={tile.icon} />{/if}</span
-        >{/if}
+      {#if tile}<span class="htile" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}>
+          {#if tile.img}<img src={tile.img} alt="" />{:else}<Icon name={tile.icon} />{/if}
+        </span>{/if}
       <div class="htext">
         <h2 id={hid}>{title}</h2>
         {#if desc}<p>{desc}</p>{/if}
       </div>
       {#if head}<div class="hbtns">{@render head()}</div>{/if}
       {#if pill}
-        <span class="pill" style:background={pill.bg ?? 'var(--accsoft)'} style:color={pill.fg ?? 'var(--deep)'}
-          ><Icon name={pill.icon} />{pill.label}</span
-        >
+        <span class="pill" style:background={pill.bg ?? 'var(--accsoft)'} style:color={pill.fg ?? 'var(--deep)'}>
+          <Icon name={pill.icon} />{pill.label}
+        </span>
       {/if}
     </div>
     <div class="box" style:padding>
       {#if banner}
-        <div class="banner {banner.tone}" role={banner.tone === 'err' ? 'alert' : banner.tone === 'info' ? 'status' : 'note'}>
+        <div
+          class="banner {banner.tone}"
+          role={banner.tone === 'err' ? 'alert' : banner.tone === 'info' ? 'status' : 'note'}
+        >
           <span class="btile"><Icon name={banner.icon} /></span>
           <div class="btext">
             <span class="btitle">{banner.title}</span>
@@ -113,6 +119,7 @@
       {/if}
       {@render children?.()}
     </div>
+    {#if credit}<div class="credit">{@render credit()}</div>{/if}
     {#if foot}<p class="foot">{foot}</p>{/if}
   </section>
 {/if}
@@ -224,6 +231,25 @@
     flex-direction: column;
     border-radius: 20px;
     transition: background-color 300ms;
+  }
+
+  .credit {
+    margin: 4px 22px 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--mfg);
+  }
+
+  .mob .credit {
+    margin: 8px 8px 0;
+  }
+
+  .credit :global(p) {
+    margin: 0;
+  }
+
+  .credit + .foot {
+    margin-top: 4px;
   }
 
   .foot {

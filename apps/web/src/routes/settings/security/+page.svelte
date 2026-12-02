@@ -134,8 +134,17 @@
   />
 {/snippet}
 
+{#snippet placeCredit()}<PlaceSourceCredit sources={s.placeSources} />{/snippet}
+
 {#snippet failed()}
-  <SettingsEmpty icon="ti-cloud-off" tone="var(--danger)" title={m.sec_load_failed()} text={m.prof_load_failed_text()} alert {isMobile}>
+  <SettingsEmpty
+    icon="ti-cloud-off"
+    tone="var(--danger)"
+    title={m.sec_load_failed()}
+    text={m.prof_load_failed_text()}
+    alert
+    {isMobile}
+  >
     {#snippet actions()}
       <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
     {/snippet}
@@ -149,7 +158,7 @@
     codeLabel={m.sec_code()}
     apps={codeApps}
     appId={s.codeAppId ?? ''}
-    onapp={(a) => (s.codeApp = a)}
+    onapp={(a: string) => (s.codeApp = a)}
     {value}
     oninput={set}
     {error}
@@ -164,7 +173,11 @@
       id="guard"
       eyebrow={m.sec_eyebrow({ app })}
       title={tone === 'ok' ? m.sec_ok_title() : tone === 'warn' ? m.sec_warn_title() : m.sec_low_title()}
-      text={tone === 'ok' ? m.sec_ok_text() : tone === 'warn' ? m.sec_warn_text() : m.sec_low_text({ n: codesLeft ?? 0 })}
+      text={tone === 'ok'
+        ? m.sec_ok_text()
+        : tone === 'warn'
+          ? m.sec_warn_text()
+          : m.sec_low_text({ n: codesLeft ?? 0 })}
       tile={tone === 'ok'
         ? { icon: 'ti-shield-check', bg: 'var(--sage)', fg: 'var(--sage-ink)' }
         : { icon: tone === 'warn' ? 'ti-shield-plus' : 'ti-lifebuoy', bg: 'var(--acc)', fg: 'var(--accink)' }}
@@ -260,7 +273,7 @@
             type="password"
             autocomplete="new-password"
             value={s.pwNew}
-            oninput={(v) => s.setPw('pwNew', v)}
+            oninput={(v: string) => s.setPw('pwNew', v)}
             {rules}
             error={s.pwErr.nw}
             onenter={() => void s.changePassword()}
@@ -272,7 +285,7 @@
             type="password"
             autocomplete="new-password"
             value={s.pwConf}
-            oninput={(v) => s.setPw('pwConf', v)}
+            oninput={(v: string) => s.setPw('pwConf', v)}
             error={s.pwErr.nw2}
             onenter={() => void s.changePassword()}
             {isMobile}
@@ -283,7 +296,7 @@
             type="password"
             autocomplete="current-password"
             value={s.pwCur}
-            oninput={(v) => s.setPw('pwCur', v)}
+            oninput={(v: string) => s.setPw('pwCur', v)}
             error={s.pwErr.cur}
             span
             link={{ label: m.sec_forgot(), href: resolve('/login/forgot') }}
@@ -291,7 +304,13 @@
             {isMobile}
           />
           {#if mfaOn}
-            {@render codeFields('st-f-pwcode', s.pwOtp, (v) => s.setPwOtp(v), s.pwErr.code, () => void s.changePassword())}
+            {@render codeFields(
+              'st-f-pwcode',
+              s.pwOtp,
+              (v) => s.setPwOtp(v),
+              s.pwErr.code,
+              () => void s.changePassword(),
+            )}
           {/if}
         </div>
         <div class="btns">
@@ -328,7 +347,12 @@
       ? { icon: 'ti-shield-check', bg: 'var(--sage)', fg: 'var(--sage-ink)' }
       : { icon: 'ti-shield-off', bg: 'var(--errsoft)', fg: 'var(--errfg)' }}
     pill={mfaOn
-      ? { label: m.sec_on(), icon: 'ti-circle-check', bg: 'color-mix(in oklab, var(--sage) 18%, var(--surface))', fg: 'var(--okfg)' }
+      ? {
+          label: m.sec_on(),
+          icon: 'ti-circle-check',
+          bg: 'color-mix(in oklab, var(--sage) 18%, var(--surface))',
+          fg: 'var(--okfg)',
+        }
       : { label: m.sec_off(), icon: 'ti-alert-circle', bg: 'var(--errsoft)', fg: 'var(--errfg)' }}
     pad="tiles"
     {isMobile}
@@ -371,13 +395,19 @@
               type="password"
               autocomplete="current-password"
               value={s.tPw}
-              oninput={(v) => s.setTPw(v)}
+              oninput={(v: string) => s.setTPw(v)}
               error={s.tErr.pw}
               span
               onenter={() => void s.confirmTotp()}
               {isMobile}
             />
-            {@render codeFields('st-f-rmcode', s.tCode, (v) => s.setTCode(v), s.tErr.code, () => void s.confirmTotp())}
+            {@render codeFields(
+              'st-f-rmcode',
+              s.tCode,
+              (v) => s.setTCode(v),
+              s.tErr.code,
+              () => void s.confirmTotp(),
+            )}
           </div>
           <div class="btns">
             <SettingsButton
@@ -416,9 +446,14 @@
           <div class="qrbox" class:col={isMobile}>
             <span class="qr">
               {#if s.qr}
-                <svg viewBox="0 0 {s.qr.size} {s.qr.size}" shape-rendering="crispEdges" aria-label={m.sec_qr_alt()} role="img"
-                  ><path d={s.qr.d} /></svg
+                <svg
+                  viewBox="0 0 {s.qr.size} {s.qr.size}"
+                  shape-rendering="crispEdges"
+                  aria-label={m.sec_qr_alt()}
+                  role="img"
                 >
+                  <path d={s.qr.d} />
+                </svg>
               {:else}
                 <span class="spin"><Icon name="ti-loader-2" /></span>
               {/if}
@@ -447,7 +482,7 @@
               label={m.sec_add_name()}
               placeholder={m.sec_add_name_ph()}
               value={s.tName}
-              oninput={(v) => s.setTName(v)}
+              oninput={(v: string) => s.setTName(v)}
               maxlength={MAX_APP_NAME}
               error={s.tErr.name}
               span
@@ -460,7 +495,7 @@
               type="password"
               autocomplete="current-password"
               value={s.tPw}
-              oninput={(v) => s.setTPw(v)}
+              oninput={(v: string) => s.setTPw(v)}
               error={s.tErr.pw}
               span
               onenter={() => void s.confirmTotp()}
@@ -474,7 +509,7 @@
               maxlength={6}
               mono
               value={s.tCode}
-              oninput={(v) => s.setTCode(v)}
+              oninput={(v: string) => s.setTCode(v)}
               error={s.tErr.code}
               span
               onenter={() => void s.confirmTotp()}
@@ -485,7 +520,13 @@
           <div class="btns">
             <SettingsButton label={m.sec_cancel()} tone="ghost" {isMobile} onclick={() => s.cancelTotp()} />
             {#if s.tStale}
-              <SettingsButton label={m.sec_start_over()} tone="primary" icon="ti-refresh" {isMobile} onclick={() => s.restartApp()} />
+              <SettingsButton
+                label={m.sec_start_over()}
+                tone="primary"
+                icon="ti-refresh"
+                {isMobile}
+                onclick={() => s.restartApp()}
+              />
             {:else}
               <SettingsButton
                 label={m.sec_add()}
@@ -509,12 +550,18 @@
         size={15}
         desc={mfaOn ? m.sec_add_desc() : m.sec_mfa_none_desc()}
         tile={mfaOn
-          ? { icon: 'ti-plus', bg: 'transparent', fg: 'var(--deep)', shadow: 'inset 0 0 0 1.5px var(--bdhi)', rotate: 0 }
+          ? {
+              icon: 'ti-plus',
+              bg: 'transparent',
+              fg: 'var(--deep)',
+              shadow: 'inset 0 0 0 1.5px var(--bdhi)',
+              rotate: 0,
+            }
           : { icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
         nav={{
           href: '#',
           label: m.sec_mfa_add(),
-          onclick: (e) => {
+          onclick: (e: MouseEvent) => {
             e.preventDefault();
             void s.addApp();
             focusSoon('st-f-addname');
@@ -603,13 +650,19 @@
               type="password"
               autocomplete="current-password"
               value={s.rcPw}
-              oninput={(v) => s.setRcPw(v)}
+              oninput={(v: string) => s.setRcPw(v)}
               error={s.rcErr.pw}
               span
               onenter={() => void s.regenerate()}
               {isMobile}
             />
-            {@render codeFields('st-f-cdcode', s.rcCode, (v) => s.setRcCode(v), s.rcErr.code, () => void s.regenerate())}
+            {@render codeFields(
+              'st-f-cdcode',
+              s.rcCode,
+              (v) => s.setRcCode(v),
+              s.rcErr.code,
+              () => void s.regenerate(),
+            )}
           </div>
           {#if s.rcLocked}<span class="msg" role="alert"><Icon name="ti-lock" />{s.rcLocked}</span>{/if}
           <div class="btns">
@@ -646,6 +699,7 @@
     tile={{ icon: 'ti-devices', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }}
     pad="tiles"
     foot={m.sec_dev_foot()}
+    credit={s.placeSources.length ? placeCredit : undefined}
     {isMobile}
   >
     {#snippet head()}
@@ -669,9 +723,18 @@
         last={i === sessions.length - 1}
         label={d.device}
         chips={d.current ? [{ label: m.sec_this_dev(), tone: 'ok', icon: 'ti-circle-check' }] : []}
-        desc={d.ip ? (d.place ? m.sec_dev_where({ place: d.place, ip: d.ip }) : m.sec_dev_ip({ ip: d.ip })) : (d.place ?? '')}
-        desc2={(d.current ? m.sec_active_now() : n === 0 ? ago(Date.parse(d.last_seen_at), now) : n === 1 ? m.sec_active_day() : m.sec_active_n({ n })) +
-          ` · ${m.sec_dev_since({ d: date(d.created_at) })}`}
+        desc={d.ip
+          ? d.place
+            ? m.sec_dev_where({ place: d.place, ip: d.ip })
+            : m.sec_dev_ip({ ip: d.ip })
+          : (d.place ?? '')}
+        desc2={(d.current
+          ? m.sec_active_now()
+          : n === 0
+            ? ago(Date.parse(d.last_seen_at), now)
+            : n === 1
+              ? m.sec_active_day()
+              : m.sec_active_n({ n })) + ` · ${m.sec_dev_since({ d: date(d.created_at) })}`}
         tile={{
           icon: DEVICE_ICON[d.device_type] ?? 'ti-device-desktop',
           bg: d.current ? undefined : 'var(--sunken)',
@@ -694,7 +757,6 @@
         {/snippet}
       </SettingsRow>
     {/each}
-    {#if s.placeSources.length}<div class="credit"><PlaceSourceCredit sources={s.placeSources} /></div>{/if}
   </SettingsCard>
 {/snippet}
 
@@ -739,7 +801,13 @@
   </SettingsCard>
 {/snippet}
 
-<SettingsPage title={m.nav_security()} lead={m.nav_security_desc()} cards={slots} busy={s.status === 'loading'} {isMobile} />
+<SettingsPage
+  title={m.nav_security()}
+  lead={m.nav_security_desc()}
+  cards={slots}
+  busy={s.status === 'loading'}
+  {isMobile}
+/>
 
 <style>
   .note {
@@ -944,9 +1012,5 @@
     font-family: var(--font-mono);
     font-size: 15px;
     letter-spacing: 0.06em;
-  }
-
-  .credit {
-    padding: 8px 8px 0;
   }
 </style>

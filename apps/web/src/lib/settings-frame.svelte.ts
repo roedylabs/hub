@@ -5,13 +5,7 @@
  * a sign-in. Multi-factor and the email accounts come from the server when
  * the settings open (`load`); the rest from the session and the settings.
  */
-import {
-  api,
-  formatTime,
-  type SettingsNavGroup,
-  type SettingsNavRow,
-  type StalwartAccount,
-} from '@roedy/ui';
+import { api, formatTime, type SettingsNavGroup, type SettingsNavRow, type StalwartAccount } from '@roedy/ui';
 import { accentLabel, modeLabel } from '#lib/appearance.ts';
 import { langName } from '#lib/language.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -87,7 +81,8 @@ export function settingsSubs(input: SubInput): Record<string, string> {
           : n === 1
             ? m.settings_sub_accounts_one()
             : m.settings_sub_accounts_many({ n })) + (needs ? ` · ${m.settings_sub_sign_in({ n: needs })}` : '');
-  const accent = v.accent && !v.accent.startsWith('#') ? accentLabel(v.accent as Parameters<typeof accentLabel>[0]) : '';
+  const accent =
+    v.accent && !v.accent.startsWith('#') ? accentLabel(v.accent as Parameters<typeof accentLabel>[0]) : '';
   return {
     profile: `${input.name} · ${input.email}`,
     security: input.mfa === null ? '' : input.mfa ? m.settings_sub_mfa_on() : m.settings_sub_mfa_off(),

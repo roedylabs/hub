@@ -32,14 +32,22 @@
     <span class="glabel" class:first={gi === 0}>{group.label}</span>
     <div class="rows">
       {#each group.rows as row (row.id)}
-        <a class="item" class:on={row.current} href={row.href} aria-current={row.current ? 'page' : undefined} onclick={row.onclick}>
+        <a
+          class="item"
+          class:on={row.current}
+          href={row.href}
+          aria-current={row.current ? 'page' : undefined}
+          onclick={row.onclick}
+        >
           <span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>
           <span class="lbl">{row.label}</span>
-          {#if row.badge}<span class="badge"
-              ><span aria-hidden={row.badgeLabel ? 'true' : undefined}>{row.badge}</span>{#if row.badgeLabel}<span
-                  class="sr-only">{row.badgeLabel}</span
-                >{/if}</span
-            >{/if}
+          {#if row.badge}<span class="badge">
+              <span aria-hidden={row.badgeLabel ? 'true' : undefined}>{row.badge}</span>{#if row.badgeLabel}<span
+                  class="sr-only"
+                >
+                  {row.badgeLabel}
+                </span>{/if}
+            </span>{/if}
         </a>
       {/each}
     </div>

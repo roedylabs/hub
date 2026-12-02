@@ -85,7 +85,9 @@
     aria-labelledby="{labelledby} {id}-v"
     onclick={toggle}
   >
-    <span id="{id}-v" class="val">{current?.label}</span><span class="sel" aria-hidden="true"><Icon name="ti-selector" /></span>
+    <span id="{id}-v" class="val">{current?.label}</span><span class="sel" aria-hidden="true">
+      <Icon name="ti-selector" />
+    </span>
   </button>
   {#if open}
     <div bind:this={list} class="list" role="listbox" aria-labelledby={labelledby} tabindex="-1">
@@ -101,8 +103,12 @@
             close();
           }}
         >
-          <span class="otext"><span class="olbl">{o.label}</span>{#if o.sub}<span class="osub">{o.sub}</span>{/if}</span>
-          <span class="check" aria-hidden="true">{#if o.value === value}<Icon name="ti-check" />{/if}</span>
+          <span class="otext">
+            <span class="olbl">{o.label}</span>{#if o.sub}<span class="osub">{o.sub}</span>{/if}
+          </span>
+          <span class="check" aria-hidden="true">
+            {#if o.value === value}<Icon name="ti-check" />{/if}
+          </span>
         </button>
       {/each}
     </div>

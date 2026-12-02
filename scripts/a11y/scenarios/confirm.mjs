@@ -33,7 +33,12 @@ export default ({ mock, button }) => {
       opts: check({ ...valid, state: 'already_confirmed' }),
       prepare: h1('Already confirmed'),
     },
-    { id: 'confirm email taken', path, opts: check({ ...valid, state: 'taken' }), prepare: h1('Address already in use') },
+    {
+      id: 'confirm email taken',
+      path,
+      opts: check({ ...valid, state: 'taken' }),
+      prepare: h1('Address already in use'),
+    },
     {
       id: 'confirm email invalid',
       path,

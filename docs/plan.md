@@ -191,8 +191,9 @@ resolver.
 ## 5. Web app
 
 Routes: `/` (home page), `/login` (+ `forgot`, `reset/[token]`), `/setup`,
-`/invite/[token]`, `/settings` (`profile`, `security`, `appearance`,
-`language`, `confirm-email/[token]`), `/admin` (`users`, `apps`,
+`/invite/[token]`, `/settings` (`profile`, `security`, `notifications`,
+`log`, `accounts`, `no-account`, `appearance`, `language`, `general`),
+`/confirm-email?token=…`, `/admin` (`users`, `apps`,
 `apps/[slug]`, `audit-log`, `branding`, `organization`, `email`), 403 and
 error pages for the gateway. SvelteKit's asset directory is `/_hub/`.
 
@@ -229,8 +230,22 @@ menu (appearance and language as segments); on the phone brand, bell and avatar
 and a tab bar (Home, Search, More) on the home page –, then the greeting, the
 pairing hint for administrators and the apps as tiles (a grid; two columns on
 the phone), shimmering placeholders, the load and empty cards and "No
-connection". So every guest page and the home page follow the canvas; account
-and administration the current Roedy Mail app until their own canvas pages.
+connection". The settings follow the canvas page "Settings › Account": one
+frame for every setting (`@roedy/ui`'s `Settings*` components: on the desktop
+the header, a sidebar with the groups Account, Mail server and Display &
+language, the page in a panel with its cards in two columns; on the phone a
+bar with Back and the title over the list of settings – the account on top,
+each setting with what is set, the hub's version – or the page); Profile
+(hero with the profile picture or initials on a colour, the details as value
+tiles, access, security, privacy, delete), Security (a verdict banner,
+password, authenticator apps, recovery codes, devices, recent activity), Log
+(the user's own log of 90 days with filters), Notifications (a banner, the
+channels bell, email and push, do not disturb with pause and quiet hours, a
+table per source, the newest notices) and Confirm email (on the sign-in's
+frame). Email accounts, Appearance, Language & region and General keep their
+current look in the new frame until their canvas pages. So every guest page,
+the home page and the account's settings follow the canvas; administration
+the current Roedy Mail app until its own canvas pages.
 
 ## 6. Milestones
 
@@ -865,9 +880,10 @@ These go beyond the original brief and are part of the contract:
     role.
 13. **Shared preferences** `localStorage["roedy.hub.prefs"]` (theme, language)
     that apps may read to avoid a flash before their first request.
-14. **Additional reserved slugs** (`apps`, `auth`, `branding`, `error`,
-    `help`, `hub`, `logout`, `oauth`, `settings`, `static`, `_hub`,
-    `favicon.ico`, `robots.txt`).
+14. **Additional reserved slugs** (`account`, `apps`, `auth`, `branding`,
+    `error`, `help`, `hub`, `logout`, `oauth`, `static`, `_hub`,
+    `favicon.ico`, `robots.txt`; `settings` and `confirm-email` are the
+    hub's pages since the settings' new design).
 
 ## 9. Platform for all Roedy apps (agreed on 2026-11-28)
 
@@ -1122,7 +1138,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
       mail names a registry server (`server_id`); Administration › Email picks
       it from the registry. Scopes for every app (mail, contacts,
       calendars). No new dependency.
-   2. [x] **Pages** – Administration › Stalwart servers, Account › Accounts,
+   2. [x] **Pages** – Administration › Stalwart servers, Settings › Email accounts,
       the sign-in at Stalwart and its return, "No account yet".
       Done: `/admin/stalwart` (Mail's mail servers page and server dialog:
       list with the diagnosis per row, add, edit, remove, the policy for
@@ -1163,8 +1179,8 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
    for appearance). `GET /api/v1/directory` (`id`, `name`, `email` of the
    active users, for every signed-in user; `?app=` only those with access,
    for callers with access). `@roedy/ui` applies everything
-   (`connectHub()`). Pages: Account › Appearance with "Text & animation"
-   and "Layout", Account › Language & region, Account › General. The hub's
+   (`connectHub()`). Pages: Settings › Appearance with "Text & animation"
+   and "Layout", Settings › Language & region, Settings › General. The hub's
    mails use the recipient's zone and formats (snapshots in three zones);
    the example app shows the user's zone and formats from the users
    endpoint. No new dependency.
@@ -1198,7 +1214,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        stream per browser through a Web Lock and a `BroadcastChannel`
        (`roedy.hub.notifications`), since the hub speaks HTTP/1.1. The bell
        in the hub's header on every page (`tools` of `@roedy/ui`'s
-       `Header`); Account › Notifications with a switch per topic. The
+       `Header`); Settings › Notifications with a switch per topic. The
        example app declares `greetings` and sends one from its page (the
        end-to-end test follows it live in two tabs). New dependency:
        `futures-util` for the stream (already in the tree through axum).
@@ -1238,7 +1254,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        registered only when push is turned on; `#lib/push.svelte.ts`
        registers the browser again after every sign-in of the account that
        subscribed it and unsubscribes another account's
-       (`roedy.hub.push`). Account › Notifications: a switch per channel and
+       (`roedy.hub.push`). Settings › Notifications: a switch per channel and
        topic (locked ones with a lock), "Delivery" with the email digest,
        the quiet hours and push on this device (turn on, test, turn off).
        With it the follow-up of 11.3: each new version reaches the
@@ -1378,7 +1394,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        database has no German one) with the session and the audit entry
        (`place` in `sessions` and `audit_log`, in `0001_init.sql`) when they
        come about, as Mail did, and shown in the reader's language:
-       Account › Security › Devices (`place` in `GET auth/sessions`, the IP
+       Settings › Security › Devices (`place` in `GET auth/sessions`, the IP
        address stays in the response), the audit log's detail for sign-ins
        and failed sign-ins (search and export included), the security
        notices at the bell ("Firefox on Linux in Hamburg, Germany") and by

@@ -95,10 +95,9 @@ export class NotificationSettings {
   recommend(): void {
     for (const source of this.sources) {
       for (const topic of source.topics) {
-        const same =
-          topic.channels.length === topic.defaults.length && topic.defaults.every((c) => topic.channels.includes(c));
-        if (same) continue;
-        topic.channels = CHANNELS.filter((c) => topic.defaults.includes(c) || topic.locked.includes(c));
+        const target = CHANNELS.filter((c) => topic.defaults.includes(c) || topic.locked.includes(c));
+        if (target.length === topic.channels.length && target.every((c) => topic.channels.includes(c))) continue;
+        topic.channels = target;
         this.#send(source.app?.slug ?? null, topic.id, null);
       }
     }

@@ -514,7 +514,7 @@ pub struct Settings {
     pub shortcuts: bool,
     /// Developer mode: the apps' developer tools.
     pub developer: bool,
-    // Notifications (Account › Notifications)
+    // Notifications (Settings › Notifications)
     /// How notifications by email arrive.
     pub email_digest: Digest,
     /// Quiet hours on: no email and no push (but security) from

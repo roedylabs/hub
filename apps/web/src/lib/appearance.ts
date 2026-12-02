@@ -1,5 +1,5 @@
 /**
- * Values of the Account › Appearance page: colour scheme (`modeCards`),
+ * Values of the Settings › Appearance page: colour scheme (`modeCards`),
  * accent colour (`accentOpts` and the sixth tile `accentMore` for a custom
  * colour from the colour editor; locked without `userAccent` of the
  * branding), font size, animations and density, plus the segment and switch

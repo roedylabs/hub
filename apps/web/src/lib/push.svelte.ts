@@ -1,5 +1,5 @@
 /**
- * State module `push`: web push on this device for Account › Notifications
+ * State module `push`: web push on this device for Settings › Notifications
  * – the states of the device's switch (`ask|busy|denied|none|ios|active`),
  * the hub's service worker at the root of the origin and the subscription
  * of this session.
@@ -139,7 +139,7 @@ export class Push {
     return this.refresh();
   }
 
-  /** Account › Notifications opened: registers this browser silently (200 for a known endpoint). */
+  /** Settings › Notifications opened: registers this browser silently (200 for a known endpoint). */
   async refresh(): Promise<void> {
     this.readEnv();
     if (this.support !== 'yes' || this.permission !== 'granted') {

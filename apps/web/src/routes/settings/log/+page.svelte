@@ -151,6 +151,7 @@
 
   function toPassword(event: MouseEvent) {
     event.preventDefault();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the resolved security page with `?change=password`
     void goto(resolve('/settings/security') + '?change=password');
   }
 
@@ -215,7 +216,14 @@
     {#snippet head()}
       {#if changed}<SettingsButton label={m.log_reset()} tone="ghost" icon="ti-x" {isMobile} onclick={reset} />{/if}
     {/snippet}
-    <SettingsRow id="lgq" label={m.log_search()} first bare {isMobile} editorPad={isMobile ? '12px 12px 4px' : '12px 14px 6px'}>
+    <SettingsRow
+      id="lgq"
+      label={m.log_search()}
+      first
+      bare
+      {isMobile}
+      editorPad={isMobile ? '12px 12px 4px' : '12px 14px 6px'}
+    >
       {#snippet editor()}
         <SettingsField
           id="st-f-lgq"
@@ -223,7 +231,7 @@
           label={m.log_search()}
           placeholder={m.log_search_ph()}
           value={filter.q}
-          oninput={(q) => set({ q })}
+          oninput={(q: string) => set({ q })}
           {isMobile}
         />
       {/snippet}
@@ -255,7 +263,7 @@
             options={periods}
             value={String(filter.days)}
             wide={isMobile}
-            onchange={(v) => set({ days: Number(v) })}
+            onchange={(v: string) => set({ days: Number(v) })}
           />
         {/snippet}
       </SettingsRow>
@@ -268,7 +276,7 @@
             value={filter.device}
             {isMobile}
             wide={isMobile}
-            onchange={(device) => set({ device })}
+            onchange={(device: string) => set({ device })}
           />
         {/snippet}
       </SettingsRow>
@@ -288,14 +296,17 @@
         id="lgm"
         label={more ? m.log_less() : m.log_more()}
         size={14.5}
-        desc={[periods.find((p) => p.value === String(filter.days))?.label, deviceOptions.find((d) => d.value === filter.device)?.label]
+        desc={[
+          periods.find((p) => p.value === String(filter.days))?.label,
+          deviceOptions.find((d) => d.value === filter.device)?.label,
+        ]
           .filter(Boolean)
           .join(' · ')}
         nav={{
           href: '#',
           label: more ? m.log_less() : m.log_more(),
           icon: more ? 'ti-chevron-up' : 'ti-chevron-down',
-          onclick: (event) => {
+          onclick: (event: MouseEvent) => {
             event.preventDefault();
             more = !more;
           },

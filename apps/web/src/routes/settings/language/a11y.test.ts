@@ -1,5 +1,5 @@
 /**
- * axe-core over Account › Language & region (a language chosen, "System"
+ * axe-core over Settings › Language & region (a language chosen, "System"
  * with the note on mails, German; a country with own formats, a chosen time
  * zone and an open pick list), desktop and mobile, in the light and the dark
  * theme. Colour contrast is left to the browser audit

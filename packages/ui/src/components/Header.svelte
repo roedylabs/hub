@@ -72,12 +72,9 @@
 
 <!-- Initials as decoration, name only for screen readers: it then contains what is visible (WCAG 2.5.3). The dot is decoration. -->
 {#snippet avatarText()}
-  {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true"
-      >{props.initials}</span
-    >{/if}<span class="sr-only">{props.userName}</span><span
-    class="online"
-    aria-hidden="true"
-  ></span>
+  {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true">
+      {props.initials}
+    </span>{/if}<span class="sr-only">{props.userName}</span><span class="online" aria-hidden="true"></span>
 {/snippet}
 
 {#snippet brand(size: 'desk' | 'mobile')}

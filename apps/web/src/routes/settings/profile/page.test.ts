@@ -1,15 +1,20 @@
+// Page tests of Settings › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ProfileMe } from '#lib/profile.svelte.ts';
-import { session } from '#lib/state/session.svelte.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
-import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { accentLabel } from '#lib/appearance.ts';
+import type { ProfileApp, ProfileMe } from '#lib/profile.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
+import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
+// The stand-in is imported lazily: the page loads `$app/state` before it.
+vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
+const NOW = Date.parse('2026-10-26T12:00:00Z');
 const ME: ProfileMe = {
   id: '01JUSER',
   email: 'alex@example.com',
@@ -19,159 +24,211 @@ const ME: ProfileMe = {
   password_changed_at: '2026-10-20T10:00:00Z',
   email_change: null,
   sole_admin: false,
+  avatar: { photo: null, color: null },
+  created_at: '2026-01-10T10:00:00Z',
 };
-const USER = { id: ME.id, email: 'alex@example.com', display_name: 'Alex Example', role: 'admin' };
+const USER = { id: ME.id, email: ME.email, display_name: ME.display_name, role: 'admin' };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
+const APPS: ProfileApp[] = [
+  { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
+];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
 
 afterEach(() => {
+  vi.useRealTimers();
   resetSignedIn();
   nav.goto.mockClear();
 });
 
-function show(me: ProfileMe = ME, api: ApiRoutes = {}) {
+function show(me: ProfileMe | null = ME, api: ApiRoutes = {}, path = '/settings/profile') {
   const { 'GET auth/me': reads = [], ...rest } = api;
-  return renderSignedIn(Page, { path: '/settings/profile', api: { 'GET auth/me': [{ body: me }, ...reads], ...rest } });
+  return renderSignedIn(Page, {
+    path,
+    api: {
+      'GET auth/me': [me ? { body: me } : { status: 500, body: {} }, ...reads],
+      'GET auth/totp/devices': [{ body: { devices: me?.mfa_enabled ? APPS : [], recovery: { unused: 9 } } }],
+      'GET auth/sessions': [{ body: { sessions: [{}, {}] } }],
+      ...rest,
+    },
+  });
 }
 
+type View = ReturnType<typeof show>;
+const loaded = (view: View) => view.findByRole('button', { name: 'Edit display name' });
+const input = (view: View, label: string, value: string) =>
+  fireEvent.input(view.getByLabelText(label), { target: { value } });
+
 describe('Profile page', () => {
-  it('shows account, display name, email, sign-in and "Delete account"', async () => {
+  it('shows the account, its details, the access, the security summary and "Delete account"', async () => {
     const view = show();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Profile');
-    expect(await view.findByText('AE')).toBeInTheDocument();
-    expect(view.getByText('Shown to other people')).toBeInTheDocument();
-    // Below the name, in the row and in "Delete account".
-    expect(view.getAllByText('alex@example.com')).toHaveLength(3);
-    expect(view.getByText('Password')).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Edit display name' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Edit Email' })).toBeInTheDocument();
-    expect(view.queryByRole('button', { name: 'Edit Sign-in' })).toBeNull();
-    expect(view.getByRole('heading', { level: 2, name: 'Delete account' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Delete account' })).toHaveAttribute('aria-disabled', 'false');
+    await loaded(view);
+    expect(view.getByText('Your Example Org account')).toBeInTheDocument();
+    expect(view.getAllByText('Alex Example').length).toBeGreaterThan(0);
+    expect(view.getByText('01JUSER')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Change email address' })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Copy user ID' })).toBeInTheDocument();
+    expect(view.getByText('Manages users, apps and settings for everyone')).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Manage users' })).toHaveAttribute('href', '/admin/users');
+    expect(view.getByRole('status')).toHaveTextContent('Your account is well protected');
+    expect(view.getByRole('link', { name: 'Password: 6 days old – open in Security' })).toHaveAttribute(
+      'href',
+      '/settings/security',
+    );
+    expect(view.getByRole('link', { name: 'Multi-factor: On · 1 app – open in Security' })).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Devices: 2 signed in – open in Security' })).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', 'https://example.com/privacy');
+    expect(view.getByRole('button', { name: 'Delete account' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('warns without multi-factor and marks the stat that needs attention', async () => {
+    const view = show({ ...ME, role: 'user', mfa_enabled: false });
+    await loaded(view);
+    expect(view.getByRole('status')).toHaveTextContent('Protect your account with a second step');
+    expect(
+      view.getByRole('link', { name: 'Multi-factor: Off – needs attention – open in Security' }),
+    ).toBeInTheDocument();
     expect(view.queryByRole('link', { name: 'Manage users' })).toBeNull();
   });
 
   it('shows the failure card and loads again with "Try again"', async () => {
-    const view = renderSignedIn(Page, {
-      path: '/settings/profile',
-      api: { 'GET auth/me': [{ status: 500, body: {} }, { body: ME }] },
-    });
+    const view = show(null, { 'GET auth/me': [{ body: ME }] });
     const card = await view.findByRole('alert');
     expect(card).toHaveTextContent('Couldn’t load your profile');
-    expect(card).toHaveTextContent('That didn’t work. Please try again.');
     await fireEvent.click(within(card).getByRole('button', { name: 'Try again' }));
-    expect(await view.findByText('AE')).toBeInTheDocument();
+    await loaded(view);
   });
 
-  it('edits the name with the "Unsaved changes" bar and saves', async () => {
-    const { calls, ...view } = show(ME, {
+  it('edits the display name in its tile and saves it', async () => {
+    const view = show(ME, {
       'PATCH auth/me': [{ body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],
     });
-    await fireEvent.click(await view.findByRole('button', { name: 'Edit display name' }));
-    const input = view.getByRole('textbox', { name: 'Display name' });
-    expect(input).toHaveFocus();
-    await fireEvent.input(input, { target: { value: 'Alex Rivera' } });
-    const bar = view.getByRole('region', { name: 'Unsaved changes' });
-    await fireEvent.click(within(bar).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('Changes saved'));
-    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ display_name: 'Alex Rivera' }]);
-    expect(view.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-    expect(view.getAllByText('Alex Rivera')).toHaveLength(2);
+    await fireEvent.click(await loaded(view));
+    const field = view.getByLabelText('Display name');
+    expect(field).toHaveValue('Alex Example');
+    await fireEvent.input(field, { target: { value: '' } });
+    await fireEvent.click(view.getByRole('button', { name: 'Save' }));
+    expect(view.getByLabelText('Display name')).toHaveAccessibleDescription('Enter a name.');
+    await input(view, 'Display name', 'Alex Rivera');
+    await fireEvent.click(view.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    expect(view.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
+      { display_name: 'Alex Rivera' },
+    ]);
+    expect(view.queryByLabelText('Display name')).toBeNull();
+    expect(view.getAllByText('Alex Rivera').length).toBeGreaterThan(0);
   });
 
-  it('asks for password and code for a new address and then shows "Confirmation pending"', async () => {
-    const { calls, ...view } = show(ME, {
+  it('sends the confirmation link for a new address and shows "Confirmation pending"', async () => {
+    const view = show(ME, {
       'PATCH auth/me': [
-        { body: { status: 'reauth_required', user: USER } },
-        { status: 502, body: { error: 'mail_failed' } },
+        { status: 422, body: { error: 'invalid_password' } },
         { body: { status: 'email_sent', user: USER, email_change: OPEN } },
       ],
     });
-    await fireEvent.click(await view.findByRole('button', { name: 'Edit Email' }));
-    const input = view.getByRole('textbox', { name: 'Email' });
-    await fireEvent.input(input, { target: { value: 'new@example.com' } });
-    await fireEvent.keyDown(input, { key: 'Enter' });
-    const group = await view.findByRole('group', { name: 'Confirm email address change' });
-    expect(
-      within(group).getByText('Confirm the change with your password and a code from your authenticator app.'),
-    ).toBeInTheDocument();
-    const send = within(group).getByRole('button', { name: 'Send confirmation link' });
-    expect(send).toHaveAttribute('aria-disabled', 'true');
-    const pw = within(group).getByLabelText('Current password');
-    expect(pw).toHaveFocus();
-    await fireEvent.input(pw, { target: { value: 'Secret-123' } });
-    await fireEvent.input(within(group).getByLabelText('Verification code'), { target: { value: '123456' } });
-    expect(send).toHaveAttribute('aria-disabled', 'false');
-    await fireEvent.click(send);
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+    expect(view.getByText(/^Confirm the change with your password and a code/)).toBeInTheDocument();
+    await input(view, 'New email address', 'new@example.com');
+    await input(view, 'Repeat new email address', 'new@example.com');
+    await input(view, 'Current password', 'wrong');
+    await input(view, 'One-time code', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Send confirmation link' }));
     await vi.waitFor(() =>
-      expect(
-        within(group).getByText(
-          'The email couldn’t be sent. Your email address wasn’t changed. Try again later with a new code.',
-        ),
-      ).toBeInTheDocument(),
+      expect(view.getByLabelText('Current password')).toHaveAccessibleDescription('The password is incorrect.'),
     );
-    expect(within(group).getByLabelText('Verification code')).toHaveValue('');
-    await fireEvent.input(within(group).getByLabelText('Verification code'), { target: { value: '654321' } });
-    await fireEvent.click(send);
-    const status = await view.findByRole('status');
-    expect(status).toHaveTextContent('Confirmation pending');
-    expect(status).toHaveTextContent('We sent a confirmation link to new@example.com.');
-    expect(within(status).getByRole('button', { name: 'Resend link' })).toBeInTheDocument();
-    expect(within(status).getByRole('button', { name: 'Discard change' })).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(3);
+    await input(view, 'Current password', 'Secret-123');
+    await fireEvent.click(view.getByRole('button', { name: 'Send confirmation link' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Confirmation link sent'));
+    expect(view.getByText('Confirmation pending')).toBeInTheDocument();
+    expect(view.getByText(/^Link sent to new@example.com\./)).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Resend link' })).toBeInTheDocument();
+    expect(view.queryByLabelText('New email address')).toBeNull();
+    expect(view.calls.filter((c) => c.method === 'PATCH').at(-1)?.body).toEqual({
+      email: 'new@example.com',
+      password: 'Secret-123',
+      code: '123456',
+      code_app: 't1',
+    });
   });
 
-  it('discards a pending change', async () => {
+  it('opens the email form from `?change=email`', async () => {
+    const view = show(ME, {}, '/settings/profile?change=email');
+    expect(await view.findByLabelText('New email address')).toBeInTheDocument();
+  });
+
+  it('resends and discards a pending change', async () => {
     const pending = { ...ME, email_change: OPEN };
-    const view = show(pending, { 'GET auth/me': [{ body: pending }], 'DELETE auth/me/email': [{ status: 204 }] });
-    const status = await view.findByRole('status');
-    await fireEvent.click(within(status).getByRole('button', { name: 'Discard change' }));
-    await vi.waitFor(() => expect(view.queryByRole('status')).toBeNull());
-    expect(ui.toast?.text).toBe('Change discarded');
+    const view = show(pending, {
+      'POST auth/me/email/resend': [{ status: 502, body: { error: 'mail_failed', previous_link_valid: true } }],
+      'GET auth/me': [{ body: pending }],
+      'DELETE auth/me/email': [{ status: 204 }],
+    });
+    await fireEvent.click(await view.findByRole('button', { name: 'Resend link' }));
+    expect(await view.findByRole('alert')).toHaveTextContent(
+      'The email couldn’t be sent. The previous link is still valid. Try again later.',
+    );
+    await fireEvent.click(view.getByRole('button', { name: 'Discard change' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Change discarded'));
+    expect(view.queryByText('Confirmation pending')).toBeNull();
+    expect(view.getByRole('button', { name: 'Change email address' })).toBeInTheDocument();
   });
 
-  it('locks "Delete account" for the only administrator and links to the users', async () => {
+  it('refuses a photo of another type under the row', async () => {
+    const view = show();
+    await loaded(view);
+    const picker = view.container.ownerDocument.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!picker) throw new Error('no file input');
+    const file = new File(['GIF89a'], 'photo.gif', { type: 'image/gif' });
+    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+    await fireEvent.change(picker);
+    expect(await view.findByRole('alert')).toHaveTextContent('Choose a JPG, PNG or WebP image.');
+    expect(view.calls.filter((c) => c.method === 'PUT')).toEqual([]);
+  });
+
+  it('picks the avatar colour', async () => {
+    const view = show(ME, {
+      'PUT auth/me/avatar/color': [{ body: { avatar: { photo: null, color: 'sky' } } }],
+    });
+    await loaded(view);
+    const sky = view.getByRole('radio', { name: accentLabel('sky') });
+    expect(sky).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(sky);
+    expect(sky).toHaveAttribute('aria-checked', 'true');
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    expect(view.calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky' });
+    expect(session.avatar.color).toBe('sky');
+  });
+
+  it('asks before deleting the account', async () => {
+    const view = show();
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Delete account' }));
+    expect(ui.pageDialog?.()).toMatchObject({ title: 'Permanently delete your Example Org account?' });
+    ui.pageDialog?.()?.close();
+    await vi.waitFor(() => expect(ui.pageDialog).toBeNull());
+  });
+
+  it('locks "Delete account" for the only administrator', async () => {
     const view = show({ ...ME, sole_admin: true });
-    const button = await view.findByRole('button', { name: 'Delete account' });
+    await loaded(view);
+    expect(view.getByText('You’re the only administrator')).toBeInTheDocument();
+    const button = view.getByRole('button', { name: 'Delete account' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(view.getByRole('link', { name: 'Manage users' })).toHaveAttribute('href', '/admin/users');
     await fireEvent.click(button);
-    expect(ui.confirm).toBeNull();
-  });
-
-  it('deletes the account after the confirmation and opens the sign-in', async () => {
-    const { calls, ...view } = show(ME, { 'DELETE auth/me': [{ status: 204 }] });
-    await fireEvent.click(await view.findByRole('button', { name: 'Delete account' }));
-    expect(ui.confirm?.word).toBe('DELETE');
-    ui.confirm?.run();
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
-    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: 'auth/me', body: { confirm: 'delete', id: ME.id } });
-    expect(session.user).toBeNull();
+    expect(ui.pageDialog).toBeNull();
   });
 
   it('shows the profile of another account signed in by another tab', async () => {
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Hale', email: 'jordan@example.com' };
+    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
     const view = show(ME, { 'GET auth/me': [{ body: other }] });
-    expect(await view.findByText('AE')).toBeInTheDocument();
-    await fireEvent.click(view.getByRole('button', { name: 'Delete account' }));
-    expect(ui.confirm).not.toBeNull();
-    session.user = sessionOf({ id: '01JOTHER', email: 'jordan@example.com', name: 'Jordan Hale' }).user;
-    expect(await view.findByText('JH')).toBeInTheDocument();
-    // The confirmation named the previous account.
-    expect(ui.confirm).toBeNull();
-  });
-
-  it('shows the field below the row and the bar with two buttons on mobile', async () => {
-    setPhone(true);
-    const view = show({ ...ME, email_change: OPEN });
-    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Profile');
-    expect(await view.findByRole('status')).toHaveTextContent('Confirmation pending');
-    await fireEvent.click(view.getByRole('button', { name: 'Edit Email' }));
-    await fireEvent.input(view.getByRole('textbox', { name: 'Email' }), { target: { value: 'no-at' } });
-    const bar = view.getByRole('region', { name: 'Unsaved changes' });
-    expect(within(bar).queryByText('Unsaved changes')).toBeNull();
-    await fireEvent.click(within(bar).getByRole('button', { name: 'Save' }));
-    expect(view.getByRole('alert')).toHaveTextContent('Please enter a valid email address.');
-    await fireEvent.click(within(bar).getByRole('button', { name: 'Discard' }));
-    expect(view.queryByRole('alert')).toBeNull();
+    await loaded(view);
+    session.user = sessionOf({ id: other.id, email: other.email, name: other.display_name }).user;
+    expect(await view.findByText('01JOTHER')).toBeInTheDocument();
+    expect(view.queryByText('01JUSER')).toBeNull();
   });
 });

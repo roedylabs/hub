@@ -1,4 +1,4 @@
-// Account › Accounts, the return from Stalwart's sign-in and "No account yet" in the Chromium audit
+// Settings › Email accounts, the return from Stalwart's sign-in and "No account yet" in the Chromium audit
 // (scripts/a11y/audit.mjs): the list with a default account and one that needs a new sign-in, the form for adding
 // an account, one account's page, the return while the hub connects the account and with an error, and "No
 // account yet" for an app.

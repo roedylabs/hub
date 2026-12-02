@@ -234,7 +234,7 @@ test('shared settings reach the example app and its backend', async ({ browser }
   );
   await page.goto('/example/');
   await expect(page.locator('#prefs')).toBeVisible();
-  // Time zone and clock changed in the hub (as Account › Language & region does) …
+  // Time zone and clock changed in the hub (as Settings › Language & region does) …
   const put = await page.evaluate(async () => {
     const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' };
     const { version } = (await (await fetch('/api/v1/settings')).json()) as { version: number };
@@ -378,7 +378,7 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await expect(app).toHaveURL(/\/example\/$/);
   await expect.poll(() => unread(hubBell)).toBe(before);
 
-  // Account › Notifications lists the example's topic.
+  // Settings › Notifications lists the example's topic.
   await hub.goto('/settings/notifications');
   await state(hub, 'Notifications', 'notification settings');
   await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
@@ -708,7 +708,7 @@ test('Stalwart servers, accounts, the return from the sign-in and “No account 
   await own.click();
   await expect(own).toHaveAttribute('aria-checked', 'true');
 
-  // Account › Accounts: no account yet; the form suggests the server by the address's domain, which offers
+  // Settings › Email accounts: no account yet; the form suggests the server by the address's domain, which offers
   // only an access token (no OAuth client), and the hub cannot reach it.
   await page.goto('/settings/accounts');
   await state(page, 'Accounts', 'accounts without any');

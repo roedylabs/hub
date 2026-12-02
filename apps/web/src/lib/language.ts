@@ -1,5 +1,5 @@
 /**
- * Values of the Account › Language & region page: language (`langOpts`,
+ * Values of the Settings › Language & region page: language (`langOpts`,
  * "System" and the languages, also the segment of the account menu,
  * `langChoices`), country or region (`selRegion`, with "Not set"), time zone
  * (`tgTzAuto`, `selTz`) and formats (`selDate`, `selTime`, `selWeek`,

@@ -1,4 +1,4 @@
-//! Web push for the hub's web app (Account › Notifications); the apps do
+//! Web push for the hub's web app (Settings › Notifications); the apps do
 //! not call it, the hub's service worker shows their notifications.
 //!
 //! - `GET push/vapid-public-key`: `{"key": …}` for

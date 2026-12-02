@@ -167,7 +167,7 @@ pub fn truncate(value: &str, max: usize) -> &str {
     &value[..end]
 }
 
-/// A valid session for Account › Security › Devices.
+/// A valid session for Settings › Security › Devices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
     pub id: String,

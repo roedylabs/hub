@@ -38,8 +38,9 @@
         aria-checked={o.value === value}
         tabindex={o.value === value ? 0 : -1}
         onclick={() => onchange(o.value)}
-        >{#if o.value === value}<Icon name="ti-check" />{/if}<span>{o.label}</span></button
       >
+        {#if o.value === value}<Icon name="ti-check" />{/if}<span>{o.label}</span>
+      </button>
     {/each}
   </div>
 </div>

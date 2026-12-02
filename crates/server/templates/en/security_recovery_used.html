@@ -11,13 +11,13 @@
           <tr><td style="width:140px;padding:6px 0 0px 16px;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:13.5px;font-weight:700;color:{{ f.mfg }};vertical-align:top">Time</td><td style="padding:6px 16px 0px 0;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:14px;font-weight:700;color:{{ f.fg }};vertical-align:top;overflow-wrap:anywhere">{{ v.when }}</td></tr>
           <tr><td style="width:140px;padding:6px 0 14px 16px;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:13.5px;font-weight:700;color:{{ f.mfg }};vertical-align:top">Unused</td><td style="padding:6px 16px 14px 0;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:14px;font-weight:700;color:{{ f.fg }};vertical-align:top;overflow-wrap:anywhere">{{ t.remaining }} of {{ t.total }}</td></tr>
           </tbody></table></td></tr>
-        <tr><td style="padding:14px 32px 0;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:16px;line-height:1.6;color:{{ f.fg }}">{% if t.remaining == 0 %}You have no unused recovery codes left. Generate new codes under Account › Security.{% else %}You can generate new codes under Account › Security.{% endif %}</td></tr>
+        <tr><td style="padding:14px 32px 0;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:16px;line-height:1.6;color:{{ f.fg }}">{% if t.remaining == 0 %}You have no unused recovery codes left. Generate new codes under Settings › Security.{% else %}You can generate new codes under Settings › Security.{% endif %}</td></tr>
         <tr><td style="padding:14px 32px 0;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:16px;line-height:1.6;color:{{ f.fg }}">Wasn’t this you? Change your password right away, sign out all other devices, and generate new recovery codes.</td></tr>
         <tr><td style="padding:26px 32px 0">
           <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate"><tbody><tr>
             <td style="border-radius:9999px;background:{{ f.acc }}"><a href="{{ v.link }}" style="display:inline-block;padding:14px 26px;border-radius:9999px;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:15px;font-weight:800;color:{{ f.acc_ink }};text-decoration:none">Secure your account</a></td>
           </tr></tbody></table>
         </td></tr>
-        <tr><td style="padding:18px 32px 30px;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:13.5px;line-height:1.6;color:{{ f.mfg }}">Lost your authenticator app? Set up a new one under Account › Security.</td></tr>
+        <tr><td style="padding:18px 32px 30px;font-family:'Nunito Sans',-apple-system,'Segoe UI',Helvetica,sans-serif;font-size:13.5px;line-height:1.6;color:{{ f.mfg }}">Lost your authenticator app? Set up a new one under Settings › Security.</td></tr>
 {%- endblock %}
 {% block note %}Security alerts to {{ f.to }} can’t be turned off.{% endblock %}

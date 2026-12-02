@@ -231,7 +231,7 @@ describe('Users page', () => {
     expect(view.getByText('No recovery codes')).toBeInTheDocument();
   });
 
-  it('leads to Account › Profile for the own account', async () => {
+  it('leads to Settings › Profile for the own account', async () => {
     const view = renderPage({
       [`GET users/${TEST_USER.id}`]: [{ body: { user: { ...USERS[0], sessions: [], recovery_codes: null } } }],
     });

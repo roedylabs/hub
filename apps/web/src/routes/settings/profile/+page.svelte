@@ -276,11 +276,11 @@
       {/snippet}
       {#snippet editor()}
         {#if p.photoErr}
-          <span class="msg" role="alert"
-            ><span class="x" aria-hidden="true">✕</span>{p.photoErr === 'size'
+          <span class="msg" role="alert">
+            <span class="x" aria-hidden="true">✕</span>{p.photoErr === 'size'
               ? m.prof_photo_err_size()
-              : m.prof_photo_err_type()}</span
-          >
+              : m.prof_photo_err_type()}
+          </span>
         {/if}
       {/snippet}
     </SettingsRow>
@@ -349,7 +349,7 @@
             id="st-f-name"
             label={m.prof_name()}
             value={p.nameDraft}
-            oninput={(v) => p.setName(v)}
+            oninput={(v: string) => p.setName(v)}
             placeholder={m.prof_name_ph()}
             autocomplete="name"
             error={p.nameErr}
@@ -407,9 +407,9 @@
       {/snippet}
       {#snippet editor()}
         {#if me?.email_change}
-          {#if p.pendErr}<span class="msg" role="alert"
-              ><span class="x" aria-hidden="true">✕</span>{p.pendErr}</span
-            >{/if}
+          {#if p.pendErr}<span class="msg" role="alert">
+              <span class="x" aria-hidden="true">✕</span>{p.pendErr}
+            </span>{/if}
           <div class="btns">
             <SettingsButton
               label={m.prof_em_drop()}
@@ -438,7 +438,7 @@
               autocomplete="email"
               placeholder={m.prof_em_ph()}
               value={p.em.email}
-              oninput={(v) => p.setEm('email', v)}
+              oninput={(v: string) => p.setEm('email', v)}
               error={p.emErr.addr}
               focus
               onenter={() => void p.sendLink()}
@@ -452,7 +452,7 @@
               autocomplete="email"
               placeholder={m.prof_em_ph()}
               value={p.em.email2}
-              oninput={(v) => p.setEm('email2', v)}
+              oninput={(v: string) => p.setEm('email2', v)}
               error={p.emErr.addr2}
               onenter={() => void p.sendLink()}
               {isMobile}
@@ -463,7 +463,7 @@
               type="password"
               autocomplete="current-password"
               value={p.em.pw}
-              oninput={(v) => p.setEm('pw', v)}
+              oninput={(v: string) => p.setEm('pw', v)}
               error={p.emErr.pw}
               span
               onenter={() => void p.sendLink()}
@@ -476,9 +476,9 @@
                 codeLabel={m.prof_code()}
                 apps={codeApps}
                 appId={p.codeAppId ?? ''}
-                onapp={(id) => (p.codeApp = id)}
+                onapp={(id: string) => (p.codeApp = id)}
                 value={p.em.code}
-                oninput={(v) => p.setEm('code', v)}
+                oninput={(v: string) => p.setEm('code', v)}
                 error={p.emErr.code}
                 onenter={() => void p.sendLink()}
                 {isMobile}
@@ -560,12 +560,7 @@
     >
       {#snippet controls()}
         {#if admin}
-          <SettingsButton
-            label={m.prof_manage_users()}
-            icon="ti-users"
-            href={resolve('/admin/users')}
-            {isMobile}
-          />
+          <SettingsButton label={m.prof_manage_users()} icon="ti-users" href={resolve('/admin/users')} {isMobile} />
         {/if}
       {/snippet}
     </SettingsRow>
@@ -598,23 +593,20 @@
     {isMobile}
   >
     {#snippet head()}
-      <SettingsButton
-        label={m.prof_sec_go()}
-        icon="ti-arrow-right"
-        href={resolve('/settings/security')}
-        {isMobile}
-      />
+      <SettingsButton label={m.prof_sec_go()} icon="ti-arrow-right" href={resolve('/settings/security')} {isMobile} />
     {/snippet}
     <div class="stats">
       <div class="verdict {tone}" role="status">
-        <span class="vtile" aria-hidden="true"
-          ><Icon name={tone === 'ok' ? 'ti-shield-check' : tone === 'warn' ? 'ti-shield-plus' : 'ti-lifebuoy'} /></span
-        >
+        <span class="vtile" aria-hidden="true">
+          <Icon name={tone === 'ok' ? 'ti-shield-check' : tone === 'warn' ? 'ti-shield-plus' : 'ti-lifebuoy'} />
+        </span>
         <div class="vtext">
-          <span class="vt">{tone === 'ok' ? m.prof_sec_ok() : tone === 'warn' ? m.prof_sec_warn() : m.prof_sec_low()}</span>
-          <span class="vx"
-            >{tone === 'ok' ? m.prof_sec_ok_text() : tone === 'warn' ? m.prof_sec_warn_text() : m.prof_sec_low_text()}</span
-          >
+          <span class="vt">
+            {tone === 'ok' ? m.prof_sec_ok() : tone === 'warn' ? m.prof_sec_warn() : m.prof_sec_low()}
+          </span>
+          <span class="vx">
+            {tone === 'ok' ? m.prof_sec_ok_text() : tone === 'warn' ? m.prof_sec_warn_text() : m.prof_sec_low_text()}
+          </span>
         </div>
       </div>
       <ul class="facts">
@@ -627,11 +619,11 @@
             >
               <span class="srow" aria-hidden="true">
                 <span class="stile" class:bad={!s.ok} style:transform="rotate({s.rot}deg)"><Icon name={s.icon} /></span>
-                <span class="sstate" class:bad={!s.ok}
-                  ><Icon name={s.ok ? 'ti-circle-check' : 'ti-alert-circle'} /><span class="go"
-                    ><Icon name="ti-arrow-up-right" /></span
-                  ></span
-                >
+                <span class="sstate" class:bad={!s.ok}>
+                  <Icon name={s.ok ? 'ti-circle-check' : 'ti-alert-circle'} /><span class="go">
+                    <Icon name="ti-arrow-up-right" />
+                  </span>
+                </span>
               </span>
               <span class="stext" aria-hidden="true">
                 <span class="sval">{s.val}</span>

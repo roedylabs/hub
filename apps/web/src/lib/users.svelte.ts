@@ -1556,7 +1556,7 @@ export interface UsersValues {
 }
 
 export interface UsersContext {
-  /** "Edit your account": to Account › Profile. */
+  /** "Edit your account": to Settings › Profile. */
   editMe: () => void;
   /** "Set up email": to Administration › Email. */
   setupMail: () => void;

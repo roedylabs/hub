@@ -15,7 +15,7 @@
 //!   Streams`: sign-out, revocation, locking, maintenance mode).
 //! - `GET notifications/settings`, `PUT notifications/settings`: the topics
 //!   of the hub (`updates` only for administrators) and of the user's apps
-//!   with the user's channels (Account › Notifications; the hub's own, not
+//!   with the user's channels (Settings › Notifications; the hub's own, not
 //!   part of the contract). Digest and quiet hours are user settings
 //!   (`settings`), the browsers for push `push`.
 //! - `POST notifications/test-email`: a test notification by email to the

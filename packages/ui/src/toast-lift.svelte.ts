@@ -1,6 +1,6 @@
 /**
  * Toast above the bar "Unsaved changes": if the page has such a bar
- * (Account › Profile, Administration › Organization, Branding and Email),
+ * (Settings › Profile, Administration › Organization, Branding and Email),
  * every toast sits 12 px above it instead of at its usual place, on the
  * desktop and on mobile.
  *

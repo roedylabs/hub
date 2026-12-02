@@ -231,7 +231,7 @@ export class ProfilePage {
       this.status = 'ready';
       return;
     }
-    const error = me.reason;
+    const error: unknown = me.reason;
     // Without a session the account reloads, the layout then shows the sign-in.
     if (isApiError(error, 401)) this.#syncSession();
     // A reload in the background (after a change): the page keeps what it shows.
@@ -409,7 +409,8 @@ export class ProfilePage {
       } else if (reauth.clear === 'code') {
         this.em = { ...this.em, code: '' };
         this.emErr = {
-          code: isApiError(error, 422, 'invalid_code') && appName ? m.prof_code_wrong_app({ name: appName }) : reauth.text,
+          code:
+            isApiError(error, 422, 'invalid_code') && appName ? m.prof_code_wrong_app({ name: appName }) : reauth.text,
         };
       } else this.emErr = { code: reauth.text };
       // Multi-factor turned on in the meantime (another tab): reload the account, then the code fields appear.
@@ -539,7 +540,8 @@ export class ProfilePage {
       this.#avatar(res.avatar);
       ui.toasts.show(m.prof_photo_done(), 'ti-photo');
     } catch (error) {
-      if (isApiError(error, 422, 'invalid')) this.photoErr = fieldsOf(error).image?.code === 'too_large' ? 'size' : 'type';
+      if (isApiError(error, 422, 'invalid'))
+        this.photoErr = fieldsOf(error).image?.code === 'too_large' ? 'size' : 'type';
       else this.#unexpected(error);
     } finally {
       this.photoBusy = false;

@@ -83,8 +83,10 @@
     style:width={iconOnly ? `${h}px` : undefined}
     aria-label={iconOnly ? label : undefined}
     use:tooltip={iconOnly ? label : undefined}
-    onclick={click}>{@render inner()}</a
+    onclick={click}
   >
+    {@render inner()}
+  </a>
 {:else}
   <button
     type="button"
@@ -101,8 +103,10 @@
     aria-busy={busy ? 'true' : undefined}
     aria-label={iconOnly ? label : undefined}
     use:tooltip={iconOnly ? label : undefined}
-    onclick={click}>{@render inner()}</button
+    onclick={click}
   >
+    {@render inner()}
+  </button>
 {/if}
 
 <style>

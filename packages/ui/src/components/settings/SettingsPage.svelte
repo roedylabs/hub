@@ -34,7 +34,9 @@
 
 <div class="page" class:mob={isMobile} aria-busy={busy ? 'true' : 'false'}>
   {#if crumb && !isMobile}
-    <a class="crumb" href={crumb.href} onclick={crumb.onclick}><Icon name="ti-arrow-left" /><span>{crumb.label}</span></a>
+    <a class="crumb" href={crumb.href} onclick={crumb.onclick}>
+      <Icon name="ti-arrow-left" /><span>{crumb.label}</span>
+    </a>
   {/if}
   <h1 bind:this={h1} tabindex="-1" class:sr-only={isMobile}>{title}</h1>
   <p class="lead">{lead}</p>

@@ -82,13 +82,22 @@ describe('`next` of the sign-in (docs/app-contract.md › Not signed in)', () =>
 
   it('builds the sign-in address with `next` and `reauth`', () => {
     expect(loginHref('/')).toBe('/login');
-    expect(loginHref('/settings/security?tab=2')).toBe('/login?next=%2Faccount%2Fsecurity%3Ftab%3D2');
+    expect(loginHref('/settings/security?tab=2')).toBe('/login?next=%2Fsettings%2Fsecurity%3Ftab%3D2');
     expect(loginHref('/mail/', true)).toBe('/login?reauth=1&next=%2Fmail%2F');
     expect(nextOf(new URL(loginHref('/settings/x#y'), ORIGIN))).toBe('/settings/x#y');
   });
 
   it('tells the hub’s own pages from the apps’', () => {
-    for (const path of ['/', '/login', '/settings/security', '/admin', '/setup', '/invite/abc', '/?x=1']) {
+    for (const path of [
+      '/',
+      '/login',
+      '/settings/security',
+      '/confirm-email?token=x',
+      '/admin',
+      '/setup',
+      '/invite/abc',
+      '/?x=1',
+    ]) {
       expect(isHubPath(path), path).toBe(true);
     }
     for (const path of ['/mail/', '/mail', '/contacts/x', '/settingsx', '/login-help']) {

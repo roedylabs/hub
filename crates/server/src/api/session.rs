@@ -48,6 +48,7 @@ async fn current(
             "home": "/",
             "account": "/settings",
             "admin": user.is_admin().then_some("/admin"),
+            "version": env!("CARGO_PKG_VERSION"),
         },
     })))
 }

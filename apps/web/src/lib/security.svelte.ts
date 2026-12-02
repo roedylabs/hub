@@ -27,20 +27,7 @@
  * language); with the credit for the places from GeoIP.
  */
 import { SvelteSet } from 'svelte/reactivity';
-import {
-  ago,
-  api,
-  failText,
-  fieldsOf,
-  type IconName,
-  isApiError,
-  type KeyInput,
-  loadFailText,
-  Loading,
-  retryAfter,
-  ui,
-  waitText,
-} from '@roedy/ui';
+import { api, failText, fieldsOf, isApiError, loadFailText, Loading, retryAfter, ui, waitText } from '@roedy/ui';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
 import { intlLocale } from '#lib/locale.ts';
@@ -132,13 +119,6 @@ export const MAX_APP_NAME = 64;
  * too. The server (`api::mfa::check_name`) stays the fallback.
  */
 const APP_NAME_BAD = /[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
-
-/** Time from the API in ms; now without a valid value. */
-function ms(value: string | null | undefined, now: number): number {
-  const t = value ? Date.parse(value) : NaN;
-  return Number.isNaN(t) ? now : t;
-}
-
 /** Date in the language of the interface ("1 Oct 2026", "01.10.2026"). */
 export function securityDate(t: number, timeZone?: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', ...(timeZone ? { timeZone } : {}) }).format(t);
@@ -510,7 +490,9 @@ export class SecurityPage {
         if (reauth.clear === 'password') this.tPw = '';
         if (reauth.clear === 'code') this.tCode = '';
         this.tErr =
-          reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: isApiError(error, 422, 'invalid_code') ? m.sec_code_wrong_new() : reauth.text };
+          reauth.clear === 'password'
+            ? { pw: m.sec_pw_wrong() }
+            : { code: isApiError(error, 422, 'invalid_code') ? m.sec_code_wrong_new() : reauth.text };
         return;
       }
       // Enrolment replaced in the meantime (second tab) or expired: "Start over"; the code is moot.

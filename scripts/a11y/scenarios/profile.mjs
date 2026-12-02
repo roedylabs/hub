@@ -18,8 +18,18 @@ export default ({ mock, button, USER, CONFIG, ORG }) => {
   };
   const APPS = {
     devices: [
-      { id: 't1', name: 'iPhone', created_at: '2026-10-01T09:00:00Z', last_used_at: new Date(Date.now() - 34 * 86_400_000).toISOString() },
-      { id: 't2', name: 'Pixel 10 Pro', created_at: '2026-11-14T09:00:00Z', last_used_at: new Date(Date.now() - 86_400_000).toISOString() },
+      {
+        id: 't1',
+        name: 'iPhone',
+        created_at: '2026-10-01T09:00:00Z',
+        last_used_at: new Date(Date.now() - 34 * 86_400_000).toISOString(),
+      },
+      {
+        id: 't2',
+        name: 'Pixel 10 Pro',
+        created_at: '2026-11-14T09:00:00Z',
+        last_used_at: new Date(Date.now() - 86_400_000).toISOString(),
+      },
     ],
     recovery: { total: 10, unused: 9, created_at: '2026-10-01T09:00:00Z' },
   };
@@ -56,7 +66,9 @@ export default ({ mock, button, USER, CONFIG, ORG }) => {
       opts: api(),
       prepare: async (page) => {
         await loaded(page);
-        await page.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+        await page
+          .locator('input[type=file]')
+          .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
         await page.getByText('Choose a JPG, PNG or WebP image.').first().waitFor();
       },
     },

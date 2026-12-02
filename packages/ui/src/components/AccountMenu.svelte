@@ -65,9 +65,9 @@
 
 {#snippet content()}
   <div class="card">
-    <span class="avatar" aria-hidden="true" style:background={avatarBg} style:color={avatarFg}
-      >{#if avatarPhoto}<img src={avatarPhoto} alt="" />{:else}{initials}{/if}</span
-    >
+    <span class="avatar" aria-hidden="true" style:background={avatarBg} style:color={avatarFg}>
+      {#if avatarPhoto}<img src={avatarPhoto} alt="" />{:else}{initials}{/if}
+    </span>
     <div class="name">{userName}</div>
     <div class="email">{userEmail}</div>
     <a class="manage" href={accountHref} onclick={plainClick(openAccountSettings)}>{t.manage()}</a>

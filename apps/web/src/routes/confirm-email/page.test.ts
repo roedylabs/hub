@@ -1,128 +1,133 @@
-// Taken over from Roedy Mail (`apps/web/src/routes/confirm-email/[token]/page.test.ts`).
-import { fireEvent, render } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Page tests of "Confirm email address"; the flow's rules (phases, lock, races) are in `#lib/email-confirm.test.ts`.
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ui } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
-import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { BRAND0, ui } from '@roedy/ui';
-import { sessionOf } from '#lib/test/session.ts';
+import { session } from '#lib/state/session.svelte.ts';
+import { page } from '#lib/test/page.svelte.ts';
+import { TEST_CONFIG } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
-const nav = vi.hoisted(() => ({
-  goto: vi.fn(() => Promise.resolve()),
-  page: { url: new URL('http://localhost/confirm-email/tok'), params: { token: 'tok' } },
-}));
+const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
-vi.mock('$app/state', () => ({ page: nav.page }));
+// The stand-in is imported lazily: the page loads `$app/state` before it.
+vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
-const CONFIG: PublicConfig = {
-  name: 'Roedy Hub',
-  branding: BRAND0,
-  org: {
-    name: null,
-    website: null,
-    help: null,
-    email: null,
-    imprint: 'https://example.com/imprint',
-    privacy: null,
-    terms: null,
-    source: null,
-  },
-  setup_required: false,
-};
-
-beforeEach(() => {
-  session.config = CONFIG;
-});
+const VALID = { state: 'valid', email: 'new@example.com', own_session: true, current_email: 'alex@example.com' };
 
 afterEach(() => {
   vi.unstubAllGlobals();
   nav.goto.mockClear();
   session.config = null;
-  session.user = null;
+  page.url = new URL('http://localhost/');
   prefs.reset();
   ui.reset();
 });
 
+function show(routes: Parameters<typeof mockApi>[0], token = 'tok') {
+  ui.animations = false;
+  session.config = TEST_CONFIG;
+  page.url = new URL(`http://localhost/confirm-email?token=${token}`);
+  const api = mockApi(routes);
+  return { view: render(Page), ...api };
+}
+
+const heading = () => screen.getByRole('heading', { level: 1 });
+
 describe('Confirm email address page', () => {
-  it('shows only the skeleton of the card until the check answers', async () => {
-    let answer: (value: { body: unknown }) => void = () => {};
-    mockApi({ 'POST auth/email/check': [() => new Promise((resolve) => (answer = resolve))] });
-    const view = render(Page);
-    const busy = view.getByRole('status', { name: 'Checking …' });
-    expect(busy).toHaveAttribute('aria-busy', 'true');
-    expect(busy.closest('.card')).not.toBeNull();
-    expect(view.queryByRole('heading', { level: 1 })).toBeNull();
-    answer({ body: { state: 'valid', email: 'new@example.com', own_session: false } });
-    expect(await view.findByRole('heading', { name: 'Confirm new email address' })).toBeInTheDocument();
-    expect(view.queryByRole('status', { name: 'Checking …' })).toBeNull();
-  });
-
-  it('confirms only via the button and leads guests to the login', async () => {
-    const { calls } = mockApi({
-      'POST auth/email/check': [{ body: { state: 'valid', email: 'new@example.com', own_session: false } }],
-      'POST auth/email/confirm': [{ body: { state: 'confirmed', email: 'new@example.com', own_session: false } }],
-    });
-    const view = render(Page);
-    expect(await view.findByRole('heading', { name: 'Confirm new email address' })).toBeInTheDocument();
-    expect(view.getByText('new@example.com')).toBeInTheDocument();
-    expect(
-      view.getByText(
-        'Once confirmed, your Roedy Hub account will use this address. Until then, your current address remains valid.',
-      ),
-    ).toBeInTheDocument();
+  it('shows placeholders with the button greyed out until the check answers', async () => {
+    let answer: (a: { body: unknown }) => void = () => {};
+    const { view, calls } = show({ 'POST auth/email/check': [() => new Promise((resolve) => (answer = resolve))] });
+    expect(heading()).toHaveTextContent('Confirm your new email address');
+    expect(view.getByText('Checking …')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Confirm email address' })).toHaveAttribute('aria-disabled', 'true');
     expect(calls.map((c) => [c.path, c.body])).toEqual([['auth/email/check', { token: 'tok' }]]);
-    await fireEvent.click(view.getByRole('button', { name: 'Confirm email address' }));
-    expect(await view.findByRole('heading', { name: 'Email address confirmed' })).toBeInTheDocument();
-    expect(view.getByRole('status')).toHaveTextContent('Your Roedy Hub account now uses this address.');
-    await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
-    expect(nav.goto).toHaveBeenCalledWith('/login');
-    expect(view.getByRole('link', { name: 'Legal notice' })).toHaveAttribute('href', 'https://example.com/imprint');
+    answer({ body: VALID });
+    expect(await view.findByText('new@example.com')).toBeInTheDocument();
+    expect(view.getByText(/^Your Example Org account then uses this address/)).toBeInTheDocument();
+    expect(view.getByText('alex@example.com').tagName).toBe('S');
+    expect(view.getByText(/^Didn’t request this change\?/)).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Confirm email address' })).not.toHaveAttribute('aria-disabled');
   });
 
-  it('shows “Link expired or invalid” when signed in with the way to the profile', async () => {
-    session.user = sessionOf({ id: 'u0', email: 'alex@example.com', name: 'Alex' }).user;
-    mockApi({ 'POST auth/email/check': [{ body: { state: 'invalid', own_session: true } }] });
-    const view = render(Page);
-    expect(await view.findByRole('heading', { name: 'Link expired or invalid' })).toBeInTheDocument();
-    expect(view.getByText('You can request a new link under Account › Profile.')).toBeInTheDocument();
-    await fireEvent.click(view.getByRole('button', { name: 'Go to profile' }));
+  it('confirms with the button and continues to the home page', async () => {
+    const { view, calls } = show({
+      'POST auth/email/check': [{ body: { ...VALID, own_session: false } }],
+      'POST auth/email/confirm': [{ body: { ...VALID, state: 'confirmed', own_session: false } }],
+    });
+    await view.findByText('new@example.com');
+    // Without the own session: no current address.
+    expect(view.queryByText('alex@example.com')).toBeNull();
+    await fireEvent.click(view.getByRole('button', { name: 'Confirm email address' }));
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Email address confirmed'));
+    expect(heading()).toHaveFocus();
+    expect(view.getByText('Your account now uses new@example.com. Sign in with it from now on.')).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('button', { name: 'Continue to Example Org' }));
+    expect(nav.goto).toHaveBeenCalledWith('/');
+    expect(calls.map((c) => c.path)).toEqual(['auth/email/check', 'auth/email/confirm']);
+  });
+
+  it('says under the button when confirming failed', async () => {
+    const { view } = show({
+      'POST auth/email/check': [{ body: VALID }],
+      'POST auth/email/confirm': [{ status: 500, body: {} }],
+    });
+    await view.findByText('new@example.com');
+    await fireEvent.click(view.getByRole('button', { name: 'Confirm email address' }));
+    expect(await view.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(heading()).toHaveTextContent('Confirm your new email address');
+  });
+
+  it('offers "Try again" when the check failed', async () => {
+    const { view } = show({ 'POST auth/email/check': [{ status: 500, body: {} }, { body: VALID }] });
+    expect(await view.findByRole('alert')).toHaveTextContent('Couldn’t check the link. Please try again.');
+    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    expect(await view.findByText('new@example.com')).toBeInTheDocument();
+    expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  it('names the wait of a lock after too many tried links', async () => {
+    const { view } = show({
+      'POST auth/email/check': [{ status: 429, body: { error: 'rate_limited', retry_after: 300 } }],
+    });
+    expect(await view.findByRole('alert')).toHaveTextContent('Too many attempts – try again in 5 minutes.');
+    expect(view.getByRole('button', { name: 'Confirm email address' })).toHaveAttribute('aria-disabled', 'true');
+    view.unmount();
+  });
+
+  it('leads from an invalid link to the profile and back to sign-in', async () => {
+    const { view } = show({ 'POST auth/email/check': [{ body: { state: 'invalid', own_session: false } }] });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Link invalid or expired'));
+    expect(view.getByText(/^The link is older than 24 hours/)).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Back to sign-in' })).toHaveAttribute('href', '/login');
+    await fireEvent.click(view.getByRole('button', { name: 'Open profile' }));
     expect(nav.goto).toHaveBeenCalledWith('/settings/profile');
   });
 
-  it('shows “Already confirmed” with the address', async () => {
-    mockApi({
-      'POST auth/email/check': [{ body: { state: 'already_confirmed', email: 'new@example.com', own_session: false } }],
+  it('names an address taken by another account, and one already confirmed', async () => {
+    const { view } = show({
+      'POST auth/email/check': [{ body: { state: 'taken', email: 'new@example.com', own_session: false } }],
     });
-    const view = render(Page);
-    expect(await view.findByRole('heading', { name: 'Already confirmed' })).toBeInTheDocument();
-    expect(view.getByRole('status')).toHaveTextContent(
-      'The email address new@example.com has already been confirmed. There’s nothing else you need to do.',
-    );
-  });
-
-  it('switches the theme in the browser and shows the error page on an error', async () => {
-    mockApi({
-      'POST auth/email/check': [{ body: { state: 'invalid', own_session: false } }, { status: 500, body: {} }],
-    });
-    const view = render(Page);
-    await view.findByRole('heading', { name: 'Link expired or invalid' });
-    const dark = ui.dark;
-    await fireEvent.click(view.getByRole('button', { name: dark ? 'Light theme' : 'Dark theme' }));
-    expect(ui.dark).toBe(!dark);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Address already in use'));
+    expect(view.getByText(/^new@example.com now belongs to another account\./)).toBeInTheDocument();
     view.unmount();
-    const again = render(Page);
-    expect(await again.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    const again = show({
+      'POST auth/email/check': [{ body: { state: 'already_confirmed', email: 'new@example.com', own_session: false } }],
+    }).view;
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Already confirmed'));
+    expect(again.getByText(/^new@example.com is already your account’s address\./)).toBeInTheDocument();
+    expect(again.queryByRole('link', { name: 'Back to sign-in' })).toBeNull();
+    expect(again.getByRole('button', { name: 'Continue to Example Org' })).toBeInTheDocument();
   });
 
-  it('locks “Try again” after 429: faded, focusable and without the hover lift', async () => {
-    mockApi({
-      'POST auth/email/check': [{ status: 429, body: { error: 'rate_limited', retry_after: 300 } }],
+  it('checks a new link when the address changes', async () => {
+    const { view, calls } = show({
+      'POST auth/email/check': [{ body: { state: 'invalid', own_session: false } }, { body: VALID }],
     });
-    const view = render(Page);
-    const button = await view.findByRole('button', { name: 'Try again in 5:00' });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).not.toBeDisabled();
-    expect(button).toHaveClass('retry', 'locked');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Link invalid or expired'));
+    page.url = new URL('http://localhost/confirm-email?token=next');
+    expect(await view.findByText('new@example.com')).toBeInTheDocument();
+    expect(calls.map((c) => c.body)).toEqual([{ token: 'tok' }, { token: 'next' }]);
   });
 });

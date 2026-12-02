@@ -34,9 +34,9 @@
 <div class="index">
   <h1 class="sr-only">{label}</h1>
   <a class="acct" href={account.href} onclick={account.onclick}>
-    <span class="av" aria-hidden="true" style:background={account.bg} style:color={account.fg}
-      >{#if account.photo}<img src={account.photo} alt="" />{:else}<span>{account.initials}</span>{/if}</span
-    >
+    <span class="av" aria-hidden="true" style:background={account.bg} style:color={account.fg}>
+      {#if account.photo}<img src={account.photo} alt="" />{:else}<span>{account.initials}</span>{/if}
+    </span>
     <span class="who">
       <span class="name">{account.name}</span>
       <span class="mail">{account.email}</span>
@@ -54,11 +54,13 @@
               <span class="lbl">{row.label}</span>
               {#if row.sub}<span class="sub">{row.sub}</span>{/if}
             </span>
-            {#if row.badge}<span class="badge"
-                ><span aria-hidden={row.badgeLabel ? 'true' : undefined}>{row.badge}</span>{#if row.badgeLabel}<span
-                    class="sr-only">{row.badgeLabel}</span
-                  >{/if}</span
-              >{/if}
+            {#if row.badge}<span class="badge">
+                <span aria-hidden={row.badgeLabel ? 'true' : undefined}>{row.badge}</span>{#if row.badgeLabel}<span
+                    class="sr-only"
+                  >
+                    {row.badgeLabel}
+                  </span>{/if}
+              </span>{/if}
             <span class="go" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
           </a>
         {/each}

@@ -124,15 +124,22 @@
         onclick={toggle}
       >
         <span class="atile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
-        <span class="atext"
-          ><span id="{id}-app-v" class="aname">{current?.name}</span><span id="{id}-app-s" class="asub"
-            >{current?.sub}</span
-          ></span
-        >
+        <span class="atext">
+          <span id="{id}-app-v" class="aname">{current?.name}</span><span id="{id}-app-s" class="asub">
+            {current?.sub}
+          </span>
+        </span>
         <span class="chev" aria-hidden="true"><Icon name="ti-selector" /></span>
       </button>
       {#if open}
-        <div bind:this={list} class="list" role="listbox" aria-labelledby="{id}-app-l" tabindex="-1" onkeydown={listKey}>
+        <div
+          bind:this={list}
+          class="list"
+          role="listbox"
+          aria-labelledby="{id}-app-l"
+          tabindex="-1"
+          onkeydown={listKey}
+        >
           {#each apps as app (app.id)}
             <button
               type="button"
@@ -144,7 +151,9 @@
             >
               <span class="otile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
               <span class="atext"><span class="oname">{app.name}</span><span class="asub">{app.sub}</span></span>
-              <span class="check" aria-hidden="true">{#if app.id === appId}<Icon name="ti-check" />{/if}</span>
+              <span class="check" aria-hidden="true">
+                {#if app.id === appId}<Icon name="ti-check" />{/if}
+              </span>
             </button>
           {/each}
         </div>
@@ -164,9 +173,9 @@
     <div class="boxes" aria-hidden="true">
       {#each boxes as b, i (i)}
         {#if i === 3}<span class="dash"></span>{/if}
-        <span class="box" class:cur={b.cur} class:has={!!b.d} class:err={!!error}
-          >{#if b.d}<span class="d">{b.d}</span>{:else if b.cur}<span class="caret"></span>{/if}</span
-        >
+        <span class="box" class:cur={b.cur} class:has={!!b.d} class:err={!!error}>
+          {#if b.d}<span class="d">{b.d}</span>{:else if b.cur}<span class="caret"></span>{/if}
+        </span>
       {/each}
     </div>
     <input

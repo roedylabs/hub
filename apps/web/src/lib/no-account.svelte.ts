@@ -68,6 +68,8 @@ export class NoAccountPage {
 
   /** Address of "Add account" with the same `next`. */
   get addHref(): string {
-    return this.next === '/' ? '/settings/accounts/new' : `/settings/accounts/new?next=${encodeURIComponent(this.next)}`;
+    return this.next === '/'
+      ? '/settings/accounts/new'
+      : `/settings/accounts/new?next=${encodeURIComponent(this.next)}`;
   }
 }

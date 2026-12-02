@@ -30,16 +30,16 @@
   const token = $derived(page.url.searchParams.get('token') ?? '');
   const flow = new EmailConfirmFlow();
 
-  const els = new Map<string, HTMLElement>();
+  const els: Partial<Record<'heading' | 'card' | 'tile', HTMLElement>> = {};
   const reg =
     (key: 'heading' | 'card' | 'tile'): Attachment<HTMLElement> =>
     (el) => {
-      els.set(key, el);
+      els[key] = el;
       return () => {
-        if (els.get(key) === el) els.delete(key);
+        if (els[key] === el) delete els[key];
       };
     };
-  flow.onrefused = () => shake(els.get('card'), els.get('tile'), [-6, -15, 1, -10, -6]);
+  flow.onrefused = () => shake(els.card, els.tile, [-6, -15, 1, -10, -6]);
 
   // A new link: check it from the start.
   $effect(() => {

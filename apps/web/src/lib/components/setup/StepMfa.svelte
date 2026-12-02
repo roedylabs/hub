@@ -7,7 +7,7 @@
   created the error with "Try again" (the box keeps its size).
   Below it the app's name (mandatory, at most 64 characters with a counter
   from 50; letters, digits, spaces, hyphens and apostrophes): more apps can
-  be added later under Account › Security, and the name tells them apart.
+  be added later under Settings › Security, and the name tells them apart.
   Then the code in six boxes (one invisible input on top: digits only,
   pasting "123 456" works). The sixth digit confirms by itself
   (`setup/totp/verify` with the name); Confirm is never greyed out for an

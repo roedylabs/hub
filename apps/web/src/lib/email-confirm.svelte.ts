@@ -109,7 +109,7 @@ export class EmailConfirmFlow {
     } catch {
       if (seq === this.#seq) this.failed = true;
     } finally {
-      this.busy = false;
+      if (seq === this.#seq) this.busy = false;
     }
   }
 

@@ -267,7 +267,7 @@ the servers must be reachable from the users' browsers at their public address.
 
 - **Registry:** an administrator adds a server under Administration › Stalwart servers with its address
   (`https://mail.example.com`, the origin only) and the domains of its addresses. The system mail's sending account
-  (Administration › Email) is on one of them. Users connect their accounts under Account › Accounts; the server is
+  (Administration › Email) is on one of them. Users connect their accounts under Settings › Email accounts; the server is
   suggested by the domain of their address. Apps send users without an account to "No account yet"
   (`/settings/no-account`).
 - **OAuth client:** the hub signs users in with an OAuth client of its own per server, a confidential client whose
@@ -286,9 +286,10 @@ the servers must be reachable from the users' browsers at their public address.
 
 ## Notifications by email and push
 
-Users choose per topic under Account › Notifications whether a notification of the hub or an app reaches the bell,
+Users choose per topic under Settings › Notifications whether a notification of the hub or an app reaches the bell,
 comes by email or by web push, how emails arrive (each on its own, or a digest daily or every Monday at 07:00 in their
-time zone) and their quiet hours. Nothing to configure:
+time zone), their quiet hours (on weekends optionally all day), a pause and whether the bell shows at all; "Send test
+email" there checks that mails reach them. Nothing to configure:
 
 - **Email** goes through the system mail (Administration › Email). Without one, due emails are dropped (logged at the
   `debug` level). A failed send is tried again after 30 minutes, at most three times.
@@ -650,7 +651,7 @@ The hub looks for new versions of itself and of the paired apps and shows them u
 (administrators only): per item the installed and the newest version, a link to the release notes and why the last
 check of a source failed. A number next to "Updates" in the administration's navigation and a chip "Update x.y.z" in
 Administration › Apps point to it, and each new version reaches the administrators' bell once (topic "Updates", which
-they can also have by email or push under Account › Notifications); nobody else sees anything. Installing stays
+they can also have by email or push under Settings › Notifications); nobody else sees anything. Installing stays
 yours ([Updates](#updates)).
 
 **What it contacts:**
@@ -690,7 +691,7 @@ interval.
 With GeoIP on, the hub names the place of a client IP address – "Hamburg, Germany", in German "Hamburg, Deutschland" –
 where it showed the shortened IP address (`203.0.x.x`) so far:
 
-- **Account › Security › Devices:** the place of each signed-in device, as it was at the sign-in.
+- **Settings › Security › Devices:** the place of each signed-in device, as it was at the sign-in.
 - **Administration › Audit log:** the place of sign-ins and failed sign-ins, as it was then; the search finds it, the
   CSV export has it under "Details".
 - **Security notices** at the bell and by email ("New sign-in", authenticator app added or removed, recovery codes,

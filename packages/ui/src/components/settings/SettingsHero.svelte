@@ -73,20 +73,28 @@
         {#if avatar.photo}<img src={avatar.photo} alt="" />{:else}<span>{avatar.initials}</span>{/if}
       </span>
     {:else if tile}
-      <span class="plate ico" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}><Icon name={tile.icon} /></span>
+      <span class="plate ico" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}>
+        <Icon name={tile.icon} />
+      </span>
     {/if}
     {#if camera}
-      <button type="button" class="badge btn" aria-label={camera.label} title={camera.label} onclick={camera.onclick}
-        ><Icon name="ti-photo" /></button
-      >
+      <button type="button" class="badge btn" aria-label={camera.label} title={camera.label} onclick={camera.onclick}>
+        <Icon name="ti-photo" />
+      </button>
     {:else if badge}
       <span class="badge" aria-hidden="true"><Icon name={badge} /></span>
     {/if}
   </div>
   <div class="text">
-    <span class="eyebrow"
-      ><svg viewBox="0 0 48 48" aria-hidden="true"
-        ><rect x="8" y="8" width="14" height="14" rx="4"></rect><rect x="26" y="8" width="14" height="14" rx="4" opacity=".55"
+    <span class="eyebrow">
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="8" y="8" width="14" height="14" rx="4"></rect><rect
+          x="26"
+          y="8"
+          width="14"
+          height="14"
+          rx="4"
+          opacity=".55"
         ></rect><rect x="8" y="26" width="14" height="14" rx="4" opacity=".55"></rect><rect
           x="26"
           y="26"
@@ -94,15 +102,17 @@
           height="14"
           rx="4"
           opacity=".55"
-        ></rect></svg
-      >{eyebrow}</span
-    >
+        ></rect>
+      </svg>{eyebrow}
+    </span>
     <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>{title}</span>
     <span class="line">{text}</span>
     {#if facts.length}
       <div class="facts">
         {#each facts as f, i (i)}
-          <span class="fact"><span class="fico" style:color={f.fg ?? 'var(--deep)'}><Icon name={f.icon} /></span>{f.label}</span>
+          <span class="fact">
+            <span class="fico" style:color={f.fg ?? 'var(--deep)'}><Icon name={f.icon} /></span>{f.label}
+          </span>
         {/each}
       </div>
     {/if}

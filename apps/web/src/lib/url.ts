@@ -1,6 +1,6 @@
 /**
  * Addresses of Stalwart servers as Administration › Stalwart servers and
- * Account › Accounts check them in the field. The backend's rules
+ * Settings › Email accounts check them in the field. The backend's rules
  * (`stalwart::normalize_url`, `normalize_custom_url`) apply in addition; the
  * pages show its field errors with the same texts.
  *

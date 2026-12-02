@@ -15,17 +15,80 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
   const LOW = { ...MFA, recovery: { ...MFA.recovery, unused: 2 } };
   const NO_MFA = { devices: [], recovery: null };
   const SESSIONS = [
-    { id: '01JSESSION', current: true, device: 'Firefox on Linux', device_type: 'desktop', place: 'Berlin, Germany', ip: '198.51.x.x', created_at: day(4), last_seen_at: day(0) },
-    { id: 's1', current: false, device: 'Chrome on Android', device_type: 'mobile', place: 'Berlin, Germany', ip: '203.0.x.x', created_at: day(18), last_seen_at: day(1) },
-    { id: 's2', current: false, device: 'Safari on iPhone', device_type: 'mobile', place: 'Munich, Germany', ip: '203.0.x.x', created_at: day(62), last_seen_at: day(34) },
+    {
+      id: '01JSESSION',
+      current: true,
+      device: 'Firefox on Linux',
+      device_type: 'desktop',
+      place: 'Berlin, Germany',
+      ip: '198.51.x.x',
+      created_at: day(4),
+      last_seen_at: day(0),
+    },
+    {
+      id: 's1',
+      current: false,
+      device: 'Chrome on Android',
+      device_type: 'mobile',
+      place: 'Berlin, Germany',
+      ip: '203.0.x.x',
+      created_at: day(18),
+      last_seen_at: day(1),
+    },
+    {
+      id: 's2',
+      current: false,
+      device: 'Safari on iPhone',
+      device_type: 'mobile',
+      place: 'Munich, Germany',
+      ip: '203.0.x.x',
+      created_at: day(62),
+      last_seen_at: day(34),
+    },
   ];
   const LOG = {
     days: 90,
     more: false,
     entries: [
-      { id: 3, at: day(1), action: 'auth.login', cat: 'in', details: {}, device: { key: 'c', label: 'Chrome on Android', kind: 'mobile' }, place: 'Berlin, Germany', ip: '203.0.x.x', by_admin: false, bad: false, unknown: false },
-      { id: 2, at: day(3), action: 'auth.login_failed', cat: 'in', details: { reason: 'password' }, device: { key: 's', label: 'Safari on iPhone', kind: 'mobile' }, place: 'Warsaw, Poland', ip: '203.0.x.x', by_admin: false, bad: true, unknown: true },
-      { id: 1, at: day(18), action: 'auth.totp_add', cat: 'sec', details: { name: 'Pixel 10 Pro' }, device: { key: 'f', label: 'Firefox on Linux', kind: 'desktop' }, place: 'Berlin, Germany', ip: '198.51.x.x', by_admin: false, bad: false, unknown: false },
+      {
+        id: 3,
+        at: day(1),
+        action: 'auth.login',
+        cat: 'in',
+        details: {},
+        device: { key: 'c', label: 'Chrome on Android', kind: 'mobile' },
+        place: 'Berlin, Germany',
+        ip: '203.0.x.x',
+        by_admin: false,
+        bad: false,
+        unknown: false,
+      },
+      {
+        id: 2,
+        at: day(3),
+        action: 'auth.login_failed',
+        cat: 'in',
+        details: { reason: 'password' },
+        device: { key: 's', label: 'Safari on iPhone', kind: 'mobile' },
+        place: 'Warsaw, Poland',
+        ip: '203.0.x.x',
+        by_admin: false,
+        bad: true,
+        unknown: true,
+      },
+      {
+        id: 1,
+        at: day(18),
+        action: 'auth.totp_add',
+        cat: 'sec',
+        details: { name: 'Pixel 10 Pro' },
+        device: { key: 'f', label: 'Firefox on Linux', kind: 'desktop' },
+        place: 'Berlin, Germany',
+        ip: '198.51.x.x',
+        by_admin: false,
+        bad: false,
+        unknown: false,
+      },
     ],
   };
   const api = (mfa, routes = {}, sessions = SESSIONS) =>
@@ -54,7 +117,11 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
     await button(page, 'Generate new codes');
     await page.locator('#st-f-cdpw').fill(PASSWORD);
     await page.locator('#st-f-cdcode').fill('123456');
-    await page.getByRole('button', { name: 'Generate new codes' }).filter({ visible: true }).last().dispatchEvent('click');
+    await page
+      .getByRole('button', { name: 'Generate new codes' })
+      .filter({ visible: true })
+      .last()
+      .dispatchEvent('click');
   };
   const path = '/settings/security';
   const enroll = { 'POST auth/totp/devices/enroll': { body: { id: 't9', ...ENROLL } } };
@@ -73,7 +140,11 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
         await page.locator('#st-f-pwnew2').fill(PASSWORD);
         await page.locator('#st-f-pwcur').fill('Old-Password-2025!');
         await page.locator('#st-f-pwcode').fill('123456');
-        await page.getByRole('button', { name: 'Change password' }).filter({ visible: true }).last().dispatchEvent('click');
+        await page
+          .getByRole('button', { name: 'Change password' })
+          .filter({ visible: true })
+          .last()
+          .dispatchEvent('click');
         await page.getByText('Changed just now', { exact: false }).first().waitFor();
       },
     },
@@ -88,14 +159,21 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
         await page.locator('#st-f-pwnew2').fill(PASSWORD);
         await page.locator('#st-f-pwcur').fill('Wrong-Password-1');
         await page.locator('#st-f-pwcode').fill('123456');
-        await page.getByRole('button', { name: 'Change password' }).filter({ visible: true }).last().dispatchEvent('click');
+        await page
+          .getByRole('button', { name: 'Change password' })
+          .filter({ visible: true })
+          .last()
+          .dispatchEvent('click');
         await page.getByText('The password is incorrect.').first().waitFor();
       },
     },
     {
       id: 'security add app wrong code',
       path,
-      opts: api(NO_MFA, { ...enroll, 'POST auth/totp/devices/confirm': { status: 422, body: { error: 'invalid_code' } } }),
+      opts: api(NO_MFA, {
+        ...enroll,
+        'POST auth/totp/devices/confirm': { status: 422, body: { error: 'invalid_code' } },
+      }),
       prepare: async (page) => {
         await startApp(page);
         await page.getByText('That code isn’t right.', { exact: false }).first().waitFor();
@@ -132,7 +210,9 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
     {
       id: 'security codes locked',
       path,
-      opts: api(MFA, { 'POST auth/recovery-codes': { status: 429, body: { error: 'rate_limited', retry_after: 900 } } }),
+      opts: api(MFA, {
+        'POST auth/recovery-codes': { status: 429, body: { error: 'rate_limited', retry_after: 900 } },
+      }),
       prepare: async (page) => {
         await regen(page);
         await page.getByText('Too many failed attempts.', { exact: false }).first().waitFor();
