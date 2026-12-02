@@ -1,0 +1,258 @@
+<!--
+  A button of the settings (canvas "Settings › Account", `btn()`): a pill with
+  an optional icon, in one of the tones – `primary` (the accent), `quiet`
+  (the card's surface), `ghost` (deep text), `danger` (filled red), `dsoft`
+  (soft red), `ink`, `tok` and `tokd` (the round buttons inside a value tile;
+  `tokd` turns red on hover) and `icon` (bare). An icon-only button names
+  itself with `label` (`aria-label` and the tooltip). Busy, it shows the
+  spinner and `busyLabel`; busy or greyed out it is `aria-disabled` and
+  ignores clicks, but keeps the focus. With `href` it is a link (the app
+  opens it itself through `onclick`).
+-->
+<script lang="ts">
+  import Icon from '../Icon.svelte';
+  import { tooltip } from '../../actions/tooltip.ts';
+  import type { IconName } from '../../icons.ts';
+  import type { SettingsButtonTone } from '../../settings-frame.ts';
+
+  interface Props {
+    label: string;
+    tone?: SettingsButtonTone | undefined;
+    icon?: IconName | null | undefined;
+    /** Only the icon; `label` names it. */
+    iconOnly?: boolean | undefined;
+    disabled?: boolean | undefined;
+    busy?: boolean | undefined;
+    /** Text while busy (e.g. "Saving …"); without it the label stays. */
+    busyLabel?: string | undefined;
+    href?: string | null | undefined;
+    id?: string | undefined;
+    /** Mobile: 46 px high, quiet buttons on the second surface. */
+    isMobile?: boolean | undefined;
+    /** Fills its share of a row (dialog buttons). */
+    grow?: boolean | undefined;
+    /** Height in px when it differs from the default (dialog: 48, mobile 52). */
+    height?: number | undefined;
+    onclick?: ((event: MouseEvent) => void) | undefined;
+  }
+
+  let {
+    label,
+    tone = 'quiet',
+    icon = null,
+    iconOnly = false,
+    disabled = false,
+    busy = false,
+    busyLabel,
+    href = null,
+    id,
+    isMobile = false,
+    grow = false,
+    height,
+    onclick,
+  }: Props = $props();
+
+  const shown = $derived(busy && busyLabel ? busyLabel : label);
+  const glyph = $derived<IconName | null>(busy ? 'ti-loader-2' : icon);
+  const h = $derived(height ?? (iconOnly ? 40 : isMobile ? 46 : 42));
+  const off = $derived(disabled || busy);
+
+  function click(event: MouseEvent) {
+    if (off) {
+      event.preventDefault();
+      return;
+    }
+    onclick?.(event);
+  }
+</script>
+
+{#snippet inner()}
+  {#if glyph}<span class="ico" class:spin={busy}><Icon name={glyph} /></span>{/if}
+  <span class={iconOnly ? 'sr-only' : 'lbl'}>{shown}</span>
+{/snippet}
+
+{#if href}
+  <a
+    {href}
+    {id}
+    class="b {tone}"
+    class:mob={isMobile}
+    class:io={iconOnly}
+    class:grow
+    style:height="{h}px"
+    style:width={iconOnly ? `${h}px` : undefined}
+    aria-label={iconOnly ? label : undefined}
+    use:tooltip={iconOnly ? label : undefined}
+    onclick={click}>{@render inner()}</a
+  >
+{:else}
+  <button
+    type="button"
+    {id}
+    class="b {tone}"
+    class:mob={isMobile}
+    class:io={iconOnly}
+    class:grow
+    class:off={disabled}
+    class:busy
+    style:height="{h}px"
+    style:width={iconOnly ? `${h}px` : undefined}
+    aria-disabled={off ? 'true' : undefined}
+    aria-busy={busy ? 'true' : undefined}
+    aria-label={iconOnly ? label : undefined}
+    use:tooltip={iconOnly ? label : undefined}
+    onclick={click}>{@render inner()}</button
+  >
+{/if}
+
+<style>
+  .b {
+    position: relative;
+    flex: 0 0 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 18px;
+    border-radius: 9999px;
+    font-size: 14px;
+    font-weight: 800;
+    white-space: nowrap;
+    text-decoration: none;
+    transition:
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
+      box-shadow 220ms,
+      background-color 220ms,
+      color 220ms,
+      opacity 220ms;
+  }
+
+  .b:hover {
+    text-decoration: none;
+  }
+
+  .io {
+    padding: 0;
+  }
+
+  .grow {
+    flex: 1 1 0;
+  }
+
+  .ico {
+    display: inline-flex;
+    flex-shrink: 0;
+    font-size: 17px;
+  }
+
+  .spin {
+    animation: var(--spin);
+  }
+
+  .lbl {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .off {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .busy {
+    opacity: 0.75;
+    cursor: default;
+  }
+
+  .primary {
+    background: var(--acc);
+    color: var(--accink);
+    box-shadow:
+      inset 0 -3px 0 rgba(0, 0, 0, 0.08),
+      var(--sh1);
+  }
+
+  .quiet {
+    background: var(--surface);
+    color: var(--fg);
+    box-shadow: var(--sh1);
+  }
+
+  .quiet.mob {
+    background: var(--surface2);
+    box-shadow: none;
+  }
+
+  .ghost {
+    background: transparent;
+    color: var(--deep);
+  }
+
+  .danger {
+    background: var(--errfg);
+    color: var(--surface);
+    box-shadow: var(--sh1);
+  }
+
+  .dsoft {
+    background: var(--errsoft);
+    color: var(--errfg);
+  }
+
+  .ink {
+    background: var(--ink);
+    color: var(--inkfg);
+  }
+
+  .tok,
+  .tokd {
+    background: var(--sunken);
+    color: var(--fg);
+  }
+
+  .icon {
+    background: transparent;
+    color: var(--mfg);
+  }
+
+  @media (hover: hover) {
+    .primary:not(.off, .busy):hover {
+      transform: translateY(-2px);
+      box-shadow:
+        inset 0 -3px 0 rgba(0, 0, 0, 0.08),
+        var(--sh2);
+    }
+
+    :is(.quiet, .dsoft):not(.off, .busy):hover {
+      background: var(--sunken);
+    }
+
+    :is(.ghost, .icon):not(.off, .busy):hover {
+      background: var(--hov);
+    }
+
+    .icon:not(.off, .busy):hover {
+      color: var(--fg);
+    }
+
+    .danger:not(.off, .busy):hover {
+      filter: brightness(1.08);
+    }
+
+    .tok:not(.off, .busy):hover {
+      background: var(--acc);
+      color: var(--accink);
+    }
+
+    .tokd:not(.off, .busy):hover {
+      background: var(--errsoft);
+      color: var(--errfg);
+    }
+  }
+
+  :is(.primary, .quiet, .danger, .dsoft, .ink, .tok, .tokd):not(.off, .busy):active {
+    transform: scale(0.98);
+  }
+</style>

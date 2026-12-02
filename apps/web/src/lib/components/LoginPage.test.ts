@@ -307,7 +307,7 @@ describe('page sign-in, password', () => {
     const view = show();
     await type('Password', 'Secure-enough1');
     await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/account/security', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true }));
   });
 
   it('leads a fresh sign-in to an app with a full page load, never to another site', async () => {

@@ -11,7 +11,7 @@ static musl build, image on `scratch`, user 65532) that is three things at the
 root of one origin:
 
 ```
-Browser ──HTTPS──► roedy-hub :8443 (TLS, ACME) ─┬─ /, /login, /account, /admin, /setup, /invite, /api/v1  (hub)
+Browser ──HTTPS──► roedy-hub :8443 (TLS, ACME) ─┬─ /, /login, /settings, /admin, /setup, /invite, /api/v1  (hub)
                                                 ├─ /mail/…      ──► roedy-mail:8080      (+ X-Roedy-Identity)
                                                 └─ /contacts/…  ──► roedy-contacts:8080
         ──HTTP───► roedy-hub :8080 (ACME HTTP-01, redirect to HTTPS)
@@ -92,7 +92,7 @@ Commit scopes: `server`, `gateway`, `contract`, `example`, `web`, `tokens`,
 
 - **Public** (`ROEDY_LISTEN`, `0.0.0.0:8443` with TLS, `0.0.0.0:8080`
   without): hub SPA, `/api/v1`, `/healthz`, `/readyz`,
-  `/.well-known/change-password` (→ `/account/security`), and the gateway for
+  `/.well-known/change-password` (→ `/settings/security`), and the gateway for
   every other first path segment that is a known slug.
 - **HTTP** (`ROEDY_HTTP_LISTEN`, `0.0.0.0:8080`, only with `ROEDY_TLS`):
   ACME HTTP-01 challenges and a `308` to `ROEDY_PUBLIC_URL`, nothing else
@@ -191,7 +191,7 @@ resolver.
 ## 5. Web app
 
 Routes: `/` (home page), `/login` (+ `forgot`, `reset/[token]`), `/setup`,
-`/invite/[token]`, `/account` (`profile`, `security`, `appearance`,
+`/invite/[token]`, `/settings` (`profile`, `security`, `appearance`,
 `language`, `confirm-email/[token]`), `/admin` (`users`, `apps`,
 `apps/[slug]`, `audit-log`, `branding`, `organization`, `email`), 403 and
 error pages for the gateway. SvelteKit's asset directory is `/_hub/`.
@@ -279,7 +279,7 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       `PATCH auth/me` with `auth/email/check|confirm`, resend and discard.
       Mails use the default time zone (Europe/Berlin) until the settings
       offer one; their links point to `/login/forgot`, `/login/reset/…`,
-      `/invite/…` and `/account/confirm-email/…`. The advice for the sole
+      `/invite/…` and `/confirm-email/…`. The advice for the sole
       administrator sends them to the server operator; it can name
       `roedy-hub reset-admin` once that command exists (administration).
    3. [x] **Administration (API)** – users (lock, roles, reset the second
@@ -312,7 +312,7 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
          confirmation, the error pages for the gateway, sign-out. Done:
          Mail's guest pages in the new design (`AuthShell`, steps of setup,
          sign-in and invitation) with the hub's routes (`/login/forgot`,
-         `/login/reset/…`, `/account/confirm-email/…`) and API; session
+         `/login/reset/…`, `/confirm-email/…`) and API; session
          from `GET session`, settings (language, colour scheme, accent; the
          scheme follows the system without a choice) also in
          `roedy.hub.prefs`, storage keys under `roedy.hub.`; `next` only for
@@ -331,14 +331,14 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
          and dark (`src/a11y.test.ts`), and `scripts/a11y/audit.mjs` (axe
          with contrast in Chromium, desktop and mobile, light and dark, via
          `scripts/dev/browser.sh`).
-      2. [x] **Account and administration** – `/account/*` (profile,
+      2. [x] **Account and administration** – `/settings/*` (profile,
          security, appearance, language) and `/admin/*` (users, audit log,
          branding, organization, email) as in the current Roedy Mail app.
          Done: Mail's shell for both areas (header with the home link,
          administration only for administrators and the account menu with
          colour scheme, language and sign-out; the settings navigation and
          the content card on desktop, the area's list and "Back" on mobile;
-         `/account` and `/admin` open the first page on desktop, 403 inside
+         `/settings` and `/admin` open the first page on desktop, 403 inside
          the shell for users), the confirmation dialog, `DirtyBar`, the
          loading and failure cards and the colour editor; the pages with
          Mail's markup on the hub's API: profile (name, email
@@ -1128,13 +1128,13 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
       list with the diagnosis per row, add, edit, remove, the policy for
       custom servers, the redirect URI; the OAuth client registered by DCR
       after saving, a failed registration keeps the server and the dialog
-      open), `/account/accounts` with `/new` and `/<id>` (accounts with
+      open), `/settings/accounts` with `/new` and `/<id>` (accounts with
       colour, default, state and storage; adding by sign-in at the server or
       with an access token, custom servers per policy; sign in again, check,
       colour, default account, removal), `/oauth/callback` (code and `state`
       leave the address, `POST stalwart/sign-in/complete`, then `return_to`
       checked like `next`; every error with its text, "Try again" and
-      "Back") and `/account/no-account?next=…` for the apps (contract § 5.4).
+      "Back") and `/settings/no-account?next=…` for the apps (contract § 5.4).
       Administration › Email links to the registry. In `@roedy/ui` for the
       apps: `StalwartAccount`, account colours, storage texts and
       `AccountTile`. API: `register-client` names the address the

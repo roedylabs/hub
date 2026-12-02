@@ -1,5 +1,5 @@
 /**
- * Confirm email address page (`/account/confirm-email/[token]`) against
+ * Confirm email address page (`/confirm-email/[token]`) against
  * `auth/email/check` and `auth/email/confirm`: on load the page only queries
  * the state; the address is only taken over via the button, so that link
  * scanners confirm nothing when opening it. `own_session` picks the variant: if
@@ -159,7 +159,7 @@ export interface EmailConfirmContext {
   dark: boolean;
   toggleDark: () => void;
   /** Target of the button: sign-in, profile or the app (`/`, the layout redirects). */
-  go: (to: '/login' | '/account/profile' | '/') => void;
+  go: (to: '/login' | '/settings/profile' | '/') => void;
 }
 
 export function emailConfirmValues(flow: EmailConfirmFlow, ctx: EmailConfirmContext): EmailConfirmValues {
@@ -178,7 +178,7 @@ export function emailConfirmValues(flow: EmailConfirmFlow, ctx: EmailConfirmCont
     themeDark: ctx.dark,
     tgDark: { on: ctx.dark, onClick: ctx.toggleDark },
     ecConfirm: confirm,
-    ecGo: () => ctx.go(!authed ? '/login' : bad ? '/account/profile' : '/'),
+    ecGo: () => ctx.go(!authed ? '/login' : bad ? '/settings/profile' : '/'),
     ecAsk: flow.link === 'valid',
     ecOk: flow.link === 'confirmed',
     ecDoConfirm: confirm,

@@ -698,8 +698,10 @@ async fn audit_texts_follow_the_administrators_language() {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let page = audit_page(&t, "").await;
-    assert_eq!(page["entries"][0]["act"], " hat Max Example gesperrt");
-    assert_eq!(page["entries"][1]["act"], " hat sich angemeldet");
+    // The newest: the language just changed, then the lock and the sign-in.
+    assert_eq!(page["entries"][0]["act"], " hat die Einstellungen geändert");
+    assert_eq!(page["entries"][1]["act"], " hat Max Example gesperrt");
+    assert_eq!(page["entries"][2]["act"], " hat sich angemeldet");
     let found = audit_page(&t, "?q=gesperrt").await;
     assert_eq!(
         found["counts"]["all"], 1,

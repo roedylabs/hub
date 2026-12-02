@@ -1,0 +1,306 @@
+<!--
+  The banner at the top left of a settings page (canvas "Settings › Account":
+  the profile's hero, the verdicts of Security and Notifications): the
+  accent's soft tone; a large tilted tile – the avatar (photo or initials on
+  the avatar colour) or the page's symbol – with a round badge, which on the
+  profile is the camera button; the eyebrow with the hub's mark, the title in
+  the serif, one short line, then chips (facts) or the one step that fixes
+  something (`actions`). It does not move in. Phone: one centred column.
+  A verdict (`status`) is announced when it changes.
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import Icon from '../Icon.svelte';
+  import type { IconName } from '../../icons.ts';
+
+  interface Avatar {
+    initials: string;
+    photo?: string | null | undefined;
+    bg: string;
+    fg: string;
+  }
+
+  interface Tile {
+    icon: IconName;
+    bg: string;
+    fg: string;
+  }
+
+  interface Fact {
+    label: string;
+    icon: IconName;
+    /** Colour of the icon. */
+    fg?: string | undefined;
+  }
+
+  interface Props {
+    id: string;
+    eyebrow: string;
+    title: string;
+    text: string;
+    avatar?: Avatar | null | undefined;
+    tile?: Tile | null | undefined;
+    /** The round badge's icon (verdicts); the profile has the camera button instead. */
+    badge?: IconName | null | undefined;
+    camera?: ({ label: string; onclick: () => void } | null) | undefined;
+    facts?: Fact[] | undefined;
+    /** The title is a verdict that changes (`role="status"`). */
+    status?: boolean | undefined;
+    actions?: Snippet | undefined;
+    isMobile: boolean;
+  }
+
+  let {
+    id,
+    eyebrow,
+    title,
+    text,
+    avatar = null,
+    tile = null,
+    badge = null,
+    camera = null,
+    facts = [],
+    status = false,
+    actions,
+    isMobile,
+  }: Props = $props();
+</script>
+
+<div class="hero" class:mob={isMobile}>
+  <div class="av" class:cam={!!camera}>
+    {#if avatar}
+      <span class="plate" aria-hidden="true" style:background={avatar.bg} style:color={avatar.fg}>
+        {#if avatar.photo}<img src={avatar.photo} alt="" />{:else}<span>{avatar.initials}</span>{/if}
+      </span>
+    {:else if tile}
+      <span class="plate ico" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}><Icon name={tile.icon} /></span>
+    {/if}
+    {#if camera}
+      <button type="button" class="badge btn" aria-label={camera.label} title={camera.label} onclick={camera.onclick}
+        ><Icon name="ti-photo" /></button
+      >
+    {:else if badge}
+      <span class="badge" aria-hidden="true"><Icon name={badge} /></span>
+    {/if}
+  </div>
+  <div class="text">
+    <span class="eyebrow"
+      ><svg viewBox="0 0 48 48" aria-hidden="true"
+        ><rect x="8" y="8" width="14" height="14" rx="4"></rect><rect x="26" y="8" width="14" height="14" rx="4" opacity=".55"
+        ></rect><rect x="8" y="26" width="14" height="14" rx="4" opacity=".55"></rect><rect
+          x="26"
+          y="26"
+          width="14"
+          height="14"
+          rx="4"
+          opacity=".55"
+        ></rect></svg
+      >{eyebrow}</span
+    >
+    <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>{title}</span>
+    <span class="line">{text}</span>
+    {#if facts.length}
+      <div class="facts">
+        {#each facts as f, i (i)}
+          <span class="fact"><span class="fico" style:color={f.fg ?? 'var(--deep)'}><Icon name={f.icon} /></span>{f.label}</span>
+        {/each}
+      </div>
+    {/if}
+    {#if actions}<div class="acts">{@render actions()}</div>{/if}
+  </div>
+</div>
+
+<style>
+  .hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    padding: 32px 28px 32px 32px;
+    border-radius: 24px;
+    background: var(--accsoft);
+    transition: background-color 300ms;
+  }
+
+  .hero.mob {
+    flex-direction: column;
+    gap: 18px;
+    padding: 32px 20px 26px;
+    border-radius: 28px;
+    text-align: center;
+  }
+
+  .av {
+    position: relative;
+    flex-shrink: 0;
+    width: 104px;
+    height: 104px;
+  }
+
+  .mob .av {
+    width: 96px;
+    height: 96px;
+  }
+
+  .plate {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 34px;
+    display: grid;
+    place-items: center;
+    font-size: 36px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    transform: rotate(-6deg);
+    box-shadow:
+      inset 0 -4px 0 rgba(0, 0, 0, 0.08),
+      0 0 0 6px color-mix(in oklab, var(--surface) 55%, transparent),
+      var(--sh2);
+    transition:
+      background-color 300ms,
+      color 300ms;
+  }
+
+  .mob .plate {
+    border-radius: 32px;
+    font-size: 32px;
+  }
+
+  .plate.ico {
+    font-size: 48px;
+  }
+
+  .mob .plate.ico {
+    font-size: 44px;
+  }
+
+  .plate img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .badge {
+    position: absolute;
+    right: -8px;
+    bottom: -8px;
+    width: 44px;
+    height: 44px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    background: var(--ink);
+    color: var(--inkfg);
+    font-size: 20px;
+    box-shadow:
+      0 0 0 4px var(--accsoft),
+      var(--sh1);
+    transition:
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
+      background-color 300ms;
+  }
+
+  @media (hover: hover) {
+    .cam:hover .badge.btn {
+      transform: scale(1.08);
+    }
+  }
+
+  .text {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .mob .text {
+    align-items: center;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 12.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--deep);
+  }
+
+  .eyebrow svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    fill: currentColor;
+  }
+
+  .title {
+    max-width: 100%;
+    font-family: var(--font-serif);
+    font-size: 36px;
+    line-height: 1.08;
+    letter-spacing: -0.015em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  .mob .title {
+    font-size: 29px;
+  }
+
+  .line {
+    max-width: 100%;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--deep);
+    overflow-wrap: anywhere;
+  }
+
+  .facts,
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .facts {
+    margin-top: 14px;
+  }
+
+  .acts {
+    margin-top: 16px;
+  }
+
+  .mob :is(.facts, .acts) {
+    justify-content: center;
+  }
+
+  .fact {
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 13px 0 10px;
+    border-radius: 9999px;
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 800;
+    white-space: nowrap;
+    box-shadow: var(--sh1);
+  }
+
+  .fico {
+    display: grid;
+    font-size: 16px;
+  }
+</style>

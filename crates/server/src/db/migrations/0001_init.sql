@@ -63,6 +63,18 @@ CREATE TABLE users (
     sign_in_lang        TEXT CHECK (sign_in_lang IN ('de', 'en'))
 ) STRICT;
 
+-- The avatar per user (Settings › Profile): a colour from the palette for
+-- the initials (none: the accent) and a photo, cut to a square and made
+-- small in the browser. `updated_at` versions the photo's address.
+CREATE TABLE avatars (
+    user_id    TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    color      TEXT CHECK (color IN ('apricot', 'sage', 'lavender', 'sky', 'rose', 'honey')),
+    mime       TEXT CHECK (mime IN ('image/png', 'image/jpeg', 'image/webp')),
+    data       BLOB,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK ((mime IS NULL) = (data IS NULL))
+) STRICT;
+
 -- Language and appearance per user (`settings`).
 CREATE TABLE user_settings (
     user_id    TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
@@ -280,7 +292,10 @@ CREATE TABLE invitations (
     totp_step       INTEGER CHECK (totp_step IS NULL OR totp_step >= 0),
     totp_name       TEXT CHECK (totp_name IS NULL OR totp_name <> ''),
     -- Last "Request new invitation" (at most once per 24 hours).
-    requested_at    TEXT
+    requested_at    TEXT,
+    -- When the administrators heard that it expired (`users` notices);
+    -- extending or resending it clears this.
+    expiry_noticed_at TEXT
 ) STRICT;
 
 -- Access chosen in the invitation form, per app: a role from the app's
@@ -666,7 +681,13 @@ CREATE TABLE audit_log (
     ip         TEXT,
     -- Place of `ip` from GeoIP when it happened (sign-ins, `geoip::Place`).
     place      TEXT CHECK (place IS NULL OR json_valid(place)),
+    -- Browser of the request (the actor's session, or the sign-in's own),
+    -- for the device in the user's own log (`api::log`).
+    user_agent TEXT,
     details    TEXT CHECK (details IS NULL OR json_valid(details))
 ) STRICT;
 
 CREATE INDEX audit_log_at ON audit_log (at);
+-- The user's own log: what they did, and what happened to their account.
+CREATE INDEX audit_log_actor ON audit_log (actor_id, at);
+CREATE INDEX audit_log_target ON audit_log (target, at);

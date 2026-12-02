@@ -199,7 +199,7 @@ pub fn mark_sent(
 ) -> rusqlite::Result<bool> {
     let n = conn.execute(
         &format!(
-            "UPDATE invitations SET mail_sent_at = {NOW}, expires_at = max(expires_at, ?3), {INVITED_BY} \
+            "UPDATE invitations SET mail_sent_at = {NOW}, expires_at = max(expires_at, ?3), expiry_noticed_at = NULL, {INVITED_BY} \
              WHERE id = ?1"
         ),
         (id, by, expires_at),
@@ -207,11 +207,22 @@ pub fn mark_sent(
     Ok(n == 1)
 }
 
+/// Invitations that expired since the last look, marked as noticed: their
+/// addresses, for the administrators' "Invitation expired".
+pub fn newly_expired(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare_cached(&format!(
+        "UPDATE invitations SET expiry_noticed_at = {NOW} \
+         WHERE expires_at <= {NOW} AND expiry_noticed_at IS NULL RETURNING email"
+    ))?;
+    let rows = statement.query_map([], |row| row.get(0))?;
+    rows.collect()
+}
+
 /// "Extend": valid until `expires_at` again, without a mail; `by` becomes
 /// the inviter like with [`mark_sent`]. `false` if the invitation is gone.
 pub fn renew(conn: &Connection, id: &str, by: &str, expires_at: &str) -> rusqlite::Result<bool> {
     let n = conn.execute(
-        &format!("UPDATE invitations SET expires_at = ?3, {INVITED_BY} WHERE id = ?1"),
+        &format!("UPDATE invitations SET expires_at = ?3, expiry_noticed_at = NULL, {INVITED_BY} WHERE id = ?1"),
         (id, by, expires_at),
     )?;
     Ok(n == 1)

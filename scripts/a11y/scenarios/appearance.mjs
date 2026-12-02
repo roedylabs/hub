@@ -4,16 +4,16 @@ export default ({ mock, CONFIG, BRANDING }) => {
     'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null, accent: null, ...patch } } },
   });
   return [
-    { id: 'appearance', path: '/account/appearance', opts: mock({ signedIn: true }) },
+    { id: 'appearance', path: '/settings/appearance', opts: mock({ signedIn: true }) },
     {
       id: 'appearance custom accent',
-      path: '/account/appearance',
+      path: '/settings/appearance',
       opts: mock({ signedIn: true, routes: settings({ accent: '#3a7bd5' }) }),
       prepare: (page) => page.getByRole('radio', { name: 'Custom #3A7BD5' }).first().waitFor(),
     },
     {
       id: 'appearance accent locked',
-      path: '/account/appearance',
+      path: '/settings/appearance',
       opts: mock({
         signedIn: true,
         routes: {
@@ -24,7 +24,7 @@ export default ({ mock, CONFIG, BRANDING }) => {
     },
     {
       id: 'appearance colour editor',
-      path: '/account/appearance',
+      path: '/settings/appearance',
       opts: mock({ signedIn: true }),
       prepare: async (page) => {
         await page.getByRole('radio', { name: 'More', exact: true }).first().dispatchEvent('click');

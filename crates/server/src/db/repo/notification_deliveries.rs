@@ -210,7 +210,7 @@ mod tests {
                 topic: "accounts",
                 title: r#"{"en":"Hello","de":"Hallo"}"#,
                 body: None,
-                link: Some("/account"),
+                link: Some("/settings"),
                 key: None,
                 bell,
             },
@@ -236,7 +236,7 @@ mod tests {
         let listed = pending(&conn, Channel::Email, &user, NOW).unwrap();
         let ids: Vec<_> = listed.iter().map(|p| p.notification_id.as_str()).collect();
         assert_eq!(ids, ["N1", "N2"], "once each, by the notification's order");
-        assert_eq!(listed[0].link.as_deref(), Some("/account"));
+        assert_eq!(listed[0].link.as_deref(), Some("/settings"));
         assert!(listed.iter().all(|p| p.live));
         assert_eq!(pending(&conn, Channel::Push, &user, NOW).unwrap().len(), 1);
         let first = &listed[0].id;

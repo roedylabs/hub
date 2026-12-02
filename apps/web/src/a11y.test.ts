@@ -20,7 +20,7 @@ import { violations } from '@roedy/ui/testing';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { setPhone } from '#lib/test/signed-in.ts';
-import ConfirmEmail from './routes/account/confirm-email/[token]/+page.svelte';
+import ConfirmEmail from './routes/confirm-email/[token]/+page.svelte';
 import Invite from './routes/invite/[token]/+page.svelte';
 import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
 import Layout from './routes/+layout.svelte';
@@ -259,7 +259,7 @@ const askRemove = () =>
   });
 
 const SHELL: Case[] = [
-  ['shell: page (desktop)', () => shell('/account/profile')],
+  ['shell: page (desktop)', () => shell('/settings/profile')],
   [
     'shell: account menu open (desktop)',
     () => shell('/admin/users', { then: () => (ui.menu = 'account'), sees: '[role="group"] .manage' }),
@@ -267,11 +267,11 @@ const SHELL: Case[] = [
   ['shell: confirmation (desktop)', () => shell('/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
   ['shell: access denied (desktop)', () => shell('/admin/users', { role: 'user', sees: 'main .error' })],
   ['shell: list of the area (mobile)', () => shell('/admin', { phone: true, sees: 'main .m-item' })],
-  ['shell: page (mobile)', () => shell('/account/security', { phone: true, sees: '.m-back' })],
+  ['shell: page (mobile)', () => shell('/settings/security', { phone: true, sees: '.m-back' })],
   [
     'shell: account menu sheet (mobile)',
     () =>
-      shell('/account/profile', { phone: true, then: () => (ui.menu = 'account'), sees: '[role="dialog"] .manage' }),
+      shell('/settings/profile', { phone: true, then: () => (ui.menu = 'account'), sees: '[role="dialog"] .manage' }),
   ],
   [
     'shell: confirmation (mobile)',
@@ -294,7 +294,7 @@ const SHELL: Case[] = [
           adminOn: false,
           settingsOn: false,
           adminHref: '/admin/users',
-          settingsHref: '/account/profile',
+          settingsHref: '/settings/profile',
         }) as RenderResult<never>,
       );
     },

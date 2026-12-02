@@ -455,20 +455,20 @@ frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
 | Purpose | Link |
 |---|---|
 | Home page with all apps | `/` |
-| Profile, language, theme | `/account` |
-| Password, two-factor authentication, signed-in devices | `/account/security` |
-| Stalwart accounts: add, sign in again, colour, default, remove | `/account/accounts` |
-| Connect a Stalwart account (the user has none yet) | `/account/no-account?next=<path, URL-encoded>` |
+| Profile, language, theme | `/settings` |
+| Password, two-factor authentication, signed-in devices | `/settings/security` |
+| Stalwart accounts: add, sign in again, colour, default, remove | `/settings/accounts` |
+| Connect a Stalwart account (the user has none yet) | `/settings/no-account?next=<path, URL-encoded>` |
 | Administration (only for `role` = `admin`) | `/admin` |
 | Access to this app (only for `role` = `admin`) | `/admin/apps/<slug>` |
 
 An app that needs a Stalwart account ([§ 6.1](#61-stalwart-accounts)) and
-gets an empty list sends the user to `/account/no-account?next=…` with the
+gets an empty list sends the user to `/settings/no-account?next=…` with the
 current page, checked like the sign-in's `next` ([§ 5.1](#51-not-signed-in)).
 The hub explains what is missing, lets the user connect an account – after
 the sign-in at the server the browser comes back to `next` – and goes on to
 `next` at once for a user who has an account by now. For an account in
-`state` `needs_sign_in` the app links to `/account/accounts`.
+`state` `needs_sign_in` the app links to `/settings/accounts`.
 
 ### 5.5 The hub's frame
 
@@ -569,7 +569,7 @@ text wraps below the title.
 A 40 × 40 px button with the number of the user's unread notifications
 ([§ 6.3](#63-notifications)) that opens a panel: the title with the number
 of new ones, "Mark all as read", a link to Account › Notifications
-(`/account/notifications`), and the notifications newest first, grouped by
+(`/settings/notifications`), and the notifications newest first, grouped by
 "Today" and "Earlier" – each with the sending app's icon and name (the
 hub's own with the icon of their topic), title, text and time, unread ones
 marked. Opening a notification marks it as read and follows its link; its
@@ -629,7 +629,7 @@ Only the endpoints listed here are part of the contract; other paths under
     "undo_delay": 5, "shortcuts": true, "developer": false
   },
   "session": { "id": "01JDX3…", "auth_time": 1795600000 },
-  "hub": { "name": "Example Org", "home": "/", "account": "/account", "admin": null }
+  "hub": { "name": "Example Org", "home": "/", "account": "/settings", "admin": null }
 }
 ```
 
@@ -825,7 +825,7 @@ when signed out:
 | `session_url` | The JMAP session resource as found at the last sign-in. Fetch it with an access token; it names `apiUrl`, `downloadUrl`, `uploadUrl` and `eventSourceUrl`, all on `url`'s origin. |
 | `capabilities` | The capabilities of that session, sorted. A new sign-in updates them. |
 | `default`, `color` | The default account (exactly one while there are accounts) and the colour. |
-| `state` | `ok`; `needs_sign_in` (the server rejected the refresh token – the app links to `/account/accounts`, the hub's page signs it in again); `blocked` (a custom server while the administrator does not allow custom servers – no tokens). |
+| `state` | `ok`; `needs_sign_in` (the server rejected the refresh token – the app links to `/settings/accounts`, the hub's page signs it in again); `blocked` (a custom server while the administrator does not allow custom servers – no tokens). |
 | `quota` | Storage as of the hub's last check (daily), `null` before the first; `used` and `total` in bytes, both `null` without a limit. |
 
 #### `POST /api/v1/stalwart/accounts/<id>/token`
@@ -1654,7 +1654,7 @@ It SHOULD:
 - [ ] send a CSP with `frame-ancestors 'self'` or stricter;
 - [ ] if it uses Stalwart accounts: name `stalwart` in its manifest, take the
   servers' origins into its `connect-src`, keep access tokens in memory
-  only and send users without an account to `/account/no-account?next=…`
+  only and send users without an account to `/settings/no-account?next=…`
   ([§ 5.4](#54-links-to-the-hub), [§ 6.1](#61-stalwart-accounts), [§ 7.1](#71-stalwart-accounts-for-the-apps-backend)).
 
 ## 14. Versioning and extensions

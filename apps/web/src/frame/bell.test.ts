@@ -38,7 +38,7 @@ const LIST = {
       topic: 'security',
       title: 'New sign-in',
       body: 'Firefox on Linux, 198.51.x.x. Not you? Sign out the device.',
-      link: '/account/security',
+      link: '/settings/security',
       created_at: minutesAgo(180),
       read: false,
     },
@@ -208,7 +208,7 @@ describe('<roedy-notification-bell>', () => {
     expect(third!.classList.contains('unread')).toBe(false);
     expect(first!.querySelector('.remove')!.getAttribute('aria-label')).toBe('Remove: Invitation: Team meeting');
     expect(shadow(bell).querySelector('a[aria-label="Notification settings"]')!.getAttribute('href')).toBe(
-      '/account/notifications',
+      '/settings/notifications',
     );
 
     key(bell, 'ArrowDown');

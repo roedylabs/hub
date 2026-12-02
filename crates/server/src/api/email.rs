@@ -9,7 +9,12 @@
 //! - `POST auth/email/check` and `POST auth/email/confirm` (public, also
 //!   without a session, token in the body): state of the link before the
 //!   click, or confirmation via button – link scanners that open the page
-//!   thus change nothing.
+//!   thus change nothing. `state` is `valid`, `confirmed` (just now),
+//!   `already_confirmed`, `taken` (another account has the address by now)
+//!   or `invalid`; `email` the new address (not for `invalid`), and only
+//!   for the owner's own session (`own_session`) `current_email`, the
+//!   address the account has now – whoever got the link by mistake does
+//!   not learn it.
 //!
 //! A new link is valid only once both mails are sent: reserve it, send
 //! `security_email` to the previous address and `email_confirm` to the new
@@ -337,7 +342,7 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
                         ),
                     )
                 },
-                "/account/profile",
+                "/settings/profile",
             )?;
         }
         let open = email_changes::open(&tx, &user.id)?
@@ -356,6 +361,8 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
 pub(super) struct Credentials<'a> {
     pub password: &'a str,
     pub code: Option<String>,
+    /// The app the code comes from; `None`: any of the user's apps.
+    pub code_app: Option<String>,
 }
 
 /// Requests `new_email` (`PATCH auth/me` with password) and applies
@@ -379,7 +386,7 @@ pub(super) async fn request(
     let reauth = Reauth::password(state, user, credentials.password).await?;
     let with_code = credentials.code.is_some();
     let guard = match credentials.code {
-        Some(code) => reauth.totp(state, user, code).await?,
+        Some(code) => reauth.totp(state, user, code, credentials.code_app).await?,
         None => reauth.guard(),
     };
     let lock = state.email_locks.lock(&user.id).await;
@@ -528,12 +535,23 @@ fn confirm_link(conn: &Connection, link: &Link, ip: IpAddr) -> anyhow::Result<bo
 /// Reads the link for `token` with the limit [`LINK_IP`] (only unknown
 /// tokens count) and confirms it with `confirm` if it is valid. Returns the
 /// link and whether it was confirmed now.
+/// A link as `check` and `confirm` answer for it.
+struct Seen {
+    link: Link,
+    /// Confirmed by this request.
+    confirmed: bool,
+    /// The new address belongs to another account by now.
+    taken: bool,
+    /// The owner's address now.
+    current_email: Option<String>,
+}
+
 async fn find_link(
     state: &AppState,
     ip: ClientIp,
     token: &str,
     confirm: bool,
-) -> Result<Option<(Link, bool)>, ApiError> {
+) -> Result<Option<Seen>, ApiError> {
     let attempt = state.limiter.reserve(&LINK_IP, Key::Ip(ip.network()))?;
     let Some(token) = Token::parse(token.trim()) else {
         attempt.count();
@@ -545,19 +563,28 @@ async fn find_link(
         let Some(link) = email_changes::lookup(&tx, &hash)? else {
             return Ok(None);
         };
-        if !confirm || link.state != LinkState::Valid {
-            return Ok(Some((link, false)));
+        let confirmed =
+            confirm && link.state == LinkState::Valid && confirm_link(&tx, &link, ip.0)?;
+        let taken = !confirmed
+            && link.state != LinkState::Confirmed
+            && users::email_taken(&tx, &link.new_email, &link.user_id, false)?;
+        let current_email = users::credentials_by_id(&tx, &link.user_id)?.map(|c| c.user.email);
+        if confirmed {
+            tx.commit()?;
         }
-        let confirmed = confirm_link(&tx, &link, ip.0)?;
-        tx.commit()?;
-        Ok(Some((link, confirmed)))
+        Ok(Some(Seen {
+            link,
+            confirmed,
+            taken,
+            current_email,
+        }))
     })
     .await?;
     // Links that exist but no longer work (expired, replaced by the address
     // being taken) count like unknown ones, so that a stale token cannot be
     // queried without limit; valid and confirmed ones do not.
     match &found {
-        Some((link, _)) if link.state != LinkState::Invalid => drop(attempt),
+        Some(seen) if seen.link.state != LinkState::Invalid => drop(attempt),
         _ => attempt.count(),
     }
     Ok(found)
@@ -566,13 +593,15 @@ async fn find_link(
 /// Response of `check` and `confirm`: state, address (only for a valid or
 /// already confirmed link) and whether the session belongs to the owner –
 /// otherwise the page shows the guest variant.
-fn link_json(found: Option<&(Link, bool)>, viewer: Option<&CurrentUser>) -> Value {
-    let Some((link, confirmed_now)) = found else {
+fn link_json(found: Option<&Seen>, viewer: Option<&CurrentUser>) -> Value {
+    let Some(seen) = found else {
         return json!({ "state": "invalid", "own_session": false });
     };
+    let link = &seen.link;
     let own_session = viewer.is_some_and(|CurrentUser(user)| user.id == link.user_id);
     let state = match link.state {
-        _ if *confirmed_now => "confirmed",
+        _ if seen.confirmed => "confirmed",
+        _ if seen.taken => "taken",
         LinkState::Valid => "valid",
         LinkState::Confirmed => "already_confirmed",
         LinkState::Invalid => "invalid",
@@ -580,6 +609,9 @@ fn link_json(found: Option<&(Link, bool)>, viewer: Option<&CurrentUser>) -> Valu
     let mut body = json!({ "state": state, "own_session": own_session });
     if state != "invalid" {
         body["email"] = json!(link.new_email);
+    }
+    if own_session && let Some(current) = &seen.current_email {
+        body["current_email"] = json!(current);
     }
     body
 }
@@ -605,8 +637,8 @@ async fn confirm(
     JsonBody(body): JsonBody<TokenBody>,
 ) -> Result<Json<Value>, ApiError> {
     let found = find_link(&state, ip, &body.token, true).await?;
-    if let Some((link, true)) = &found {
-        tracing::info!(user = %link.user_id, "email address confirmed");
+    if let Some(seen) = found.as_ref().filter(|seen| seen.confirmed) {
+        tracing::info!(user = %seen.link.user_id, "email address confirmed");
     }
     Ok(Json(link_json(found.as_ref(), viewer.as_ref())))
 }

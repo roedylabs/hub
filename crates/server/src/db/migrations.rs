@@ -135,6 +135,7 @@ mod tests {
                 "apps",
                 "assets",
                 "audit_log",
+                "avatars",
                 "deleted_users",
                 "email_changes",
                 "event_delivery",

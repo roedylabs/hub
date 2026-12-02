@@ -220,7 +220,7 @@ describe('saving', () => {
     const info = {
       user: { ...session.user, name: 'Alex Rivera' },
       session: session.current,
-      hub: { name: 'Example Org', home: '/', account: '/account', admin: null },
+      hub: { name: 'Example Org', home: '/', account: '/settings', admin: null },
     };
     const { p, calls } = await loaded({
       'PATCH auth/me': [{ body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],

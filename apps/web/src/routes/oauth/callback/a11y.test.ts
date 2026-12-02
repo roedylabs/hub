@@ -35,7 +35,7 @@ describe('Sign-in return accessibility', () => {
               'POST stalwart/sign-in/complete': [
                 phase === 'busy'
                   ? () => new Promise(() => {})
-                  : { status: 410, body: { error: 'sign_in_expired', return_to: '/account/accounts' } },
+                  : { status: 410, body: { error: 'sign_in_expired', return_to: '/settings/accounts' } },
               ],
             },
           });

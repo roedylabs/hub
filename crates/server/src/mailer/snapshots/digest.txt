@@ -10,7 +10,7 @@ You have 3 new notifications since your last digest.
 
 * Storage almost full (Roedy Hub, 33 hours ago)
   alex@example.com is 92% full.
-  https://hub.example.com/account/accounts/01JDX7
+  https://hub.example.com/settings/accounts/01JDX7
 
 Open Roedy Hub:
 https://hub.example.com/

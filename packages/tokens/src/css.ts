@@ -10,6 +10,7 @@ import {
   FONT_SERIF,
   KEYFRAMES,
   MODES,
+  PALETTE,
   MOTION,
   derivedAccentVars,
   type CssVars,
@@ -57,6 +58,12 @@ export function renderTokensCss(): string {
         '--font-mono': FONT_MONO,
         '--rowh': `${DENSITY[DEFAULT_DENSITY]}px`,
         ...MOTION.on,
+        ...Object.fromEntries(
+          Object.entries(PALETTE).flatMap(([name, [fill, ink]]) => [
+            [`--${name}`, fill],
+            [`--${name}-ink`, ink],
+          ]),
+        ),
       }),
     ),
     rule(`:root,\n:root[data-mode='${DEFAULT_MODE}']`, modeBody(DEFAULT_MODE)),

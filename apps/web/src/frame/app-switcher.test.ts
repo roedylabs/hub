@@ -39,7 +39,7 @@ const APPS = {
 };
 const SESSION = {
   user: { role: 'admin' },
-  hub: { name: 'Example Org', home: '/', account: '/account', admin: '/admin' },
+  hub: { name: 'Example Org', home: '/', account: '/settings', admin: '/admin' },
 };
 
 type Reply = { status: number; body?: unknown };
@@ -109,18 +109,18 @@ describe('parsing', () => {
   });
 
   it('takes the hub links from the session, with defaults', () => {
-    expect(parseLinks(SESSION)).toEqual({ home: '/', account: '/account', admin: '/admin' });
+    expect(parseLinks(SESSION)).toEqual({ home: '/', account: '/settings', admin: '/admin' });
     expect(parseLinks({ hub: { account: '/\t/evil.example/', admin: '/admin\u0000' } })).toEqual({
       home: '/',
-      account: '/account',
+      account: '/settings',
       admin: null,
     });
     expect(parseLinks({ hub: { home: 'https://evil.example/', admin: null } })).toEqual({
       home: '/',
-      account: '/account',
+      account: '/settings',
       admin: null,
     });
-    expect(parseLinks(null)).toEqual({ home: '/', account: '/account', admin: null });
+    expect(parseLinks(null)).toEqual({ home: '/', account: '/settings', admin: null });
   });
 
   it('picks German for every German tag, else English', () => {
@@ -238,7 +238,7 @@ describe('<roedy-app-switcher>', () => {
     expect(contacts).toHaveAccessibleName('Contacts');
     expect(contacts).toHaveAccessibleDescription('Offline');
     expect(home).toHaveAttribute('href', '/');
-    expect(account).toHaveAttribute('href', '/account');
+    expect(account).toHaveAttribute('href', '/settings');
     expect(admin).toHaveAttribute('href', '/admin');
     // Focus on the first item; the items are reached with the arrow keys, not Tab.
     expect(focused(element)).toBe(mail);

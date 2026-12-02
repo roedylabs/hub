@@ -53,20 +53,20 @@ describe('Return from the sign-in page', () => {
   });
 
   it('says "signed in again" for an account, and never leaves the origin', async () => {
-    const { f, nav } = flow({ account_id: '01JACCT1', return_to: '/account/accounts/01JACCT1', host: 'h' });
+    const { f, nav } = flow({ account_id: '01JACCT1', return_to: '/settings/accounts/01JACCT1', host: 'h' });
     mockApi({
       'POST stalwart/sign-in/complete': [{ body: { account: accountOf(), return_to: '//evil.example/x' } }],
     });
     await f.run(at('state=s&code=c'));
     expect(ui.toast?.text).toBe('Signed in to alex@example.com again');
-    expect(nav.leave).toHaveBeenCalledWith('/account/accounts');
+    expect(nav.leave).toHaveBeenCalledWith('/settings/accounts');
   });
 
   it('hands the server’s error over and shows it with "Try again" and "Back"', async () => {
     const { f } = flow();
     const api = mockApi({
       'POST stalwart/sign-in/complete': [
-        { status: 422, body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/account/accounts/new' } },
+        { status: 422, body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/settings/accounts/new' } },
       ],
     });
     await f.run(at('state=s&error=access_denied'));
@@ -74,7 +74,7 @@ describe('Return from the sign-in page', () => {
     expect(f.phase).toBe('error');
     expect(f.error?.title).toBe('Sign-in canceled');
     expect(f.error?.text).toBe('The sign-in at mail.example.com was canceled. Nothing was changed.');
-    expect(f.returnTo).toBe('/account/accounts/new');
+    expect(f.returnTo).toBe('/settings/accounts/new');
     expect(f.canRetry).toBe(true);
   });
 
@@ -87,7 +87,7 @@ describe('Return from the sign-in page', () => {
     // Without an attempt there is nothing to try again.
     expect(f.canRetry).toBe(false);
     f.back();
-    expect(nav.leave).toHaveBeenCalledWith('/account/accounts');
+    expect(nav.leave).toHaveBeenCalledWith('/settings/accounts');
   });
 
   it('an account connected already offers "Open account"', async () => {
@@ -103,7 +103,7 @@ describe('Return from the sign-in page', () => {
     await f.run(at('state=s&code=c'));
     expect(f.error).toMatchObject({ act: 'open', account: '01JA' });
     f.openAccount();
-    expect(nav.leave).toHaveBeenCalledWith('/account/accounts/01JA');
+    expect(nav.leave).toHaveBeenCalledWith('/settings/accounts/01JA');
   });
 
   it('"Try again" starts the same sign-in anew', async () => {

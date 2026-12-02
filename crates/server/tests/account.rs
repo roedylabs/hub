@@ -366,7 +366,8 @@ fn default_settings() -> Value {
         "time_zone": "Europe/Berlin", "date_format": null, "time_format": null,
         "week_start": null, "number_format": null, "confirm_delete": true, "undo_delay": 5,
         "shortcuts": true, "developer": false, "email_digest": "daily", "quiet_hours": false,
-        "quiet_from": "22:00", "quiet_to": "07:00",
+        "quiet_from": "22:00", "quiet_to": "07:00", "quiet_weekend": "night", "bell": true,
+        "pause_until": null,
     })
 }
 

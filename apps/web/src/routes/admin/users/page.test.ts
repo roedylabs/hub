@@ -239,7 +239,7 @@ describe('Users page', () => {
     await fireEvent.click(view.getByRole('button', { name: /Alex Example/, expanded: false }));
     expect(view.getByText('Only another administrator can change your own role.')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Edit your account' }));
-    expect(nav.goto).toHaveBeenCalledWith('/account/profile');
+    expect(nav.goto).toHaveBeenCalledWith('/settings/profile');
   });
 
   it('selects and changes the role via the pick list', async () => {

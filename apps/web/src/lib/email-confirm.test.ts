@@ -93,7 +93,7 @@ describe('confirm email address', () => {
     });
     expect(v().ecBtn).toBe('Go to profile');
     v().ecGo();
-    expect(ctx.go).toHaveBeenCalledWith('/account/profile');
+    expect(ctx.go).toHaveBeenCalledWith('/settings/profile');
     await flow.load();
     const values = v();
     expect([values.ecAlready, values.ecEmail, values.ecBtn]).toEqual([

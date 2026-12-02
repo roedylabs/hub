@@ -788,7 +788,7 @@ pub(crate) mod tests {
             "/login",
             "/admin/users/01J",
             "/invite/abc.def",
-            "/account/",
+            "/settings/",
         ] {
             let reply = get(&app, path).await;
             assert_eq!(reply.status, StatusCode::OK, "{path}");

@@ -76,19 +76,19 @@ export default ({ mock }) => {
   return [
     {
       id: 'accounts list',
-      path: '/account/accounts',
+      path: '/settings/accounts',
       opts: at([ALEX, TEAM]),
       prepare: (page) => page.getByText('team@example.com').first().waitFor(),
     },
     {
       id: 'accounts empty',
-      path: '/account/accounts',
+      path: '/settings/accounts',
       opts: at([]),
       prepare: (page) => page.getByText('No account connected yet.').first().waitFor(),
     },
     {
       id: 'accounts new',
-      path: '/account/accounts/new',
+      path: '/settings/accounts/new',
       opts: at([ALEX]),
       prepare: async (page) => {
         await page.getByRole('button', { name: 'Continue to sign-in' }).first().waitFor();
@@ -97,13 +97,13 @@ export default ({ mock }) => {
     },
     {
       id: 'account detail',
-      path: '/account/accounts/a1',
+      path: '/settings/accounts/a1',
       opts: at([ALEX, TEAM]),
       prepare: (page) => page.getByRole('heading', { level: 2, name: 'Storage' }).waitFor(),
     },
     {
       id: 'account needs sign-in',
-      path: '/account/accounts/a2',
+      path: '/settings/accounts/a2',
       opts: at([ALEX, TEAM]),
       prepare: (page) => page.getByRole('heading', { level: 2, name: 'Storage' }).waitFor(),
     },
@@ -119,14 +119,14 @@ export default ({ mock }) => {
       opts: at([ALEX], {
         'POST stalwart/sign-in/complete': {
           status: 422,
-          body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/account/accounts' },
+          body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/settings/accounts' },
         },
       }),
       prepare: (page) => page.getByRole('button', { name: 'Back' }).first().waitFor(),
     },
     {
       id: 'no account',
-      path: '/account/no-account?next=%2Fmail%2F',
+      path: '/settings/no-account?next=%2Fmail%2F',
       opts: at([]),
       prepare: h1,
     },

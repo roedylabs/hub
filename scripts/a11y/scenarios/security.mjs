@@ -61,7 +61,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
       .last()
       .dispatchEvent('click');
   };
-  const path = '/account/security';
+  const path = '/settings/security';
   return [
     { id: 'security', path, opts: api(MFA), prepare: loaded },
     { id: 'security without app', path, opts: api(NO_MFA), prepare: loaded },

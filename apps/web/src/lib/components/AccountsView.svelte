@@ -1,6 +1,6 @@
 <!--
   Account › Accounts: the user's Stalwart accounts and "Add account". One
-  component for `/account/accounts` and `/account/accounts/new` (`adding`:
+  component for `/settings/accounts` and `/settings/accounts/new` (`adding`:
   the form open, `next` where it leads afterwards); flow in
   `#lib/accounts.svelte.ts`. A row opens the account's page. The server
   picker is a popover at the button on the desktop (`ui.menu = 'pick'`), on
@@ -41,7 +41,7 @@
   const srvIds = selIds(uid, 'srv');
   const errId = `${uid}-err`;
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/account/accounts'));
+  const info = $derived(pageOf('/settings/accounts'));
   type FieldEvent = Event & { currentTarget: HTMLInputElement };
 
   /** Server picker open (`ui.menu === 'pick'`). */

@@ -1,5 +1,6 @@
 //! When notifications by email (and web push) arrive: quiet hours
-//! (`quiet_hours`, `quiet_from`, `quiet_to`) and digest (`email_digest`) in
+//! (`quiet_hours`, `quiet_from`, `quiet_to`, on weekends the whole day with
+//! `quiet_weekend`), a pause (`pause_until`) and digest (`email_digest`) in
 //! the recipient's time zone (`time_zone`).
 //!
 //! Start = end counts as off; the start belongs to the quiet hours, the end
@@ -17,7 +18,7 @@ use jiff::{
 
 use crate::{
     mailer::format::named_zone,
-    settings::{Digest, Settings},
+    settings::{Digest, PauseUntil, QuietWeekend, Settings},
 };
 
 /// Time of the digest without quiet hours.
@@ -53,11 +54,33 @@ pub struct Schedule {
     pub digest: Digest,
     quiet: Option<Quiet>,
     tz: TimeZone,
+    /// Quiet hours on: Saturdays and Sundays quiet the whole day.
+    weekend: bool,
+    /// Paused until then.
+    pause: Option<Timestamp>,
 }
 
 impl Schedule {
     pub fn new(digest: Digest, quiet: Option<Quiet>, tz: TimeZone) -> Self {
-        Self { digest, quiet, tz }
+        Self {
+            digest,
+            quiet,
+            tz,
+            weekend: false,
+            pause: None,
+        }
+    }
+
+    /// Weekends quiet all day (with quiet hours on).
+    pub fn with_weekend(mut self, all_day: bool) -> Self {
+        self.weekend = all_day && self.quiet.is_some();
+        self
+    }
+
+    /// Paused until `until`.
+    pub fn with_pause(mut self, until: Option<Timestamp>) -> Self {
+        self.pause = until;
+        self
     }
 
     /// From the recipient's settings.
@@ -71,12 +94,21 @@ impl Schedule {
             quiet,
             named_zone(settings.time_zone.as_str()),
         )
+        .with_weekend(settings.quiet_hours && settings.quiet_weekend == QuietWeekend::Day)
+        .with_pause(settings.pause_until.as_ref().and_then(PauseUntil::at))
     }
 
-    /// Whether sending is allowed at `now`: outside the quiet hours.
+    /// Whether sending is allowed at `now`: outside the quiet hours (on a
+    /// weekend all day with `weekend`) and outside a pause.
     pub fn open(&self, now: Timestamp) -> bool {
-        self.quiet
-            .is_none_or(|quiet| !quiet.contains(now.to_zoned_datetime(self.tz.clone()).time()))
+        if self.pause.is_some_and(|until| now < until) {
+            return false;
+        }
+        let local = now.to_zoned_datetime(self.tz.clone());
+        if self.weekend && matches!(local.weekday(), Weekday::Saturday | Weekday::Sunday) {
+            return false;
+        }
+        self.quiet.is_none_or(|quiet| !quiet.contains(local.time()))
     }
 
     /// Time of the digest: 07:00, within the quiet hours their
@@ -161,6 +193,22 @@ mod tests {
             .to_zoned_datetime(TimeZone::get("Europe/Berlin").unwrap())
             .unwrap()
             .timestamp()
+    }
+
+    #[test]
+    fn weekends_all_day_and_a_pause_hold_back() {
+        let quiet = berlin(Digest::Instant, Some(("22:00", "07:00")));
+        // Saturday noon is open at night only, closed with the whole day.
+        assert!(quiet.open(at("2026-12-05T12:00:00")));
+        let weekend = quiet.clone().with_weekend(true);
+        assert!(!weekend.open(at("2026-12-05T12:00:00")));
+        assert!(weekend.open(at("2026-12-04T12:00:00")));
+        // Without quiet hours the weekend changes nothing.
+        let none = berlin(Digest::Instant, None).with_weekend(true);
+        assert!(none.open(at("2026-12-05T12:00:00")));
+        let paused = berlin(Digest::Instant, None).with_pause(Some(at("2026-12-02T18:00:00")));
+        assert!(!paused.open(at("2026-12-02T17:59:00")));
+        assert!(paused.open(at("2026-12-02T18:00:00")));
     }
 
     #[test]

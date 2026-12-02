@@ -423,7 +423,7 @@ impl EmailConfirm<'_> {
         let f = Frame::new(ctx, &subject, self.to);
         let v = LinkView {
             first: first_name(self.name),
-            link: ctx.link(&format!("/account/confirm-email/{}", self.token)),
+            link: ctx.link(&format!("/confirm-email?token={}", self.token)),
         };
         let pair = email_confirm::pair(ctx.lang(), &f, &v)?;
         Ok(assemble("email_confirm", self.to, subject, pair))
@@ -597,7 +597,7 @@ struct SecurityView<'a> {
 }
 
 /// Account › Security.
-const SECURITY_PATH: &str = "/account/security";
+const SECURITY_PATH: &str = "/settings/security";
 /// "Forgot password": signs out all devices without a code.
 const FORGOT_PATH: &str = "/login/forgot";
 
@@ -1502,7 +1502,7 @@ pub(super) mod tests {
         .into_iter()
         .zip([
             Some("/calendar/events/01JDX8"),
-            Some("/account/accounts/01JDX7"),
+            Some("/settings/accounts/01JDX7"),
             None,
         ])
         .map(|(notice, path)| Notice {
@@ -1836,11 +1836,11 @@ pub(super) mod tests {
         };
         link(
             confirm.render(&ctx).unwrap(),
-            "/account/confirm-email/b3Xr8kQ2vN",
+            "/confirm-email?token=b3Xr8kQ2vN",
         );
         link(
             password(true, false).render(&ctx).unwrap(),
-            "/account/security",
+            "/settings/security",
         );
         link(
             password(false, false).render(&ctx).unwrap(),
@@ -1852,7 +1852,7 @@ pub(super) mod tests {
         );
         link(
             totp_added(false, false).render(&ctx).unwrap(),
-            "/account/security",
+            "/settings/security",
         );
 
         let mail = SecurityPassword {

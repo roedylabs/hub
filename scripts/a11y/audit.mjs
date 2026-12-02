@@ -97,7 +97,7 @@ const SESSION = {
   user: USER,
   prefs: PREFS,
   session: { id: '01JSESSION', auth_time: 1795600000 },
-  hub: { name: 'Example Org', home: '/', account: '/account', admin: '/admin' },
+  hub: { name: 'Example Org', home: '/', account: '/settings', admin: '/admin' },
 };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const ENROLL = { secret: SECRET, uri: `otpauth://totp/Example%20Org:alex%40example.com?secret=${SECRET}` };
@@ -354,7 +354,7 @@ const SCENARIOS = [
   ...invitation(),
   ...['valid', 'invalid', 'already_confirmed'].map((state) => ({
     id: `confirm email ${state}`,
-    path: '/account/confirm-email/x',
+    path: '/confirm-email?token=x',
     opts: mock({
       routes: {
         'POST auth/email/check': { body: { state, email: 'new@example.com', own_session: false } },
@@ -364,7 +364,7 @@ const SCENARIOS = [
   })),
   {
     id: 'confirm email confirmed',
-    path: '/account/confirm-email/x',
+    path: '/confirm-email?token=x',
     opts: mock({
       routes: {
         'POST auth/email/check': { body: { state: 'valid', email: 'new@example.com', own_session: false } },

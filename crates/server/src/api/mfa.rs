@@ -233,6 +233,8 @@ async fn confirm(
 struct VerifyBody {
     password: String,
     code: String,
+    /// The app the code comes from (ID); without it any of the user's apps.
+    code_app: Option<String>,
 }
 
 /// Password and code of one of the user's apps (removal, new codes).
@@ -245,7 +247,7 @@ async fn verify(state: &AppState, user: &AuthUser, body: VerifyBody) -> Result<G
     }
     Reauth::password(state, user, &body.password)
         .await?
-        .totp(state, user, code)
+        .totp(state, user, code, body.code_app)
         .await
 }
 

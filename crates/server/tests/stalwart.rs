@@ -418,7 +418,7 @@ async fn the_hub_signs_in_with_pkce_and_exchanges_the_code() {
         .await;
     assert_eq!(denied.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(denied.json()["reason"], "access_denied");
-    assert_eq!(denied.json()["return_to"], "/account/accounts");
+    assert_eq!(denied.json()["return_to"], "/settings/accounts");
 
     // A server without the hub's client offers no sign-in.
     let other = Server::start(Options::default()).await;
@@ -526,7 +526,7 @@ async fn the_broker_rotates_strictly_and_hands_out_short_lived_tokens() {
     let first = &bell.json()["notifications"][0];
     assert_eq!(first["topic"], "accounts", "{}", bell.body);
     assert_eq!(first["title"], "Sign in to your account again");
-    assert_eq!(first["link"], format!("/account/accounts/{id}"));
+    assert_eq!(first["link"], format!("/settings/accounts/{id}"));
 
     // Signing in again brings it back; another account would not do.
     fake.sign_in_as(Some(OTHER_TOKEN));
@@ -987,7 +987,7 @@ async fn jobs_probe_servers_refresh_early_and_check_storage() {
     assert_eq!(full.len(), 1, "{}", bell.body);
     assert_eq!(full[0]["title"], "Storage almost full");
     assert_eq!(full[0]["body"], format!("{MAIL_USER} is 95% full."));
-    assert_eq!(full[0]["link"], format!("/account/accounts/{id}"));
+    assert_eq!(full[0]["link"], format!("/settings/accounts/{id}"));
 }
 
 #[tokio::test]

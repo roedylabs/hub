@@ -9,7 +9,7 @@
 
 use std::net::IpAddr;
 
-use rusqlite::{Connection, Row as SqlRow};
+use rusqlite::{Connection, OptionalExtension as _, Row as SqlRow};
 use serde_json::Value;
 
 use crate::{
@@ -92,6 +92,10 @@ pub struct Entry {
     pub ip: Option<IpAddr>,
     /// Place of the client IP from GeoIP.
     pub place: Option<Place>,
+    /// Browser of the request; without one [`insert`] takes the one of the
+    /// actor's session (`session_id`).
+    pub user_agent: Option<String>,
+    pub session_id: Option<String>,
     pub details: Option<Value>,
 }
 
@@ -105,13 +109,17 @@ impl Entry {
             target: None,
             ip: None,
             place: None,
+            user_agent: None,
+            session_id: None,
             details: None,
         }
     }
 
+    /// The signed-in actor; the browser of their session goes with the entry.
     pub fn actor(mut self, user: &AuthUser) -> Self {
         self.actor_id = Some(user.id.clone());
         self.actor_name = Some(user.display_name.clone());
+        self.session_id = Some(user.session_id.clone());
         self
     }
 
@@ -133,10 +141,17 @@ impl Entry {
         self
     }
 
-    /// Client IP and its place: sign-ins and failed attempts.
+    /// Client IP, its place and the browser: sign-ins and failed attempts.
     pub fn client(mut self, client: &Client<'_>) -> Self {
         self.ip = client.ip;
         self.place = client.place.cloned();
+        self.user_agent = client.user_agent.map(cut_user_agent);
+        self
+    }
+
+    /// Browser of a request without a session (failed sign-in).
+    pub fn user_agent(mut self, user_agent: Option<&str>) -> Self {
+        self.user_agent = user_agent.map(cut_user_agent);
         self
     }
 
@@ -153,11 +168,23 @@ impl Entry {
     }
 }
 
+/// Longest user agent kept with an entry (they are short; a long one says nothing more).
+const MAX_USER_AGENT: usize = 512;
+
+fn cut_user_agent(user_agent: &str) -> String {
+    let mut end = user_agent.len().min(MAX_USER_AGENT);
+    while !user_agent.is_char_boundary(end) {
+        end -= 1;
+    }
+    user_agent[..end].to_owned()
+}
+
 pub fn insert(conn: &Connection, entry: &Entry) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO audit_log (category, action, actor_id, actor_name, target, ip, place, \
-                                details) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                user_agent, details) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, \
+                 coalesce(?8, (SELECT substr(user_agent, 1, 512) FROM sessions WHERE id = ?9)), ?10)",
         (
             entry.category.as_str(),
             entry.action,
@@ -166,6 +193,8 @@ pub fn insert(conn: &Connection, entry: &Entry) -> rusqlite::Result<()> {
             &entry.target,
             entry.ip.map(|ip| ip.to_string()),
             entry.place.as_ref().map(Place::to_json),
+            &entry.user_agent,
+            &entry.session_id,
             entry.details.as_ref().map(Value::to_string),
         ),
     )?;
@@ -291,6 +320,135 @@ pub fn counts(
         Err(error) => Some(Err(error)),
     })
     .collect()
+}
+
+/// Actions of the user's own log (`api::log`) that the user did themselves.
+pub const OWN_ACTIONS: &[&str] = &[
+    "auth.login",
+    "auth.reauth",
+    "auth.password_change",
+    "auth.password_forgot",
+    "auth.password_reset",
+    "auth.email_change_request",
+    "auth.email_change_resend",
+    "auth.email_change_confirm",
+    "auth.email_change_discard",
+    "auth.profile_change",
+    "auth.avatar_change",
+    "auth.avatar_remove",
+    "auth.recovery_codes",
+    "auth.session_revoke",
+    "auth.sessions_revoke",
+    "auth.totp_add",
+    "auth.totp_remove",
+    "users.invite_accept",
+    "settings.change",
+    "stalwart.account_add",
+    "stalwart.account_remove",
+    "stalwart.account_sign_in",
+];
+
+/// Actions on the user's account by someone else (`target` is the user):
+/// failed sign-ins and an administrator's changes.
+pub const DONE_TO_ACTIONS: &[&str] = &[
+    "auth.login_failed",
+    "users.role",
+    "users.lock",
+    "users.unlock",
+    "users.mfa_reset",
+    "stalwart.account_needs_sign_in",
+];
+
+/// An entry of the user's own log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnRow {
+    pub id: i64,
+    pub at: String,
+    pub action: String,
+    pub actor_id: Option<String>,
+    pub ip: Option<String>,
+    pub place: Option<Place>,
+    pub user_agent: Option<String>,
+    pub details: Option<Value>,
+}
+
+/// The user's own log of the last `days` days, newest first, at most
+/// `limit` entries: [`OWN_ACTIONS`] they did and [`DONE_TO_ACTIONS`] done to
+/// their account.
+pub fn own(
+    conn: &Connection,
+    user_id: &str,
+    days: u32,
+    limit: usize,
+) -> rusqlite::Result<Vec<OwnRow>> {
+    let list = |actions: &[&str]| {
+        actions
+            .iter()
+            .map(|a| format!("'{a}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT id, at, action, actor_id, ip, place, user_agent, details FROM audit_log \
+         WHERE at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2) \
+           AND ((actor_id = ?1 AND action IN ({})) OR (target = ?1 AND action IN ({}))) \
+         ORDER BY id DESC LIMIT ?3",
+        list(OWN_ACTIONS),
+        list(DONE_TO_ACTIONS),
+    ))?;
+    let rows = statement.query_map(
+        (
+            user_id,
+            format!("-{days} days"),
+            i64::try_from(limit).unwrap_or(i64::MAX),
+        ),
+        |row| {
+            let place: Option<String> = row.get(5)?;
+            let details: Option<String> = row.get(7)?;
+            Ok(OwnRow {
+                id: row.get(0)?,
+                at: row.get(1)?,
+                action: row.get(2)?,
+                actor_id: row.get(3)?,
+                ip: row.get(4)?,
+                place: place.and_then(|text| Place::from_json(&text)),
+                user_agent: row.get(6)?,
+                details: details.and_then(|text| serde_json::from_str(&text).ok()),
+            })
+        },
+    )?;
+    rows.collect()
+}
+
+/// The last entry of `action` by the user within `minutes` minutes, with its
+/// details: a change of the settings is added to it instead of a new entry.
+pub fn recent_own(
+    conn: &Connection,
+    user_id: &str,
+    action: &str,
+    minutes: u32,
+) -> rusqlite::Result<Option<(i64, Option<Value>)>> {
+    conn.query_row(
+        "SELECT id, details FROM audit_log \
+         WHERE actor_id = ?1 AND action = ?2 \
+           AND at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?3) \
+         ORDER BY id DESC LIMIT 1",
+        (user_id, action, format!("-{minutes} minutes")),
+        |row| {
+            let details: Option<String> = row.get(1)?;
+            Ok((
+                row.get(0)?,
+                details.and_then(|text| serde_json::from_str(&text).ok()),
+            ))
+        },
+    )
+    .optional()
+}
+
+/// Removes one entry (a change of the settings merged into a newer one).
+pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM audit_log WHERE id = ?1", [id])?;
+    Ok(())
 }
 
 /// Deletes what is older than `days` days; returns the number of deleted

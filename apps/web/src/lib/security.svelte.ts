@@ -134,7 +134,7 @@ export function securityDate(t: number, timeZone?: string): string {
 export interface SecurityHooks {
   /**
    * The server asks for a fresh sign-in (`reauth_required`): the page sends the user to
-   * `/login?reauth=1&next=/account/security`.
+   * `/login?reauth=1&next=/settings/security`.
    */
   reauth?: () => void;
 }

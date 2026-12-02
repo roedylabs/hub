@@ -6,12 +6,12 @@
   (`#lib/routes.ts`). Until the session is there the page stays empty; if it
   cannot be loaded, the error page shows ("offline" or 500) with "Try again".
 
-  Settings (`/account/…`) and administration (`/admin/…`) get the shell: on
+  Settings (`/settings/…`) and administration (`/admin/…`) get the shell: on
   the desktop the header, the area's navigation and the content card; on
-  mobile a "Back" header and a panel with the area's list (on `/account` and
+  mobile a "Back" header and a panel with the area's list (on `/settings` and
   `/admin`) or the page. The home page gets the shell's header (brand,
   administration, settings, account menu; on mobile brand and avatar) above
-  the page, without navigation and card. On the desktop `/account` and `/admin` lead on to
+  the page, without navigation and card. On the desktop `/settings` and `/admin` lead on to
   their first page. A user who is no administrator sees "Access denied" in
   place of an administration page. Exactly one `main` per route: the shell's,
   otherwise the page's own (`#lib/landmark.ts`).
@@ -272,7 +272,7 @@
 
   // ---- Shell of settings and administration ----
 
-  /** Area of the address (`/account/…`, `/admin/…`); `null` for the other pages and the guest pages. */
+  /** Area of the address (`/settings/…`, `/admin/…`); `null` for the other pages and the guest pages. */
   const section = $derived(sectionOf(path));
   /** The shell: a signed-in account on a page of the area, no error page of the router or the gateway. */
   const shell = $derived(
@@ -285,7 +285,7 @@
   $effect(() => {
     if (inAdmin) untrack(() => void refreshUpdatesBadge());
   });
-  /** Mobile: the area's list on its start (`/account`, `/admin`) instead of a page. */
+  /** Mobile: the area's list on its start (`/settings`, `/admin`) instead of a page. */
   const panelList = $derived(shell && !forbidden && ui.isMobile && isSectionHome(path));
   /** The home page of a signed-in account: the shell's header above the page. */
   const home = $derived(
@@ -438,8 +438,8 @@
     })),
     // The menu offers the codes only; "System" stays a choice under Settings › Language.
     langSeg: langChoices(prefs.values.lang, prefs.browserLang, (patch) => prefs.set(patch)).filter((l) => l.code),
-    accountHref: resolve('/account/profile'),
-    openAccountSettings: () => go(resolve('/account/profile')),
+    accountHref: resolve('/settings/profile'),
+    openAccountSettings: () => go(resolve('/settings/profile')),
     adminHref: resolve(FIRST_PAGE.admin),
     openAdmin: ui.isMobile && session.isAdmin ? () => go(resolve(FIRST_PAGE.admin)) : undefined,
     settingsHref: resolve(FIRST_PAGE.account),

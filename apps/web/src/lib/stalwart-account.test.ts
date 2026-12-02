@@ -105,7 +105,7 @@ describe('One Stalwart account', () => {
     await p.startAgain();
     expect(p.signIn?.error?.title).toBe('Sign-in page not available');
     await p.startAgain();
-    expect(api.calls[1]?.body).toEqual({ account_id: '01JACCT1', return_to: '/account/accounts/01JACCT1' });
+    expect(api.calls[1]?.body).toEqual({ account_id: '01JACCT1', return_to: '/settings/accounts/01JACCT1' });
     expect(open).toHaveBeenCalledWith('https://mail.example.com/authorize');
     expect(lastAttempt()?.account_id).toBe('01JACCT1');
   });

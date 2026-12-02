@@ -3,7 +3,7 @@ Hi Max,
 You entered a new email address for your Roedy Hub account: max.example@example.com.
 
 Confirm email address:
-https://hub.example.com/account/confirm-email/b3Xr8kQ2vN
+https://hub.example.com/confirm-email?token=b3Xr8kQ2vN
 
 The link is valid for 24 hours. The new address is used only after you confirm it. If you didn’t make this change, you can ignore this email.
 

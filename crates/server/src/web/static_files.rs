@@ -6,7 +6,7 @@
 //!   in their name and may be cached for a year. Everything else, above all `index.html`, the browser
 //!   revalidates on every load via the ETag (`no-cache`, then mostly 304).
 //! - Unknown paths return `index.html` (SPA fallback), so that the SPA's
-//!   routes (`/login`, `/account/…`) also work on reload – even with a dot in
+//!   routes (`/login`, `/settings/…`) also work on reload – even with a dot in
 //!   the last segment (`/invite/a.b`). Missing files under `_hub/` or with a
 //!   known file extension (`.js`, `.png` …, table [`known_type`]) and
 //!   everything under `/api` and `/internal` give 404 – otherwise a missing
@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(target("/index.html"), file(INDEX, false));
         assert_eq!(target("/login"), file("login", true));
         assert_eq!(target("/admin/users/01J"), file("admin/users/01J", true));
-        assert_eq!(target("/account/profile/"), file(INDEX, false));
+        assert_eq!(target("/settings/profile/"), file(INDEX, false));
         assert_eq!(target("/invite/abc.def"), file("invite/abc.def", true));
         assert_eq!(target("/missing.php"), file("missing.php", true));
         assert_eq!(target("/favicon.png"), file("favicon.png", false));
