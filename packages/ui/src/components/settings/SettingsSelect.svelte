@@ -1,0 +1,257 @@
+<!--
+  A menu of a settings row (canvas "Settings › Account", `pick()`): a pill
+  with the chosen value and the selector icon; its list opens under it
+  (listbox). The chosen option takes the focus; arrows, Home and End move,
+  Enter or a click picks, Escape closes back to the button, Tab closes.
+-->
+<script lang="ts">
+  import Icon from '../Icon.svelte';
+
+  interface Option {
+    value: string;
+    label: string;
+    sub?: string | undefined;
+  }
+
+  interface Props {
+    id: string;
+    /** Id of the row's label. */
+    labelledby: string;
+    options: Option[];
+    value: string;
+    isMobile: boolean;
+    wide?: boolean | undefined;
+    onchange: (value: string) => void;
+  }
+
+  let { id, labelledby, options, value, isMobile, wide = false, onchange }: Props = $props();
+
+  let open = $state(false);
+  let button = $state<HTMLButtonElement | undefined>();
+  let list = $state<HTMLElement | undefined>();
+  const current = $derived(options.find((o) => o.value === value) ?? options[0]);
+
+  function items(): HTMLElement[] {
+    return [...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+  }
+
+  function toggle() {
+    open = !open;
+    if (open)
+      queueMicrotask(() => {
+        const all = items();
+        (all.find((o) => o.getAttribute('aria-selected') === 'true') ?? all[0])?.focus();
+      });
+  }
+
+  function close() {
+    open = false;
+    button?.focus();
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (!open) return;
+    const all = items();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const n = all.length;
+    let to: number | null = null;
+    if (event.key === 'ArrowDown') to = (at + 1 + n) % n;
+    else if (event.key === 'ArrowUp') to = (at - 1 + n) % n;
+    else if (event.key === 'Home') to = 0;
+    else if (event.key === 'End') to = n - 1;
+    else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    } else if (event.key === 'Tab') open = false;
+    if (to === null) return;
+    event.preventDefault();
+    all[to]?.focus();
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="pick" class:wide data-pop onkeydown={keydown}>
+  <button
+    bind:this={button}
+    id="{id}-b"
+    type="button"
+    class="btn"
+    class:open
+    class:mob={isMobile}
+    aria-haspopup="listbox"
+    aria-expanded={open}
+    aria-labelledby="{labelledby} {id}-v"
+    onclick={toggle}
+  >
+    <span id="{id}-v" class="val">{current?.label}</span><span class="sel" aria-hidden="true"><Icon name="ti-selector" /></span>
+  </button>
+  {#if open}
+    <div bind:this={list} class="list" role="listbox" aria-labelledby={labelledby} tabindex="-1">
+      {#each options as o (o.value)}
+        <button
+          type="button"
+          class="opt"
+          class:on={o.value === value}
+          role="option"
+          aria-selected={o.value === value}
+          onclick={() => {
+            if (o.value !== value) onchange(o.value);
+            close();
+          }}
+        >
+          <span class="otext"><span class="olbl">{o.label}</span>{#if o.sub}<span class="osub">{o.sub}</span>{/if}</span>
+          <span class="check" aria-hidden="true">{#if o.value === value}<Icon name="ti-check" />{/if}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .pick {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    min-width: 0;
+  }
+
+  .btn {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px 0 18px;
+    border-radius: 9999px;
+    background: var(--surface);
+    box-shadow: var(--sh1);
+    font-size: 14px;
+    font-weight: 700;
+    transition:
+      box-shadow 220ms,
+      background-color 220ms;
+  }
+
+  .btn.mob {
+    background: var(--surface2);
+    box-shadow: none;
+  }
+
+  .btn.open {
+    box-shadow:
+      0 0 0 2px var(--acc),
+      var(--sh1);
+  }
+
+  @media (hover: hover) {
+    .btn:hover {
+      background: var(--sunken);
+    }
+  }
+
+  .val {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sel {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--mfg);
+    font-size: 17px;
+  }
+
+  .list {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 60;
+    min-width: 100%;
+    width: max-content;
+    max-width: min(360px, calc(100vw - 48px));
+    max-height: 330px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    padding: 6px;
+    border-radius: 22px;
+    background: var(--pop);
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh3);
+    transform-origin: top right;
+    animation: suPop 240ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .wide .list {
+    left: 0;
+    right: auto;
+  }
+
+  .opt {
+    width: 100%;
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px 6px 14px;
+    border-radius: 16px;
+    text-align: left;
+  }
+
+  .opt.on,
+  .opt:hover,
+  .opt:focus-visible {
+    background: var(--hov);
+  }
+
+  .otext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .olbl {
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+
+  .on .olbl {
+    font-weight: 800;
+  }
+
+  .osub {
+    font-size: 12.5px;
+    color: var(--mfg);
+  }
+
+  .check {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    color: var(--deep);
+    font-size: 17px;
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+</style>

@@ -41,7 +41,7 @@
   <div class="grid">
     {#each stacks as stack, i (i)}
       <div class="stack" style:grid-column={stack.span}>
-        {#each stack.cards as slot (slot.key)}{@render slot.card()}{/each}
+        {#each stack.cards as slot (slot.key)}{@render slot.card(slot.arg)}{/each}
       </div>
     {/each}
   </div>

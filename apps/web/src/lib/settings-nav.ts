@@ -20,6 +20,7 @@ export type PanelRoute =
   | '/settings/security'
   | '/settings/accounts'
   | '/settings/notifications'
+  | '/settings/log'
   | '/settings/appearance'
   | '/settings/language'
   | '/settings/general'
@@ -59,17 +60,21 @@ const page = (id: string, route: PanelRoute, label: string, icon: IconName, desc
   desc,
 });
 
-/** Settings: the account first, then how the hub looks and speaks. */
+/** Settings (canvas "Settings › Account"): the account, the mail server's accounts, then how the hub looks and speaks. */
 function accountGroups(): PanelGroup[] {
   return [
     {
       label: m.nav_group_account(),
       pages: [
         page('profile', '/settings/profile', m.nav_profile(), 'ti-user', m.nav_profile_desc()),
-        page('security', '/settings/security', m.nav_security(), 'ti-shield', m.nav_security_desc()),
-        page('accounts', '/settings/accounts', m.nav_accounts(), 'ti-at', m.nav_accounts_desc()),
+        page('security', '/settings/security', m.nav_security(), 'ti-lock', m.nav_security_desc()),
         page('notifications', '/settings/notifications', m.nav_notifications(), 'ti-bell', m.nav_notifications_desc()),
+        page('log', '/settings/log', m.nav_log(), 'ti-list-search', m.nav_log_desc()),
       ],
+    },
+    {
+      label: m.nav_group_mail(),
+      pages: [page('accounts', '/settings/accounts', m.nav_accounts(), 'ti-mail', m.nav_accounts_desc())],
     },
     {
       label: m.nav_group_display(),

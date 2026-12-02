@@ -64,7 +64,7 @@ const LANGS: readonly Lang[] = [
 ];
 
 /** Name of a language in itself ("Deutsch", "English"). */
-function langName(lang: Locale): string {
+export function langName(lang: Locale): string {
   return lang === 'de' ? m.region_lang_de() : m.region_lang_en();
 }
 

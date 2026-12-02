@@ -90,6 +90,13 @@ export function pageTitle(input: {
 }): string {
   if (input.error) return [ERRS[input.error].title(), input.appName].join(SEP);
   if (input.auth) return input.auth;
+  // The settings as in their design: "Profile · Settings · Roedy Hub", the list "Settings · Roedy Hub".
+  if (sectionOf(input.path) === 'account') {
+    const page = pageOf(input.path);
+    return page
+      ? m.settings_doc_title({ page: page.label, app: input.appName })
+      : m.settings_doc_index({ app: input.appName });
+  }
   const heading = headingOf(input.path);
   return heading ? [heading, input.appName].join(SEP) : input.appName;
 }

@@ -73,6 +73,7 @@ const USER = {
   name: 'Alex Example',
   role: 'admin',
   locale: 'en',
+  avatar: { photo: null, color: null },
 };
 const PREFS = {
   theme: 'system',
@@ -97,7 +98,7 @@ const SESSION = {
   user: USER,
   prefs: PREFS,
   session: { id: '01JSESSION', auth_time: 1795600000 },
-  hub: { name: 'Example Org', home: '/', account: '/settings', admin: '/admin' },
+  hub: { name: 'Example Org', home: '/', account: '/settings', admin: '/admin', version: '1.0.0' },
 };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const ENROLL = { secret: SECRET, uri: `otpauth://totp/Example%20Org:alex%40example.com?secret=${SECRET}` };

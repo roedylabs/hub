@@ -45,6 +45,9 @@
   let {
     isMobile,
     initials,
+    avatarPhoto = null,
+    avatarBg,
+    avatarFg,
     userName,
     userEmail,
     modeSeg,
@@ -62,7 +65,9 @@
 
 {#snippet content()}
   <div class="card">
-    <span class="avatar" aria-hidden="true">{initials}</span>
+    <span class="avatar" aria-hidden="true" style:background={avatarBg} style:color={avatarFg}
+      >{#if avatarPhoto}<img src={avatarPhoto} alt="" />{:else}{initials}{/if}</span
+    >
     <div class="name">{userName}</div>
     <div class="email">{userEmail}</div>
     <a class="manage" href={accountHref} onclick={plainClick(openAccountSettings)}>{t.manage()}</a>
@@ -165,7 +170,15 @@
     padding: 24px 18px 20px;
   }
 
+  .avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
   .avatar {
+    overflow: hidden;
     width: 72px;
     height: 72px;
     border-radius: 24px;

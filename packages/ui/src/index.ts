@@ -36,6 +36,8 @@ export { default as SettingsHero } from './components/settings/SettingsHero.svel
 export { default as SettingsIndex } from './components/settings/SettingsIndex.svelte';
 export { default as SettingsPage } from './components/settings/SettingsPage.svelte';
 export { default as SettingsRow } from './components/settings/SettingsRow.svelte';
+export { default as SettingsSegments } from './components/settings/SettingsSegments.svelte';
+export { default as SettingsSelect } from './components/settings/SettingsSelect.svelte';
 export { default as SettingsSidebar } from './components/settings/SettingsSidebar.svelte';
 export { default as SettingsSwitch } from './components/settings/SettingsSwitch.svelte';
 export { default as Sheet } from './components/Sheet.svelte';

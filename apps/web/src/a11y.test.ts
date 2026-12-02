@@ -20,7 +20,7 @@ import { violations } from '@roedy/ui/testing';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { setPhone } from '#lib/test/signed-in.ts';
-import ConfirmEmail from './routes/confirm-email/[token]/+page.svelte';
+import ConfirmEmail from './routes/confirm-email/+page.svelte';
 import Invite from './routes/invite/[token]/+page.svelte';
 import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
 import Layout from './routes/+layout.svelte';

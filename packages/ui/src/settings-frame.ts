@@ -44,11 +44,16 @@ export interface SettingsNavGroup {
 /** Column of a card on the desktop: left, right, or the whole width (top or bottom). */
 export type SettingsColumn = 'L' | 'R' | 'full';
 
-/** A card of a settings page with its column; the phone shows the cards in this order. */
+/**
+ * A card of a settings page with its column; the phone shows the cards in this order. `card` is rendered with
+ * `arg` (a card of a list, e.g. one period of the log).
+ */
 export interface SettingsCardSlot {
   key: string;
   col: SettingsColumn;
-  card: Snippet;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each card snippet takes its own values
+  card: Snippet<[any]>;
+  arg?: unknown;
 }
 
 /** The stacks of the desktop: full-width cards before and after the two columns; without a right column all run full. */
