@@ -235,6 +235,15 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
             "ti-devices",
             plural(lang, &key(None), p.number("sessions_ended")?, &[]),
         ),
+        "auth.avatar_change" => plain("ti-photo"),
+        "auth.avatar_remove" => plain("ti-photo-off"),
+        "settings.change" => plain("ti-settings"),
+        "stalwart.account_add" => with("ti-mail-plus", "address", &p.text("address")?),
+        "stalwart.account_remove" => with("ti-mail-off", "address", &p.text("address")?),
+        "stalwart.account_sign_in" => with("ti-login", "address", &p.text("address")?),
+        "stalwart.account_needs_sign_in" => {
+            with("ti-plug-connected-x", "address", &p.text("address")?).warn()
+        }
         "auth.totp_add" => with("ti-shield-plus", "name", &p.text("name")?),
         "auth.totp_remove" => with("ti-shield-minus", "name", &p.text("name")?),
         // Users
@@ -467,7 +476,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 77] = {
+    const ACTIONS: [(&str, Category); 84] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -487,6 +496,13 @@ mod tests {
             ("auth.sessions_revoke", Login),
             ("auth.totp_add", Login),
             ("auth.totp_remove", Login),
+            ("auth.avatar_change", Login),
+            ("auth.avatar_remove", Login),
+            ("stalwart.account_add", Login),
+            ("stalwart.account_remove", Login),
+            ("stalwart.account_sign_in", Login),
+            ("settings.change", Settings),
+            ("stalwart.account_needs_sign_in", System),
             ("users.invite", Users),
             ("users.invite_accept", Users),
             ("users.invite_renew", Users),
@@ -561,7 +577,7 @@ mod tests {
             "access_default": "all", "app_role": "user",
             "domain": "hub.example.com", "error": "the CA answered 429 (rateLimited)",
             "label": "Mail", "url": "https://mail.example.com", "allow_custom_servers": true,
-            "size": 1_288_490, "at": "2026-11-27T03:00:00Z",
+            "size": 1_288_490, "at": "2026-11-27T03:00:00Z", "address": "mia@example.com",
         })
     }
 
@@ -575,7 +591,7 @@ mod tests {
             "access_default": "selected", "app_role": "editor",
             "domain": "app.example.com", "error": "connection refused",
             "label": "Mail 2", "url": "https://mail2.example.com", "allow_custom_servers": false,
-            "size": 512, "at": "2026-11-28T18:30:00Z",
+            "size": 512, "at": "2026-11-28T18:30:00Z", "address": "jonas@example.com",
         })
     }
 

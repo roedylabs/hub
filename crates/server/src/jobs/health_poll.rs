@@ -21,7 +21,9 @@ use crate::{
             events,
         },
     },
+    notifications,
 };
+use roedy_hub_contract::manifest::Texts;
 
 /// Interval of the checks.
 pub const EVERY: Duration = Duration::from_secs(30);
@@ -82,24 +84,38 @@ async fn check(state: &AppState, apps: Vec<Arc<App>>) -> anyhow::Result<Vec<(Str
         let tx = conn.transaction()?;
         let mut changed = Vec::new();
         let mut resumed = false;
+        let mut reached = Vec::new();
         for (id, health) in &stored {
             if *health == Health::Online {
                 resumed |= events::resume(&tx, id, true)?;
             }
-            let before = repo::by_id(&tx, id)?.map(|app| app.health);
-            if repo::set_health(&tx, id, *health)? {
-                let before = before.flatten();
-                if before != Some(*health) {
-                    changed.push((id.clone(), *health));
+            let app = repo::by_id(&tx, id)?;
+            let before = app.as_ref().and_then(|app| app.health);
+            if repo::set_health(&tx, id, *health)? && before != Some(*health) {
+                changed.push((id.clone(), *health));
+                // Online before and now not: the administrators hear of it.
+                if before == Some(Health::Online)
+                    && *health == Health::Offline
+                    && let Some(app) = &app
+                {
+                    let name = app
+                        .manifest
+                        .as_ref()
+                        .map(|m| m.name.clone())
+                        .unwrap_or_else(|| Texts::from([("en".to_owned(), app.slug.clone())]));
+                    reached.extend(notifications::app_offline(&tx, &name, &app.slug)?);
                 }
             }
         }
         tx.commit()?;
         api::apps::reload(&table, conn);
-        Ok((changed, resumed))
+        Ok((changed, resumed, reached))
     })
     .await?;
-    let (changed, resumed) = changed;
+    let (changed, resumed, reached) = changed;
+    for id in &reached {
+        state.notifier.changed(id);
+    }
     if resumed {
         state.events.wake();
     }

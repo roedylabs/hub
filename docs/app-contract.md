@@ -455,8 +455,10 @@ frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
 | Purpose | Link |
 |---|---|
 | Home page with all apps | `/` |
-| Profile, language, theme | `/settings` |
+| The settings: profile, security, notifications, appearance, language | `/settings` |
+| Name, email address, profile picture | `/settings/profile` |
 | Password, two-factor authentication, signed-in devices | `/settings/security` |
+| Which notifications come where, quiet hours, pause | `/settings/notifications` |
 | Stalwart accounts: add, sign in again, colour, default, remove | `/settings/accounts` |
 | Connect a Stalwart account (the user has none yet) | `/settings/no-account?next=<path, URL-encoded>` |
 | Administration (only for `role` = `admin`) | `/admin` |
@@ -619,7 +621,8 @@ Only the endpoints listed here are part of the contract; other paths under
 {
   "user": {
     "id": "01JDX2Q7…", "email": "alex@example.com",
-    "name": "Alex Example", "role": "user", "locale": "de"
+    "name": "Alex Example", "role": "user", "locale": "de",
+    "avatar": { "color": "sage", "photo": "/api/v1/users/01JDX2Q7…/avatar?v=1796200000" }
   },
   "prefs": {
     "theme": "system", "accent": null, "font_size": "medium", "density": "normal",
@@ -629,7 +632,10 @@ Only the endpoints listed here are part of the contract; other paths under
     "undo_delay": 5, "shortcuts": true, "developer": false
   },
   "session": { "id": "01JDX3…", "auth_time": 1795600000 },
-  "hub": { "name": "Example Org", "home": "/", "account": "/settings", "admin": null }
+  "hub": {
+    "name": "Example Org", "home": "/", "account": "/settings", "admin": null,
+    "version": "0.6.0"
+  }
 }
 ```
 
@@ -637,7 +643,12 @@ Only the endpoints listed here are part of the contract; other paths under
 (`"Roedy Hub"` while none is set); `hub.admin` is `"/admin"` for
 administrators, else `null`. `user.locale` is the language the hub writes in
 (as in the identity); `prefs` are the user's shared settings
-([§ 6.2](#62-shared-settings)).
+([§ 6.2](#62-shared-settings)). `user.avatar` is how the hub shows the user:
+`photo` the address of the profile picture (a square PNG, JPEG or WebP image
+for signed-in users of the hub, cached for good – a new picture gets a new
+address) or `null`, then the initials on `color` – one of `apricot`, `sage`,
+`lavender`, `sky`, `rose`, `honey`, or `null` for the accent colour.
+`hub.version` is the hub's version (SemVer).
 
 ### `GET /api/v1/apps`
 
@@ -925,7 +936,9 @@ Texts are in the user's language (`user.locale`), else in English. `app`
 is `null` for the hub's own notifications, whose `topic` is `security`
 (sign-ins, password, second factor, email address), `accounts` (a
 Stalwart account needs a new sign-in or is almost full) or, for
-administrators, `updates` (a new version of the hub or an app). `body` and `link`
+administrators, `apps` (an app is not responding or waits for its pairing),
+`updates` (a new version of the hub or an app) and `users` (someone accepted
+an invitation, or an invitation expired). `body` and `link`
 may be `null`. Notifications of an app the user no longer has access to,
 or that is switched off ([§ 3.7](#37-switched-off)), are hidden, not
 deleted: they come back with the access. `unread` counts every shown
@@ -1115,12 +1128,14 @@ notification goes: `app` (the bell), `email` and `push`.
 
 **Delivery.** The hub stores a notification once, also when the user only
 gets the topic by email or push (then it is not on the bell, and its `key`
-still answers). `email` goes out as the user chose under Settings ›
-Notifications: each notification as its own email, or a digest every day or
-every Monday at 07:00 in the user's time zone (each row linking to the
-notification's `link`); `push` goes to every browser
-the user turned push on in (and is left out of `channels` when there is
-none). Quiet hours hold both back until they end. Title and body are those
+still answers). With the bell turned off under Settings › Notifications
+`app` is left out of `channels`. `email` goes out as the user chose there:
+each notification as its own email, or a digest every day or every Monday
+at 07:00 in the user's time zone (each row linking to the notification's
+`link`); `push` goes to every browser the user turned push on in (and is
+left out of `channels` when there is none). Quiet hours (on weekends, if
+the user chose so, the whole day) and a pause the user set hold both back
+until they end; the hub's security notices are never held back. Title and body are those
 of the bell, in the user's language; the email's button and a click on the
 push open the `link` (without one, the hub's home page). When it is due, the
 hub checks again: a notification the user removed from the bell, of a topic

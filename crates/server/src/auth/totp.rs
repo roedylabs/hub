@@ -118,8 +118,25 @@ pub fn check(
     code: &str,
     now: u64,
 ) -> anyhow::Result<Check> {
+    check_app(conn, secrets, user_id, None, code, now)
+}
+
+/// Like [`check`], against one app only when `app` names it (the forms of
+/// the settings ask which app the code comes from).
+pub fn check_app(
+    conn: &Connection,
+    secrets: &SecretKey,
+    user_id: &str,
+    app: Option<&str>,
+    code: &str,
+    now: u64,
+) -> anyhow::Result<Check> {
     let mut used = false;
-    for device in totp_devices::confirmed_secrets(conn, user_id)? {
+    let devices = totp_devices::confirmed_secrets(conn, user_id)?;
+    for device in devices
+        .into_iter()
+        .filter(|d| app.is_none_or(|id| d.id == id))
+    {
         let secret = secrets.open(SECRET_PURPOSE, &device.id, &device.secret_enc)?;
         let Some(step) = matching_step(&secret, code, now)? else {
             continue;

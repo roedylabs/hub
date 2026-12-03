@@ -15,9 +15,12 @@
 //!   Streams`: sign-out, revocation, locking, maintenance mode).
 //! - `GET notifications/settings`, `PUT notifications/settings`: the topics
 //!   of the hub (`updates` only for administrators) and of the user's apps
-//!   with the user's channels (Account › Notifications; the hub's own, not
+//!   with the user's channels (Settings › Notifications; the hub's own, not
 //!   part of the contract). Digest and quiet hours are user settings
 //!   (`settings`), the browsers for push `push`.
+//! - `POST notifications/test-email`: a test notification by email to the
+//!   user's own address, at once (no digest, no quiet hours); at most
+//!   [`TEST_EMAIL`] per hour; 502 `mail_failed` when it can't be sent.
 
 use std::{collections::HashMap, convert::Infallible, time::Duration};
 
@@ -57,6 +60,14 @@ use crate::{
     notifications::{self as hub, HubTopic},
     settings::{self, Language},
 };
+use crate::{
+    mailer::{
+        delivery::Delivery,
+        mail_failed,
+        templates::{DigestInstant, Notice},
+    },
+    rate_limit::{Key, Policy},
+};
 
 /// Notifications per page without `limit`.
 pub const DEFAULT_LIMIT: usize = 50;
@@ -71,6 +82,7 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/read", post(mark_read))
         .route("/notifications/stream", get(live))
         .route("/notifications/settings", get(settings).put(set_channel))
+        .route("/notifications/test-email", post(test_email))
         .route("/notifications/{id}", delete(remove))
 }
 
@@ -303,7 +315,7 @@ fn topic_json(
 
 /// The settings page: per source (the hub first, then the user's apps with
 /// topics) the topics with the user's channels.
-fn settings_json(conn: &Connection, user: &AuthUser) -> anyhow::Result<Value> {
+fn settings_json(conn: &Connection, user: &AuthUser, hub: &str) -> anyhow::Result<Value> {
     let user_id = user.id.as_str();
     let lang = settings::lang_of(conn, user_id)?;
     let chosen = repo::channels(conn, user_id)?;
@@ -315,7 +327,7 @@ fn settings_json(conn: &Connection, user: &AuthUser) -> anyhow::Result<Value> {
             topic_json(
                 topic.id(),
                 topic.name(lang),
-                Some(topic.description(lang)),
+                Some(&topic.description(lang, hub)),
                 topic.defaults(),
                 topic.locked(),
                 chosen.get(&(String::new(), topic.id().to_owned())),
@@ -357,7 +369,8 @@ async fn settings(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> Result<Json<Value>, ApiError> {
-    let body = db::call(&state.db, move |conn| settings_json(conn, &user)).await?;
+    let hub = state.instance.name();
+    let body = db::call(&state.db, move |conn| settings_json(conn, &user, &hub)).await?;
     Ok(Json(body))
 }
 
@@ -396,6 +409,7 @@ async fn set_channel(
     if !errors.is_empty() {
         return Err(errors.into_error());
     }
+    let hub = state.instance.name();
     let body = db::call(&state.db, move |conn| {
         let admin = user.role == Role::Admin;
         let source = match body.app.as_deref() {
@@ -420,8 +434,48 @@ async fn set_channel(
             }
         };
         repo::set_channels(conn, &user.id, &source, &body.topic, channels.as_deref())?;
-        Ok(Ok(settings_json(conn, &user)?))
+        Ok(Ok(settings_json(conn, &user, &hub)?))
     })
     .await??;
     Ok(Json(body))
+}
+
+/// Test emails per user and hour.
+const TEST_EMAIL: Policy =
+    Policy::rate("notifications.test_email", 3, Duration::from_secs(60 * 60));
+
+/// `POST notifications/test-email`: "Send test email" on Settings › Notifications.
+async fn test_email(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .limiter
+        .acquire(&TEST_EMAIL, Key::User(user.id.clone()))?;
+    let delivery = Delivery::prepare(&state)
+        .await?
+        .map_err(|_| mail_failed())?;
+    let id = user.id.clone();
+    let format = db::call(&state.db, move |conn| settings::format_of(conn, &id)).await?;
+    let lang = format.lang();
+    let notice = Notice {
+        title: crate::i18n::t(lang, "notification.test.title").to_owned(),
+        text: crate::i18n::t(lang, "notification.test.text").to_owned(),
+        source: state.brand().app,
+        path: Some("/settings/notifications".to_owned()),
+        at: jiff::Timestamp::now(),
+    };
+    let to = user.email.clone();
+    let sent = delivery
+        .send(&state, &format, |ctx| {
+            DigestInstant {
+                to: &to,
+                name: &user.display_name,
+                notice: &notice,
+            }
+            .render(ctx)
+        })
+        .await?;
+    sent.map_err(|_| mail_failed())?;
+    Ok(Json(json!({ "sent": true })))
 }

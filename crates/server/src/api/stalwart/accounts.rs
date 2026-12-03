@@ -1,4 +1,4 @@
-//! Users' Stalwart accounts (Account › Accounts), shared by every app.
+//! Users' Stalwart accounts (Settings › Email accounts), shared by every app.
 //!
 //! For the apps (contract § 6.1):
 //!
@@ -67,6 +67,7 @@ use crate::{
     db::{
         self,
         repo::{
+            audit_log::{self, Category, Entry},
             events::{self, Kind},
             sessions,
             stalwart_accounts::{
@@ -895,6 +896,7 @@ async fn add(
         origin, account, ..
     } = verified;
     let (user_id, client_id) = (user.id.clone(), client_id.map(str::to_owned));
+    let actor = user.clone();
     let saved = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         if let Err(errors) = recheck(&tx, &target)? {
@@ -932,6 +934,13 @@ async fn add(
         )?;
         let view = view::current(&tx, stored)?;
         account_added(&tx, &user_id, &view)?;
+        audit_log::insert(
+            &tx,
+            &Entry::new(Category::Login, "stalwart.account_add")
+                .actor(&actor)
+                .target(&user_id)
+                .details(json!({ "address": account.email })),
+        )?;
         tx.commit()?;
         Ok(Ok(view))
     })
@@ -980,6 +989,8 @@ async fn signed_in_again(
     // of replacing is revoked; with it Stalwart revokes the grant across all
     // generations, including one the refresh still receives.
     let (user_id, row) = (user.id.clone(), id.to_owned());
+    let actor = user.clone();
+    let address = verified.account.email.clone();
     let (client_id, session_url) = (
         client_id.map(str::to_owned),
         verified.account.session_url.clone(),
@@ -1020,6 +1031,13 @@ async fn signed_in_again(
         if before.state == AccountState::NeedsSignIn {
             events::stalwart_account(&tx, Kind::StalwartAccountSignedIn, &user_id, &row)?;
         }
+        audit_log::insert(
+            &tx,
+            &Entry::new(Category::Login, "stalwart.account_sign_in")
+                .actor(&actor)
+                .target(&user_id)
+                .details(json!({ "address": address })),
+        )?;
         let account = accounts::get(&tx, &user_id, &row)?
             .ok_or_else(|| anyhow::anyhow!("Stalwart account missing"))?;
         let view = view::current(&tx, account)?;
@@ -1293,8 +1311,10 @@ async fn remove(
     }
     let _lock = state.stalwart.token_locks.lock(&id).await;
     let (user_id, account) = (user.id.clone(), id.clone());
+    let actor = user.clone();
     let removed = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
+        let address = accounts::get(&tx, &user_id, &account)?.map(|a| a.email);
         let Some(creds) = accounts::credentials(&tx, &account, Some(&user_id))? else {
             return Ok(None);
         };
@@ -1303,6 +1323,13 @@ async fn remove(
         }
         let grant = grant(&tx, creds)?;
         events::stalwart_account(&tx, Kind::StalwartAccountRemoved, &user_id, &account)?;
+        audit_log::insert(
+            &tx,
+            &Entry::new(Category::Login, "stalwart.account_remove")
+                .actor(&actor)
+                .target(&user_id)
+                .details(json!({ "address": address })),
+        )?;
         tx.commit()?;
         Ok(Some(grant))
     })

@@ -444,6 +444,7 @@ async fn session_describes_user_session_and_hub() {
             "user": {
                 "id": id, "email": "max@example.com",
                 "name": "Max Example", "role": "user", "locale": "en",
+                "avatar": { "color": null, "photo": null },
             },
             "prefs": {
                 "theme": "system", "accent": null, "font_size": "medium", "density": "normal",
@@ -453,7 +454,10 @@ async fn session_describes_user_session_and_hub() {
                 "confirm_delete": true, "undo_delay": 5, "shortcuts": true, "developer": false,
             },
             "session": { "id": sid, "auth_time": body["session"]["auth_time"] },
-            "hub": { "name": "Roedy Hub", "home": "/", "account": "/settings", "admin": null },
+            "hub": {
+            "name": "Roedy Hub", "home": "/", "account": "/settings", "admin": null,
+            "version": env!("CARGO_PKG_VERSION"),
+        },
         })
     );
 

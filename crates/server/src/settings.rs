@@ -230,6 +230,16 @@ choice!(
     }
 );
 choice!(
+    /// Quiet hours on weekends (Saturday and Sunday in the user's time zone):
+    /// only at night like on weekdays, or the whole day.
+    #[derive(Default)]
+    QuietWeekend {
+        #[default]
+        Night = "night",
+        Day = "day",
+    }
+);
+choice!(
     /// Country or region; it picks the automatic formats
     /// ([`Formats::of`]) and tells the apps where the user lives (holidays).
     Region {
@@ -399,6 +409,35 @@ impl TryFrom<String> for Clock {
     }
 }
 
+/// Until when the notifications are paused (`pause_until`): a point in time
+/// as RFC 3339, e.g. `2026-12-02T18:00:00Z`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PauseUntil(String);
+
+impl PauseUntil {
+    pub fn at(&self) -> Option<jiff::Timestamp> {
+        self.0.parse().ok()
+    }
+}
+
+impl TryFrom<String> for PauseUntil {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value
+            .parse::<jiff::Timestamp>()
+            .map(|_| Self(value))
+            .map_err(|_| "a point in time (RFC 3339)")
+    }
+}
+
+impl From<PauseUntil> for String {
+    fn from(until: PauseUntil) -> Self {
+        until.0
+    }
+}
+
 impl From<Clock> for String {
     fn from(clock: Clock) -> Self {
         clock.0
@@ -464,7 +503,7 @@ pub struct Settings {
     pub shortcuts: bool,
     /// Developer mode: the apps' developer tools.
     pub developer: bool,
-    // Notifications (Account › Notifications)
+    // Notifications (Settings › Notifications)
     /// How notifications by email arrive.
     pub email_digest: Digest,
     /// Quiet hours on: no email and no push (but security) from
@@ -472,6 +511,14 @@ pub struct Settings {
     pub quiet_hours: bool,
     pub quiet_from: Clock,
     pub quiet_to: Clock,
+    /// On weekends the whole day quiet, or only the night.
+    pub quiet_weekend: QuietWeekend,
+    /// The bell on: off, nothing shows at the bell (security notices
+    /// neither; they still come by email).
+    pub bell: bool,
+    /// Notifications paused until then: no email or push (but security) –
+    /// what comes up waits at the bell; `None` (or a time past): not paused.
+    pub pause_until: Option<PauseUntil>,
 }
 
 impl Default for Settings {
@@ -498,6 +545,9 @@ impl Default for Settings {
             quiet_hours: false,
             quiet_from: Clock::fixed("22:00"),
             quiet_to: Clock::fixed("07:00"),
+            quiet_weekend: QuietWeekend::default(),
+            bell: true,
+            pause_until: None,
         }
     }
 }
@@ -578,6 +628,9 @@ impl Settings {
                 "quiet_hours" => set(&mut n.quiet_hours, value),
                 "quiet_from" => set(&mut n.quiet_from, value),
                 "quiet_to" => set(&mut n.quiet_to, value),
+                "quiet_weekend" => set(&mut n.quiet_weekend, value),
+                "bell" => set(&mut n.bell, value),
+                "pause_until" => set(&mut n.pause_until, value),
                 _ => {
                     reject(field, "unknown");
                     continue;
@@ -985,14 +1038,23 @@ mod tests {
     fn quiet_hours_take_times_of_day() {
         let next = Settings::default()
             .apply(&changes(json!({
-                "quiet_hours": true, "quiet_from": "23:30", "quiet_to": "06:05",
-                "email_digest": "weekly",
+                "quiet_hours": true, "quiet_from": "23:00", "quiet_to": "06:00",
+                "email_digest": "weekly", "quiet_weekend": "day", "bell": false,
+                "pause_until": "2026-12-02T18:00:00Z",
             })))
             .unwrap();
         assert!(next.quiet_hours);
-        assert_eq!(next.quiet_from.time(), jiff::civil::time(23, 30, 0, 0));
-        assert_eq!(next.quiet_to.time(), jiff::civil::time(6, 5, 0, 0));
+        assert_eq!(next.quiet_from.time(), jiff::civil::time(23, 0, 0, 0));
+        assert_eq!(next.quiet_to.time(), jiff::civil::time(6, 0, 0, 0));
         assert_eq!(next.email_digest, Digest::Weekly);
+        assert_eq!(next.quiet_weekend, QuietWeekend::Day);
+        assert!(!next.bell);
+        assert!(next.pause_until.and_then(|p| p.at()).is_some());
+        assert!(
+            Settings::default()
+                .apply(&changes(json!({ "pause_until": "tomorrow" })))
+                .is_err()
+        );
         for bad in ["24:00", "7:00", "07:60", "07:00:00", ""] {
             assert!(
                 Settings::default()

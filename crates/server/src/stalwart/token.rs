@@ -34,6 +34,7 @@ use crate::{
     db::{
         self,
         repo::{
+            audit_log,
             events::{self, Kind},
             stalwart_accounts::{
                 self as accounts, ACCESS_PURPOSE, AuthKind, Credentials, Refreshed, SECRET_PURPOSE,
@@ -522,6 +523,16 @@ async fn refresh_once(state: &AppState, loaded: Loaded) -> Result<Option<Access>
                         &row,
                     )?;
                     notifications::account_needs_sign_in(conn, &user_id, &row)?;
+                    let address = accounts::get(conn, &user_id, &row)?.map(|a| a.email);
+                    audit_log::insert(
+                        conn,
+                        &audit_log::Entry::new(
+                            audit_log::Category::System,
+                            "stalwart.account_needs_sign_in",
+                        )
+                        .target(&user_id)
+                        .details(serde_json::json!({ "address": address })),
+                    )?;
                     Ok(Some(user_id))
                 })
             })

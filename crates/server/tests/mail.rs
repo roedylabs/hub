@@ -362,6 +362,35 @@ async fn email_change_in_two_steps_with_confirmation() {
         check.json(),
         json!({ "state": "valid", "own_session": false, "email": "new@example.com" })
     );
+    // The owner's own session also learns the address the account has now.
+    let own = env
+        .as_user(
+            &token,
+            Method::POST,
+            "/auth/email/check",
+            Some(json!({ "token": link })),
+        )
+        .await;
+    assert_eq!(
+        own.json(),
+        json!({
+            "state": "valid", "own_session": true, "email": "new@example.com",
+            "current_email": "max@example.com",
+        })
+    );
+    // Meanwhile another account got the address: "taken", nothing to confirm.
+    let other = env.add_user("new@example.com", Role::User).await;
+    let taken = env
+        .request(
+            Method::POST,
+            "/auth/email/confirm",
+            Some(json!({ "token": link })),
+            &[],
+        )
+        .await;
+    assert_eq!(taken.json()["state"], "taken", "{}", taken.body);
+    env.sql(move |conn| conn.execute("DELETE FROM users WHERE id = ?1", [&other]))
+        .await;
     let confirmed = env
         .as_user(
             &token,
@@ -1016,4 +1045,27 @@ async fn invitation_mails_count_even_when_the_request_is_cancelled() {
         reply.body
     );
     assert_eq!(env.count("invitations").await, 50);
+}
+
+/// "Send test email" on Settings › Notifications: a notification by email to
+/// the own address, at once; without system mail `mail_failed`.
+#[tokio::test]
+async fn test_email_goes_to_the_own_address() {
+    let (env, fake) = with_mail().await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
+    let reply = env
+        .as_user(&token, Method::POST, "/notifications/test-email", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let sent = mail(&fake, "max@example.com", "Test email").await;
+    assert!(MailState::text(&sent).contains("Notifications by email reach you at this address."));
+
+    let plain = common::env().await;
+    plain.add_user("eva@example.com", Role::User).await;
+    let token = plain.session_for("eva@example.com").await;
+    let reply = plain
+        .as_user(&token, Method::POST, "/notifications/test-email", None)
+        .await;
+    assert_eq!(reply.error(), "mail_failed");
 }

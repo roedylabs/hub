@@ -10,7 +10,11 @@
 //!   are 422 `invalid` with `fields` (`settings.<field>`: `unknown` or
 //!   `invalid`), and nothing changes. If nothing changes, the version stays
 //!   too – unless the stored document contains something this version
-//!   ignores; then it is rewritten.
+//!   ignores; then it is rewritten. A change is recorded in the audit log
+//!   (`settings.change` with the changed fields as `keys`); changes from the
+//!   same browser within [`MERGE_MINUTES`] of the first merge into its entry,
+//!   so the user's own log shows "Accent colour changed" once, not for every
+//!   click.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/settings.rs`) without
 //! the default mail account and "clear local data".
@@ -23,9 +27,32 @@ use super::{ApiError, FieldErrors, JsonBody};
 use crate::{
     app::AppState,
     auth::CurrentUser,
-    db::{self, repo::sessions},
-    settings::{self, Rejected, Stored},
+    db::{
+        self,
+        repo::{
+            audit_log::{self, Category, Entry},
+            sessions,
+        },
+    },
+    settings::{self, Rejected, Settings, Stored},
 };
+
+/// Changes of the settings within this many minutes are one entry of the log.
+pub const MERGE_MINUTES: u32 = 10;
+
+/// Fields that differ between two versions of the settings, in their order.
+fn changed_keys(before: &Settings, after: &Settings) -> anyhow::Result<Vec<String>> {
+    let (Value::Object(before), Value::Object(after)) =
+        (serde_json::to_value(before)?, serde_json::to_value(after)?)
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(after
+        .iter()
+        .filter(|(key, value)| before.get(*key) != Some(*value))
+        .map(|(key, _)| key.clone())
+        .collect())
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/settings", get(get_settings).put(put_settings))
@@ -93,6 +120,39 @@ async fn put_settings(
         // Read in the same transaction, so the version still applies.
         settings::save(&tx, &user.id, current.version, &next)?
             .ok_or_else(|| anyhow::anyhow!("settings version has changed"))?;
+        let mut keys = changed_keys(&current.settings, &next)?;
+        if !keys.is_empty() {
+            // From the same browser within the minutes: added to that entry,
+            // which keeps its time and device.
+            if let Some((id, details)) = audit_log::recent_own(
+                &tx,
+                &user.id,
+                &user.session_id,
+                "settings.change",
+                MERGE_MINUTES,
+            )? {
+                let earlier = details
+                    .as_ref()
+                    .and_then(|d| d.get("keys"))
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|key| !keys.iter().any(|k| k == key))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                keys.splice(0..0, earlier);
+                audit_log::set_details(&tx, id, &json!({ "keys": keys }))?;
+            } else {
+                audit_log::insert(
+                    &tx,
+                    &Entry::new(Category::Settings, "settings.change")
+                        .actor(&user)
+                        .target(&user.id)
+                        .details(json!({ "keys": keys })),
+                )?;
+            }
+        }
         let saved = settings::load(&tx, &user.id)?;
         tx.commit()?;
         Ok(Outcome::Saved(saved))
