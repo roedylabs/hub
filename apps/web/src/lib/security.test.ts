@@ -258,6 +258,19 @@ describe('Change password', () => {
     expect([p.pwOpen, p.pwCur, p.pwErr]).toEqual([true, 'Other-Password1', {}]);
   });
 
+  it('still notices a lost session in a late answer for a form closed since', async () => {
+    let release: (reply: { status?: number; body?: unknown }) => void = () => {};
+    const { p, calls } = await filled({
+      'PUT auth/password': [() => new Promise((resolve) => (release = resolve))],
+      'GET session': [{ status: 401, body: {} }],
+    });
+    const changing = p.changePassword();
+    p.cancelPassword();
+    release({ status: 401, body: {} });
+    await changing;
+    await vi.waitFor(() => expect(calls.some((c) => c.path === 'session')).toBe(true));
+  });
+
   it('changes the password with the code of the expected app and keeps only its own device', async () => {
     const { p, calls } = await filled({
       'PUT auth/password': [{ body: { password_changed_at: minutesAgo(0), sessions_ended: 2 } }],

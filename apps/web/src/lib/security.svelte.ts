@@ -357,7 +357,10 @@ export class SecurityPage {
       ui.toasts.show(m.sec_pw_done(), 'ti-key');
       void this.#loadActivity();
     } catch (error) {
-      if (!this.#disposed && form === this.#pwForm) this.#passwordFailed(error, appName);
+      if (this.#disposed) return;
+      if (form === this.#pwForm) this.#passwordFailed(error, appName);
+      // A form opened again keeps its inputs, but a lost session still shows.
+      else if (isApiError(error, 401)) void session.refreshUser().catch(() => {});
     } finally {
       this.pwBusy = false;
     }

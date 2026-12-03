@@ -582,16 +582,19 @@ export class ProfilePage {
     }
   }
 
-  /** The newest colour chosen and not yet sent, with its account; one request at a time sends it (`#sendColors`). */
-  #colorNext: { owner: string; color: AvatarColor } | null = null;
+  /**
+   * Colours chosen and not yet sent, oldest first, at most one per account (a newer choice replaces the account's
+   * entry and moves to the end); one request at a time sends them (`#sendColors`).
+   */
+  #colorQueue: { owner: string; color: AvatarColor }[] = [];
   #colorSending = false;
-  /** The colour the server last confirmed, per account: what a refused change goes back to. */
+  /** The colour the server last confirmed, per account, while choices are on their way: what a refused one goes back to. */
   #colorSaved: Record<string, AvatarColor | null> = {};
 
   /**
    * A colour of the palette for the initials; shown at once. All choices – of every account the page shows – go to
-   * the server one at a time, the newest last, so an older one can never undo a newer; a refused one goes back to
-   * the last confirmed colour. Only the colour changes, never the photo.
+   * the server one at a time, each account's newest last, so an older one can never undo a newer; a refused one goes
+   * back to the last confirmed colour. Only the colour changes, never the photo.
    */
   async setColor(color: AvatarColor): Promise<void> {
     const me = this.me;
@@ -599,20 +602,21 @@ export class ProfilePage {
     const owner = me.id;
     if (!Object.hasOwn(this.#colorSaved, owner)) this.#colorSaved[owner] = me.avatar.color as AvatarColor | null;
     this.#showColor(owner, color);
-    this.#colorNext = { owner, color };
+    this.#colorQueue = [...this.#colorQueue.filter((c) => c.owner !== owner), { owner, color }];
     if (this.#colorSending) return;
     this.#colorSending = true;
     try {
       await this.#sendColors();
     } finally {
       this.#colorSending = false;
+      // Nothing on its way: the next choice starts from the colour the account has then.
+      this.#colorSaved = {};
     }
   }
 
   async #sendColors(): Promise<void> {
-    while (this.#colorNext) {
-      const { owner, color } = this.#colorNext;
-      this.#colorNext = null;
+    for (let next = this.#colorQueue.shift(); next; next = this.#colorQueue.shift()) {
+      const { owner, color } = next;
       try {
         const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color, id: owner });
         this.#colorSaved[owner] = res.avatar.color as AvatarColor | null;
@@ -630,7 +634,7 @@ export class ProfilePage {
 
   /** A newer colour of account `owner` waits to be sent. */
   #newerColor(owner: string): boolean {
-    return this.#colorNext?.owner === owner;
+    return this.#colorQueue.some((c) => c.owner === owner);
   }
 
   /** Shows `color` of account `id`, keeping its photo as it is now. */

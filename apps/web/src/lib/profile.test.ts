@@ -678,6 +678,29 @@ describe('avatar', () => {
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky', id: ME.id });
   });
 
+  it('sends a waiting colour of one account also when another account picks one', async () => {
+    const late = held();
+    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
+    const ok = (color: string) => ({ body: { avatar: { photo: null, color } } });
+    const { p, calls } = await loaded({
+      'PUT auth/me/avatar/color': [late.reply, ok('lavender'), ok('rose')],
+      'GET auth/me': [{ body: other }],
+    });
+    const first = p.setColor('sky');
+    void p.setColor('lavender');
+    session.user = { ...session.user!, id: other.id };
+    p.follow(other.id);
+    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
+    void p.setColor('rose');
+    late.release(ok('sky'));
+    await first;
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { color: 'sky', id: ME.id },
+      { color: 'lavender', id: ME.id },
+      { color: 'rose', id: other.id },
+    ]);
+  });
+
   it('takes back only the colour when it is refused, not a photo uploaded meanwhile', async () => {
     const late = held();
     const { p } = await loaded({ 'PUT auth/me/avatar/color': [late.reply] });
