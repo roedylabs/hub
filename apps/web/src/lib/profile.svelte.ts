@@ -570,62 +570,74 @@ export class ProfilePage {
     if (this.photoBusy || !owner) return;
     this.photoBusy = true;
     try {
-      const res = await api<{ avatar: AvatarValues }>('DELETE', 'auth/me/avatar');
+      // The server removes nothing if the session's account is another by now (409 `account_mismatch`).
+      const res = await api<{ avatar: AvatarValues }>('DELETE', 'auth/me/avatar', { id: owner });
       if (!this.#avatar(owner, res.avatar)) return;
       this.photoErr = null;
       ui.toasts.show(m.prof_photo_removed(), 'ti-trash');
     } catch (error) {
-      if (this.#owns(owner)) this.#unexpected(error);
+      if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
     } finally {
       this.photoBusy = false;
     }
   }
 
-  /** The account whose colours are being saved (`setColor`); a newer choice of it waits in `#colorNext`. */
-  #colorOwner: string | null = null;
-  #colorNext: AvatarColor | null = null;
+  /** The newest colour chosen and not yet sent, with its account; one request at a time sends it (`#sendColors`). */
+  #colorNext: { owner: string; color: AvatarColor } | null = null;
+  #colorSending = false;
+  /** The colour the server last confirmed, per account: what a refused change goes back to. */
+  #colorSaved: Record<string, AvatarColor | null> = {};
 
   /**
-   * A colour of the palette for the initials; shown at once. The choices go to the server one after another, the
-   * newest last, so an earlier one cannot undo a later; a refused one goes back to the last confirmed colour.
+   * A colour of the palette for the initials; shown at once. All choices – of every account the page shows – go to
+   * the server one at a time, the newest last, so an older one can never undo a newer; a refused one goes back to
+   * the last confirmed colour. Only the colour changes, never the photo.
    */
   async setColor(color: AvatarColor): Promise<void> {
     const me = this.me;
     if (!me || me.avatar.color === color) return;
     const owner = me.id;
-    this.#avatar(owner, { ...me.avatar, color });
-    this.#colorNext = color;
-    // Saving this account's colours already: it takes the newest choice along.
-    if (this.#colorOwner === owner) return;
-    // Another account's run may still be on its way; it stops at its next turn and leaves this one alone.
-    this.#colorOwner = owner;
-    let confirmed = me.avatar;
+    if (!Object.hasOwn(this.#colorSaved, owner)) this.#colorSaved[owner] = me.avatar.color as AvatarColor | null;
+    this.#showColor(owner, color);
+    this.#colorNext = { owner, color };
+    if (this.#colorSending) return;
+    this.#colorSending = true;
     try {
-      while (this.#colorOwner === owner && this.#colorNext && this.#owns(owner)) {
-        const next = this.#colorNext;
-        this.#colorNext = null;
-        try {
-          const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color: next, id: owner });
-          if (this.#colorOwner !== owner) return;
-          confirmed = res.avatar;
-          if (!this.#colorNext) {
-            this.#avatar(owner, confirmed);
-            ui.toasts.show(m.prof_saved());
-          }
-        } catch (error) {
-          if (this.#colorOwner !== owner) return;
-          if (this.#colorNext) continue;
-          this.#avatar(owner, confirmed);
-          if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
-        }
-      }
+      await this.#sendColors();
     } finally {
-      // Only this account's run ends here; a later account's queue stays.
-      if (this.#colorOwner === owner) {
-        this.#colorOwner = null;
-        this.#colorNext = null;
+      this.#colorSending = false;
+    }
+  }
+
+  async #sendColors(): Promise<void> {
+    while (this.#colorNext) {
+      const { owner, color } = this.#colorNext;
+      this.#colorNext = null;
+      try {
+        const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color, id: owner });
+        this.#colorSaved[owner] = res.avatar.color as AvatarColor | null;
+        // A newer choice of the same account is on its way: it decides what shows.
+        if (this.#newerColor(owner)) continue;
+        this.#showColor(owner, res.avatar.color as AvatarColor | null);
+        if (this.#owns(owner)) ui.toasts.show(m.prof_saved());
+      } catch (error) {
+        if (this.#newerColor(owner)) continue;
+        this.#showColor(owner, this.#colorSaved[owner] ?? null);
+        if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
       }
     }
+  }
+
+  /** A newer colour of account `owner` waits to be sent. */
+  #newerColor(owner: string): boolean {
+    return this.#colorNext?.owner === owner;
+  }
+
+  /** Shows `color` of account `id`, keeping its photo as it is now. */
+  #showColor(id: string, color: AvatarColor | null): void {
+    const me = this.me;
+    const now = me?.id === id ? me.avatar : session.avatar;
+    this.#avatar(id, { ...now, color });
   }
 
   /** The account `id` is still the session's and the page's. */

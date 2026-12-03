@@ -295,12 +295,17 @@ export class SecurityPage {
 
   // ---- Change password ----
 
+  /** Counts the password forms opened and closed: a late answer touches only the form it was sent from. */
+  #pwForm = 0;
+
   openPassword(): void {
+    this.#pwForm++;
     this.pwOpen = true;
     this.pwErr = {};
   }
 
   cancelPassword(): void {
+    this.#pwForm++;
     this.pwOpen = false;
     this.pwCur = this.pwNew = this.pwConf = this.pwOtp = '';
     this.pwErr = {};
@@ -333,6 +338,7 @@ export class SecurityPage {
     }
     this.pwBusy = true;
     const appName = this.#codeAppName();
+    const form = this.#pwForm;
     try {
       const body = {
         current_password: this.pwCur,
@@ -341,7 +347,8 @@ export class SecurityPage {
       };
       const res = await api<{ password_changed_at: string; sessions_ended: number }>('PUT', 'auth/password', body);
       if (this.#disposed) return;
-      this.cancelPassword();
+      // The form it was sent from closes; one opened again meanwhile keeps its inputs.
+      if (form === this.#pwForm) this.cancelPassword();
       this.pwNow = true;
       // All other sessions are ended (`sessions_ended`), open links from mails discarded.
       this.#changes++;
@@ -350,7 +357,7 @@ export class SecurityPage {
       ui.toasts.show(m.sec_pw_done(), 'ti-key');
       void this.#loadActivity();
     } catch (error) {
-      if (!this.#disposed) this.#passwordFailed(error, appName);
+      if (!this.#disposed && form === this.#pwForm) this.#passwordFailed(error, appName);
     } finally {
       this.pwBusy = false;
     }

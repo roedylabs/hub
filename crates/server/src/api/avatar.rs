@@ -131,11 +131,22 @@ async fn set_photo(
     Ok(Json(json!({ "avatar": avatar })))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoveBody {
+    /// As in [`PhotoBody`].
+    id: String,
+}
+
 async fn remove_photo(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
     ip: ClientIp,
+    JsonBody(body): JsonBody<RemoveBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.id != user.id {
+        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
+    }
     let avatar = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         if avatars::remove_photo(&tx, &user.id)? {

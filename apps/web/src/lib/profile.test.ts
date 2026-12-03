@@ -678,6 +678,27 @@ describe('avatar', () => {
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky', id: ME.id });
   });
 
+  it('takes back only the colour when it is refused, not a photo uploaded meanwhile', async () => {
+    const late = held();
+    const { p } = await loaded({ 'PUT auth/me/avatar/color': [late.reply] });
+    const setting = p.setColor('sky');
+    const photo = '/api/v1/users/01JUSER/avatar?v=2';
+    p.me = { ...p.me!, avatar: { photo, color: 'sky' } };
+    late.release({ status: 500, body: {} });
+    await setting;
+    expect(p.me?.avatar).toEqual({ photo, color: null });
+  });
+
+  it('removes the photo of the account the page shows only', async () => {
+    const { p, calls } = await loaded(
+      { 'DELETE auth/me/avatar': [{ status: 409, body: { error: 'account_mismatch' } }] },
+      { ...ME, avatar: { photo: '/api/v1/users/01JUSER/avatar?v=1', color: 'sage' } },
+    );
+    await p.removePhoto();
+    expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ id: ME.id });
+    expect([p.me?.avatar.photo, ui.toast]).toEqual(['/api/v1/users/01JUSER/avatar?v=1', null]);
+  });
+
   it('keeps another account’s colour queue apart from the previous one’s', async () => {
     const late = held();
     const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };

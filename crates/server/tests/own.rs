@@ -215,13 +215,32 @@ async fn the_avatar_has_a_photo_and_a_colour() {
         assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
         assert_eq!(reply.json()["error"], "account_mismatch", "{path}");
     }
+    {
+        let path = "/auth/me/avatar";
+        let reply = env
+            .as_user(
+                &max,
+                Method::DELETE,
+                path,
+                Some(json!({ "id": "01JOTHER" })),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
+        assert_eq!(reply.json()["error"], "account_mismatch", "{path}");
+    }
     let me = env
         .as_user(&max, Method::GET, "/auth/me", None)
         .await
         .json();
     assert_eq!(me["avatar"]["color"], "honey");
+    assert!(me["avatar"]["photo"].is_string(), "{me}");
     let reply = env
-        .as_user(&max, Method::DELETE, "/auth/me/avatar", None)
+        .as_user(
+            &max,
+            Method::DELETE,
+            "/auth/me/avatar",
+            Some(json!({ "id": id })),
+        )
         .await;
     assert_eq!(
         reply.json()["avatar"],

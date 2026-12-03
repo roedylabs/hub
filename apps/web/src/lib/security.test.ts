@@ -244,6 +244,20 @@ describe('Change password', () => {
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
 
+  it('keeps a late answer out of a form opened again', async () => {
+    let release: (reply: { status?: number; body?: unknown }) => void = () => {};
+    const { p } = await filled({
+      'PUT auth/password': [() => new Promise((resolve) => (release = resolve))],
+    });
+    const changing = p.changePassword();
+    p.cancelPassword();
+    p.openPassword();
+    p.setPw('pwCur', 'Other-Password1');
+    release({ status: 422, body: { error: 'invalid_password' } });
+    await changing;
+    expect([p.pwOpen, p.pwCur, p.pwErr]).toEqual([true, 'Other-Password1', {}]);
+  });
+
   it('changes the password with the code of the expected app and keeps only its own device', async () => {
     const { p, calls } = await filled({
       'PUT auth/password': [{ body: { password_changed_at: minutesAgo(0), sessions_ended: 2 } }],
