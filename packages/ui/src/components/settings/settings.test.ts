@@ -2,6 +2,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import SettingsButton from './SettingsButton.svelte';
+import SettingsCode from './SettingsCode.svelte';
 import SettingsDialog from './SettingsDialog.svelte';
 import SettingsSelect from './SettingsSelect.svelte';
 
@@ -62,5 +63,29 @@ describe('SettingsButton', () => {
     const link = busy.getByRole('link', { name: 'Open' });
     expect(link).toHaveAttribute('aria-disabled', 'true');
     expect(link).toHaveAttribute('aria-busy', 'true');
+  });
+});
+
+describe('SettingsCode', () => {
+  it('keeps all six digits of a pasted "123 456" and leaves no letter in the field', async () => {
+    const oninput = vi.fn();
+    const view = render(SettingsCode, {
+      id: 'code',
+      appLabel: 'Authenticator app',
+      codeLabel: 'Code',
+      apps: [{ id: 'a', name: 'Phone', sub: '' }],
+      appId: 'a',
+      onapp: vi.fn(),
+      value: '',
+      oninput,
+      isMobile: false,
+    });
+    const field = view.getByLabelText('Code') as HTMLInputElement;
+    await fireEvent.input(field, { target: { value: '123 456' } });
+    expect(oninput).toHaveBeenLastCalledWith('123456');
+    expect(field.value).toBe('123456');
+    await fireEvent.input(field, { target: { value: '12a' } });
+    expect(oninput).toHaveBeenLastCalledWith('12');
+    expect(field.value).toBe('12');
   });
 });

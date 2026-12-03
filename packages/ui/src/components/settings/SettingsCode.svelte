@@ -187,13 +187,17 @@
       {id}
       type="text"
       value={digits}
-      oninput={(e) => oninput(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))}
+      oninput={(e) => {
+        // Digits only, at most six: a pasted "123 456" keeps all of them, typed letters leave nothing behind.
+        const clean = e.currentTarget.value.replace(/\D/g, '').slice(0, 6);
+        e.currentTarget.value = clean;
+        oninput(clean);
+      }}
       onkeydown={keydown}
       onfocus={() => (focused = true)}
       onblur={() => (focused = false)}
       autocomplete="one-time-code"
       inputmode="numeric"
-      maxlength={6}
       spellcheck="false"
       aria-invalid={error ? 'true' : undefined}
       aria-describedby={error ? `${id}-e` : undefined}
