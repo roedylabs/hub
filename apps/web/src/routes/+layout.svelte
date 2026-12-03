@@ -363,15 +363,17 @@
   // Profile, security and notifications only until their pages follow in the next parts.
   const LEGACY = new Set(['profile', 'security', 'notifications', 'accounts', 'appearance', 'language', 'general']);
   const legacy = $derived(LEGACY.has(pageOf(path)?.id ?? ''));
-  // Multi-factor and the email accounts for the lists, fresh on every page of the settings.
-  $effect(() => {
-    void path;
-    if (settingsArea) untrack(() => void settingsFrame.load());
-  });
-  // Another account (or none): nothing of the previous one stays.
+  // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
+  // page the reset doesn't discard what that loads.
   $effect(() => {
     void session.user?.id;
     untrack(() => settingsFrame.reset());
+  });
+  // Multi-factor and the email accounts for the lists, fresh on every page of the settings and for another account.
+  $effect(() => {
+    void path;
+    void session.user?.id;
+    if (settingsArea) untrack(() => void settingsFrame.load());
   });
   const avatar = $derived(avatarColors(session.avatar.color, ui.dark));
   const subs = $derived(
@@ -687,8 +689,9 @@
             {groups}
             version={session.version ? m.settings_version({ app: session.appName, v: session.version }) : ''}
           />
-        {:else if legacy && !ui.isMobile}
-          <div class="panel">{@render content()}</div>
+        {:else if legacy}
+          <!-- One place in both layouts, so that crossing the breakpoint keeps the page mounted. -->
+          <div class={['content', !ui.isMobile && 'panel']}>{@render content()}</div>
         {:else}
           {@render content()}
         {/if}

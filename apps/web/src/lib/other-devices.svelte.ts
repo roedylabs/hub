@@ -10,6 +10,8 @@ import { m } from '#lib/paraglide/messages.js';
 export class OtherDevices {
   /** Other signed-in devices; `null` until known. */
   count = $state<number | null>(null);
+  /** The count could not be loaded: signing out the others stays possible. */
+  failed = $state(false);
   /** The confirmation is open. */
   asking = $state(false);
   busy = $state(false);
@@ -18,8 +20,10 @@ export class OtherDevices {
     try {
       const res = await api<{ sessions: { current: boolean }[] }>('GET', 'auth/sessions');
       this.count = res.sessions.filter((s) => !s.current).length;
+      this.failed = false;
     } catch {
       this.count = null;
+      this.failed = true;
     }
   }
 
@@ -29,6 +33,7 @@ export class OtherDevices {
     try {
       await api('POST', 'auth/sessions/revoke-others');
       this.count = 0;
+      this.failed = false;
       this.asking = false;
       ui.toasts.show(m.devices_out_done(), 'ti-logout');
     } catch (error) {

@@ -79,8 +79,12 @@
     class:mob={isMobile}
     class:io={iconOnly}
     class:grow
+    class:off={disabled}
+    class:busy
     style:height="{h}px"
     style:width={iconOnly ? `${h}px` : undefined}
+    aria-disabled={off ? 'true' : undefined}
+    aria-busy={busy ? 'true' : undefined}
     aria-label={iconOnly ? label : undefined}
     use:tooltip={iconOnly ? label : undefined}
     onclick={click}

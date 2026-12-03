@@ -502,21 +502,25 @@ function arrived(from: string, type = 'link', delta?: number) {
 }
 
 describe('shell across the breakpoint', () => {
-  it('keeps the page mounted when the window crosses between desktop and mobile', async () => {
-    // The Log: until profile, security and notifications follow, the only setting in the new design.
-    const { view } = await shellAt('/settings/log');
-    const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
-    expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument();
-    setPhone(true);
-    // Mobile: "Back" to the area's list instead of header and navigation.
-    await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
-    expect(view.getByRole('button', { name: 'Back: Settings' })).toBeInTheDocument();
-    expect(view.getAllByRole('main')).toHaveLength(1);
-    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
-    setPhone(false);
-    await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument());
-    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
-  });
+  // The Log (until profile, security and notifications follow, the only setting in the new design) and a page
+  // that keeps its column.
+  it.each(['/settings/log', '/settings/appearance'])(
+    'keeps %s mounted when the window crosses between desktop and mobile',
+    async (path) => {
+      const { view } = await shellAt(path);
+      const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
+      expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument();
+      setPhone(true);
+      // Mobile: "Back" to the area's list instead of header and navigation.
+      await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
+      expect(view.getByRole('button', { name: 'Back: Settings' })).toBeInTheDocument();
+      expect(view.getAllByRole('main')).toHaveLength(1);
+      expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+      setPhone(false);
+      await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument());
+      expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+    },
+  );
 });
 
 describe('"Back" of the shell', () => {

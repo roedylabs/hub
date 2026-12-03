@@ -58,7 +58,11 @@
   const digits = $derived(value.replace(/\D/g, '').slice(0, 6));
   const at = $derived(Math.min(digits.length, 5));
   const boxes = $derived(
-    Array.from({ length: 6 }, (_, i) => ({ d: digits[i] ?? '', cur: focused && i === at && !digits[i] })),
+    // With all six digits the last box keeps the focus ring.
+    Array.from({ length: 6 }, (_, i) => ({
+      d: digits[i] ?? '',
+      cur: focused && i === at && (!digits[i] || digits.length === 6),
+    })),
   );
 
   function toggle() {

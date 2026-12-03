@@ -29,8 +29,8 @@ export class SettingsFrameData {
       api<{ accounts: StalwartAccount[] }>('GET', 'stalwart/accounts'),
     ]);
     if (seq !== this.#seq) return;
-    if (me.status === 'fulfilled') this.mfa = me.value.mfa_enabled;
-    if (accounts.status === 'fulfilled') this.accounts = accounts.value.accounts;
+    this.mfa = me.status === 'fulfilled' ? me.value.mfa_enabled : null;
+    this.accounts = accounts.status === 'fulfilled' ? accounts.value.accounts : null;
   }
 
   /** Signed out or another account: nothing of the previous one stays. */

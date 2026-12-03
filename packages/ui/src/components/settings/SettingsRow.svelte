@@ -190,7 +190,16 @@
     </div>
   {/if}
   {#if editor && editorOpen}
-    <div class="editor" role="group" aria-labelledby={lid} style:padding={pad}>{@render editor()}</div>
+    <!-- Bare, the row has no visible label: the group takes it as its name. -->
+    <div
+      class="editor"
+      role="group"
+      aria-labelledby={bare ? undefined : lid}
+      aria-label={bare ? label : undefined}
+      style:padding={pad}
+    >
+      {@render editor()}
+    </div>
   {/if}
 </div>
 

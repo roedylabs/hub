@@ -55,8 +55,9 @@
     const at = all.indexOf(document.activeElement as HTMLElement);
     const n = all.length;
     let to: number | null = null;
-    if (event.key === 'ArrowDown') to = (at + 1 + n) % n;
-    else if (event.key === 'ArrowUp') to = (at - 1 + n) % n;
+    // From the list itself (no option focused): Down to the first, Up to the last.
+    if (event.key === 'ArrowDown') to = at < 0 ? 0 : (at + 1) % n;
+    else if (event.key === 'ArrowUp') to = at < 0 ? n - 1 : (at - 1 + n) % n;
     else if (event.key === 'Home') to = 0;
     else if (event.key === 'End') to = n - 1;
     else if (event.key === 'Escape') {

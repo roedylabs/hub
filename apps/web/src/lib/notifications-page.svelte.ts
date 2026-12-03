@@ -8,7 +8,7 @@
  */
 import { api, failText, formatTime, isApiError, loadFailText, ui } from '@roedy/ui';
 import { parseList, type BellItem } from '../frame/bell.ts';
-import type { NotificationSource, NotificationTopic } from '#lib/notification-settings.svelte.ts';
+import { CHANNELS, type NotificationSource, type NotificationTopic } from '#lib/notification-settings.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** What the banner shows: all fine, paused, the bell off, or only the security notices left. */
@@ -22,7 +22,7 @@ export interface Counts {
   bell: number;
   email: number;
   push: number;
-  /** Every topic that can be switched off is off. */
+  /** Every channel that can be switched off is off. */
   min: boolean;
 }
 
@@ -33,14 +33,15 @@ export function topicsOf(sources: NotificationSource[]): NotificationTopic[] {
 /** How many kinds of notice reach the user, and where; with the bell off none counts there. */
 export function countsOf(sources: NotificationSource[], bell: boolean): Counts {
   const topics = topicsOf(sources);
-  const free = topics.filter((t) => t.locked.length === 0);
+  // Topics with a channel they don't lock (security locks the bell and email, not push).
+  const free = topics.filter((t) => CHANNELS.some((c) => !t.locked.includes(c)));
   return {
     total: topics.length,
     on: topics.filter((t) => t.channels.length > 0).length,
     bell: bell ? topics.filter((t) => t.channels.includes('app')).length : 0,
     email: topics.filter((t) => t.channels.includes('email')).length,
     push: topics.filter((t) => t.channels.includes('push')).length,
-    min: free.length > 0 && free.every((t) => t.channels.length === 0),
+    min: free.length > 0 && free.every((t) => t.channels.every((c) => t.locked.includes(c))),
   };
 }
 

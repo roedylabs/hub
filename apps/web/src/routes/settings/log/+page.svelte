@@ -51,7 +51,20 @@
   const log = new OwnLog();
   const devices = new OtherDevices();
   const isMobile = $derived(ui.isMobile);
-  const now = $state(Date.now());
+  // Now, for "Just now", the last seven days and the months: once a minute and when the tab shows again.
+  let now = $state(Date.now());
+  onMount(() => {
+    const tick = () => (now = Date.now());
+    const timer = setInterval(tick, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  });
 
   /** Categories from the address (Security's "Show all"). */
   function catsOf(url: { searchParams: { get: (name: string) => string | null } }): LogCategory[] {
@@ -60,6 +73,15 @@
   }
 
   let filter = $state<LogFilter>({ ...NO_FILTER, cats: catsOf(page.url) });
+  // The page stays mounted when only the address changes: a new `?cat=` sets the categories again.
+  const catParam = $derived(page.url.searchParams.get('cat'));
+  let seenCat = untrack(() => catParam);
+  $effect(() => {
+    const cat = catParam;
+    if (cat === seenCat) return;
+    seenCat = cat;
+    untrack(() => (filter = { ...filter, cats: catsOf(page.url) }));
+  });
   let more = $state(false);
 
   onMount(() => {
@@ -329,7 +351,7 @@
 
 {#snippet periodSnippet({ c, last }: { c: { key: string; title: string; entries: LogEntry[] }; last: boolean })}
   <SettingsCard
-    id="lg-{c.key}"
+    id="lg-{c.key.replace(/\s+/g, '-')}"
     title={c.title}
     desc={count(c.entries.length)}
     tile={{ icon: c.key === 'w' ? 'ti-calendar-week' : 'ti-calendar', bg: 'var(--surface)', fg: 'var(--fg)' }}
@@ -388,11 +410,11 @@
             ? m.log_help_out_1()
             : m.log_help_out_n({ n: devices.count })}
       tile={{ icon: 'ti-logout' }}
-      stack={!!devices.count}
+      stack={!!devices.count || devices.failed}
       {isMobile}
     >
       {#snippet controls()}
-        {#if devices.count}
+        {#if devices.count || devices.failed}
           <SettingsButton
             id="st-dlgo-outOthers"
             label={m.devices_out_all()}
