@@ -984,6 +984,8 @@ struct AcceptBody {
 struct Accepted {
     user: AuthUser,
     cookie: HeaderValue,
+    /// Administrators whose bell got "‹name› accepted the invitation".
+    told: Vec<String>,
 }
 
 /// "Activate account": name and password; the confirmed key becomes the
@@ -1117,15 +1119,20 @@ async fn accept(
                 .target(&started.id)
                 .details(json!({ "method": "invite" })),
         )?;
+        let told = crate::notifications::invite_accepted(&tx, &user.display_name, &user.email)?;
         tx.commit()?;
         Ok(Ok(Accepted {
             user,
             cookie: started.cookie,
+            told,
         }))
     })
     .await??;
     if let Some(previous) = previous_sid {
         state.end_session(&previous);
+    }
+    for id in &accepted.told {
+        state.notifier.changed(id);
     }
     tracing::info!(user = %accepted.user.id, "invitation accepted");
     let body = Json(json!({ "user": auth::user_json(&accepted.user) }));

@@ -56,7 +56,7 @@ use crate::{
     },
     i18n::{t, tf},
     push,
-    settings::Language,
+    settings::{self, Language},
 };
 
 /// Languages the hub writes its own notifications in.
@@ -83,24 +83,39 @@ pub enum HubTopic {
     /// The user's Stalwart accounts: a new sign-in needed, storage almost
     /// full.
     Accounts,
+    /// An app is not responding, or waits for its pairing (administrators
+    /// only).
+    Apps,
     /// A new version of the hub or of an app (administrators only).
     Updates,
+    /// Someone accepted an invitation, or an invitation expired
+    /// (administrators only).
+    Users,
 }
 
 impl HubTopic {
-    pub const ALL: [Self; 3] = [Self::Security, Self::Accounts, Self::Updates];
+    pub const ALL: [Self; 5] = [
+        Self::Security,
+        Self::Accounts,
+        Self::Apps,
+        Self::Updates,
+        Self::Users,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Security => "security",
             Self::Accounts => "accounts",
+            Self::Apps => "apps",
             Self::Updates => "updates",
+            Self::Users => "users",
         }
     }
 
-    /// Whether the topic is for the user: `updates` only for administrators.
+    /// Whether the topic is for the user: `apps`, `updates` and `users` only
+    /// for administrators.
     pub fn applies(self, admin: bool) -> bool {
-        self != Self::Updates || admin
+        matches!(self, Self::Security | Self::Accounts) || admin
     }
 
     pub fn parse(id: &str) -> Option<Self> {
@@ -111,18 +126,21 @@ impl HubTopic {
         t(lang, &format!("notification.topic.{}", self.id()))
     }
 
-    pub fn description(self, lang: Language) -> &'static str {
-        t(
+    /// What the topic is about; `hub` is the hub's name (`{app}` in the
+    /// text of `updates`).
+    pub fn description(self, lang: Language, hub: &str) -> String {
+        tf(
             lang,
             &format!("notification.topic.{}.description", self.id()),
+            &[("app", &hub)],
         )
     }
 
     /// The channels until the user chooses others.
     pub fn defaults(self) -> &'static [Channel] {
         match self {
-            Self::Security | Self::Accounts => &[Channel::App, Channel::Email],
-            Self::Updates => &[Channel::App],
+            Self::Security | Self::Apps => &[Channel::App, Channel::Email],
+            Self::Accounts | Self::Updates | Self::Users => &[Channel::App],
         }
     }
 
@@ -130,7 +148,7 @@ impl HubTopic {
     pub fn locked(self) -> &'static [Channel] {
         match self {
             Self::Security => &[Channel::App, Channel::Email],
-            Self::Accounts | Self::Updates => &[],
+            Self::Accounts | Self::Apps | Self::Updates | Self::Users => &[],
         }
     }
 }
@@ -205,7 +223,8 @@ impl Sent {
 /// the job `push_sender`, which reads after the commit; the caller wakes the
 /// user's streams after the commit ([`Sent::at_bell`]).
 pub fn send(conn: &Connection, n: &Notification<'_>, channels: &[Channel]) -> anyhow::Result<Sent> {
-    let bell = channels.contains(&Channel::App);
+    // With the bell turned off nothing shows there, the security notices neither.
+    let bell = channels.contains(&Channel::App) && settings::load(conn, n.user_id)?.settings.bell;
     let email = channels.contains(&Channel::Email);
     let push = channels.contains(&Channel::Push) && push_subscriptions::any(conn, n.user_id)?;
     let used: Vec<Channel> = Channel::ALL
@@ -356,6 +375,100 @@ pub fn update_available(
         }
     }
     Ok(reached)
+}
+
+/// The same notice for every active administrator but `except` (who did
+/// it), in the caller's transaction; returns those whose bell got it.
+fn to_admins(
+    conn: &Connection,
+    topic: HubTopic,
+    title: &Texts,
+    body: &Texts,
+    link: &str,
+    except: Option<&str>,
+) -> anyhow::Result<Vec<String>> {
+    let mut reached = Vec::new();
+    for admin in users::admins(conn)? {
+        if !admin.active || except == Some(admin.user.id.as_str()) {
+            continue;
+        }
+        if hub(conn, &admin.user.id, topic, title, Some(body), Some(link))? {
+            reached.push(admin.user.id);
+        }
+    }
+    Ok(reached)
+}
+
+/// "‹App› isn't responding" (`apps`), when a paired app goes offline.
+pub fn app_offline(conn: &Connection, name: &Texts, slug: &str) -> anyhow::Result<Vec<String>> {
+    let title = texts(|lang| {
+        tf(
+            lang,
+            "notification.apps.offline.title",
+            &[("name", &pick(name, lang))],
+        )
+    });
+    let body = texts(|lang| t(lang, "notification.apps.offline.text").to_owned());
+    to_admins(
+        conn,
+        HubTopic::Apps,
+        &title,
+        &body,
+        &format!("/admin/apps/{slug}"),
+        None,
+    )
+}
+
+/// "‹App› is waiting for pairing" (`apps`), when an administrator adds an
+/// app (its name is the slug until the app tells its own).
+pub fn app_pending(
+    conn: &Connection,
+    name: &str,
+    slug: &str,
+    by: &str,
+) -> anyhow::Result<Vec<String>> {
+    let title = texts(|lang| tf(lang, "notification.apps.pending.title", &[("name", &name)]));
+    let body = texts(|lang| t(lang, "notification.apps.pending.text").to_owned());
+    to_admins(
+        conn,
+        HubTopic::Apps,
+        &title,
+        &body,
+        &format!("/admin/apps/{slug}"),
+        Some(by),
+    )
+}
+
+/// "‹Name› accepted the invitation" (`users`).
+pub fn invite_accepted(conn: &Connection, name: &str, email: &str) -> anyhow::Result<Vec<String>> {
+    let title = texts(|lang| {
+        tf(
+            lang,
+            "notification.users.accepted.title",
+            &[("name", &name)],
+        )
+    });
+    let body = texts(|lang| {
+        tf(
+            lang,
+            "notification.users.accepted.text",
+            &[("email", &email)],
+        )
+    });
+    to_admins(conn, HubTopic::Users, &title, &body, "/admin/users", None)
+}
+
+/// "The invitation for ‹address› expired" (`users`).
+pub fn invite_expired(conn: &Connection, email: &str) -> anyhow::Result<Vec<String>> {
+    let title = texts(|lang| t(lang, "notification.users.expired.title").to_owned());
+    let body = texts(|lang| {
+        tf(
+            lang,
+            "notification.users.expired.text",
+            &[("email", &email)],
+        )
+    });
+    to_admins(conn, HubTopic::Users, &title, &body, "/admin/users", None)
 }
 
 /// From this share of its storage on, an account is almost full.

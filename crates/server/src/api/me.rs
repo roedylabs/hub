@@ -1,7 +1,7 @@
-//! Own account: `GET auth/me`, `PATCH auth/me` (Account › Profile, with the
+//! Own account: `GET auth/me`, `PATCH auth/me` (Settings › Profile, with the
 //! email change of `api::email`), `DELETE auth/me` (delete account) and
 //! `PUT auth/password`, plus the check of password and code in an existing
-//! session ([`Reauth`]), which Account › Security also uses for
+//! session ([`Reauth`]), which Settings › Security also uses for
 //! authenticator apps and recovery codes (`api::mfa`), as does the email
 //! address change.
 //!
@@ -330,17 +330,19 @@ impl<'a> Reauth<'a> {
         invalid_code()
     }
 
-    /// Checks `code` against the user's devices and evaluates it.
+    /// Checks `code` against the user's devices – only against `app` when
+    /// the form names the app it comes from – and evaluates it.
     pub async fn totp(
         self,
         state: &AppState,
         user: &AuthUser,
         code: String,
+        app: Option<String>,
     ) -> Result<Guard, ApiError> {
         let secrets = state.secrets.clone();
         let id = user.id.clone();
         let check = db::call(&state.db, move |conn| {
-            totp::check(conn, &secrets, &id, &code, totp::now())
+            totp::check_app(conn, &secrets, &id, app.as_deref(), &code, totp::now())
         })
         .await?;
         let guard = self.guard();
@@ -383,6 +385,11 @@ async fn me(
         let open = email_changes::open(&tx, id)?;
         let system_mail = admin.then(|| system_mail::is_configured(&tx)).transpose()?;
         let sole_admin = admin && users::sole_admin(&tx, id)?;
+        let avatar = repo::avatars::get(&tx, id)?;
+        let created_at: String =
+            tx.query_row("SELECT created_at FROM users WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })?;
         let now = AuthUser::new(credentials.user, user.session_id, user.auth_time);
         Ok(Some((
             now,
@@ -391,16 +398,20 @@ async fn me(
             open,
             system_mail,
             sole_admin,
+            avatar,
+            created_at,
         )))
     })
     .await?;
-    let (user, changed_at, mfa, open, system_mail, sole_admin) =
+    let (user, changed_at, mfa, open, system_mail, sole_admin, avatar, created_at) =
         snapshot.ok_or(ApiError::Unauthorized)?;
     let mut body = user_json(&user);
+    body["avatar"] = super::avatar::avatar_json(&user.id, &avatar);
     body["mfa_enabled"] = mfa.into();
     body["password_changed_at"] = changed_at.into();
     body["email_change"] = open.as_ref().map_or(Value::Null, open_json);
     body["sole_admin"] = sole_admin.into();
+    body["created_at"] = created_at.into();
     if let Some(configured) = system_mail {
         body["system_mail_configured"] = configured.into();
     }
@@ -416,9 +427,11 @@ struct ProfileBody {
     password: Option<String>,
     /// Required in the second step with an authenticator app.
     code: Option<String>,
+    /// The app the code comes from (ID); without it any of the user's apps.
+    code_app: Option<String>,
 }
 
-/// Account › Profile: the display name applies immediately, a new email
+/// Settings › Profile: the display name applies immediately, a new email
 /// address only after confirmation – in two steps (save the name, then
 /// confirm the address change):
 ///
@@ -497,7 +510,11 @@ async fn update(
         ));
     };
     let origin = auth::origin(&state, &headers, ip);
-    let credentials = email_change::Credentials { password, code };
+    let credentials = email_change::Credentials {
+        password,
+        code,
+        code_app: body.code_app.clone(),
+    };
     let (open, updated) =
         email_change::request(&state, &user, new_email, credentials, change, origin).await?;
     Ok(Json(json!({
@@ -570,9 +587,11 @@ struct PasswordBody {
     new_password: String,
     /// Required with an authenticator app.
     code: Option<String>,
+    /// The app the code comes from (ID); without it any of the user's apps.
+    code_app: Option<String>,
 }
 
-/// "Change password" (Account › Security): current password, a code with an
+/// "Change password" (Settings › Security): current password, a code with an
 /// authenticator app, new password per the policy. All other sessions end –
 /// an attacker's too; the own one stays. The response states their number
 /// (`sessions_ended`): only if there were others does the page report that
@@ -600,7 +619,11 @@ async fn change_password(
     let with_code = code.is_some();
     let device = auth::device(&headers);
     let guard = match code {
-        Some(code) => reauth.totp(&state, &user, code).await?,
+        Some(code) => {
+            reauth
+                .totp(&state, &user, code, body.code_app.clone())
+                .await?
+        }
         None => reauth.guard(),
     };
     let worker = state.clone();

@@ -9,6 +9,7 @@
 pub mod apps;
 pub mod audit;
 pub mod auth;
+pub mod avatar;
 pub mod backups;
 pub mod banner;
 pub mod branding;
@@ -18,6 +19,7 @@ pub mod error;
 pub mod health;
 pub mod home;
 pub mod invites;
+pub mod log;
 pub mod maintenance;
 pub mod me;
 pub mod mfa;
@@ -85,6 +87,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(home::routes())
         .merge(search::routes())
         .merge(me::routes())
+        .merge(log::routes())
+        .merge(avatar::routes())
         .merge(mfa::routes())
         .merge(sessions::routes())
         .merge(settings::routes())

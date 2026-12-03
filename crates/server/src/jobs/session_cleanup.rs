@@ -1,4 +1,6 @@
-//! Delete expired sessions, links from mails and pairing codes (hourly). They are no longer
+//! Delete expired sessions, links from mails and pairing codes (hourly), and
+//! tell the administrators about invitations that expired meanwhile
+//! (`notifications::invite_expired`). They are no longer
 //! valid anyway (`sessions::authenticate` and the links check the expiry);
 //! the cleanup keeps the tables small and removes IP addresses nobody needs
 //! any more. Pending email changes stay until the person discards or
@@ -12,7 +14,8 @@ use super::Job;
 use crate::{
     app::AppState,
     db,
-    db::repo::{apps, email_changes, password_resets, sessions},
+    db::repo::{apps, email_changes, invitations, password_resets, sessions},
+    notifications,
 };
 
 pub fn job() -> Job<AppState> {
@@ -27,14 +30,23 @@ pub fn job() -> Job<AppState> {
 
 /// One run; returns the number of deleted sessions and links.
 pub async fn run(state: &AppState) -> anyhow::Result<(usize, usize)> {
-    let (deleted, links) = db::call(&state.db, |conn| {
+    let (deleted, links, told) = db::call(&state.db, |conn| {
         let deleted = sessions::delete_expired(conn)?;
         let links = password_resets::delete_expired(conn)?
             + email_changes::delete_stale(conn)?
             + apps::delete_expired_codes(conn)?;
-        Ok((deleted, links))
+        let tx = conn.transaction()?;
+        let mut told = Vec::new();
+        for email in invitations::newly_expired(&tx)? {
+            told.extend(notifications::invite_expired(&tx, &email)?);
+        }
+        tx.commit()?;
+        Ok((deleted, links, told))
     })
     .await?;
+    for id in &told {
+        state.notifier.changed(id);
+    }
     if deleted > 0 {
         tracing::info!(deleted, "expired sessions deleted");
     }

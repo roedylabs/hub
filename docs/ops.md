@@ -288,7 +288,8 @@ the servers must be reachable from the users' browsers at their public address.
 
 Users choose per topic under Settings › Notifications whether a notification of the hub or an app reaches the bell,
 comes by email or by web push, how emails arrive (each on its own, or a digest daily or every Monday at 07:00 in their
-time zone) and their quiet hours. Nothing to configure:
+time zone), their quiet hours (on weekends optionally all day), a pause and whether the bell shows at all; "Send test
+email" there checks that mails reach them. Nothing to configure:
 
 - **Email** goes through the system mail (Administration › Email). Without one, due emails are dropped (logged at the
   `debug` level). A failed send is tried again after 30 minutes, at most three times.

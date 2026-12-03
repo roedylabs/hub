@@ -237,11 +237,17 @@ impl Env {
         let mut builder = Request::builder()
             .method(method)
             .uri(format!("/api/v1{path}"))
-            .header(api::CSRF_HEADER, "fetch")
-            .header(
+            .header(api::CSRF_HEADER, "fetch");
+        // Firefox on Linux unless the request names its own browser.
+        if !headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+        {
+            builder = builder.header(
                 header::USER_AGENT,
                 "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0",
             );
+        }
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
@@ -265,7 +271,8 @@ impl Env {
         Reply {
             status,
             headers,
-            body: String::from_utf8(bytes.to_vec()).unwrap(),
+            // Lossy: an image (an avatar) is no text.
+            body: String::from_utf8_lossy(&bytes).into_owned(),
         }
     }
 

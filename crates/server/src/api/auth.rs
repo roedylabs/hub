@@ -226,12 +226,23 @@ pub fn end_own_session(conn: &Connection, user: &AuthUser, ip: ClientIp) -> rusq
 /// Failed sign-in to a known account (`reason`: `password`, `locked`,
 /// `totp`, `recovery`). Unknown input is not logged – it could contain a
 /// mistyped password.
-fn failed(state: &AppState, profile: &Profile, ip: ClientIp, reason: &str) -> Entry {
+fn failed(
+    state: &AppState,
+    profile: &Profile,
+    ip: ClientIp,
+    headers: &HeaderMap,
+    reason: &str,
+) -> Entry {
     Entry::new(Category::Login, "auth.login_failed")
         .actor_profile(profile)
         .target(&profile.id)
         .ip(ip.0)
         .place(state.place(ip.0))
+        .user_agent(
+            headers
+                .get(header::USER_AGENT)
+                .and_then(|value| value.to_str().ok()),
+        )
         .details(json!({ "reason": reason }))
 }
 
@@ -547,7 +558,10 @@ async fn login(
             account_attempt.count();
             if let Some(credentials) = other {
                 let reason = if matches { "locked" } else { "password" };
-                record_later(&state, failed(&state, &credentials.user, ip, reason));
+                record_later(
+                    &state,
+                    failed(&state, &credentials.user, ip, &headers, reason),
+                );
             }
             tracing::info!(ip = %ip.0, "sign-in rejected");
             return Err(wrong_credentials(&state, ip, key));
@@ -724,7 +738,7 @@ async fn totp_step(
         Check::Invalid => {
             ip_attempt.count();
             code_attempt.count();
-            record_later(&state, failed(&state, &claimed.1, ip, "totp"));
+            record_later(&state, failed(&state, &claimed.1, ip, &headers, "totp"));
             Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }
@@ -765,7 +779,7 @@ async fn recovery_step(
         Redeem::Invalid => {
             ip_attempt.count();
             code_attempt.count();
-            record_later(&state, failed(&state, &claimed.1, ip, "recovery"));
+            record_later(&state, failed(&state, &claimed.1, ip, &headers, "recovery"));
             Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }

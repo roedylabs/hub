@@ -568,11 +568,18 @@ async fn create(
         let expires_at = store_code(tx, actor, &id, &code)?;
         let details = json!({ "slug": slug, "internal_url": internal_url });
         audit_log::insert(tx, &app_entry(actor, "apps.create", &slug, details))?;
+        // The other administrators hear that it waits for its pairing.
+        let reached = crate::notifications::app_pending(tx, &slug, &slug, &actor.admin.id)?;
         let app = with_extra(tx, &id)?;
-        Ok(Ok((app, expires_at, code)))
+        Ok(Ok((app, expires_at, code, reached)))
     })
     .await
-    .map(|(app, expires_at, code)| (app, pairing_json(&code, &expires_at)))?;
+    .map(|(app, expires_at, code, reached)| {
+        for id in &reached {
+            state.notifier.changed(id);
+        }
+        (app, pairing_json(&code, &expires_at))
+    })?;
     let (app, extra) = app;
     Ok((
         StatusCode::CREATED,
