@@ -168,6 +168,34 @@ describe('loading', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows "Try again" when an answer stalls after its headers', async () => {
+    // The headers arrive, the body never ends – until the deadline ends the read.
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.stubGlobal('fetch', (_: string, init: RequestInit = {}) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(body) {
+              init.signal?.addEventListener('abort', () =>
+                body.error(new DOMException('The operation timed out.', 'TimeoutError')),
+              );
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const p = new ProfilePage();
+    const loading = p.load();
+    await Promise.resolve();
+    expect(p.status).toBe('loading');
+    deadline.abort();
+    await loading;
+    expect([p.status, p.me]).toEqual(['failed', null]);
+    vi.restoreAllMocks();
+  });
+
   it('shows the side reads as unknown when they fail on "Try again"', async () => {
     mockApi({
       'GET auth/me': [{ status: 500, body: {} }, { body: MFA_ME }],
