@@ -12,12 +12,19 @@ export function sessionOf(
   const full: Me = {
     role: 'user',
     locale: 'en',
+    avatar: { photo: null, color: null },
     ...user,
   };
   return {
     user: full,
     prefs: { ...DEFAULT_PREFS },
     session: { id: '01SESSION', auth_time: authTime },
-    hub: { name: 'Roedy Hub', home: '/', account: '/settings', admin: full.role === 'admin' ? '/admin' : null },
+    hub: {
+      name: 'Roedy Hub',
+      home: '/',
+      account: '/settings',
+      admin: full.role === 'admin' ? '/admin' : null,
+      version: '1.0.0',
+    },
   };
 }

@@ -92,7 +92,7 @@ describe('root layout', () => {
     );
   });
 
-  it.each(['/login', '/login/forgot', '/invite/tok', '/confirm-email'])(
+  it.each(['/login', '/login/forgot', '/invite/tok', '/confirm-email?token=tok'])(
     'shows the guest page %s without sign-in',
     async (path) => {
       const { view } = renderAt(path, false);
@@ -312,17 +312,20 @@ describe('shell of settings and administration (desktop)', () => {
 
   it('opens the pages, the areas and the home page', async () => {
     const { view } = await shellAt('/settings/security');
-    await fireEvent.click(view.getByRole('button', { name: 'Appearance' }));
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    expect(within(side).getByRole('link', { name: 'Security' })).toHaveAttribute('aria-current', 'page');
+    await fireEvent.click(within(side).getByRole('link', { name: 'Appearance' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/appearance');
     // The open page again replaces its entry.
-    await fireEvent.click(within(view.getByRole('navigation')).getByRole('button', { name: 'Security' }));
+    await fireEvent.click(within(side).getByRole('link', { name: 'Security' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/security', { replace: true });
     await fireEvent.click(view.getByRole('link', { name: 'Administration' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
-    await fireEvent.click(view.getByRole('button', { name: 'Back to home' }));
+    await fireEvent.click(within(side).getByRole('link', { name: 'Back to home' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
     await fireEvent.click(view.getByRole('button', { name: 'Example Org' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
+    await vi.waitFor(() => expect(document.title).toBe('Security · Settings · Example Org'));
   });
 
   it.each([
@@ -440,31 +443,19 @@ describe('shell of settings and administration (desktop)', () => {
 });
 
 describe('shell of settings and administration (mobile)', () => {
-  it('shows the area’s list on its start with the brand (home) and the avatar (account menu)', async () => {
+  it('shows the list of settings on its start: the account, the settings with what is set, "Back to home"', async () => {
     const { view } = await shellAt('/settings', 'admin', true);
     expect(view.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     expect(view.queryByText('Page heading')).toBeNull();
     expect(view.getAllByRole('main')).toHaveLength(1);
     // No redirect to the first page on mobile.
     expect(nav.goto).not.toHaveBeenCalledWith('/settings/profile', { replace: true });
-    await fireEvent.click(view.getByRole('button', { name: 'Security' }));
+    await fireEvent.click(view.getByRole('link', { name: /^Security/ }));
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/security');
-    await fireEvent.click(view.getByRole('button', { name: 'Example Org' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/');
-    await vi.waitFor(() => expect(document.title).toBe('Settings – Example Org'));
-    // The account menu with sign-out and, for administrators, the administration.
-    await fireEvent.click(view.getByRole('button', { name: /Alex Example/ }));
-    const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
-    expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
-    await fireEvent.click(within(sheet).getByRole('link', { name: 'Administration' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
-  });
-
-  it('offers no administration in the account menu to a user', async () => {
-    const { view } = await shellAt('/settings', 'user', true);
-    await fireEvent.click(view.getByRole('button', { name: /Alex Example/ }));
-    const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
-    expect(within(sheet).queryByRole('link', { name: 'Administration' })).toBeNull();
+    await fireEvent.click(within(view.getByRole('main')).getByRole('link', { name: /^Alex Example/ }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/profile');
+    await vi.waitFor(() => expect(document.title).toBe('Settings · Example Org'));
+    expect(view.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
   });
 
   it('shows the page with "Back" to its area’s list', async () => {
@@ -511,20 +502,25 @@ function arrived(from: string, type = 'link', delta?: number) {
 }
 
 describe('shell across the breakpoint', () => {
-  it('keeps the page mounted when the window crosses between desktop and mobile', async () => {
-    const { view } = await shellAt('/settings/profile');
-    const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
-    expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument();
-    setPhone(true);
-    // Mobile: "Back" to the area's list instead of header and navigation.
-    await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
-    expect(view.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-    expect(view.getAllByRole('main')).toHaveLength(1);
-    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
-    setPhone(false);
-    await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument());
-    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
-  });
+  // The Log (until profile, security and notifications follow, the only setting in the new design) and a page
+  // that keeps its column.
+  it.each(['/settings/log', '/settings/appearance'])(
+    'keeps %s mounted when the window crosses between desktop and mobile',
+    async (path) => {
+      const { view } = await shellAt(path);
+      const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
+      expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument();
+      setPhone(true);
+      // Mobile: "Back" to the area's list instead of header and navigation.
+      await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
+      expect(view.getByRole('button', { name: 'Back: Settings' })).toBeInTheDocument();
+      expect(view.getAllByRole('main')).toHaveLength(1);
+      expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+      setPhone(false);
+      await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument());
+      expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+    },
+  );
 });
 
 describe('"Back" of the shell', () => {
@@ -532,12 +528,12 @@ describe('"Back" of the shell', () => {
     const back = vi.spyOn(history, 'back').mockImplementation(() => {});
     const { view } = await shellAt('/settings/profile', 'admin', true);
     arrived('/settings');
-    await fireEvent.click(view.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Settings' }));
     expect(back).toHaveBeenCalledOnce();
     // `/` → `/settings/profile` → `/settings`, then browser Back: `/settings` now lies ahead, not before.
     nav.goto.mockClear();
     arrived('/settings', 'popstate', -1);
-    await fireEvent.click(view.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Settings' }));
     expect(back).toHaveBeenCalledOnce();
     expect(nav.goto).toHaveBeenLastCalledWith('/settings');
   });
@@ -549,14 +545,14 @@ describe('"Back" of the shell', () => {
     // `/` → `/settings` (a new entry) → `/settings/profile` in its place (the desktop's redirect).
     arrived('/');
     arrived('/settings', 'goto');
-    await fireEvent.click(view.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Settings' }));
     expect(browser.back).not.toHaveBeenCalled();
     expect(nav.goto).toHaveBeenLastCalledWith('/settings');
     // Two entries back, then on to a new one: the two ahead are dropped, the history shrinks, the entry is new.
     arrived('/', 'popstate', -2);
     browser.length = 3;
     arrived('/settings');
-    await fireEvent.click(view.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Settings' }));
     expect(browser.back).toHaveBeenCalledOnce();
   });
 
@@ -571,12 +567,12 @@ describe('"Back" of the shell', () => {
     vi.stubGlobal('navigation', navigation);
     const { view } = await shellAt('/settings/profile', 'admin', true);
     arrived('/settings', 'popstate', -1);
-    await fireEvent.click(view.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Settings' }));
     expect(back).not.toHaveBeenCalled();
     expect(nav.goto).toHaveBeenLastCalledWith('/settings');
     navigation.currentEntry = { index: 2 };
     navigation.entries = () => entries('/', '/settings', '/settings/profile');
-    await fireEvent.click(view.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Settings' }));
     expect(back).toHaveBeenCalledOnce();
   });
 });

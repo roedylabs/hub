@@ -1,5 +1,5 @@
 /**
- * Account › Accounts › one account (`/settings/accounts/[id]`): state with
+ * Settings › Email accounts › one account (`/settings/accounts/[id]`): state with
  * "Sign in again" or "Check", storage, colour, default account, the facts
  * of the connection and "Remove account".
  *
@@ -32,7 +32,7 @@ export type DetailStatus = 'loading' | 'ready' | 'missing' | 'failed';
 
 /** Where the page leads. */
 export interface AccountNav {
-  /** Account › Accounts. */
+  /** Settings › Email accounts. */
   list: () => void;
   /** Administration › Stalwart servers. */
   servers: () => void;

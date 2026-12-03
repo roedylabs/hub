@@ -1,0 +1,99 @@
+<!--
+  A switch of a settings row (canvas "Settings › Account", `sw()`): 54 × 32
+  px, the accent when on with a check on the knob, greyed out when it can't
+  change. Named by the row's label and described by its description.
+-->
+<script lang="ts">
+  import Icon from '../Icon.svelte';
+
+  interface Props {
+    on: boolean;
+    /** Ids of the row's label and description. */
+    labelledby: string;
+    describedby?: string | undefined;
+    disabled?: boolean | undefined;
+    onchange: () => void;
+  }
+
+  let { on, labelledby, describedby, disabled = false, onchange }: Props = $props();
+</script>
+
+<button
+  type="button"
+  class="sw"
+  class:on
+  class:off={disabled}
+  role="switch"
+  aria-checked={on}
+  aria-labelledby={labelledby}
+  aria-describedby={describedby}
+  aria-disabled={disabled ? 'true' : undefined}
+  onclick={() => {
+    if (!disabled) onchange();
+  }}
+>
+  <span class="knob" aria-hidden="true"><Icon name="ti-check" /></span>
+</button>
+
+<style>
+  .sw {
+    position: relative;
+    flex-shrink: 0;
+    width: 54px;
+    height: 32px;
+    border-radius: 9999px;
+    background: var(--sunken);
+    box-shadow: inset 0 0 0 1.5px var(--bdhi);
+    transition:
+      background-color 220ms,
+      box-shadow 220ms,
+      opacity 220ms;
+  }
+
+  /* 44 px to tap */
+  .sw::after {
+    content: '';
+    position: absolute;
+    inset: -6px -4px;
+    border-radius: 9999px;
+  }
+
+  .sw.on {
+    background: var(--acc);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+  }
+
+  .sw.off {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .knob {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    background: var(--knob);
+    color: var(--accink);
+    box-shadow: var(--sh-knob);
+    font-size: 14px;
+    transition: transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+
+  .knob :global(svg) {
+    opacity: 0;
+    transition: opacity 220ms;
+  }
+
+  .on .knob {
+    transform: translateX(22px);
+  }
+
+  .on .knob :global(svg) {
+    opacity: 1;
+  }
+</style>

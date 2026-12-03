@@ -18,6 +18,18 @@
   --dur: 220ms;
   --shim: snShim 1.5s ease-in-out infinite;
   --spin: snSpin 800ms linear infinite;
+  --apricot: #f5a06e;
+  --apricot-ink: #3a1b06;
+  --sage: #94c48d;
+  --sage-ink: #13300f;
+  --lavender: #b0a2f2;
+  --lavender-ink: #21134d;
+  --sky: #82bbec;
+  --sky-ink: #0b2a47;
+  --rose: #f097ad;
+  --rose-ink: #4a0f20;
+  --honey: #f2c46b;
+  --honey-ink: #3d2a00;
 }
 
 :root,
@@ -42,6 +54,9 @@
   --okfg: #94c48d;
   --online: #5fbf73;
   --errfg: #f5abb9;
+  --errsoft: color-mix(in oklab, #f097ad 18%, #221d19);
+  --knob: #ffffff;
+  --sh-knob: 0 2px 4px rgba(60,35,10,0.25);
   --sh1: 0 1px 2px rgba(0,0,0,0.3), 0 4px 12px -2px rgba(0,0,0,0.25);
   --sh2: 0 2px 4px rgba(0,0,0,0.25), 0 24px 56px -16px rgba(0,0,0,0.55);
   --sh3: 0 2px 6px rgba(0,0,0,0.3), 0 40px 90px -24px rgba(0,0,0,0.7);
@@ -73,6 +88,9 @@
   --okfg: #3a7a41;
   --online: #5fbf73;
   --errfg: #a3344a;
+  --errsoft: color-mix(in oklab, #f097ad 24%, #fffdfa);
+  --knob: #ffffff;
+  --sh-knob: 0 2px 4px rgba(60,35,10,0.25);
   --sh1: 0 1px 2px rgba(60,35,10,0.06), 0 4px 12px -2px rgba(60,35,10,0.07);
   --sh2: 0 2px 4px rgba(60,35,10,0.04), 0 24px 56px -16px rgba(60,35,10,0.2);
   --sh3: 0 2px 6px rgba(60,35,10,0.06), 0 40px 90px -24px rgba(60,35,10,0.38);
@@ -105,6 +123,9 @@
     --okfg: #3a7a41;
     --online: #5fbf73;
     --errfg: #a3344a;
+    --errsoft: color-mix(in oklab, #f097ad 24%, #fffdfa);
+    --knob: #ffffff;
+    --sh-knob: 0 2px 4px rgba(60,35,10,0.25);
     --sh1: 0 1px 2px rgba(60,35,10,0.06), 0 4px 12px -2px rgba(60,35,10,0.07);
     --sh2: 0 2px 4px rgba(60,35,10,0.04), 0 24px 56px -16px rgba(60,35,10,0.2);
     --sh3: 0 2px 6px rgba(60,35,10,0.06), 0 40px 90px -24px rgba(60,35,10,0.38);

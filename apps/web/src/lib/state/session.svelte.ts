@@ -9,7 +9,16 @@
  * and the polling of the configuration; the account comes from `GET session`
  * instead of `GET auth/me`.
  */
-import { api, ApiError, BRAND0, mkLogo, type ApiOptions, type Branding, type HubPrefs } from '@roedy/ui';
+import {
+  api,
+  ApiError,
+  BRAND0,
+  mkLogo,
+  type ApiOptions,
+  type AvatarValues,
+  type Branding,
+  type HubPrefs,
+} from '@roedy/ui';
 import { legalLinksOf } from '#lib/links.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -44,11 +53,13 @@ export interface SessionInfo {
     name: string;
     role: 'admin' | 'user';
     locale: 'en' | 'de';
+    /** Photo and colour of the avatar (Settings › Profile). */
+    avatar: AvatarValues;
   };
   /** The shared settings for the apps; the hub's own pages use `GET settings` (`prefs`). */
   prefs: HubPrefs;
   session: { id: string; auth_time: number };
-  hub: { name: string; home: string; account: string; admin: string | null };
+  hub: { name: string; home: string; account: string; admin: string | null; version: string };
 }
 
 /** The signed-in account as the pages use it. */
@@ -72,6 +83,8 @@ export class Session {
   user = $state<Me | null>(null);
   /** Session ID and time of the last sign-in (seconds) of `GET session`. */
   current = $state<SessionInfo['session'] | null>(null);
+  /** The hub's version (the phone's list of settings shows it). */
+  version = $state('');
   status = $state<SessionStatus>('idle');
   /** Loading failed (`status` `error`): "offline" without a server response, otherwise "500". */
   failure = $state<'offline' | '500' | null>(null);
@@ -88,6 +101,8 @@ export class Session {
   maintenance = $derived(this.config?.maintenance ?? null);
   userName = $derived(this.user?.name ?? '');
   initials = $derived(initialsOf(this.userName));
+  /** The avatar: a photo or the initials on a colour; changed on Settings › Profile (`setAvatar`). */
+  avatar = $derived<AvatarValues>(this.user?.avatar ?? { photo: null, color: null });
 
   /** Counts `load()`: only the most recent one writes its result (an older one may finish later). */
   #loadSeq = 0;
@@ -154,6 +169,11 @@ export class Session {
     this.#settle(info);
   }
 
+  /** The avatar after a change on Settings › Profile, at once in header, account menu and settings. */
+  setAvatar(avatar: AvatarValues): void {
+    if (this.user) this.user = { ...this.user, avatar };
+  }
+
   /** Signed out in this tab: a `session` request that is still running must not bring the account back. */
   forget(): void {
     this.#meSeq++;
@@ -173,6 +193,7 @@ export class Session {
   #settle(info: SessionInfo | null): void {
     const user = info?.user ?? null;
     this.current = info?.session ?? null;
+    if (info) this.version = info.hub.version;
     const before = this.user?.id;
     if (before === undefined || before === user?.id) {
       this.user = user;

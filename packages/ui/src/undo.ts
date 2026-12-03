@@ -18,6 +18,7 @@
  * as a parameter instead of Mail's setting `gUndo`, and with the connection
  * checked here rather than in each caller's `commit`.
  */
+import type { IconName } from './icons.ts';
 import { network } from './state/network.svelte.ts';
 
 /** Shown toast. */
@@ -29,6 +30,8 @@ export interface ToastItem {
   undo?: boolean;
   /** Error toast: warning icon, announced as `alert`, never "Undo". */
   error: boolean;
+  /** The symbol of what happened (a trash can, a sent letter …); without one the check. */
+  icon?: IconName | undefined;
 }
 
 /** Action with undo; the caller has already made the local change. */
@@ -114,10 +117,10 @@ export class Toasts {
     return action !== null && this.#pending === action;
   }
 
-  /** Notice without undo; a pending action goes out first. */
-  show(text: string): void {
+  /** Notice without undo, with the symbol of what happened; a pending action goes out first. */
+  show(text: string, icon?: IconName): void {
     void this.flush();
-    this.#open(text, false, TOAST_MS);
+    this.#open(text, false, TOAST_MS, false, null, icon);
   }
 
   /** Error toast without undo, e.g. when an action fails on the server. */
@@ -239,11 +242,18 @@ export class Toasts {
     };
   }
 
-  #open(text: string, undo: boolean, ms: number, error = false, offer: UndoableAction | null = null): void {
+  #open(
+    text: string,
+    undo: boolean,
+    ms: number,
+    error = false,
+    offer: UndoableAction | null = null,
+    icon?: IconName,
+  ): void {
     this.#offer = offer;
     this.#offerEnd = offer ? Date.now() + ms : 0;
     clearTimeout(this.#timer);
-    this.#show({ id: ++this.#id, text, undo, error });
+    this.#show({ id: ++this.#id, text, undo, error, ...(icon ? { icon } : {}) });
     this.#arm(ms);
   }
 

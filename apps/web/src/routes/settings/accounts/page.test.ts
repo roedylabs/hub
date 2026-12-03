@@ -39,10 +39,10 @@ function api(
   };
 }
 
-describe('Account › Accounts', () => {
+describe('Settings › Email accounts', () => {
   it('lists the accounts with default, server, state and storage; a row opens the account', async () => {
     const view = renderSignedIn(Page, { role: 'user', api: api() });
-    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Accounts');
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Email accounts');
     const first = await view.findByRole('button', { name: /alex@example\.com/ });
     expect(first).toHaveTextContent('Default');
     expect(first).toHaveTextContent('Mail · mail.example.com');

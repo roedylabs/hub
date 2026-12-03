@@ -72,10 +72,9 @@
 
 <!-- Initials as decoration, name only for screen readers: it then contains what is visible (WCAG 2.5.3). The dot is decoration. -->
 {#snippet avatarText()}
-  <span aria-hidden="true">{props.initials}</span><span class="sr-only">{props.userName}</span><span
-    class="online"
-    aria-hidden="true"
-  ></span>
+  {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true">
+      {props.initials}
+    </span>{/if}<span class="sr-only">{props.userName}</span><span class="online" aria-hidden="true"></span>
 {/snippet}
 
 {#snippet brand(size: 'desk' | 'mobile')}
@@ -154,6 +153,8 @@
           type="button"
           class="avatar"
           class:ring={props.accountOpen}
+          style:background={props.avatarSoft}
+          style:color={props.avatarSoftFg}
           data-pop="1"
           onclick={props.toggleAccount}
           aria-expanded={props.accountOpen}
@@ -173,6 +174,8 @@
     <button
       type="button"
       class="avatar mobile-avatar"
+      style:background={props.avatarSoft}
+      style:color={props.avatarSoftFg}
       data-pop="1"
       aria-haspopup="dialog"
       onclick={props.openAccountSheet}
@@ -355,6 +358,14 @@
 
   .avatar:hover {
     transform: scale(1.05);
+  }
+
+  .photo {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+    display: block;
   }
 
   /* "Online": always with the ring of the canvas, never the status on its own */

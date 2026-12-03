@@ -267,7 +267,7 @@ the servers must be reachable from the users' browsers at their public address.
 
 - **Registry:** an administrator adds a server under Administration › Stalwart servers with its address
   (`https://mail.example.com`, the origin only) and the domains of its addresses. The system mail's sending account
-  (Administration › Email) is on one of them. Users connect their accounts under Account › Accounts; the server is
+  (Administration › Email) is on one of them. Users connect their accounts under Settings › Email accounts; the server is
   suggested by the domain of their address. Apps send users without an account to "No account yet"
   (`/settings/no-account`).
 - **OAuth client:** the hub signs users in with an OAuth client of its own per server, a confidential client whose

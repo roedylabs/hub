@@ -191,8 +191,9 @@ resolver.
 ## 5. Web app
 
 Routes: `/` (home page), `/login` (+ `forgot`, `reset/[token]`), `/setup`,
-`/invite/[token]`, `/settings` (`profile`, `security`, `appearance`,
-`language`, `confirm-email/[token]`), `/admin` (`users`, `apps`,
+`/invite/[token]`, `/settings` (`profile`, `security`, `notifications`,
+`log`, `accounts`, `no-account`, `appearance`, `language`, `general`),
+`/confirm-email?token=…`, `/admin` (`users`, `apps`,
 `apps/[slug]`, `audit-log`, `branding`, `organization`, `email`), 403 and
 error pages for the gateway. SvelteKit's asset directory is `/_hub/`.
 
@@ -1123,7 +1124,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
       mail names a registry server (`server_id`); Administration › Email picks
       it from the registry. Scopes for every app (mail, contacts,
       calendars). No new dependency.
-   2. [x] **Pages** – Administration › Stalwart servers, Account › Accounts,
+   2. [x] **Pages** – Administration › Stalwart servers, Settings › Email accounts,
       the sign-in at Stalwart and its return, "No account yet".
       Done: `/admin/stalwart` (Mail's mail servers page and server dialog:
       list with the diagnosis per row, add, edit, remove, the policy for

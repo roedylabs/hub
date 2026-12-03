@@ -22,6 +22,30 @@ const t = texts({
 
 // --- Header ---
 
+/**
+ * A user's avatar (Settings › Profile): the photo's address, or the initials
+ * on a colour of the palette (`null`: the accent).
+ */
+export interface AvatarValues {
+  photo: string | null;
+  color: string | null;
+}
+
+/** The avatar's colours: its fill and ink, and the soft tone and its ink the header's round avatar takes. */
+export function avatarColors(
+  color: string | null | undefined,
+  dark: boolean,
+): { bg: string; fg: string; soft: string; softFg: string } {
+  if (!color) return { bg: 'var(--acc)', fg: 'var(--accink)', soft: 'var(--accsoft)', softFg: 'var(--deep)' };
+  const bg = `var(--${color})`;
+  return {
+    bg,
+    fg: `var(--${color}-ink)`,
+    soft: `color-mix(in oklab, ${bg} ${dark ? 22 : 26}%, var(--surface))`,
+    softFg: dark ? `color-mix(in oklab, ${bg} 80%, white)` : `color-mix(in oklab, ${bg} 52%, #2b1405)`,
+  };
+}
+
 export interface HeaderValues {
   isMobile: boolean;
   /** Tablet (desktop layout on touch): 44 instead of 40 px buttons in the toolbar. */
@@ -31,6 +55,10 @@ export interface HeaderValues {
   accountOpen: boolean;
   userName: string;
   initials: string;
+  /** Photo and colours of the avatar (`avatarColors`); without them the initials on the accent's soft tone. */
+  avatarPhoto?: string | null | undefined;
+  avatarSoft?: string | undefined;
+  avatarSoftFg?: string | undefined;
   /** Offer the administration (only for administrators) and whether it is open. */
   showAdmin: boolean;
   adminOn: boolean;
@@ -130,6 +158,10 @@ export interface LangSegment {
 export interface AccountMenuValues {
   isMobile: boolean;
   initials: string;
+  /** Photo and colours of the avatar (`avatarColors`); without them the initials on the accent. */
+  avatarPhoto?: string | null | undefined;
+  avatarBg?: string | undefined;
+  avatarFg?: string | undefined;
   userName: string;
   userEmail: string;
   modeSeg: ModeSegment[];

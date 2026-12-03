@@ -11,8 +11,7 @@ describe('routes', () => {
       expect(needsUser(path), path).toBe(true);
     }
     // Other paths belong to the apps (or are the router's 404).
-    for (const path of ['/mail/', '/accounting', '/administrator', '/invite'])
-      expect(needsUser(path), path).toBe(false);
+    for (const path of ['/mail/', '/settingsx', '/administrator', '/invite']) expect(needsUser(path), path).toBe(false);
   });
 
   it('redirects to the setup, the sign-in and on', () => {
@@ -41,15 +40,13 @@ describe('routes', () => {
     expect(pageTitle({ path: '/login', appName: 'Example Org', auth: 'Sign in · Example Org' })).toBe(
       'Sign in · Example Org',
     );
-    expect(pageTitle({ path: '/confirm-email', appName: 'Example Org' })).toBe(
-      'Confirm new email address – Example Org',
-    );
+    expect(pageTitle({ path: '/confirm-email', appName: 'Example Org' })).toBe('Confirm email address – Example Org');
   });
 
   it('names the account and administration pages and the start of their areas (WCAG 2.4.2)', () => {
-    expect(pageTitle({ path: '/settings/profile', appName: 'Example Org' })).toBe('Profile – Example Org');
+    expect(pageTitle({ path: '/settings/profile', appName: 'Example Org' })).toBe('Profile · Settings · Example Org');
     expect(pageTitle({ path: '/admin/audit-log', appName: 'Example Org' })).toBe('Audit log – Example Org');
-    expect(pageTitle({ path: '/settings', appName: 'Example Org' })).toBe('Settings – Example Org');
+    expect(pageTitle({ path: '/settings', appName: 'Example Org' })).toBe('Settings · Example Org');
     expect(pageTitle({ path: '/admin', appName: 'Example Org' })).toBe('Administration – Example Org');
     expect(pageTitle({ path: '/admin/users', appName: 'Example Org', error: '403' })).toBe(
       'Access denied – Example Org',

@@ -1,0 +1,308 @@
+<!--
+  A field of a settings editor (canvas "Settings › Account", `fld()`): the
+  label (with an optional link on the right, e.g. "Forgot password?"), the
+  input, and under it a hint, the password rules or the error – plain red
+  text after a red X, announced as an alert. A password field has the eye
+  that shows and hides it. Enter runs `onenter` (the editor's main button).
+-->
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import Icon from '../Icon.svelte';
+  import { texts } from '../../i18n.ts';
+  import type { IconName } from '../../icons.ts';
+
+  const t = texts({
+    en: { show: 'Show password', hide: 'Hide password' },
+    de: { show: 'Passwort anzeigen', hide: 'Passwort verbergen' },
+  });
+
+  interface Rule {
+    label: string;
+    ok: boolean;
+  }
+
+  interface Link {
+    label: string;
+    href: string;
+    onclick?: ((event: MouseEvent) => void) | undefined;
+  }
+
+  interface Props {
+    id: string;
+    label: string;
+    value: string;
+    oninput: (value: string) => void;
+    type?: 'text' | 'email' | 'password' | 'search' | undefined;
+    autocomplete?: HTMLInputElement['autocomplete'] | undefined;
+    inputmode?: 'text' | 'email' | 'numeric' | 'search' | null | undefined;
+    placeholder?: string | undefined;
+    maxlength?: number | undefined;
+    mono?: boolean | undefined;
+    error?: string | null | undefined;
+    hint?: string | undefined;
+    rules?: Rule[] | undefined;
+    link?: Link | null | undefined;
+    /** Spans the editor's grid (`1 / -1`). */
+    span?: boolean | undefined;
+    /** Takes the focus when it appears. */
+    focus?: boolean | undefined;
+    onenter?: (() => void) | undefined;
+    isMobile: boolean;
+  }
+
+  let {
+    id,
+    label,
+    value,
+    oninput,
+    type = 'text',
+    autocomplete = 'off',
+    inputmode = null,
+    placeholder = '',
+    maxlength,
+    mono = false,
+    error = null,
+    hint,
+    rules,
+    link = null,
+    span = false,
+    focus = false,
+    onenter,
+    isMobile,
+  }: Props = $props();
+
+  let shown = $state(false);
+  let input = $state<HTMLInputElement | undefined>();
+  const password = $derived(type === 'password');
+  const described = $derived(
+    [error ? `${id}-e` : null, hint ? `${id}-h` : null, rules?.length ? `${id}-r` : null].filter(Boolean).join(' ') ||
+      undefined,
+  );
+
+  $effect(() => {
+    if (focus && input) untrack(() => input?.focus());
+  });
+
+  function keydown(event: KeyboardEvent) {
+    if (event.key === 'Enter' && !event.isComposing && onenter) {
+      event.preventDefault();
+      onenter();
+    }
+  }
+
+  const ruleIcon = (ok: boolean): IconName => (ok ? 'ti-circle-check' : 'ti-circle-dashed');
+</script>
+
+<div class="field" class:span class:mob={isMobile}>
+  <div class="top">
+    <label for={id}>{label}</label>
+    {#if link}<a class="link" href={link.href} onclick={link.onclick}>{link.label}</a>{/if}
+  </div>
+  <div class="wrap">
+    <input
+      bind:this={input}
+      {id}
+      type={password && shown ? 'text' : type}
+      {value}
+      oninput={(e) => oninput(e.currentTarget.value)}
+      onkeydown={keydown}
+      {autocomplete}
+      {inputmode}
+      autocapitalize="none"
+      spellcheck="false"
+      {placeholder}
+      {maxlength}
+      aria-invalid={error ? 'true' : undefined}
+      aria-describedby={described}
+      class:mono
+      class:pw={password}
+      class:err={!!error}
+    />
+    {#if password}
+      <button
+        type="button"
+        class="eye"
+        aria-label={shown ? t.hide() : t.show()}
+        aria-pressed={shown}
+        onclick={() => (shown = !shown)}
+      >
+        <Icon name={shown ? 'ti-eye-off' : 'ti-eye'} />
+      </button>
+    {/if}
+  </div>
+  {#if hint}<span id="{id}-h" class="hint">{hint}</span>{/if}
+  {#if rules?.length}
+    <ul id="{id}-r" class="rules">
+      {#each rules as rule (rule.label)}
+        <li class:ok={rule.ok}><Icon name={ruleIcon(rule.ok)} /><span>{rule.label}</span></li>
+      {/each}
+    </ul>
+  {/if}
+  {#if error}
+    <span id="{id}-e" class="msg" role="alert"><Icon name="ti-x" /><span>{error}</span></span>
+  {/if}
+</div>
+
+<style>
+  .field {
+    position: relative;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .field.span {
+    grid-column: 1 / -1;
+  }
+
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 4px;
+  }
+
+  label {
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+
+  .link {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--deep);
+    white-space: nowrap;
+  }
+
+  .wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  input {
+    width: 100%;
+    height: 50px;
+    border-radius: 16px;
+    border: 1.5px solid var(--bdhi);
+    outline: none;
+    padding: 0 16px;
+    font-size: 15px;
+    background: var(--surface);
+    transition:
+      border-color 220ms,
+      box-shadow 220ms,
+      background-color 220ms;
+  }
+
+  .mob input {
+    background: var(--surface2);
+  }
+
+  input.pw {
+    padding-right: 50px;
+  }
+
+  input.mono {
+    font-family: var(--font-mono);
+    letter-spacing: 0.12em;
+  }
+
+  input.err {
+    border-color: var(--errfg);
+  }
+
+  input:focus {
+    border-color: var(--deep);
+    background-color: var(--surface);
+    box-shadow: 0 0 0 4px var(--accsoft);
+  }
+
+  .eye {
+    position: absolute;
+    right: 5px;
+    width: 40px;
+    height: 40px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    color: var(--mfg);
+    font-size: 19px;
+    transition:
+      background-color 220ms,
+      color 220ms;
+  }
+
+  @media (hover: hover) {
+    .eye:hover {
+      background: var(--hov);
+      color: var(--fg);
+    }
+  }
+
+  .hint {
+    padding: 0 4px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--mfg);
+  }
+
+  .rules {
+    margin: 0;
+    padding: 0 4px;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+
+  .rules li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--mfg);
+    transition: color 220ms;
+  }
+
+  .rules li.ok {
+    color: var(--okfg);
+  }
+
+  .rules :global(svg) {
+    font-size: 15px;
+  }
+
+  .msg {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 0 4px;
+    color: var(--errfg);
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.45;
+    animation: suPop 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .msg :global(svg) {
+    font-size: 16px;
+    flex-shrink: 0;
+    margin-top: 1px;
+    stroke-width: 2.6;
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+</style>

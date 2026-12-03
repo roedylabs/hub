@@ -1,5 +1,5 @@
 /**
- * Targets of Account › Accounts for its routes (`/settings/accounts`, `…/new`, `…/[id]`): the pages themselves get
+ * Targets of Settings › Email accounts for its routes (`/settings/accounts`, `…/new`, `…/[id]`): the pages themselves get
  * them as callbacks, so that their tests need no router.
  */
 import { goto } from '$app/navigation';
