@@ -27,7 +27,7 @@ async function page(adding: boolean, servers = serversOf(), next: string | null 
   return { p, n, api };
 }
 
-describe('Account › Accounts', () => {
+describe('Settings › Email accounts', () => {
   it('finds the server by the address’s domain, or the only one', () => {
     expect(serverForEmail('a@example.org', [SERVER, TOKEN_SERVER])).toBe(TOKEN_SERVER);
     expect(serverForEmail('a@other.test', [SERVER, TOKEN_SERVER])).toBeNull();

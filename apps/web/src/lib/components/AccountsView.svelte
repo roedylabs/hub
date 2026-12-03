@@ -1,5 +1,5 @@
 <!--
-  Account › Accounts: the user's Stalwart accounts and "Add account". One
+  Settings › Email accounts: the user's Stalwart accounts and "Add account". One
   component for `/settings/accounts` and `/settings/accounts/new` (`adding`:
   the form open, `next` where it leads afterwards); flow in
   `#lib/accounts.svelte.ts`. A row opens the account's page. The server

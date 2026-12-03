@@ -57,9 +57,13 @@
     Icon,
     overlayClose,
     PickerList,
+    avatarColors,
     scrollbar,
     setInMain,
+    SettingsBar,
+    SettingsIndex,
     SettingsNav,
+    SettingsSidebar,
     Sheet,
     TabBar,
     themeOf,
@@ -88,11 +92,13 @@
     SECTION_HOME,
     isSectionHome,
     navGroupValues,
+    pageOf,
     sectionName,
     sectionOf,
     type PanelPage,
     type SettingsNavValues,
   } from '#lib/settings-nav.ts';
+  import { settingsFrame, settingsGroups, settingsSubs, signInsNeeded } from '#lib/settings-frame.svelte.ts';
   // Registers what happens when the session ends in another tab or from outside.
   import '#lib/state/account.ts';
   import { push } from '#lib/push.svelte.ts';
@@ -346,6 +352,54 @@
     }),
   });
 
+  // ---- The settings' frame (canvas "Settings › Account") ----
+
+  /** The settings (`/settings/…`): the new frame; the administration keeps its own. */
+  const settingsArea = $derived(shell && section === 'account');
+  /**
+   * Settings not yet in the new design: their content keeps its 780 px column (on the phone its card) inside the
+   * new frame.
+   */
+  // Profile, security and notifications only until their pages follow in the next parts.
+  const LEGACY = new Set(['profile', 'security', 'notifications', 'accounts', 'appearance', 'language', 'general']);
+  const legacy = $derived(LEGACY.has(pageOf(path)?.id ?? ''));
+  // Multi-factor and the email accounts for the lists, fresh on every page of the settings.
+  $effect(() => {
+    void path;
+    if (settingsArea) untrack(() => void settingsFrame.load());
+  });
+  // Another account (or none): nothing of the previous one stays.
+  $effect(() => {
+    void session.user?.id;
+    untrack(() => settingsFrame.reset());
+  });
+  const avatar = $derived(avatarColors(session.avatar.color, ui.dark));
+  const subs = $derived(
+    settingsArea
+      ? settingsSubs({
+          name: session.userName,
+          email: session.user?.email ?? '',
+          values: prefs.values,
+          lang: prefs.lang,
+          mfa: settingsFrame.mfa,
+          accounts: settingsFrame.accounts,
+          now: Date.now(),
+        })
+      : {},
+  );
+  const groups = $derived(
+    settingsGroups({
+      path,
+      list: panelList,
+      subs,
+      signIns: signInsNeeded(settingsFrame.accounts),
+      href: (route) => resolve(route as '/settings/profile'),
+      open: (route) => go(resolve(route as '/settings/profile')),
+    }),
+  );
+  /** Phone: the bar's title – the open setting, or "Settings" on the list. */
+  const barTitle = $derived(panelList ? m.shell_settings() : (pageOf(path)?.label ?? m.shell_settings()));
+
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
@@ -354,6 +408,9 @@
     accountOpen: ui.menu === 'account',
     userName: session.userName,
     initials: session.initials,
+    avatarPhoto: session.avatar.photo,
+    avatarSoft: avatar.soft,
+    avatarSoftFg: avatar.softFg,
     showAdmin: session.isAdmin,
     adminOn: section === 'admin',
     settingsOn: section === 'account',
@@ -421,6 +478,9 @@
   const account: AccountMenuValues = $derived({
     isMobile: ui.isMobile,
     initials: session.initials,
+    avatarPhoto: session.avatar.photo,
+    avatarBg: avatar.bg,
+    avatarFg: avatar.fg,
     userName: session.userName,
     userEmail: session.user?.email ?? '',
     modeSeg: (
@@ -557,6 +617,105 @@
       retry={start}
       signOut={logout}
     />
+  </div>
+{:else if settingsArea}
+  <!--
+    The settings (canvas "Settings › Account"): on the desktop the header, the sidebar and the panel with the page;
+    on the phone a bar with Back and the title over the list of settings or the page. One tree for both: the page
+    stays mounted across the breakpoint.
+  -->
+  <div class="app" class:mobile={ui.isMobile}>
+    {@render notices()}
+    {#if !ui.isMobile}
+      <Header
+        {...header}
+        {accountPop}
+        {search}
+        tools={bell}
+        homeHref={HOME}
+        goHome={brandHome}
+        openAdmin={() => go(resolve(FIRST_PAGE.admin))}
+        openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
+        toggleAccount={() => ui.toggleMenu('account')}
+        {toggleApps}
+      />
+    {/if}
+    <div class={ui.isMobile ? 'm-page' : 'body'}>
+      {#if !ui.isMobile}
+        <SettingsSidebar
+          label={m.shell_settings()}
+          backLabel={m.shell_back_home()}
+          homeHref={HOME}
+          goHome={(event: MouseEvent) => {
+            event.preventDefault();
+            back(HOME);
+          }}
+          {groups}
+        />
+      {:else}
+        <SettingsBar
+          title={barTitle}
+          backLabel={panelList ? m.shell_back_home() : m.settings_back_list()}
+          backHref={panelList ? HOME : null}
+          onback={(event: MouseEvent) => {
+            event.preventDefault();
+            panelBack();
+          }}
+        />
+      {/if}
+      <main
+        class={['no-scrollbar', ui.isMobile ? 'st-m' : 'st-panel', ui.isMobile && legacy && 'm-panel']}
+        bind:this={scroller}
+        {@attach !ui.isMobile && scrollbar}
+      >
+        {#if panelList}
+          <SettingsIndex
+            label={m.shell_settings()}
+            account={{
+              name: session.userName,
+              email: session.user?.email ?? '',
+              initials: session.initials,
+              photo: session.avatar.photo,
+              bg: avatar.bg,
+              fg: avatar.fg,
+              href: resolve('/settings/profile'),
+              onclick: (event: MouseEvent) => {
+                event.preventDefault();
+                go(resolve('/settings/profile'));
+              },
+            }}
+            {groups}
+            version={session.version ? m.settings_version({ app: session.appName, v: session.version }) : ''}
+          />
+        {:else if legacy && !ui.isMobile}
+          <div class="panel">{@render content()}</div>
+        {:else}
+          {@render content()}
+        {/if}
+      </main>
+    </div>
+    {#if !ui.isMobile}
+      {#if pageDialog}{@render pageDialog.content(false)}{/if}
+    {:else}
+      {#if sheet === 'account'}
+        <Sheet label={session.userName} onclose={() => ui.closeMenu()}>
+          <AccountMenu {...account} />
+        </Sheet>
+      {:else if sheet === 'pick' && ui.pick}
+        {@const pick = ui.pick()}
+        <Sheet label={pick.title} onclose={() => ui.closeMenu()}>
+          <PickerList {pick} closeSheet={() => ui.closeMenu()} />
+        </Sheet>
+      {/if}
+      {#if pageDialog?.bare}
+        {@render pageDialog.content(true)}
+      {:else if pageDialog}
+        <Sheet label={pageDialog.title} onclose={pageDialog.close}>
+          {@render pageDialog.content(true)}
+        </Sheet>
+      {/if}
+    {/if}
+    {@render overlays()}
   </div>
 {:else if shell}
   <!-- One tree for desktop and mobile: the page in `main` stays mounted across the breakpoint (unsaved inputs stay). -->
@@ -722,6 +881,28 @@
     flex: 1;
     min-height: 0;
     display: flex;
+  }
+
+  /* The settings' panel (desktop): the page on the surface, its own scrollbar */
+  .st-panel {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden auto;
+    margin: 0 16px 16px 0;
+    border-radius: 32px;
+    background: var(--surface);
+    box-shadow: var(--sh1);
+    transition: background-color 300ms;
+  }
+
+  /* The settings on the phone: the page on the canvas (the cards carry their own surface) */
+  .st-m {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .card {

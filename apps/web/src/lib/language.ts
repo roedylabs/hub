@@ -1,5 +1,5 @@
 /**
- * Values of the Account › Language & region page: language (`langOpts`,
+ * Values of the Settings › Language & region page: language (`langOpts`,
  * "System" and the languages, also the segment of the account menu,
  * `langChoices`), country or region (`selRegion`, with "Not set"), time zone
  * (`tgTzAuto`, `selTz`) and formats (`selDate`, `selTime`, `selWeek`,
@@ -64,7 +64,7 @@ const LANGS: readonly Lang[] = [
 ];
 
 /** Name of a language in itself ("Deutsch", "English"). */
-function langName(lang: Locale): string {
+export function langName(lang: Locale): string {
   return lang === 'de' ? m.region_lang_de() : m.region_lang_en();
 }
 

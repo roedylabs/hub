@@ -1,5 +1,5 @@
 /**
- * axe-core over Account › Accounts: the list, and the form with an error, desktop and mobile, in the light and the
+ * axe-core over Settings › Email accounts: the list, and the form with an error, desktop and mobile, in the light and the
  * dark theme. Colour contrast is left to the browser audit.
  */
 import { fireEvent, within } from '@testing-library/svelte';

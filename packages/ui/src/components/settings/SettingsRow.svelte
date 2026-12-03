@@ -1,0 +1,447 @@
+<!--
+  A row of a settings card (canvas "Settings › Account", `row()`): an
+  optional tile (icon, initials or a picture), a caption, the label with its
+  chips, one or two lines of description, a value on the right (on the phone
+  under the description), the controls (`controls`: a switch, segments,
+  buttons …) and an editor that opens under the row (`editor`, a group named
+  by the label). Rows are divided by a hairline; `tok` makes the row a value
+  tile inside the card (outlined, tilted accent tile, large label), `add` the
+  dashed tile that adds one more. With `nav` the whole row is a link (the
+  controls stay clickable above it) and ends in a chevron. On the phone,
+  `stack` puts the controls under the text.
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import Icon from '../Icon.svelte';
+  import type { IconName } from '../../icons.ts';
+  import type { SettingsChip } from '../../settings-frame.ts';
+  import SettingsChips from './SettingsChips.svelte';
+
+  interface Tile {
+    icon?: IconName | undefined;
+    /** Initials in place of the icon. */
+    text?: string | undefined;
+    /** A picture (the profile photo) in place of the icon. */
+    img?: string | undefined;
+    size?: number | undefined;
+    radius?: number | undefined;
+    bg?: string | undefined;
+    fg?: string | undefined;
+    shadow?: string | undefined;
+    /** Tilt in degrees. */
+    rotate?: number | undefined;
+  }
+
+  interface Nav {
+    href: string;
+    label: string;
+    onclick?: ((event: MouseEvent) => void) | undefined;
+    /** The chevron's icon (`ti-chevron-right`; `ti-arrow-up-right` leads elsewhere). */
+    icon?: IconName | undefined;
+    /** Opens in a new tab (another site). */
+    external?: boolean | undefined;
+  }
+
+  interface Props {
+    id: string;
+    label: string;
+    cap?: string | undefined;
+    chips?: SettingsChip[] | undefined;
+    desc?: string | undefined;
+    desc2?: string | undefined;
+    /** A value at the end of the row (desktop) or under the description (phone). */
+    val?: string | undefined;
+    tile?: Tile | null | undefined;
+    variant?: 'plain' | 'tok' | 'add' | undefined;
+    first?: boolean | undefined;
+    /** The last value tile of a card: no space under it. */
+    last?: boolean | undefined;
+    /** The label's look: `mono` (an identifier, selects whole), `dots` (a hidden password). */
+    labelStyle?: 'plain' | 'mono' | 'dots' | undefined;
+    /** Label size in px (value tiles: 16, the address 15.5). */
+    size?: number | undefined;
+    weight?: number | undefined;
+    nav?: Nav | null | undefined;
+    /** Phone: the controls under the text – at their own width, or `wide` across the row (segments, menus). */
+    stack?: boolean | 'wide' | undefined;
+    /** Hide the row's own line (only the editor shows: the log's search). */
+    bare?: boolean | undefined;
+    /** Minimum height in px instead of the density's. */
+    minHeight?: number | undefined;
+    isMobile: boolean;
+    /** Under the description: the apps, the code slots, filter chips. */
+    extra?: Snippet | undefined;
+    controls?: Snippet | undefined;
+    editor?: Snippet | undefined;
+    /** Inner spacing of the editor. */
+    editorPad?: string | undefined;
+    /** Whether the editor shows (default: whenever there is one). */
+    editorOpen?: boolean | undefined;
+  }
+
+  let {
+    id,
+    label,
+    cap,
+    chips = [],
+    desc,
+    desc2,
+    val,
+    tile = null,
+    variant = 'plain',
+    first = false,
+    last = false,
+    labelStyle = 'plain',
+    size,
+    weight,
+    nav = null,
+    stack = false,
+    bare = false,
+    minHeight,
+    isMobile,
+    extra,
+    controls,
+    editor,
+    editorPad,
+    editorOpen = true,
+  }: Props = $props();
+
+  const lid = $derived(`st-l-${id}`);
+  const did = $derived(`st-d-${id}`);
+  const valued = $derived(variant !== 'plain');
+  const t = $derived(
+    tile
+      ? {
+          size: tile.size ?? 42,
+          radius: tile.radius ?? 14,
+          bg: tile.bg ?? (valued ? 'var(--accsoft)' : 'var(--surface)'),
+          fg: tile.fg ?? (valued ? 'var(--deep)' : 'var(--fg)'),
+          shadow: tile.shadow ?? (valued ? 'none' : 'var(--sh1)'),
+          rotate: tile.rotate ?? (valued ? -6 : 0),
+        }
+      : null,
+  );
+  const fs = $derived(size ?? (valued ? 16 : 15));
+  const fw = $derived(weight ?? (valued ? 800 : 700));
+  const pad = $derived(editorPad ?? (isMobile ? '2px 14px 18px' : '4px 16px 18px'));
+</script>
+
+<div
+  class="row {variant}"
+  class:first
+  class:last
+  class:mob={isMobile}
+  class:stack={isMobile && !!stack}
+  class:wide={isMobile && stack === 'wide'}
+  class:nav={!!nav}
+>
+  {#if nav}<a
+      class="hit"
+      href={nav.href}
+      aria-label={nav.label}
+      onclick={nav.onclick}
+      target={nav.external ? '_blank' : undefined}
+      rel={nav.external ? 'noopener noreferrer' : undefined}
+    ></a>{/if}
+  {#if !bare}
+    <div class="main" style:min-height={minHeight ? `${minHeight}px` : undefined}>
+      <div class="lead">
+        {#if tile && t}
+          <span
+            class="tile"
+            aria-hidden="true"
+            style:width="{t.size}px"
+            style:height="{t.size}px"
+            style:border-radius="{t.radius}px"
+            style:background={t.bg}
+            style:color={t.fg}
+            style:box-shadow={t.shadow}
+            style:transform="rotate({t.rotate}deg)"
+          >
+            {#if tile.img}<img src={tile.img} alt="" />{:else if tile.text}<span>
+                {tile.text}
+              </span>{:else if tile.icon}<Icon name={tile.icon} />{/if}
+          </span>
+        {/if}
+        <div class="text">
+          {#if cap}<span class="cap">{cap}</span>{/if}
+          <div class="lrow">
+            <span
+              id={lid}
+              class="lbl"
+              class:mono={labelStyle === 'mono'}
+              class:dots={labelStyle === 'dots'}
+              style:font-size="{fs}px"
+              style:font-weight={fw}
+            >
+              {label}
+            </span>
+            {#if chips.length}<SettingsChips {chips} />{/if}
+          </div>
+          {#if desc}<span id={did} class="desc">{desc}</span>{/if}
+          {#if desc2}<span class="desc2">{desc2}</span>{/if}
+          {#if val && isMobile}<span class="val2">{val}</span>{/if}
+          {@render extra?.()}
+        </div>
+      </div>
+      {#if val && !isMobile}<span class="val">{val}</span>{/if}
+      {#if controls}<div class="ctl">{@render controls()}</div>{/if}
+      {#if nav}<span class="go" aria-hidden="true"><Icon name={nav.icon ?? 'ti-chevron-right'} /></span>{/if}
+    </div>
+  {/if}
+  {#if editor && editorOpen}
+    <div class="editor" role="group" aria-labelledby={lid} style:padding={pad}>{@render editor()}</div>
+  {/if}
+</div>
+
+<style>
+  .row {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-shadow: inset 0 1px 0 var(--bd);
+  }
+
+  .row.first {
+    box-shadow: none;
+  }
+
+  .row.nav {
+    border-radius: 20px;
+    transition: background-color 220ms;
+  }
+
+  .row.tok {
+    margin: 0 0 8px;
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--bd);
+  }
+
+  .row.tok.mob {
+    background: var(--surface2);
+  }
+
+  .row.add {
+    margin: 0 0 8px;
+    border-radius: 18px;
+    box-shadow: none;
+    outline: 1.5px dashed var(--bdhi);
+    outline-offset: -1.5px;
+    transition:
+      outline-color 220ms,
+      background-color 220ms;
+  }
+
+  .row.last {
+    margin-bottom: 0;
+  }
+
+  .hit {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+  }
+
+  .hit:focus-visible {
+    outline: none;
+  }
+
+  .row.nav:has(.hit:focus-visible) {
+    box-shadow: 0 0 0 3px var(--acc);
+  }
+
+  @media (hover: hover) {
+    .row.nav:hover {
+      background: var(--hov);
+    }
+
+    .row.nav:hover .go {
+      transform: translateX(3px);
+    }
+
+    .row.add:hover {
+      outline-color: var(--acc);
+    }
+  }
+
+  .row.nav:active {
+    background: var(--hov);
+  }
+
+  .main {
+    min-height: 64px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 16px;
+  }
+
+  :global([data-density='compact']) .main {
+    min-height: 54px;
+  }
+
+  :global([data-density='comfortable']) .main {
+    min-height: 74px;
+  }
+
+  .mob .main {
+    padding: 12px 14px;
+  }
+
+  .stack .main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .lead {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .tile {
+    flex-shrink: 0;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    font-weight: 800;
+  }
+
+  .tile :global(svg) {
+    font-size: 20px;
+  }
+
+  .tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .cap {
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--mfg);
+  }
+
+  .lrow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .lbl {
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .lbl.mono {
+    font-family: var(--font-mono);
+    letter-spacing: 0.02em;
+    user-select: all;
+    -webkit-user-select: all;
+  }
+
+  .lbl.dots {
+    font-family: var(--font-mono);
+    letter-spacing: 0.14em;
+  }
+
+  .desc {
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--mfg);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .desc2 {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--mfg);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .val,
+  .val2 {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--mfg);
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .val {
+    flex-shrink: 1;
+    min-width: 0;
+    text-align: right;
+  }
+
+  .val2 {
+    line-height: 1.4;
+  }
+
+  .ctl {
+    position: relative;
+    z-index: 2;
+    flex-shrink: 0;
+    align-self: center;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .stack .ctl {
+    align-self: flex-start;
+    justify-content: flex-start;
+  }
+
+  .wide .ctl {
+    align-self: stretch;
+  }
+
+  .go {
+    display: grid;
+    flex-shrink: 0;
+    color: var(--dim);
+    font-size: 19px;
+    transition: transform 220ms;
+  }
+
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    animation: suPop 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+</style>

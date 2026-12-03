@@ -267,7 +267,7 @@ const SHELL: Case[] = [
   ['shell: confirmation (desktop)', () => shell('/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
   ['shell: access denied (desktop)', () => shell('/admin/users', { role: 'user', sees: 'main .error' })],
   ['shell: list of the area (mobile)', () => shell('/admin', { phone: true, sees: 'main .m-item' })],
-  ['shell: page (mobile)', () => shell('/settings/security', { phone: true, sees: '.m-back' })],
+  ['shell: page (mobile)', () => shell('/settings/security', { phone: true, sees: 'header.bar .back' })],
   [
     'shell: account menu sheet (mobile)',
     () =>

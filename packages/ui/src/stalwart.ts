@@ -3,7 +3,7 @@
  * `GET /api/v1/stalwart/accounts`): the types, the account colour from
  * `MA_COLORS` of `@roedy/tokens` with its name, the letter of the account's
  * tile, the storage as text and the state as a short text. The hub's
- * Account › Accounts and the apps show accounts the same way with these and
+ * Settings › Email accounts and the apps show accounts the same way with these and
  * `AccountTile`.
  */
 import { MA_COLORS } from '@roedy/tokens';

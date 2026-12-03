@@ -788,7 +788,7 @@ See [§ 5.3](#53-signing-out).
 All Roedy apps talk JMAP (RFC 8620, RFC 8621, RFC 9610) to the same Stalwart
 servers. The hub owns the servers (a registry kept by its administrators),
 each user's accounts on them and the OAuth grants: a user connects an account
-once under Account › Accounts, and every app uses it. The browser talks JMAP
+once under Settings › Email accounts, and every app uses it. The browser talks JMAP
 **directly to the Stalwart server** with a short-lived access token it gets
 from the hub; there is no proxy. The app adds the servers' origins to its
 own `connect-src` (`GET /internal/v1/stalwart/servers`, [§ 7.1](#71-stalwart-accounts-for-the-apps-backend))

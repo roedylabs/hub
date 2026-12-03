@@ -55,7 +55,7 @@ describe('One Stalwart account', () => {
     expect(facts).toHaveTextContent('Sign-in At the server');
     expect(facts).toHaveTextContent('Available for Mail, Contacts');
     expect(view.getByRole('button', { name: 'Set as default' })).toBeInTheDocument();
-    await fireEvent.click(view.getByRole('button', { name: 'Accounts' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Email accounts' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts');
   });
 

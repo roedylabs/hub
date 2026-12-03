@@ -32,6 +32,11 @@ export const MODES = {
     '--online': '#5fbf73',
     /** Error text (sign-out, messages under fields): 6.6:1 on --surface. */
     '--errfg': '#a3344a',
+    /** Soft error ground (tiles, banners, the danger button's soft tone): the rose over the surface. */
+    '--errsoft': 'color-mix(in oklab, #f097ad 24%, #fffdfa)',
+    /** The knob of a switch and its shadow. */
+    '--knob': '#ffffff',
+    '--sh-knob': '0 2px 4px rgba(60,35,10,0.25)',
     '--sh1': '0 1px 2px rgba(60,35,10,0.06), 0 4px 12px -2px rgba(60,35,10,0.07)',
     '--sh2': '0 2px 4px rgba(60,35,10,0.04), 0 24px 56px -16px rgba(60,35,10,0.2)',
     '--sh3': '0 2px 6px rgba(60,35,10,0.06), 0 40px 90px -24px rgba(60,35,10,0.38)',
@@ -58,6 +63,9 @@ export const MODES = {
     '--okfg': '#94c48d',
     '--online': '#5fbf73',
     '--errfg': '#f5abb9',
+    '--errsoft': 'color-mix(in oklab, #f097ad 18%, #221d19)',
+    '--knob': '#ffffff',
+    '--sh-knob': '0 2px 4px rgba(60,35,10,0.25)',
     '--sh1': '0 1px 2px rgba(0,0,0,0.3), 0 4px 12px -2px rgba(0,0,0,0.25)',
     '--sh2': '0 2px 4px rgba(0,0,0,0.25), 0 24px 56px -16px rgba(0,0,0,0.55)',
     '--sh3': '0 2px 6px rgba(0,0,0,0.3), 0 40px 90px -24px rgba(0,0,0,0.7)',
@@ -74,6 +82,20 @@ export const ACCENTS = {
   rose: { base: '#f097ad', ink: '#4a0f20' },
 } as const;
 export type AccentName = keyof typeof ACCENTS;
+
+/**
+ * The palette by name, the same in light and dark: `--<name>` is the fill,
+ * `--<name>-ink` the text on it (tiles of the settings' cards, avatar colours).
+ */
+export const PALETTE = {
+  apricot: ['#f5a06e', '#3a1b06'],
+  sage: ['#94c48d', '#13300f'],
+  lavender: ['#b0a2f2', '#21134d'],
+  sky: ['#82bbec', '#0b2a47'],
+  rose: ['#f097ad', '#4a0f20'],
+  honey: ['#f2c46b', '#3d2a00'],
+} as const;
+export type PaletteName = keyof typeof PALETTE;
 
 /** Default when neither the user nor the branding sets an accent colour. */
 export const DEFAULT_ACCENT: AccentName = 'apricot';

@@ -1,5 +1,5 @@
 <!--
-  Add account: the same page as Account › Accounts with the form open. `?next=` (a checked path, e.g. of the app
+  Add account: the same page as Settings › Email accounts with the form open. `?next=` (a checked path, e.g. of the app
   that sent the user over "No account yet") is where it leads once the account is there.
 -->
 <script lang="ts">

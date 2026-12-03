@@ -1,5 +1,5 @@
 /**
- * Account › Accounts: the user's Stalwart accounts (`GET stalwart/accounts`)
+ * Settings › Email accounts: the user's Stalwart accounts (`GET stalwart/accounts`)
  * and "Add account" against the registry (`GET stalwart/servers`).
  *
  * The form belongs to `/settings/accounts/new` (`adding`); `?next=` (checked

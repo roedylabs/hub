@@ -88,10 +88,19 @@ describe('`next` of the sign-in (docs/app-contract.md › Not signed in)', () =>
   });
 
   it('tells the hub’s own pages from the apps’', () => {
-    for (const path of ['/', '/login', '/settings/security', '/admin', '/setup', '/invite/abc', '/?x=1']) {
+    for (const path of [
+      '/',
+      '/login',
+      '/settings/security',
+      '/confirm-email?token=x',
+      '/admin',
+      '/setup',
+      '/invite/abc',
+      '/?x=1',
+    ]) {
       expect(isHubPath(path), path).toBe(true);
     }
-    for (const path of ['/mail/', '/mail', '/contacts/x', '/accounting', '/login-help']) {
+    for (const path of ['/mail/', '/mail', '/contacts/x', '/settingsx', '/login-help']) {
       expect(isHubPath(path), path).toBe(false);
     }
   });

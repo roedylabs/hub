@@ -1,8 +1,8 @@
 <!--
   Toast: notice at the bottom center, with "Undo" for actions with deferred
-  execution (`../undo.ts`). Single-line as long as the text fits in the
-  window; longer ones wrap into at most two lines, on mobile three. The error
-  toast shows a warning icon and announces itself as `alert`, the others as
+  execution (`../undo.ts`). One line, as in the settings' design: a tilted
+  tile with the symbol of what happened (`ToastItem.icon`, the check without
+  one), a longer text ends in "…". The error toast shows a warning icon and announces itself as `alert`, the others as
   `status`. Swiping sideways or down closes it and sends a pending action
   immediately, a short drag springs back; only where the app passes `swipe`
   (in the shell on mobile and on tablets, `toastSwipe()`), not in the desktop
@@ -50,7 +50,7 @@
   {#if toast.error}
     <span class="tile err"><Icon name="ti-alert-triangle" /></span>
   {:else}
-    <span class="tile"><Icon name="ti-check" /></span>
+    <span class="tile"><Icon name={toast.icon ?? 'ti-check'} /></span>
   {/if}
   <span class="text">{toast.text}</span>
   {#if toast.undo && !toast.error}
@@ -77,7 +77,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px;
+    padding: 10px 20px 10px 10px;
     border-radius: 9999px;
     background: var(--ink);
     color: var(--inkfg);
@@ -87,22 +87,22 @@
 
   /* on mobile at the bottom, above the safe area */
   .toast.mobile {
-    bottom: 14px;
+    bottom: 24px;
     max-width: calc(100% - 24px);
-    gap: 10px;
-    padding: 7px;
   }
 
+  /* The tilted tile of the new design, with the symbol of what happened */
   .tile {
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
     flex-shrink: 0;
-    border-radius: 9999px;
+    border-radius: 11px;
+    transform: rotate(-6deg);
     background: var(--acc);
     color: var(--accink);
     display: grid;
     place-items: center;
-    font-size: 18px;
+    font-size: 17px;
   }
 
   .tile.err {
@@ -110,34 +110,15 @@
     color: var(--inkfg);
   }
 
-  .mobile .tile {
-    width: 32px;
-    height: 32px;
-    font-size: 17px;
-  }
-
+  /* One line, as in the design; a longer text ends in "…" (the whole text stays in the live region). */
   .text {
     min-width: 0;
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 700;
     line-height: 1.3;
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
-    padding-right: 4px;
-    /* at most two lines */
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    white-space: nowrap;
     overflow: hidden;
-  }
-
-  /* on mobile up to three lines */
-  .mobile .text {
-    font-size: 14.5px;
-    padding-right: 0;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    text-overflow: ellipsis;
   }
 
   .undo {
