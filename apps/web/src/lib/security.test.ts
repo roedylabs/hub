@@ -611,6 +611,22 @@ describe('Recovery codes', () => {
     expect(count(calls, 'auth/recovery-codes')).toBe(1);
   });
 
+  it('unlocks "Generate" when the wait is over', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { p } = await opened({
+        'POST auth/recovery-codes': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
+      });
+      await p.regenerate();
+      vi.advanceTimersByTime(899_000);
+      expect(p.rcLocked).not.toBeNull();
+      vi.advanceTimersByTime(1_000);
+      expect(p.rcLocked).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports a wrong password and a wrong code', async () => {
     const { p } = await opened({
       'POST auth/recovery-codes': [

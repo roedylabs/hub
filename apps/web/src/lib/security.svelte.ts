@@ -201,6 +201,8 @@ export class SecurityPage {
    * `#rcSeq`, which closing the form also advances.
    */
   #offSeq = 0;
+  /** Ends the lock of "Generate" (`rcLocked`) when the server's wait is over. */
+  #rcUnlock: ReturnType<typeof setTimeout> | undefined;
   /** Counts changes confirmed by the server: a load that started before one does not apply. */
   #changes = 0;
   #disposed = false;
@@ -232,9 +234,8 @@ export class SecurityPage {
     return id ? { code_app: id } : {};
   }
 
-  /** A wrong code names the app it was checked against. */
-  #codeText(reauth: ReauthError, error: unknown): string {
-    const name = this.#codeAppName();
+  /** A wrong code names the app it was checked against (`name`: the app chosen when the request started). */
+  #codeText(reauth: ReauthError, error: unknown, name: string): string {
     return isApiError(error, 422, 'invalid_code') && name ? m.sec_code_wrong_app({ name }) : reauth.text;
   }
 
@@ -286,6 +287,7 @@ export class SecurityPage {
   /** Leave the page: late responses change nothing any more. */
   dispose(): void {
     this.#disposed = true;
+    clearTimeout(this.#rcUnlock);
     this.#seq++;
     this.#enrollSeq++;
     this.#rcSeq++;
@@ -330,6 +332,7 @@ export class SecurityPage {
       return;
     }
     this.pwBusy = true;
+    const appName = this.#codeAppName();
     try {
       const body = {
         current_password: this.pwCur,
@@ -347,13 +350,13 @@ export class SecurityPage {
       ui.toasts.show(m.sec_pw_done(), 'ti-key');
       void this.#loadActivity();
     } catch (error) {
-      if (!this.#disposed) this.#passwordFailed(error);
+      if (!this.#disposed) this.#passwordFailed(error, appName);
     } finally {
       this.pwBusy = false;
     }
   }
 
-  #passwordFailed(error: unknown): void {
+  #passwordFailed(error: unknown, appName: string): void {
     const reauth = reauthError(error, false, 'current_password');
     if (reauth) {
       if (reauth.clear === 'password') {
@@ -361,8 +364,9 @@ export class SecurityPage {
         this.pwErr = { cur: m.sec_pw_wrong() };
       } else if (reauth.clear === 'code') {
         this.pwOtp = '';
-        this.pwErr = { code: this.#codeText(reauth, error) };
-      } else this.pwErr = { code: reauth.text };
+        this.pwErr = { code: this.#codeText(reauth, error, appName) };
+        // Too many attempts: under the code field, or without multi-factor under the password.
+      } else this.pwErr = this.mfa ? { code: reauth.text } : { cur: reauth.text };
       // Multi-factor switched on in the meantime (another tab): reload, then the code field appears.
       if (!this.mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) void this.load();
       return;
@@ -518,6 +522,7 @@ export class SecurityPage {
     if (!id || !target) return;
     const seq = this.#enrollSeq;
     this.tBusy = true;
+    const appName = this.#codeAppName();
     try {
       const res = await api<MfaOverview>('DELETE', `auth/totp/devices/${encodeURIComponent(id)}`, {
         password: this.tPw,
@@ -536,7 +541,8 @@ export class SecurityPage {
       if (reauth) {
         if (reauth.clear === 'password') this.tPw = '';
         if (reauth.clear === 'code') this.tCode = '';
-        this.tErr = reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error) };
+        this.tErr =
+          reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error, appName) };
         return;
       }
       if (isApiError(error, 404)) {
@@ -600,6 +606,7 @@ export class SecurityPage {
     const seq = this.#rcSeq;
     const off = this.#offSeq;
     this.rcBusy = true;
+    const appName = this.#codeAppName();
     try {
       const res = await api<MfaOverview>('POST', 'auth/recovery-codes', {
         password: this.rcPw,
@@ -622,14 +629,19 @@ export class SecurityPage {
       if (seq !== this.#rcSeq) return;
       if (isApiError(error, 429)) {
         // Too many wrong codes: "Generate" waits, the sentence names how long.
-        this.rcLocked = m.sec_codes_locked({ wait: waitText(retryAfter(error, 900)) });
+        const wait = retryAfter(error, 900);
+        this.rcLocked = m.sec_codes_locked({ wait: waitText(wait) });
+        // When the wait is over, "Generate" works again.
+        clearTimeout(this.#rcUnlock);
+        this.#rcUnlock = setTimeout(() => (this.rcLocked = null), wait * 1000);
         return;
       }
       const reauth = reauthError(error);
       if (reauth) {
         if (reauth.clear === 'password') this.rcPw = '';
         if (reauth.clear === 'code') this.rcCode = '';
-        this.rcErr = reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error) };
+        this.rcErr =
+          reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error, appName) };
         return;
       }
       if (isApiError(error, 409, 'mfa_disabled')) {
@@ -722,10 +734,14 @@ export class SecurityPage {
   /** The newest sign-ins and changes to the security, from the own log (`GET auth/log`); `null` until known. */
   activity = $state<LogEntry[] | null>(null);
 
+  /** Only the latest read of the activity writes: an earlier one may miss a change made since. */
+  #activitySeq = 0;
+
   async #loadActivity(): Promise<void> {
+    const seq = ++this.#activitySeq;
     try {
       const res = await api<LogResponse>('GET', 'auth/log');
-      if (this.#disposed) return;
+      if (this.#disposed || seq !== this.#activitySeq) return;
       this.activity = res.entries.filter((e) => e.cat === 'in' || e.cat === 'sec').slice(0, 4);
     } catch {
       // The card stays as it is; the log itself reports its errors.

@@ -156,6 +156,8 @@ describe('loading', () => {
     p.openEmail();
     p.follow(other.id);
     expect([p.me, p.deleteOpen, p.nameDraft, p.em]).toEqual([null, false, null, null]);
+    // Nothing of the previous account's security either.
+    expect([p.apps, p.codesLeft, p.devices, p.codeApp]).toEqual([null, null, null, null]);
     await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
   });
 

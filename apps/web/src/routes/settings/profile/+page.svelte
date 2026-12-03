@@ -38,14 +38,20 @@
 
   const p = new ProfilePage();
   onMount(() => {
-    void p.load().then(() => {
-      // `?change=email`: the email form open (Notifications › "Change address").
-      if (page.url.searchParams.get('change') === 'email' && p.me && !p.me.email_change) {
-        p.openEmail();
-        setTimeout(() => document.getElementById('st-f-em')?.focus(), 40);
-      }
-    });
+    void p.load();
     void myApps.load();
+  });
+  // `?change=email`: the email form open (Notifications › "Change address") once the profile is there, also after
+  // "Try again"; not while a change is pending.
+  let wantEmail = page.url.searchParams.get('change') === 'email';
+  $effect(() => {
+    if (!wantEmail || p.status !== 'ready' || !p.me) return;
+    wantEmail = false;
+    untrack(() => {
+      if (p.me?.email_change) return;
+      p.openEmail();
+      setTimeout(() => document.getElementById('st-f-em')?.focus(), 40);
+    });
   });
   onDestroy(() => p.dispose());
   // Another tab signed in a different account: show its profile.
@@ -81,7 +87,7 @@
   const appUsed = (a: { created_at: string; last_used_at: string | null }) => {
     if (!a.last_used_at) return m.prof_app_new();
     const n = daysSince(a.last_used_at);
-    return n <= 1 ? m.prof_app_used1() : m.prof_app_usedn({ n });
+    return n < 1 ? m.prof_app_used0() : n === 1 ? m.prof_app_used1() : m.prof_app_usedn({ n });
   };
   const codeApps = $derived((p.apps ?? []).map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
 
@@ -95,7 +101,8 @@
   };
 
   // The security summary.
-  const mfaOn = $derived((p.apps?.length ?? 0) > 0);
+  // Multi-factor from the account itself; the apps, codes and devices may be unknown (their reads failed).
+  const mfaOn = $derived(p.mfa);
   const low = $derived(mfaOn && p.codesLeft !== null && p.codesLeft < 3);
   const tone = $derived(!mfaOn ? 'warn' : low ? 'low' : 'ok');
   const pwDays = $derived(me ? daysSince(me.password_changed_at) : 0);
@@ -119,21 +126,31 @@
     {
       icon: mfaOn ? 'ti-shield-check' : 'ti-shield-off',
       label: m.prof_st_mfa(),
-      val: mfaOn ? m.prof_st_mfa_on({ apps: appsN }) : m.prof_off(),
+      val: !mfaOn ? m.prof_off() : p.apps ? m.prof_st_mfa_on({ apps: appsN }) : m.prof_st_unknown(),
       ok: mfaOn,
       rot: 5,
     },
     {
       icon: 'ti-lifebuoy',
       label: m.prof_st_codes(),
-      val: p.codesLeft === null ? m.prof_st_codes_none() : m.prof_st_codes_left({ n: p.codesLeft }),
+      val:
+        p.codesLeft !== null
+          ? m.prof_st_codes_left({ n: p.codesLeft })
+          : mfaOn && p.apps === null
+            ? m.prof_st_unknown()
+            : m.prof_st_codes_none(),
       ok: p.codesLeft !== null && !low,
       rot: -4,
     },
     {
       icon: 'ti-devices',
       label: m.prof_st_dev(),
-      val: p.devices === 1 ? m.prof_st_dev1() : m.prof_st_devn({ n: p.devices ?? 0 }),
+      val:
+        p.devices === null
+          ? m.prof_st_unknown()
+          : p.devices === 1
+            ? m.prof_st_dev1()
+            : m.prof_st_devn({ n: p.devices }),
       ok: true,
       rot: 6,
     },
@@ -146,6 +163,19 @@
       ? prefs.values.accent
       : session.branding.color,
   );
+
+  /** The colour swatch in the tab order: the chosen one, else the first. */
+  const colorAt = $derived(Math.max(0, AVATAR_COLORS.indexOf((me?.avatar.color ?? accentNow) as AvatarColor)));
+  function colorKey(event: KeyboardEvent) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const at = (colorAt + step + AVATAR_COLORS.length) % AVATAR_COLORS.length;
+    const color = AVATAR_COLORS[at]!;
+    void p.setColor(color);
+    const swatches = (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]');
+    swatches[at]?.focus();
+  }
 
   // The confirmation of "Delete account", above the header (`ui.pageDialog`).
   $effect(() => {
@@ -199,7 +229,7 @@
     icon="ti-cloud-off"
     tone="var(--danger)"
     title={m.prof_load_failed()}
-    text={m.prof_load_failed_text()}
+    text={p.loadError || m.prof_load_failed_text()}
     alert
     {isMobile}
   >
@@ -287,8 +317,9 @@
     {#if !me?.avatar.photo}
       <SettingsRow id="avcol" label={m.prof_color()} desc={m.prof_color_desc()} stack {isMobile}>
         {#snippet controls()}
-          <div class="swatches" role="radiogroup" aria-labelledby="st-l-avcol">
-            {#each AVATAR_COLORS as c (c)}
+          <!-- One tab stop; the arrow keys move and choose, as in a radio group. -->
+          <div class="swatches" role="radiogroup" aria-labelledby="st-l-avcol" tabindex="-1" onkeydown={colorKey}>
+            {#each AVATAR_COLORS as c, i (c)}
               {@const on = (me?.avatar.color ?? accentNow) === c}
               <button
                 type="button"
@@ -296,6 +327,7 @@
                 class:on
                 role="radio"
                 aria-checked={on}
+                tabindex={i === colorAt ? 0 : -1}
                 aria-label={COLOR_NAMES[c]()}
                 title={COLOR_NAMES[c]()}
                 style:background="var(--{c})"
@@ -469,7 +501,7 @@
               onenter={() => void p.sendLink()}
               {isMobile}
             />
-            {#if p.mfa && codeApps.length}
+            {#if p.mfa}
               <SettingsCode
                 id="st-f-emcode"
                 appLabel={m.prof_code_from()}

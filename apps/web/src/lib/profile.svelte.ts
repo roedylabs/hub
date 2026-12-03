@@ -216,8 +216,13 @@ export class ProfilePage {
     if (!this.me) this.status = 'loading';
     const [me, mfa, sessions] = await Promise.allSettled([
       api<ProfileMe>('GET', 'auth/me'),
-      api<{ devices: ProfileApp[]; recovery: { unused: number } | null }>('GET', 'auth/totp/devices'),
-      api<{ sessions: unknown[] }>('GET', 'auth/sessions'),
+      // The side reads with a deadline: one that stalls must not keep the page loading.
+      api<{ devices: ProfileApp[]; recovery: { unused: number } | null }>('GET', 'auth/totp/devices', undefined, {
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      }),
+      api<{ sessions: unknown[] }>('GET', 'auth/sessions', undefined, {
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      }),
     ]);
     this.retrying = false;
     if (this.#disposed || version !== this.#version) return;
@@ -259,6 +264,11 @@ export class ProfilePage {
     this.nameDraft = null;
     this.closeEmail();
     this.pendErr = null;
+    // Nothing of the previous account's security stays: its apps, codes and devices.
+    this.apps = null;
+    this.codesLeft = null;
+    this.devices = null;
+    this.codeApp = null;
     this.me = null;
     void this.load();
   }
@@ -384,7 +394,9 @@ export class ProfilePage {
       if (this.em === em) this.closeEmail();
       this.pendErr = null;
       if (res.status === 'email_sent') {
-        this.#applyUser(res.user, res.email_change ?? null);
+        // Only the address: a name saved meanwhile stays (this answer may have read the earlier one).
+        const name = this.me?.display_name ?? res.user.display_name;
+        this.#applyUser({ ...res.user, display_name: name }, res.email_change ?? null);
         if (!this.#disposed) ui.toasts.show(m.prof_em_sent(), 'ti-send');
       } else {
         // The address already applies in the meantime (confirmed elsewhere): reload the account.
@@ -412,7 +424,7 @@ export class ProfilePage {
           code:
             isApiError(error, 422, 'invalid_code') && appName ? m.prof_code_wrong_app({ name: appName }) : reauth.text,
         };
-      } else this.emErr = { code: reauth.text };
+      } else this.emErr = mfa ? { code: reauth.text } : { pw: reauth.text };
       // Multi-factor turned on in the meantime (another tab): reload the account, then the code fields appear.
       if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) void this.load();
       return;
@@ -526,6 +538,8 @@ export class ProfilePage {
       this.photoErr = 'size';
       return;
     }
+    const owner = this.me?.id;
+    if (!owner) return;
     this.photoErr = null;
     this.photoBusy = true;
     try {
@@ -536,10 +550,13 @@ export class ProfilePage {
         this.photoErr = 'type';
         return;
       }
+      // Another account signed in while the picture was cut: it must not get this one.
+      if (!this.#owns(owner)) return;
       const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar', { image });
-      this.#avatar(res.avatar);
+      if (!this.#avatar(owner, res.avatar)) return;
       ui.toasts.show(m.prof_photo_done(), 'ti-photo');
     } catch (error) {
+      if (!this.#owns(owner)) return;
       if (isApiError(error, 422, 'invalid'))
         this.photoErr = fieldsOf(error).image?.code === 'too_large' ? 'size' : 'type';
       else this.#unexpected(error);
@@ -549,40 +566,73 @@ export class ProfilePage {
   }
 
   async removePhoto(): Promise<void> {
-    if (this.photoBusy) return;
+    const owner = this.me?.id;
+    if (this.photoBusy || !owner) return;
     this.photoBusy = true;
     try {
       const res = await api<{ avatar: AvatarValues }>('DELETE', 'auth/me/avatar');
+      if (!this.#avatar(owner, res.avatar)) return;
       this.photoErr = null;
-      this.#avatar(res.avatar);
       ui.toasts.show(m.prof_photo_removed(), 'ti-trash');
     } catch (error) {
-      this.#unexpected(error);
+      if (this.#owns(owner)) this.#unexpected(error);
     } finally {
       this.photoBusy = false;
     }
   }
 
-  /** A colour of the palette for the initials; shown at once, back if the server refuses. */
+  /** The colour being saved (`setColor`); a newer choice waits in `#colorNext`. */
+  #colorRunning = false;
+  #colorNext: AvatarColor | null = null;
+
+  /**
+   * A colour of the palette for the initials; shown at once. The choices go to the server one after another, the
+   * newest last, so an earlier one cannot undo a later; a refused one goes back to the last confirmed colour.
+   */
   async setColor(color: AvatarColor): Promise<void> {
     const me = this.me;
     if (!me || me.avatar.color === color) return;
-    const before = me.avatar;
-    this.#avatar({ ...before, color });
+    const owner = me.id;
+    this.#avatar(owner, { ...me.avatar, color });
+    this.#colorNext = color;
+    if (this.#colorRunning) return;
+    this.#colorRunning = true;
+    let confirmed = me.avatar;
     try {
-      const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color });
-      this.#avatar(res.avatar);
-      ui.toasts.show(m.prof_saved());
-    } catch (error) {
-      this.#avatar(before);
-      this.#unexpected(error);
+      while (this.#colorNext && this.#owns(owner)) {
+        const next = this.#colorNext;
+        this.#colorNext = null;
+        try {
+          const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color: next });
+          confirmed = res.avatar;
+          if (!this.#colorNext) {
+            this.#avatar(owner, confirmed);
+            ui.toasts.show(m.prof_saved());
+          }
+        } catch (error) {
+          if (this.#colorNext) continue;
+          this.#avatar(owner, confirmed);
+          if (this.#owns(owner)) this.#unexpected(error);
+        }
+      }
+    } finally {
+      this.#colorRunning = false;
+      this.#colorNext = null;
     }
   }
 
-  #avatar(avatar: AvatarValues): void {
+  /** The account `id` is still the session's and the page's. */
+  #owns(id: string): boolean {
+    return !this.#disposed && this.me?.id === id && (!session.user || session.user.id === id);
+  }
+
+  /** Shows `avatar` of account `id` on the page and in the header – not if another account is signed in by now. */
+  #avatar(id: string, avatar: AvatarValues): boolean {
+    if (session.user && session.user.id !== id) return false;
     const me = this.me;
-    if (me) this.#write({ ...me, avatar });
+    if (me?.id === id) this.#write({ ...me, avatar });
     session.setAvatar(avatar);
+    return !this.#disposed;
   }
 
   // ---- User ID ----

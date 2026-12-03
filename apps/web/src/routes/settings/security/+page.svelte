@@ -11,7 +11,7 @@
   `#lib/security.svelte.ts`.
 -->
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -40,9 +40,27 @@
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  const s = new SecurityPage({
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
-    reauth: () => void goto(loginHref('/settings/security', true)),
+  const newPage = () =>
+    new SecurityPage({
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
+      reauth: () => void goto(loginHref('/settings/security', true)),
+    });
+  let s = $state.raw(newPage());
+  /** Account whose data the page shows. */
+  let account: string | undefined;
+  // Another tab signed in a different account: late answers for the previous one change nothing, its lists, codes,
+  // forms and inputs go, the new account's data loads.
+  $effect(() => {
+    const id = session.user?.id;
+    untrack(() => {
+      if (!id || id === account) return;
+      const switched = account !== undefined;
+      account = id;
+      if (!switched) return;
+      s.dispose();
+      s = newPage();
+      void s.load();
+    });
   });
   onMount(() => {
     void s.load().then(() => {
@@ -53,10 +71,27 @@
     });
   });
   onDestroy(() => s.dispose());
+  // New codes replace the form that had the focus: the list takes it, unless the user moved on already.
+  let hadCodes = false;
+  $effect(() => {
+    const has = !!s.codes;
+    if (has && !hadCodes) {
+      void tick().then(() => {
+        const at = document.activeElement;
+        if (!at || at === document.body) document.getElementById('st-codes')?.focus();
+      });
+    }
+    hadCodes = has;
+  });
+  // Clock for "Last used …", the devices and the activity while the page is open.
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 60_000);
+    return () => clearInterval(timer);
+  });
 
   const isMobile = $derived(ui.isMobile);
   const app = $derived(session.appName);
-  const now = $state(Date.now());
   const DAY = 86_400_000;
   const days = (at: string | null) => (at ? Math.max(0, Math.floor((now - Date.parse(at)) / DAY)) : 0);
   const date = (at: string) => securityDate(Date.parse(at), prefs.values.time_zone);
@@ -70,7 +105,7 @@
   const appUsed = (a: { id: string; last_used_at: string | null }) => {
     if (s.fresh.has(a.id) || !a.last_used_at) return m.prof_app_new();
     const n = days(a.last_used_at);
-    return n <= 1 ? m.prof_app_used1() : m.prof_app_usedn({ n });
+    return n < 1 ? m.prof_app_used0() : n === 1 ? m.prof_app_used1() : m.prof_app_usedn({ n });
   };
   const codeApps = $derived(s.devices.map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
 
@@ -630,8 +665,16 @@
       {/snippet}
       {#snippet editor()}
         {#if s.codes}
-          <div class="save" role="note"><Icon name="ti-alert-triangle" /><span>{m.sec_codes_save()}</span></div>
-          <ol class="codes" aria-label={m.sec_codes_list()}>
+          <div id="st-codes-save" class="save" role="note">
+            <Icon name="ti-alert-triangle" /><span>{m.sec_codes_save()}</span>
+          </div>
+          <ol
+            id="st-codes"
+            class="codes"
+            aria-label={m.sec_codes_list()}
+            aria-describedby="st-codes-save"
+            tabindex="-1"
+          >
             {#each s.codes as code, i (code)}
               <li><span class="n" aria-hidden="true">{i + 1}</span><span class="c">{code}</span></li>
             {/each}
