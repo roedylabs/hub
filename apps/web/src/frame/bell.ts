@@ -35,7 +35,7 @@
  * Attributes: `theme` (`light`, `dark`; default: the system's), `lang`
  * (default: the closest `lang` in the page, then the browser's language),
  * `align` (`end` (default) or `start`). Properties `open` and `unread`,
- * methods `close()` and `refresh()`, events `toggle` (does not bubble) and
+ * methods `show()`, `close()` and `refresh()`, events `toggle` (does not bubble) and
  * `change` (bubbles, `detail.unread`) when the number changes. Parts:
  * `button`, `badge`, `panel`.
  */
@@ -185,6 +185,8 @@ const TOPIC_ICONS = new Map<string, IconName>([
   ['security', 'shieldLock'],
   ['accounts', 'mail'],
   ['updates', 'download'],
+  ['apps', 'plug'],
+  ['users', 'userPlus'],
 ]);
 
 /** The names of the hub's own topics, shown where an app's notification shows the app. */
@@ -192,6 +194,8 @@ const HUB_TOPICS = new Map<string, (t: BellMessages) => string>([
   ['security', (t) => t.topicSecurity],
   ['accounts', (t) => t.topicAccounts],
   ['updates', (t) => t.topicUpdates],
+  ['apps', (t) => t.topicApps],
+  ['users', (t) => t.topicUsers],
 ]);
 
 export class RoedyNotificationBell extends HTMLElement {
@@ -277,7 +281,7 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#toggle.addEventListener('click', () => {
       this.#pressing = false;
       if (this.#open) this.close();
-      else this.#show();
+      else this.show();
     });
     this.#pop.addEventListener('keydown', (event) => this.#onKey(event));
     this.#pop.addEventListener('focusout', (event) => {
@@ -378,7 +382,8 @@ export class RoedyNotificationBell extends HTMLElement {
     this.dispatchEvent(new Event('toggle'));
   }
 
-  #show() {
+  /** Opens the panel and moves the focus into it (Settings › Notifications: "Open the bell"). */
+  show() {
     if (this.#open) return;
     this.#open = true;
     this.#render('none');

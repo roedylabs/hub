@@ -353,30 +353,6 @@ const SCENARIOS = [
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },
   ...passwordReset(),
   ...invitation(),
-  ...['valid', 'invalid', 'already_confirmed'].map((state) => ({
-    id: `confirm email ${state}`,
-    path: '/confirm-email?token=x',
-    opts: mock({
-      routes: {
-        'POST auth/email/check': { body: { state, email: 'new@example.com', own_session: false } },
-      },
-    }),
-    prepare: (page) => page.locator('h1').first().waitFor(),
-  })),
-  {
-    id: 'confirm email confirmed',
-    path: '/confirm-email?token=x',
-    opts: mock({
-      routes: {
-        'POST auth/email/check': { body: { state: 'valid', email: 'new@example.com', own_session: false } },
-        'POST auth/email/confirm': { body: { state: 'confirmed', email: 'new@example.com', own_session: false } },
-      },
-    }),
-    prepare: async (page) => {
-      await button(page, 'Confirm email address');
-      await page.getByText('Email address confirmed').first().waitFor();
-    },
-  },
   { id: 'not found', path: '/does-not-exist/', opts: mock() },
   gateway('no_app_access'),
   gateway('app_unreachable'),

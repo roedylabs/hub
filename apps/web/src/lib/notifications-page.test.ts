@@ -1,0 +1,243 @@
+// Settings › Notifications without the page: the banner's counts and tone, the pause, the test email, the recent
+// notices, and the topics' channels (`NotificationSettings`).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatTime, ui } from '@roedy/ui';
+import { NotificationSettings, type NotificationSource } from '#lib/notification-settings.svelte.ts';
+import {
+  countsOf,
+  pauseEnd,
+  pauseText,
+  pausedUntil,
+  RecentNotices,
+  TestEmail,
+  tomorrowAt,
+  toneOf,
+} from '#lib/notifications-page.svelte.ts';
+import { mockApi } from '#lib/state/fetch-mock.ts';
+import { sourcesOf } from '#lib/test/notifications.ts';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  ui.reset();
+});
+
+const HOUR = 3_600_000;
+
+/** Every topic that can be switched off is off. */
+function quiet(): NotificationSource[] {
+  return sourcesOf().map((s) => ({
+    ...s,
+    topics: s.topics.map((t) => (t.locked.length ? t : { ...t, channels: [] })),
+  }));
+}
+
+describe('banner', () => {
+  it('counts the kinds of notice and where they arrive', () => {
+    expect(countsOf(sourcesOf(), true)).toEqual({ total: 3, on: 3, bell: 3, email: 2, push: 0, min: false });
+    // With the bell off none counts there.
+    expect(countsOf(sourcesOf(), false).bell).toBe(0);
+    expect(countsOf(quiet(), true)).toEqual({ total: 3, on: 1, bell: 1, email: 1, push: 0, min: true });
+    expect(countsOf([], true).min).toBe(false);
+  });
+
+  it('says paused before the bell off before only security', () => {
+    const all = countsOf(sourcesOf(), true);
+    const min = countsOf(quiet(), true);
+    expect(toneOf(true, false, min)).toBe('pause');
+    expect(toneOf(false, false, min)).toBe('off');
+    expect(toneOf(false, true, min)).toBe('min');
+    expect(toneOf(false, true, all)).toBe('ok');
+  });
+});
+
+describe('pause', () => {
+  it('ends tomorrow at a given hour in the account’s time zone, across a change of daylight saving time', () => {
+    // 25 October 2026: Berlin goes from summer to winter time at night.
+    const now = Date.parse('2026-10-24T20:00:00Z');
+    expect(tomorrowAt(now, 8, 'Europe/Berlin')).toBe(Date.parse('2026-10-25T07:00:00Z'));
+    expect(tomorrowAt(now, 8, 'UTC')).toBe(Date.parse('2026-10-25T08:00:00Z'));
+    expect(tomorrowAt(Date.parse('2026-10-24T23:30:00Z'), 8, 'Europe/Berlin')).toBe(Date.parse('2026-10-26T07:00:00Z'));
+    // An unknown zone falls back to the device's (Europe/Berlin in the tests).
+    expect(tomorrowAt(now, 8, 'Nowhere/Invalid')).toBe(Date.parse('2026-10-25T07:00:00Z'));
+  });
+
+  it('pauses for one hour, three hours or until tomorrow morning', () => {
+    const now = Date.parse('2026-10-26T12:00:00Z');
+    expect(pauseEnd('1', now, 'UTC')).toBe(now + HOUR);
+    expect(pauseEnd('3', now, 'UTC')).toBe(now + 3 * HOUR);
+    expect(pauseEnd('tom', now, 'UTC')).toBe(Date.parse('2026-10-27T08:00:00Z'));
+  });
+
+  it('names the next morning as "tomorrow", other ends by their time', () => {
+    const now = Date.parse('2026-10-26T12:00:00Z');
+    const morning = pauseEnd('tom', now, 'UTC');
+    expect(pauseText(morning, now, 'UTC')).toBe(`tomorrow, ${formatTime(morning)}`);
+    expect(pauseText(now + HOUR, now, 'UTC')).toBe(formatTime(now + HOUR));
+  });
+
+  it('knows a running pause only', () => {
+    const now = Date.parse('2026-10-26T12:00:00Z');
+    expect(pausedUntil('2026-10-26T13:00:00Z', now)).toBe(now + HOUR);
+    expect(pausedUntil('2026-10-26T11:00:00Z', now)).toBeNull();
+    expect(pausedUntil('not a date', now)).toBeNull();
+    expect(pausedUntil(null, now)).toBeNull();
+  });
+});
+
+describe('test email', () => {
+  it('sends the test email once at a time and says where it went', async () => {
+    let answer: (a: { status?: number }) => void = () => {};
+    const { calls } = mockApi({
+      'POST notifications/test-email': [() => new Promise((resolve) => (answer = resolve))],
+    });
+    const test = new TestEmail();
+    const sending = test.send('alex@example.com');
+    void test.send('alex@example.com');
+    expect(test.busy).toBe(true);
+    answer({ status: 204 });
+    await sending;
+    expect([test.busy, test.sent, calls.length]).toEqual([false, true, 1]);
+    expect(ui.toast?.text).toBe('Test email sent to alex@example.com');
+  });
+
+  it('reports a failure, and the wait after too many requests', async () => {
+    mockApi({
+      'POST notifications/test-email': [
+        { status: 500, body: {} },
+        { status: 429, body: { error: 'rate_limited', retry_after: 120 } },
+      ],
+    });
+    const test = new TestEmail();
+    await test.send('alex@example.com');
+    expect(ui.toast).toMatchObject({ text: 'Couldn’t send the test email', error: true });
+    await test.send('alex@example.com');
+    expect(ui.toast).toMatchObject({ text: 'Too many requests. Try again in 2 minutes.', error: true });
+    expect(test.sent).toBe(false);
+  });
+});
+
+describe('recent notices', () => {
+  const notice = (id: string, read = false) => ({
+    id,
+    title: `Notice ${id}`,
+    created_at: '2026-10-26T11:00:00Z',
+    read,
+  });
+
+  it('keeps the newest four and the unread count; a failed load keeps them', async () => {
+    mockApi({
+      'GET notifications': [
+        { body: { notifications: ['1', '2', '3', '4', '5'].map((id) => notice(id)), unread: 7 } },
+        { status: 500, body: {} },
+      ],
+    });
+    const recent = new RecentNotices();
+    await recent.load();
+    expect([recent.items.map((n) => n.id), recent.unread, recent.loaded]).toEqual([['1', '2', '3', '4'], 7, true]);
+    await recent.load();
+    expect(recent.items).toHaveLength(4);
+  });
+
+  it('applies only the latest of two loads', async () => {
+    let answer: (a: { body: unknown }) => void = () => {};
+    mockApi({
+      'GET notifications': [
+        () => new Promise((resolve) => (answer = resolve)),
+        { body: { notifications: [notice('new', true)] } },
+      ],
+    });
+    const recent = new RecentNotices();
+    const older = recent.load();
+    await recent.load();
+    answer({ body: { notifications: [notice('old')] } });
+    await older;
+    expect([recent.items.map((n) => n.id), recent.unread]).toEqual([['new'], 0]);
+  });
+});
+
+describe('topics', () => {
+  it('shows the failure of the first load and loads again', async () => {
+    mockApi({
+      'GET notifications/settings': [{ status: 500, body: {} }, { body: { sources: sourcesOf() } }],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    expect([p.status, p.failure]).toEqual(['failed', 'That didn’t work. Please try again.']);
+    p.retry();
+    expect(p.status).toBe('loading');
+    await vi.waitFor(() => expect(p.status).toBe('ready'));
+  });
+
+  it('switches a channel at once and leaves locked ones alone', async () => {
+    const { calls } = mockApi({
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+      'PUT notifications/settings': [{ body: { sources: sourcesOf() } }],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    const [security, accounts] = p.sources[0]!.topics;
+    p.toggle(null, security!, 'email');
+    p.toggle(null, accounts!, 'push');
+    expect(accounts!.channels).toEqual(['app', 'email', 'push']);
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    expect(calls.at(-1)?.body).toEqual({ app: null, topic: 'accounts', channels: ['app', 'email', 'push'] });
+  });
+
+  it('"Recommended settings" sends only the topics off their defaults', async () => {
+    const { calls } = mockApi({
+      'GET notifications/settings': [{ body: { sources: quiet() } }],
+      'PUT notifications/settings': [{ body: { sources: quiet() } }, { body: { sources: sourcesOf() } }],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    p.recommend();
+    expect(p.sources.flatMap((s) => s.topics.map((t) => t.channels))).toEqual([
+      ['app', 'email'],
+      ['app', 'email'],
+      ['app'],
+    ]);
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { app: null, topic: 'accounts', channels: null },
+      { app: 'calendar', topic: 'invitations', channels: null },
+    ]);
+    // Only the last answer counts.
+    await vi.waitFor(() => expect(countsOf(p.sources, true).on).toBe(3));
+  });
+
+  it('after a failed change, toasts and loads again once the queued changes are through', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = mockApi({
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf(false) } }],
+      'PUT notifications/settings': [
+        { status: 500, body: {} },
+        async () => {
+          await gate;
+          return { body: { sources: sourcesOf(false) } };
+        },
+      ],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    p.toggle(null, p.sources[0]!.topics[1]!, 'app');
+    p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(ui.toast).toMatchObject({ text: 'Couldn’t save the change', error: true });
+    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(1);
+    release();
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
+    await vi.waitFor(() => expect(p.sources[1]!.topics[0]!.channels).toEqual([]));
+  });
+
+  it('changes nothing once the page is left', async () => {
+    let answer: (a: { body: unknown }) => void = () => {};
+    mockApi({ 'GET notifications/settings': [() => new Promise((resolve) => (answer = resolve))] });
+    const p = new NotificationSettings();
+    const loading = p.load();
+    p.dispose();
+    answer({ body: { sources: sourcesOf() } });
+    await loading;
+    expect([p.status, p.sources]).toEqual(['loading', []]);
+  });
+});

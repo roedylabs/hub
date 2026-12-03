@@ -1,5 +1,5 @@
 /**
- * Account › Notifications against `GET`/`PUT notifications/settings`: per
+ * Settings › Notifications against `GET`/`PUT notifications/settings`: per
  * source (the hub, then the user's apps with topics) the topics with the
  * user's channels – the bell (`app`), email and push, each switched on its
  * own. Locked channels (the hub's security topic: bell and email) cannot be
@@ -88,19 +88,36 @@ export class NotificationSettings {
     const channels: Channel[] = CHANNELS.filter((c) => (c === channel ? on : others.includes(c)));
     // At once on the page; the answer replaces it.
     topic.channels = channels;
+    this.#send(app, topic.id, channels);
+  }
+
+  /** "Recommended settings": every topic back to its defaults. */
+  recommend(): void {
+    for (const source of this.sources) {
+      for (const topic of source.topics) {
+        const target = CHANNELS.filter((c) => topic.defaults.includes(c) || topic.locked.includes(c));
+        if (target.length === topic.channels.length && target.every((c) => topic.channels.includes(c))) continue;
+        topic.channels = target;
+        this.#send(source.app?.slug ?? null, topic.id, null);
+      }
+    }
+  }
+
+  /** Sends one topic's channels (`null`: its defaults), after the changes before it. */
+  #send(app: string | null, topic: string, channels: Channel[] | null): void {
     const seq = ++this.#seq;
     this.#pending += 1;
     this.#queue = this.#queue.then(async () => {
       try {
         const { sources } = await api<{ sources: NotificationSource[] }>('PUT', 'notifications/settings', {
           app,
-          topic: topic.id,
+          topic,
           channels,
         });
         if (seq === this.#seq && !this.#disposed) this.sources = sources;
       } catch {
         if (this.#disposed) return;
-        ui.toasts.show(m.notif_save_failed());
+        ui.toasts.error(m.nt_save_failed());
         this.#failed = true;
       } finally {
         this.#pending -= 1;

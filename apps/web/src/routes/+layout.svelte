@@ -360,8 +360,7 @@
    * Settings not yet in the new design: their content keeps its 780 px column (on the phone its card) inside the
    * new frame.
    */
-  // Notifications only until its page follows in the next part.
-  const LEGACY = new Set(['notifications', 'accounts', 'appearance', 'language', 'general']);
+  const LEGACY = new Set(['accounts', 'appearance', 'language', 'general']);
   const legacy = $derived(LEGACY.has(pageOf(path)?.id ?? ''));
   // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
   // page the reset doesn't discard what that loads.

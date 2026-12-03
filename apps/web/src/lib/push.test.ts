@@ -160,7 +160,7 @@ describe('turning on', () => {
     });
     expect(push.status).toBe('active');
     expect(browser.store.get(OWNER_KEY)).toBe('u1');
-    expect(show).toHaveBeenCalledWith('Push notifications are on for this browser');
+    expect(show).toHaveBeenCalledWith('Push turned on for this browser', 'ti-device-mobile-message');
   });
 
   it('without a decision nothing is subscribed', async () => {
@@ -468,7 +468,7 @@ describe('test and turning off', () => {
       'POST push/subscriptions',
       'POST push/test',
     ]);
-    expect(show).toHaveBeenCalledWith('Test sent');
+    expect(show).toHaveBeenCalledWith('Test sent', 'ti-send');
   });
 
   it('turning off removes the subscription at the hub and in the browser', async () => {
@@ -486,6 +486,6 @@ describe('test and turning off', () => {
     expect(browser.current()).toBeNull();
     expect(browser.store.has(OWNER_KEY)).toBe(false);
     expect(push.status).toBe('ask');
-    expect(show).toHaveBeenCalledWith('Push notifications are off for this browser');
+    expect(show).toHaveBeenCalledWith('Push turned off for this browser', 'ti-bell-off');
   });
 });
