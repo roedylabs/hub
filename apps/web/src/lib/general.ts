@@ -1,5 +1,5 @@
 /**
- * Values of the Account › General page: behaviour ("Ask before deleting",
+ * Values of the Settings › General page: behaviour ("Ask before deleting",
  * the undo delay, keyboard shortcuts) and developer mode, with the tabs
  * `genTabs` jumping to the sections. These settings apply in the hub and,
  * through the shared settings, in every app (`ui.confirmDelete`,

@@ -10,7 +10,7 @@ Unused: 7 of 10
 You can generate new codes under Account > Security.
 
 Wasn’t this you? Change your password right away, sign out all other devices, and generate new recovery codes:
-https://hub.example.com/account/security
+https://hub.example.com/settings/security
 
 Lost your authenticator app? Set up a new one under Account > Security.
 

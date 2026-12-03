@@ -1,5 +1,5 @@
 /**
- * axe-core over Account › Notifications, desktop and mobile, in the light and the dark theme. Colour contrast is
+ * axe-core over Settings › Notifications, desktop and mobile, in the light and the dark theme. Colour contrast is
  * left to the browser audit.
  */
 import { violations } from '@roedy/ui/testing';

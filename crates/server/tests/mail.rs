@@ -347,7 +347,7 @@ async fn email_change_in_two_steps_with_confirmation() {
     assert!(MailState::text(&notice).contains("New address: new@example.com"));
     let subject = "Confirm your new email address for Roedy Hub";
     let confirm = mail(&fake, "new@example.com", subject).await;
-    let link = token_after(&confirm, "/account/confirm-email/");
+    let link = token_after(&confirm, "/confirm-email?token=");
 
     // Checking changes nothing; confirming applies the address.
     let check = env

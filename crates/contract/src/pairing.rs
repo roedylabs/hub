@@ -10,9 +10,10 @@ use crate::Jwks;
 /// (contract § 3.1 › Reserved paths). Some can never match the slug format
 /// anyway (`.well-known`, `_hub`, `favicon.ico`, `robots.txt`); they are
 /// listed so that the list reads like the contract.
-pub const RESERVED_SLUGS: [&str; 23] = [
+pub const RESERVED_SLUGS: [&str; 24] = [
     "login",
-    "account",
+    "settings",
+    "confirm-email",
     "admin",
     "setup",
     "invite",
@@ -25,6 +26,7 @@ pub const RESERVED_SLUGS: [&str; 23] = [
     "favicon.ico",
     "robots.txt",
     // Kept free for later.
+    "account",
     "apps",
     "auth",
     "branding",
@@ -33,7 +35,6 @@ pub const RESERVED_SLUGS: [&str; 23] = [
     "hub",
     "logout",
     "oauth",
-    "settings",
     "static",
 ];
 
@@ -216,8 +217,25 @@ mod tests {
     #[test]
     fn reserved_slugs() {
         for slug in [
-            "login", "account", "admin", "setup", "invite", "api", "internal", "healthz", "readyz",
-            "apps", "auth", "branding", "error", "help", "hub", "logout", "oauth", "settings",
+            "login",
+            "settings",
+            "confirm-email",
+            "admin",
+            "setup",
+            "invite",
+            "api",
+            "internal",
+            "healthz",
+            "readyz",
+            "account",
+            "apps",
+            "auth",
+            "branding",
+            "error",
+            "help",
+            "hub",
+            "logout",
+            "oauth",
             "static",
         ] {
             assert!(is_valid_slug(slug) && is_reserved_slug(slug), "{slug}");

@@ -1,5 +1,5 @@
 /**
- * axe-core over Account › Appearance in every state (defaults, custom accent,
+ * axe-core over Settings › Appearance in every state (defaults, custom accent,
  * accent locked by the branding, colour editor open, text and layout
  * changed), desktop and mobile, in
  * the light and the dark theme. Colour contrast is left to the browser audit

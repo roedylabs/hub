@@ -35,7 +35,7 @@ async fn current(
         "hub": {
             "name": state.instance.name(),
             "home": "/",
-            "account": "/account",
+            "account": "/settings",
             "admin": user.is_admin().then_some("/admin"),
         },
     })))

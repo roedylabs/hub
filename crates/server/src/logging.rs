@@ -42,7 +42,6 @@ const TOKEN_PREFIXES: &[&str] = &[
     "/api/v1/invites/",
     "/invite/",
     "/login/reset/",
-    "/account/confirm-email/",
 ];
 
 /// Replacement for a redacted segment.
@@ -135,10 +134,6 @@ mod tests {
             ("/invite/K7Q2-abc", "/invite/***"),
             ("/login/reset/abc/", "/login/reset/***/"),
             (
-                "/account/confirm-email/abc.def",
-                "/account/confirm-email/***",
-            ),
-            (
                 "/api/v1/auth/password/reset/abc",
                 "/api/v1/auth/password/reset/***",
             ),
@@ -152,7 +147,9 @@ mod tests {
             ("/invite", "/invite"),
             ("/login/reset", "/login/reset"),
             ("/login", "/login"),
-            ("/account/profile", "/account/profile"),
+            ("/settings/profile", "/settings/profile"),
+            // The link of "Confirm email address" carries its token in the query, which the log leaves out.
+            ("/confirm-email", "/confirm-email"),
         ] {
             assert_eq!(redact_path(path), logged, "{path}");
         }

@@ -374,7 +374,7 @@ pub fn security(
         conn,
         to.id,
         |lang| event.bell(lang, sole_admin),
-        "/account/security",
+        "/settings/security",
     )?;
     outbox.1.push(to.id.to_owned());
     let mail = event.mail(Timestamp::now(), sole_admin);
@@ -712,7 +712,7 @@ mod tests {
             .rev()
             .map(|n| {
                 assert_eq!(n.topic, "security");
-                assert_eq!(n.link.as_deref(), Some("/account/security"));
+                assert_eq!(n.link.as_deref(), Some("/settings/security"));
                 (
                     serde_json::from_str(&n.title).unwrap(),
                     serde_json::from_str(n.body.as_deref().unwrap()).unwrap(),

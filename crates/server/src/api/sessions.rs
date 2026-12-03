@@ -1,4 +1,4 @@
-//! Signed-in devices under Account › Security.
+//! Signed-in devices under Settings › Security.
 //!
 //! - `GET auth/sessions`: valid sessions, the current one first, then the
 //!   most recently active. Per session the device ("Firefox on Linux"), the

@@ -5,7 +5,7 @@
 
 use rusqlite::{Connection, OptionalExtension as _};
 
-/// State for Account › Security ("10 of 10 unused", "Created … ago").
+/// State for Settings › Security ("10 of 10 unused", "Created … ago").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub total: u32,

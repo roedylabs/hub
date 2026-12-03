@@ -1,4 +1,4 @@
-// Test data of Account › Notifications (`GET notifications/settings`).
+// Test data of Settings › Notifications (`GET notifications/settings`).
 import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
 
 /** The hub's topics and the app `calendar` with one topic, its bell on or off. */
