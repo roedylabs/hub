@@ -15,7 +15,7 @@ vi.mock('$app/navigation', () => nav);
 const ATTEMPT = {
   server_id: '01JSRV1',
   email: 'alex@example.com',
-  return_to: '/account/accounts',
+  return_to: '/settings/accounts',
   host: 'mail.example.com',
 };
 
@@ -47,8 +47,8 @@ describe('Return from the sign-in page', () => {
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Finishing sign-in');
     expect(view.getByText('Signed in at mail.example.com. The hub is connecting the account.')).toBeInTheDocument();
     expect(guest.title).toBe('Sign-in – Example Org');
-    finish({ status: 201, body: { account: accountOf(), return_to: '/account/accounts' } });
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/account/accounts', { replace: true }));
+    finish({ status: 201, body: { account: accountOf(), return_to: '/settings/accounts' } });
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/settings/accounts', { replace: true }));
     expect(view.calls[0]?.body).toEqual({ state: 's1', code: 'c1' });
     expect(ui.toast?.text).toBe('alex@example.com connected');
   });
@@ -62,7 +62,7 @@ describe('Return from the sign-in page', () => {
         'POST stalwart/sign-in/complete': [
           {
             status: 422,
-            body: { error: 'exchange_failed', reason: 'invalid_grant', return_to: '/account/accounts/new' },
+            body: { error: 'exchange_failed', reason: 'invalid_grant', return_to: '/settings/accounts/new' },
           },
         ],
         'POST stalwart/sign-in': [{ body: { authorize_url: 'https://mail.example.com/authorize' } }],
@@ -73,7 +73,7 @@ describe('Return from the sign-in page', () => {
     expect(view.getByText('Server message: invalid_grant')).toBeInTheDocument();
     const back = view.getAllByRole('button', { name: 'Back' })[0]!;
     await fireEvent.click(back);
-    expect(nav.goto).toHaveBeenLastCalledWith('/account/accounts/new', { replace: true });
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts/new', { replace: true });
     await fireEvent.click(view.getAllByRole('button', { name: 'Try again' })[0]!);
     await vi.waitFor(() => expect(open).toHaveBeenCalledWith('https://mail.example.com/authorize'));
   });
@@ -84,7 +84,7 @@ describe('Return from the sign-in page', () => {
       role: 'user',
       api: {
         'POST stalwart/sign-in/complete': [
-          { status: 422, body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/account/accounts' } },
+          { status: 422, body: { error: 'sign_in_failed', reason: 'access_denied', return_to: '/settings/accounts' } },
         ],
       },
     });

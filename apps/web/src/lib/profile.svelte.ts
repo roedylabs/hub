@@ -50,7 +50,7 @@ import { forgetAccount } from '#lib/state/account.ts';
 import { initialsOf, session } from '#lib/state/session.svelte.ts';
 
 /** Address of the page (`next` of a fresh sign-in). */
-export const PROFILE_PATH = '/account/profile';
+export const PROFILE_PATH = '/settings/profile';
 
 /** Editable rows. */
 export type ProfileField = 'email';

@@ -47,7 +47,7 @@ import { BELL_MESSAGES, fill, localeOf, type BellMessages, type Locale } from '.
 export const TAG = 'roedy-notification-bell';
 export const LIST_URL = '/api/v1/notifications';
 export const READ_URL = '/api/v1/notifications/read';
-export const SETTINGS_PATH = '/account/notifications';
+export const SETTINGS_PATH = '/settings/notifications';
 /** Notifications per page. */
 export const PAGE = 30;
 /** Data older than this is fetched again when the panel opens. */

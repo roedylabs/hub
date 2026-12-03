@@ -34,7 +34,7 @@ export interface HeaderValues {
   /** Offer the administration (only for administrators) and whether it is open. */
   showAdmin: boolean;
   adminOn: boolean;
-  /** Settings (`/account/…`) currently open. */
+  /** Settings (`/settings/…`) currently open. */
   settingsOn: boolean;
   /** Addresses of the administration and the settings: the toolbar's links. */
   adminHref: string;

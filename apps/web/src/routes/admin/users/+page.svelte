@@ -33,7 +33,7 @@
 
   const p = new UsersPage();
   const ctx = {
-    editMe: () => void goto(resolve('/account/profile')),
+    editMe: () => void goto(resolve('/settings/profile')),
     setupMail: () => void goto(resolve('/admin/email')),
   };
   /** Clock for time details and the expiry of invitations, every 30 seconds. */

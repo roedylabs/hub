@@ -10,7 +10,7 @@ import Page from './+page.svelte';
 
 const nav = vi.hoisted(() => ({
   goto: vi.fn(() => Promise.resolve()),
-  page: { url: new URL('http://localhost/confirm-email/tok'), params: { token: 'tok' } },
+  page: { url: new URL('http://localhost/confirm-email?token=tok') },
 }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', () => ({ page: nav.page }));
@@ -87,7 +87,7 @@ describe('Confirm email address page', () => {
     expect(await view.findByRole('heading', { name: 'Link expired or invalid' })).toBeInTheDocument();
     expect(view.getByText('You can request a new link under Account › Profile.')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Go to profile' }));
-    expect(nav.goto).toHaveBeenCalledWith('/account/profile');
+    expect(nav.goto).toHaveBeenCalledWith('/settings/profile');
   });
 
   it('shows “Already confirmed” with the address', async () => {

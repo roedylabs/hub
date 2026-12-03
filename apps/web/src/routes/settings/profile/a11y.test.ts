@@ -36,7 +36,7 @@ type Case = [name: string, show: () => Promise<View>];
 
 function open(me: ProfileMe | null, api: ApiRoutes = {}): View {
   const first = me ? { body: me } : { status: 500, body: {} };
-  return renderSignedIn(Page, { path: '/account/profile', api: { 'GET auth/me': [first], ...api } });
+  return renderSignedIn(Page, { path: '/settings/profile', api: { 'GET auth/me': [first], ...api } });
 }
 
 const STATES: Case[] = [

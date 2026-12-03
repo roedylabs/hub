@@ -16,13 +16,13 @@ export type PanelSection = 'account' | 'admin';
 
 /** Pages of the navigation. */
 export type PanelRoute =
-  | '/account/profile'
-  | '/account/security'
-  | '/account/accounts'
-  | '/account/notifications'
-  | '/account/appearance'
-  | '/account/language'
-  | '/account/general'
+  | '/settings/profile'
+  | '/settings/security'
+  | '/settings/accounts'
+  | '/settings/notifications'
+  | '/settings/appearance'
+  | '/settings/language'
+  | '/settings/general'
   | '/admin/users'
   | '/admin/apps'
   | '/admin/organization'
@@ -65,18 +65,18 @@ function accountGroups(): PanelGroup[] {
     {
       label: m.nav_group_account(),
       pages: [
-        page('profile', '/account/profile', m.nav_profile(), 'ti-user', m.nav_profile_desc()),
-        page('security', '/account/security', m.nav_security(), 'ti-shield', m.nav_security_desc()),
-        page('accounts', '/account/accounts', m.nav_accounts(), 'ti-at', m.nav_accounts_desc()),
-        page('notifications', '/account/notifications', m.nav_notifications(), 'ti-bell', m.nav_notifications_desc()),
+        page('profile', '/settings/profile', m.nav_profile(), 'ti-user', m.nav_profile_desc()),
+        page('security', '/settings/security', m.nav_security(), 'ti-shield', m.nav_security_desc()),
+        page('accounts', '/settings/accounts', m.nav_accounts(), 'ti-at', m.nav_accounts_desc()),
+        page('notifications', '/settings/notifications', m.nav_notifications(), 'ti-bell', m.nav_notifications_desc()),
       ],
     },
     {
       label: m.nav_group_display(),
       pages: [
-        page('appearance', '/account/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc()),
-        page('language', '/account/language', m.nav_language(), 'ti-language', m.nav_language_desc()),
-        page('general', '/account/general', m.nav_general(), 'ti-adjustments-horizontal', m.nav_general_desc()),
+        page('appearance', '/settings/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc()),
+        page('language', '/settings/language', m.nav_language(), 'ti-language', m.nav_language_desc()),
+        page('general', '/settings/general', m.nav_general(), 'ti-adjustments-horizontal', m.nav_general_desc()),
       ],
     },
   ];
@@ -113,15 +113,15 @@ export function panelGroups(section: PanelSection): PanelGroup[] {
   return section === 'admin' ? adminGroups() : accountGroups();
 }
 
-/** Start of each area (`/account`, `/admin`): its list on mobile, on the desktop the first page. */
-export const SECTION_HOME: Readonly<Record<PanelSection, '/account' | '/admin'>> = {
-  account: '/account',
+/** Start of each area (`/settings`, `/admin`): its list on mobile, on the desktop the first page. */
+export const SECTION_HOME: Readonly<Record<PanelSection, '/settings' | '/admin'>> = {
+  account: '/settings',
   admin: '/admin',
 };
 
 /** First page of each area, where its start leads on the desktop. */
 export const FIRST_PAGE: Readonly<Record<PanelSection, PanelRoute>> = {
-  account: '/account/profile',
+  account: '/settings/profile',
   admin: '/admin/users',
 };
 
@@ -129,21 +129,20 @@ function within(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
-/** "No account yet" (`/account/no-account`): a page of its own without the shell, like the home page. */
-export const NO_ACCOUNT_PATH = '/account/no-account';
+/** "No account yet" (`/settings/no-account`): a page of its own without the shell, like the home page. */
+export const NO_ACCOUNT_PATH = '/settings/no-account';
 
 /**
- * Area of an address with the shell: `/admin` and below, `/account` and below except the guest page
- * "Confirm email" (`/account/confirm-email/…`) and "No account yet"; otherwise `null`.
+ * Area of an address with the shell: `/admin` and below, `/settings` and below except the guest page
+ * "No account yet"; otherwise `null`.
  */
 export function sectionOf(path: string): PanelSection | null {
   if (within(path, '/admin')) return 'admin';
-  if (within(path, '/account') && !within(path, '/account/confirm-email') && !within(path, NO_ACCOUNT_PATH))
-    return 'account';
+  if (within(path, '/settings') && !within(path, NO_ACCOUNT_PATH)) return 'account';
   return null;
 }
 
-/** The start of an area itself (`/account`, `/admin`, also with a trailing slash). */
+/** The start of an area itself (`/settings`, `/admin`, also with a trailing slash). */
 export function isSectionHome(path: string): boolean {
   const p = path.length > 1 ? path.replace(/\/$/, '') : path;
   return p === SECTION_HOME.account || p === SECTION_HOME.admin;

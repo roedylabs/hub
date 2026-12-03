@@ -1,5 +1,5 @@
 <!--
-  Account › Accounts › one account (`/account/accounts/[id]`): head with the
+  Account › Accounts › one account (`/settings/accounts/[id]`): head with the
   account's tile and address, the state with "Sign in again" (at the server,
   or a new access token) and "Check", storage, colour and default account,
   the connection's facts and "Remove account". Flow in

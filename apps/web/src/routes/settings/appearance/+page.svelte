@@ -29,7 +29,7 @@
   };
   const v = $derived(appearanceValues({ values: prefs.values, brand: session.branding }, ctx));
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/account/appearance'));
+  const info = $derived(pageOf('/settings/appearance'));
 
   // ---- Colour editor of the sixth accent tile ----
 

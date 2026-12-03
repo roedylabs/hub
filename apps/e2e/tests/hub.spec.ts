@@ -379,7 +379,7 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await expect.poll(() => unread(hubBell)).toBe(before);
 
   // Account › Notifications lists the example's topic.
-  await hub.goto('/account/notifications');
+  await hub.goto('/settings/notifications');
   await state(hub, 'Notifications', 'notification settings');
   await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
   await expect(hub.getByRole('switch', { name: 'Greetings: at the bell' })).toHaveAttribute('aria-checked', 'true');
@@ -663,7 +663,7 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   expect(refused?.status()).toBe(503);
   await state(memberPage, 'Down for maintenance', 'maintenance page of the gateway');
   await expect(memberPage.getByText('New disks for the server.')).toBeVisible();
-  await memberPage.goto('/account/profile');
+  await memberPage.goto('/settings/profile');
   await state(memberPage, 'Down for maintenance', 'maintenance page of the hub');
   await expect(memberPage.getByRole('button', { name: 'Sign out' })).toBeVisible();
   // Guests see it on the sign-in.
@@ -710,10 +710,10 @@ test('Stalwart servers, accounts, the return from the sign-in and “No account 
 
   // Account › Accounts: no account yet; the form suggests the server by the address's domain, which offers
   // only an access token (no OAuth client), and the hub cannot reach it.
-  await page.goto('/account/accounts');
+  await page.goto('/settings/accounts');
   await state(page, 'Accounts', 'accounts without any');
   await expect(page.getByText('No account connected yet.')).toBeVisible();
-  await page.goto('/account/accounts/new');
+  await page.goto('/settings/accounts/new');
   await page.getByLabel('Email address').fill('alex@example.com');
   await expect(page.getByText('Server: stalwart.invalid')).toBeVisible();
   await page.getByLabel('Access token', { exact: true }).fill('api-key-example');
@@ -726,13 +726,13 @@ test('Stalwart servers, accounts, the return from the sign-in and “No account 
   await state(page, 'Sign-in not recognized', 'return from an unknown sign-in');
   await expect(page).toHaveURL(`${env.url}/oauth/callback`);
   await button(page, 'Back').click();
-  await expect(page).toHaveURL(`${env.url}/account/accounts`);
+  await expect(page).toHaveURL(`${env.url}/settings/accounts`);
 
   // "No account yet" for the example app leads to the form with the same `next`.
-  await page.goto('/account/no-account?next=%2Fexample%2F');
+  await page.goto('/settings/no-account?next=%2Fexample%2F');
   await state(page, 'Connect your first email account', 'no account yet');
   await button(page, /Add account/).click();
-  await expect(page).toHaveURL(`${env.url}/account/accounts/new?next=%2Fexample%2F`);
+  await expect(page).toHaveURL(`${env.url}/settings/accounts/new?next=%2Fexample%2F`);
 });
 
 // Each page state once more in every view and theme (the flows above run in one each).
@@ -749,11 +749,11 @@ for (const look of LOOKS) {
       ['/admin/apps/example', 'Example'],
       ['/admin/users', 'Users'],
       ['/admin/stalwart', 'Stalwart servers'],
-      ['/account/accounts', 'Accounts'],
-      ['/account/appearance', 'Appearance'],
-      ['/account/language', 'Language & region'],
-      ['/account/general', 'General'],
-      ['/account/no-account', 'Connect your first email account'],
+      ['/settings/accounts', 'Accounts'],
+      ['/settings/appearance', 'Appearance'],
+      ['/settings/language', 'Language & region'],
+      ['/settings/general', 'General'],
+      ['/settings/no-account', 'Connect your first email account'],
       ['/example/', 'Example'],
     ] as const) {
       await page.goto(path);

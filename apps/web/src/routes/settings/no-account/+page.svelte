@@ -1,5 +1,5 @@
 <!--
-  "No account yet" (`/account/no-account?next=<path>`): where an app sends a
+  "No account yet" (`/settings/no-account?next=<path>`): where an app sends a
   signed-in user without a Stalwart account, in the design of the hub's
   sign-in pages. Names the app, what the user needs, "Add account" (with the
   same `next`) and "Back to home". A user with accounts goes straight on to
@@ -23,7 +23,7 @@
 
   const p = new NoAccountPage(nextOf(page.url), { leave: (to) => leaveTo(to) });
   const reg = () => () => {};
-  // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/account/accounts/new` with the checked `next`
+  // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/settings/accounts/new` with the checked `next`
   const add = () => void goto(p.addHref);
 
   onMount(() => {

@@ -49,7 +49,7 @@ describe('Accounts page accessibility', () => {
         setPhone(mobile);
         document.documentElement.dataset.mode = mode;
         prefs.set({ mode });
-        const view = renderSignedIn(NewPage, { role: 'user', path: '/account/accounts/new', api: api() });
+        const view = renderSignedIn(NewPage, { role: 'user', path: '/settings/accounts/new', api: api() });
         const form = within(await view.findByRole('group', { name: 'New account' }));
         await fireEvent.click(form.getByRole('button', { name: 'Continue to sign-in' }));
         await form.findByRole('alert');

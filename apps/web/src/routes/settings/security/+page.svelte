@@ -20,7 +20,7 @@
   import { pageOf } from '#lib/settings-nav.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  const HERE = '/account/security';
+  const HERE = '/settings/security';
 
   // A fresh sign-in asked for by the server: back here afterwards.
   // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with a fixed `next`

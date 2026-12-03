@@ -25,7 +25,7 @@ describe('No account yet accessibility', () => {
         prefs.set({ mode });
         const view = renderSignedIn(Page, {
           role: 'user',
-          path: '/account/no-account?next=%2Fmail%2F',
+          path: '/settings/no-account?next=%2Fmail%2F',
           api: { 'GET stalwart/accounts': [{ body: { accounts: [] } }], 'GET apps': [{ body: { apps: [] } }] },
         });
         await view.findByRole('heading', { level: 1 });

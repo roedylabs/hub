@@ -18,7 +18,7 @@ describe('No account yet', () => {
   it('knows an app’s path from the hub’s', () => {
     expect(slugOf('/mail/inbox?x=1')).toBe('mail');
     expect(slugOf('/calendar')).toBe('calendar');
-    expect(slugOf('/account/accounts')).toBeNull();
+    expect(slugOf('/settings/accounts')).toBeNull();
     expect(slugOf('/')).toBeNull();
   });
 
@@ -28,8 +28,8 @@ describe('No account yet', () => {
     await p.load();
     expect(p.ready).toBe(true);
     expect(p.app).toBe('Mail');
-    expect(p.addHref).toBe('/account/accounts/new?next=%2Fmail%2Finbox');
-    expect(new NoAccountPage('/', { leave: vi.fn() }).addHref).toBe('/account/accounts/new');
+    expect(p.addHref).toBe('/settings/accounts/new?next=%2Fmail%2Finbox');
+    expect(new NoAccountPage('/', { leave: vi.fn() }).addHref).toBe('/settings/accounts/new');
   });
 
   it('a user with accounts goes straight on', async () => {
