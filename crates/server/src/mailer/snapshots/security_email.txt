@@ -11,7 +11,7 @@ IP address: 203.0.x.x
 Your current address stays valid until the new address is confirmed with the link in the confirmation email. The link is valid for 24 hours.
 
 Wasn’t this you? Sign out all other devices, change your password, and discard the change under Account > Profile:
-https://hub.example.com/account/security
+https://hub.example.com/settings/security
 
 If this was you, you don’t need to do anything.
 

@@ -1,5 +1,5 @@
 <!--
-  Account › Language & region: language, region with country and time zone
+  Settings › Language & region: language, region with country and time zone
   as pick lists and formats with preview, plus section tabs. Each format is a
   pick list with "Automatic" first (the region's format, without a region the
   language's); a new country resets them to it. Values in `#lib/language.ts`;

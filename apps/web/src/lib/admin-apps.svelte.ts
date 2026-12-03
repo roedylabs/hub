@@ -49,7 +49,8 @@ export type UrlError = 'required' | 'invalid';
 /** First path segments the hub keeps (`RESERVED_SLUGS` of the contract crate). */
 export const RESERVED_SLUGS: readonly string[] = [
   'login',
-  'account',
+  'settings',
+  'confirm-email',
   'admin',
   'setup',
   'invite',
@@ -61,6 +62,7 @@ export const RESERVED_SLUGS: readonly string[] = [
   '_hub',
   'favicon.ico',
   'robots.txt',
+  'account',
   'apps',
   'auth',
   'branding',
@@ -69,7 +71,6 @@ export const RESERVED_SLUGS: readonly string[] = [
   'hub',
   'logout',
   'oauth',
-  'settings',
   'static',
 ];
 

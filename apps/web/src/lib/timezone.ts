@@ -1,5 +1,5 @@
 /**
- * Time zones of Account › Language & region: the choices with their names
+ * Time zones of Settings › Language & region: the choices with their names
  * ("Berlin, Vienna, Zurich") and abbreviations ("CET", "GMT+9").
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/timezone.ts`) with the names

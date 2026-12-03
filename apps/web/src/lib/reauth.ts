@@ -1,7 +1,7 @@
 /**
  * Server responses to checking password and code in an existing session:
  * change password, add and remove an authenticator app, new recovery codes
- * (Account › Security) and a new email address (Account › Profile). The
+ * (Settings › Security) and a new email address (Settings › Profile). The
  * server checks the password before the code (`api::me::Reauth`); a wrong
  * password clears only the password, a wrong or already used code only the
  * code, and during a lockout (429 `rate_limited` with `retry_after`) the

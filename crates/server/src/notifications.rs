@@ -379,7 +379,7 @@ pub fn account_needs_sign_in(
             &[("email", &account.email)],
         )
     });
-    let link = format!("/account/accounts/{account_id}");
+    let link = format!("/settings/accounts/{account_id}");
     hub(
         conn,
         user_id,
@@ -420,7 +420,7 @@ pub fn account_quota(
             &[("email", &account.email), ("percent", &now)],
         )
     });
-    let link = format!("/account/accounts/{}", account.id);
+    let link = format!("/settings/accounts/{}", account.id);
     hub(
         conn,
         &account.user_id,
@@ -516,7 +516,7 @@ mod tests {
                 HubTopic::Accounts,
                 &title,
                 None,
-                Some("/account")
+                Some("/settings")
             )
             .unwrap()
         );

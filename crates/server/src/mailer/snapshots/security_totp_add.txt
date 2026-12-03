@@ -8,7 +8,7 @@ Device: Safari on iPhone
 IP address: 198.51.x.x
 
 Wasn’t this you? Remove the app, change your password, and sign out all other devices:
-https://hub.example.com/account/security
+https://hub.example.com/settings/security
 
 You receive this message whenever your multi-factor authentication changes.
 

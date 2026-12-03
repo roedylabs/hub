@@ -1,6 +1,6 @@
 /**
  * Password policy shared with the backend (`auth::password`): setup, sign-in
- * ("Set new password"), invitation and Account › Security. Case and character
+ * ("Set new password"), invitation and Settings › Security. Case and character
  * classes follow the Unicode properties `Lowercase` and `Uppercase`, not just
  * ASCII letters.
  *
@@ -14,7 +14,7 @@ export interface PasswordRule {
   id: PasswordRuleId;
   /** Label of the chip. */
   label: () => string;
-  /** Message when the rule is not met (sign-in, Account › Security). */
+  /** Message when the rule is not met (sign-in, Settings › Security). */
   error: () => string;
   test: (value: string) => boolean;
 }

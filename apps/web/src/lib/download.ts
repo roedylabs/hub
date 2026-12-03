@@ -1,6 +1,6 @@
 /**
  * Files to download: the recovery codes of the setup, the invitation and
- * Account › Security.
+ * Settings › Security.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/download.ts`) without the
  * developer log.

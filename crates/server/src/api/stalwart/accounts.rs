@@ -131,7 +131,7 @@ const SIGN_IN_VALID: Duration = Duration::from_secs(10 * 60);
 /// Longest `return_to`.
 const MAX_RETURN_TO: usize = 2048;
 /// Where the browser goes after the sign-in when the page names nothing.
-const DEFAULT_RETURN_TO: &str = "/account/accounts";
+const DEFAULT_RETURN_TO: &str = "/settings/accounts";
 
 pub fn routes() -> Router<AppState> {
     Router::new()

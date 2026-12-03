@@ -337,7 +337,7 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
                         ),
                     )
                 },
-                "/account/profile",
+                "/settings/profile",
             )?;
         }
         let open = email_changes::open(&tx, &user.id)?

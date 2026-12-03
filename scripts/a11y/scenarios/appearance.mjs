@@ -1,4 +1,4 @@
-// Account › Appearance: defaults, a custom accent, the accent locked by the branding and the colour editor open.
+// Settings › Appearance: defaults, a custom accent, the accent locked by the branding and the colour editor open.
 export default ({ mock, CONFIG, BRANDING }) => {
   const settings = (patch) => ({
     'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null, accent: null, ...patch } } },

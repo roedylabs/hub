@@ -1,5 +1,5 @@
 /**
- * axe-core over Account › General (defaults, everything switched, German),
+ * axe-core over Settings › General (defaults, everything switched, German),
  * desktop and mobile, in the light and the dark theme. Colour contrast is
  * left to the browser audit.
  */

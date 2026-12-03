@@ -614,7 +614,7 @@ async fn security_goes_out_at_once_also_in_quiet_hours() {
                 HubTopic::Security,
                 &title,
                 None,
-                Some("/account/security"),
+                Some("/settings/security"),
             )
             .unwrap())
         })
@@ -626,7 +626,7 @@ async fn security_goes_out_at_once_also_in_quiet_hours() {
     assert_eq!(received.len(), 1);
     assert_eq!(received[0].headers["urgency"], "high");
     let message = browser.read(&received[0].body);
-    assert_eq!(message["data"]["url"], "/account/security");
+    assert_eq!(message["data"]["url"], "/settings/security");
     // The security notices have their own mails: no email queued.
     assert_eq!(hub.env.count("notification_deliveries").await, 0);
 }

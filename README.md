@@ -23,7 +23,7 @@ Apps keep working on their own without the hub. How an app connects to the hub i
 ## How it works
 
 ```text
-Browser ──HTTPS──► roedy-hub ─┬─ /, /login, /account, /admin, /api/v1   (the hub itself)
+Browser ──HTTPS──► roedy-hub ─┬─ /, /login, /settings, /admin, /api/v1   (the hub itself)
                               ├─ /mail/…      ──► roedy-mail      (+ signed identity)
                               └─ /contacts/…  ──► roedy-contacts
 ```

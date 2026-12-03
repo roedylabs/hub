@@ -1,5 +1,5 @@
 <!--
-  Account › Appearance: colour scheme, accent colour (five named ones and
+  Settings › Appearance: colour scheme, accent colour (five named ones and
   "More" for a custom colour from the shared colour editor; locked if the
   branding sets it, `userAccent: false`), font size and animations, and
   density, with section tabs; the apps follow through the shared settings. Values in

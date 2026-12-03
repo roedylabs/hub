@@ -7,7 +7,7 @@ Location: Hamburg, Germany
 Time: Today, 15:57
 
 Wasn’t this you? Sign out the device and change your password:
-https://hub.example.com/account/security
+https://hub.example.com/settings/security
 
 --
 Example Ltd · support@example.com

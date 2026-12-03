@@ -1,5 +1,5 @@
 <!--
-  Account › General: behaviour (ask before deleting, undo delay, keyboard
+  Settings › General: behaviour (ask before deleting, undo delay, keyboard
   shortcuts – the last only on the desktop, single keys do not exist on
   mobile) and developer mode, with section tabs. They apply in the hub and in
   every app (the shared settings). Values in `#lib/general.ts`; saved at once
