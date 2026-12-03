@@ -263,6 +263,9 @@ export class ProfilePage {
     this.nameDraft = null;
     this.closeEmail();
     this.pendErr = null;
+    // Its colours not sent yet go too: the server would refuse them now (409 `account_mismatch`), and the page shows
+    // the account's colour from the server when it loads that account again.
+    this.#colorQueue = this.#colorQueue.filter((c) => c.owner === id);
     // Nothing of the previous account's security stays: its apps, codes and devices.
     this.apps = null;
     this.codesLeft = null;
@@ -609,8 +612,6 @@ export class ProfilePage {
       await this.#sendColors();
     } finally {
       this.#colorSending = false;
-      // Nothing on its way: the next choice starts from the colour the account has then.
-      this.#colorSaved = {};
     }
   }
 
@@ -629,6 +630,8 @@ export class ProfilePage {
         this.#showColor(owner, this.#colorSaved[owner] ?? null);
         if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
       }
+      // Nothing of this account on its way any more: its next choice starts from the colour it has then.
+      if (!this.#newerColor(owner)) delete this.#colorSaved[owner];
     }
   }
 
