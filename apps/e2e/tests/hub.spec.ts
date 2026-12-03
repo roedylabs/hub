@@ -726,13 +726,13 @@ test('Stalwart servers, accounts, the return from the sign-in and “No account 
   await state(page, 'Sign-in not recognized', 'return from an unknown sign-in');
   await expect(page).toHaveURL(`${env.url}/oauth/callback`);
   await button(page, 'Back').click();
-  await expect(page).toHaveURL(`${env.url}/account/accounts`);
+  await expect(page).toHaveURL(`${env.url}/settings/accounts`);
 
   // "No account yet" for the example app leads to the form with the same `next`.
   await page.goto('/settings/no-account?next=%2Fexample%2F');
   await state(page, 'Connect your first email account', 'no account yet');
   await button(page, /Add account/).click();
-  await expect(page).toHaveURL(`${env.url}/account/accounts/new?next=%2Fexample%2F`);
+  await expect(page).toHaveURL(`${env.url}/settings/accounts/new?next=%2Fexample%2F`);
 });
 
 // Each page state once more in every view and theme (the flows above run in one each).
