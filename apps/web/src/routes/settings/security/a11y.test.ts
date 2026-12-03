@@ -1,20 +1,22 @@
 /**
- * axe-core over Account › Security in every state of the page (loaded with
- * and without an authenticator app, loading failed, adding an app with QR
- * code and an error, removing the last app, new recovery codes shown, the
- * form for new codes with an error, a password error), desktop and mobile, in
- * the light and the dark theme. Colour contrast is left to the browser audit
- * (`scripts/a11y/scenarios/security.mjs`).
+ * axe-core over Settings › Security in its main states (loaded with and
+ * without an authenticator app, loading failed, adding an app with an error,
+ * setup replaced in another window, removing the last app, new recovery
+ * codes shown, new codes with a lockout, the password form with errors),
+ * desktop and mobile, in the light and the dark theme. Colour contrast is
+ * left to the browser audit (`scripts/a11y/scenarios/security.mjs`).
  */
-import { fireEvent, type RenderResult } from '@testing-library/svelte';
+import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { violations } from '@roedy/ui/testing';
 import type { MfaOverview } from '#lib/security.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
-import { violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
+// The stand-in is imported lazily: the page loads `$app/state` before it.
+vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
 afterEach(() => {
   delete document.documentElement.dataset.mode;
@@ -26,7 +28,7 @@ const MFA: MfaOverview = {
   recovery: { total: 10, unused: 9, created_at: '2026-10-01T09:00:00Z' },
 };
 const NO_MFA: MfaOverview = { devices: [], recovery: null };
-const CODES = Array.from({ length: 10 }, (_, i) => `K7PX-${String(4000 + i * 137).slice(0, 4)}`);
+const CODES = Array.from({ length: 10 }, (_, i) => `K7PX-${String(1000 + i)}`);
 const SESSIONS = [
   {
     id: 's0',
@@ -55,25 +57,45 @@ const ENROLL = {
   uri: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP',
 };
 
-type View = RenderResult<never>;
+type View = ReturnType<typeof renderSignedIn>;
 
 interface State {
   name: string;
   mfa?: MfaOverview;
   api?: ApiRoutes;
-  prepare?: (view: View) => Promise<void>;
+  prepare?: (view: View) => Promise<unknown>;
 }
 
-const input = (view: View, label: string, n: number, value: string) =>
-  fireEvent.input(view.getAllByLabelText(label)[n] as HTMLElement, { target: { value } });
+const input = (view: View, label: string, value: string) =>
+  fireEvent.input(view.getByLabelText(label), { target: { value } });
+const click = (view: View, name: string) => fireEvent.click(view.getByRole('button', { name }));
+const loaded = (view: View) => view.findByText('Safari on iPhone');
+
+async function addApp(view: View) {
+  await loaded(view);
+  await fireEvent.click(view.getByRole('link', { name: 'Add authenticator app' }));
+  await view.findByRole('img', { name: 'QR code for the authenticator app' });
+  await input(view, 'Name', 'Phone');
+  await input(view, 'Current password', 'Secret-123');
+  await input(view, 'Code from the new app', '123456');
+  await click(view, 'Add');
+}
+
+async function newCodes(view: View) {
+  await loaded(view);
+  await click(view, 'Generate new codes');
+  await input(view, 'Current password', 'Secret-123');
+  await input(view, 'One-time code', '123456');
+  await click(view, 'Generate new codes');
+}
 
 const STATES: State[] = [
-  { name: 'with an app', prepare: (view) => view.findByText('Safari on iPhone').then(() => {}) },
-  { name: 'without an app', mfa: NO_MFA, prepare: (view) => view.findByText('Safari on iPhone').then(() => {}) },
+  { name: 'with an app', prepare: loaded },
+  { name: 'without an app', mfa: NO_MFA, prepare: loaded },
   {
     name: 'loading failed',
     api: { 'GET auth/totp/devices': [{ status: 500, body: {} }] },
-    prepare: (view) => view.findByRole('button', { name: 'Try again' }).then(() => {}),
+    prepare: (view) => view.findByRole('button', { name: 'Try again' }),
   },
   {
     name: 'adding an app with an error',
@@ -83,12 +105,7 @@ const STATES: State[] = [
       'POST auth/totp/devices/confirm': [{ status: 422, body: { error: 'invalid_code' } }],
     },
     prepare: async (view) => {
-      await view.findByText('Safari on iPhone');
-      await fireEvent.click(view.getByRole('button', { name: 'Add authenticator app' }));
-      await view.findByRole('img', { name: 'QR code for the authenticator app' });
-      await input(view, 'Current password', 1, 'Secret-123');
-      await input(view, 'Verification code', 0, '123456');
-      await fireEvent.click(view.getByRole('button', { name: 'Add' }));
+      await addApp(view);
       await view.findByText('That code isn’t right. Enter the current code from the new app.');
     },
   },
@@ -100,37 +117,22 @@ const STATES: State[] = [
       'POST auth/totp/devices/confirm': [{ status: 404, body: { error: 'not_found' } }],
     },
     prepare: async (view) => {
-      await view.findByText('Safari on iPhone');
-      await fireEvent.click(view.getByRole('button', { name: 'Add authenticator app' }));
-      await view.findByRole('img', { name: 'QR code for the authenticator app' });
-      await fireEvent.input(view.getByPlaceholderText('e.g. iPhone'), {
-        target: { value: `Lap${String.fromCodePoint(0x200b)}top` },
-      });
-      await fireEvent.click(view.getByRole('button', { name: 'Add' }));
-      await view.findByText('The name contains invalid characters.');
-      await fireEvent.input(view.getByPlaceholderText('e.g. iPhone'), { target: { value: 'Laptop' } });
-      await input(view, 'Current password', 1, 'Secret-123');
-      await input(view, 'Verification code', 0, '123456');
-      await fireEvent.click(view.getByRole('button', { name: 'Add' }));
+      await addApp(view);
       await view.findByRole('button', { name: 'Start over' });
     },
   },
   {
     name: 'removing the last app',
     prepare: async (view) => {
-      await view.findByText('Safari on iPhone');
-      await fireEvent.click(view.getByRole('button', { name: 'Remove iPhone' }));
+      await loaded(view);
+      await click(view, 'Remove “iPhone”');
     },
   },
   {
     name: 'new recovery codes shown',
     api: { 'POST auth/recovery-codes': [{ body: { ...MFA, recovery_codes: CODES } }] },
     prepare: async (view) => {
-      await view.findByText('Safari on iPhone');
-      await fireEvent.click(view.getByRole('button', { name: 'Generate new codes' }));
-      await input(view, 'Current password', 1, 'Secret-123');
-      await input(view, 'Verification code', 1, '123456');
-      await fireEvent.click(view.getAllByRole('button', { name: /^Generate/ }).at(-1) as HTMLElement);
+      await newCodes(view);
       await view.findByRole('list', { name: 'Recovery codes' });
     },
   },
@@ -138,24 +140,18 @@ const STATES: State[] = [
     name: 'new codes with a lockout',
     api: { 'POST auth/recovery-codes': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }] },
     prepare: async (view) => {
-      await view.findByText('Safari on iPhone');
-      await fireEvent.click(view.getByRole('button', { name: 'Generate new codes' }));
-      await input(view, 'Current password', 1, 'Secret-123');
-      await input(view, 'Verification code', 1, '123456');
-      await fireEvent.click(view.getAllByRole('button', { name: /^Generate/ }).at(-1) as HTMLElement);
+      await newCodes(view);
       await view.findByText('Too many failed attempts. Try again in 15 minutes.');
     },
   },
   {
-    name: 'password error',
-    mfa: NO_MFA,
+    name: 'password form with errors',
     prepare: async (view) => {
-      await view.findByText('Safari on iPhone');
-      await input(view, 'Current password', 0, 'Old-Password1');
-      await input(view, 'New password', 0, 'short');
-      await input(view, 'Confirm new password', 0, 'short');
-      await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
-      await view.findByText('The new password must be at least 10 characters long.');
+      await loaded(view);
+      await click(view, 'Change password');
+      await input(view, 'New password', 'short');
+      await click(view, 'Change password');
+      await view.findByText('The new password doesn’t meet every rule yet.');
     },
   },
 ];
@@ -171,16 +167,18 @@ describe('Security page accessibility', () => {
           const mfa = state.mfa ?? MFA;
           const view = renderSignedIn(Page, {
             role: 'user',
+            path: '/settings/security',
             api: {
               'GET auth/totp/devices': [{ body: mfa }],
               'GET auth/sessions': [
                 { body: { sessions: SESSIONS, place_sources: [{ name: 'DB-IP', url: 'https://db-ip.com' }] } },
               ],
               'GET auth/me': [{ body: { password_changed_at: '2026-10-20T12:00:00Z' } }],
+              'GET auth/log': [{ body: { days: 90, more: false, entries: [] } }],
               // A copy: `mockApi` uses the answers up.
               ...structuredClone(state.api),
             },
-          }) as unknown as View;
+          });
           await state.prepare?.(view);
           expect(await violations(view)).toEqual([]);
         });

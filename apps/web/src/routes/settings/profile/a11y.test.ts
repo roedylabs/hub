@@ -1,17 +1,19 @@
 /**
- * axe-core over every state of Account › Profile (desktop and mobile), each in
- * the light and the dark theme; the colour contrast is left to the browser
- * audit (`scripts/a11y/scenarios/profile.mjs`).
+ * axe-core over the main states of Settings › Profile (desktop and mobile),
+ * each in the light and the dark theme; the colour contrast is left to the
+ * browser audit (`scripts/a11y/scenarios/profile.mjs`).
  */
-import { fireEvent, within } from '@testing-library/svelte';
+import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { violations } from '@roedy/ui/testing';
 import type { ProfileMe } from '#lib/profile.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
-import { violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
+// The stand-in is imported lazily: the page loads `$app/state` before it.
+vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
 const ME: ProfileMe = {
   id: '01JUSER',
@@ -22,9 +24,14 @@ const ME: ProfileMe = {
   password_changed_at: '2026-10-20T10:00:00Z',
   email_change: null,
   sole_admin: false,
+  avatar: { photo: null, color: null },
+  created_at: '2026-01-10T10:00:00Z',
 };
-const USER = { id: ME.id, email: 'alex@example.com', display_name: 'Alex Example', role: 'admin' };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
+const APPS = [
+  { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
+  { id: 't2', name: 'Laptop', created_at: '2026-09-02T10:00:00Z', last_used_at: null },
+];
 
 afterEach(() => {
   resetSignedIn();
@@ -35,19 +42,28 @@ type View = ReturnType<typeof renderSignedIn>;
 type Case = [name: string, show: () => Promise<View>];
 
 function open(me: ProfileMe | null, api: ApiRoutes = {}): View {
-  const first = me ? { body: me } : { status: 500, body: {} };
-  return renderSignedIn(Page, { path: '/settings/profile', api: { 'GET auth/me': [first], ...api } });
+  return renderSignedIn(Page, {
+    path: '/settings/profile',
+    api: {
+      'GET auth/me': [me ? { body: me } : { status: 500, body: {} }],
+      'GET auth/totp/devices': [{ body: { devices: APPS, recovery: { unused: 2 } } }],
+      'GET auth/sessions': [{ body: { sessions: [{}] } }],
+      ...api,
+    },
+  });
 }
 
+async function ready(me: ProfileMe | null = ME, api: ApiRoutes = {}): Promise<View> {
+  const view = open(me, api);
+  await view.findByRole('button', { name: 'Edit display name' });
+  return view;
+}
+
+const input = (view: View, label: string, value: string) =>
+  fireEvent.input(view.getByLabelText(label), { target: { value } });
+
 const STATES: Case[] = [
-  [
-    'ready',
-    async () => {
-      const view = open(ME);
-      await view.findByText('AE');
-      return view;
-    },
-  ],
+  ['ready', () => ready()],
   [
     'load failed',
     async () => {
@@ -57,61 +73,56 @@ const STATES: Case[] = [
     },
   ],
   [
-    'editing with unsaved changes and an error',
+    'editing the name with an error',
     async () => {
-      const view = open(ME);
-      await fireEvent.click(await view.findByRole('button', { name: 'Edit display name' }));
-      await fireEvent.input(view.getByRole('textbox', { name: 'Display name' }), { target: { value: 'Alex R' } });
-      await fireEvent.click(view.getByRole('button', { name: 'Edit Email' }));
-      await fireEvent.input(view.getByRole('textbox', { name: 'Email' }), { target: { value: 'no-at' } });
-      const bar = view.getByRole('region', { name: 'Unsaved changes' });
-      await fireEvent.click(within(bar).getByRole('button', { name: 'Save' }));
-      await view.findByRole('alert');
+      const view = await ready();
+      await fireEvent.click(view.getByRole('button', { name: 'Edit display name' }));
+      await input(view, 'Display name', 'Alex <R>');
+      await fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      await view.findByText('The name contains invalid characters.');
       return view;
     },
   ],
   [
-    'password and code prompt with a message',
+    'email form with errors',
     async () => {
-      const view = open(ME, {
-        'PATCH auth/me': [
-          { body: { status: 'reauth_required', user: USER } },
-          { status: 422, body: { error: 'invalid_password' } },
-        ],
-      });
-      await fireEvent.click(await view.findByRole('button', { name: 'Edit Email' }));
-      const input = view.getByRole('textbox', { name: 'Email' });
-      await fireEvent.input(input, { target: { value: 'new@example.com' } });
-      await fireEvent.keyDown(input, { key: 'Enter' });
-      const group = await view.findByRole('group', { name: 'Confirm email address change' });
-      await fireEvent.input(within(group).getByLabelText('Current password'), { target: { value: 'wrong' } });
-      await fireEvent.input(within(group).getByLabelText('Verification code'), { target: { value: '123456' } });
-      await fireEvent.click(within(group).getByRole('button', { name: 'Send confirmation link' }));
-      await within(group).findByText('The password is incorrect.');
+      const view = await ready(ME, { 'PATCH auth/me': [{ status: 422, body: { error: 'invalid_code' } }] });
+      await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+      await input(view, 'New email address', 'new@example.com');
+      await input(view, 'Repeat new email address', 'new@example.com');
+      await input(view, 'Current password', 'Secret-123');
+      await input(view, 'One-time code', '123456');
+      await fireEvent.click(view.getByRole('button', { name: 'Send confirmation link' }));
+      await view.findByText('That code isn’t right. Enter the current code from “iPhone”.');
       return view;
     },
   ],
   [
     'confirmation pending with a failure',
     async () => {
-      const view = open(
+      const view = await ready(
         { ...ME, email_change: OPEN },
         { 'POST auth/me/email/resend': [{ status: 502, body: { error: 'mail_failed', previous_link_valid: true } }] },
       );
-      const status = await view.findByRole('status');
-      await fireEvent.click(within(status).getByRole('button', { name: 'Resend link' }));
-      await within(status).findByRole('alert');
+      await fireEvent.click(view.getByRole('button', { name: 'Resend link' }));
+      await view.findByRole('alert');
       return view;
     },
   ],
   [
-    'only administrator',
+    'photo refused',
     async () => {
-      const view = open({ ...ME, sole_admin: true });
-      await view.findByRole('link', { name: 'Manage users' });
+      const view = await ready({ ...ME, avatar: { photo: null, color: 'sage' } });
+      const picker = view.container.ownerDocument.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!picker) throw new Error('no file input');
+      const file = new File(['GIF89a'], 'photo.gif', { type: 'image/gif' });
+      Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+      await fireEvent.change(picker);
+      await view.findByRole('alert');
       return view;
     },
   ],
+  ['only administrator', () => ready({ ...ME, sole_admin: true })],
 ];
 
 describe('accessibility (axe)', () => {
