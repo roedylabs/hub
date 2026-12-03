@@ -66,13 +66,25 @@ describe('Settings › Notifications', () => {
     await loaded(view);
   });
 
+  it('says "Saved" only once the server saved the change', async () => {
+    const view = show(sourcesOf(), {
+      'PUT notifications/settings': [{ status: 500, body: {} }],
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
+    });
+    await loaded(view);
+    await fireEvent.click(box(view, 'Bell: Invitations'));
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Couldn’t save the change', error: true }));
+    expect(ui.toast?.text).not.toBe('Saved');
+  });
+
   it('switches a channel of a topic with its check box', async () => {
     const view = show(sourcesOf(), { 'PUT notifications/settings': [{ body: { sources: sourcesOf(false) } }] });
     await loaded(view);
     const invitations = box(view, 'Bell: Invitations');
     await fireEvent.click(invitations);
     expect(invitations).toHaveAttribute('aria-checked', 'false');
-    expect(ui.toast?.text).toBe('Saved');
+    // Once the server saved it.
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
     await vi.waitFor(() => expect(puts(view)).toEqual([{ app: 'calendar', topic: 'invitations', channels: [] }]));
     // A locked channel does not switch.
     await fireEvent.click(box(view, 'Email: Security'));
@@ -104,7 +116,8 @@ describe('Settings › Notifications', () => {
     await loaded(view);
     expect(view.getByRole('status')).toHaveTextContent('Only security notices');
     await fireEvent.click(view.getByRole('button', { name: 'Recommended settings' }));
-    expect(ui.toast?.text).toBe('Recommended settings restored');
+    // Once the server saved it.
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Recommended settings restored'));
     await vi.waitFor(() => expect(puts(view)).toHaveLength(2));
     expect(view.getByRole('status')).toHaveTextContent('You’re in the loop');
   });

@@ -614,6 +614,16 @@ impl Settings {
         fn set<T: DeserializeOwned>(slot: &mut T, value: &Value) -> bool {
             T::deserialize(value).map(|parsed| *slot = parsed).is_ok()
         }
+        /// A time of day among `choices`; anything else leaves `slot` as it is.
+        fn choice(slot: &mut Clock, value: &Value, choices: &[&str]) -> bool {
+            match Clock::deserialize(value) {
+                Ok(clock) if choices.contains(&clock.as_str()) => {
+                    *slot = clock;
+                    true
+                }
+                _ => false,
+            }
+        }
         let mut next = self.clone();
         for (field, value) in changes {
             let n = &mut next;
@@ -637,12 +647,8 @@ impl Settings {
                 "developer" => set(&mut n.developer, value),
                 "email_digest" => set(&mut n.email_digest, value),
                 "quiet_hours" => set(&mut n.quiet_hours, value),
-                "quiet_from" => {
-                    set(&mut n.quiet_from, value) && QUIET_FROM.contains(&n.quiet_from.as_str())
-                }
-                "quiet_to" => {
-                    set(&mut n.quiet_to, value) && QUIET_TO.contains(&n.quiet_to.as_str())
-                }
+                "quiet_from" => choice(&mut n.quiet_from, value, &QUIET_FROM),
+                "quiet_to" => choice(&mut n.quiet_to, value, &QUIET_TO),
                 "quiet_weekend" => set(&mut n.quiet_weekend, value),
                 "bell" => set(&mut n.bell, value),
                 "pause_until" => set(&mut n.pause_until, value),
@@ -1065,6 +1071,14 @@ mod tests {
         assert_eq!(next.quiet_weekend, QuietWeekend::Day);
         assert!(!next.bell);
         assert!(next.pause_until.and_then(|p| p.at()).is_some());
+        // A refused time is not taken over, also where the refusal is only
+        // reported (a stored document read again).
+        let kept = Settings::default().merge(
+            &changes(json!({ "quiet_from": "23:30", "quiet_to": "10:00" })),
+            |_, _| {},
+        );
+        assert_eq!(kept.quiet_from.as_str(), "22:00");
+        assert_eq!(kept.quiet_to.as_str(), "07:00");
         // Only the choices of the page: whole hours, start 20–23, end 6–9.
         for (field, bad) in [
             ("quiet_from", "23:30"),

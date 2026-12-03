@@ -582,8 +582,9 @@ hub cannot be reached, a retry.
 - **Attributes,** all optional: `theme`, `lang` and `align` as for the app
   switcher.
 - **Script interface:** the properties `open` (whether the panel is open)
-  and `unread`, the methods `show()` (open the panel and move the focus
-  into it), `close()` and `refresh()` (fetch the notifications again), and the events `toggle` (does not bubble) when the
+  and `unread`, the methods `show(opener?)` (open the panel and move the focus
+  into it; with an `opener` element, Escape returns the focus there instead of
+  to the bell's button), `close()` and `refresh()` (fetch the notifications again), and the events `toggle` (does not bubble) when the
   panel opens or closes and `change` (bubbles, `detail.unread`) when the
   number of unread notifications changes.
 - **Parts:** `button`, `badge` and `panel`.

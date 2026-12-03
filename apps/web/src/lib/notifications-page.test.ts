@@ -138,6 +138,15 @@ describe('recent notices', () => {
     expect(recent.items).toHaveLength(4);
   });
 
+  it('knows a list it could not read from one that is empty', async () => {
+    mockApi({ 'GET notifications': [{ status: 500, body: {} }, { body: { notifications: [] } }] });
+    const recent = new RecentNotices();
+    await recent.load();
+    expect([recent.loaded, recent.failed]).toEqual([false, true]);
+    await recent.load();
+    expect([recent.loaded, recent.failed, recent.items]).toEqual([true, false, []]);
+  });
+
   it('applies only the latest of two loads', async () => {
     let answer: (a: { body: unknown }) => void = () => {};
     mockApi({
@@ -176,33 +185,40 @@ describe('topics', () => {
     const p = new NotificationSettings();
     await p.load();
     const [security, accounts] = p.sources[0]!.topics;
-    p.toggle(null, security!, 'email');
-    p.toggle(null, accounts!, 'push');
+    void p.toggle(null, security!, 'email');
+    void p.toggle(null, accounts!, 'push');
     expect(accounts!.channels).toEqual(['app', 'email', 'push']);
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
     expect(calls.at(-1)?.body).toEqual({ app: null, topic: 'accounts', channels: ['app', 'email', 'push'] });
   });
 
   it('"Recommended settings" sends only the topics off their defaults', async () => {
+    let first: (reply: { body: unknown }) => void = () => {};
+    // The last answer names a topic as only the server can: the page must show that one.
+    const last = sourcesOf();
+    last[0]!.topics[0]!.name = 'Security (server)';
     const { calls } = mockApi({
       'GET notifications/settings': [{ body: { sources: quiet() } }],
-      'PUT notifications/settings': [{ body: { sources: quiet() } }, { body: { sources: sourcesOf() } }],
+      'PUT notifications/settings': [() => new Promise((resolve) => (first = resolve)), { body: { sources: last } }],
     });
     const p = new NotificationSettings();
     await p.load();
-    p.recommend();
+    const done = p.recommend();
     expect(p.sources.flatMap((s) => s.topics.map((t) => t.channels))).toEqual([
       ['app', 'email'],
       ['app', 'email'],
       ['app'],
     ]);
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    // The first answer (older) does not replace what shows; only the last one does.
+    first({ body: { sources: quiet() } });
+    expect(await done).toBe(true);
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
       { app: null, topic: 'accounts', channels: null },
       { app: 'calendar', topic: 'invitations', channels: null },
     ]);
-    // Only the last answer counts.
-    await vi.waitFor(() => expect(countsOf(p.sources, true).on).toBe(3));
+    expect(p.sources[0]!.topics[0]!.name).toBe('Security (server)');
+    expect(countsOf(p.sources, true).on).toBe(3);
   });
 
   it('after a failed change, toasts and loads again once the queued changes are through', async () => {
@@ -220,14 +236,27 @@ describe('topics', () => {
     });
     const p = new NotificationSettings();
     await p.load();
-    p.toggle(null, p.sources[0]!.topics[1]!, 'app');
-    p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
+    void p.toggle(null, p.sources[0]!.topics[1]!, 'app');
+    void p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
     expect(ui.toast).toMatchObject({ text: 'Couldn’t save the change', error: true });
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(1);
     release();
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
     await vi.waitFor(() => expect(p.sources[1]!.topics[0]!.channels).toEqual([]));
+  });
+
+  it('shows the confirmed channels again when a failed change cannot be read back', async () => {
+    mockApi({
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { status: 500, body: {} }],
+      'PUT notifications/settings': [{ status: 500, body: {} }],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    const before = p.sources[1]!.topics[0]!.channels;
+    const saved = await p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
+    expect(saved).toBe(false);
+    await vi.waitFor(() => expect(p.sources[1]!.topics[0]!.channels).toEqual(before));
   });
 
   it('changes nothing once the page is left', async () => {

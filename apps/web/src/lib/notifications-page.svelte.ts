@@ -129,6 +129,8 @@ export class RecentNotices {
   items = $state<BellItem[]>([]);
   unread = $state(0);
   loaded = $state(false);
+  /** The list could not be read (and none was read before). */
+  failed = $state(false);
   #seq = 0;
 
   async load(): Promise<void> {
@@ -139,8 +141,10 @@ export class RecentNotices {
       this.items = list.items.slice(0, 4);
       this.unread = list.unread;
       this.loaded = true;
+      this.failed = false;
     } catch {
-      // Left as it was: the card is a glance, the bell itself has the list.
+      // A list read before stays: the card is a glance, the bell itself has the list.
+      if (seq === this.#seq && !this.loaded) this.failed = true;
     }
   }
 }

@@ -71,8 +71,12 @@
   const h12 = $derived(uiSettings().timeFormat() === '12h');
   const hm = (t: string) => clockLabel(t, h12);
 
-  // "Now", again when a pause runs out.
+  // "Now", once a minute for the relative times and again when a pause runs out.
   let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 60_000);
+    return () => clearInterval(timer);
+  });
   const until = $derived(pausedUntil(v.pause_until, now));
   $effect(() => {
     if (until === null) return;
@@ -81,11 +85,23 @@
   });
   const paused = $derived(until === null ? '' : pauseText(until, now, tz));
 
+  /** When the digest arrives: 07:00, or the end of quiet hours that still run then (the server's schedule). */
+  const digestAt = $derived(v.quiet_hours && quietAt(v.quiet_from, v.quiet_to, '07:00') ? v.quiet_to : '07:00');
+  /** The choices of a quiet-hour time; a stored one outside them (from before they were fixed) shows too, first. */
+  function quietChoices(choices: readonly string[], now: string) {
+    return [...(choices.includes(now) ? [] : [now]), ...choices].map((t) => ({ value: t, label: hm(t) }));
+  }
+  /** Whether `t` lies within quiet hours from `from` to `to` (also across midnight; the end belongs to them no more). */
+  function quietAt(from: string, to: string, t: string): boolean {
+    if (from === to) return false;
+    return from < to ? from <= t && t < to : t >= from || t < to;
+  }
   const bellOn = $derived(v.bell);
   const counts = $derived(countsOf(p.sources, bellOn));
   const tone = $derived(toneOf(until !== null, bellOn, counts));
 
   let pauseOpen = $state(false);
+  let recommending = $state(false);
   let pauseFor = $state<PauseFor>('1');
 
   onMount(() => {
@@ -96,12 +112,8 @@
     if (user) push.resume(user).catch(() => {});
     // A new count from the hub's live stream (shared with the bell; also on the phone, where no bell is mounted):
     // the newest notices again.
-    let first = true;
-    const unsubscribe = subscribe(() => {
-      if (first) first = false;
-      else void recent.load();
-    });
-    return unsubscribe;
+    // Every event, the first too: a stream the header opened before does not repeat its count for this page.
+    return subscribe(() => void recent.load());
   });
   onDestroy(() => p.dispose());
 
@@ -131,14 +143,22 @@
 
   function resume() {
     set({ pause_until: null }, m.nt_resumed(), 'ti-bell-ringing');
+    // "Resume" goes with the pause: the focus moves to "Pause" in its place.
+    focusSoon('st-b-pause');
   }
 
-  /** "Open the bell": the header's; on the phone (no header) one only for this, gone once it closes. */
-  type Bell = HTMLElement & { show(): void; open: boolean };
-  function openBell() {
+  /**
+   * "Open the bell": the header's; on the phone (no header) one only for this, gone once it closes or the page goes.
+   * Closing it returns the focus to "Open the bell".
+   */
+  type Bell = HTMLElement & { show(opener?: HTMLElement): void; open: boolean };
+  let pageBell: Bell | null = null;
+  onDestroy(() => pageBell?.remove());
+  function openBell(event: MouseEvent) {
+    const opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
     const there = document.querySelector<Bell>('header roedy-notification-bell');
     if (there) {
-      there.show();
+      there.show(opener);
       return;
     }
     const bell = document.createElement('roedy-notification-bell') as Bell;
@@ -148,10 +168,12 @@
     bell.addEventListener('toggle', () => {
       if (bell.open) return;
       bell.remove();
+      if (pageBell === bell) pageBell = null;
       focusSoon('st-b-bell', 0);
     });
+    pageBell = bell;
     document.body.append(bell);
-    bell.show();
+    bell.show(opener);
   }
 
   // ---- The tables ----
@@ -286,7 +308,10 @@
         : tone === 'pause'
           ? m.nt_paused_text()
           : tone === 'off'
-            ? m.nt_off_text({ addr })
+            ? // Push does not depend on the bell: named when this browser gets it.
+              counts.push > 0 && push.status === 'active'
+              ? m.nt_off_text_push({ addr })
+              : m.nt_off_text({ addr })
             : m.nt_min_text()}
       tile={tone === 'ok'
         ? { icon: 'ti-bell-ringing', bg: 'var(--acc)', fg: 'var(--accink)' }
@@ -331,10 +356,14 @@
             label={m.nt_defaults()}
             tone="primary"
             icon="ti-restore"
+            busy={recommending}
             {isMobile}
-            onclick={() => {
-              p.recommend();
-              ui.toasts.show(m.nt_defaults_done(), 'ti-restore');
+            onclick={async () => {
+              // The page shows the defaults at once; "restored" once the server saved every one.
+              recommending = true;
+              const saved = await p.recommend();
+              recommending = false;
+              if (saved) ui.toasts.show(m.nt_defaults_done(), 'ti-restore');
             }}
           />
         {/if}
@@ -411,8 +440,8 @@
           value={v.email_digest}
           options={[
             { value: 'instant', label: m.nt_digest_instant() },
-            { value: 'daily', label: m.nt_digest_daily({ t: hm('07:00') }) },
-            { value: 'weekly', label: m.nt_digest_weekly({ t: hm('07:00') }) },
+            { value: 'daily', label: m.nt_digest_daily({ t: hm(digestAt) }) },
+            { value: 'weekly', label: m.nt_digest_weekly({ t: hm(digestAt) }) },
           ]}
           onchange={(k: string) => set({ email_digest: k as Settings['email_digest'] })}
         />
@@ -580,14 +609,14 @@
           id="st-c-qfrom"
           label={m.nt_quiet_from()}
           value={v.quiet_from}
-          options={QUIET_FROM.map((t) => ({ value: t, label: hm(t) }))}
+          options={quietChoices(QUIET_FROM, v.quiet_from)}
           onchange={(k: string) => set({ quiet_from: k })}
         />
         <SettingsChoices
           id="st-c-qto"
           label={m.nt_quiet_to()}
           value={v.quiet_to}
-          options={QUIET_TO.map((t) => ({ value: t, label: hm(t) }))}
+          options={quietChoices(QUIET_TO, v.quiet_to)}
           onchange={(k: string) => set({ quiet_to: k })}
         />
         <SettingsChoices
@@ -665,8 +694,10 @@
                   title={lock ? m.nt_locked() : undefined}
                   onclick={() => {
                     if (dis) return;
-                    p.toggle(t.slug, topic, c.ch);
-                    ui.toasts.show(m.nt_saved());
+                    // The box changes at once; "Saved" once the server has it (a failure reports itself).
+                    void p.toggle(t.slug, topic, c.ch).then((saved) => {
+                      if (saved) ui.toasts.show(m.nt_saved());
+                    });
                   }}
                 >
                   <span class="box" aria-hidden="true"><Icon name={lock ? 'ti-lock' : 'ti-check'} /></span>
@@ -731,14 +762,26 @@
         {isMobile}
       />
     {:else}
-      <SettingsRow
-        id="recnone"
-        first
-        label={m.nt_recent_none()}
-        desc={m.nt_recent_none_desc()}
-        tile={{ icon: 'ti-bell-check' }}
-        {isMobile}
-      />
+      <!-- "No notices" only after an answer; a failed read says so, "Open the bell" stays. -->
+      {#if recent.loaded}
+        <SettingsRow
+          id="recnone"
+          first
+          label={m.nt_recent_none()}
+          desc={m.nt_recent_none_desc()}
+          tile={{ icon: 'ti-bell-check' }}
+          {isMobile}
+        />
+      {:else if recent.failed}
+        <SettingsRow
+          id="recfailed"
+          first
+          label={m.nt_recent_failed()}
+          desc={m.nt_recent_failed_desc()}
+          tile={{ icon: 'ti-cloud-off' }}
+          {isMobile}
+        />
+      {/if}
     {/each}
   </SettingsCard>
 {/snippet}
