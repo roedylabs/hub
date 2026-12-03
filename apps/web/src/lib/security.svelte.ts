@@ -1,5 +1,6 @@
 /**
- * Account › Security against the API: change password (`PUT auth/password`),
+ * Settings › Security (canvas "Settings › Account", artboard "Security")
+ * against the API: change password (`PUT auth/password`),
  * add and remove authenticator apps (`auth/totp/devices`), new recovery codes
  * (`POST auth/recovery-codes`) and signed-in devices (`auth/sessions`).
  *
@@ -26,20 +27,7 @@
  * language); with the credit for the places from GeoIP.
  */
 import { SvelteSet } from 'svelte/reactivity';
-import {
-  ago,
-  api,
-  failText,
-  fieldsOf,
-  type IconName,
-  isApiError,
-  type KeyInput,
-  loadFailText,
-  Loading,
-  retryAfter,
-  ui,
-  waitText,
-} from '@roedy/ui';
+import { api, failText, fieldsOf, isApiError, loadFailText, Loading, retryAfter, ui, waitText } from '@roedy/ui';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
 import { intlLocale } from '#lib/locale.ts';
@@ -48,6 +36,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { PW_RULES, tooLong, type PasswordRuleId } from '#lib/password.ts';
 import { placeSources, type PlaceSource } from '#lib/place-source.ts';
 import { qrSymbol, type QrSymbol } from '#lib/qr.ts';
+import type { LogEntry, LogResponse } from '#lib/own-log.svelte.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -108,6 +97,17 @@ interface Enrollment {
 /** Add or remove an app. */
 export type TotpMode = 'setup' | 'off';
 
+/** Errors of a form, by field. */
+export interface FieldErrors {
+  /** New password, its repetition, current password, code, an app's name, a password field. */
+  nw?: string | undefined;
+  nw2?: string | undefined;
+  cur?: string | undefined;
+  code?: string | undefined;
+  name?: string | undefined;
+  pw?: string | undefined;
+}
+
 /** Maximum length of an app's name as in the backend (`MAX_NAME` in `api::mfa`). */
 export const MAX_APP_NAME = 64;
 
@@ -119,13 +119,6 @@ export const MAX_APP_NAME = 64;
  * too. The server (`api::mfa::check_name`) stays the fallback.
  */
 const APP_NAME_BAD = /[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
-
-/** Time from the API in ms; now without a valid value. */
-function ms(value: string | null | undefined, now: number): number {
-  const t = value ? Date.parse(value) : NaN;
-  return Number.isNaN(t) ? now : t;
-}
-
 /** Date in the language of the interface ("1 Oct 2026", "01.10.2026"). */
 export function securityDate(t: number, timeZone?: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', ...(timeZone ? { timeZone } : {}) }).format(t);
@@ -155,14 +148,19 @@ export class SecurityPage {
   /** Sessions whose sign-out is on its way (hidden). */
   readonly hidden = new SvelteSet<string>();
 
+  /** The app the code of a form comes from (ID); `null`: the one used last. */
+  codeApp = $state<string | null>(null);
+
   // Change password
+  /** The form is open in the password's tile. */
+  pwOpen = $state(false);
+  /** Changed on this page just now: the tile says so. */
+  pwNow = $state(false);
   pwCur = $state('');
   pwOtp = $state('');
   pwNew = $state('');
   pwConf = $state('');
-  pwShowCur = $state(false);
-  pwShowNew = $state(false);
-  pwErr = $state<string | null>(null);
+  pwErr = $state<FieldErrors>({});
   pwBusy = $state(false);
 
   // Add or remove an authenticator app
@@ -172,9 +170,8 @@ export class SecurityPage {
   tName = $state('');
   tPw = $state('');
   tCode = $state('');
-  tErr = $state<string | null>(null);
-  /** Name of the app with invisible characters or too long (`fields.name`). */
-  tNameErr = $state<string | null>(null);
+  /** Errors by field: `name`, `pw`, `code`. */
+  tErr = $state<FieldErrors>({});
   /** Enrolment restarted in another window or expired: "Start over". */
   tStale = $state(false);
   tBusy = $state(false);
@@ -186,8 +183,14 @@ export class SecurityPage {
   rcForm = $state(false);
   rcPw = $state('');
   rcCode = $state('');
-  rcErr = $state<string | null>(null);
+  rcErr = $state<FieldErrors>({});
   rcBusy = $state(false);
+  /** Too many wrong codes (429): "Generate" stays greyed out with the wait in its sentence. */
+  rcLocked = $state<string | null>(null);
+
+  /** "Sign out all other devices": the confirmation is open. */
+  outAsk = $state(false);
+  outBusy = $state(false);
 
   #seq = 0;
   #enrollSeq = 0;
@@ -198,6 +201,8 @@ export class SecurityPage {
    * `#rcSeq`, which closing the form also advances.
    */
   #offSeq = 0;
+  /** Ends the lock of "Generate" (`rcLocked`) when the server's wait is over. */
+  #rcUnlock: ReturnType<typeof setTimeout> | undefined;
   /** Counts changes confirmed by the server: a load that started before one does not apply. */
   #changes = 0;
   #disposed = false;
@@ -211,8 +216,27 @@ export class SecurityPage {
     return this.devices.length > 0;
   }
 
-  get pwReady(): boolean {
-    return !!(this.pwCur && this.pwNew && this.pwConf && (!this.mfa || this.pwOtp));
+  /** The app a code is expected from: the chosen one, otherwise the one used last. */
+  get codeAppId(): string | null {
+    if (this.codeApp && this.devices.some((d) => d.id === this.codeApp)) return this.codeApp;
+    const last = [...this.devices].sort((a, b) => (b.last_used_at ?? '').localeCompare(a.last_used_at ?? ''))[0];
+    return last?.id ?? null;
+  }
+
+  /** Name of the app a wrong code was checked against. */
+  #codeAppName(): string {
+    return this.devices.find((d) => d.id === this.codeAppId)?.name ?? '';
+  }
+
+  /** `code_app` for a request that checks a code. */
+  #codeAppBody(): { code_app?: string } {
+    const id = this.codeAppId;
+    return id ? { code_app: id } : {};
+  }
+
+  /** A wrong code names the app it was checked against (`name`: the app chosen when the request started). */
+  #codeText(reauth: ReauthError, error: unknown, name: string): string {
+    return isApiError(error, 422, 'invalid_code') && name ? m.sec_code_wrong_app({ name }) : reauth.text;
   }
 
   /** Loads apps, codes, devices and the last password change; after the first load the page stays as it is on an error. */
@@ -241,6 +265,7 @@ export class SecurityPage {
       this.placeSources = placeSources(list.place_sources);
       this.changedAt = me.password_changed_at ?? null;
       this.status = 'ready';
+      void this.#loadActivity();
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
       if (isApiError(error, 401)) void session.refreshUser().catch(() => {});
@@ -262,6 +287,7 @@ export class SecurityPage {
   /** Leave the page: late responses change nothing any more. */
   dispose(): void {
     this.#disposed = true;
+    clearTimeout(this.#rcUnlock);
     this.#seq++;
     this.#enrollSeq++;
     this.#rcSeq++;
@@ -269,61 +295,88 @@ export class SecurityPage {
 
   // ---- Change password ----
 
+  /** Counts the password forms opened and closed: a late answer touches only the form it was sent from. */
+  #pwForm = 0;
+
+  openPassword(): void {
+    this.#pwForm++;
+    this.pwOpen = true;
+    this.pwErr = {};
+  }
+
+  cancelPassword(): void {
+    this.#pwForm++;
+    this.pwOpen = false;
+    this.pwCur = this.pwNew = this.pwConf = this.pwOtp = '';
+    this.pwErr = {};
+  }
+
   setPw(field: 'pwCur' | 'pwNew' | 'pwConf', value: string): void {
     this[field] = value;
-    this.pwErr = null;
+    const key = ({ pwCur: 'cur', pwNew: 'nw', pwConf: 'nw2' } as const)[field];
+    if (this.pwErr[key]) this.pwErr = { ...this.pwErr, [key]: undefined };
   }
 
   setPwOtp(value: string): void {
     this.pwOtp = formatOtp(value);
-    this.pwErr = null;
+    if (this.pwErr.code) this.pwErr = { ...this.pwErr, code: undefined };
   }
 
   async changePassword(): Promise<void> {
-    if (!this.pwReady || this.pwBusy) return;
+    if (this.pwBusy) return;
+    const errors: FieldErrors = {};
     const broken = PW_RULES.find((rule) => !rule.test(this.pwNew));
-    if (broken) {
-      this.pwErr = broken.error();
-      return;
-    }
-    if (tooLong(this.pwNew)) {
-      this.pwErr = m.password_too_long();
-      return;
-    }
-    if (this.pwNew !== this.pwConf) {
-      this.pwErr = m.security_pw_mismatch();
-      return;
-    }
+    if (broken) errors.nw = m.sec_pw_rules();
+    else if (tooLong(this.pwNew)) errors.nw = m.password_too_long();
+    else if (this.pwNew !== this.pwConf) errors.nw2 = m.sec_pw_mismatch();
+    if (!this.pwCur) errors.cur = m.sec_pw_empty();
     const mfa = this.mfa;
-    if (mfa && this.pwOtp.length !== CODE_LENGTH) {
-      this.pwErr = m.reauth_code_short();
+    if (mfa && this.pwOtp.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    if (Object.keys(errors).length) {
+      this.pwErr = errors;
       return;
     }
     this.pwBusy = true;
+    const appName = this.#codeAppName();
+    const form = this.#pwForm;
     try {
-      const body = { current_password: this.pwCur, new_password: this.pwNew, ...(mfa ? { code: this.pwOtp } : {}) };
+      const body = {
+        current_password: this.pwCur,
+        new_password: this.pwNew,
+        ...(mfa ? { code: this.pwOtp, ...this.#codeAppBody() } : {}),
+      };
       const res = await api<{ password_changed_at: string; sessions_ended: number }>('PUT', 'auth/password', body);
       if (this.#disposed) return;
-      this.pwCur = this.pwNew = this.pwConf = this.pwOtp = '';
-      this.pwShowCur = this.pwShowNew = false;
-      this.pwErr = null;
+      // The form it was sent from closes; one opened again meanwhile keeps its inputs.
+      if (form === this.#pwForm) this.cancelPassword();
+      this.pwNow = true;
       // All other sessions are ended (`sessions_ended`), open links from mails discarded.
       this.#changes++;
       this.sessions = this.sessions.filter((s) => s.current);
       this.changedAt = res.password_changed_at;
-      ui.toasts.show(res.sessions_ended > 0 ? m.security_pw_done_others() : m.security_pw_done());
+      ui.toasts.show(m.sec_pw_done(), 'ti-key');
+      void this.#loadActivity();
     } catch (error) {
-      if (!this.#disposed) this.#passwordFailed(error);
+      if (this.#disposed) return;
+      if (form === this.#pwForm) this.#passwordFailed(error, appName);
+      // A form opened again keeps its inputs, but a lost session still shows.
+      else if (isApiError(error, 401)) void session.refreshUser().catch(() => {});
     } finally {
       this.pwBusy = false;
     }
   }
 
-  #passwordFailed(error: unknown): void {
+  #passwordFailed(error: unknown, appName: string): void {
     const reauth = reauthError(error, false, 'current_password');
     if (reauth) {
-      this.pwErr = reauth.text;
-      this.#clear(reauth, 'pwCur', 'pwOtp');
+      if (reauth.clear === 'password') {
+        this.pwCur = '';
+        this.pwErr = { cur: m.sec_pw_wrong() };
+      } else if (reauth.clear === 'code') {
+        this.pwOtp = '';
+        this.pwErr = { code: this.#codeText(reauth, error, appName) };
+        // Too many attempts: under the code field, or without multi-factor under the password.
+      } else this.pwErr = this.mfa ? { code: reauth.text } : { cur: reauth.text };
       // Multi-factor switched on in the meantime (another tab): reload, then the code field appears.
       if (!this.mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) void this.load();
       return;
@@ -331,13 +384,12 @@ export class SecurityPage {
     if (isApiError(error, 422, 'invalid')) {
       const field = fieldsOf(error).new_password;
       if (field?.code === 'too_long') {
-        this.pwErr = m.password_too_long();
+        this.pwErr = { nw: m.password_too_long() };
         return;
       }
       const rules = Array.isArray(field?.rules) ? (field.rules as PasswordRuleId[]) : [];
-      const broken = PW_RULES.find((rule) => rules.includes(rule.id));
-      if (broken) {
-        this.pwErr = broken.error();
+      if (PW_RULES.some((rule) => rules.includes(rule.id))) {
+        this.pwErr = { nw: m.sec_pw_rules() };
         return;
       }
     }
@@ -385,51 +437,37 @@ export class SecurityPage {
     this.tName = '';
     this.tPw = '';
     this.tCode = '';
-    this.tErr = null;
-    this.tNameErr = null;
+    this.tErr = {};
     this.tStale = false;
   }
 
   setTName(value: string): void {
     this.tName = value;
-    this.tNameErr = null;
+    if (this.tErr.name) this.tErr = { ...this.tErr, name: undefined };
   }
 
   setTPw(value: string): void {
     this.tPw = value;
-    this.tErr = null;
+    if (this.tErr.pw) this.tErr = { ...this.tErr, pw: undefined };
   }
 
   setTCode(value: string): void {
     this.tCode = formatOtp(value);
-    this.tErr = null;
-  }
-
-  totpKey(event: KeyInput): void {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void this.confirmTotp();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      this.cancelTotp();
-    }
+    if (this.tErr.code) this.tErr = { ...this.tErr, code: undefined };
   }
 
   /** "Add" or "Remove". */
   async confirmTotp(): Promise<void> {
     const mode = this.totpMode;
-    if (!mode || this.tBusy) return;
+    if (!mode || this.tBusy || this.tStale) return;
+    const errors: FieldErrors = {};
     // The name comes first, before password and code; nothing is sent.
-    if (mode === 'setup' && APP_NAME_BAD.test(this.tName)) {
-      this.tNameErr = m.error_name_invalid();
-      return;
-    }
-    if (!this.tPw) {
-      this.tErr = m.security_password_required();
-      return;
-    }
-    if (this.tCode.length !== CODE_LENGTH) {
-      this.tErr = m.security_code_required();
+    if (mode === 'setup' && !this.tName.trim()) errors.name = m.sec_add_name_err();
+    else if (mode === 'setup' && APP_NAME_BAD.test(this.tName)) errors.name = m.error_name_invalid();
+    if (!this.tPw) errors.pw = m.sec_pw_empty();
+    if (this.tCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    if (Object.keys(errors).length) {
+      this.tErr = errors;
       return;
     }
     if (mode === 'setup') await this.#confirmApp();
@@ -453,17 +491,22 @@ export class SecurityPage {
       if (this.#disposed) return;
       this.#applyMfa(res);
       const added = res.devices.find((d) => d.id === enrollment.id)?.name ?? name;
+      this.fresh.add(enrollment.id);
       if (seq === this.#enrollSeq) this.cancelTotp();
       // The codes exist only now, with the first device – even if the prompt is closed in the meantime.
-      const first = !!res.recovery_codes?.length;
       if (res.recovery_codes?.length) this.#showCodes(res.recovery_codes);
-      ui.toasts.show(first ? m.security_mfa_on() : m.security_app_added({ name: added }));
+      ui.toasts.show(m.sec_add_done({ name: added }), 'ti-shield-check');
+      void this.#loadActivity();
     } catch (error) {
       if (seq !== this.#enrollSeq) return;
       const reauth = reauthError(error, true);
       if (reauth) {
-        this.tErr = reauth.text;
-        this.#clear(reauth, 'tPw', 'tCode');
+        if (reauth.clear === 'password') this.tPw = '';
+        if (reauth.clear === 'code') this.tCode = '';
+        this.tErr =
+          reauth.clear === 'password'
+            ? { pw: m.sec_pw_wrong() }
+            : { code: isApiError(error, 422, 'invalid_code') ? m.sec_code_wrong_new() : reauth.text };
         return;
       }
       // Enrolment replaced in the meantime (second tab) or expired: "Start over"; the code is moot.
@@ -474,7 +517,7 @@ export class SecurityPage {
       }
       const field = isApiError(error, 422, 'invalid') ? fieldsOf(error).name : undefined;
       if (field) {
-        this.tNameErr = field.code === 'too_long' ? m.error_name_long() : m.error_name_invalid();
+        this.tErr = { name: field.code === 'too_long' ? m.error_name_long() : m.error_name_invalid() };
         return;
       }
       this.#unexpected(error);
@@ -489,23 +532,27 @@ export class SecurityPage {
     if (!id || !target) return;
     const seq = this.#enrollSeq;
     this.tBusy = true;
+    const appName = this.#codeAppName();
     try {
       const res = await api<MfaOverview>('DELETE', `auth/totp/devices/${encodeURIComponent(id)}`, {
         password: this.tPw,
         code: this.tCode,
+        ...this.#codeAppBody(),
       });
       if (this.#disposed) return;
       this.#applyMfa(res);
       if (seq === this.#enrollSeq) this.cancelTotp();
-      const last = res.devices.length === 0;
-      if (last) this.#mfaOff();
-      ui.toasts.show(last ? m.security_mfa_off() : m.security_app_removed({ name: target.name }));
+      if (res.devices.length === 0) this.#mfaOff();
+      ui.toasts.show(m.sec_rm_done({ name: target.name }), 'ti-trash');
+      void this.#loadActivity();
     } catch (error) {
       if (seq !== this.#enrollSeq) return;
       const reauth = reauthError(error);
       if (reauth) {
-        this.tErr = reauth.text;
-        this.#clear(reauth, 'tPw', 'tCode');
+        if (reauth.clear === 'password') this.tPw = '';
+        if (reauth.clear === 'code') this.tCode = '';
+        this.tErr =
+          reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error, appName) };
         return;
       }
       if (isApiError(error, 404)) {
@@ -521,7 +568,7 @@ export class SecurityPage {
   }
 
   async copySecret(): Promise<void> {
-    if (this.enrollment && (await copyText(this.enrollment.secret))) ui.toasts.show(m.security_key_copied());
+    if (this.enrollment && (await copyText(this.enrollment.secret))) ui.toasts.show(m.sec_key_copied(), 'ti-copy');
   }
 
   // ---- Recovery codes ----
@@ -538,27 +585,17 @@ export class SecurityPage {
     this.rcForm = false;
     this.rcPw = '';
     this.rcCode = '';
-    this.rcErr = null;
+    this.rcErr = {};
   }
 
   setRcPw(value: string): void {
     this.rcPw = value;
-    this.rcErr = null;
+    if (this.rcErr.pw) this.rcErr = { ...this.rcErr, pw: undefined };
   }
 
   setRcCode(value: string): void {
     this.rcCode = formatOtp(value);
-    this.rcErr = null;
-  }
-
-  rcKey(event: KeyInput): void {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void this.regenerate();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      this.cancelRegen();
-    }
+    if (this.rcErr.code) this.rcErr = { ...this.rcErr, code: undefined };
   }
 
   /**
@@ -568,20 +605,24 @@ export class SecurityPage {
    * backwards, it cannot order two sets.)
    */
   async regenerate(): Promise<void> {
-    if (!this.rcForm || this.rcBusy) return;
-    if (!this.rcPw) {
-      this.rcErr = m.security_password_required();
-      return;
-    }
-    if (this.rcCode.length !== CODE_LENGTH) {
-      this.rcErr = m.security_code_required();
+    if (!this.rcForm || this.rcBusy || this.rcLocked) return;
+    const errors: FieldErrors = {};
+    if (!this.rcPw) errors.pw = m.sec_pw_empty();
+    if (this.rcCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    if (Object.keys(errors).length) {
+      this.rcErr = errors;
       return;
     }
     const seq = this.#rcSeq;
     const off = this.#offSeq;
     this.rcBusy = true;
+    const appName = this.#codeAppName();
     try {
-      const res = await api<MfaOverview>('POST', 'auth/recovery-codes', { password: this.rcPw, code: this.rcCode });
+      const res = await api<MfaOverview>('POST', 'auth/recovery-codes', {
+        password: this.rcPw,
+        code: this.rcCode,
+        ...this.#codeAppBody(),
+      });
       if (this.#disposed) return;
       // Multi-factor was switched off in the meantime (another tab, or the last app removed here): the set was
       // generated before, its codes no longer work and the overview shown is newer.
@@ -591,13 +632,26 @@ export class SecurityPage {
       // again while they were on their way has its codes now and closes.
       this.cancelRegen();
       if (res.recovery_codes?.length) this.#showCodes(res.recovery_codes);
-      ui.toasts.show(m.security_rc_new());
+      this.codesNow = true;
+      ui.toasts.show(m.sec_codes_done(), 'ti-lifebuoy');
+      void this.#loadActivity();
     } catch (error) {
       if (seq !== this.#rcSeq) return;
+      if (isApiError(error, 429)) {
+        // Too many wrong codes: "Generate" waits, the sentence names how long.
+        const wait = retryAfter(error, 900);
+        this.rcLocked = m.sec_codes_locked({ wait: waitText(wait) });
+        // When the wait is over, "Generate" works again.
+        clearTimeout(this.#rcUnlock);
+        this.#rcUnlock = setTimeout(() => (this.rcLocked = null), wait * 1000);
+        return;
+      }
       const reauth = reauthError(error);
       if (reauth) {
-        this.rcErr = reauth.text;
-        this.#clear(reauth, 'rcPw', 'rcCode');
+        if (reauth.clear === 'password') this.rcPw = '';
+        if (reauth.clear === 'code') this.rcCode = '';
+        this.rcErr =
+          reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error, appName) };
         return;
       }
       if (isApiError(error, 409, 'mfa_disabled')) {
@@ -613,12 +667,12 @@ export class SecurityPage {
   }
 
   async copyCodes(): Promise<void> {
-    if (this.codes && (await copyText(this.codes.join('\n')))) ui.toasts.show(m.security_rc_copied());
+    if (this.codes && (await copyText(this.codes.join('\n')))) ui.toasts.show(m.sec_codes_copied(), 'ti-copy');
   }
 
   downloadCodes(): void {
     if (this.codes && downloadCodes(session.appName, session.user?.email ?? '', this.codes)) {
-      ui.toasts.show(m.security_rc_downloaded());
+      ui.toasts.show(m.sec_codes_downloaded(), 'ti-download');
     }
   }
 
@@ -646,7 +700,8 @@ export class SecurityPage {
       this.#changes++;
       this.sessions = this.sessions.filter((s) => s.id !== id);
       this.hidden.delete(id);
-      ui.toasts.show(m.security_session_ended());
+      ui.toasts.show(m.sec_out_one({ name: target.device }), 'ti-logout');
+      void this.#loadActivity();
     } catch (error) {
       if (this.#disposed) return;
       this.hidden.delete(id);
@@ -654,22 +709,16 @@ export class SecurityPage {
     }
   }
 
-  /** "Sign out all other devices": asks first, as the toasts have no undo. */
-  revokeOthers(): void {
+  /** "Sign out all others": asks first, as the toasts have no undo. */
+  askRevokeOthers(): void {
     if (!this.sessions.some((s) => !s.current && !this.hidden.has(s.id))) return;
-    ui.ask({
-      title: m.security_others_ask_title(),
-      text: m.security_others_ask_text(),
-      icon: 'ti-logout',
-      ok: m.security_sign_out(),
-      danger: true,
-      run: () => void this.#revokeOthers(),
-    });
+    this.outAsk = true;
   }
 
-  async #revokeOthers(): Promise<void> {
+  async revokeOthers(): Promise<void> {
     const ids = this.sessions.filter((s) => !s.current && !this.hidden.has(s.id)).map((s) => s.id);
-    if (ids.length === 0) return;
+    if (ids.length === 0 || this.outBusy) return;
+    this.outBusy = true;
     for (const id of ids) this.hidden.add(id);
     try {
       await api('POST', 'auth/sessions/revoke-others');
@@ -677,11 +726,35 @@ export class SecurityPage {
       this.#changes++;
       this.sessions = this.sessions.filter((s) => s.current);
       for (const id of ids) this.hidden.delete(id);
-      ui.toasts.show(m.security_others_ended());
+      this.outAsk = false;
+      ui.toasts.show(m.devices_out_done(), 'ti-logout');
+      void this.#loadActivity();
     } catch (error) {
       if (this.#disposed) return;
       for (const id of ids) this.hidden.delete(id);
-      this.#sessionsFailed(error, m.security_others_failed());
+      this.outAsk = false;
+      this.#sessionsFailed(error, m.devices_out_failed());
+    } finally {
+      this.outBusy = false;
+    }
+  }
+
+  // ---- Recent activity ----
+
+  /** The newest sign-ins and changes to the security, from the own log (`GET auth/log`); `null` until known. */
+  activity = $state<LogEntry[] | null>(null);
+
+  /** Only the latest read of the activity writes: an earlier one may miss a change made since. */
+  #activitySeq = 0;
+
+  async #loadActivity(): Promise<void> {
+    const seq = ++this.#activitySeq;
+    try {
+      const res = await api<LogResponse>('GET', 'auth/log');
+      if (this.#disposed || seq !== this.#activitySeq) return;
+      this.activity = res.entries.filter((e) => e.cat === 'in' || e.cat === 'sec').slice(0, 4);
+    } catch {
+      // The card stays as it is; the log itself reports its errors.
     }
   }
 
@@ -707,18 +780,14 @@ export class SecurityPage {
     this.pwOtp = '';
   }
 
+  /** New codes generated on this page just now: the tile says so. */
+  codesNow = $state(false);
+  /** Apps added on this page just now: "Added just now". */
+  readonly fresh = new SvelteSet<string>();
+
   #showCodes(codes: string[]): void {
     this.codes = codes;
     this.rcForm = false;
-  }
-
-  #clear<P extends 'pwCur' | 'tPw' | 'rcPw', C extends 'pwOtp' | 'tCode' | 'rcCode'>(
-    reauth: ReauthError,
-    password: P,
-    code: C,
-  ): void {
-    if (reauth.clear === 'password') this[password] = '';
-    if (reauth.clear === 'code') this[code] = '';
   }
 
   /**
@@ -731,304 +800,4 @@ export class SecurityPage {
     else if (isApiError(error, 429)) ui.toasts.error(m.error_limit({ wait: waitText(retryAfter(error)) }));
     else ui.toasts.error(failText(error, text));
   }
-}
-
-// Values of the page
-
-export interface PwFieldValues {
-  label: string;
-  desc: string;
-  /** `autocomplete` attribute. */
-  ac: 'current-password' | 'one-time-code' | 'new-password';
-  im: 'text' | 'numeric';
-  type: 'text' | 'password';
-  value: string;
-  sep: boolean;
-  hasEye: boolean;
-  eyeIcon: 'ti-eye' | 'ti-eye-off';
-  eyeTip: string;
-  onChange: (value: string) => void;
-  onEye?: () => void;
-}
-
-export interface TfaEntryValues {
-  id: string;
-  name: string;
-  sub: string;
-  sep: boolean;
-  delLabel: string;
-  /** This app is being removed (highlighted background and shadow). */
-  selected: boolean;
-  onRemove: () => void;
-}
-
-export interface SessionValues {
-  id: string;
-  icon: IconName;
-  name: string;
-  sub: string;
-  current: boolean;
-  notCurrent: boolean;
-  onRevoke: () => void;
-}
-
-export interface SecurityValues {
-  /** Skeleton while the first load takes longer than 150 ms. */
-  skSet: boolean;
-  secTabs: { label: string; onClick: () => void }[];
-  pwDesc: string;
-  pwFields: PwFieldValues[];
-  pwKey: (event: KeyInput) => void;
-  pwMsg: string;
-  hasPwMsg: boolean;
-  /** "Change password" still disabled (`aria-disabled`). */
-  pwDis: boolean;
-  pwBusy: boolean;
-  pwSubmit: () => void;
-  tfaEntries: TfaEntryValues[];
-  tfaEmpty: boolean;
-  tfaAdd: () => void;
-  totpPanel: boolean;
-  totpNoPanel: boolean;
-  totpSetup: boolean;
-  tNameVal: string;
-  onTName: (value: string) => void;
-  totpIntro: string;
-  /** Key in groups of four; empty while it is loading. */
-  totpSecret: string;
-  totpQr: QrSymbol | null;
-  copyTotp: () => void;
-  tPwVal: string;
-  onTPw: (value: string) => void;
-  tCodeVal: string;
-  onTCode: (value: string) => void;
-  tKey: (event: KeyInput) => void;
-  tErr: string;
-  hasTErr: boolean;
-  tNameErr: string;
-  hasTNameErr: boolean;
-  tStale: boolean;
-  tRestart: () => void;
-  totpBusy: boolean;
-  totpCancel: () => void;
-  totpGo: () => void;
-  totpGoLabel: string;
-  rcOn: boolean;
-  rcOff: boolean;
-  rcShow: boolean;
-  rcForm: boolean;
-  rcNoForm: boolean;
-  rcSum: string;
-  rcSub: string;
-  rcCodes: { code: string; n: string }[];
-  rcCopy: () => void;
-  rcDownload: () => void;
-  rcDone: () => void;
-  rcRegen: () => void;
-  rcPwVal: string;
-  onRcPw: (value: string) => void;
-  rcCodeVal: string;
-  onRcCode: (value: string) => void;
-  rcKey: (event: KeyInput) => void;
-  rcErr: string;
-  hasRcErr: boolean;
-  rcBusy: boolean;
-  rcCancel: () => void;
-  rcGo: () => void;
-  sessList: SessionValues[];
-  hasOtherSess: boolean;
-  /** Credits for the places below the devices, while one shows a place. */
-  placeSources: PlaceSource[];
-  revokeOthers: () => void;
-}
-
-export interface SecurityContext {
-  /** Scroll to the section. */
-  scrollTo: (section: Section) => void;
-}
-
-const DEVICE_ICON: Record<ListedSession['device_type'], IconName> = {
-  desktop: 'ti-device-desktop',
-  mobile: 'ti-device-mobile',
-  tablet: 'ti-device-tablet',
-};
-
-function eye(shown: boolean): Pick<PwFieldValues, 'eyeIcon' | 'eyeTip'> {
-  return { eyeIcon: shown ? 'ti-eye-off' : 'ti-eye', eyeTip: shown ? m.password_hide() : m.password_show() };
-}
-
-function pwFields(p: SecurityPage): PwFieldValues[] {
-  const fields: Omit<PwFieldValues, 'sep'>[] = [
-    {
-      label: m.reauth_password_label(),
-      desc: m.reauth_password_desc(),
-      ac: 'current-password',
-      im: 'text',
-      type: p.pwShowCur ? 'text' : 'password',
-      value: p.pwCur,
-      hasEye: true,
-      ...eye(p.pwShowCur),
-      onChange: (value) => p.setPw('pwCur', value),
-      onEye: () => (p.pwShowCur = !p.pwShowCur),
-    },
-  ];
-  if (p.mfa) {
-    fields.push({
-      label: m.reauth_code_label(),
-      desc: m.reauth_code_desc(),
-      ac: 'one-time-code',
-      im: 'numeric',
-      type: 'text',
-      value: p.pwOtp,
-      hasEye: false,
-      ...eye(false),
-      onChange: (value) => p.setPwOtp(value),
-    });
-  }
-  fields.push(
-    {
-      label: m.security_new_password(),
-      desc: m.security_pw_rule(),
-      ac: 'new-password',
-      im: 'text',
-      type: p.pwShowNew ? 'text' : 'password',
-      value: p.pwNew,
-      hasEye: true,
-      ...eye(p.pwShowNew),
-      onChange: (value) => p.setPw('pwNew', value),
-      onEye: () => (p.pwShowNew = !p.pwShowNew),
-    },
-    {
-      label: m.security_confirm_password(),
-      desc: m.security_confirm_desc(),
-      ac: 'new-password',
-      im: 'text',
-      type: 'password',
-      value: p.pwConf,
-      hasEye: false,
-      ...eye(false),
-      onChange: (value) => p.setPw('pwConf', value),
-    },
-  );
-  return fields.map((f, i) => ({ ...f, sep: i > 0 }));
-}
-
-function totpIntro(p: SecurityPage): string {
-  if (p.totpMode === 'setup') return m.security_totp_intro_add();
-  const name = p.devices.find((d) => d.id === p.totpTarget)?.name ?? '';
-  return p.devices.length === 1 ? m.security_totp_intro_remove_last({ name }) : m.security_totp_intro_remove({ name });
-}
-
-function sessionSub(s: ListedSession, now: number): string {
-  const where = s.place ?? (s.ip ? m.security_session_ip({ ip: s.ip }) : '');
-  const when = s.current
-    ? m.security_session_now()
-    : m.security_session_last({ ago: ago(ms(s.last_seen_at, now), now) });
-  return [where, when].filter(Boolean).join(' · ');
-}
-
-/** Values of the page. `timeZone` only for tests (dates otherwise in the browser's zone). */
-export function securityValues(
-  p: SecurityPage,
-  ctx: SecurityContext,
-  now = Date.now(),
-  timeZone?: string,
-): SecurityValues {
-  const sessions = p.sessions.filter((s) => !p.hidden.has(s.id));
-  const setup = p.totpMode === 'setup';
-  const rc = p.recovery;
-  return {
-    skSet: p.status === 'loading' && p.loading.slow,
-    secTabs: [
-      { label: m.security_tab_password(), onClick: () => ctx.scrollTo('password') },
-      { label: m.security_tab_mfa(), onClick: () => ctx.scrollTo('2fa') },
-      { label: m.security_tab_sessions(), onClick: () => ctx.scrollTo('sessions') },
-    ],
-    pwDesc: p.changedAt ? m.security_pw_changed({ ago: ago(ms(p.changedAt, now), now) }) : '',
-    pwFields: pwFields(p),
-    pwKey: (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        void p.changePassword();
-      }
-    },
-    pwMsg: p.pwErr ?? '',
-    hasPwMsg: !!p.pwErr,
-    pwDis: !p.pwReady,
-    pwBusy: p.pwBusy,
-    pwSubmit: () => void p.changePassword(),
-    tfaEntries: p.devices.map((d, i) => {
-      const added = m.security_app_added_at({ date: securityDate(ms(d.created_at, now), timeZone) });
-      const used = d.last_used_at ? m.security_app_used({ ago: ago(ms(d.last_used_at, now), now) }) : '';
-      return {
-        id: d.id,
-        name: d.name,
-        sub: [added, used].filter(Boolean).join(' · '),
-        sep: i > 0,
-        delLabel: m.security_app_remove_label({ name: d.name }),
-        selected: p.totpMode === 'off' && p.totpTarget === d.id,
-        onRemove: () => p.askRemove(d.id),
-      };
-    }),
-    tfaEmpty: !p.mfa,
-    tfaAdd: () => void p.addApp(),
-    totpPanel: p.totpMode !== null,
-    totpNoPanel: p.totpMode === null,
-    totpSetup: setup,
-    tNameVal: p.tName,
-    onTName: (value) => p.setTName(value),
-    totpIntro: p.totpMode ? totpIntro(p) : '',
-    totpSecret: (p.enrollment?.secret.match(/.{1,4}/g) ?? []).join(' '),
-    totpQr: p.qr,
-    copyTotp: () => void p.copySecret(),
-    tPwVal: p.tPw,
-    onTPw: (value) => p.setTPw(value),
-    tCodeVal: p.tCode,
-    onTCode: (value) => p.setTCode(value),
-    tKey: (event) => p.totpKey(event),
-    tErr: p.tErr ?? '',
-    hasTErr: !!p.tErr,
-    tNameErr: p.tNameErr ?? '',
-    hasTNameErr: !!p.tNameErr,
-    tStale: p.tStale,
-    tRestart: () => p.restartApp(),
-    totpBusy: p.tBusy || (setup && !p.enrollment),
-    totpCancel: () => p.cancelTotp(),
-    totpGo: () => void p.confirmTotp(),
-    totpGoLabel: setup ? m.security_add() : m.security_remove(),
-    rcOn: p.mfa,
-    rcOff: !p.mfa,
-    rcShow: p.codes !== null,
-    rcForm: p.mfa && p.rcForm,
-    rcNoForm: p.mfa && !p.rcForm,
-    rcSum: m.security_rc_sum({ unused: rc?.unused ?? 0, total: rc?.total ?? 10 }),
-    rcSub: rc ? m.security_rc_sub({ ago: ago(ms(rc.created_at, now), now) }) : '',
-    rcCodes: (p.codes ?? []).map((code, i) => ({ code, n: String(i + 1) })),
-    rcCopy: () => void p.copyCodes(),
-    rcDownload: () => p.downloadCodes(),
-    rcDone: () => p.doneCodes(),
-    rcRegen: () => p.openRegen(),
-    rcPwVal: p.rcPw,
-    onRcPw: (value) => p.setRcPw(value),
-    rcCodeVal: p.rcCode,
-    onRcCode: (value) => p.setRcCode(value),
-    rcKey: (event) => p.rcKey(event),
-    rcErr: p.rcErr ?? '',
-    hasRcErr: !!p.rcErr,
-    rcBusy: p.rcBusy,
-    rcCancel: () => p.cancelRegen(),
-    rcGo: () => void p.regenerate(),
-    sessList: sessions.map((s) => ({
-      id: s.id,
-      icon: DEVICE_ICON[s.device_type] ?? 'ti-device-desktop',
-      name: s.device,
-      sub: sessionSub(s, now),
-      current: s.current,
-      notCurrent: !s.current,
-      onRevoke: () => void p.revoke(s.id),
-    })),
-    hasOtherSess: sessions.some((s) => !s.current),
-    revokeOthers: () => p.revokeOthers(),
-    placeSources: sessions.some((s) => s.place) ? p.placeSources : [],
-  };
 }

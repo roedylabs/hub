@@ -112,64 +112,67 @@
   }
 </script>
 
-<div class="field" class:mob={isMobile}>
-  <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
-  {#if many}
-    <div class="pick" data-pop>
-      <button
-        bind:this={button}
-        id="{id}-app"
-        type="button"
-        class="app sel"
-        class:open
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-describedby="{id}-app-l"
-        onclick={toggle}
-      >
-        <span class="atile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
-        <span class="atext">
-          <span id="{id}-app-v" class="aname">{current?.name}</span><span id="{id}-app-s" class="asub">
-            {current?.sub}
-          </span>
-        </span>
-        <span class="chev" aria-hidden="true"><Icon name="ti-selector" /></span>
-      </button>
-      {#if open}
-        <div
-          bind:this={list}
-          class="list"
-          role="listbox"
-          aria-labelledby="{id}-app-l"
-          tabindex="-1"
-          onkeydown={listKey}
+<!-- Without the list of apps (it could not be loaded) just the code: the server then checks it against every app. -->
+{#if apps.length}
+  <div class="field" class:mob={isMobile}>
+    <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
+    {#if many}
+      <div class="pick" data-pop>
+        <button
+          bind:this={button}
+          id="{id}-app"
+          type="button"
+          class="app sel"
+          class:open
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-describedby="{id}-app-l"
+          onclick={toggle}
         >
-          {#each apps as app (app.id)}
-            <button
-              type="button"
-              class="opt"
-              class:on={app.id === appId}
-              role="option"
-              aria-selected={app.id === appId}
-              onclick={() => pick(app)}
-            >
-              <span class="otile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
-              <span class="atext"><span class="oname">{app.name}</span><span class="asub">{app.sub}</span></span>
-              <span class="check" aria-hidden="true">
-                {#if app.id === appId}<Icon name="ti-check" />{/if}
-              </span>
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {:else}
-    <div id="{id}-app" class="app one" aria-labelledby="{id}-app-l {id}-app" role="group">
-      <span class="atile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
-      <span class="atext"><span class="aname">{current?.name}</span><span class="asub">{current?.sub}</span></span>
-    </div>
-  {/if}
-</div>
+          <span class="atile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
+          <span class="atext">
+            <span id="{id}-app-v" class="aname">{current?.name}</span><span id="{id}-app-s" class="asub">
+              {current?.sub}
+            </span>
+          </span>
+          <span class="chev" aria-hidden="true"><Icon name="ti-selector" /></span>
+        </button>
+        {#if open}
+          <div
+            bind:this={list}
+            class="list"
+            role="listbox"
+            aria-labelledby="{id}-app-l"
+            tabindex="-1"
+            onkeydown={listKey}
+          >
+            {#each apps as app (app.id)}
+              <button
+                type="button"
+                class="opt"
+                class:on={app.id === appId}
+                role="option"
+                aria-selected={app.id === appId}
+                onclick={() => pick(app)}
+              >
+                <span class="otile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
+                <span class="atext"><span class="oname">{app.name}</span><span class="asub">{app.sub}</span></span>
+                <span class="check" aria-hidden="true">
+                  {#if app.id === appId}<Icon name="ti-check" />{/if}
+                </span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <div id="{id}-app" class="app one" aria-labelledby="{id}-app-l {id}-app" role="group">
+        <span class="atile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
+        <span class="atext"><span class="aname">{current?.name}</span><span class="asub">{current?.sub}</span></span>
+      </div>
+    {/if}
+  </div>
+{/if}
 
 <div class="field" class:mob={isMobile}>
   <div class="top"><label for={id}>{codeLabel}</label></div>

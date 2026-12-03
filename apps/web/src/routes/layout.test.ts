@@ -502,9 +502,8 @@ function arrived(from: string, type = 'link', delta?: number) {
 }
 
 describe('shell across the breakpoint', () => {
-  // The Log (until profile, security and notifications follow, the only setting in the new design) and a page
-  // that keeps its column.
-  it.each(['/settings/log', '/settings/appearance'])(
+  // A setting in the new design and one that keeps its column.
+  it.each(['/settings/profile', '/settings/appearance'])(
     'keeps %s mounted when the window crosses between desktop and mobile',
     async (path) => {
       const { view } = await shellAt(path);

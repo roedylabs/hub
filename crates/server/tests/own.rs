@@ -135,7 +135,7 @@ async fn the_avatar_has_a_photo_and_a_colour() {
             &max,
             Method::PUT,
             "/auth/me/avatar",
-            Some(json!({ "image": PNG })),
+            Some(json!({ "image": PNG, "id": id })),
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
@@ -173,7 +173,7 @@ async fn the_avatar_has_a_photo_and_a_colour() {
                 &max,
                 Method::PUT,
                 "/auth/me/avatar",
-                Some(json!({ "image": image })),
+                Some(json!({ "image": image, "id": id })),
             )
             .await;
         assert_eq!(
@@ -189,7 +189,7 @@ async fn the_avatar_has_a_photo_and_a_colour() {
             &max,
             Method::PUT,
             "/auth/me/avatar/color",
-            Some(json!({ "color": "honey" })),
+            Some(json!({ "color": "honey", "id": id })),
         )
         .await;
     assert_eq!(reply.json()["avatar"]["color"], "honey");
@@ -198,12 +198,49 @@ async fn the_avatar_has_a_photo_and_a_colour() {
             &max,
             Method::PUT,
             "/auth/me/avatar/color",
-            Some(json!({ "color": "purple" })),
+            Some(json!({ "color": "purple", "id": id })),
         )
         .await;
     assert_eq!(bad.json()["fields"]["color"]["code"], "invalid");
+    // Meant for another account (the page still showed it while another tab
+    // signed in someone else): nothing changes.
+    for (path, body) in [
+        ("/auth/me/avatar", json!({ "image": PNG, "id": "01JOTHER" })),
+        (
+            "/auth/me/avatar/color",
+            json!({ "color": "sky", "id": "01JOTHER" }),
+        ),
+    ] {
+        let reply = env.as_user(&max, Method::PUT, path, Some(body)).await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
+        assert_eq!(reply.json()["error"], "account_mismatch", "{path}");
+    }
+    {
+        let path = "/auth/me/avatar";
+        let reply = env
+            .as_user(
+                &max,
+                Method::DELETE,
+                path,
+                Some(json!({ "id": "01JOTHER" })),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
+        assert_eq!(reply.json()["error"], "account_mismatch", "{path}");
+    }
+    let me = env
+        .as_user(&max, Method::GET, "/auth/me", None)
+        .await
+        .json();
+    assert_eq!(me["avatar"]["color"], "honey");
+    assert!(me["avatar"]["photo"].is_string(), "{me}");
     let reply = env
-        .as_user(&max, Method::DELETE, "/auth/me/avatar", None)
+        .as_user(
+            &max,
+            Method::DELETE,
+            "/auth/me/avatar",
+            Some(json!({ "id": id })),
+        )
         .await;
     assert_eq!(
         reply.json()["avatar"],
