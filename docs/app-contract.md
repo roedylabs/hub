@@ -325,7 +325,6 @@ Claims:
 | `iss` | string | Issuer: the hub's public URL without trailing slash, e.g. `https://app.example.com` |
 | `aud` | string | The app's slug, e.g. `mail` (always a string, never an array) |
 | `sub` | string | User ID: a ULID, stable for the user's lifetime; never reused |
-| `username` | string | Login name, lowercase, 2–32 characters; may change |
 | `email` | string | Confirmed email address; may change |
 | `name` | string | Display name; may change |
 | `role` | string | Hub role: `admin` or `user` |
@@ -390,9 +389,9 @@ The hub signs with Ed25519 keys and publishes their public parts as a JWK Set
 
 ### 4.5 Users in the app
 
-- The app identifies users **only by `sub`**. Username and email can change.
+- The app identifies users **only by `sub`**. Email address and name can change.
 - On the first request of an unknown `sub`, the app creates its local user
-  record (just in time). When `username`, `email`, `name`, `locale` or
+  record (just in time). When `email`, `name`, `locale` or
   `app_role` differ from the stored values, it updates them.
 - Permissions inside the app come from `app_role` alone. The hub role `admin`
   does **not** make anyone an administrator of the app.
@@ -619,7 +618,7 @@ Only the endpoints listed here are part of the contract; other paths under
 ```json
 {
   "user": {
-    "id": "01JDX2Q7…", "username": "alex", "email": "alex@example.com",
+    "id": "01JDX2Q7…", "email": "alex@example.com",
     "name": "Alex Example", "role": "user", "locale": "de"
   },
   "prefs": {
@@ -1009,7 +1008,7 @@ reconciling after missed events). Ordered by `sub`, `limit` 1–500 (default
 ```json
 {
   "users": [
-    { "sub": "01JDX2Q7…", "username": "alex", "email": "alex@example.com",
+    { "sub": "01JDX2Q7…", "email": "alex@example.com",
       "name": "Alex Example", "role": "user", "app_role": "user",
       "locale": "de", "status": "active",
       "prefs": { "time_zone": "Europe/Berlin", "region": "DE", "date_format": "de",
@@ -1437,7 +1436,7 @@ it: the app may hold data from earlier access.
 
 | `type` | `data` | The app should |
 |---|---|---|
-| `user.updated` | `{"sub", "username", "email", "name", "role", "locale", "prefs"}` – the new values, `prefs` as in [§ 7](#7-internal-api) | update its copy of the user |
+| `user.updated` | `{"sub", "email", "name", "role", "locale", "prefs"}` – the new values, `prefs` as in [§ 7](#7-internal-api) | update its copy of the user |
 | `user.locked` | `{"sub"}` | end everything that runs for the user without a request: open streams, push subscriptions, scheduled sending. Keep the data. |
 | `user.unlocked` | `{"sub"}` | record the user as no longer locked, so that writes for them are allowed again (also when replaying: if the user was unlocked after a replayed `user.locked`, the replay contains that `user.unlocked` as well) |
 | `user.deleted` | `{"sub"}` | delete the user's data (or anonymize it, as the app documents) |
@@ -1710,7 +1709,6 @@ Decoded identity:
     "iss": "https://app.example.com",
     "aud": "mail",
     "sub": "01JDX2Q7B5W3Y1Z9X7V5T3R1P0",
-    "username": "alex",
     "email": "alex@example.com",
     "name": "Alex Example",
     "role": "user",

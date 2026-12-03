@@ -69,7 +69,6 @@ const ORG = {
 const CONFIG = { name: 'Example Org', branding: BRANDING, org: ORG, setup_required: false };
 const USER = {
   id: '01JUSER',
-  username: 'alex',
   email: 'alex@example.com',
   name: 'Alex Example',
   role: 'admin',

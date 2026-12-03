@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn pending_devices_do_not_count() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         insert_pending(&conn, "a", &user, b"x").unwrap();
         assert!(!has_confirmed(&conn, &user).unwrap());
         assert!(list(&conn, &user).unwrap().is_empty());
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn steps_are_accepted_once() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         insert_pending(&conn, "a", &user, b"x").unwrap();
         confirm(&conn, "a", "Phone", 10).unwrap();
         assert!(!accept(&conn, "a", 10).unwrap(), "code of the confirmation");
@@ -236,8 +236,8 @@ mod tests {
     #[test]
     fn devices_belong_to_their_user() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         insert_pending(&conn, "a", &max, b"x").unwrap();
         confirm(&conn, "a", "Phone", 1).unwrap();
         insert_pending(&conn, "p", &max, b"y").unwrap();
@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn deleting_user_removes_devices() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         insert_pending(&conn, "a", &user, b"x").unwrap();
         conn.execute("DELETE FROM users WHERE id = ?1", [&user])
             .unwrap();
@@ -265,8 +265,8 @@ mod tests {
     #[test]
     fn delete_all_counts_confirmed_apps() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         for (id, user) in [("a", &max), ("b", &eva)] {
             insert_pending(&conn, id, user, b"x").unwrap();
             confirm(&conn, id, "Phone", 1).unwrap();

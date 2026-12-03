@@ -93,12 +93,12 @@ fn newest_login(page: &Value) -> &Value {
 #[tokio::test]
 async fn sessions_and_audit_log_show_the_place() {
     let env = with_geoip().await;
-    let anna = env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let max = env.add_user("max", "max@example.com", Role::User).await;
+    let anna = env.add_user("anna@example.com", Role::Admin).await;
+    let max = env.add_user("max@example.com", Role::User).await;
     speak_german(&env, &max).await;
 
     // From 203.0.113.7 (Hamburg in the tests' database).
-    let session = env.session_for("max").await;
+    let session = env.session_for("max@example.com").await;
     let reply = env
         .as_user(&session, Method::GET, "/auth/sessions", None)
         .await;
@@ -117,7 +117,7 @@ async fn sessions_and_audit_log_show_the_place() {
             [10, 0, 0, 7],
             Method::POST,
             "/auth/login",
-            Some(json!({ "login": "max", "password": common::PASSWORD })),
+            Some(json!({ "login": "max@example.com", "password": common::PASSWORD })),
             &[],
             &[],
         )
@@ -140,7 +140,7 @@ async fn sessions_and_audit_log_show_the_place() {
 
     // The audit log in the administrator's language, the place as it was at
     // the sign-in; a failed attempt gets it too.
-    let wrong = env.login("max", "wrong password").await;
+    let wrong = env.login("max@example.com", "wrong password").await;
     assert_eq!(
         wrong.status,
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -148,7 +148,7 @@ async fn sessions_and_audit_log_show_the_place() {
         wrong.body
     );
     env.wait_for_audit("auth.login_failed", 1).await;
-    let admin = env.session_for("anna").await;
+    let admin = env.session_for("anna@example.com").await;
     let page = env
         .as_user(&admin, Method::GET, "/admin/audit?cat=login", None)
         .await
@@ -189,7 +189,7 @@ async fn sessions_and_audit_log_show_the_place() {
         ..Config::default()
     };
     env.state.geoip = Some(Arc::new(GeoIp::open(&config).unwrap().unwrap()));
-    let newer = env.session_for("max").await;
+    let newer = env.session_for("max@example.com").await;
     let body = env
         .as_user(&newer, Method::GET, "/auth/sessions", None)
         .await
@@ -207,8 +207,8 @@ async fn sessions_and_audit_log_show_the_place() {
 #[tokio::test]
 async fn without_geoip_only_the_ip_address() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let session = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let session = env.session_for("max@example.com").await;
     let body = env
         .as_user(&session, Method::GET, "/auth/sessions", None)
         .await

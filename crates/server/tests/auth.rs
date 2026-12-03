@@ -1,4 +1,4 @@
-//! Sign-in via the API: email or username, authenticator apps with codes
+//! Sign-in via the API: email address, authenticator apps with codes
 //! valid only once, recovery codes, a fresh sign-in in the same session,
 //! sign-out and `GET session`. Taken over from Roedy Mail
 //! (`crates/server/tests/auth.rs`), trimmed to the hub.
@@ -19,16 +19,16 @@ use serde_json::json;
 use tower::ServiceExt as _;
 
 #[tokio::test]
-async fn login_with_email_or_username() {
+async fn login_with_email() {
     let env = env().await;
-    let id = env.add_user("max", "Max@Example.com", Role::User).await;
+    let id = env.add_user("Max@Example.com", Role::User).await;
 
-    for login in ["max@example.com", " MAX ", "Max@Example.com"] {
+    for login in ["max@example.com", " MAX@EXAMPLE.COM ", "Max@Example.com"] {
         let reply = env.login(login, PASSWORD).await;
         assert_eq!(reply.status, StatusCode::OK, "{login}: {}", reply.body);
         assert_eq!(reply.json()["status"], "ok");
         assert_eq!(reply.json()["user"]["id"], id);
-        assert_eq!(reply.json()["user"]["username"], "max");
+        assert_eq!(reply.json()["user"]["email"], "Max@Example.com");
         let cookie = reply
             .set_cookies()
             .into_iter()
@@ -56,20 +56,22 @@ async fn login_with_email_or_username() {
 #[tokio::test]
 async fn wrong_password_unknown_and_locked_look_the_same() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
     env.sql(|c| {
         c.execute(
-            "UPDATE users SET status = 'locked' WHERE username = 'eva'",
+            "UPDATE users SET status = 'locked' WHERE email = 'eva@example.com'",
             [],
         )
     })
     .await;
 
     for (login, password) in [
-        ("max", "Summer2026?"),
+        ("max@example.com", "Summer2026?"),
         ("moritz@example.com", PASSWORD),
-        ("eva", PASSWORD),
+        // Only the address signs in, not its local part.
+        ("max", PASSWORD),
+        ("eva@example.com", PASSWORD),
     ] {
         let reply = env.login(login, password).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{login}");
@@ -103,39 +105,40 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
 }
 
 #[tokio::test]
-async fn wrong_passwords_lock_the_spelling() {
+async fn wrong_passwords_lock_the_address() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
+    env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
     for left in (1..10).rev() {
-        let reply = env.login("max", "Summer2026?").await;
+        let reply = env.login("max@example.com", "Summer2026?").await;
         assert_eq!(reply.error(), "invalid_credentials");
         assert_eq!(reply.json()["remaining"], left);
     }
-    // The tenth wrong password locks at once.
-    let reply = env.login("max", "Summer2026?").await;
+    // The tenth wrong password locks at once, for every letter case.
+    let reply = env.login("max@example.com", "Summer2026?").await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
-    let reply = env.login("MAX", PASSWORD).await;
+    let reply = env.login(" MAX@Example.COM ", PASSWORD).await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     assert!(reply.header("retry-after").is_some());
-    // The address is another spelling with its own counter.
-    let reply = env.login("max@example.com", PASSWORD).await;
+    // Another address has its own counter.
+    let reply = env.login("eva@example.com", PASSWORD).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 }
 
 #[tokio::test]
 async fn the_lock_names_the_longest_wait_of_the_limits() {
     let env = env().await;
-    for spelling in ["max", "eva"] {
+    for spelling in ["max@example.com", "eva@example.com"] {
         for _ in 0..9 {
             let reply = env.login(spelling, "Summer2026?").await;
             assert_eq!(reply.error(), "invalid_credentials");
         }
     }
-    // The 19th wrong password from this address: one left for it, none for "max".
-    let reply = env.login("max", "Summer2026?").await;
+    // The 19th wrong password from this IP address: one left for it, none for "max@example.com".
+    let reply = env.login("max@example.com", "Summer2026?").await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
-    // The 20th: the address and "eva" are locked; the answer names the longer wait (the account's five minutes).
-    let reply = env.login("eva", "Summer2026?").await;
+    // The 20th: the IP address and "eva@example.com" are locked; the answer names the longer wait (the account's five minutes).
+    let reply = env.login("eva@example.com", "Summer2026?").await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
     let wait: u64 = reply.header("retry-after").unwrap().parse().unwrap();
     assert!(wait > 60, "{wait}");
@@ -144,12 +147,12 @@ async fn the_lock_names_the_longest_wait_of_the_limits() {
 #[tokio::test]
 async fn remember_me_controls_cookie_lifetime() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
+    env.add_user("max@example.com", Role::User).await;
     let reply = env
         .request(
             Method::POST,
             "/auth/login",
-            Some(json!({ "login": "max", "password": PASSWORD, "remember": false })),
+            Some(json!({ "login": "max@example.com", "password": PASSWORD, "remember": false })),
             &[],
         )
         .await;
@@ -194,10 +197,10 @@ async fn an_unknown_session_cookie_is_cleared() {
 #[tokio::test]
 async fn second_factor_with_codes_valid_once() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
 
-    let first = env.login("max", PASSWORD).await;
+    let first = env.login("max@example.com", PASSWORD).await;
     assert_eq!(first.status, StatusCode::OK);
     assert_eq!(first.json(), json!({ "status": "totp_required" }));
     assert!(first.cookie(session::COOKIE).is_none(), "no session yet");
@@ -229,7 +232,7 @@ async fn second_factor_with_codes_valid_once() {
     assert_eq!(step(current.clone()).await.error(), "login_expired");
 
     // The same code cannot sign in a second time; it uses up no attempt.
-    let again = env.login_with_code("max", &current).await;
+    let again = env.login_with_code("max@example.com", &current).await;
     assert_eq!(again.error(), "code_used", "{}", again.body);
     // One wrong code above: four left, the used one took none.
     assert_eq!(again.json()["remaining"], 4);
@@ -248,25 +251,27 @@ async fn second_factor_with_codes_valid_once() {
 #[tokio::test]
 async fn five_wrong_codes_lock_the_second_step() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
     let wrong = wrong_code(&secret);
     for left in (1..5).rev() {
-        let reply = env.login_with_code("max", &wrong).await;
+        let reply = env.login_with_code("max@example.com", &wrong).await;
         assert_eq!(reply.error(), "invalid_code");
         assert_eq!(reply.json()["remaining"], left);
     }
     // The fifth wrong code locks at once.
-    let reply = env.login_with_code("max", &wrong).await;
+    let reply = env.login_with_code("max@example.com", &wrong).await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
-    let reply = env.login_with_code("max", &code(&secret, 0)).await;
+    let reply = env
+        .login_with_code("max@example.com", &code(&secret, 0))
+        .await;
     assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]
 async fn recovery_codes_sign_in_once() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
     env.add_device(&id, "Phone").await;
     let user = id.clone();
     let codes = db::call(&env.state.db, move |conn| recovery::replace(conn, &user))
@@ -276,7 +281,7 @@ async fn recovery_codes_sign_in_once() {
     let recover = |code: String| {
         let env = &env;
         async move {
-            let first = env.login("max", PASSWORD).await;
+            let first = env.login("max@example.com", PASSWORD).await;
             let mfa = first.cookie(challenge::COOKIE).unwrap();
             env.request(
                 Method::POST,
@@ -307,7 +312,7 @@ async fn recovery_codes_sign_in_once() {
 #[tokio::test]
 async fn second_step_without_or_with_an_outdated_challenge() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
     let reply = env
         .request(
@@ -320,7 +325,7 @@ async fn second_step_without_or_with_an_outdated_challenge() {
     assert_eq!(reply.error(), "login_expired");
 
     // The password changed after the first step.
-    let first = env.login("max", PASSWORD).await;
+    let first = env.login("max@example.com", PASSWORD).await;
     let mfa = first.cookie(challenge::COOKIE).unwrap();
     env.sql(|c| {
         c.execute(
@@ -344,10 +349,10 @@ async fn second_step_without_or_with_an_outdated_challenge() {
 #[tokio::test]
 async fn a_fresh_sign_in_keeps_the_session_and_renews_auth_time() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
     let token = env
-        .login_with_code("max", &code(&secret, 0))
+        .login_with_code("max@example.com", &code(&secret, 0))
         .await
         .cookie(session::COOKIE)
         .unwrap();
@@ -367,7 +372,7 @@ async fn a_fresh_sign_in_keeps_the_session_and_renews_auth_time() {
         .request(
             Method::POST,
             "/auth/login",
-            Some(json!({ "login": "max", "password": PASSWORD })),
+            Some(json!({ "login": "max@example.com", "password": PASSWORD })),
             &[(session::COOKIE, &token)],
         )
         .await;
@@ -398,14 +403,14 @@ async fn a_fresh_sign_in_keeps_the_session_and_renews_auth_time() {
 #[tokio::test]
 async fn another_account_ends_the_previous_session() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
-    let max = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
+    let max = env.session_for("max@example.com").await;
     let reply = env
         .request(
             Method::POST,
             "/auth/login",
-            Some(json!({ "login": "eva", "password": PASSWORD })),
+            Some(json!({ "login": "eva@example.com", "password": PASSWORD })),
             &[(session::COOKIE, &max)],
         )
         .await;
@@ -424,8 +429,8 @@ async fn another_account_ends_the_previous_session() {
 #[tokio::test]
 async fn session_describes_user_session_and_hub() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let reply = env.as_user(&token, Method::GET, "/session", None).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.header("cache-control"), Some("no-store"));
@@ -437,7 +442,7 @@ async fn session_describes_user_session_and_hub() {
         body,
         json!({
             "user": {
-                "id": id, "username": "max", "email": "max@example.com",
+                "id": id, "email": "max@example.com",
                 "name": "Max Example", "role": "user", "locale": "en",
             },
             "prefs": {
@@ -458,7 +463,7 @@ async fn session_describes_user_session_and_hub() {
             common::CLIENT,
             Method::POST,
             "/auth/login",
-            Some(json!({ "login": "max", "password": PASSWORD })),
+            Some(json!({ "login": "max@example.com", "password": PASSWORD })),
             &[],
             &[("accept-language", "de-DE,de;q=0.9")],
         )
@@ -485,8 +490,8 @@ async fn session_describes_user_session_and_hub() {
 #[tokio::test]
 async fn logout_ends_the_session_and_clears_site_data() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let reply = env
         .as_user(&token, Method::POST, "/auth/logout", None)
         .await;
@@ -513,11 +518,11 @@ async fn logout_ends_the_session_and_clears_site_data() {
 #[tokio::test]
 async fn sign_in_needs_the_csrf_header() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
+    env.add_user("max@example.com", Role::User).await;
     let request = Request::post("/api/v1/auth/login")
         .header("content-type", "application/json")
         .body(Body::from(
-            json!({ "login": "max", "password": PASSWORD }).to_string(),
+            json!({ "login": "max@example.com", "password": PASSWORD }).to_string(),
         ))
         .unwrap();
     let response = router(env.state.clone()).oneshot(request).await.unwrap();

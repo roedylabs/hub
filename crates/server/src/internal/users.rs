@@ -47,7 +47,6 @@ fn user(conn: &Connection, member: Member) -> anyhow::Result<User> {
     let p = member.profile;
     Ok(User {
         sub: p.id,
-        username: p.username,
         email: p.email,
         name: p.display_name,
         role: p.role.as_str().to_owned(),

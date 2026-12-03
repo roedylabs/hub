@@ -1,7 +1,7 @@
 /**
  * Account › Profile against `GET/PATCH/DELETE auth/me` (`api::me`) and the
- * email change of `api::email`: display name and username apply
- * immediately, a new email address in two steps – first the server checks
+ * email change of `api::email`: the display name applies immediately, a
+ * new email address in two steps – first the server checks
  * format and availability (`status: reauth_required`), then with the current
  * password and, with multi-factor, a code; afterwards notice and
  * confirmation link go out (`email_sent`). "Confirmation pending" comes from
@@ -15,9 +15,9 @@
  * The page loads `auth/me` itself (the session's account from `GET session`
  * has no `mfa_enabled`, `email_change` or `sole_admin`); only the latest read
  * writes the state, a change saved in the meantime wins over an older read,
- * and nothing is written once the page is left. After a change of name,
- * username or address the session's account reloads (`session.refreshUser`)
- * so that header and account menu follow.
+ * and nothing is written once the page is left. After a change of name or
+ * address the session's account reloads (`session.refreshUser`) so that
+ * header and account menu follow.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/profile.svelte.ts`, delete
  * account from `apps/web/src/lib/general.svelte.ts`; check responses in
@@ -53,7 +53,7 @@ import { initialsOf, session } from '#lib/state/session.svelte.ts';
 export const PROFILE_PATH = '/account/profile';
 
 /** Editable rows. */
-export type ProfileField = 'login' | 'email';
+export type ProfileField = 'email';
 
 /** Pending change of the address (`api::email::open_json`). */
 export interface EmailChange {
@@ -64,7 +64,6 @@ export interface EmailChange {
 /** User like `user_json` of the backend. */
 export interface ProfileUser {
   id: string;
-  username: string;
   email: string;
   display_name: string;
   role: 'admin' | 'user';
@@ -96,9 +95,6 @@ export const READ_TIMEOUT_MS = 15_000;
 /** Confirmation value of the API for `DELETE auth/me`, independent of the UI language. */
 export const DELETE_CONFIRM = 'delete';
 
-/** User name like the backend (`auth::username::is_valid`). */
-const USERNAME = /^[a-z0-9][a-z0-9._-]{1,31}$/;
-
 /** Result of reading `auth/me` again (`#reread`). */
 type Read = { me: ProfileMe } | { error: unknown } | null;
 
@@ -114,7 +110,7 @@ export class ProfilePage {
 
   /** Display name being edited; `null` = reading. */
   nameDraft = $state<string | null>(null);
-  /** User name or address being edited. */
+  /** Address being edited. */
   drafts = $state<Partial<Record<ProfileField, string>>>({});
   /** Message below the row. */
   errors = $state<Partial<Record<ProfileField, string>>>({});
@@ -206,7 +202,7 @@ export class ProfilePage {
     if (!user) return false;
     const name = this.nameDraft;
     if (name !== null && normalizeName(name) !== user.display_name) return true;
-    const current: Record<ProfileField, string> = { login: user.username, email: user.email };
+    const current: Record<ProfileField, string> = { email: user.email };
     return (Object.entries(this.drafts) as [ProfileField, string][]).some(([k, v]) => v.trim() !== current[k]);
   }
 
@@ -271,8 +267,8 @@ export class ProfilePage {
   // ---- Saving ----
 
   /**
-   * Checks like the backend and saves display name and user name; the server checks a new address, then the
-   * password prompt follows.
+   * Checks like the backend and saves the display name; the server checks a new address, then the password prompt
+   * follows.
    */
   async save(): Promise<void> {
     const user = this.me;
@@ -292,18 +288,13 @@ export class ProfilePage {
       if (name !== user.display_name) body.display_name = name;
     }
     const errors: Partial<Record<ProfileField, string>> = {};
-    const login = this.drafts.login?.trim();
-    if (login !== undefined) {
-      if (!USERNAME.test(login)) errors.login = m.profile_username_invalid();
-      else if (login !== user.username) body.username = login;
-    }
     const email = this.drafts.email?.trim();
     if (email !== undefined) {
       if (!isEmail(email)) errors.email = m.profile_email_invalid();
       // A different case is also a new address (like the backend).
       else if (email !== user.email) body.email = email;
     }
-    if (errors.login || errors.email) {
+    if (errors.email) {
       this.errors = errors;
       return;
     }
@@ -312,7 +303,7 @@ export class ProfilePage {
       return;
     }
     this.saving = true;
-    const named = body.display_name !== undefined || body.username !== undefined;
+    const named = body.display_name !== undefined;
     const account = this.#account;
     try {
       const res = await api<ProfileResponse>('PATCH', 'auth/me', body);
@@ -339,18 +330,10 @@ export class ProfilePage {
     }
     if (isApiError(error, 422, 'invalid')) {
       const fields = fieldsOf(error);
-      const login = fields.username?.code;
-      // A taken user name below the row like a taken address; the input stays.
-      if (login) {
-        this.errors = {
-          ...this.errors,
-          login: login === 'taken' ? m.profile_username_taken() : m.profile_username_invalid(),
-        };
-      }
       if (fields.email) this.errors = { ...this.errors, email: m.profile_email_invalid() };
       const name = fields.display_name?.code;
       if (name === 'too_long' || name === 'invalid') ui.toasts.error(nameErrorText(name));
-      if (login || fields.email || name === 'too_long' || name === 'invalid') return;
+      if (fields.email || name === 'too_long' || name === 'invalid') return;
     }
     this.#unexpected(error);
   }
@@ -684,8 +667,7 @@ export class ProfilePage {
   }
 
   #current(field: ProfileField): string {
-    const user = this.me;
-    return field === 'login' ? (user?.username ?? '') : (user?.email ?? '');
+    return this.me?.[field] ?? '';
   }
 
   #drop(field: ProfileField): void {
@@ -838,11 +820,10 @@ export interface ProfileValues {
 export function profileValues(p: ProfilePage, isMobile = false): ProfileValues {
   const user = p.me;
   const name = user?.display_name ?? '';
-  const username = user?.username ?? '';
+  const email = user?.email ?? '';
   const pending = user?.email_change ?? null;
   const rows: [ProfileField | null, string, string][] = [
-    ['login', m.profile_username(), username],
-    ['email', m.profile_email(), user?.email ?? ''],
+    ['email', m.profile_email(), email],
     [null, m.profile_login(), m.profile_login_password()],
   ];
   const mfa = p.mfa;
@@ -875,7 +856,7 @@ export function profileValues(p: ProfilePage, isMobile = false): ProfileValues {
   };
   const sole = user?.sole_admin ?? false;
   return {
-    acct: { name, initials: initialsOf(name), sub: username },
+    acct: { name, initials: initialsOf(name), sub: email },
     acctNameRead: p.nameDraft === null,
     acctNameEditing: p.nameDraft !== null,
     acctNameVal: p.nameDraft ?? name,

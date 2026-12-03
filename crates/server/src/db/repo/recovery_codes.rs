@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn summary_counts_unused_codes() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         assert_eq!(summary(&conn, &user).unwrap(), None);
         replace(&conn, &user, &[[1; 32], [2; 32], [3; 32]]).unwrap();
         assert_eq!(redeem(&conn, &user, &[2; 32]).unwrap(), Some(true));

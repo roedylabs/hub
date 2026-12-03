@@ -32,8 +32,8 @@ mod tests {
     #[test]
     fn new_once_per_user_and_device() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         assert!(remember(&conn, &max, &[1; 32]).unwrap());
         assert!(!remember(&conn, &max, &[1; 32]).unwrap());
         assert!(remember(&conn, &max, &[2; 32]).unwrap());

@@ -398,7 +398,6 @@ mod tests {
     fn user(id: &str, sid: &str) -> AuthUser {
         AuthUser {
             id: id.into(),
-            username: "max".into(),
             email: "max@example.com".into(),
             display_name: "Max Example".into(),
             role: Role::User,

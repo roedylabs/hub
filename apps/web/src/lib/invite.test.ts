@@ -20,7 +20,7 @@ const INFO: InviteInfo = {
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const ENROLL = { secret: SECRET, uri: `otpauth://totp/Hub:jordan.hale%40example.com?secret=${SECRET}` };
 const CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i).padStart(2, '2')}`);
-const USER = { id: '01K', username: 'jordan.hale', email: INFO.email, display_name: 'Jordan Hale', role: 'user' };
+const USER = { id: '01K', email: INFO.email, display_name: 'Jordan Hale', role: 'user' };
 
 const CONFIG: PublicConfig = {
   name: 'Example Org',

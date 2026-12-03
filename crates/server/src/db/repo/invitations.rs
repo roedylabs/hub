@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn stores_open_invitations() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
         let created = insert(&conn, &new("i1", " Jonas@Example.com ", &[1; 32], &anna)).unwrap();
         assert_eq!(created.email, "Jonas@Example.com");
         assert_eq!(created.name.as_deref(), Some("Example, Jonas"));
@@ -369,8 +369,8 @@ mod tests {
     #[test]
     fn sending_renews_and_names_the_sender() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let lukas = add(&conn, "lukas", "lukas@example.com", Role::Admin);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
+        let lukas = add(&conn, "lukas@example.com", Role::Admin);
         insert(&conn, &new("i1", "jonas@example.com", &[1; 32], &anna)).unwrap();
         conn.execute(
             "UPDATE invitations SET expires_at = '2000-01-01T00:00:00.000Z'",
@@ -383,7 +383,7 @@ mod tests {
 
         let until = next_expiry(&conn).unwrap();
         // Someone who is no longer an active administrator does not become the inviter.
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         assert!(mark_sent(&conn, "i1", &eva, &until).unwrap());
         assert_eq!(
             get(&conn, "i1").unwrap().unwrap().invited_by.as_deref(),
@@ -424,8 +424,8 @@ mod tests {
     #[test]
     fn role_renew_and_request() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
-        let lukas = add(&conn, "lukas", "lukas@example.com", Role::Admin);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
+        let lukas = add(&conn, "lukas@example.com", Role::Admin);
         insert(&conn, &new("i1", "jonas@example.com", &[1; 32], &anna)).unwrap();
         assert!(set_role(&conn, "i1", Role::Admin).unwrap());
         assert_eq!(get(&conn, "i1").unwrap().unwrap().role, Role::Admin);
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn a_key_is_confirmed_once_per_time_step() {
         let conn = conn();
-        let anna = add(&conn, "anna", "anna@example.com", Role::Admin);
+        let anna = add(&conn, "anna@example.com", Role::Admin);
         insert(&conn, &new("i1", "jonas@example.com", &[1; 32], &anna)).unwrap();
         let totp = || by_token(&conn, &[1; 32]).unwrap().unwrap().totp;
         // No key yet.

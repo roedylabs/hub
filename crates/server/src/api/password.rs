@@ -294,16 +294,14 @@ async fn reset(
         };
         worker.end_user_sessions(&user.id, None);
         // Often the reason for the reset: with the new password, sign-in
-        // should work right away, with address as well as username. The
-        // limits for successes end too, for sign-in as in the session: if
-        // someone used them up with the old password, it no longer fits now,
-        // and their sessions are ended. The lockout for wrong codes stays –
-        // the link from the mail does not replace the second factor.
-        for login in [&user.email, &user.username] {
-            let key = auth::login_key(login);
-            worker.limiter.reset(&LOGIN_ACCOUNT, &key);
-            worker.limiter.reset(&LOGIN_SUCCESS, &key);
-        }
+        // should work right away. The limits for successes end too, for
+        // sign-in as in the session: if someone used them up with the old
+        // password, it no longer fits now, and their sessions are ended. The
+        // lockout for wrong codes stays – the link from the mail does not
+        // replace the second factor.
+        let key = auth::login_key(&user.email);
+        worker.limiter.reset(&LOGIN_ACCOUNT, &key);
+        worker.limiter.reset(&LOGIN_SUCCESS, &key);
         worker
             .limiter
             .reset(&REAUTH_SUCCESS, &Key::User(user.id.clone()));

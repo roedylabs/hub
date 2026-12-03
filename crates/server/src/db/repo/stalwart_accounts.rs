@@ -671,8 +671,8 @@ pub(crate) mod tests {
     #[test]
     fn stores_accounts_per_user_with_one_default() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
-        let eva = add(&conn, "eva", "eva@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
         assert!(insert(&conn, &account("A1", &max, "a")).unwrap().is_default);
         // Another user may connect the same account too.
         assert!(insert(&conn, &account("A2", &eva, "a")).unwrap().is_default);
@@ -712,7 +712,7 @@ pub(crate) mod tests {
     #[test]
     fn refresh_replaces_only_the_tokens_it_used() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         insert(&conn, &account("A1", &max, "a")).unwrap();
         let (hour, soon) = (Duration::from_secs(3600), Duration::from_secs(7200));
         // Not used by a browser yet.
@@ -768,7 +768,7 @@ pub(crate) mod tests {
     #[test]
     fn quota_job_checks_each_account_once_a_day() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         insert(&conn, &account("A1", &max, "a")).unwrap();
         insert(&conn, &account("A2", &max, "b")).unwrap();
         let day = Duration::from_secs(86_400);
@@ -797,7 +797,7 @@ pub(crate) mod tests {
     #[test]
     fn sign_ins_are_taken_once() {
         let conn = conn();
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         add_server(&conn, "s1", "https://mail.s1.test");
         let session = crate::auth::session::start(
             &conn,

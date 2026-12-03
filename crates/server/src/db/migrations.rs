@@ -213,20 +213,16 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         run(&mut conn).unwrap();
-        let user = |id: &str, username: &str, email: &str| {
+        let user = |id: &str, email: &str| {
             conn.execute(
-                "INSERT INTO users (id, username, email, display_name, role, password_hash) \
-                 VALUES (?1, ?2, ?3, 'Test', 'user', '$argon2id$test')",
-                (id, username, email),
+                "INSERT INTO users (id, email, display_name, role, password_hash) \
+                 VALUES (?1, ?2, 'Test', 'user', '$argon2id$test')",
+                (id, email),
             )
         };
-        user("U1", "max", "max@example.com").unwrap();
-        assert!(user("U2", "Max", "other@example.com").is_err(), "lowercase");
-        assert!(
-            user("U2", "eva", "MAX@example.com").is_err(),
-            "email ignores case"
-        );
-        assert!(user("U2", "x", "x@example.com").is_err(), "too short");
+        user("U1", "max@example.com").unwrap();
+        assert!(user("U2", "MAX@example.com").is_err(), "email ignores case");
+        assert!(user("U2", "").is_err(), "email required");
 
         // `auth_time` defaults to the sign-in.
         conn.execute(

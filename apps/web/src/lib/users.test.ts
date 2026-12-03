@@ -17,7 +17,6 @@ const user = (id: string, name: string, extra: Partial<ListedUser> = {}): Listed
   status: 'active',
   name,
   email: `${name.toLowerCase().replace(' ', '.')}@example.com`,
-  username: name.split(' ')[0]?.toLowerCase() ?? null,
   role: 'user',
   mfa: false,
   last_seen_at: before(2),

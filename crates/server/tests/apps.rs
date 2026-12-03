@@ -42,9 +42,9 @@ async fn setup() -> (Env, String) {
     signing::rotate_now(&env.state.db, env.state.secrets.clone(), &env.state.keys)
         .await
         .unwrap();
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let session = env.session_for("anna").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    let session = env.session_for("anna@example.com").await;
     (env, session)
 }
 
@@ -135,24 +135,22 @@ async fn paired_app(env: &Env, session: &str, slug: &str) -> String {
     reply.json()["app_secret"].as_str().unwrap().to_owned()
 }
 
-async fn user_id(env: &Env, username: &'static str) -> String {
+async fn user_id(env: &Env, email: &'static str) -> String {
     env.sql(move |c| {
-        c.query_row(
-            "SELECT id FROM users WHERE username = ?1",
-            [username],
-            |r| r.get(0),
-        )
+        c.query_row("SELECT id FROM users WHERE email = ?1", [email], |r| {
+            r.get(0)
+        })
     })
     .await
 }
 
-async fn app_role(env: &Env, username: &'static str, slug: &'static str) -> Option<String> {
+async fn app_role(env: &Env, email: &'static str, slug: &'static str) -> Option<String> {
     env.sql(move |c| {
         let mut stmt = c.prepare(
             "SELECT x.app_role FROM app_access x JOIN users u ON u.id = x.user_id \
-             JOIN apps a ON a.id = x.app_id WHERE u.username = ?1 AND a.slug = ?2",
+             JOIN apps a ON a.id = x.app_id WHERE u.email = ?1 AND a.slug = ?2",
         )?;
-        let mut rows = stmt.query_map([username, slug], |r| r.get::<_, String>(0))?;
+        let mut rows = stmt.query_map([email, slug], |r| r.get::<_, String>(0))?;
         rows.next().transpose()
     })
     .await
@@ -161,7 +159,7 @@ async fn app_role(env: &Env, username: &'static str, slug: &'static str) -> Opti
 #[tokio::test]
 async fn the_administration_needs_an_administrator() {
     let (env, admin) = setup().await;
-    let user = env.session_for("max").await;
+    let user = env.session_for("max@example.com").await;
     for (method, path, body) in [
         (Method::GET, "/admin/apps", None),
         (Method::GET, "/admin/apps/mail", None),
@@ -190,8 +188,8 @@ async fn the_administration_needs_an_administrator() {
     assert_eq!(reply.error(), "csrf");
     assert_eq!(env.count("apps").await, 0);
     // An administrator who lost the role meanwhile is refused in the change.
-    let anna = user_id(&env, "anna").await;
-    env.add_user("lena", "lena@example.com", Role::Admin).await;
+    let anna = user_id(&env, "anna@example.com").await;
+    env.add_user("lena@example.com", Role::Admin).await;
     env.sql(move |c| users::set_role(c, &anna, Role::User))
         .await;
     let reply = env
@@ -552,17 +550,17 @@ async fn pairing_grants_access_and_a_secret() {
 
     // Defaults after pairing: administrators get the admin role.
     assert_eq!(
-        app_role(&env, "anna", "notes").await.as_deref(),
+        app_role(&env, "anna@example.com", "notes").await.as_deref(),
         Some("admin")
     );
     assert_eq!(
-        app_role(&env, "max", "notes").await.as_deref(),
+        app_role(&env, "max@example.com", "notes").await.as_deref(),
         Some("user")
     );
     // New users get the default role.
-    env.add_user("lena", "lena@example.com", Role::Admin).await;
+    env.add_user("lena@example.com", Role::Admin).await;
     assert_eq!(
-        app_role(&env, "lena", "notes").await.as_deref(),
+        app_role(&env, "lena@example.com", "notes").await.as_deref(),
         Some("user")
     );
 
@@ -606,7 +604,7 @@ async fn pairing_grants_access_and_a_secret() {
     let reply = internal(&env, APP_IP, Method::GET, "/users", Some(&new_secret), None).await;
     assert_eq!(reply.status, StatusCode::OK);
     assert_eq!(
-        app_role(&env, "anna", "notes").await.as_deref(),
+        app_role(&env, "anna@example.com", "notes").await.as_deref(),
         Some("user")
     );
 }
@@ -665,13 +663,13 @@ async fn the_manifest_is_updated() {
           "description": { "en": "", "de": "" }, "default": true }
     ]);
     assert_eq!(
-        app_role(&env, "anna", "mail").await.as_deref(),
+        app_role(&env, "anna@example.com", "mail").await.as_deref(),
         Some("admin")
     );
     let reply = put(next, Some(secret.clone())).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(
-        app_role(&env, "anna", "mail").await.as_deref(),
+        app_role(&env, "anna@example.com", "mail").await.as_deref(),
         Some("user")
     );
     let manifest_now = env
@@ -727,9 +725,9 @@ async fn the_manifest_is_updated() {
 #[tokio::test]
 async fn the_directory_by_app() {
     let (env, admin) = setup().await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
     paired_app(&env, &admin, "mail").await;
-    let eva = user_id(&env, "eva").await;
+    let eva = user_id(&env, "eva@example.com").await;
     env.sql(move |c| c.execute("DELETE FROM app_access WHERE user_id = ?1", [&eva]))
         .await;
     let directory = async |session: &str, query: &str| {
@@ -745,7 +743,7 @@ async fn the_directory_by_app() {
             .collect()
     };
     // Everyone sees every active user; with `app` only those with access.
-    let max = env.session_for("max").await;
+    let max = env.session_for("max@example.com").await;
     assert_eq!(
         names(&directory(&max, "").await),
         ["anna@example.com", "eva@example.com", "max@example.com"]
@@ -755,7 +753,7 @@ async fn the_directory_by_app() {
         ["anna@example.com", "max@example.com"]
     );
     // Without access to the app: refused.
-    let eva_session = env.session_for("eva").await;
+    let eva_session = env.session_for("eva@example.com").await;
     let reply = directory(&eva_session, "?app=mail").await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
     assert_eq!(reply.error(), "no_access");
@@ -776,7 +774,7 @@ async fn the_directory_by_app() {
 #[tokio::test]
 async fn the_users_endpoint_lists_access_and_tombstones() {
     let (env, admin) = setup().await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
     let secret = paired_app(&env, &admin, "mail").await;
     let get = |path: String| {
         let env = &env;
@@ -784,9 +782,9 @@ async fn the_users_endpoint_lists_access_and_tombstones() {
         async move { internal(env, APP_IP, Method::GET, &path, Some(&secret), None).await }
     };
     let (anna, max, eva) = (
-        user_id(&env, "anna").await,
-        user_id(&env, "max").await,
-        user_id(&env, "eva").await,
+        user_id(&env, "anna@example.com").await,
+        user_id(&env, "max@example.com").await,
+        user_id(&env, "eva@example.com").await,
     );
     let mut ids = vec![anna.clone(), max.clone(), eva.clone()];
     ids.sort();
@@ -819,7 +817,7 @@ async fn the_users_endpoint_lists_access_and_tombstones() {
     assert_eq!(
         one,
         json!({
-            "sub": max, "username": "max", "email": "max@example.com", "name": "Max Example",
+            "sub": max, "email": "max@example.com", "name": "Max Example",
             "role": "user", "app_role": "user", "locale": "de", "status": "locked",
             "prefs": {
                 "time_zone": "Europe/Berlin", "region": null, "date_format": "de",
@@ -880,7 +878,7 @@ async fn the_users_endpoint_lists_access_and_tombstones() {
     assert_eq!(gone["error"], "user_deleted");
     assert!(gone["deleted_at"].as_str().unwrap().ends_with('Z'));
     // Deleting the own account leaves one too.
-    let eva_session = env.session_for("eva").await;
+    let eva_session = env.session_for("eva@example.com").await;
     let reply = env
         .as_user(
             &eva_session,
@@ -1119,11 +1117,11 @@ async fn pairs_with_the_example_app() {
         .unwrap();
     assert_eq!(rest.users.len(), 1);
     assert_eq!(rest.next_cursor, None);
-    let anna = user_id(&env, "anna").await;
+    let anna = user_id(&env, "anna@example.com").await;
     let found = example.user(&anna).await.unwrap();
     assert_eq!(
-        (found.username.as_str(), found.app_role.as_str()),
-        ("anna", "admin")
+        (found.email.as_str(), found.app_role.as_str()),
+        ("anna@example.com", "admin")
     );
     let missing = example
         .user("01JDX2Q7B5W3Y1Z9X7V5T3R1P0")

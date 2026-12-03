@@ -141,7 +141,6 @@ pub struct ManifestAccepted {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct User {
     pub sub: String,
-    pub username: String,
     pub email: String,
     pub name: String,
     /// Hub role: `admin` or `user`.

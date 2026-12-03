@@ -247,7 +247,6 @@ pub fn access_changed(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UserData {
     pub sub: String,
-    pub username: String,
     pub email: String,
     pub name: String,
     pub role: String,
@@ -266,7 +265,6 @@ pub fn user_data(conn: &Connection, id: &str) -> rusqlite::Result<Option<UserDat
     let user = found.user;
     Ok(Some(UserData {
         sub: user.id,
-        username: user.username,
         email: user.email,
         name: user.display_name,
         role: user.role.as_str().to_owned(),
@@ -781,7 +779,7 @@ pub(crate) mod tests {
 
         let mut conn = conn();
         let mail = paired(&conn, "mail", 1);
-        let max = add(&conn, "max", "max@example.com", Role::User);
+        let max = add(&conn, "max@example.com", Role::User);
         // Straight from the table: the test deletes events in between.
         let kinds = |conn: &Connection| -> Vec<String> {
             conn.prepare(&format!("{STORED} WHERE app_id = ?1 ORDER BY seq"))

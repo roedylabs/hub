@@ -57,7 +57,7 @@ mod tests {
     async fn deletes_only_what_has_expired() {
         let (state, _tmp) = state().await;
         db::call(&state.db, |conn| {
-            let max = add(conn, "max", "max@example.com", Role::User);
+            let max = add(conn, "max@example.com", Role::User);
             session::start(conn, &max, &Client::default(), true)?;
             session::start(conn, &max, &Client::default(), true)?;
             password_resets::insert(conn, &max, &[1; 32])?;

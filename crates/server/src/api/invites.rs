@@ -1057,13 +1057,11 @@ async fn accept(
         if invite.role != Role::Admin && instance.maintenance_on() {
             return Ok(Err(instance.maintenance().error(Timestamp::now())));
         }
-        let username = users::unique_username(&tx, &invite.email)?;
         // The access the invitation chose, the defaults for the other apps;
         // before the invitation (and its choices) go.
         let user_id = users::insert_with(
             &tx,
             &NewUser {
-                username: &username,
                 email: &invite.email,
                 display_name: &name,
                 role: invite.role,
@@ -1090,7 +1088,6 @@ async fn accept(
         known_devices::remember(&tx, &user_id, &origin.device_hash)?;
         let user = AuthUser {
             id: user_id,
-            username,
             email: invite.email.clone(),
             display_name: name.clone(),
             role: invite.role,

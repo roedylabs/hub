@@ -57,12 +57,12 @@ struct Hub {
 
 async fn hub() -> Hub {
     let env = env().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
-    let anna = env.session_for("anna").await;
-    let max = env.session_for("max").await;
-    let eva = env.session_for("eva").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
+    let anna = env.session_for("anna@example.com").await;
+    let max = env.session_for("max@example.com").await;
+    let eva = env.session_for("eva@example.com").await;
     Hub {
         env,
         anna,
@@ -103,14 +103,12 @@ impl Hub {
         id
     }
 
-    async fn user_id(&self, username: &'static str) -> String {
+    async fn user_id(&self, email: &'static str) -> String {
         self.env
             .sql(move |c| {
-                c.query_row(
-                    "SELECT id FROM users WHERE username = ?1",
-                    [username],
-                    |r| r.get(0),
-                )
+                c.query_row("SELECT id FROM users WHERE email = ?1", [email], |r| {
+                    r.get(0)
+                })
             })
             .await
     }
@@ -610,7 +608,7 @@ async fn removing_an_account_revokes_its_grant() {
     assert_eq!(list.json()["accounts"][0]["default"], true);
 
     // Deleting the user revokes the rest.
-    let max = hub.user_id("max").await;
+    let max = hub.user_id("max@example.com").await;
     let reply = hub
         .admin(Method::DELETE, &format!("/users/{max}"), None)
         .await;
@@ -773,7 +771,7 @@ async fn apps_get_servers_accounts_tokens_and_events() {
     let fake = Server::start(confidential()).await;
     let server = hub.registered(&fake).await;
     let example = with_example(&hub).await;
-    let max = hub.user_id("max").await;
+    let max = hub.user_id("max@example.com").await;
 
     let servers = example.stalwart_servers().await.unwrap();
     assert_eq!(servers, json!({ "origins": [fake.url], "custom": false }));
@@ -819,7 +817,7 @@ async fn apps_get_servers_accounts_tokens_and_events() {
     assert_eq!(switch(true).await.status, StatusCode::OK);
     assert!(example.stalwart_token(&max, &id, false).await.is_ok());
     // Someone else's account, and a user without access.
-    let eva = hub.user_id("eva").await;
+    let eva = hub.user_id("eva@example.com").await;
     assert_eq!(
         example
             .stalwart_token(&eva, &id, false)
@@ -917,7 +915,7 @@ async fn needing_a_new_sign_in_and_signing_in_again_reach_the_apps() {
     assert_eq!(gone.error(), "needs_sign_in");
     let (again, _) = sign_in(&hub.env, &hub.max, json!({ "account_id": id })).await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.body);
-    let max = hub.user_id("max").await;
+    let max = hub.user_id("max@example.com").await;
     let events: Vec<(String, Value)> = hub
         .events()
         .await

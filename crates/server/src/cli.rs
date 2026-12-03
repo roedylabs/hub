@@ -48,9 +48,8 @@ pub enum Command {
     /// Restore an administrator's access: new password (or reset link),
     /// authenticator apps removed, signed out, unlocked
     ResetAdmin {
-        /// Email address or username; required when there are several
-        /// administrators
-        #[arg(long, value_name = "EMAIL|USERNAME")]
+        /// Email address; required when there are several administrators
+        #[arg(long, value_name = "EMAIL")]
         user: Option<String>,
         /// Print a password reset link (valid for an hour) instead of a new
         /// password; needs ROEDY_PUBLIC_URL
@@ -268,7 +267,6 @@ mod tests {
             let conn = db::open_existing(&dir)?;
             let id = crate::db::repo::users::tests::add(
                 &conn,
-                "max",
                 "max@example.com",
                 crate::db::repo::users::Role::Admin,
             );
@@ -289,9 +287,11 @@ mod tests {
         let dir = data_dir.clone();
         let hash = db::blocking(move || {
             let conn = db::open_existing(&dir)?;
-            Ok(crate::db::repo::users::find_for_login(&conn, "max")?
-                .unwrap()
-                .password_hash)
+            Ok(
+                crate::db::repo::users::find_for_login(&conn, "max@example.com")?
+                    .unwrap()
+                    .password_hash,
+            )
         })
         .await
         .unwrap();
@@ -304,7 +304,7 @@ mod tests {
 
         // A link needs the public address.
         assert!(
-            reset_admin(config(&data_dir), Some("max".into()), true)
+            reset_admin(config(&data_dir), Some("max@example.com".into()), true)
                 .await
                 .is_err()
         );
@@ -312,7 +312,7 @@ mod tests {
             public_url: Some("https://hub.example.com/".parse().unwrap()),
             ..config(&data_dir)
         };
-        let reset = reset_admin(with_url, Some("max".into()), true)
+        let reset = reset_admin(with_url, Some("max@example.com".into()), true)
             .await
             .unwrap();
         let out = describe(&reset);

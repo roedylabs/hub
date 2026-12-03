@@ -25,7 +25,6 @@ async fn current(
     Ok(Json(json!({
         "user": {
             "id": user.id,
-            "username": user.username,
             "email": user.email,
             "name": user.display_name,
             "role": user.role.as_str(),

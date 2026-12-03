@@ -503,7 +503,7 @@ mod tests {
     #[test]
     fn hub_topics_follow_the_users_choice_except_security() {
         let conn = conn();
-        let alex = add(&conn, "alex", "alex@example.com", Role::User);
+        let alex = add(&conn, "alex@example.com", Role::User);
         let title = texts(|lang| lang.code().to_owned());
         for topic in HubTopic::ALL {
             repo::set_channels(&conn, &alex, "", topic.id(), Some(&[])).unwrap();

@@ -15,7 +15,6 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 const ME: ProfileMe = {
   id: '01JUSER',
-  username: 'alex',
   email: 'alex@example.com',
   display_name: 'Alex Example',
   role: 'admin',
@@ -24,7 +23,7 @@ const ME: ProfileMe = {
   email_change: null,
   sole_admin: false,
 };
-const USER = { id: ME.id, username: 'alex', email: 'alex@example.com', display_name: 'Alex Example', role: 'admin' };
+const USER = { id: ME.id, email: 'alex@example.com', display_name: 'Alex Example', role: 'admin' };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
 
 afterEach(() => {
@@ -63,8 +62,8 @@ const STATES: Case[] = [
       const view = open(ME);
       await fireEvent.click(await view.findByRole('button', { name: 'Edit display name' }));
       await fireEvent.input(view.getByRole('textbox', { name: 'Display name' }), { target: { value: 'Alex R' } });
-      await fireEvent.click(view.getByRole('button', { name: 'Edit Username' }));
-      await fireEvent.input(view.getByRole('textbox', { name: 'Username' }), { target: { value: 'Alex!' } });
+      await fireEvent.click(view.getByRole('button', { name: 'Edit Email' }));
+      await fireEvent.input(view.getByRole('textbox', { name: 'Email' }), { target: { value: 'no-at' } });
       const bar = view.getByRole('region', { name: 'Unsaved changes' });
       await fireEvent.click(within(bar).getByRole('button', { name: 'Save' }));
       await view.findByRole('alert');

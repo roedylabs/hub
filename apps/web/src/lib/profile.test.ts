@@ -10,7 +10,6 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 
 const ME: ProfileMe = {
   id: '01JUSER',
-  username: 'alex',
   email: 'alex@example.com',
   display_name: 'Alex Example',
   role: 'user',
@@ -19,7 +18,7 @@ const ME: ProfileMe = {
   email_change: null,
   sole_admin: false,
 };
-const USER = { id: ME.id, username: 'alex', email: 'alex@example.com', display_name: 'Alex Example', role: 'user' };
+const USER = { id: ME.id, email: 'alex@example.com', display_name: 'Alex Example', role: 'user' };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T12:00:00Z' };
 
 type Routes = Parameters<typeof mockApi>[0];
@@ -65,13 +64,12 @@ describe('loading', () => {
     expect(paths(calls)).toEqual(['GET auth/me']);
     expect(p.status).toBe('ready');
     const v = profileValues(p);
-    expect(v.acct).toEqual({ name: 'Alex Example', initials: 'AE', sub: 'alex' });
+    expect(v.acct).toEqual({ name: 'Alex Example', initials: 'AE', sub: 'alex@example.com' });
     expect(v.acctRows.map((r) => [r.k, r.v, r.canEdit, r.noEdit])).toEqual([
-      ['Username', 'alex', true, false],
       ['Email', 'alex@example.com', true, false],
       ['Sign-in', 'Password', false, true],
     ]);
-    expect(rowOf(v, 'Username').editLabel).toBe('Edit Username');
+    expect(rowOf(v, 'Email').editLabel).toBe('Edit Email');
     expect(v.acctNameRead).toBe(true);
     expect(v.nameDirty).toBe(false);
     expect(v.del).toMatchObject({ email: 'alex@example.com', soleAdm: false, dis: false, label: 'Delete account' });
@@ -141,7 +139,7 @@ describe('loading', () => {
   it('follows another account signed in by another tab', async () => {
     const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Hale', email: 'jordan@example.com' };
     const { p, calls } = await loaded({ 'GET auth/me': [{ body: other }] });
-    p.edit('login');
+    p.edit('email');
     p.follow(ME.id);
     p.follow(undefined);
     expect(paths(calls)).toEqual(['GET auth/me']);
@@ -166,32 +164,26 @@ describe('values', () => {
     profileValues(p).onNameBlur();
     expect(profileValues(p).acctNameRead).toBe(true);
 
-    rowOf(profileValues(p), 'Username').edit();
+    rowOf(profileValues(p), 'Email').edit();
     v = profileValues(p);
-    expect(rowOf(v, 'Username')).toMatchObject({ editing: true, read: false, val: 'alex' });
-    rowOf(v, 'Username').onChange('alex2');
+    expect(rowOf(v, 'Email')).toMatchObject({ editing: true, read: false, val: 'alex@example.com' });
+    rowOf(v, 'Email').onChange('alex2@example.com');
     expect(profileValues(p).nameDirty).toBe(true);
-    rowOf(profileValues(p), 'Username').onKey(key('Escape'));
-    expect(rowOf(profileValues(p), 'Username').editing).toBe(false);
+    rowOf(profileValues(p), 'Email').onKey(key('Escape'));
+    expect(rowOf(profileValues(p), 'Email').editing).toBe(false);
     expect(profileValues(p).nameDirty).toBe(false);
   });
 
   it('checks before saving', async () => {
     const { p, calls } = await loaded();
-    p.edit('login');
-    p.setField('login', 'Alex!');
     p.edit('email');
     p.setField('email', 'no-at');
     await p.save();
     const v = profileValues(p);
-    expect(rowOf(v, 'Username')).toMatchObject({
-      hasErr: true,
-      err: 'Only lowercase letters, digits, periods, hyphens, and underscores, 2 to 32 characters.',
-    });
-    expect(rowOf(v, 'Email').err).toBe('Please enter a valid email address.');
+    expect(rowOf(v, 'Email')).toMatchObject({ hasErr: true, err: 'Please enter a valid email address.' });
     // A new input clears the message.
-    rowOf(v, 'Username').onChange('alex2');
-    expect(rowOf(profileValues(p), 'Username').hasErr).toBe(false);
+    rowOf(v, 'Email').onChange('alex2@example.com');
+    expect(rowOf(profileValues(p), 'Email').hasErr).toBe(false);
 
     p.discardDrafts();
     p.editName();
@@ -213,7 +205,7 @@ describe('values', () => {
     expect(p.nameDraft).toBeNull();
     for (const handler of [
       (e: ReturnType<typeof key>) => p.nameKey(e),
-      (e: ReturnType<typeof key>) => p.fieldKey('login', e),
+      (e: ReturnType<typeof key>) => p.fieldKey('email', e),
       (e: ReturnType<typeof key>) => p.eaKey(e),
     ]) {
       const e = key('Escape');
@@ -224,26 +216,21 @@ describe('values', () => {
 });
 
 describe('saving', () => {
-  it('saves name and username, shows a toast and reloads the session’s account', async () => {
+  it('saves the name, shows a toast and reloads the session’s account', async () => {
     const info = {
-      user: { ...session.user, name: 'Alex Rivera', username: 'ar' },
+      user: { ...session.user, name: 'Alex Rivera' },
       session: session.current,
       hub: { name: 'Example Org', home: '/', account: '/account', admin: null },
     };
     const { p, calls } = await loaded({
-      'PATCH auth/me': [{ body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera', username: 'ar' } } }],
+      'PATCH auth/me': [{ body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],
       'GET session': [{ body: info }],
     });
     p.editName();
     p.setName(' Alex   Rivera ');
-    p.edit('login');
-    p.setField('login', 'ar');
     await p.save();
-    expect(sent(calls).at(-1)).toEqual({
-      call: 'PATCH auth/me',
-      body: { display_name: 'Alex Rivera', username: 'ar' },
-    });
-    expect(p.me).toMatchObject({ display_name: 'Alex Rivera', username: 'ar', sole_admin: false });
+    expect(sent(calls).at(-1)).toEqual({ call: 'PATCH auth/me', body: { display_name: 'Alex Rivera' } });
+    expect(p.me).toMatchObject({ display_name: 'Alex Rivera', sole_admin: false });
     expect(ui.toast).toMatchObject({ text: 'Changes saved', error: false });
     expect(profileValues(p).nameDirty).toBe(false);
     await vi.waitFor(() => expect(session.user?.name).toBe('Alex Rivera'));
@@ -288,25 +275,19 @@ describe('saving', () => {
   it('reports server field errors in the row and unknown ones as an error toast', async () => {
     const { p } = await loaded({
       'PATCH auth/me': [
-        { status: 422, body: { error: 'invalid', fields: { username: { code: 'invalid' } } } },
-        { status: 422, body: { error: 'invalid', fields: { username: { code: 'taken' } } } },
+        { status: 422, body: { error: 'invalid', fields: { email: { code: 'invalid' } } } },
         { status: 422, body: { error: 'invalid', fields: { display_name: { code: 'too_long' } } } },
         { status: 500, body: {} },
       ],
     });
-    p.edit('login');
-    p.setField('login', 'jordan');
-    await p.save();
-    expect(rowOf(profileValues(p), 'Username').err).toBe(
-      'Only lowercase letters, digits, periods, hyphens, and underscores, 2 to 32 characters.',
-    );
-    p.setField('login', 'jordan');
+    p.edit('email');
+    p.setField('email', 'jordan@example.com');
     await p.save();
     expect(ui.toast).toBeNull();
-    expect(rowOf(profileValues(p), 'Username')).toMatchObject({
+    expect(rowOf(profileValues(p), 'Email')).toMatchObject({
       editing: true,
-      val: 'jordan',
-      err: 'This username is already taken.',
+      val: 'jordan@example.com',
+      err: 'Please enter a valid email address.',
     });
     p.discardDrafts();
     p.editName();
@@ -367,7 +348,7 @@ describe('saving', () => {
   });
 
   it('an answer for the previous account leaves the new account’s edits, prompt and messages alone', async () => {
-    const other = { ...ME, id: '01JOTHER', username: 'jordan', email: 'jordan@example.com' };
+    const other = { ...ME, id: '01JOTHER', email: 'jordan@example.com' };
     const ok = held();
     const fail = held();
     const { p, calls } = await loaded({
@@ -380,11 +361,11 @@ describe('saving', () => {
     const first = p.save();
     p.follow(other.id);
     await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
-    p.edit('login');
-    p.setField('login', 'jordan2');
+    p.edit('email');
+    p.setField('email', 'jordan2@example.com');
     ok.release({ body: { status: 'reauth_required', user: USER } });
     await first;
-    expect([p.ea, p.drafts, p.saving]).toEqual([null, { login: 'jordan2' }, false]);
+    expect([p.ea, p.drafts, p.saving]).toEqual([null, { email: 'jordan2@example.com' }, false]);
 
     // B saves, and A signs in again meanwhile: the failure (a fresh sign-in asked for) concerns B and neither marks
     // A's row nor redirects, although A is shown again.
@@ -404,7 +385,7 @@ describe('saving', () => {
   });
 
   it('an answer from before a switch to another account and back still counts as the previous account’s', async () => {
-    const other = { ...ME, id: '01JOTHER', username: 'jordan', email: 'jordan@example.com' };
+    const other = { ...ME, id: '01JOTHER', email: 'jordan@example.com' };
     const late = held();
     const { p } = await loaded({
       'GET auth/me': [{ body: other }, { body: ME }],
@@ -418,12 +399,12 @@ describe('saving', () => {
     await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
     p.follow(ME.id);
     await vi.waitFor(() => expect(p.me?.id).toBe(ME.id));
-    p.edit('login');
-    p.setField('login', 'alex2');
+    p.edit('email');
+    p.setField('email', 'alex2@example.com');
     late.release({ body: { status: 'reauth_required', user: USER } });
     await saving;
     // The page was set up anew for A: the old answer opens no prompt and leaves the new edits alone.
-    expect([p.ea, p.drafts, p.saving]).toEqual([null, { login: 'alex2' }, false]);
+    expect([p.ea, p.drafts, p.saving]).toEqual([null, { email: 'alex2@example.com' }, false]);
     expect(nav.goto).not.toHaveBeenCalled();
   });
 });

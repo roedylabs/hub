@@ -404,7 +404,6 @@ async fn users(
                 "status": if user.active { "active" } else { "locked" },
                 "name": p.display_name,
                 "email": p.email,
-                "username": p.username,
                 "role": p.role.as_str(),
                 "app_role": user.app_role,
             })

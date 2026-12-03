@@ -390,7 +390,6 @@ export interface AppUser {
   status: 'active' | 'locked' | 'invited';
   name: string | null;
   email: string;
-  username?: string | null;
   role: 'admin' | 'user';
   app_role: string | null;
 }

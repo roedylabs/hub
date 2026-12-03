@@ -12,7 +12,6 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 
 const ME: ProfileMe = {
   id: '01JUSER',
-  username: 'alex',
   email: 'alex@example.com',
   display_name: 'Alex Example',
   role: 'admin',
@@ -21,7 +20,7 @@ const ME: ProfileMe = {
   email_change: null,
   sole_admin: false,
 };
-const USER = { id: ME.id, username: 'alex', email: 'alex@example.com', display_name: 'Alex Example', role: 'admin' };
+const USER = { id: ME.id, email: 'alex@example.com', display_name: 'Alex Example', role: 'admin' };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
 
 afterEach(() => {
@@ -35,15 +34,15 @@ function show(me: ProfileMe = ME, api: ApiRoutes = {}) {
 }
 
 describe('Profile page', () => {
-  it('shows account, display name, username, email, sign-in and "Delete account"', async () => {
+  it('shows account, display name, email, sign-in and "Delete account"', async () => {
     const view = show();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Profile');
     expect(await view.findByText('AE')).toBeInTheDocument();
     expect(view.getByText('Shown to other people')).toBeInTheDocument();
-    expect(view.getAllByText('alex@example.com')).toHaveLength(2);
+    // Below the name, in the row and in "Delete account".
+    expect(view.getAllByText('alex@example.com')).toHaveLength(3);
     expect(view.getByText('Password')).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Edit display name' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Edit Username' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Edit Email' })).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Edit Sign-in' })).toBeNull();
     expect(view.getByRole('heading', { level: 2, name: 'Delete account' })).toBeInTheDocument();
@@ -150,7 +149,7 @@ describe('Profile page', () => {
   });
 
   it('shows the profile of another account signed in by another tab', async () => {
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Hale', username: 'jordan' };
+    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Hale', email: 'jordan@example.com' };
     const view = show(ME, { 'GET auth/me': [{ body: other }] });
     expect(await view.findByText('AE')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Delete account' }));
@@ -166,14 +165,12 @@ describe('Profile page', () => {
     const view = show({ ...ME, email_change: OPEN });
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Profile');
     expect(await view.findByRole('status')).toHaveTextContent('Confirmation pending');
-    await fireEvent.click(view.getByRole('button', { name: 'Edit Username' }));
-    await fireEvent.input(view.getByRole('textbox', { name: 'Username' }), { target: { value: 'Alex!' } });
+    await fireEvent.click(view.getByRole('button', { name: 'Edit Email' }));
+    await fireEvent.input(view.getByRole('textbox', { name: 'Email' }), { target: { value: 'no-at' } });
     const bar = view.getByRole('region', { name: 'Unsaved changes' });
     expect(within(bar).queryByText('Unsaved changes')).toBeNull();
     await fireEvent.click(within(bar).getByRole('button', { name: 'Save' }));
-    expect(view.getByRole('alert')).toHaveTextContent(
-      'Only lowercase letters, digits, periods, hyphens, and underscores, 2 to 32 characters.',
-    );
+    expect(view.getByRole('alert')).toHaveTextContent('Please enter a valid email address.');
     await fireEvent.click(within(bar).getByRole('button', { name: 'Discard' }));
     expect(view.queryByRole('alert')).toBeNull();
   });

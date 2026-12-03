@@ -34,7 +34,7 @@ export function inviteRoutes(token: string, info: InviteInfo = inviteInfo()) {
     [`POST invites/${token}/accept`]: [
       {
         status: 201,
-        body: { user: { id: token, username: 'jordan', email: info.email, display_name: 'Jordan Hale', role: 'user' } },
+        body: { user: { id: token, email: info.email, display_name: 'Jordan Hale', role: 'user' } },
       },
     ],
   };

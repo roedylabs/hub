@@ -40,7 +40,6 @@ export interface PublicConfig {
 export interface SessionInfo {
   user: {
     id: string;
-    username: string;
     email: string;
     name: string;
     role: 'admin' | 'user';

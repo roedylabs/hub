@@ -354,7 +354,7 @@ on all ports, closes the open streams and WebSockets to the apps and gives open 
 **Lost administrator access:** `roedy-hub reset-admin` restores an administrator's access – for example when the only
 administrator lost both password and authenticator app. It sets a new random password and prints it, removes the
 authenticator apps and recovery codes, signs out every device, discards open links from mails and unlocks the
-account; the audit log records it. With several administrators, choose one with `--user <email address or username>`.
+account; the audit log records it. With several administrators, choose one with `--user <email address>`.
 `--link` prints a link to set a new password (valid for an hour, needs `ROEDY_PUBLIC_URL`) instead of a password, so the
 operator never learns it; the old password stops working right away. Run it next to the server with the same
 `ROEDY_DATA_DIR`, for example in its container.

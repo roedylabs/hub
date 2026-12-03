@@ -40,7 +40,6 @@ const TOKEN_BYTES: usize = 32;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthUser {
     pub id: String,
-    pub username: String,
     pub email: String,
     pub display_name: String,
     pub role: Role,
@@ -54,7 +53,6 @@ impl AuthUser {
     pub fn new(profile: Profile, session_id: String, auth_time: i64) -> Self {
         Self {
             id: profile.id,
-            username: profile.username,
             email: profile.email,
             display_name: profile.display_name,
             role: profile.role,
@@ -380,7 +378,7 @@ mod tests {
     #[test]
     fn start_stores_only_the_hash_and_the_language() {
         let conn = conn();
-        let user = add(&conn, "max", "max@example.com", Role::User);
+        let user = add(&conn, "max@example.com", Role::User);
         let client = Client {
             lang: Some(Language::German),
             ..Client::default()

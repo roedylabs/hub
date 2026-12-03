@@ -121,10 +121,10 @@ async fn setup(config: &Config) -> Setup {
     checker.public_only = false;
     checker.feed_http = checker.http.clone();
     env.state.updates = Arc::new(checker);
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let admin = env.session_for("anna").await;
-    let user = env.session_for("max").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    let admin = env.session_for("anna@example.com").await;
+    let user = env.session_for("max@example.com").await;
     Setup {
         env,
         fake,

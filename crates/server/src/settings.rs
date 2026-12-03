@@ -1012,7 +1012,7 @@ mod tests {
     #[test]
     fn loads_defaults_and_stored_versions() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let stored = load(&conn, &id).unwrap();
         assert_eq!(stored.version, 0);
         assert_eq!(stored.settings, Settings::default());
@@ -1036,7 +1036,7 @@ mod tests {
     #[test]
     fn system_language_follows_the_last_sign_in() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let settings = Settings {
             lang: Language::System,
             ..Settings::default()
@@ -1050,7 +1050,7 @@ mod tests {
     #[test]
     fn unreadable_fields_fall_back_one_by_one() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         conn.execute(
             "INSERT INTO user_settings (user_id, json, version) VALUES (?1, ?2, 3)",
             (

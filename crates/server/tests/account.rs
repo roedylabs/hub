@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 #[tokio::test]
 async fn me_shows_the_account() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::Admin).await;
-    let token = env.session_for("max").await;
+    let id = env.add_user("max@example.com", Role::Admin).await;
+    let token = env.session_for("max@example.com").await;
     let reply = env.as_user(&token, Method::GET, "/auth/me", None).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let me = reply.json();
@@ -30,30 +30,27 @@ async fn me_shows_the_account() {
 }
 
 #[tokio::test]
-async fn profile_changes_name_and_username() {
+async fn profile_changes_the_name() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let patch = |body: Value| env.as_user(&token, Method::PATCH, "/auth/me", Some(body));
 
-    let reply = patch(json!({ "display_name": " Max Miller ", "username": "maxi" })).await;
+    let reply = patch(json!({ "display_name": " Max Miller " })).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.json()["user"]["display_name"], "Max Miller");
-    assert_eq!(reply.json()["user"]["username"], "maxi");
+    assert!(reply.json()["user"].get("username").is_none());
     let me = env.as_user(&token, Method::GET, "/session", None).await;
     assert_eq!(me.json()["user"]["name"], "Max Miller");
 
-    let reply = patch(json!({ "username": "eva" })).await;
-    assert_eq!(
-        reply.json(),
-        json!({ "error": "invalid", "fields": { "username": { "code": "taken" } } })
-    );
-    let reply = patch(json!({ "display_name": "Max 2", "username": "Max" })).await;
+    let reply = patch(json!({ "display_name": "Max 2" })).await;
     assert_eq!(
         reply.json()["fields"],
-        json!({ "display_name": { "code": "invalid" }, "username": { "code": "invalid" } })
+        json!({ "display_name": { "code": "invalid" } })
     );
+    // There is no username.
+    let reply = patch(json!({ "username": "maxi" })).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
     // A new email address waits for the password (second step, `email.rs`).
     let reply = patch(json!({ "email": "new@example.com" })).await;
     assert_eq!(reply.status, StatusCode::OK);
@@ -73,9 +70,9 @@ async fn profile_changes_name_and_username() {
 #[tokio::test]
 async fn changing_the_password_ends_the_other_sessions() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
-    let other = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
+    let other = env.session_for("max@example.com").await;
     let change = |current: &str, new: &str| {
         env.as_user(
             &token,
@@ -106,19 +103,22 @@ async fn changing_the_password_ends_the_other_sessions() {
         StatusCode::OK
     );
     assert_eq!(
-        env.login("max", PASSWORD).await.error(),
+        env.login("max@example.com", PASSWORD).await.error(),
         "invalid_credentials"
     );
-    assert_eq!(env.login("max", "Winter2026!").await.status, StatusCode::OK);
+    assert_eq!(
+        env.login("max@example.com", "Winter2026!").await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
 async fn changing_the_password_needs_the_code_with_an_app() {
     let env = env().await;
-    let id = env.add_user("max", "max@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
     let token = env
-        .login_with_code("max", &code(&secret, 0))
+        .login_with_code("max@example.com", &code(&secret, 0))
         .await
         .cookie(session::COOKIE)
         .unwrap();
@@ -147,8 +147,8 @@ async fn changing_the_password_needs_the_code_with_an_app() {
 #[tokio::test]
 async fn wrong_passwords_in_the_session_lock_after_five() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     for _ in 0..5 {
         let reply = env
             .as_user(
@@ -174,8 +174,8 @@ async fn wrong_passwords_in_the_session_lock_after_five() {
 #[tokio::test]
 async fn adding_and_removing_authenticator_apps() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
 
     let enroll = env
         .as_user(&token, Method::POST, "/auth/totp/devices/enroll", None)
@@ -293,10 +293,10 @@ async fn adding_and_removing_authenticator_apps() {
 #[tokio::test]
 async fn signed_in_devices_and_signing_them_out() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
-    let other = env.session_for("max").await;
-    let third = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
+    let other = env.session_for("max@example.com").await;
+    let third = env.session_for("max@example.com").await;
 
     let reply = env
         .as_user(&token, Method::GET, "/auth/sessions", None)
@@ -373,8 +373,8 @@ fn default_settings() -> Value {
 #[tokio::test]
 async fn settings_with_versions() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let reply = env.as_user(&token, Method::GET, "/settings", None).await;
     assert_eq!(
         reply.json(),
@@ -418,8 +418,8 @@ async fn settings_with_versions() {
 #[tokio::test]
 async fn shared_settings_with_region_and_formats() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     let put = |version: i64, settings: Value| {
         env.as_user(
             &token,
@@ -498,10 +498,10 @@ async fn shared_settings_with_region_and_formats() {
 #[tokio::test]
 async fn directory_of_active_users() {
     let env = env().await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let anna = env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let eva = env.add_user("eva", "eva@example.com", Role::User).await;
-    let token = env.session_for("max").await;
+    env.add_user("max@example.com", Role::User).await;
+    let anna = env.add_user("anna@example.com", Role::Admin).await;
+    let eva = env.add_user("eva@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
     env.sql(move |c| {
         c.execute(
             "UPDATE users SET display_name = 'Anna Admin' WHERE id = ?1",
@@ -542,22 +542,26 @@ async fn directory_of_active_users() {
 #[tokio::test]
 async fn deleting_the_account() {
     let env = env().await;
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    let anna = env.session_for("anna").await;
-    let max = env.session_for("max").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    let anna = env.session_for("anna@example.com").await;
+    let max = env.session_for("max@example.com").await;
     let anna_id: String = env
         .sql(|c| {
-            c.query_row("SELECT id FROM users WHERE username = 'anna'", [], |r| {
-                r.get(0)
-            })
+            c.query_row(
+                "SELECT id FROM users WHERE email = 'anna@example.com'",
+                [],
+                |r| r.get(0),
+            )
         })
         .await;
     let max_id: String = env
         .sql(|c| {
-            c.query_row("SELECT id FROM users WHERE username = 'max'", [], |r| {
-                r.get(0)
-            })
+            c.query_row(
+                "SELECT id FROM users WHERE email = 'max@example.com'",
+                [],
+                |r| r.get(0),
+            )
         })
         .await;
     let delete = async |token: &str, word: &str, id: &str| {

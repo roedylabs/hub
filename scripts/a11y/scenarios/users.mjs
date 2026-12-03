@@ -8,14 +8,13 @@ export default ({ mock, button, USER }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const base = { mfa: false, created_at: at(500), last_seen_at: at(2) };
   const users = [
-    { ...base, id: USER.id, status: 'active', name: USER.name, email: USER.email, username: 'alex', role: 'admin' },
+    { ...base, id: USER.id, status: 'active', name: USER.name, email: USER.email, role: 'admin' },
     {
       ...base,
       id: 'u1',
       status: 'active',
       name: 'Jordan Hale',
       email: 'jordan@example.com',
-      username: 'jordan',
       role: 'admin',
       mfa: true,
       apps: { mail: 'admin', notes: 'user' },
@@ -26,7 +25,6 @@ export default ({ mock, button, USER }) => {
       status: 'active',
       name: 'Sam Rivera',
       email: 'sam@example.com',
-      username: 'sam',
       role: 'user',
       last_seen_at: at(30),
     },
@@ -36,7 +34,6 @@ export default ({ mock, button, USER }) => {
       status: 'locked',
       name: 'Robin Park',
       email: 'robin@example.com',
-      username: 'robin',
       role: 'user',
       last_seen_at: at(120),
     },

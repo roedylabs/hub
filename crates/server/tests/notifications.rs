@@ -47,11 +47,11 @@ async fn hub() -> Hub {
     signing::rotate_now(&env.state.db, env.state.secrets.clone(), &env.state.keys)
         .await
         .unwrap();
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    let max_id = env.add_user("max", "max@example.com", Role::User).await;
-    let eva_id = env.add_user("eva", "eva@example.com", Role::User).await;
-    let anna = env.session_for("anna").await;
-    let max = env.session_for("max").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let max_id = env.add_user("max@example.com", Role::User).await;
+    let eva_id = env.add_user("eva@example.com", Role::User).await;
+    let anna = env.session_for("anna@example.com").await;
+    let max = env.session_for("max@example.com").await;
     let reply = env
         .as_user(
             &anna,
@@ -538,7 +538,7 @@ async fn security_notices_reach_the_bell() {
             [198, 51, 100, 20],
             Method::POST,
             "/auth/login",
-            Some(json!({ "login": "max", "password": common::PASSWORD })),
+            Some(json!({ "login": "max@example.com", "password": common::PASSWORD })),
             &[],
             &[],
         )

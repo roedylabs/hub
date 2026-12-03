@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn stores_entries_and_keeps_the_name_of_deleted_users() {
         let conn = conn();
-        let id = add(&conn, "max", "max@example.com", Role::User);
+        let id = add(&conn, "max@example.com", Role::User);
         let profile = crate::db::repo::users::credentials_by_id(&conn, &id)
             .unwrap()
             .unwrap()

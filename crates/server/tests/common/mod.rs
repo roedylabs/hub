@@ -70,14 +70,13 @@ pub async fn env() -> Env {
 }
 
 impl Env {
-    pub async fn add_user(&self, username: &str, email: &str, role: Role) -> String {
+    pub async fn add_user(&self, email: &str, role: Role) -> String {
         let hash = self.state.hasher.hash(PASSWORD).await.unwrap();
-        let (username, email) = (username.to_owned(), email.to_owned());
+        let email = email.to_owned();
         db::call(&self.state.db, move |conn| {
             users::insert(
                 conn,
                 &NewUser {
-                    username: &username,
                     email: &email,
                     display_name: "Max Example",
                     role,

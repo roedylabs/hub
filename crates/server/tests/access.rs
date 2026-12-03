@@ -44,10 +44,10 @@ async fn hub() -> Hub {
     signing::rotate_now(&env.state.db, env.state.secrets.clone(), &env.state.keys)
         .await
         .unwrap();
-    env.add_user("anna", "anna@example.com", Role::Admin).await;
-    env.add_user("max", "max@example.com", Role::User).await;
-    env.add_user("eva", "eva@example.com", Role::User).await;
-    let anna = env.session_for("anna").await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
+    let anna = env.session_for("anna@example.com").await;
     let mut hub = Hub {
         env,
         anna,
@@ -181,14 +181,12 @@ impl Hub {
         .await
     }
 
-    async fn user_id(&self, username: &'static str) -> String {
+    async fn user_id(&self, email: &'static str) -> String {
         self.env
             .sql(move |c| {
-                c.query_row(
-                    "SELECT id FROM users WHERE username = ?1",
-                    [username],
-                    |r| r.get(0),
-                )
+                c.query_row("SELECT id FROM users WHERE email = ?1", [email], |r| {
+                    r.get(0)
+                })
             })
             .await
     }
@@ -284,12 +282,15 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 async fn permission_matrix_of_apps_icons_and_gateway() {
     let hub = hub().await;
     let (max, eva) = (
-        hub.env.session_for("max").await,
-        hub.env.session_for("eva").await,
+        hub.env.session_for("max@example.com").await,
+        hub.env.session_for("eva@example.com").await,
     );
-    let (max_id, eva_id) = (hub.user_id("max").await, hub.user_id("eva").await);
+    let (max_id, eva_id) = (
+        hub.user_id("max@example.com").await,
+        hub.user_id("eva@example.com").await,
+    );
     // Eva gets `notes` (selected only) and loses `mail`; Anna loses `notes`.
-    let anna_id = hub.user_id("anna").await;
+    let anna_id = hub.user_id("anna@example.com").await;
     for (method, path) in [
         (Method::PUT, format!("/users/{eva_id}/apps/notes")),
         (Method::DELETE, format!("/users/{eva_id}/apps/mail")),
@@ -390,7 +391,7 @@ async fn permission_matrix_of_apps_icons_and_gateway() {
 #[tokio::test]
 async fn icons_are_cacheable_and_change_their_address() {
     let hub = hub().await;
-    let max = hub.env.session_for("max").await;
+    let max = hub.env.session_for("max@example.com").await;
     let url = hub
         .env
         .as_user(&max, Method::GET, "/apps", None)
@@ -638,10 +639,8 @@ async fn administration_shows_status_and_sets_order_and_access_default() {
         3,
         "existing access stays"
     );
-    hub.env
-        .add_user("lena", "lena@example.com", Role::User)
-        .await;
-    let lena = hub.env.session_for("lena").await;
+    hub.env.add_user("lena@example.com", Role::User).await;
+    let lena = hub.env.session_for("lena@example.com").await;
     assert!(hub.tiles(&lena).await.is_empty());
     let reply = hub
         .admin(
@@ -655,8 +654,8 @@ async fn administration_shows_status_and_sets_order_and_access_default() {
         3,
         "Lena keeps having none"
     );
-    hub.env.add_user("tom", "tom@example.com", Role::User).await;
-    let tom = hub.env.session_for("tom").await;
+    hub.env.add_user("tom@example.com", Role::User).await;
+    let tom = hub.env.session_for("tom@example.com").await;
     assert_eq!(hub.tiles(&tom).await, ["mail"]);
     // Unchanged: no entry. Wrong values: 400.
     hub.admin(
@@ -711,16 +710,11 @@ async fn administration_shows_status_and_sets_order_and_access_default() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|u| {
-            (
-                u["username"].as_str().unwrap().into(),
-                u["app_role"].clone(),
-            )
-        })
+        .map(|u| (u["email"].as_str().unwrap().into(), u["app_role"].clone()))
         .collect();
     assert_eq!(users.len(), 5);
-    assert!(users.contains(&("anna".into(), json!("admin"))));
-    assert!(users.contains(&("max".into(), Value::Null)));
+    assert!(users.contains(&("anna@example.com".into(), json!("admin"))));
+    assert!(users.contains(&("max@example.com".into(), Value::Null)));
     assert_eq!(
         reply.json()["invites"][0]["app_role"],
         Value::Null,
@@ -737,7 +731,10 @@ async fn administration_shows_status_and_sets_order_and_access_default() {
 #[tokio::test]
 async fn access_per_user_gives_events_and_audit_entries() {
     let hub = hub().await;
-    let (anna, eva) = (hub.user_id("anna").await, hub.user_id("eva").await);
+    let (anna, eva) = (
+        hub.user_id("anna@example.com").await,
+        hub.user_id("eva@example.com").await,
+    );
     let path = format!("/users/{eva}/apps/notes");
     let (notes_seq, mail_seq) = (hub.last_seq("notes").await, hub.last_seq("mail").await);
 
@@ -896,9 +893,9 @@ async fn access_per_user_gives_events_and_audit_entries() {
 async fn bulk_access_for_users_and_invitations() {
     let hub = hub().await;
     let (anna, max, eva) = (
-        hub.user_id("anna").await,
-        hub.user_id("max").await,
-        hub.user_id("eva").await,
+        hub.user_id("anna@example.com").await,
+        hub.user_id("max@example.com").await,
+        hub.user_id("eva@example.com").await,
     );
     let reply = hub
         .admin(
@@ -1153,8 +1150,8 @@ async fn invitations_carry_the_access_chosen_in_the_form() {
 #[tokio::test]
 async fn only_administrators_change_access_and_never_without_csrf() {
     let hub = hub().await;
-    let max = hub.env.session_for("max").await;
-    let eva = hub.user_id("eva").await;
+    let max = hub.env.session_for("max@example.com").await;
+    let eva = hub.user_id("eva@example.com").await;
     let invite = hub
         .admin(
             Method::POST,
