@@ -266,6 +266,10 @@ export class ProfilePage {
     // Its colours not sent yet go too: the server would refuse them now (409 `account_mismatch`), and the page shows
     // the account's colour from the server when it loads that account again.
     this.#colorQueue = this.#colorQueue.filter((c) => c.owner === id);
+    // Their confirmed colours go with them, unless a request of theirs is still on its way.
+    for (const owner of Object.keys(this.#colorSaved)) {
+      if (owner !== this.#colorInFlight && !this.#newerColor(owner)) delete this.#colorSaved[owner];
+    }
     // Nothing of the previous account's security stays: its apps, codes and devices.
     this.apps = null;
     this.codesLeft = null;
@@ -591,6 +595,8 @@ export class ProfilePage {
    */
   #colorQueue: { owner: string; color: AvatarColor }[] = [];
   #colorSending = false;
+  /** The account whose colour request is on its way. */
+  #colorInFlight: string | null = null;
   /** The colour the server last confirmed, per account, while choices are on their way: what a refused one goes back to. */
   #colorSaved: Record<string, AvatarColor | null> = {};
 
@@ -618,6 +624,7 @@ export class ProfilePage {
   async #sendColors(): Promise<void> {
     for (let next = this.#colorQueue.shift(); next; next = this.#colorQueue.shift()) {
       const { owner, color } = next;
+      this.#colorInFlight = owner;
       try {
         const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color, id: owner });
         this.#colorSaved[owner] = res.avatar.color as AvatarColor | null;
@@ -630,6 +637,7 @@ export class ProfilePage {
         this.#showColor(owner, this.#colorSaved[owner] ?? null);
         if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
       }
+      this.#colorInFlight = null;
       // Nothing of this account on its way any more: its next choice starts from the colour it has then.
       if (!this.#newerColor(owner)) delete this.#colorSaved[owner];
     }

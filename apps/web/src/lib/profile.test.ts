@@ -702,6 +702,31 @@ describe('avatar', () => {
     expect(p.me?.avatar.color).toBe('rose');
   });
 
+  it('forgets the confirmed colour of an account whose waiting colour was dropped', async () => {
+    const late = held();
+    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
+    const { p } = await loaded({
+      'PUT auth/me/avatar/color': [late.reply, { status: 500, body: {} }],
+      'GET auth/me': [{ body: other }, { body: ME }, { body: { ...other, avatar: { photo: null, color: 'rose' } } }],
+    });
+    const switchTo = async (id: string) => {
+      session.user = { ...session.user!, id };
+      p.follow(id);
+      await vi.waitFor(() => expect(p.me?.id).toBe(id));
+    };
+    const first = p.setColor('sky');
+    await switchTo(other.id);
+    void p.setColor('lavender');
+    // Back to the first account: the other one's waiting colour goes, and with it what it had confirmed.
+    await switchTo(ME.id);
+    late.release({ body: { avatar: { photo: null, color: 'sky' } } });
+    await first;
+    // The other account's colour was changed elsewhere meanwhile; a refused choice goes back to that one.
+    await switchTo(other.id);
+    await p.setColor('honey');
+    expect(p.me?.avatar.color).toBe('rose');
+  });
+
   it('takes a refused colour back to the account’s colour of now, not an earlier confirmed one', async () => {
     const { p } = await loaded({
       'PUT auth/me/avatar/color': [{ body: { avatar: { photo: null, color: 'sage' } } }, { status: 500, body: {} }],
