@@ -226,11 +226,10 @@ export class ProfilePage {
     ]);
     this.retrying = false;
     if (this.#disposed || version !== this.#version) return;
-    if (mfa.status === 'fulfilled') {
-      this.apps = mfa.value.devices;
-      this.codesLeft = mfa.value.recovery?.unused ?? null;
-    }
-    if (sessions.status === 'fulfilled') this.devices = sessions.value.sessions.length;
+    // A side read that failed leaves its values unknown ("Not available"), not those of an earlier read.
+    this.apps = mfa.status === 'fulfilled' ? mfa.value.devices : null;
+    this.codesLeft = mfa.status === 'fulfilled' ? (mfa.value.recovery?.unused ?? null) : null;
+    this.devices = sessions.status === 'fulfilled' ? sessions.value.sessions.length : null;
     if (me.status === 'fulfilled') {
       this.#write(me.value);
       this.status = 'ready';
@@ -552,11 +551,12 @@ export class ProfilePage {
       }
       // Another account signed in while the picture was cut: it must not get this one.
       if (!this.#owns(owner)) return;
-      const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar', { image });
+      // The server stores nothing if the session's account is another by now (409 `account_mismatch`).
+      const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar', { image, id: owner });
       if (!this.#avatar(owner, res.avatar)) return;
       ui.toasts.show(m.prof_photo_done(), 'ti-photo');
     } catch (error) {
-      if (!this.#owns(owner)) return;
+      if (!this.#owns(owner) || isApiError(error, 409, 'account_mismatch')) return;
       if (isApiError(error, 422, 'invalid'))
         this.photoErr = fieldsOf(error).image?.code === 'too_large' ? 'size' : 'type';
       else this.#unexpected(error);
@@ -581,8 +581,8 @@ export class ProfilePage {
     }
   }
 
-  /** The colour being saved (`setColor`); a newer choice waits in `#colorNext`. */
-  #colorRunning = false;
+  /** The account whose colours are being saved (`setColor`); a newer choice of it waits in `#colorNext`. */
+  #colorOwner: string | null = null;
   #colorNext: AvatarColor | null = null;
 
   /**
@@ -595,29 +595,36 @@ export class ProfilePage {
     const owner = me.id;
     this.#avatar(owner, { ...me.avatar, color });
     this.#colorNext = color;
-    if (this.#colorRunning) return;
-    this.#colorRunning = true;
+    // Saving this account's colours already: it takes the newest choice along.
+    if (this.#colorOwner === owner) return;
+    // Another account's run may still be on its way; it stops at its next turn and leaves this one alone.
+    this.#colorOwner = owner;
     let confirmed = me.avatar;
     try {
-      while (this.#colorNext && this.#owns(owner)) {
+      while (this.#colorOwner === owner && this.#colorNext && this.#owns(owner)) {
         const next = this.#colorNext;
         this.#colorNext = null;
         try {
-          const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color: next });
+          const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color: next, id: owner });
+          if (this.#colorOwner !== owner) return;
           confirmed = res.avatar;
           if (!this.#colorNext) {
             this.#avatar(owner, confirmed);
             ui.toasts.show(m.prof_saved());
           }
         } catch (error) {
+          if (this.#colorOwner !== owner) return;
           if (this.#colorNext) continue;
           this.#avatar(owner, confirmed);
-          if (this.#owns(owner)) this.#unexpected(error);
+          if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
         }
       }
     } finally {
-      this.#colorRunning = false;
-      this.#colorNext = null;
+      // Only this account's run ends here; a later account's queue stays.
+      if (this.#colorOwner === owner) {
+        this.#colorOwner = null;
+        this.#colorNext = null;
+      }
     }
   }
 

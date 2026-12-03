@@ -67,6 +67,10 @@ fn photo_url(user_id: &str, version: &str) -> String {
 #[serde(deny_unknown_fields)]
 struct PhotoBody {
     image: String,
+    /// The account the page shows (its ID): if the session belongs to another
+    /// account by now – another tab signed in someone else –, nothing is
+    /// stored: 409 `account_mismatch`.
+    id: String,
 }
 
 async fn set_photo(
@@ -75,6 +79,9 @@ async fn set_photo(
     ip: ClientIp,
     JsonBody(body): JsonBody<PhotoBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.id != user.id {
+        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
+    }
     // No SVG for a person's picture, whatever it would draw.
     let svg = body
         .image
@@ -152,6 +159,8 @@ async fn remove_photo(
 #[serde(deny_unknown_fields)]
 struct ColorBody {
     color: Option<String>,
+    /// As in [`PhotoBody`].
+    id: String,
 }
 
 async fn set_color(
@@ -160,6 +169,9 @@ async fn set_color(
     ip: ClientIp,
     JsonBody(body): JsonBody<ColorBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.id != user.id {
+        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
+    }
     if body
         .color
         .as_deref()

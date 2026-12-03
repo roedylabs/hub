@@ -200,7 +200,7 @@ describe('Profile page', () => {
     await fireEvent.click(sky);
     expect(sky).toHaveAttribute('aria-checked', 'true');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
-    expect(view.calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky' });
+    expect(view.calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky', id: '01JUSER' });
     expect(session.avatar.color).toBe('sky');
   });
 

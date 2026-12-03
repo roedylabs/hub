@@ -168,6 +168,19 @@ describe('loading', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the side reads as unknown when they fail on "Try again"', async () => {
+    mockApi({
+      'GET auth/me': [{ status: 500, body: {} }, { body: MFA_ME }],
+      'GET auth/totp/devices': [{ body: { devices: APPS, recovery: { unused: 7 } } }, { status: 500, body: {} }],
+      'GET auth/sessions': [{ body: { sessions: [{}, {}] } }, { status: 500, body: {} }],
+    });
+    const p = new ProfilePage();
+    await p.load();
+    expect(p.status).toBe('failed');
+    await p.load();
+    expect([p.status, p.apps, p.codesLeft, p.devices]).toEqual(['ready', null, null, null]);
+  });
+
   it('follows another account signed in by another tab and closes what was open', async () => {
     const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
     const { p } = await loaded({ 'GET auth/me': [{ body: other }] });
@@ -597,7 +610,7 @@ describe('avatar', () => {
     p.photoErr = 'type';
     await p.setPhoto(file('image/jpeg'));
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 100, 0, 600, 600, 0, 0, 512, 512);
-    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ image: 'data:image/webp;base64,AAAA' });
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ image: 'data:image/webp;base64,AAAA', id: ME.id });
     expect([p.photoErr, p.photoBusy, p.me?.avatar, session.avatar, ui.toast?.text]).toEqual([
       null,
       false,
@@ -634,7 +647,29 @@ describe('avatar', () => {
     await setting;
     expect([p.me?.avatar.color, session.avatar.color]).toEqual([null, null]);
     expect(ui.toast).toMatchObject({ error: true });
-    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky' });
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky', id: ME.id });
+  });
+
+  it('keeps another account’s colour queue apart from the previous one’s', async () => {
+    const late = held();
+    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
+    const { p, calls } = await loaded({
+      'PUT auth/me/avatar/color': [late.reply, { body: { avatar: { photo: null, color: 'rose' } } }],
+      'GET auth/me': [{ body: other }],
+    });
+    const first = p.setColor('sky');
+    // Another tab signs in someone else while the first colour is on its way.
+    session.user = { ...session.user!, id: other.id };
+    p.follow(other.id);
+    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
+    const second = p.setColor('rose');
+    late.release({ body: { avatar: { photo: null, color: 'sky' } } });
+    await Promise.all([first, second]);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { color: 'sky', id: ME.id },
+      { color: 'rose', id: other.id },
+    ]);
+    expect(p.me?.avatar.color).toBe('rose');
   });
 });
 
