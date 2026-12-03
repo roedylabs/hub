@@ -158,10 +158,15 @@ async fn the_avatar_has_a_photo_and_a_colour() {
         env.request(Method::GET, path, None, &[]).await.status,
         StatusCode::UNAUTHORIZED
     );
-    // No SVG, nothing that isn't an image.
+    // No SVG, nothing that isn’t an image or isn’t square.
     for (image, expected) in [
         ("data:image/svg+xml;base64,PHN2Zy8+", "unsupported"),
         ("data:image/png;base64,bm90IGFuIGltYWdl", "unreadable"),
+        // 2 × 1 pixels: not square.
+        (
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwH4QBEfcD/ePF9e8AAAAASUVORK5CYII=",
+            "not_square",
+        ),
     ] {
         let reply = env
             .as_user(

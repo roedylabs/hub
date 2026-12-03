@@ -92,9 +92,18 @@ async fn set_photo(
             Ok(image)
         }
     });
-    let image = checked.map_err(|rejected| {
+    // A square picture, as the contract promises: the web app crops before
+    // the upload, other clients get `not_square`.
+    let checked = checked.map_err(upload::Rejected::code).and_then(|image| {
+        if imagesize::blob_size(&image.data).is_ok_and(|size| size.width == size.height) {
+            Ok(image)
+        } else {
+            Err("not_square")
+        }
+    });
+    let image = checked.map_err(|code| {
         let mut errors = FieldErrors::default();
-        errors.code("image", rejected.code());
+        errors.code("image", code);
         errors.into_error()
     })?;
     let avatar = db::call(&state.db, move |conn| {
