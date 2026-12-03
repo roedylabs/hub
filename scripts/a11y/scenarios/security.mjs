@@ -103,10 +103,14 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
       },
     });
   const loaded = (page) => page.getByText('Signed-in devices').first().waitFor();
+  // A form moves the focus to its first field 40 ms after it opens: filling the fields before that, the late focus
+  // would send the next field's text into the first one.
+  const focused = (page, id) => page.waitForFunction((want) => document.activeElement?.id === want, id);
   const startApp = async (page) => {
     await loaded(page);
     await button(page, 'Add authenticator app');
     await page.getByRole('img', { name: 'QR code for the authenticator app' }).first().waitFor();
+    await focused(page, 'st-f-addname');
     await page.locator('#st-f-addname').fill('iPhone');
     await page.locator('#st-f-addpw').fill(PASSWORD);
     await page.locator('#st-f-addcode').fill('123456');
@@ -115,6 +119,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
   const regen = async (page) => {
     await loaded(page);
     await button(page, 'Generate new codes');
+    await focused(page, 'st-f-cdpw');
     await page.locator('#st-f-cdpw').fill(PASSWORD);
     await page.locator('#st-f-cdcode').fill('123456');
     await page
@@ -136,6 +141,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
       prepare: async (page) => {
         await loaded(page);
         await button(page, 'Change password');
+        await focused(page, 'st-f-pwnew');
         await page.locator('#st-f-pwnew').fill(PASSWORD);
         await page.locator('#st-f-pwnew2').fill(PASSWORD);
         await page.locator('#st-f-pwcur').fill('Old-Password-2025!');
@@ -155,6 +161,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
       prepare: async (page) => {
         await loaded(page);
         await button(page, 'Change password');
+        await focused(page, 'st-f-pwnew');
         await page.locator('#st-f-pwnew').fill(PASSWORD);
         await page.locator('#st-f-pwnew2').fill(PASSWORD);
         await page.locator('#st-f-pwcur').fill('Wrong-Password-1');
