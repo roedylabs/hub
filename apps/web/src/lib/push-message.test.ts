@@ -3,7 +3,7 @@ import { parsePush, safePath, START_PATH } from '#lib/push-message.ts';
 
 describe('safePath', () => {
   it('lets paths on the origin through, the apps’ too', () => {
-    expect(safePath('/account/security')).toBe('/account/security');
+    expect(safePath('/settings/security')).toBe('/settings/security');
     expect(safePath('/calendar/events/1?x=1#y')).toBe('/calendar/events/1?x=1#y');
     expect(safePath('/mail/inbox/%09%2F%2Fevil.example')).toBe('/mail/inbox/%09%2F%2Fevil.example');
   });

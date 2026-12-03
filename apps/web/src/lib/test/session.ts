@@ -18,6 +18,6 @@ export function sessionOf(
     user: full,
     prefs: { ...DEFAULT_PREFS },
     session: { id: '01SESSION', auth_time: authTime },
-    hub: { name: 'Roedy Hub', home: '/', account: '/account', admin: full.role === 'admin' ? '/admin' : null },
+    hub: { name: 'Roedy Hub', home: '/', account: '/settings', admin: full.role === 'admin' ? '/admin' : null },
   };
 }

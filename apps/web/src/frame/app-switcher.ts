@@ -58,7 +58,7 @@ export interface HubLinks {
   admin: string | null;
 }
 
-export const DEFAULT_LINKS: HubLinks = { home: '/', account: '/account', admin: null };
+export const DEFAULT_LINKS: HubLinks = { home: '/', account: '/settings', admin: null };
 
 export type View =
   | { kind: 'loading' }

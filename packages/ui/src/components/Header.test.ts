@@ -17,7 +17,7 @@ function values(patch: Partial<HeaderValues> = {}): HeaderValues {
     adminOn: false,
     settingsOn: false,
     adminHref: '/admin/users',
-    settingsHref: '/account/profile',
+    settingsHref: '/settings/profile',
     ...patch,
   };
 }

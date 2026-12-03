@@ -1,5 +1,5 @@
 /**
- * "No account yet" (`/account/no-account?next=<path>`): where an app sends a
+ * "No account yet" (`/settings/no-account?next=<path>`): where an app sends a
  * signed-in user without a Stalwart account (docs/app-contract.md › Links to
  * the hub). It names the app when `next` is an app's path (its name from
  * `GET apps`), says what the user needs and leads to "Add account" with the
@@ -68,6 +68,8 @@ export class NoAccountPage {
 
   /** Address of "Add account" with the same `next`. */
   get addHref(): string {
-    return this.next === '/' ? '/account/accounts/new' : `/account/accounts/new?next=${encodeURIComponent(this.next)}`;
+    return this.next === '/'
+      ? '/settings/accounts/new'
+      : `/settings/accounts/new?next=${encodeURIComponent(this.next)}`;
   }
 }

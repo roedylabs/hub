@@ -15,10 +15,10 @@ export const LOGIN_PATH = '/login';
 export const SETUP_PATH = '/setup';
 
 /** Guest pages: setup, sign-in and the links from mails. They stay reachable when signed in. */
-const GUEST_PREFIXES = ['/setup', '/login', '/invite/', '/account/confirm-email/'];
+const GUEST_PREFIXES = ['/setup', '/login', '/invite/', '/confirm-email'];
 
 /** Pages that need a signed-in user (the sign-in comes first, with `next`); the return from Stalwart's sign-in too. */
-const USER_PREFIXES = ['/account', '/admin', '/oauth/callback'];
+const USER_PREFIXES = ['/settings', '/admin', '/oauth/callback'];
 
 function matches(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);
@@ -69,7 +69,7 @@ const SEP = ' – ';
 
 /** Heading of the page: of an account or administration page, of the start of its area, of "Confirm email". */
 function headingOf(path: string): string {
-  if (path.startsWith('/account/confirm-email/')) return m.ec_ask_title();
+  if (path === '/confirm-email') return m.ec_ask_title();
   const page = pageOf(path);
   if (page) return page.label;
   const section = sectionOf(path);

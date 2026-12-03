@@ -19,7 +19,7 @@ function render(account = accountOf(), extra: Record<string, { status?: number; 
   page.params = { id: account.id };
   return renderSignedIn(Page, {
     role: 'user',
-    path: `/account/accounts/${account.id}`,
+    path: `/settings/accounts/${account.id}`,
     api: {
       'GET stalwart/accounts': [{ body: { accounts: [account] } }],
       'GET stalwart/servers': [{ body: serversOf() }],
@@ -56,7 +56,7 @@ describe('One Stalwart account', () => {
     expect(facts).toHaveTextContent('Available for Mail, Contacts');
     expect(view.getByRole('button', { name: 'Set as default' })).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Accounts' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/account/accounts');
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts');
   });
 
   it('an account needing a new sign-in leads with "Sign in again"', async () => {
@@ -75,7 +75,7 @@ describe('One Stalwart account', () => {
     await fireEvent.click(await view.findByRole('button', { name: 'Remove' }));
     expect(ui.confirm?.danger).toBe(true);
     ui.confirmOk();
-    await waitFor(() => expect(nav.goto).toHaveBeenLastCalledWith('/account/accounts'));
+    await waitFor(() => expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts'));
   });
 
   it('an unknown account shows a card', async () => {

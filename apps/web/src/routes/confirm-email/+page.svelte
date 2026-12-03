@@ -1,5 +1,5 @@
 <!--
-  Page at `/account/confirm-email/[token]`: link from the "Confirm email address"
+  Page at `/confirm-email?token=…`: link from the "Confirm email address"
   mail. On loading, the page only queries the state (`check`); the address is
   only taken over via the button (`confirm`). Afterwards "confirmed"; also
   "Link expired or invalid" and "Already confirmed", depending on
@@ -22,7 +22,7 @@
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  const token = $derived(page.params.token ?? '');
+  const token = $derived(page.url.searchParams.get('token') ?? '');
   const flow = new EmailConfirmFlow();
 
   // New link: check from the start.
@@ -43,7 +43,7 @@
         if (to === '/login') void goto(resolve('/login'));
         // The profile follows with the account pages.
         // eslint-disable-next-line svelte/no-navigation-without-resolve -- a fixed path of the hub
-        else if (to === '/account/profile') void goto('/account/profile');
+        else if (to === '/settings/profile') void goto('/settings/profile');
         else void goto(resolve('/'));
       },
     }),

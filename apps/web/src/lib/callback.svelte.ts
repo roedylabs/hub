@@ -25,7 +25,7 @@ import type { SignInComplete } from '#lib/stalwart.ts';
 import { forgetAttempt, lastAttempt, startSignIn, type SignInAttempt } from '#lib/stalwart-sign-in.ts';
 
 /** Where the return leads without another target. */
-export const ACCOUNTS_PATH = '/account/accounts';
+export const ACCOUNTS_PATH = '/settings/accounts';
 
 export interface CallbackNav {
   /** Removes code and `state` from the address (replaces the history entry). */

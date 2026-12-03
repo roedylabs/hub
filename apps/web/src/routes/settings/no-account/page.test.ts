@@ -20,7 +20,7 @@ describe('No account yet', () => {
   it('names the app, what is needed, and leads to "Add account" with `next`', async () => {
     const view = renderSignedIn(Page, {
       role: 'user',
-      path: '/account/no-account?next=%2Fmail%2Finbox',
+      path: '/settings/no-account?next=%2Fmail%2Finbox',
       api: { 'GET stalwart/accounts': [{ body: { accounts: [] } }], 'GET apps': [{ body: { apps: [MAIL] } }] },
     });
     expect(
@@ -29,11 +29,11 @@ describe('No account yet', () => {
     expect(view.getByText(/^Mail works with your email account/)).toBeInTheDocument();
     expect(view.getByRole('list', { name: 'What you’ll need' })).toHaveTextContent('Your email address');
     await fireEvent.click(view.getAllByRole('button', { name: /Add account/ })[0]!);
-    expect(nav.goto).toHaveBeenLastCalledWith('/account/accounts/new?next=%2Fmail%2Finbox');
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts/new?next=%2Fmail%2Finbox');
   });
 
   it('a user with an account goes straight on to `next`', async () => {
-    page.url = new URL('http://localhost/account/no-account?next=%2Fcalendar%2F');
+    page.url = new URL('http://localhost/settings/no-account?next=%2Fcalendar%2F');
     const replace = vi.fn();
     vi.stubGlobal('location', { ...location, replace, origin: 'http://localhost' });
     renderSignedIn(Page, {

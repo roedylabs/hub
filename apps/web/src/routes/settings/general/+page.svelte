@@ -24,7 +24,7 @@
   };
   const v = $derived(generalValues({ values: prefs.values }, ctx));
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/account/general'));
+  const info = $derived(pageOf('/settings/general'));
 </script>
 
 {#snippet rowText(label: string, desc: string)}

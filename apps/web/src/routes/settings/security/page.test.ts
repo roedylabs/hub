@@ -58,7 +58,7 @@ afterEach(() => {
 function renderPage(routes: ApiRoutes = {}, mfa = MFA) {
   return renderSignedIn(Page, {
     role: 'user',
-    path: '/account/security',
+    path: '/settings/security',
     api: {
       'GET auth/totp/devices': [{ body: mfa }, { body: mfa }],
       'GET auth/sessions': [{ body: { sessions: SESSIONS } }, { body: { sessions: SESSIONS } }],
@@ -148,7 +148,7 @@ describe('Security page', () => {
     await fireEvent.input(view.getByLabelText('New password'), { target: { value: 'New-Password1' } });
     await fireEvent.input(view.getByLabelText('Confirm new password'), { target: { value: 'New-Password1' } });
     await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
-    await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Faccount%2Fsecurity'));
+    await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fsettings%2Fsecurity'));
   });
 
   it('adds an app with a QR code and then shows the codes', async () => {

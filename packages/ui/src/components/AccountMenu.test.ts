@@ -26,7 +26,7 @@ function values(patch: Partial<AccountMenuValues> = {}): AccountMenuValues {
       { id: 'de', code: 'DE', name: 'Deutsch', label: 'DE Deutsch', on: true, onClick: () => {} },
       { id: 'en', code: 'EN', name: 'English', label: 'EN English', on: false, onClick: () => {} },
     ],
-    accountHref: '/account/profile',
+    accountHref: '/settings/profile',
     openAccountSettings: () => {},
     logout: () => {},
     ...patch,
@@ -71,7 +71,7 @@ describe('account menu', () => {
     expect(getByText('Appearance')).toBeInTheDocument();
     // "Manage account" is a link the app opens itself; a modifier click is the browser's.
     const manage = getByRole('link', { name: 'Manage account' });
-    expect(manage).toHaveAttribute('href', '/account/profile');
+    expect(manage).toHaveAttribute('href', '/settings/profile');
     await fireEvent.click(manage, { ctrlKey: true });
     expect(openAccountSettings).not.toHaveBeenCalled();
     await fireEvent.click(manage);
@@ -88,7 +88,7 @@ describe('account menu', () => {
     const openSettings = vi.fn();
     const { queryByRole, getByRole, getAllByRole } = render(
       AccountMenu,
-      values({ isMobile: true, adminHref: '/admin/users', openAdmin, settingsHref: '/account/profile', openSettings }),
+      values({ isMobile: true, adminHref: '/admin/users', openAdmin, settingsHref: '/settings/profile', openSettings }),
     );
     expect(queryByRole('group', { name: 'Doe, Jane' })).toBeNull();
     expect(getByRole('button', { name: 'Sign out' })).toBeInTheDocument();

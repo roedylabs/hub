@@ -52,9 +52,9 @@ describe('Account › Accounts', () => {
     expect(second).toHaveTextContent('Sign-in needed');
     expect(second).toHaveTextContent('Not checked yet');
     await fireEvent.click(second);
-    expect(nav.goto).toHaveBeenLastCalledWith('/account/accounts/01JACCT2');
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts/01JACCT2');
     await fireEvent.click(view.getByRole('button', { name: 'Add account' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/account/accounts/new');
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts/new');
   });
 
   it('without accounts says so', async () => {
@@ -66,7 +66,7 @@ describe('Account › Accounts', () => {
     const open = vi.spyOn(signInNav, 'open').mockImplementation(() => {});
     const view = renderSignedIn(NewPage, {
       role: 'user',
-      path: '/account/accounts/new?next=%2Fmail%2F',
+      path: '/settings/accounts/new?next=%2Fmail%2F',
       api: {
         ...api([]),
         'POST stalwart/sign-in': [{ body: { authorize_url: 'https://mail.example.com/authorize' } }],
@@ -94,7 +94,7 @@ describe('Account › Accounts', () => {
     let answer!: (reply: { status: number; body: unknown }) => void;
     const view = renderSignedIn(NewPage, {
       role: 'user',
-      path: '/account/accounts/new',
+      path: '/settings/accounts/new',
       api: {
         ...api([]),
         'POST stalwart/sign-in': [() => new Promise((resolve) => (answer = resolve))],
@@ -114,7 +114,7 @@ describe('Account › Accounts', () => {
   it('shows errors in the form and marks the field', async () => {
     const view = renderSignedIn(NewPage, {
       role: 'user',
-      path: '/account/accounts/new',
+      path: '/settings/accounts/new',
       api: {
         ...api([]),
         'POST stalwart/accounts': [{ status: 422, body: { error: 'check_failed', reason: 'auth_failed' } }],
@@ -137,12 +137,12 @@ describe('Account › Accounts', () => {
     expect(form.getByLabelText('Access token')).toHaveAttribute('aria-invalid', 'true');
     // Escape cancels.
     await fireEvent.keyDown(email, { key: 'Escape' });
-    expect(nav.goto).toHaveBeenLastCalledWith('/account/accounts');
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/accounts');
   });
 
   it('on mobile the server picker opens the sheet', async () => {
     setPhone(true);
-    const view = renderSignedIn(NewPage, { role: 'user', path: '/account/accounts/new', api: api([]) });
+    const view = renderSignedIn(NewPage, { role: 'user', path: '/settings/accounts/new', api: api([]) });
     const form = within(await view.findByRole('group', { name: 'New account' }));
     await fireEvent.click(form.getByRole('button', { name: /Server/ }));
     expect(ui.menu).toBe('pick');

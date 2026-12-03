@@ -2,7 +2,7 @@
  * Account › Accounts: the user's Stalwart accounts (`GET stalwart/accounts`)
  * and "Add account" against the registry (`GET stalwart/servers`).
  *
- * The form belongs to `/account/accounts/new` (`adding`); `?next=` (checked
+ * The form belongs to `/settings/accounts/new` (`adding`); `?next=` (checked
  * with `safeNext`) is where it leads once the account is there – an app that
  * sent the user over "No account yet" gets them back. The server comes from
  * the address's domain ("Automatic"), from the list, or – while the
@@ -54,9 +54,9 @@ export interface AddForm {
 
 /** Where the page leads; the route sets them with `goto` and `resolve`. */
 export interface AccountsNav {
-  /** "Add account": `/account/accounts/new` (with `next`). */
+  /** "Add account": `/settings/accounts/new` (with `next`). */
   add: () => void;
-  /** Form closed: `/account/accounts`. */
+  /** Form closed: `/settings/accounts`. */
   list: () => void;
   /** An account's page. */
   account: (id: string) => void;
@@ -125,7 +125,7 @@ const emptyForm = (): AddForm => ({
 export class AccountsPage {
   readonly nav: AccountsNav;
   readonly adding: boolean;
-  /** Checked `next` of `/account/accounts/new`; `null` without one. */
+  /** Checked `next` of `/settings/accounts/new`; `null` without one. */
   readonly next: string | null;
   accounts = $state<StalwartAccount[]>([]);
   servers = $state<PublicServer[]>([]);
@@ -134,7 +134,7 @@ export class AccountsPage {
   /** Reason the first load failed (text of the card). */
   failure = $state('');
   readonly loading = new Loading();
-  /** Open form (`/account/accounts/new`). */
+  /** Open form (`/settings/accounts/new`). */
   form = $state<AddForm | null>(null);
   /** Highlighted row of the server picker. */
   srvHi = $state<number | null>(null);
@@ -286,7 +286,7 @@ export class AccountsPage {
           {
             server_id: target.server.id,
             email,
-            return_to: this.next ?? '/account/accounts',
+            return_to: this.next ?? '/settings/accounts',
             host: this.host,
           },
           () => !this.#disposed,

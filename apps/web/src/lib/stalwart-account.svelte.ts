@@ -1,5 +1,5 @@
 /**
- * Account › Accounts › one account (`/account/accounts/[id]`): state with
+ * Account › Accounts › one account (`/settings/accounts/[id]`): state with
  * "Sign in again" or "Check", storage, colour, default account, the facts
  * of the connection and "Remove account".
  *
@@ -236,7 +236,7 @@ export class AccountDetailPage {
     this.signIn = { busy: true, error: null };
     try {
       await startSignIn(
-        { account_id: a.id, return_to: `/account/accounts/${a.id}`, host: this.host },
+        { account_id: a.id, return_to: `/settings/accounts/${a.id}`, host: this.host },
         () => !this.#disposed,
       );
     } catch (error) {

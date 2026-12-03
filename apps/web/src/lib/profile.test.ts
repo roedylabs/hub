@@ -220,7 +220,7 @@ describe('saving', () => {
     const info = {
       user: { ...session.user, name: 'Alex Rivera' },
       session: session.current,
-      hub: { name: 'Example Org', home: '/', account: '/account', admin: null },
+      hub: { name: 'Example Org', home: '/', account: '/settings', admin: null },
     };
     const { p, calls } = await loaded({
       'PATCH auth/me': [{ body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],
@@ -316,7 +316,7 @@ describe('saving', () => {
     p.editName();
     p.setName('Alex Rivera');
     await p.save();
-    expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Faccount%2Fprofile');
+    expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fsettings%2Fprofile');
     expect(ui.toast).toBeNull();
   });
 
@@ -1036,7 +1036,7 @@ describe('delete account', () => {
     const { p } = await loaded({ 'DELETE auth/me': [{ status: 403, body: { error: 'reauth_required' } }] });
     p.deleteAccount();
     ui.confirm?.run();
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Faccount%2Fprofile'));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fsettings%2Fprofile'));
     expect(session.user).not.toBeNull();
     expect(p.deleting).toBe(false);
   });

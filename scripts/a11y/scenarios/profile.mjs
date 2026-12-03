@@ -21,7 +21,7 @@ export default ({ mock, fill, button, USER, PASSWORD }) => {
     role: USER.role,
   };
   const OPEN = { email: 'new@example.com', expires_at: '2026-12-03T10:00:00Z' };
-  const path = '/account/profile';
+  const path = '/settings/profile';
   const at = (routes) => mock({ signedIn: true, routes });
 
   return [

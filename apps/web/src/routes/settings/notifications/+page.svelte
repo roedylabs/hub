@@ -28,7 +28,7 @@
 
   const p = new NotificationSettings();
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/account/notifications'));
+  const info = $derived(pageOf('/settings/notifications'));
   const onlyHub = $derived(p.sources.every((s) => s.app === null));
 
   const d = $derived(

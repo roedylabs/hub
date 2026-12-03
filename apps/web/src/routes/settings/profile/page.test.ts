@@ -30,7 +30,7 @@ afterEach(() => {
 
 function show(me: ProfileMe = ME, api: ApiRoutes = {}) {
   const { 'GET auth/me': reads = [], ...rest } = api;
-  return renderSignedIn(Page, { path: '/account/profile', api: { 'GET auth/me': [{ body: me }, ...reads], ...rest } });
+  return renderSignedIn(Page, { path: '/settings/profile', api: { 'GET auth/me': [{ body: me }, ...reads], ...rest } });
 }
 
 describe('Profile page', () => {
@@ -52,7 +52,7 @@ describe('Profile page', () => {
 
   it('shows the failure card and loads again with "Try again"', async () => {
     const view = renderSignedIn(Page, {
-      path: '/account/profile',
+      path: '/settings/profile',
       api: { 'GET auth/me': [{ status: 500, body: {} }, { body: ME }] },
     });
     const card = await view.findByRole('alert');

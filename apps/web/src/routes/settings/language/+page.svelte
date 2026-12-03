@@ -64,7 +64,7 @@
     ),
   );
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/account/language'));
+  const info = $derived(pageOf('/settings/language'));
 
   /** The pick lists by key, for the mobile sheet. */
   const lists = $derived<Record<SelectKey, SelectValues>>({
