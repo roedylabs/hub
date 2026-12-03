@@ -146,6 +146,28 @@ describe('loading', () => {
     expect([p.me, p.status]).toEqual([null, 'loading']);
   });
 
+  it('shows "Try again" when a read stalls past its deadline', async () => {
+    // Every read hangs until its deadline ends it.
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.stubGlobal(
+      'fetch',
+      (_: string, init: RequestInit = {}) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation timed out.', 'TimeoutError')),
+          ),
+        ),
+    );
+    const p = new ProfilePage();
+    const loading = p.load();
+    expect(p.status).toBe('loading');
+    deadline.abort();
+    await loading;
+    expect([p.status, p.me]).toEqual(['failed', null]);
+    vi.restoreAllMocks();
+  });
+
   it('follows another account signed in by another tab and closes what was open', async () => {
     const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
     const { p } = await loaded({ 'GET auth/me': [{ body: other }] });

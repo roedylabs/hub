@@ -215,8 +215,8 @@ export class ProfilePage {
     const version = ++this.#version;
     if (!this.me) this.status = 'loading';
     const [me, mfa, sessions] = await Promise.allSettled([
-      api<ProfileMe>('GET', 'auth/me'),
-      // The side reads with a deadline: one that stalls must not keep the page loading.
+      // Every read with a deadline: one that stalls must not keep the page loading without "Try again".
+      api<ProfileMe>('GET', 'auth/me', undefined, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) }),
       api<{ devices: ProfileApp[]; recovery: { unused: number } | null }>('GET', 'auth/totp/devices', undefined, {
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       }),
