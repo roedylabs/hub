@@ -158,6 +158,38 @@ describe('Settings › Notifications', () => {
     }
   });
 
+  it('keeps the newer device count when the first read answers last', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    let late: (reply: { body: unknown }) => void = () => {};
+    vi.spyOn(push, 'resume').mockResolvedValue();
+    vi.spyOn(push, 'off').mockImplementation(() => {
+      push.current = null;
+      return Promise.resolve();
+    });
+    push.support = 'yes';
+    push.permission = 'granted';
+    push.current = { id: 'me', endpoint: '', device: '', created_at: '', expires_at: null, current: true };
+    const view = show(sources, {
+      'GET push/subscriptions': [() => new Promise((resolve) => (late = resolve)), { body: { subscriptions: [] } }],
+    });
+    try {
+      await loaded(view);
+      await fireEvent.click(view.getByRole('switch', { name: 'Push on this device' }));
+      await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+      await vi.waitFor(() =>
+        expect(view.getByText('Notices only arrive by email, at alex@example.com')).toBeInTheDocument(),
+      );
+      // The first read, from before the switch, answers only now: it changes nothing.
+      late({ body: { subscriptions: [{ id: 'me' }] } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(view.getByText('Notices only arrive by email, at alex@example.com')).toBeInTheDocument();
+    } finally {
+      push.reset();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('offers the recommended settings when only security is left', async () => {
     const quiet = sourcesOf().map((s) => ({
       ...s,

@@ -105,10 +105,17 @@
   let recommending = $state(false);
   /** The account's devices with push (`GET push/subscriptions`); `null` while unknown (not read, or the read failed). */
   let pushDevices = $state<number | null>(null);
+  /** Only the newest read writes: an earlier answer may come after one read since. */
+  let pushRead = 0;
   function loadPushDevices() {
+    const read = ++pushRead;
     api<{ subscriptions: unknown[] }>('GET', 'push/subscriptions')
-      .then((res) => (pushDevices = res.subscriptions.length))
-      .catch(() => (pushDevices = null));
+      .then((res) => {
+        if (read === pushRead) pushDevices = res.subscriptions.length;
+      })
+      .catch(() => {
+        if (read === pushRead) pushDevices = null;
+      });
   }
   let pauseFor = $state<PauseFor>('1');
 
