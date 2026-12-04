@@ -4,7 +4,18 @@
 // in the sandbox.
 
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -12,6 +23,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const script = resolve(dirname(fileURLToPath(import.meta.url)), 'sandbox-env.sh');
+const pin = resolve(dirname(script), 'corepack');
 const VARS = [
   'npm_config_cache',
   'COREPACK_HOME',
@@ -112,7 +124,7 @@ describe('sandbox-env.sh failures', () => {
     const bin = join(dir, 'bin');
     const sandboxTmp = join(dir, 'tmp');
     for (const d of [bin, sandboxTmp]) mkdirSync(d, { recursive: true });
-    for (const tool of ['mkdir', 'find', 'id', 'chmod', 'sh', 'realpath']) {
+    for (const tool of ['mkdir', 'find', 'id', 'chmod', 'sh', 'realpath', 'cp', 'cmp', 'rm']) {
       symlinkSync(execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), join(bin, tool));
     }
     // npm that fails: the corepack bootstrap cannot succeed.
@@ -208,6 +220,8 @@ describe('sandbox-env.sh failures', () => {
       chmodSync(join(base, 'corepack', 'dist', 'corepack.js'), 0o700);
       chmodSync(base, 0o700);
       symlinkSync('../../dist/corepack.js', join(bin, 'corepack'));
+      // The pinned lockfile: the installed corepack is kept, npm is not run.
+      copyFileSync(join(pin, 'package-lock.json'), join(base, 'corepack', 'package-lock.json'));
     });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /sourced/);
@@ -230,5 +244,111 @@ describe('sandbox-env.sh failures', () => {
     assert.notEqual(run.status, 0);
     assert.doesNotMatch(run.stdout, /sourced/);
     assert.match(run.stderr, /must not be writable by others/);
+  });
+});
+
+describe('sandbox-env.sh corepack pin', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'roedy-sandbox-env-pin-'));
+  after(() => rmSync(tmp, { recursive: true, force: true }));
+
+  const bash = execFileSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).trim();
+  const lock = JSON.parse(readFileSync(join(pin, 'package-lock.json'), 'utf8'));
+  const manifest = JSON.parse(readFileSync(join(pin, 'package.json'), 'utf8'));
+
+  /**
+   * Sources the script without pnpm. The npm stand-in records its arguments in
+   * bin/npm.args and installs a corepack that succeeds, or with `failing` keeps
+   * what is there and fails.
+   */
+  function source(name, prepare, { failing = false } = {}) {
+    const dir = join(tmp, name);
+    const bin = join(dir, 'bin');
+    const sandboxTmp = join(dir, 'tmp');
+    for (const d of [bin, sandboxTmp]) mkdirSync(d, { recursive: true });
+    for (const tool of ['mkdir', 'find', 'id', 'chmod', 'sh', 'realpath', 'cp', 'cmp', 'rm']) {
+      symlinkSync(execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), join(bin, tool));
+    }
+    writeFileSync(
+      join(bin, 'npm'),
+      [
+        '#!/bin/sh',
+        'echo "$@" >"$0.args"',
+        ...(failing ? ['exit 1'] : []),
+        'while [ $# -gt 0 ]; do [ "$1" = --prefix ] && prefix=$2; shift; done',
+        'mkdir -p "$prefix/node_modules/.bin"',
+        'printf \'#!/bin/sh\\nexit 0\\n\' >"$prefix/node_modules/.bin/corepack"',
+        'chmod 755 "$prefix/node_modules/.bin/corepack"',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'npm'), 0o755);
+    const base = join(sandboxTmp, 'roedy-hub-dev');
+    prepare?.(base);
+    const run = spawnSync(bash, ['-c', '. "$1" && echo sourced', 'bash', script], {
+      encoding: 'utf8',
+      env: { TMPDIR: sandboxTmp, PATH: bin, HOME: dir },
+    });
+    const args = join(bin, 'npm.args');
+    return { run, base, npm: existsSync(args) ? readFileSync(args, 'utf8').trim() : undefined };
+  }
+
+  /** An installed corepack with the given lockfile, as an earlier run leaves it. */
+  function installed(base, lockfile) {
+    const dir = join(base, 'corepack');
+    mkdirSync(join(dir, 'node_modules', '.bin'), { recursive: true, mode: 0o700 });
+    chmodSync(base, 0o700);
+    writeFileSync(join(dir, 'node_modules', '.bin', 'corepack'), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(dir, 'node_modules', '.bin', 'corepack'), 0o700);
+    copyFileSync(join(pin, 'package.json'), join(dir, 'package.json'));
+    writeFileSync(join(dir, 'package-lock.json'), lockfile);
+  }
+
+  test('pins an exact corepack version with an integrity hash', () => {
+    const version = manifest.dependencies.corepack;
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    assert.deepEqual(Object.keys(manifest.dependencies), ['corepack']);
+    const entry = lock.packages['node_modules/corepack'];
+    assert.equal(entry.version, version);
+    assert.match(entry.integrity, /^sha512-/);
+    assert.equal(entry.resolved, `https://registry.npmjs.org/corepack/-/corepack-${version}.tgz`);
+    assert.deepEqual(Object.keys(lock.packages), ['', 'node_modules/corepack']);
+  });
+
+  test('installs corepack with npm ci from the pinned lockfile', () => {
+    const { run, base, npm } = source('fresh');
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /sourced/);
+    assert.match(npm, /^ci /);
+    assert.match(npm, /--ignore-scripts/);
+    assert.ok(npm.endsWith(` --prefix ${join(base, 'corepack')}`), npm);
+    assert.equal(
+      readFileSync(join(base, 'corepack', 'package-lock.json'), 'utf8'),
+      readFileSync(join(pin, 'package-lock.json'), 'utf8'),
+    );
+  });
+
+  test('keeps an installed corepack with the same lockfile', () => {
+    const { run, npm } = source('same', (base) =>
+      installed(base, readFileSync(join(pin, 'package-lock.json'), 'utf8')),
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(npm, undefined);
+  });
+
+  test('installs corepack again when the pinned lockfile changed', () => {
+    const { run, npm } = source('changed', (base) => installed(base, '{}\n'));
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(npm, /^ci /);
+  });
+
+  test('drops the copied lockfile when npm ci fails, so that the next run installs again', () => {
+    const { run, base, npm } = source('failed', (base) => installed(base, '{}\n'), { failing: true });
+    assert.notEqual(run.status, 0);
+    assert.doesNotMatch(run.stdout, /sourced/);
+    assert.match(run.stderr, /installing corepack failed/);
+    assert.match(npm, /^ci /);
+    // The older corepack is still there, but without a lockfile it is not taken.
+    assert.ok(existsSync(join(base, 'corepack', 'node_modules', '.bin', 'corepack')));
+    assert.ok(!existsSync(join(base, 'corepack', 'package-lock.json')));
   });
 });

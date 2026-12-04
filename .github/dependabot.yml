@@ -20,7 +20,8 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: npm
-    directory: /
+    # The workspace and the corepack pin of scripts/dev/sandbox-env.sh.
+    directories: ["/", "/scripts/dev/corepack"]
     schedule:
       interval: weekly
     # Room for separate major-update PRs next to the grouped minor/patch PR.
