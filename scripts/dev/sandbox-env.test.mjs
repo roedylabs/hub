@@ -124,7 +124,7 @@ describe('sandbox-env.sh failures', () => {
     const bin = join(dir, 'bin');
     const sandboxTmp = join(dir, 'tmp');
     for (const d of [bin, sandboxTmp]) mkdirSync(d, { recursive: true });
-    for (const tool of ['mkdir', 'find', 'id', 'chmod', 'sh', 'realpath', 'cp', 'cmp']) {
+    for (const tool of ['mkdir', 'find', 'id', 'chmod', 'sh', 'realpath', 'cp', 'cmp', 'rm']) {
       symlinkSync(execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), join(bin, tool));
     }
     // npm that fails: the corepack bootstrap cannot succeed.
@@ -257,14 +257,15 @@ describe('sandbox-env.sh corepack pin', () => {
 
   /**
    * Sources the script without pnpm. The npm stand-in records its arguments in
-   * bin/npm.args and installs a corepack that succeeds.
+   * bin/npm.args and installs a corepack that succeeds, or with `failing` keeps
+   * what is there and fails.
    */
-  function source(name, prepare) {
+  function source(name, prepare, { failing = false } = {}) {
     const dir = join(tmp, name);
     const bin = join(dir, 'bin');
     const sandboxTmp = join(dir, 'tmp');
     for (const d of [bin, sandboxTmp]) mkdirSync(d, { recursive: true });
-    for (const tool of ['mkdir', 'find', 'id', 'chmod', 'sh', 'realpath', 'cp', 'cmp']) {
+    for (const tool of ['mkdir', 'find', 'id', 'chmod', 'sh', 'realpath', 'cp', 'cmp', 'rm']) {
       symlinkSync(execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), join(bin, tool));
     }
     writeFileSync(
@@ -272,6 +273,7 @@ describe('sandbox-env.sh corepack pin', () => {
       [
         '#!/bin/sh',
         'echo "$@" >"$0.args"',
+        ...(failing ? ['exit 1'] : []),
         'while [ $# -gt 0 ]; do [ "$1" = --prefix ] && prefix=$2; shift; done',
         'mkdir -p "$prefix/node_modules/.bin"',
         'printf \'#!/bin/sh\\nexit 0\\n\' >"$prefix/node_modules/.bin/corepack"',
@@ -318,7 +320,7 @@ describe('sandbox-env.sh corepack pin', () => {
     assert.match(run.stdout, /sourced/);
     assert.match(npm, /^ci /);
     assert.match(npm, /--ignore-scripts/);
-    assert.match(npm, new RegExp(`--prefix ${join(base, 'corepack')}$`));
+    assert.ok(npm.endsWith(` --prefix ${join(base, 'corepack')}`), npm);
     assert.equal(
       readFileSync(join(base, 'corepack', 'package-lock.json'), 'utf8'),
       readFileSync(join(pin, 'package-lock.json'), 'utf8'),
@@ -337,5 +339,16 @@ describe('sandbox-env.sh corepack pin', () => {
     const { run, npm } = source('changed', (base) => installed(base, '{}\n'));
     assert.equal(run.status, 0, run.stderr);
     assert.match(npm, /^ci /);
+  });
+
+  test('drops the copied lockfile when npm ci fails, so that the next run installs again', () => {
+    const { run, base, npm } = source('failed', (base) => installed(base, '{}\n'), { failing: true });
+    assert.notEqual(run.status, 0);
+    assert.doesNotMatch(run.stdout, /sourced/);
+    assert.match(run.stderr, /installing corepack failed/);
+    assert.match(npm, /^ci /);
+    // The older corepack is still there, but without a lockfile it is not taken.
+    assert.ok(existsSync(join(base, 'corepack', 'node_modules', '.bin', 'corepack')));
+    assert.ok(!existsSync(join(base, 'corepack', 'package-lock.json')));
   });
 });

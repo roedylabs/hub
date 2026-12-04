@@ -78,8 +78,14 @@ if ! command -v pnpm >/dev/null 2>&1; then
     ! cmp -s "$_rm_pin/package-lock.json" "$_rm_base/corepack/package-lock.json"; then
     { mkdir -p "$_rm_base/corepack" &&
       cp "$_rm_pin/package.json" "$_rm_pin/package-lock.json" "$_rm_base/corepack/" &&
-      npm ci --silent --no-audit --no-fund --ignore-scripts --prefix "$_rm_base/corepack"; } ||
-      { echo "sandbox-env.sh: installing corepack failed" >&2; unset _rm_base _rm_src _rm_pin; return 1; }
+      npm ci --silent --no-audit --no-fund --ignore-scripts --prefix "$_rm_base/corepack"; } || {
+      # Without the copied lockfile the next run installs again instead of
+      # taking an older corepack that a failed npm ci left behind.
+      rm -f "$_rm_base/corepack/package-lock.json"
+      echo "sandbox-env.sh: installing corepack failed" >&2
+      unset _rm_base _rm_src _rm_pin
+      return 1
+    }
   fi
   unset _rm_src _rm_pin
   mkdir -p "$_rm_base/bin"
