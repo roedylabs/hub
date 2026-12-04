@@ -103,8 +103,13 @@
 
   let pauseOpen = $state(false);
   let recommending = $state(false);
-  /** The account's devices with push (`GET push/subscriptions`). */
-  let pushDevices = $state(0);
+  /** The account's devices with push (`GET push/subscriptions`); `null` while unknown (not read, or the read failed). */
+  let pushDevices = $state<number | null>(null);
+  function loadPushDevices() {
+    api<{ subscriptions: unknown[] }>('GET', 'push/subscriptions')
+      .then((res) => (pushDevices = res.subscriptions.length))
+      .catch(() => (pushDevices = null));
+  }
   let pauseFor = $state<PauseFor>('1');
 
   onMount(() => {
@@ -114,9 +119,7 @@
     const user = session.user?.id;
     if (user) push.resume(user).catch(() => {});
     // Devices with push of the account, this one or others (the server sends to every one).
-    api<{ subscriptions: unknown[] }>('GET', 'push/subscriptions')
-      .then((res) => (pushDevices = res.subscriptions.length))
-      .catch(() => {});
+    loadPushDevices();
     // A new count from the hub's live stream (shared with the bell; also on the phone, where no bell is mounted):
     // the newest notices again.
     // Every event, the first too: a stream the header opened before does not repeat its count for this page.
@@ -328,7 +331,8 @@
           ? m.nt_paused_text()
           : tone === 'off'
             ? // Push does not depend on the bell: named when this browser or another device of the account gets it.
-              counts.push > 0 && (push.status === 'active' || pushDevices > 0)
+              // Unknown devices do not rule push out.
+              counts.push > 0 && (push.status === 'active' || pushDevices === null || pushDevices > 0)
               ? m.nt_off_text_push({ addr })
               : m.nt_off_text({ addr })
             : m.nt_min_text()}
@@ -510,7 +514,11 @@
           labelledby="st-l-pushch"
           describedby="st-d-pushch"
           disabled={push.status !== 'ask' && push.status !== 'active'}
-          onchange={() => void (push.status === 'active' ? push.off() : push.request())}
+          onchange={async () => {
+            await (push.status === 'active' ? push.off() : push.request());
+            // The account's devices as the hub holds them now.
+            loadPushDevices();
+          }}
         />
       {/snippet}
     </SettingsRow>

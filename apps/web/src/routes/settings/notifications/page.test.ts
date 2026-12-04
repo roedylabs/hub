@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { ui } from '@roedy/ui';
 import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
+import { push } from '#lib/push.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes, type Role } from '#lib/test/signed-in.ts';
@@ -114,6 +115,45 @@ describe('Settings › Notifications', () => {
     await vi.waitFor(() =>
       expect(view.getByText('Notices only arrive by email, at alex@example.com, and by push')).toBeInTheDocument(),
     );
+  });
+
+  it('does not rule push out with the bell off when the devices could not be read', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    const view = show(sources, { 'GET push/subscriptions': [{ status: 500, body: {} }] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+    await vi.waitFor(() =>
+      expect(view.getByText('Notices only arrive by email, at alex@example.com, and by push')).toBeInTheDocument(),
+    );
+  });
+
+  it('reads the devices again once push on this device is turned off', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    // This browser holds the account's only subscription.
+    vi.spyOn(push, 'resume').mockResolvedValue();
+    vi.spyOn(push, 'off').mockImplementation(() => {
+      push.current = null;
+      return Promise.resolve();
+    });
+    push.support = 'yes';
+    push.permission = 'granted';
+    push.current = { id: 'me', endpoint: '', device: '', created_at: '', expires_at: null, current: true };
+    const view = show(sources, {
+      'GET push/subscriptions': [{ body: { subscriptions: [{ id: 'me' }] } }, { body: { subscriptions: [] } }],
+    });
+    try {
+      await loaded(view);
+      await fireEvent.click(view.getByRole('switch', { name: 'Push on this device' }));
+      await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+      await vi.waitFor(() =>
+        expect(view.getByText('Notices only arrive by email, at alex@example.com')).toBeInTheDocument(),
+      );
+    } finally {
+      push.reset();
+      vi.restoreAllMocks();
+    }
   });
 
   it('offers the recommended settings when only security is left', async () => {
