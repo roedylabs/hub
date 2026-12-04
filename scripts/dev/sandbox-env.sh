@@ -69,11 +69,19 @@ chmod 700 "$XDG_RUNTIME_DIR"
 
 # A failed bootstrap returns non-zero, so that `. sandbox-env.sh && pnpm …`
 # stops instead of going on without pnpm.
+# Corepack is pinned by version and integrity hash in scripts/dev/corepack
+# (npm ci). A changed lockfile there installs it again.
 if ! command -v pnpm >/dev/null 2>&1; then
-  if [ ! -x "$_rm_base/corepack/node_modules/.bin/corepack" ]; then
-    npm install --silent --no-audit --no-fund --prefix "$_rm_base/corepack" corepack ||
-      { echo "sandbox-env.sh: installing corepack failed" >&2; unset _rm_base; return 1; }
+  _rm_src=${BASH_SOURCE[0]:-$0}
+  case $_rm_src in */*) _rm_pin=${_rm_src%/*}/corepack ;; *) _rm_pin=corepack ;; esac
+  if [ ! -x "$_rm_base/corepack/node_modules/.bin/corepack" ] ||
+    ! cmp -s "$_rm_pin/package-lock.json" "$_rm_base/corepack/package-lock.json"; then
+    { mkdir -p "$_rm_base/corepack" &&
+      cp "$_rm_pin/package.json" "$_rm_pin/package-lock.json" "$_rm_base/corepack/" &&
+      npm ci --silent --no-audit --no-fund --ignore-scripts --prefix "$_rm_base/corepack"; } ||
+      { echo "sandbox-env.sh: installing corepack failed" >&2; unset _rm_base _rm_src _rm_pin; return 1; }
   fi
+  unset _rm_src _rm_pin
   mkdir -p "$_rm_base/bin"
   "$_rm_base/corepack/node_modules/.bin/corepack" enable --install-directory "$_rm_base/bin" pnpm ||
     { echo "sandbox-env.sh: corepack enable failed" >&2; unset _rm_base; return 1; }
