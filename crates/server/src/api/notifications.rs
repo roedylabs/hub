@@ -382,6 +382,12 @@ struct ChannelBody {
     topic: String,
     /// The channels; `null` goes back to the topic's defaults.
     channels: Option<Vec<String>>,
+    /// The session the change was made in (the web app sends it): if the
+    /// request comes with another session by now – another tab signed in, or
+    /// the account signed in again –, nothing changes: 409
+    /// `session_mismatch`.
+    #[serde(default)]
+    session: Option<String>,
 }
 
 /// `PUT notifications/settings`: one topic's channels; answers with the
@@ -391,6 +397,9 @@ async fn set_channel(
     CurrentUser(user): CurrentUser,
     JsonBody(body): JsonBody<ChannelBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.session.as_ref().is_some_and(|s| *s != user.session_id) {
+        return Err(ApiError::rejected(StatusCode::CONFLICT, "session_mismatch"));
+    }
     let mut errors = FieldErrors::default();
     let channels = match &body.channels {
         None => None,

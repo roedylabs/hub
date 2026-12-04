@@ -86,7 +86,9 @@ describe('Settings › Notifications', () => {
     expect(invitations).toHaveAttribute('aria-checked', 'false');
     // Once the server saved it.
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
-    await vi.waitFor(() => expect(puts(view)).toEqual([{ app: 'calendar', topic: 'invitations', channels: [] }]));
+    await vi.waitFor(() =>
+      expect(puts(view)).toEqual([{ app: 'calendar', topic: 'invitations', channels: [], session: '01SESSION' }]),
+    );
     // A locked channel does not switch.
     await fireEvent.click(box(view, 'Email: Security'));
     expect(puts(view)).toHaveLength(1);

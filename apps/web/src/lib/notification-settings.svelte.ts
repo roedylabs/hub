@@ -11,7 +11,7 @@
  * the last queued change is through the settings load again – not before,
  * or the load could show a state from before a change still on its way.
  */
-import { api, loadFailText, Loading, ui } from '@roedy/ui';
+import { api, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -121,16 +121,18 @@ export class NotificationSettings {
     const seq = ++this.#seq;
     this.#sends += 1;
     this.#pending += 1;
-    // The account the change was made for: a change still waiting when it signs out goes nowhere.
-    const owner = session.user?.id;
+    // The session the change was made in: a change still waiting when it ends (signed out, another account or a new
+    // sign-in) goes nowhere – here, and on the server, which checks it against the cookie's session.
+    const owner = session.current?.id;
     const done = this.#queue.then(async () => {
       let saved = false;
       try {
-        if (!owner || session.user?.id !== owner) return false;
+        if (!owner || session.current?.id !== owner) return false;
         const { sources } = await api<{ sources: NotificationSource[] }>('PUT', 'notifications/settings', {
           app,
           topic,
           channels,
+          session: owner,
         });
         saved = true;
         if (!this.#disposed) {
@@ -138,8 +140,9 @@ export class NotificationSettings {
           this.#confirmed = structuredClone(sources);
           if (seq === this.#seq) this.sources = sources;
         }
-      } catch {
-        if (this.#disposed) return false;
+      } catch (error) {
+        // Made in a session that has ended meanwhile: nothing was changed, and nothing is owed to this one.
+        if (this.#disposed || isApiError(error, 409, 'session_mismatch')) return false;
         ui.toasts.error(m.nt_save_failed());
         this.#failed = true;
       } finally {

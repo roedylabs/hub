@@ -195,7 +195,12 @@ describe('topics', () => {
     void p.toggle(null, accounts!, 'push');
     expect(accounts!.channels).toEqual(['app', 'email', 'push']);
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
-    expect(calls.at(-1)?.body).toEqual({ app: null, topic: 'accounts', channels: ['app', 'email', 'push'] });
+    expect(calls.at(-1)?.body).toEqual({
+      app: null,
+      topic: 'accounts',
+      channels: ['app', 'email', 'push'],
+      session: '01SESSION',
+    });
   });
 
   it('"Recommended settings" sends only the topics off their defaults', async () => {
@@ -228,8 +233,8 @@ describe('topics', () => {
     second({ body: { sources: last } });
     expect(await done).toBe(true);
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { app: null, topic: 'accounts', channels: null },
-      { app: 'calendar', topic: 'invitations', channels: null },
+      { app: null, topic: 'accounts', channels: null, session: '01SESSION' },
+      { app: 'calendar', topic: 'invitations', channels: null, session: '01SESSION' },
     ]);
     expect(p.sources[0]!.topics[0]!.name).toBe('Security (server)');
     expect(countsOf(p.sources, true).on).toBe(3);
@@ -304,11 +309,22 @@ describe('topics', () => {
     void p.toggle(null, p.sources[0]!.topics[1]!, 'push');
     const waiting = p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
-    // Another account signs in before the queue drains.
-    session.user = { ...session.user!, id: '01JOTHER' };
+    // The same account signs in again (a new session) before the queue drains – or another one: the session differs.
+    session.current = { ...session.current!, id: '01JNEWSESSION' };
     first({ body: { sources: sourcesOf() } });
     expect(await waiting).toBe(false);
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('leaves a change the server refuses for another session without a toast', async () => {
+    mockApi({
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+      'PUT notifications/settings': [{ status: 409, body: { error: 'session_mismatch' } }],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    expect(await p.toggle(null, p.sources[0]!.topics[1]!, 'push')).toBe(false);
+    expect(ui.toast).toBeNull();
   });
 
   it('changes nothing once the page is left', async () => {
