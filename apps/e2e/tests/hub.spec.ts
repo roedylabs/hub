@@ -234,7 +234,7 @@ test('shared settings reach the example app and its backend', async ({ browser }
   );
   await page.goto('/example/');
   await expect(page.locator('#prefs')).toBeVisible();
-  // Time zone and clock changed in the hub (as Account › Language & region does) …
+  // Time zone and clock changed in the hub (as Settings › Language & region does) …
   const put = await page.evaluate(async () => {
     const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' };
     const { version } = (await (await fetch('/api/v1/settings')).json()) as { version: number };
@@ -378,20 +378,20 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await expect(app).toHaveURL(/\/example\/$/);
   await expect.poll(() => unread(hubBell)).toBe(before);
 
-  // Account › Notifications lists the example's topic.
+  // Settings › Notifications lists the example's topic.
   await hub.goto('/settings/notifications');
   await state(hub, 'Notifications', 'notification settings');
   await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
-  await expect(hub.getByRole('switch', { name: 'Greetings: at the bell' })).toHaveAttribute('aria-checked', 'true');
-  // Email and push per topic, the digest and push on this device (no push service in the test: only the offer, or
-  // "Check again" where the headless browser blocks notifications).
-  const byEmail = hub.getByRole('switch', { name: 'Greetings: by email' });
-  await expect(byEmail).toHaveAttribute('aria-checked', 'false');
+  await expect(hub.getByRole('checkbox', { name: 'Bell: Greetings' })).toBeChecked();
+  // A check box per channel and topic, how emails arrive and push on this device (no push service in the test: the
+  // switch, blocked where the headless browser blocks notifications).
+  const byEmail = hub.getByRole('checkbox', { name: 'Email: Greetings' });
+  await expect(byEmail).not.toBeChecked();
   await byEmail.click();
-  await expect(byEmail).toHaveAttribute('aria-checked', 'true');
-  await expect(hub.getByRole('radio', { name: 'Daily' })).toHaveAttribute('aria-checked', 'true');
-  await expect(hub.getByText('Push on this device')).toBeVisible();
-  await expect(hub.getByRole('button', { name: /^(Turn on|Check again)$/ })).toBeVisible();
+  await expect(byEmail).toBeChecked();
+  await expect(hub.getByRole('checkbox', { name: 'Push: Greetings' })).not.toBeChecked();
+  await expect(hub.getByRole('radio', { name: /^Daily/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(hub.getByRole('switch', { name: 'Push on this device' })).toBeVisible();
   await expectAccessible(hub, 'notification settings');
 
   // The hub's service worker for web push lives at the root of the origin; the example app's pages, under the
@@ -708,7 +708,7 @@ test('Stalwart servers, accounts, the return from the sign-in and “No account 
   await own.click();
   await expect(own).toHaveAttribute('aria-checked', 'true');
 
-  // Account › Accounts: no account yet; the form suggests the server by the address's domain, which offers
+  // Settings › Email accounts: no account yet; the form suggests the server by the address's domain, which offers
   // only an access token (no OAuth client), and the hub cannot reach it.
   await page.goto('/settings/accounts');
   await state(page, 'Accounts', 'accounts without any');

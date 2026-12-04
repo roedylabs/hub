@@ -1,570 +1,971 @@
 <!--
-  Account › Notifications: per source – the hub first, then the user's apps
-  with topics – the topics with a switch per channel (at the bell, by email,
-  by push); locked channels (the hub's security topic: bell and email) show
-  a lock. Below, "Delivery": how emails arrive (each on its own or as a
-  digest), the quiet hours, and push on this device. Flows in
-  `#lib/notification-settings.svelte.ts` (channels),
-  `#lib/notification-delivery.ts` (digest, quiet hours, push row) and
-  `#lib/push.svelte.ts` (this browser's subscription); layout, switch and
-  segments like Account › General.
+  Settings › Notifications (canvas "Settings › Account", artboard
+  "Notifications"), in the layout of profile and security: the banner top left
+  says what reaches you (or, while paused, with the bell off or only security
+  left, the one step that changes it), then a card per part. Channels: the
+  bell, the address the emails go to (test email, change address, how emails
+  arrive) and push on this device. Do not disturb: pause for a while, quiet
+  hours. Then a table per source – the hub, Administration (administrators),
+  each app with topics – with a check box per channel (bell, email, push);
+  security is always on at the bell and by email. Last, the newest notices at
+  the bell. Desktop: banner, hub, administration and every other app on the
+  left; channels, do not disturb, the apps in between and the recent notices
+  on the right. Flows in `#lib/notification-settings.svelte.ts` (topics),
+  `#lib/notifications-page.svelte.ts` (banner, pause, test email, recent),
+  `#lib/push.svelte.ts` (this browser) and `prefs` (bell, digest, quiet
+  hours, pause).
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { FirstLoad, Icon, radiogroup, ui } from '@roedy/ui';
-  import { deliveryValues } from '#lib/notification-delivery.ts';
+  import { onDestroy, onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import {
-    CHANNELS,
+    api,
+    clockLabel,
+    Icon,
+    SettingsButton,
+    SettingsCard,
+    SettingsChoices,
+    SettingsEmpty,
+    SettingsHero,
+    SettingsPage,
+    SettingsRow,
+    SettingsSwitch,
+    settings as uiSettings,
+    ui,
+    type IconName,
+    type SettingsCardSlot,
+  } from '@roedy/ui';
+  import { when } from '../../../frame/bell.ts';
+  import { subscribe } from '../../../frame/live.ts';
+  import { BELL_MESSAGES } from '../../../frame/messages.ts';
+  import {
     NotificationSettings,
     type Channel,
     type NotificationSource,
     type NotificationTopic,
   } from '#lib/notification-settings.svelte.ts';
+  import {
+    countsOf,
+    pauseEnd,
+    pausedUntil,
+    pauseText,
+    RecentNotices,
+    TestEmail,
+    toneOf,
+    type PauseFor,
+  } from '#lib/notifications-page.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { push } from '#lib/push.svelte.ts';
-  import { pageOf } from '#lib/settings-nav.ts';
-  import { isClock, prefs } from '#lib/state/prefs.svelte.ts';
+  import { prefs, QUIET_FROM, QUIET_TO, type Settings } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   const p = new NotificationSettings();
-  const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/settings/notifications'));
-  const onlyHub = $derived(p.sources.every((s) => s.app === null));
+  const recent = new RecentNotices();
+  const test = new TestEmail();
 
-  const d = $derived(
-    deliveryValues(
-      { values: prefs.values, push: push.status, appName: session.appName },
-      {
-        set: (patch) => prefs.set(patch),
-        pushOn: () => void push.request(),
-        pushOff: () => void push.off(),
-        pushTest: () => void push.test(),
-        pushRetry: () => push.retry(),
-      },
-    ),
-  );
+  const isMobile = $derived(ui.isMobile);
+  const app = $derived(session.appName);
+  const addr = $derived(session.user?.email ?? '');
+  const v = $derived(prefs.values);
+  const tz = $derived(v.time_zone);
+  const h12 = $derived(uiSettings().timeFormat() === '12h');
+  const hm = (t: string) => clockLabel(t, h12);
+
+  // "Now", once a minute for the relative times and again when a pause runs out.
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 60_000);
+    return () => clearInterval(timer);
+  });
+  const until = $derived(pausedUntil(v.pause_until, now));
+  $effect(() => {
+    if (until === null) return;
+    const timer = setTimeout(() => (now = Date.now()), Math.min(until - Date.now() + 50, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  });
+  const paused = $derived(until === null ? '' : pauseText(until, now, tz));
+
+  /** When the digest arrives: 07:00, or the end of quiet hours that still run then (the server's schedule). */
+  const digestAt = $derived(v.quiet_hours && quietAt(v.quiet_from, v.quiet_to, '07:00') ? v.quiet_to : '07:00');
+  /** The choices of a quiet-hour time; a stored one outside them (from before they were fixed) shows too, first. */
+  function quietChoices(choices: readonly string[], now: string) {
+    return [...(choices.includes(now) ? [] : [now]), ...choices].map((t) => ({ value: t, label: hm(t) }));
+  }
+  /** Whether `t` lies within quiet hours from `from` to `to` (also across midnight; the end belongs to them no more). */
+  function quietAt(from: string, to: string, t: string): boolean {
+    if (from === to) return false;
+    return from < to ? from <= t && t < to : t >= from || t < to;
+  }
+  const bellOn = $derived(v.bell);
+  const counts = $derived(countsOf(p.sources, bellOn));
+  const tone = $derived(toneOf(until !== null, bellOn, counts));
+
+  let pauseOpen = $state(false);
+  let recommending = $state(false);
+  /** The account's devices with push (`GET push/subscriptions`); `null` while unknown (not read, or the read failed). */
+  let pushDevices = $state<number | null>(null);
+  /** Only the newest read writes: an earlier answer may come after one read since. */
+  let pushRead = 0;
+  function loadPushDevices() {
+    const read = ++pushRead;
+    api<{ subscriptions: unknown[] }>('GET', 'push/subscriptions')
+      .then((res) => {
+        if (read === pushRead) pushDevices = res.subscriptions.length;
+      })
+      .catch(() => {
+        if (read === pushRead) pushDevices = null;
+      });
+  }
+  let pauseFor = $state<PauseFor>('1');
 
   onMount(() => {
     p.start();
+    void recent.load();
     // Is this browser subscribed for this session? Without an answer the browser's state stays.
     const user = session.user?.id;
     if (user) push.resume(user).catch(() => {});
-    return () => p.dispose();
+    // Devices with push of the account, this one or others (the server sends to every one).
+    loadPushDevices();
+    // A new count from the hub's live stream (shared with the bell; also on the phone, where no bell is mounted):
+    // the newest notices again.
+    // Every event, the first too: a stream the header opened before does not repeat its count for this page.
+    return subscribe(() => void recent.load());
+  });
+  onDestroy(() => p.dispose());
+
+  /** The page is going: no focus moves any more, pending ones are dropped. */
+  let leaving = false;
+  let focusTimers: ReturnType<typeof setTimeout>[] = [];
+  function focusSoon(id: string, ms = 40) {
+    if (leaving) return;
+    const timer = setTimeout(() => {
+      focusTimers = focusTimers.filter((t) => t !== timer);
+      document.getElementById(id)?.focus();
+    }, ms);
+    focusTimers.push(timer);
+  }
+
+  function set(patch: Partial<Settings>, text = m.nt_saved(), icon?: IconName) {
+    prefs.set(patch);
+    ui.toasts.show(text, icon);
+  }
+
+  function pause() {
+    const end = pauseEnd(pauseFor, Date.now(), tz);
+    now = Date.now();
+    pauseOpen = false;
+    prefs.set({ pause_until: new Date(end).toISOString() });
+    ui.toasts.show(m.nt_paused_title({ t: pauseText(end, now, tz) }), 'ti-hourglass');
+    focusSoon('st-b-pause', 0);
+  }
+
+  /** "Change address": the profile with its email form open. */
+  function toAddress() {
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the resolved profile with `?change=email`
+    void goto(`${resolve('/settings/profile')}?change=email`);
+  }
+
+  function resume() {
+    set({ pause_until: null }, m.nt_resumed(), 'ti-bell-ringing');
+    // "Resume" goes with the pause: the focus moves to "Pause" in its place.
+    focusSoon('st-b-pause');
+  }
+
+  /**
+   * "Open the bell": the header's; on the phone (no header) one only for this, gone once it closes or the page goes.
+   * Closing it returns the focus to "Open the bell".
+   */
+  type Bell = HTMLElement & { show(opener?: HTMLElement): void; open: boolean };
+  let pageBell: Bell | null = null;
+  onDestroy(() => {
+    leaving = true;
+    for (const timer of focusTimers) clearTimeout(timer);
+    pageBell?.remove();
+  });
+  function openBell(event: MouseEvent) {
+    const opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
+    const there = document.querySelector<Bell>('header roedy-notification-bell');
+    if (there) {
+      there.show(opener);
+      return;
+    }
+    const bell = document.createElement('roedy-notification-bell') as Bell;
+    bell.className = 'bell-only';
+    bell.setAttribute('theme', ui.dark ? 'dark' : 'light');
+    bell.setAttribute('lang', prefs.lang);
+    bell.addEventListener('toggle', () => {
+      if (bell.open) return;
+      bell.remove();
+      if (pageBell === bell) pageBell = null;
+      focusSoon('st-b-bell', 0);
+    });
+    pageBell = bell;
+    document.body.append(bell);
+    bell.show(opener);
+  }
+
+  // ---- The tables ----
+
+  const ADMIN_TOPICS = ['apps', 'updates', 'users'];
+  const HUB_ICONS: Record<string, IconName> = {
+    security: 'ti-shield-lock',
+    accounts: 'ti-mails',
+    apps: 'ti-plug',
+    updates: 'ti-cloud-download',
+    users: 'ti-user-plus',
+  };
+  const COLS: { ch: Channel; label: () => string; icon: () => IconName }[] = [
+    { ch: 'app', label: () => m.nt_col_bell(), icon: () => (bellOn ? 'ti-bell' : 'ti-bell-off') },
+    { ch: 'email', label: () => m.nt_col_mail(), icon: () => 'ti-mail' },
+    { ch: 'push', label: () => m.nt_col_push(), icon: () => 'ti-device-mobile' },
+  ];
+
+  interface Table {
+    key: string;
+    /** The app's slug; `null`: the hub. */
+    slug: string | null;
+    title: string;
+    desc: string;
+    tile: { icon: IconName; img?: string | null; bg: string; fg: string };
+    topics: NotificationTopic[];
+    admin: boolean;
+  }
+
+  const hub = $derived(p.sources.find((s) => s.app === null)?.topics ?? []);
+  const apps = $derived(
+    p.sources.filter((s): s is NotificationSource & { app: NonNullable<NotificationSource['app']> } => !!s.app),
+  );
+  const tables = $derived.by((): Table[] => {
+    const own = hub.filter((t) => !ADMIN_TOPICS.includes(t.id));
+    const admin = hub.filter((t) => ADMIN_TOPICS.includes(t.id));
+    return [
+      {
+        key: 'hub',
+        slug: null,
+        title: app,
+        desc: m.nt_hub_desc(),
+        tile: { icon: 'ti-layout-dashboard', bg: 'var(--logo-bg, var(--acc))', fg: 'var(--logo-ink, var(--accink))' },
+        topics: own,
+        admin: false,
+      },
+      ...(admin.length
+        ? [
+            {
+              key: 'adm',
+              slug: null,
+              title: m.nt_admin(),
+              desc: m.nt_admin_desc(),
+              tile: { icon: 'ti-shield' as IconName, bg: 'var(--ink)', fg: 'var(--inkfg)' },
+              topics: admin,
+              admin: true,
+            },
+          ]
+        : []),
+      ...apps.map((s): Table => ({
+        key: `app-${s.app.slug}`,
+        slug: s.app.slug,
+        title: s.app.name,
+        desc: m.nt_app_desc({ app: s.app.name }),
+        tile: { icon: 'ti-apps', img: s.app.icon, bg: 'var(--surface)', fg: 'var(--mfg)' },
+        topics: s.topics,
+        admin: false,
+      })),
+    ];
   });
 
-  function sourceName(source: NotificationSource): string {
-    return source.app?.name ?? session.appName;
-  }
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (p.status === 'failed') return [{ key: 'err', col: 'full', card: failed }];
+    if (p.status !== 'ready') return [];
+    const [own, ...rest] = tables;
+    const admin = rest.filter((t) => t.admin);
+    const others = rest.filter((t) => !t.admin);
+    const table = (t: Table, col: 'L' | 'R'): SettingsCardSlot => ({ key: t.key, col, card: tableCard, arg: t });
+    const list: SettingsCardSlot[] = [
+      { key: 'banner', col: 'L', card: banner },
+      { key: 'ch', col: 'R', card: channels },
+      { key: 'dnd', col: 'R', card: dnd },
+    ];
+    if (own) list.push(table(own, 'L'));
+    for (const t of admin) list.push(table(t, 'L'));
+    others.forEach((t, i) => list.push(table(t, i % 2 === 0 ? 'L' : 'R')));
+    if (bellOn) list.push({ key: 'rec', col: 'R', card: recentCard });
+    return list;
+  });
 
-  const CHANNEL_NAMES: Record<Channel, () => string> = {
-    app: () => m.notif_channel_app(),
-    email: () => m.notif_channel_email(),
-    push: () => m.notif_channel_push(),
+  const BELL_T = $derived(BELL_MESSAGES[prefs.lang === 'de' ? 'de' : 'en']);
+  const HUB_TOPIC_NAMES: Record<string, () => string> = {
+    security: () => m.bell_topic_security(),
+    accounts: () => m.bell_topic_accounts(),
+    updates: () => m.bell_topic_updates(),
+    apps: () => m.bell_topic_apps(),
+    users: () => m.bell_topic_users(),
   };
-
-  function channelLabel(topic: NotificationTopic, channel: Channel): string {
-    const labels = {
-      app: m.notif_channel_label_app,
-      email: m.notif_channel_label_email,
-      push: m.notif_channel_label_push,
-    };
-    return labels[channel]({ topic: topic.name });
-  }
 </script>
 
-{#snippet timeField(label: string, id: string, t: { value: string; onChange: (value: string) => void })}
-  <label class="time" for={id}>
-    <span class="time-label">{label}</span>
-    <input
-      {id}
-      type="time"
-      step="60"
-      value={t.value}
-      onchange={(e) => {
-        const field = e.currentTarget;
-        t.onChange(field.value);
-        // A cleared or unreadable time is not taken: show the one that applies.
-        if (!isClock(field.value)) field.value = t.value;
-      }}
-    />
-  </label>
-{/snippet}
-
-<div class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
-  {/if}
-
-  <FirstLoad
-    status={p.status}
-    slow={p.loading.slow}
-    title={m.notif_load_failed()}
-    text={p.failure}
-    onRetry={() => p.retry()}
+{#snippet failed()}
+  <SettingsEmpty
+    icon="ti-cloud-off"
+    tone="var(--danger)"
+    title={m.nt_load_failed()}
+    text={p.failure || m.prof_load_failed_text()}
+    alert
     {isMobile}
   >
-    {#each p.sources as source, i (source.app?.slug ?? '')}
-      <section class="sec" class:first={i === 0} aria-labelledby="src-{i}">
-        <div class="sec-head">
-          <span class="tile" aria-hidden="true">
-            {#if source.app?.icon}<img src={source.app.icon} alt="" width="22" height="22" />{:else}<Icon
-                name="ti-bell"
-              />{/if}
-          </span>
-          <div>
-            <h2 class="sec-title" id="src-{i}">{sourceName(source)}</h2>
-            <p class="sec-desc">
-              {source.app ? m.notif_app_desc({ app: source.app.name }) : m.notif_hub_desc()}
-            </p>
-          </div>
-        </div>
-        <ul class="box">
-          {#each source.topics as topic, j (topic.id)}
-            {#if j > 0}<li class="sep" aria-hidden="true"></li>{/if}
-            <li class="row">
-              <div class="row-text">
-                <div class="row-label">{topic.name}</div>
-                {#if topic.description}<div class="row-desc">{topic.description}</div>{/if}
-              </div>
-              <span class="channels">
-                {#each CHANNELS as channel (channel)}
-                  <span class="channel">
-                    <span class="channel-label" aria-hidden="true">{CHANNEL_NAMES[channel]()}</span>
-                    {#if topic.locked.includes(channel)}
-                      <span class="locked" role="img" aria-label="{channelLabel(topic, channel)}, {m.notif_always()}">
-                        <Icon name="ti-lock" />
-                      </span>
-                    {:else}
-                      <button
-                        type="button"
-                        role="switch"
-                        class="switch"
-                        class:on={NotificationSettings.has(topic, channel)}
-                        aria-checked={NotificationSettings.has(topic, channel)}
-                        aria-label={channelLabel(topic, channel)}
-                        onclick={() => p.toggle(source.app?.slug ?? null, topic, channel)}
-                      >
-                        <span class="knob"></span>
-                      </button>
-                    {/if}
-                  </span>
-                {/each}
-              </span>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/each}
-    {#if onlyHub}<p class="none">{m.notif_no_apps()}</p>{/if}
-  </FirstLoad>
+    {#snippet actions()}
+      <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => p.retry()} />
+    {/snippet}
+  </SettingsEmpty>
+{/snippet}
 
-  <section class="sec" aria-labelledby="delivery">
-    <h2 class="sec-title" id="delivery">{m.notif_delivery()}</h2>
-    <p class="sec-desc">{m.notif_delivery_desc()}</p>
-    <div class="box">
-      <div class="row">
-        <div class="row-text">
-          <div class="row-label" id="digest-label">{m.notif_digest()}</div>
-          <div class="row-desc">{m.notif_digest_desc()}</div>
-        </div>
-        <div role="radiogroup" use:radiogroup aria-labelledby="digest-label" class="seg">
-          {#each d.digestOpts as o (o.value)}
-            <button type="button" role="radio" aria-checked={o.on} class:on={o.on} onclick={o.onClick}>
-              {o.label}
-            </button>
-          {/each}
-        </div>
-      </div>
-      <div class="sep" aria-hidden="true"></div>
-      <div class="row">
-        <div class="row-text">
-          <div class="row-label">{m.notif_quiet()}</div>
-          <div class="row-desc">{m.notif_quiet_desc()}</div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          class="switch"
-          class:on={d.tgQuiet.on}
-          aria-checked={d.tgQuiet.on}
-          aria-label={m.notif_quiet()}
-          onclick={d.tgQuiet.onClick}
-        >
-          <span class="knob"></span>
-        </button>
-      </div>
-      {#if d.tgQuiet.on}
-        <div class="row times">
-          {@render timeField(m.notif_quiet_from(), 'quiet-from', d.quietFrom)}
-          {@render timeField(m.notif_quiet_to(), 'quiet-to', d.quietTo)}
-        </div>
-      {/if}
-      <div class="sep" aria-hidden="true"></div>
-      <div class="row">
-        <div class="row-text">
-          <div class="row-label">{m.notif_push()}</div>
-          <div class="row-desc" aria-live="polite">{d.pushDesc}</div>
-        </div>
-        {#if d.pushActions.length > 0}
-          <span class="acts">
-            {#each d.pushActions as a (a.label)}
-              <button
-                type="button"
-                class={a.primary ? 'go' : 'soft'}
-                aria-disabled={a.disabled}
-                onclick={() => {
-                  if (!a.disabled) a.onClick();
-                }}
-              >
-                {a.label}
-              </button>
-            {/each}
-          </span>
+{#snippet banner()}
+  <SettingsCard id="nguard" bare {isMobile}>
+    <SettingsHero
+      id="nguard"
+      eyebrow={m.nt_eyebrow({ app })}
+      title={tone === 'ok'
+        ? m.nt_ok_title()
+        : tone === 'pause'
+          ? m.nt_paused_title({ t: paused })
+          : tone === 'off'
+            ? m.nt_off_title()
+            : m.nt_min_title()}
+      text={tone === 'ok'
+        ? counts.on === counts.total
+          ? m.nt_ok_all({ t: counts.total })
+          : m.nt_ok_some({ n: counts.on, t: counts.total })
+        : tone === 'pause'
+          ? m.nt_paused_text()
+          : tone === 'off'
+            ? // Push does not depend on the bell: named when this browser or another device of the account gets it.
+              // Unknown devices do not rule push out.
+              counts.push > 0 && (push.status === 'active' || pushDevices === null || pushDevices > 0)
+              ? m.nt_off_text_push({ addr })
+              : m.nt_off_text({ addr })
+            : m.nt_min_text()}
+      tile={tone === 'ok'
+        ? { icon: 'ti-bell-ringing', bg: 'var(--acc)', fg: 'var(--accink)' }
+        : tone === 'pause'
+          ? { icon: 'ti-hourglass', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }
+          : { icon: tone === 'off' ? 'ti-bell-off' : 'ti-shield-lock', bg: 'var(--surface)', fg: 'var(--mfg)' }}
+      badge={tone === 'ok' ? 'ti-check' : tone === 'pause' ? 'ti-moon' : tone === 'off' ? 'ti-mail' : 'ti-bell-off'}
+      facts={tone === 'ok'
+        ? [
+            { icon: 'ti-bell', label: m.nt_f_bell({ n: counts.bell }), fg: 'var(--deep)' },
+            { icon: 'ti-mail', label: m.nt_f_mail({ n: counts.email }), fg: 'var(--deep)' },
+            ...(counts.push
+              ? [{ icon: 'ti-device-mobile' as IconName, label: m.nt_f_push({ n: counts.push }), fg: 'var(--deep)' }]
+              : []),
+            ...(v.quiet_hours
+              ? [
+                  {
+                    icon: 'ti-moon' as IconName,
+                    label: m.nt_f_quiet({ from: hm(v.quiet_from), to: hm(v.quiet_to) }),
+                    fg: 'var(--deep)',
+                  },
+                ]
+              : []),
+          ]
+        : []}
+      status
+      {isMobile}
+    >
+      {#snippet actions()}
+        {#if tone === 'pause'}
+          <SettingsButton label={m.nt_resume()} tone="primary" icon="ti-bell-ringing" {isMobile} onclick={resume} />
+        {:else if tone === 'off'}
+          <SettingsButton
+            label={m.nt_bell_on()}
+            tone="primary"
+            icon="ti-bell"
+            {isMobile}
+            onclick={() => set({ bell: true }, m.nt_bell_on_done(), 'ti-bell-ringing')}
+          />
+        {:else if tone === 'min'}
+          <SettingsButton
+            label={m.nt_defaults()}
+            tone="primary"
+            icon="ti-restore"
+            busy={recommending}
+            {isMobile}
+            onclick={async () => {
+              // The page shows the defaults at once; "restored" once the server saved every one.
+              recommending = true;
+              const saved = await p.recommend();
+              recommending = false;
+              if (saved) ui.toasts.show(m.nt_defaults_done(), 'ti-restore');
+            }}
+          />
         {/if}
-      </div>
+      {/snippet}
+    </SettingsHero>
+  </SettingsCard>
+{/snippet}
+
+{#snippet channels()}
+  <SettingsCard
+    id="ch"
+    title={m.nt_ch_title()}
+    desc={m.nt_ch_desc()}
+    tile={{ icon: 'ti-speakerphone', bg: 'var(--honey)', fg: 'var(--honey-ink)' }}
+    pad="tiles"
+    {isMobile}
+  >
+    <SettingsRow
+      id="bellsw"
+      variant="tok"
+      first
+      label={m.nt_bell()}
+      desc={m.nt_bell_desc()}
+      chips={bellOn && recent.unread
+        ? [
+            {
+              label: recent.unread === 1 ? m.nt_unread_one() : m.nt_unread_many({ n: recent.unread }),
+              tone: 'acc',
+              icon: 'ti-bell-ringing',
+            },
+          ]
+        : []}
+      tile={bellOn ? { icon: 'ti-bell' } : { icon: 'ti-bell-off', bg: 'var(--sunken)', fg: 'var(--mfg)', rotate: 0 }}
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsSwitch
+          on={bellOn}
+          labelledby="st-l-bellsw"
+          describedby="st-d-bellsw"
+          onchange={() => set({ bell: !bellOn })}
+        />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow
+      id="mailch"
+      variant="tok"
+      cap={m.nt_mail_cap()}
+      label={addr}
+      size={15.5}
+      desc={test.sent ? m.nt_test_desc() : m.nt_mail_desc()}
+      chips={test.sent ? [{ label: m.nt_test_chip(), tone: 'ok', icon: 'ti-circle-check' }] : []}
+      tile={{ icon: 'ti-mail' }}
+      editorPad={isMobile ? '2px 14px 16px' : '0 16px 16px'}
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsButton
+          label={m.nt_test()}
+          tone="tok"
+          icon="ti-send"
+          iconOnly
+          busy={test.busy}
+          busyLabel={m.nt_test_busy()}
+          {isMobile}
+          onclick={() => void test.send(addr)}
+        />
+        <SettingsButton label={m.nt_addr_edit()} tone="tok" icon="ti-pencil" iconOnly {isMobile} onclick={toAddress} />
+      {/snippet}
+      {#snippet editor()}
+        <SettingsChoices
+          id="st-c-digest"
+          label={m.nt_digest_how()}
+          value={v.email_digest}
+          options={[
+            { value: 'instant', label: m.nt_digest_instant() },
+            { value: 'daily', label: m.nt_digest_daily({ t: hm(digestAt) }) },
+            { value: 'weekly', label: m.nt_digest_weekly({ t: hm(digestAt) }) },
+          ]}
+          onchange={(k: string) => set({ email_digest: k as Settings['email_digest'] })}
+        />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow
+      id="pushch"
+      variant="tok"
+      last
+      label={m.nt_push()}
+      desc={{
+        ask: m.nt_push_ask({ app }),
+        busy: m.nt_push_ask({ app }),
+        active: m.nt_push_on(),
+        denied: m.nt_push_denied(),
+        none: m.nt_push_none(),
+        ios: m.nt_push_ios({ app }),
+      }[push.status]}
+      chips={push.status === 'denied' ? [{ label: m.nt_push_blocked(), tone: 'err', icon: 'ti-ban' }] : []}
+      tile={push.status === 'active'
+        ? { icon: 'ti-device-mobile-message' }
+        : { icon: 'ti-device-mobile', bg: 'var(--sunken)', fg: 'var(--mfg)', rotate: 0 }}
+      {isMobile}
+    >
+      {#snippet controls()}
+        {#if push.status === 'active'}
+          <SettingsButton
+            label={m.nt_push_test()}
+            tone="tok"
+            icon="ti-send"
+            iconOnly
+            {isMobile}
+            onclick={() => void push.test()}
+          />
+        {:else if push.status === 'denied'}
+          <SettingsButton
+            label={m.nt_push_retry()}
+            tone="tok"
+            icon="ti-refresh"
+            iconOnly
+            {isMobile}
+            onclick={() => push.retry()}
+          />
+        {/if}
+        <SettingsSwitch
+          on={push.status === 'active'}
+          labelledby="st-l-pushch"
+          describedby="st-d-pushch"
+          disabled={push.status !== 'ask' && push.status !== 'active'}
+          onchange={async () => {
+            await (push.status === 'active' ? push.off() : push.request());
+            // The account's devices as the hub holds them now.
+            loadPushDevices();
+          }}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+{#snippet dnd()}
+  <SettingsCard
+    id="dnd"
+    title={m.nt_dnd_title()}
+    desc={m.nt_dnd_desc()}
+    tile={{ icon: 'ti-moon', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }}
+    pill={paused ? { label: m.nt_paused_chip(), icon: 'ti-hourglass' } : null}
+    pad="tiles"
+    {isMobile}
+  >
+    {#if paused}
+      <SettingsRow
+        id="pause"
+        variant="tok"
+        first
+        label={m.nt_paused_title({ t: paused })}
+        chips={[{ label: m.nt_paused_chip(), tone: 'acc', icon: 'ti-clock' }]}
+        desc={m.nt_paused_desc()}
+        tile={{ icon: 'ti-hourglass', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
+        {isMobile}
+      >
+        {#snippet controls()}
+          <SettingsButton
+            id="st-b-pause"
+            label={m.nt_resume()}
+            tone="tok"
+            icon="ti-bell-ringing"
+            {isMobile}
+            onclick={resume}
+          />
+        {/snippet}
+      </SettingsRow>
+    {:else}
+      <SettingsRow
+        id="pause"
+        variant="tok"
+        first
+        label={m.nt_pause()}
+        desc={m.nt_pause_desc()}
+        tile={{ icon: 'ti-hourglass' }}
+        stack={!pauseOpen}
+        editorOpen={pauseOpen}
+        {isMobile}
+      >
+        {#snippet controls()}
+          {#if !pauseOpen}
+            <SettingsButton
+              id="st-b-pause"
+              label={m.nt_pause_go()}
+              tone="tok"
+              icon="ti-hourglass"
+              {isMobile}
+              onclick={() => {
+                pauseOpen = true;
+                focusSoon(`st-c-pdur-${pauseFor}`, 60);
+              }}
+            />
+          {/if}
+        {/snippet}
+        {#snippet editor()}
+          <SettingsChoices
+            id="st-c-pdur"
+            label={m.nt_pause_how()}
+            value={pauseFor}
+            options={[
+              { value: '1', label: m.nt_pause_1() },
+              { value: '3', label: m.nt_pause_3() },
+              { value: 'tom', label: m.nt_pause_tom({ t: hm('08:00') }) },
+            ]}
+            onchange={(k: string) => (pauseFor = k as PauseFor)}
+          />
+          <div class="btns">
+            <SettingsButton
+              label={m.nt_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                pauseOpen = false;
+                focusSoon('st-b-pause', 0);
+              }}
+            />
+            <SettingsButton label={m.nt_pause_go()} tone="primary" icon="ti-hourglass" {isMobile} onclick={pause} />
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {/if}
+    <SettingsRow
+      id="quiet"
+      variant="tok"
+      last
+      label={m.nt_quiet()}
+      chips={v.quiet_hours ? [{ label: `${hm(v.quiet_from)} – ${hm(v.quiet_to)}`, tone: 'acc', icon: 'ti-moon' }] : []}
+      desc={v.quiet_hours ? m.nt_quiet_on_desc({ to: hm(v.quiet_to) }) : m.nt_quiet_desc()}
+      desc2={v.quiet_hours && v.quiet_weekend === 'day' ? m.nt_quiet_day_desc() : undefined}
+      tile={{ icon: 'ti-moon' }}
+      editorOpen={v.quiet_hours}
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsSwitch
+          on={v.quiet_hours}
+          labelledby="st-l-quiet"
+          describedby="st-d-quiet"
+          onchange={() => set({ quiet_hours: !v.quiet_hours })}
+        />
+      {/snippet}
+      {#snippet editor()}
+        <SettingsChoices
+          id="st-c-qfrom"
+          label={m.nt_quiet_from()}
+          value={v.quiet_from}
+          options={quietChoices(QUIET_FROM, v.quiet_from)}
+          onchange={(k: string) => set({ quiet_from: k })}
+        />
+        <SettingsChoices
+          id="st-c-qto"
+          label={m.nt_quiet_to()}
+          value={v.quiet_to}
+          options={quietChoices(QUIET_TO, v.quiet_to)}
+          onchange={(k: string) => set({ quiet_to: k })}
+        />
+        <SettingsChoices
+          id="st-c-qwe"
+          label={m.nt_quiet_weekend()}
+          value={v.quiet_weekend}
+          options={[
+            { value: 'night', label: m.nt_quiet_night() },
+            { value: 'day', label: m.nt_quiet_day() },
+          ]}
+          onchange={(k: string) => set({ quiet_weekend: k as Settings['quiet_weekend'] })}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+{#snippet tableCard(t: Table)}
+  {@const none = t.topics.length > 0 && t.topics.every((x) => x.locked.length === 0 && x.channels.length === 0)}
+  <SettingsCard
+    id={t.key}
+    title={t.title}
+    desc={t.desc}
+    tile={t.tile}
+    pill={none
+      ? { label: m.nt_app_off(), icon: 'ti-bell-off', bg: 'var(--sunken)', fg: 'var(--mfg)' }
+      : t.admin
+        ? { label: m.nt_admin_pill(), icon: 'ti-shield', bg: 'var(--sunken)', fg: 'var(--mfg)' }
+        : null}
+    {isMobile}
+  >
+    <div class="mxhead" class:mob={isMobile} aria-hidden="true">
+      {#each COLS as c (c.ch)}
+        <span class="mxcol" class:dim={c.ch === 'app' && !bellOn}><Icon name={c.icon()} />{c.label()}</span>
+      {/each}
     </div>
-  </section>
-</div>
+    {#each t.topics as topic, i (topic.id)}
+      {@const locked = topic.locked.length > 0}
+      {@const icon = t.slug === null ? HUB_ICONS[topic.id] : undefined}
+      <SettingsRow
+        id="{t.key}-{topic.id}"
+        first={i === 0}
+        label={topic.name}
+        desc={topic.description ?? undefined}
+        size={14.5}
+        chips={locked ? [{ label: m.nt_always(), tone: 'quiet', icon: 'ti-lock' }] : []}
+        tile={!isMobile && icon
+          ? {
+              icon,
+              size: 38,
+              radius: 13,
+              bg: locked ? 'var(--sunken)' : 'var(--surface)',
+              fg: locked ? 'var(--mfg)' : 'var(--fg)',
+              shadow: locked ? 'none' : 'var(--sh1)',
+            }
+          : null}
+        {isMobile}
+      >
+        {#snippet controls()}
+          <div class="cells" class:mob={isMobile} role="group" aria-labelledby="st-l-{t.key}-{topic.id}">
+            {#each COLS as c (c.ch)}
+              {@const lock = topic.locked.includes(c.ch)}
+              {@const dis = lock || (c.ch === 'app' && !bellOn)}
+              {@const on = lock ? !(c.ch === 'app' && !bellOn) : topic.channels.includes(c.ch)}
+              <span class="cell">
+                <button
+                  type="button"
+                  class="chk"
+                  class:on
+                  class:dis
+                  role="checkbox"
+                  aria-checked={on}
+                  aria-disabled={dis}
+                  aria-label={m.nt_cell({ channel: c.label(), topic: topic.name })}
+                  title={lock ? m.nt_locked() : undefined}
+                  onclick={() => {
+                    if (dis) return;
+                    // The box changes at once; "Saved" once the server has it (a failure reports itself).
+                    void p.toggle(t.slug, topic, c.ch).then((saved) => {
+                      if (saved) ui.toasts.show(m.nt_saved());
+                    });
+                  }}
+                >
+                  <span class="box" aria-hidden="true"><Icon name={lock ? 'ti-lock' : 'ti-check'} /></span>
+                </button>
+              </span>
+            {/each}
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {/each}
+  </SettingsCard>
+{/snippet}
+
+{#snippet recentCard()}
+  <SettingsCard
+    id="rec"
+    title={m.nt_recent()}
+    desc={m.nt_recent_desc()}
+    tile={{ icon: 'ti-history', bg: 'var(--rose)', fg: 'var(--rose-ink)' }}
+    {isMobile}
+  >
+    {#snippet head()}
+      <SettingsButton
+        id="st-b-bell"
+        label={m.nt_recent_open()}
+        tone="quiet"
+        icon="ti-bell"
+        {isMobile}
+        onclick={openBell}
+      />
+    {/snippet}
+    {#each recent.items as n, i (n.id)}
+      <SettingsRow
+        id="rec-{n.id}"
+        first={i === 0}
+        minHeight={isMobile ? 62 : 58}
+        tile={n.app
+          ? {
+              icon: 'ti-apps',
+              img: n.app.icon ?? undefined,
+              size: 38,
+              radius: 13,
+              bg: 'var(--surface)',
+              fg: 'var(--mfg)',
+              rotate: [-6, 5, -3, 6][i % 4],
+            }
+          : {
+              icon: HUB_ICONS[n.topic] ?? 'ti-bell',
+              size: 38,
+              radius: 13,
+              bg: 'var(--lavender)',
+              fg: 'var(--lavender-ink)',
+              shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)',
+              rotate: [-6, 5, -3, 6][i % 4],
+            }}
+        label={n.title}
+        size={14.5}
+        weight={n.read ? 700 : 800}
+        chips={n.read ? [] : [{ label: m.nt_recent_new(), tone: 'acc', icon: 'ti-sparkles' }]}
+        desc={[n.app?.name ?? HUB_TOPIC_NAMES[n.topic]?.() ?? app, n.body].filter(Boolean).join(' · ')}
+        val={when(n.createdAt, now, BELL_T, prefs.lang === 'de' ? 'de' : 'en')}
+        {isMobile}
+      />
+    {:else}
+      <!-- "No notices" only after an answer; a failed read says so, "Open the bell" stays. -->
+      {#if recent.loaded}
+        <SettingsRow
+          id="recnone"
+          first
+          label={m.nt_recent_none()}
+          desc={m.nt_recent_none_desc()}
+          tile={{ icon: 'ti-bell-check' }}
+          {isMobile}
+        />
+      {:else if recent.failed}
+        <SettingsRow
+          id="recfailed"
+          first
+          label={m.nt_recent_failed()}
+          desc={m.nt_recent_failed_desc()}
+          tile={{ icon: 'ti-cloud-off' }}
+          {isMobile}
+        />
+      {/if}
+    {/each}
+  </SettingsCard>
+{/snippet}
+
+<SettingsPage
+  title={m.nav_notifications()}
+  lead={m.nav_notifications_desc()}
+  cards={slots}
+  busy={p.status === 'loading'}
+  {isMobile}
+/>
 
 <style>
-  .title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--mfg);
-  }
-
-  .sec {
-    margin-top: 40px;
-  }
-
-  .sec.first {
-    margin-top: 36px;
-  }
-
-  .mobile .sec {
-    margin-top: 32px;
-  }
-
-  .mobile .sec.first {
-    margin-top: 28px;
-  }
-
-  .sec-head {
+  .btns {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    justify-content: flex-end;
+    gap: 8px;
   }
 
-  .tile {
+  .mxhead {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 4px 16px 0;
+  }
+
+  .mxhead.mob {
+    gap: 2px;
+    padding: 12px 14px 0;
+  }
+
+  .mxcol {
+    width: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--mfg);
+    transition: opacity 220ms;
+  }
+
+  .mxhead.mob .mxcol {
+    width: 48px;
+  }
+
+  .mxcol :global(svg) {
+    font-size: 18px;
+  }
+
+  .mxcol.dim {
+    opacity: 0.5;
+  }
+
+  .cells {
+    position: relative;
+    z-index: 2;
+    flex-shrink: 0;
+    display: flex;
+    gap: 4px;
+  }
+
+  .cells.mob {
+    gap: 2px;
+  }
+
+  .cell {
+    width: 56px;
+    display: grid;
+    place-items: center;
+  }
+
+  .cells.mob .cell {
+    width: 48px;
+  }
+
+  .chk {
     width: 44px;
     height: 44px;
-    flex-shrink: 0;
-    border-radius: 15px;
-    display: grid;
-    place-items: center;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    color: var(--mfg);
-    font-size: 22px;
-  }
-
-  .tile img {
-    display: block;
-  }
-
-  .sec-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile .sec-title {
-    font-size: 22px;
-  }
-
-  .sec-desc {
-    margin: 4px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .mobile .sec-desc {
-    font-size: 14px;
-    line-height: 1.5;
-  }
-
-  .box {
-    list-style: none;
-    margin: 18px 0 0;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 16px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .sep {
-    height: 1px;
-    margin: 0 18px;
-    background: var(--bd);
-  }
-
-  .mobile .sep {
-    margin: 0 14px;
-  }
-
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px 24px;
-    padding: 16px 18px;
-  }
-
-  .mobile .row {
-    gap: 16px;
-    padding: 14px;
-  }
-
-  .row-text {
-    flex: 1 1 220px;
-    min-width: 0;
-  }
-
-  .row-label {
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .mobile .row-label {
-    font-size: 15px;
-  }
-
-  .row-desc {
-    margin-top: 3px;
-    font-size: 14px;
-    color: var(--mfg);
-  }
-
-  .mobile .row-desc {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  .channels {
-    display: flex;
-    gap: 14px;
-    flex-shrink: 0;
-  }
-
-  .channel {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    width: 56px;
-  }
-
-  .channel-label {
-    font-size: 12.5px;
-    font-weight: 700;
-    color: var(--mfg);
-  }
-
-  .locked {
-    width: 52px;
-    height: 32px;
-    display: grid;
-    place-items: center;
-    border-radius: 9999px;
-    background: var(--sunken);
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .seg {
-    display: flex;
-    gap: 2px;
-    padding: 4px;
-    border-radius: 9999px;
-    background: var(--sunken);
-  }
-
-  .seg button {
-    height: 36px;
-    padding: 0 16px;
-    border-radius: 9999px;
-    background: transparent;
-    color: var(--mfg);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .seg button:hover,
-  .seg button.on {
-    color: var(--fg);
-  }
-
-  .seg button.on {
-    background: var(--surface);
-    box-shadow: var(--sh1);
-  }
-
-  .mobile .seg {
-    flex: 1 1 100%;
-  }
-
-  .mobile .seg button {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    font-size: 13.5px;
-  }
-
-  .times {
-    justify-content: flex-start;
-    padding-top: 0;
-  }
-
-  .time {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .time-label {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--mfg);
-  }
-
-  .time input {
-    height: 44px;
-    padding: 0 14px;
     border-radius: 14px;
-    border: 1px solid var(--bd);
-    background: var(--surface);
-    color: var(--fg);
-    font: inherit;
-    font-size: 15px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background-color 160ms;
   }
 
-  .acts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .mobile .acts {
-    flex: 1 1 100%;
-  }
-
-  .go {
-    height: 42px;
-    padding: 0 20px;
-    border-radius: 9999px;
-    background: var(--acc);
-    color: var(--accink);
-    font-size: 14px;
-    font-weight: 800;
-    white-space: nowrap;
-  }
-
-  .go[aria-disabled='true'] {
-    opacity: 0.6;
+  .chk.dis {
     cursor: default;
   }
 
-  .soft {
-    height: 42px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
+  :global([data-input='mouse']) .chk:not(.dis):hover {
+    background: var(--hov);
   }
 
-  .mobile .go,
-  .mobile .soft {
-    flex: 1;
-    height: 46px;
-    font-size: 15px;
+  .chk:not(.dis):active > .box {
+    transform: scale(0.9);
   }
 
-  .none {
-    margin: 28px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  /* Switch (as Account › General) */
-  .switch {
-    width: 52px;
-    height: 32px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    position: relative;
-    flex-shrink: 0;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .switch.on {
-    background: var(--acc);
-  }
-
-  .knob {
-    position: absolute;
-    top: 4px;
-    left: 4px;
+  .box {
     width: 24px;
     height: 24px;
-    border-radius: 9999px;
-    /* fixed values (switch) */
-    background: #fff;
-    box-shadow: 0 2px 4px rgba(60, 35, 10, 0.25);
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    color: var(--accink);
+    box-shadow: inset 0 0 0 2px var(--bdhi);
+    font-size: 16px;
+    transition:
+      background-color 200ms,
+      box-shadow 200ms,
+      opacity 220ms,
+      transform 160ms;
   }
 
-  .switch.on .knob {
-    transform: translateX(20px);
+  .box :global(svg) {
+    opacity: 0;
+    transition: opacity 160ms;
+  }
+
+  .chk.on .box {
+    background: var(--acc);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+  }
+
+  .chk.on .box :global(svg) {
+    opacity: 1;
+  }
+
+  .chk.dis .box {
+    opacity: 0.4;
+  }
+
+  .chk.dis.on .box {
+    opacity: 0.62;
+  }
+
+  /* The phone's bell only for its sheet: the button hidden, the panel as usual (no inherited opacity or pointer-events). */
+  :global(roedy-notification-bell.bell-only) {
+    position: fixed;
+    top: 8px;
+    right: 12px;
+  }
+
+  :global(roedy-notification-bell.bell-only::part(button)) {
+    opacity: 0;
+    pointer-events: none;
   }
 </style>

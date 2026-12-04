@@ -35,7 +35,7 @@
  * Attributes: `theme` (`light`, `dark`; default: the system's), `lang`
  * (default: the closest `lang` in the page, then the browser's language),
  * `align` (`end` (default) or `start`). Properties `open` and `unread`,
- * methods `close()` and `refresh()`, events `toggle` (does not bubble) and
+ * methods `show(opener?)`, `close()` and `refresh()`, events `toggle` (does not bubble) and
  * `change` (bubbles, `detail.unread`) when the number changes. Parts:
  * `button`, `badge`, `panel`.
  */
@@ -185,6 +185,8 @@ const TOPIC_ICONS = new Map<string, IconName>([
   ['security', 'shieldLock'],
   ['accounts', 'mail'],
   ['updates', 'download'],
+  ['apps', 'plug'],
+  ['users', 'userPlus'],
 ]);
 
 /** The names of the hub's own topics, shown where an app's notification shows the app. */
@@ -192,6 +194,8 @@ const HUB_TOPICS = new Map<string, (t: BellMessages) => string>([
   ['security', (t) => t.topicSecurity],
   ['accounts', (t) => t.topicAccounts],
   ['updates', (t) => t.topicUpdates],
+  ['apps', (t) => t.topicApps],
+  ['users', (t) => t.topicUsers],
 ]);
 
 export class RoedyNotificationBell extends HTMLElement {
@@ -227,6 +231,8 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #removing = new Map<string, BellItem>();
   /** The pointer is down on the button. */
   #pressing = false;
+  /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
+  #opener: HTMLElement | null = null;
   #known: Set<string> | null = null;
   #unsubscribe: (() => void) | null = null;
   #scheme: MediaQueryList | null = null;
@@ -277,7 +283,7 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#toggle.addEventListener('click', () => {
       this.#pressing = false;
       if (this.#open) this.close();
-      else this.#show();
+      else this.show();
     });
     this.#pop.addEventListener('keydown', (event) => this.#onKey(event));
     this.#pop.addEventListener('focusout', (event) => {
@@ -372,14 +378,25 @@ export class RoedyNotificationBell extends HTMLElement {
       if (this.#pop.matches(':popover-open')) this.#pop.hidePopover();
     } else this.#pop.hidden = true;
     this.#toggle.setAttribute('aria-expanded', 'false');
+    this.#opener = null;
     removeEventListener('resize', this.#place);
     removeEventListener('scroll', this.#place, true);
     this.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     this.dispatchEvent(new Event('toggle'));
   }
 
-  #show() {
-    if (this.#open) return;
+  /**
+   * Opens the panel and moves the focus into it (Settings › Notifications: "Open the bell"). With `opener`, Escape
+   * returns the focus to it instead of to the bell's own button.
+   */
+  show(opener?: HTMLElement) {
+    if (this.#open) {
+      // Already open: the newest opener gets the focus back on Escape.
+      if (opener) this.#opener = opener;
+      this.#pop.focus();
+      return;
+    }
+    this.#opener = opener ?? null;
     this.#open = true;
     this.#render('none');
     if (this.#popover) this.#pop.showPopover();
@@ -899,8 +916,10 @@ export class RoedyNotificationBell extends HTMLElement {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
+      const opener = this.#opener;
       this.close();
-      this.#toggle.focus();
+      if (opener?.isConnected) opener.focus();
+      else this.#toggle.focus();
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

@@ -520,6 +520,11 @@ async fn channels_per_topic() {
             json!({ "app": "mail", "topic": "greetings", "channels": ["fax"] }),
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
+        // Made in another session (the page's tab is behind): nothing changes.
+        (
+            json!({ "app": null, "topic": "accounts", "channels": [], "session": "01JOTHER" }),
+            StatusCode::CONFLICT,
+        ),
     ] {
         let reply = hub
             .max(Method::PUT, "/notifications/settings", Some(body))

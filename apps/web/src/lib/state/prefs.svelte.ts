@@ -118,7 +118,7 @@ export type QuietWeekend = 'night' | 'day';
 /** The starts and ends of the quiet hours to choose from. */
 export const QUIET_FROM = ['20:00', '21:00', '22:00', '23:00'] as const;
 export const QUIET_TO = ['06:00', '07:00', '08:00', '09:00'] as const;
-/** A time of day as the server takes it (`HH:MM`). */
+/** A time of day as the server stores it (`HH:MM`). */
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** The four formats; `null` in `Settings` means automatic. */
@@ -199,7 +199,8 @@ export function knownSettings(settings: Partial<Record<keyof Settings, unknown>>
   const { email_digest, quiet_hours, quiet_from, quiet_to, quiet_weekend, bell, pause_until } = settings;
   if (EMAIL_DIGESTS.includes(email_digest as EmailDigest)) known.email_digest = email_digest as EmailDigest;
   if (typeof quiet_hours === 'boolean') known.quiet_hours = quiet_hours;
-  // Any time of day the server takes, until the notifications page offers only `QUIET_FROM` and `QUIET_TO`.
+  // A stored time outside the choices (from before they were fixed) stays, so the page shows what applies; new
+  // choices are among `QUIET_FROM` and `QUIET_TO`.
   if (typeof quiet_from === 'string' && CLOCK.test(quiet_from)) known.quiet_from = quiet_from;
   if (typeof quiet_to === 'string' && CLOCK.test(quiet_to)) known.quiet_to = quiet_to;
   if (quiet_weekend === 'night' || quiet_weekend === 'day') known.quiet_weekend = quiet_weekend;

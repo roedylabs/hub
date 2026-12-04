@@ -230,8 +230,22 @@ menu (appearance and language as segments); on the phone brand, bell and avatar
 and a tab bar (Home, Search, More) on the home page –, then the greeting, the
 pairing hint for administrators and the apps as tiles (a grid; two columns on
 the phone), shimmering placeholders, the load and empty cards and "No
-connection". So every guest page and the home page follow the canvas; account
-and administration the current Roedy Mail app until their own canvas pages.
+connection". The settings follow the canvas page "Settings › Account": one
+frame for every setting (`@roedy/ui`'s `Settings*` components: on the desktop
+the header, a sidebar with the groups Account, Mail server and Display &
+language, the page in a panel with its cards in two columns; on the phone a
+bar with Back and the title over the list of settings – the account on top,
+each setting with what is set, the hub's version – or the page); Profile
+(hero with the profile picture or initials on a colour, the details as value
+tiles, access, security, privacy, delete), Security (a verdict banner,
+password, authenticator apps, recovery codes, devices, recent activity), Log
+(the user's own log of 90 days with filters), Notifications (a banner, the
+channels bell, email and push, do not disturb with pause and quiet hours, a
+table per source, the newest notices) and Confirm email (on the sign-in's
+frame). Email accounts, Appearance, Language & region and General keep their
+current look in the new frame until their canvas pages. So every guest page,
+the home page and the account's settings follow the canvas; administration
+the current Roedy Mail app until its own canvas pages.
 
 ## 6. Milestones
 

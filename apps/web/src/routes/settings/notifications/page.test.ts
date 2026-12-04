@@ -1,219 +1,278 @@
-import { fireEvent, waitFor } from '@testing-library/svelte';
+// Page tests of Settings › Notifications; the helpers and the queue of changes are in
+// `#lib/notifications-page.test.ts`.
+import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import { ui } from '@roedy/ui';
+import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
+import { push } from '#lib/push.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
-import { renderSignedIn, resetSignedIn } from '#lib/test/signed-in.ts';
+import { renderSignedIn, resetSignedIn, type ApiRoutes, type Role } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 afterEach(() => {
-  vi.restoreAllMocks();
+  vi.mocked(goto).mockClear();
   resetSignedIn();
 });
 
-describe('Account › Notifications', () => {
-  it('lists the hub and the apps with their topics and a switch per channel; security stays on', async () => {
-    const view = renderSignedIn(Page, {
-      role: 'user',
-      api: { 'GET notifications/settings': [{ body: { sources: sourcesOf() } }] },
-    });
+function show(sources: NotificationSource[] | null = sourcesOf(), api: ApiRoutes = {}, role: Role = 'user') {
+  return renderSignedIn(Page, {
+    role,
+    api: {
+      'GET notifications/settings': [sources ? { body: { sources } } : { status: 500, body: {} }],
+      'GET notifications': [{ body: { notifications: [], unread: 0 } }],
+      ...api,
+    },
+  });
+}
+
+type View = ReturnType<typeof show>;
+const loaded = (view: View) => view.findByRole('heading', { level: 2, name: 'Calendar' });
+const box = (view: View, name: string) => view.getByRole('checkbox', { name });
+const puts = (view: View) => view.calls.filter((c) => c.method === 'PUT').map((c) => c.body);
+
+describe('Settings › Notifications', () => {
+  it('shows the banner, the channels, do not disturb and a table per source', async () => {
+    const view = show();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Notifications');
-    await view.findByRole('heading', { level: 2, name: 'Calendar' });
-    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Example Org',
-      'Calendar',
-      'Delivery',
-    ]);
-    expect(view.getAllByRole('img', { name: /Always on/ }).map((i) => i.getAttribute('aria-label'))).toEqual([
-      'Security: at the bell, Always on',
-      'Security: by email, Always on',
-    ]);
-    expect(
-      view
-        .getAllByRole('switch')
-        .filter((s) => s.getAttribute('aria-label')!.includes(':'))
-        .map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-checked')]),
-    ).toEqual([
-      ['Security: by push', 'false'],
-      ['Accounts: at the bell', 'true'],
-      ['Accounts: by email', 'true'],
-      ['Accounts: by push', 'false'],
-      ['Invitations: at the bell', 'true'],
-      ['Invitations: by email', 'false'],
-      ['Invitations: by push', 'false'],
-    ]);
-    expect(view.getByText('What Calendar tells you about.')).toBeInTheDocument();
-    expect(view.queryByText('None of your apps sends notifications yet.')).toBeNull();
-  });
-
-  it('switches email and push for a topic, keeping the other channels', async () => {
-    const view = renderSignedIn(Page, {
-      role: 'user',
-      api: {
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
-        'PUT notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
-      },
-    });
-    await fireEvent.click(await view.findByRole('switch', { name: 'Accounts: by push' }));
-    await fireEvent.click(view.getByRole('switch', { name: 'Security: by push' }));
-    await waitFor(() => expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
-    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { app: null, topic: 'accounts', channels: ['app', 'email', 'push'] },
-      { app: null, topic: 'security', channels: ['app', 'email', 'push'] },
-    ]);
-  });
-
-  it('chooses the email digest and the quiet hours, and offers no push without support', async () => {
-    const view = renderSignedIn(Page, {
-      role: 'user',
-      api: { 'GET notifications/settings': [{ body: { sources: sourcesOf() } }] },
-    });
-    const digest = view.getByRole('radiogroup', { name: 'Emails' });
-    expect(digest).toBeInTheDocument();
-    expect(view.getByRole('radio', { name: 'Daily' })).toHaveAttribute('aria-checked', 'true');
-    await fireEvent.click(view.getByRole('radio', { name: 'Each' }));
-    expect(prefs.values.email_digest).toBe('instant');
-    expect(view.queryByLabelText('From')).toBeNull();
-    await fireEvent.click(view.getByRole('switch', { name: 'Quiet hours' }));
-    expect(prefs.values.quiet_hours).toBe(true);
-    const from = view.getByLabelText('From');
-    expect(from).toHaveValue('22:00');
-    await fireEvent.change(from, { target: { value: '21:30' } });
-    expect(prefs.values.quiet_from).toBe('21:30');
-    const until = view.getByLabelText('Until');
-    await fireEvent.change(until, { target: { value: '' } });
-    expect(prefs.values.quiet_to).toBe('07:00');
-    expect(until).toHaveValue('07:00');
+    await loaded(view);
+    expect(view.getByRole('status')).toHaveTextContent('You’re in the loop');
+    expect(view.getByText('All 3 kinds of notice are on')).toBeInTheDocument();
+    expect(view.getByText('3 at the bell')).toBeInTheDocument();
+    expect(view.getByText('alex@example.com')).toBeInTheDocument();
+    expect(view.getByRole('switch', { name: 'Notification bell' })).toHaveAttribute('aria-checked', 'true');
+    expect(view.getByRole('radio', { name: 'Daily at 07:00' })).toHaveAttribute('aria-checked', 'true');
     // jsdom has no service worker and no `PushManager`.
-    expect(view.getByText('This browser can’t show push notifications.')).toBeInTheDocument();
+    expect(view.getByText('This browser can’t show push notifications')).toBeInTheDocument();
+    expect(view.getByRole('heading', { level: 2, name: 'Example Org' })).toBeInTheDocument();
+    expect(view.queryByRole('heading', { level: 2, name: 'Administration' })).toBeNull();
+    // Security stays on at the bell and by email.
+    expect(box(view, 'Bell: Security')).toHaveAttribute('aria-disabled', 'true');
+    expect(box(view, 'Bell: Security')).toHaveAttribute('aria-checked', 'true');
+    expect(box(view, 'Push: Security')).toHaveAttribute('aria-disabled', 'false');
+    expect(box(view, 'Email: Invitations')).toHaveAttribute('aria-checked', 'false');
+    expect(view.getByText('No notices')).toBeInTheDocument();
   });
 
-  it('switches the bell for a topic, keeping the other channels', async () => {
-    const view = renderSignedIn(Page, {
-      role: 'user',
-      api: {
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
-        'PUT notifications/settings': [{ body: { sources: sourcesOf(false) } }],
-      },
+  it('shows the failure card and loads again with "Try again"', async () => {
+    const view = show(null, {
+      'GET notifications/settings': [{ status: 500, body: {} }, { body: { sources: sourcesOf() } }],
     });
-    const invitations = await view.findByRole('switch', { name: 'Invitations: at the bell' });
+    const card = await view.findByRole('alert');
+    expect(card).toHaveTextContent('Couldn’t load the notification settings');
+    await fireEvent.click(within(card).getByRole('button', { name: 'Try again' }));
+    await loaded(view);
+  });
+
+  it('says "Saved" only once the server saved the change', async () => {
+    const view = show(sourcesOf(), {
+      'PUT notifications/settings': [{ status: 500, body: {} }],
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
+    });
+    await loaded(view);
+    await fireEvent.click(box(view, 'Bell: Invitations'));
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Couldn’t save the change', error: true }));
+    expect(ui.toast?.text).not.toBe('Saved');
+  });
+
+  it('switches a channel of a topic with its check box', async () => {
+    const view = show(sourcesOf(), { 'PUT notifications/settings': [{ body: { sources: sourcesOf(false) } }] });
+    await loaded(view);
+    const invitations = box(view, 'Bell: Invitations');
     await fireEvent.click(invitations);
     expect(invitations).toHaveAttribute('aria-checked', 'false');
-    const accounts = view.getByRole('switch', { name: 'Accounts: at the bell' });
-    expect(accounts).toHaveAttribute('aria-checked', 'true');
-    await waitFor(() => expect(view.calls.some((c) => c.method === 'PUT')).toBe(true));
-    expect(view.calls.find((c) => c.method === 'PUT')!.body).toEqual({
-      app: 'calendar',
-      topic: 'invitations',
-      channels: [],
-    });
+    // Once the server saved it.
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    await vi.waitFor(() =>
+      expect(puts(view)).toEqual([{ app: 'calendar', topic: 'invitations', channels: [], session: '01SESSION' }]),
+    );
+    // A locked channel does not switch.
+    await fireEvent.click(box(view, 'Email: Security'));
+    expect(puts(view)).toHaveLength(1);
   });
 
-  it('a failed change toasts and loads again', async () => {
-    const show = vi.spyOn(ui.toasts, 'show');
-    const view = renderSignedIn(Page, {
-      role: 'user',
-      api: {
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
-        'PUT notifications/settings': [{ status: 500, body: { error: 'internal' } }],
-      },
-    });
-    await fireEvent.click(await view.findByRole('switch', { name: 'Accounts: at the bell' }));
-    await waitFor(() => expect(show).toHaveBeenCalledWith('Couldn’t save the change'));
-    expect(view.calls.find((c) => c.method === 'PUT')!.body).toEqual({
-      app: null,
-      topic: 'accounts',
-      channels: ['email'],
-    });
-    await waitFor(() =>
-      expect(view.getByRole('switch', { name: 'Accounts: at the bell' })).toHaveAttribute('aria-checked', 'true'),
+  it('turns the bell off and on again from the banner', async () => {
+    const view = show();
+    await loaded(view);
+    await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+    expect(prefs.values.bell).toBe(false);
+    expect(view.getByRole('status')).toHaveTextContent('The bell is off');
+    expect(view.getByText('Notices only arrive by email, at alex@example.com')).toBeInTheDocument();
+    expect(box(view, 'Bell: Invitations')).toHaveAttribute('aria-disabled', 'true');
+    expect(view.queryByRole('heading', { level: 2, name: 'Recently at the bell' })).toBeNull();
+    await fireEvent.click(view.getByRole('button', { name: 'Turn the bell on' }));
+    expect(prefs.values.bell).toBe(true);
+    expect(ui.toast?.text).toBe('Bell turned on');
+  });
+
+  it('names push with the bell off when another device of the account gets it', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    const view = show(sources, { 'GET push/subscriptions': [{ body: { subscriptions: [{ id: 'other' }] } }] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+    await vi.waitFor(() =>
+      expect(view.getByText('Notices only arrive by email, at alex@example.com, and by push')).toBeInTheDocument(),
     );
   });
 
-  it('keeps the latest switch state while earlier saves return', async () => {
-    const first = Promise.withResolvers<void>();
-    const second = Promise.withResolvers<void>();
-    const view = renderSignedIn(Page, {
-      role: 'user',
-      api: {
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
-        'PUT notifications/settings': [
-          async () => {
-            await first.promise;
-            return { body: { sources: sourcesOf(false) } };
-          },
-          async () => {
-            await second.promise;
-            return { body: { sources: sourcesOf() } };
-          },
-        ],
-      },
-    });
-    const invitations = () => view.getByRole('switch', { name: 'Invitations: at the bell' });
-    const saves = () => view.calls.filter((c) => c.method === 'PUT').map((c) => c.body);
-    await view.findByRole('switch', { name: 'Invitations: at the bell' });
-    try {
-      await fireEvent.click(invitations());
-      expect(invitations()).toHaveAttribute('aria-checked', 'false');
-      await fireEvent.click(invitations());
-      expect(invitations()).toHaveAttribute('aria-checked', 'true');
-      expect(saves()).toEqual([{ app: 'calendar', topic: 'invitations', channels: [] }]);
+  it('does not rule push out with the bell off when the devices could not be read', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    const view = show(sources, { 'GET push/subscriptions': [{ status: 500, body: {} }] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+    await vi.waitFor(() =>
+      expect(view.getByText('Notices only arrive by email, at alex@example.com, and by push')).toBeInTheDocument(),
+    );
+  });
 
-      first.resolve();
-      await waitFor(() =>
-        expect(saves()).toEqual([
-          { app: 'calendar', topic: 'invitations', channels: [] },
-          { app: 'calendar', topic: 'invitations', channels: ['app'] },
-        ]),
+  it('reads the devices again once push on this device is turned off', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    // This browser holds the account's only subscription.
+    vi.spyOn(push, 'resume').mockResolvedValue();
+    vi.spyOn(push, 'off').mockImplementation(() => {
+      push.current = null;
+      return Promise.resolve();
+    });
+    push.support = 'yes';
+    push.permission = 'granted';
+    push.current = { id: 'me', endpoint: '', device: '', created_at: '', expires_at: null, current: true };
+    const view = show(sources, {
+      'GET push/subscriptions': [{ body: { subscriptions: [{ id: 'me' }] } }, { body: { subscriptions: [] } }],
+    });
+    try {
+      await loaded(view);
+      await fireEvent.click(view.getByRole('switch', { name: 'Push on this device' }));
+      await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+      await vi.waitFor(() =>
+        expect(view.getByText('Notices only arrive by email, at alex@example.com')).toBeInTheDocument(),
       );
-      expect(invitations()).toHaveAttribute('aria-checked', 'true');
     } finally {
-      first.resolve();
-      second.resolve();
+      push.reset();
+      vi.restoreAllMocks();
     }
   });
 
-  it('after a failed change, loads again only once the queued changes are through', async () => {
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const view = renderSignedIn(Page, {
-      role: 'user',
-      api: {
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf(false) } }],
-        'PUT notifications/settings': [
-          { status: 500, body: { error: 'internal' } },
-          async () => {
-            await gate;
-            return { body: { sources: sourcesOf(false) } };
-          },
-        ],
-      },
+  it('keeps the newer device count when the first read answers last', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    let late: (reply: { body: unknown }) => void = () => {};
+    vi.spyOn(push, 'resume').mockResolvedValue();
+    vi.spyOn(push, 'off').mockImplementation(() => {
+      push.current = null;
+      return Promise.resolve();
     });
-    await fireEvent.click(await view.findByRole('switch', { name: 'Accounts: at the bell' }));
-    await fireEvent.click(view.getByRole('switch', { name: 'Invitations: at the bell' }));
-    await waitFor(() => expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
-    expect(view.calls.filter((c) => c.method === 'GET')).toHaveLength(1);
-    release();
-    await waitFor(() => expect(view.calls.filter((c) => c.method === 'GET')).toHaveLength(2));
-    await waitFor(() =>
-      expect(view.getByRole('switch', { name: 'Invitations: at the bell' })).toHaveAttribute('aria-checked', 'false'),
-    );
+    push.support = 'yes';
+    push.permission = 'granted';
+    push.current = { id: 'me', endpoint: '', device: '', created_at: '', expires_at: null, current: true };
+    const view = show(sources, {
+      'GET push/subscriptions': [() => new Promise((resolve) => (late = resolve)), { body: { subscriptions: [] } }],
+    });
+    try {
+      await loaded(view);
+      await fireEvent.click(view.getByRole('switch', { name: 'Push on this device' }));
+      await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+      await vi.waitFor(() =>
+        expect(view.getByText('Notices only arrive by email, at alex@example.com')).toBeInTheDocument(),
+      );
+      // The first read, from before the switch, answers only now: it changes nothing.
+      late({ body: { subscriptions: [{ id: 'me' }] } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(view.getByText('Notices only arrive by email, at alex@example.com')).toBeInTheDocument();
+    } finally {
+      push.reset();
+      vi.restoreAllMocks();
+    }
   });
 
-  it('says so when no app sends notifications, and when loading fails', async () => {
-    const hubOnly = renderSignedIn(Page, {
-      role: 'user',
-      api: { 'GET notifications/settings': [{ body: { sources: sourcesOf().slice(0, 1) } }] },
+  it('offers the recommended settings when only security is left', async () => {
+    const quiet = sourcesOf().map((s) => ({
+      ...s,
+      topics: s.topics.map((t) => (t.locked.length ? t : { ...t, channels: [] })),
+    }));
+    const view = show(quiet, {
+      'PUT notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
     });
-    expect(await hubOnly.findByText('None of your apps sends notifications yet.')).toBeInTheDocument();
-    hubOnly.unmount();
-    resetSignedIn();
-    const failed = renderSignedIn(Page, {
-      role: 'user',
-      api: { 'GET notifications/settings': [{ status: 500, body: { error: 'internal' } }] },
+    await loaded(view);
+    expect(view.getByRole('status')).toHaveTextContent('Only security notices');
+    await fireEvent.click(view.getByRole('button', { name: 'Recommended settings' }));
+    // Once the server saved it.
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Recommended settings restored'));
+    await vi.waitFor(() => expect(puts(view)).toHaveLength(2));
+    expect(view.getByRole('status')).toHaveTextContent('You’re in the loop');
+  });
+
+  it('pauses for three hours and resumes', async () => {
+    const view = show();
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Pause' }));
+    await fireEvent.click(view.getByRole('radio', { name: '3 hours' }));
+    const before = Date.now();
+    await fireEvent.click(view.getByRole('button', { name: 'Pause' }));
+    const end = Date.parse(prefs.values.pause_until ?? '');
+    expect(end - before).toBeGreaterThanOrEqual(3 * 3_600_000 - 1000);
+    expect(end - before).toBeLessThanOrEqual(3 * 3_600_000 + 1000);
+    expect(view.getByRole('status')).toHaveTextContent(/^Paused until /);
+    expect(ui.toast?.text).toMatch(/^Paused until /);
+    await fireEvent.click(view.getAllByRole('button', { name: 'Resume' })[0]!);
+    expect(prefs.values.pause_until).toBeNull();
+    expect(ui.toast?.text).toBe('Notifications resumed');
+    expect(view.getByRole('status')).toHaveTextContent('You’re in the loop');
+  });
+
+  it('turns on quiet hours with their choices', async () => {
+    const view = show();
+    await loaded(view);
+    expect(view.queryByRole('radiogroup', { name: 'Starts' })).toBeNull();
+    await fireEvent.click(view.getByRole('switch', { name: 'Quiet hours' }));
+    expect(prefs.values.quiet_hours).toBe(true);
+    expect(view.getByRole('radiogroup', { name: 'Starts' })).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('radio', { name: 'All day' }));
+    expect(prefs.values.quiet_weekend).toBe('day');
+    expect(view.getByText('Quiet all day on weekends')).toBeInTheDocument();
+  });
+
+  it('sends the test email, and leads to the profile to change the address', async () => {
+    const view = show(sourcesOf(), { 'POST notifications/test-email': [{ status: 204 }] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Send test email' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Test email sent to alex@example.com'));
+    expect(view.getByText('Sent just now. Not there? Check your spam folder.')).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('button', { name: 'Change address' }));
+    expect(goto).toHaveBeenCalledWith('/settings/profile?change=email');
+  });
+
+  it('lists the newest notices at the bell with the unread count', async () => {
+    const view = show(sourcesOf(), {
+      'GET notifications': [
+        {
+          body: {
+            notifications: [
+              { id: 'n1', title: 'Storage almost full', topic: 'accounts', created_at: '2026-10-26T11:00:00Z' },
+              { id: 'n2', title: 'Update installed', topic: 'updates', created_at: '2026-10-25T11:00:00Z', read: true },
+            ],
+            unread: 1,
+          },
+        },
+      ],
     });
-    expect(await failed.findByText('Couldn’t load the notification settings')).toBeInTheDocument();
+    expect(await view.findByText('Storage almost full')).toBeInTheDocument();
+    expect(view.getByText('Update installed')).toBeInTheDocument();
+    expect(view.getByText('1 unread')).toBeInTheDocument();
+    expect(view.getAllByText('New')).toHaveLength(1);
+  });
+
+  it('shows the administrators’ topics in a card of their own', async () => {
+    const [hub, ...apps] = sourcesOf();
+    const updates = { ...hub!.topics[1]!, id: 'updates', name: 'Updates', description: null };
+    const view = show([{ ...hub!, topics: [...hub!.topics, updates] }, ...apps], {}, 'admin');
+    expect(await view.findByRole('heading', { level: 2, name: 'Administration' })).toBeInTheDocument();
+    expect(view.getByText('Administrators')).toBeInTheDocument();
+    expect(box(view, 'Bell: Updates')).toBeInTheDocument();
   });
 });

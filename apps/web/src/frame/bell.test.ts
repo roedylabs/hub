@@ -221,6 +221,24 @@ describe('<roedy-notification-bell>', () => {
     expect(toggled).toHaveBeenCalledTimes(2);
   });
 
+  it('returns the focus to the element that opened it with show(opener)', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    bell.show(opener);
+    expect(bell.open).toBe(true);
+    key(bell, 'Escape');
+    expect(bell.open).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    // Opened without one first: a later show(opener) still names where Escape goes.
+    bell.show();
+    bell.show(opener);
+    key(bell, 'Escape');
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it('opening a row marks it read and follows its link', async () => {
     const calls = mockHub([{ status: 200, body: LIST }], {
       [`POST ${READ_URL}`]: { status: 200, body: { unread: 1 } },

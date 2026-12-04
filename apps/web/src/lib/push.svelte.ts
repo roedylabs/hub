@@ -1,5 +1,5 @@
 /**
- * State module `push`: web push on this device for Account › Notifications
+ * State module `push`: web push on this device for Settings › Notifications
  * – the states of the device's switch (`ask|busy|denied|none|ios|active`),
  * the hub's service worker at the root of the origin and the subscription
  * of this session.
@@ -139,7 +139,7 @@ export class Push {
     return this.refresh();
   }
 
-  /** Account › Notifications opened: registers this browser silently (200 for a known endpoint). */
+  /** Settings › Notifications opened: registers this browser silently (200 for a known endpoint). */
   async refresh(): Promise<void> {
     this.readEnv();
     if (this.support !== 'yes' || this.permission !== 'granted') {
@@ -164,7 +164,7 @@ export class Push {
       this.permission = permission;
       if (permission === 'granted') {
         await this.#subscribe(await this.env.register());
-        if (generation === this.#generation) ui.toasts.show(m.push_toast_on());
+        if (generation === this.#generation) ui.toasts.show(m.push_toast_on(), 'ti-device-mobile-message');
       } else if (permission === 'default') {
         ui.toasts.show(m.push_toast_no_decision());
       }
@@ -178,7 +178,7 @@ export class Push {
   /** "Check again" while the browser blocks notifications. */
   retry(): void {
     this.readEnv();
-    if (this.permission === 'denied') ui.toasts.show(m.push_toast_still_blocked());
+    if (this.permission === 'denied') ui.toasts.show(m.push_toast_still_blocked(), 'ti-ban');
     else void this.refresh();
   }
 
@@ -193,7 +193,7 @@ export class Push {
         await this.#subscribe(await this.env.register());
         await api('POST', 'push/test');
       }
-      ui.toasts.show(m.push_toast_test());
+      ui.toasts.show(m.push_toast_test(), 'ti-send');
     } catch (error) {
       ui.toasts.error(failText(error, m.push_failed()));
     }
@@ -223,7 +223,7 @@ export class Push {
       this.env.storage()?.removeItem(OWNER_KEY);
       if (generation !== this.#generation) return;
       this.current = null;
-      ui.toasts.show(m.push_toast_off());
+      ui.toasts.show(m.push_toast_off(), 'ti-bell-off');
     } catch (error) {
       if (generation === this.#generation) ui.toasts.error(failText(error));
     } finally {
