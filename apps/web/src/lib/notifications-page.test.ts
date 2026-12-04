@@ -301,7 +301,7 @@ describe('topics', () => {
   it('sends nothing for an account that signed out or was replaced meanwhile', async () => {
     let first: (reply: { body: unknown }) => void = () => {};
     const { calls } = mockApi({
-      'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
       'PUT notifications/settings': [() => new Promise((resolve) => (first = resolve))],
     });
     const p = new NotificationSettings();
@@ -314,17 +314,23 @@ describe('topics', () => {
     first({ body: { sources: sourcesOf() } });
     expect(await waiting).toBe(false);
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+    // The change not sent does not stay on screen: the settings are read again, without a toast.
+    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
+    expect(p.sources[1]!.topics[0]!.channels).toEqual(sourcesOf()[1]!.topics[0]!.channels);
+    expect(ui.toast).toBeNull();
   });
 
-  it('leaves a change the server refuses for another session without a toast', async () => {
-    mockApi({
-      'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+  it('reads the settings again, without a toast, when the server refuses a change for another session', async () => {
+    const { calls } = mockApi({
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
       'PUT notifications/settings': [{ status: 409, body: { error: 'session_mismatch' } }],
     });
     const p = new NotificationSettings();
     await p.load();
     expect(await p.toggle(null, p.sources[0]!.topics[1]!, 'push')).toBe(false);
     expect(ui.toast).toBeNull();
+    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
+    expect(p.sources[0]!.topics[1]!.channels).not.toContain('push');
   });
 
   it('changes nothing once the page is left', async () => {

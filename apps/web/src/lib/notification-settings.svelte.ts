@@ -127,7 +127,11 @@ export class NotificationSettings {
     const done = this.#queue.then(async () => {
       let saved = false;
       try {
-        if (!owner || session.current?.id !== owner) return false;
+        if (!owner || session.current?.id !== owner) {
+          // Not sent: what shows is read again from the server once the queue is through.
+          this.#failed = true;
+          return false;
+        }
         const { sources } = await api<{ sources: NotificationSource[] }>('PUT', 'notifications/settings', {
           app,
           topic,
@@ -141,8 +145,13 @@ export class NotificationSettings {
           if (seq === this.#seq) this.sources = sources;
         }
       } catch (error) {
-        // Made in a session that has ended meanwhile: nothing was changed, and nothing is owed to this one.
-        if (this.#disposed || isApiError(error, 409, 'session_mismatch')) return false;
+        if (this.#disposed) return false;
+        // Made in a session that has ended meanwhile: nothing was changed and nothing to report, but what shows is
+        // read again from the server.
+        if (isApiError(error, 409, 'session_mismatch')) {
+          this.#failed = true;
+          return false;
+        }
         ui.toasts.error(m.nt_save_failed());
         this.#failed = true;
       } finally {
