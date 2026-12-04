@@ -13,6 +13,7 @@
  */
 import { api, loadFailText, Loading, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
+import { session } from '#lib/state/session.svelte.ts';
 
 export type Channel = 'app' | 'email' | 'push';
 
@@ -53,6 +54,8 @@ export class NotificationSettings {
   #confirmed: NotificationSource[] = [];
   /** Counts the loads that succeeded. */
   #loads = 0;
+  /** Counts the changes sent: a fallback after a failure must not undo a newer one. */
+  #sends = 0;
 
   start(): void {
     void this.load();
@@ -116,10 +119,14 @@ export class NotificationSettings {
   /** Sends one topic's channels (`null`: its defaults), after the changes before it; `true` once it is saved. */
   #send(app: string | null, topic: string, channels: Channel[] | null): Promise<boolean> {
     const seq = ++this.#seq;
+    this.#sends += 1;
     this.#pending += 1;
+    // The account the change was made for: a change still waiting when it signs out goes nowhere.
+    const owner = session.user?.id;
     const done = this.#queue.then(async () => {
       let saved = false;
       try {
+        if (!owner || session.user?.id !== owner) return false;
         const { sources } = await api<{ sources: NotificationSource[] }>('PUT', 'notifications/settings', {
           app,
           topic,
@@ -140,9 +147,13 @@ export class NotificationSettings {
         if (this.#pending === 0 && this.#failed && !this.#disposed) {
           this.#failed = false;
           const loads = this.#loads;
+          const sends = this.#sends;
           await this.load();
-          // Not read back either: what the server last confirmed shows again, not the unsaved change.
-          if (loads === this.#loads && !this.#disposed) this.sources = structuredClone(this.#confirmed);
+          // Not read back either: what the server last confirmed shows again, not the unsaved change – unless a
+          // newer change came meanwhile, which shows and reconciles itself.
+          if (loads === this.#loads && sends === this.#sends && !this.#disposed) {
+            this.sources = structuredClone(this.#confirmed);
+          }
         }
       }
       return saved;

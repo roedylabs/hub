@@ -105,6 +105,17 @@ describe('Settings › Notifications', () => {
     expect(ui.toast?.text).toBe('Bell turned on');
   });
 
+  it('names push with the bell off when another device of the account gets it', async () => {
+    const sources = sourcesOf();
+    sources[1]!.topics[0]!.channels = ['app', 'push'];
+    const view = show(sources, { 'GET push/subscriptions': [{ body: { subscriptions: [{ id: 'other' }] } }] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+    await vi.waitFor(() =>
+      expect(view.getByText('Notices only arrive by email, at alex@example.com, and by push')).toBeInTheDocument(),
+    );
+  });
+
   it('offers the recommended settings when only security is left', async () => {
     const quiet = sourcesOf().map((s) => ({
       ...s,

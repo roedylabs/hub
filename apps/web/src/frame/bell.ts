@@ -390,7 +390,12 @@ export class RoedyNotificationBell extends HTMLElement {
    * returns the focus to it instead of to the bell's own button.
    */
   show(opener?: HTMLElement) {
-    if (this.#open) return;
+    if (this.#open) {
+      // Already open: the newest opener gets the focus back on Escape.
+      if (opener) this.#opener = opener;
+      this.#pop.focus();
+      return;
+    }
     this.#opener = opener ?? null;
     this.#open = true;
     this.#render('none');

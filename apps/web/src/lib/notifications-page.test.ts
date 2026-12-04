@@ -1,6 +1,6 @@
 // Settings › Notifications without the page: the banner's counts and tone, the pause, the test email, the recent
 // notices, and the topics' channels (`NotificationSettings`).
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatTime, ui } from '@roedy/ui';
 import { NotificationSettings, type NotificationSource } from '#lib/notification-settings.svelte.ts';
 import {
@@ -14,11 +14,17 @@ import {
   toneOf,
 } from '#lib/notifications-page.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { session } from '#lib/state/session.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
+import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
+
+// Changes are sent for the signed-in account only.
+beforeEach(() => signIn('user'));
 
 afterEach(() => {
   vi.unstubAllGlobals();
   ui.reset();
+  resetSignedIn();
 });
 
 const HOUR = 3_600_000;
@@ -197,9 +203,13 @@ describe('topics', () => {
     // The last answer names a topic as only the server can: the page must show that one.
     const last = sourcesOf();
     last[0]!.topics[0]!.name = 'Security (server)';
+    let second: (reply: { body: unknown }) => void = () => {};
     const { calls } = mockApi({
       'GET notifications/settings': [{ body: { sources: quiet() } }],
-      'PUT notifications/settings': [() => new Promise((resolve) => (first = resolve)), { body: { sources: last } }],
+      'PUT notifications/settings': [
+        () => new Promise((resolve) => (first = resolve)),
+        () => new Promise((resolve) => (second = resolve)),
+      ],
     });
     const p = new NotificationSettings();
     await p.load();
@@ -211,7 +221,11 @@ describe('topics', () => {
     ]);
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
     // The first answer (older) does not replace what shows; only the last one does.
+    const optimistic = p.sources.flatMap((s) => s.topics.map((t) => t.channels));
     first({ body: { sources: quiet() } });
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(p.sources.flatMap((s) => s.topics.map((t) => t.channels))).toEqual(optimistic);
+    second({ body: { sources: last } });
     expect(await done).toBe(true);
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
       { app: null, topic: 'accounts', channels: null },
@@ -257,6 +271,44 @@ describe('topics', () => {
     const saved = await p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
     expect(saved).toBe(false);
     await vi.waitFor(() => expect(p.sources[1]!.topics[0]!.channels).toEqual(before));
+  });
+
+  it('keeps a newer change when a failed one cannot be read back', async () => {
+    let reload: (reply: { status: number; body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'GET notifications/settings': [
+        { body: { sources: sourcesOf() } },
+        () => new Promise((resolve) => (reload = resolve)),
+      ],
+      'PUT notifications/settings': [{ status: 500, body: {} }, () => new Promise(() => {})],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    const failed = p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
+    // While the failed change is read back, another one comes (its answer still on its way).
+    void p.toggle(null, p.sources[0]!.topics[1]!, 'push');
+    reload({ status: 500, body: {} });
+    expect(await failed).toBe(false);
+    expect(p.sources[0]!.topics[1]!.channels).toContain('push');
+  });
+
+  it('sends nothing for an account that signed out or was replaced meanwhile', async () => {
+    let first: (reply: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+      'PUT notifications/settings': [() => new Promise((resolve) => (first = resolve))],
+    });
+    const p = new NotificationSettings();
+    await p.load();
+    void p.toggle(null, p.sources[0]!.topics[1]!, 'push');
+    const waiting = p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    // Another account signs in before the queue drains.
+    session.user = { ...session.user!, id: '01JOTHER' };
+    first({ body: { sources: sourcesOf() } });
+    expect(await waiting).toBe(false);
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
   });
 
   it('changes nothing once the page is left', async () => {

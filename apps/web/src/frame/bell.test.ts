@@ -231,6 +231,11 @@ describe('<roedy-notification-bell>', () => {
     key(bell, 'Escape');
     expect(bell.open).toBe(false);
     expect(document.activeElement).toBe(opener);
+    // Opened without one first: a later show(opener) still names where Escape goes.
+    bell.show();
+    bell.show(opener);
+    key(bell, 'Escape');
+    expect(document.activeElement).toBe(opener);
     opener.remove();
   });
 
