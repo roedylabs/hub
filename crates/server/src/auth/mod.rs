@@ -6,6 +6,7 @@ pub mod device;
 pub mod email;
 pub mod extract;
 pub mod password;
+pub mod policy;
 pub mod recovery;
 pub mod session;
 pub mod totp;

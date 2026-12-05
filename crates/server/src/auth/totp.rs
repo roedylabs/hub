@@ -182,6 +182,25 @@ pub fn default_name(existing: &[String], lang: Language) -> String {
         .expect("infinitely many candidates")
 }
 
+/// Whether `code` matches the started setup `device_id` of the user,
+/// without confirming it; `None` without such a setup. The sign-in's setup
+/// step checks the code first and confirms it with [`confirm`] in the
+/// transaction that starts the session.
+pub fn check_pending(
+    conn: &Connection,
+    secrets: &SecretKey,
+    user_id: &str,
+    device_id: &str,
+    code: &str,
+    now: u64,
+) -> anyhow::Result<Option<bool>> {
+    let Some(sealed) = totp_devices::pending_secret(conn, user_id, device_id)? else {
+        return Ok(None);
+    };
+    let secret = secrets.open(SECRET_PURPOSE, device_id, &sealed)?;
+    Ok(Some(matching_step(&secret, code, now)?.is_some()))
+}
+
 /// Confirms a started setup with a code from the new app, in
 /// the caller's transaction (together with the recovery codes
 /// of the first device). Here too the code is valid only once: it is stored as

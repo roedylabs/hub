@@ -10,6 +10,13 @@
 //! sign-in (wrong code, rate limit), [`Claim`] puts it back when
 //! dropped.
 //!
+//! An account the organization requires multi-factor for that has no
+//! authenticator app gets a setup step instead ([`Challenge::setup`]):
+//! `auth/totp/setup` creates the key with it (no session yet), and
+//! `auth/totp/setup/verify` adds the app and completes the sign-in. It
+//! lives longer ([`SETUP_TTL`]), as scanning a code and typing a name takes
+//! a while.
+//!
 //! After a restart the intermediate states are gone – the password then
 //! has to be entered again.
 //!
@@ -30,6 +37,8 @@ use super::session::{self, Token};
 pub const COOKIE: &str = "__Host-roedy_hub_mfa";
 /// How long an intermediate step is valid.
 pub const TTL: Duration = Duration::from_secs(5 * 60);
+/// How long a setup step is valid (the longest of all steps).
+pub const SETUP_TTL: Duration = Duration::from_secs(15 * 60);
 
 /// What is settled after the password.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +48,16 @@ pub struct Challenge {
     pub remember: bool,
     /// If the password changes in the meantime, the intermediate step is invalid.
     pub password_changed_at: String,
+    /// The account has to set up an authenticator app first (the
+    /// organization requires multi-factor); only the setup accepts it.
+    pub setup: bool,
+}
+
+impl Challenge {
+    /// How long the step is valid.
+    pub fn ttl(&self) -> Duration {
+        if self.setup { SETUP_TTL } else { TTL }
+    }
 }
 
 #[derive(Default)]
@@ -67,10 +86,28 @@ impl Challenges {
 
     fn start_at(&self, challenge: Challenge, now: Instant) -> anyhow::Result<HeaderValue> {
         let token = Token::generate()?;
+        let ttl = challenge.ttl();
         let mut inner = self.lock();
         inner.open.retain(|_, (_, expires)| *expires > now);
-        inner.open.insert(token.hash(), (challenge, now + TTL));
-        Ok(token.cookie_named(COOKIE, Some(TTL)))
+        inner.open.insert(token.hash(), (challenge, now + ttl));
+        Ok(token.cookie_named(COOKIE, Some(ttl)))
+    }
+
+    /// The valid intermediate step for the request's cookie, left in place
+    /// (the setup's key is created with it; only its confirmation takes it
+    /// out).
+    pub fn peek(&self, headers: &HeaderMap) -> Option<Challenge> {
+        self.peek_at(headers, Instant::now())
+    }
+
+    fn peek_at(&self, headers: &HeaderMap, now: Instant) -> Option<Challenge> {
+        let hash = token_hash(headers)?;
+        let inner = self.lock();
+        inner
+            .open
+            .get(&hash)
+            .filter(|(_, expires)| *expires > now)
+            .map(|(challenge, _)| challenge.clone())
     }
 
     /// Takes out the valid intermediate step for the request's cookie.
@@ -107,9 +144,9 @@ impl Challenges {
         inner
             .open
             .retain(|_, (challenge, _)| challenge.user_id != user_id);
-        // The note need not be older than an intermediate step:
+        // The note need not be older than the longest intermediate step:
         // whatever came back after that has expired anyway.
-        inner.discarded.retain(|_, (_, at)| *at + TTL > now);
+        inner.discarded.retain(|_, (_, at)| *at + SETUP_TTL > now);
         inner.discards += 1;
         let discards = inner.discards;
         inner.discarded.insert(user_id.to_owned(), (discards, now));
@@ -156,7 +193,7 @@ impl Claim {
 /// such a change, so either the session exists before the change (and the
 /// change ends it) or the check sees the discard.
 ///
-/// The step's expiry stays with it: discard notes live for [`TTL`] after
+/// The step's expiry stays with it: discard notes live for [`SETUP_TTL`] after
 /// the discard, which is at least as long as the step was valid, so the
 /// note can only be gone once the step has expired – and an expired ticket
 /// counts as spent.
@@ -222,6 +259,7 @@ mod tests {
             user_id: "u1".into(),
             remember: false,
             password_changed_at: "2026-10-24T10:00:00.000Z".into(),
+            setup: false,
         }
     }
 
@@ -303,12 +341,31 @@ mod tests {
         let (_, ticket) = claim.consume();
         assert!(ticket.spent_at(discarded_at));
         // Another discard after the note's lifetime prunes the note …
-        let later = discarded_at + TTL + Duration::from_secs(1);
+        let later = discarded_at + SETUP_TTL + Duration::from_secs(1);
         store.discard_user_at("u2", later);
         assert!(!store.lock().discarded.contains_key("u1"));
         // … but the step expired before that.
         assert!(ticket.expires <= later);
         assert!(ticket.spent_at(later));
+    }
+
+    /// A setup step lives longer, and looking at it leaves it in place.
+    #[test]
+    fn setup_steps_last_longer_and_can_be_peeked() {
+        let store = Arc::new(Challenges::default());
+        let start = Instant::now();
+        let setup = Challenge {
+            setup: true,
+            ..challenge()
+        };
+        let cookie = store.start_at(setup.clone(), start).unwrap();
+        assert!(cookie.to_str().unwrap().contains("; Max-Age=900;"));
+        let headers = request_with(&cookie);
+        assert_eq!(store.peek_at(&headers, start + TTL), Some(setup.clone()));
+        assert_eq!(store.peek_at(&headers, start + TTL), Some(setup));
+        assert!(store.claim_at(&headers, start + TTL).is_some());
+        assert!(store.peek_at(&headers, start + SETUP_TTL).is_none());
+        assert!(store.peek(&HeaderMap::new()).is_none());
     }
 
     #[test]

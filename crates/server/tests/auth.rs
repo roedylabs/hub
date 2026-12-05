@@ -12,7 +12,11 @@ use axum::{
 use common::{PASSWORD, code, env, wrong_code};
 use roedy_hub_server::{
     app::router,
-    auth::{challenge, recovery, session},
+    auth::{
+        challenge,
+        policy::{self, MfaRequired},
+        recovery, session,
+    },
     db::{self, repo::users::Role},
 };
 use serde_json::json;
@@ -532,4 +536,161 @@ async fn sign_in_needs_the_csrf_header() {
     let response = router(env.state.clone()).oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(env.count("sessions").await, 0);
+}
+
+/// The organization requires multi-factor (`auth::policy`): an account
+/// without an app sets one up at sign-in – the key with the setup step's
+/// cookie, no session before the code –, gets its recovery codes once and is
+/// signed in; then it can't remove its only app.
+#[tokio::test]
+async fn a_required_app_is_set_up_at_sign_in() {
+    let env = env().await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let require = |value: MfaRequired| {
+        let env = &env;
+        async move {
+            db::call(&env.state.db, move |c| policy::store(c, value))
+                .await
+                .unwrap();
+        }
+    };
+    // Only administrators: a user signs in with the password.
+    require(MfaRequired::Admins).await;
+    let reply = env.login("max@example.com", PASSWORD).await;
+    assert_eq!(reply.json()["status"], "ok", "{}", reply.body);
+    let session = reply.cookie(session::COOKIE).unwrap();
+    let me = env.as_user(&session, Method::GET, "/auth/me", None).await;
+    assert_eq!(me.json()["mfa_required"], false);
+
+    require(MfaRequired::All).await;
+    let me = env.as_user(&session, Method::GET, "/auth/me", None).await;
+    assert_eq!(me.json()["mfa_required"], true, "the session stays");
+    let first = env.login("max@example.com", PASSWORD).await;
+    assert_eq!(first.json(), json!({ "status": "totp_setup_required" }));
+    assert!(first.cookie(session::COOKIE).is_none(), "no session yet");
+    let cookie = first
+        .set_cookies()
+        .into_iter()
+        .find(|c| c.starts_with(challenge::COOKIE))
+        .unwrap();
+    assert!(cookie.contains("; Max-Age=900;"), "{cookie}");
+    let step = first.cookie(challenge::COOKIE).unwrap();
+    let post = |path: &'static str, body: Option<serde_json::Value>| {
+        let (env, step) = (&env, step.clone());
+        async move {
+            env.request(Method::POST, path, body, &[(challenge::COOKIE, &step)])
+                .await
+        }
+    };
+
+    // The second step's endpoints don't take a setup step (it is gone then).
+    let other = env.login("max@example.com", PASSWORD).await;
+    let other = other.cookie(challenge::COOKIE).unwrap();
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp",
+            Some(json!({ "code": "123456" })),
+            &[(challenge::COOKIE, &other)],
+        )
+        .await;
+    assert_eq!(reply.error(), "login_expired");
+    // Without a key nothing to confirm.
+    let verify =
+        |id: &str, code: String| Some(json!({ "id": id, "name": " Phone ", "code": code }));
+    let reply = post("/auth/totp/setup/verify", verify("x", "123456".into())).await;
+    assert_eq!(reply.error(), "totp_required", "{}", reply.body);
+
+    let key = post("/auth/totp/setup", None).await;
+    assert_eq!(key.status, StatusCode::OK, "{}", key.body);
+    let device = key.json()["id"].as_str().unwrap().to_owned();
+    assert!(
+        key.json()["uri"]
+            .as_str()
+            .unwrap()
+            .starts_with("otpauth://totp/")
+    );
+    let secret = totp_rs::Secret::try_from_base32(key.json()["secret"].as_str().unwrap())
+        .unwrap()
+        .to_vec();
+    let reply = post(
+        "/auth/totp/setup/verify",
+        verify(&device, wrong_code(&secret)),
+    )
+    .await;
+    assert_eq!(reply.error(), "invalid_code");
+    assert_eq!(reply.json()["remaining"], 4);
+    // The failed attempt is logged in the background.
+    env.wait_for_audit("auth.login_failed", 1).await;
+    let reply = post(
+        "/auth/totp/setup/verify",
+        Some(json!({ "id": device, "name": "a\u{7}b", "code": code(&secret, 0) })),
+    )
+    .await;
+    assert_eq!(reply.json()["fields"]["name"]["code"], "invalid");
+    assert_eq!(env.count("sessions").await, 1, "only the first one");
+
+    let reply = post("/auth/totp/setup/verify", verify(&device, code(&secret, 0))).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["user"]["id"], id);
+    assert_eq!(reply.json()["recovery_codes"].as_array().unwrap().len(), 10);
+    assert!(reply.cookie(session::COOKIE).is_some());
+    assert!(reply.clears(challenge::COOKIE));
+    let session = reply.cookie(session::COOKIE).unwrap();
+    let devices = env
+        .as_user(&session, Method::GET, "/auth/totp/devices", None)
+        .await;
+    assert_eq!(devices.json()["devices"][0]["name"], "Phone");
+    assert_eq!(devices.json()["recovery"]["unused"], 10);
+    // The step is used up; the next sign-in asks for a code.
+    let reply = post("/auth/totp/setup", None).await;
+    assert_eq!(reply.error(), "login_expired");
+    let next = env.login("max@example.com", PASSWORD).await;
+    assert_eq!(next.json()["status"], "totp_required");
+
+    // The only app stays while multi-factor is required; the refusal uses
+    // up no code.
+    let reply = env
+        .as_user(
+            &session,
+            Method::DELETE,
+            &format!("/auth/totp/devices/{device}"),
+            Some(json!({ "password": PASSWORD, "code": code(&secret, 1) })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(reply.error(), "mfa_required");
+    require(MfaRequired::None).await;
+    let reply = env
+        .as_user(
+            &session,
+            Method::DELETE,
+            &format!("/auth/totp/devices/{device}"),
+            Some(json!({ "password": PASSWORD, "code": code(&secret, 1) })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    let actions = env.audit_actions().await;
+    assert_eq!(
+        actions,
+        [
+            "auth.login",
+            "auth.login_failed",
+            "auth.totp_add",
+            "auth.login",
+            "auth.totp_remove"
+        ]
+    );
+    let device_name: String = env
+        .sql(|c| {
+            c.query_row(
+                "SELECT details ->> 'device' FROM audit_log \
+                 WHERE action = 'auth.login' ORDER BY rowid DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .await;
+    assert_eq!(device_name, "Phone");
 }
