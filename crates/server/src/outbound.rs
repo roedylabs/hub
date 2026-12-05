@@ -1,7 +1,6 @@
-//! Requests to addresses from users (custom servers): only to
-//! public addresses, so that nobody reaches internal services through the
-//! hub (SSRF). The registry's servers are maintained by the administrator; for them
-//! [`super::http_client`] applies without this guard.
+//! Requests to addresses that come from users or third parties (push
+//! services, the apps' release feeds): only to public addresses, so that
+//! nobody reaches internal services through the hub (SSRF).
 //!
 //! Two stages: [`check_public`] checks in advance and names the reason, the
 //! resolver of [`public_client`] checks again on every connection –
@@ -12,6 +11,8 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::Arc,
 };
+
+use std::time::Duration;
 
 use anyhow::Context as _;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -37,13 +38,24 @@ impl std::fmt::Display for Blocked {
 
 impl std::error::Error for Blocked {}
 
-/// HTTP client for addresses from users: connects only to
-/// public addresses and without a proxy (a proxy would resolve the name itself,
-/// bypassing this resolver).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// HTTP client for addresses from users: connects only to public addresses
+/// and without a proxy (a proxy would resolve the name itself, bypassing
+/// this resolver). Follows no redirects.
 pub fn public_client() -> anyhow::Result<reqwest::Client> {
-    public_only(super::client_builder())
+    // With `rustls-no-provider` reqwest brings no cryptography; ring
+    // applies to the whole process. If a provider is already set, it stays.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let builder = reqwest::Client::builder()
+        .user_agent(concat!("Roedy-Hub/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none());
+    public_only(builder)
         .build()
-        .context("HTTP client for custom servers not created")
+        .context("HTTP client for public addresses not created")
 }
 
 /// Limits a client to public addresses, without a proxy (as
@@ -72,7 +84,7 @@ pub async fn check_public(url: &Url) -> Result<(), Blocked> {
 async fn public_addrs(host: &str) -> Result<Vec<SocketAddr>, Blocked> {
     // Without our own limit the system's timeout would apply (often 10–30 s).
     let addrs: Vec<SocketAddr> =
-        tokio::time::timeout(super::CONNECT_TIMEOUT, tokio::net::lookup_host((host, 0)))
+        tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, 0)))
             .await
             .map_err(|_| Blocked::Unresolvable)?
             .map_err(|_| Blocked::Unresolvable)?

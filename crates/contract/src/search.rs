@@ -1,4 +1,4 @@
-//! The search across apps (contract § 7.3): the hub asks every app with
+//! The search across apps (contract § 7.2): the hub asks every app with
 //! `search` in its manifest for a user's search, `GET
 //! /<slug>/_roedy/v1/search?q=&limit=` with the user's identity, and shows
 //! the hits on its home page, grouped by app.

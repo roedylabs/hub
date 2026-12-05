@@ -207,7 +207,7 @@ mod tests {
                 id,
                 user_id: user,
                 app_id: None,
-                topic: "accounts",
+                topic: "security",
                 title: r#"{"en":"Hello","de":"Hallo"}"#,
                 body: None,
                 link: Some("/settings"),

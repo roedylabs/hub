@@ -4,12 +4,11 @@
 //! Taken over from Roedy Mail (`crates/server/src/jobs/mod.rs`) with the two
 //! cleanup jobs the hub needs, plus the rotation of the signing keys, the
 //! health checks of the apps, the end of the streams of ended sessions, the
-//! retention of the events, the renewal of the TLS certificate and the
-//! Stalwart jobs: the servers' diagnosis, the early token refresh and the
-//! storage check, the retention of the notifications and their delivery by
-//! email and web push, the update check, the scheduled backups and the
-//! GeoIP database's updates. The event
-//! delivery itself runs apart from these (`events::start`).
+//! retention of the events, the renewal of the TLS certificate, the
+//! retention of the notifications and their delivery by email and web push,
+//! the update check, the scheduled backups and the GeoIP database's
+//! updates. The event delivery itself runs apart from these
+//! (`events::start`).
 
 pub mod audit_retention;
 pub mod backup;
@@ -22,11 +21,8 @@ pub mod key_rotation;
 pub mod notification_mailer;
 pub mod notification_retention;
 pub mod push_sender;
-pub mod quota_check;
 pub mod scheduler;
-pub mod server_probe;
 pub mod session_cleanup;
-pub mod token_refresh;
 pub mod update_check;
 
 use crate::app::AppState;
@@ -44,9 +40,6 @@ pub fn start(state: &AppState) -> Scheduler {
             health_poll::job(),
             gateway_streams::job(),
             certificate_renewal::job(),
-            server_probe::job(),
-            token_refresh::job(),
-            quota_check::job(),
             notification_retention::job(),
             notification_mailer::job(),
             push_sender::job(),

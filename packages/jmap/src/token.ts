@@ -1,6 +1,6 @@
 /**
  * Access token per request via a provider. `TokenSource` keeps the token
- * broker's token (the hub's access token for a JMAP account) until shortly
+ * broker's token (an access token for a JMAP account) until shortly
  * before it expires, fetches a new one once on a 401 from the JMAP server
  * (`refresh`) and, after a 429 from the broker, does not ask again until
  * `Retry-After`.

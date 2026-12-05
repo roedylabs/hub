@@ -210,7 +210,6 @@
   const ADMIN_TOPICS = ['apps', 'updates', 'users'];
   const HUB_ICONS: Record<string, IconName> = {
     security: 'ti-shield-lock',
-    accounts: 'ti-mails',
     apps: 'ti-plug',
     updates: 'ti-cloud-download',
     users: 'ti-user-plus',
@@ -296,7 +295,6 @@
   const BELL_T = $derived(BELL_MESSAGES[prefs.lang === 'de' ? 'de' : 'en']);
   const HUB_TOPIC_NAMES: Record<string, () => string> = {
     security: () => m.bell_topic_security(),
-    accounts: () => m.bell_topic_accounts(),
     updates: () => m.bell_topic_updates(),
     apps: () => m.bell_topic_apps(),
     users: () => m.bell_topic_users(),

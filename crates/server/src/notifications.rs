@@ -5,9 +5,9 @@
 //!   (`notifications.topics`, with default channels); the hub has its own
 //!   ([`HubTopic`]): `security` (sign-ins, password, second factor, email
 //!   change – in the app and by email always, so that a hijacked session
-//!   cannot switch the warning off), `accounts` (a Stalwart account needs a
-//!   new sign-in or is almost full) and, for administrators, `updates` (a
-//!   new version of the hub or an app).
+//!   cannot switch the warning off) and, for administrators, `apps` (an app
+//!   is not responding or waits for its pairing), `updates` (a new version
+//!   of the hub or an app) and `users` (invitations).
 //! - **Channels** per topic and user ([`Channel`]): `app` (the bell), `email`
 //!   and `push`. A user's choice is stored only where it differs from the
 //!   topic's defaults (`notification_channels`); locked channels are always
@@ -49,9 +49,7 @@ use crate::{
             apps::App,
             notification_deliveries,
             notifications::{self as repo, Inserted, New},
-            push_subscriptions,
-            stalwart_accounts::{self, Account},
-            users,
+            push_subscriptions, users,
         },
     },
     i18n::{t, tf},
@@ -80,9 +78,6 @@ pub fn pick(texts: &Texts, lang: Language) -> &str {
 pub enum HubTopic {
     /// Sign-ins, password, second factor and email change.
     Security,
-    /// The user's Stalwart accounts: a new sign-in needed, storage almost
-    /// full.
-    Accounts,
     /// An app is not responding, or waits for its pairing (administrators
     /// only).
     Apps,
@@ -94,18 +89,11 @@ pub enum HubTopic {
 }
 
 impl HubTopic {
-    pub const ALL: [Self; 5] = [
-        Self::Security,
-        Self::Accounts,
-        Self::Apps,
-        Self::Updates,
-        Self::Users,
-    ];
+    pub const ALL: [Self; 4] = [Self::Security, Self::Apps, Self::Updates, Self::Users];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Security => "security",
-            Self::Accounts => "accounts",
             Self::Apps => "apps",
             Self::Updates => "updates",
             Self::Users => "users",
@@ -115,7 +103,7 @@ impl HubTopic {
     /// Whether the topic is for the user: `apps`, `updates` and `users` only
     /// for administrators.
     pub fn applies(self, admin: bool) -> bool {
-        matches!(self, Self::Security | Self::Accounts) || admin
+        self == Self::Security || admin
     }
 
     pub fn parse(id: &str) -> Option<Self> {
@@ -140,7 +128,7 @@ impl HubTopic {
     pub fn defaults(self) -> &'static [Channel] {
         match self {
             Self::Security | Self::Apps => &[Channel::App, Channel::Email],
-            Self::Accounts | Self::Updates | Self::Users => &[Channel::App],
+            Self::Updates | Self::Users => &[Channel::App],
         }
     }
 
@@ -148,7 +136,7 @@ impl HubTopic {
     pub fn locked(self) -> &'static [Channel] {
         match self {
             Self::Security => &[Channel::App, Channel::Email],
-            Self::Accounts | Self::Apps | Self::Updates | Self::Users => &[],
+            Self::Apps | Self::Updates | Self::Users => &[],
         }
     }
 }
@@ -471,79 +459,6 @@ pub fn invite_expired(conn: &Connection, email: &str) -> anyhow::Result<Vec<Stri
     to_admins(conn, HubTopic::Users, &title, &body, "/admin/users", None)
 }
 
-/// From this share of its storage on, an account is almost full.
-pub const QUOTA_ALERT_PERCENT: u64 = 90;
-
-/// "Sign in to your account again" for the user's Stalwart account, in the
-/// caller's transaction; returns whether it reached the bell.
-pub fn account_needs_sign_in(
-    conn: &Connection,
-    user_id: &str,
-    account_id: &str,
-) -> anyhow::Result<bool> {
-    let Some(account) = stalwart_accounts::get(conn, user_id, account_id)? else {
-        return Ok(false);
-    };
-    let title = texts(|lang| t(lang, "notification.accounts.needs_sign_in.title").to_owned());
-    let body = texts(|lang| {
-        tf(
-            lang,
-            "notification.accounts.needs_sign_in.text",
-            &[("email", &account.email)],
-        )
-    });
-    let link = format!("/settings/accounts/{account_id}");
-    hub(
-        conn,
-        user_id,
-        HubTopic::Accounts,
-        &title,
-        Some(&body),
-        Some(&link),
-    )
-}
-
-/// The used share of a storage in whole percent; `None` without a limit.
-pub fn percent(used: Option<i64>, total: Option<i64>) -> Option<u64> {
-    let (used, total) = (u64::try_from(used?).ok()?, u64::try_from(total?).ok()?);
-    (total > 0).then(|| used.saturating_mul(100) / total)
-}
-
-/// "Storage almost full" when a check finds the account at
-/// [`QUOTA_ALERT_PERCENT`] or more and the previous one did not (or there
-/// was none), in the caller's transaction; returns whether it reached the
-/// bell.
-pub fn account_quota(
-    conn: &Connection,
-    account: &Account,
-    before: Option<u64>,
-    now: Option<u64>,
-) -> anyhow::Result<bool> {
-    let Some(now) = now.filter(|now| *now >= QUOTA_ALERT_PERCENT) else {
-        return Ok(false);
-    };
-    if before.is_some_and(|before| before >= QUOTA_ALERT_PERCENT) {
-        return Ok(false);
-    }
-    let title = texts(|lang| t(lang, "notification.accounts.quota.title").to_owned());
-    let body = texts(|lang| {
-        tf(
-            lang,
-            "notification.accounts.quota.text",
-            &[("email", &account.email), ("percent", &now)],
-        )
-    });
-    let link = format!("/settings/accounts/{}", account.id);
-    hub(
-        conn,
-        &account.user_id,
-        HubTopic::Accounts,
-        &title,
-        Some(&body),
-        Some(&link),
-    )
-}
-
 /// Wakes the streams of a user's browsers after a change of their
 /// notifications. Each user has a counter that grows with every change; a
 /// stream waits for it to change and then reads the unread count.
@@ -626,7 +541,7 @@ mod tests {
             !hub(
                 &conn,
                 &alex,
-                HubTopic::Accounts,
+                HubTopic::Updates,
                 &title,
                 None,
                 Some("/settings")
@@ -644,7 +559,7 @@ mod tests {
         let both = texts(|lang| t(lang, "notification.topic.security").to_owned());
         assert_eq!(pick(&both, Language::German), "Sicherheit");
         assert_eq!(pick(&both, Language::English), "Security");
-        assert_eq!(HubTopic::parse("accounts"), Some(HubTopic::Accounts));
+        assert_eq!(HubTopic::parse("users"), Some(HubTopic::Users));
         assert_eq!(HubTopic::parse("other"), None);
     }
 

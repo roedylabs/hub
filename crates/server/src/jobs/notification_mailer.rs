@@ -476,7 +476,7 @@ mod tests {
                 id: id.into(),
                 notification_id: format!("N{id}"),
                 app_id: None,
-                topic: "accounts".into(),
+                topic: "updates".into(),
                 title: r#"{"en":"Title"}"#.into(),
                 body: None,
                 link: None,

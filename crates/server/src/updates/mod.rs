@@ -47,8 +47,7 @@ use crate::{
             update_sources::{self, Row},
         },
     },
-    notifications,
-    stalwart::outbound,
+    notifications, outbound,
 };
 
 /// The installed version of the hub.
@@ -101,7 +100,7 @@ impl Updates {
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
-    // As in `stalwart::http_client`: ring for the whole process.
+    // As in `mailer::http_client`: ring for the whole process.
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .user_agent(USER_AGENT)

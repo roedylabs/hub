@@ -26,7 +26,7 @@
 //! | `/<slug>/slow?ms=&body_ms=` | Waits `ms` before the headers and `body_ms` before the body |
 //! | `/<slug>/respond?status=&header=Name:%20Value&body=` | A response with this status, these headers (repeatable) and body |
 //! | `/<slug>/_roedy/v1/events` | Event delivery (contract § 10.1), `204`; another status or a delay while [`Example::fail_events`] or [`Example::delay_events`] say so |
-//! | `/<slug>/_roedy/v1/search?q=&limit=` | Search across apps (contract § 7.3): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); a delay while [`Example::delay_search`] says so |
+//! | `/<slug>/_roedy/v1/search?q=&limit=` | Search across apps (contract § 7.2): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); a delay while [`Example::delay_search`] says so |
 //!
 //! The example keeps its connection to the hub in memory only; a real app
 //! stores the secret encrypted with its instance key (contract § 9).
@@ -95,7 +95,6 @@ pub fn manifest() -> Value {
               "description": { "en": "Manages the example", "de": "Verwaltet das Beispiel" },
               "admin": true }
         ],
-        "stalwart": { "backend": true },
         "search": {},
         "notifications": { "topics": [
             { "id": "greetings", "name": { "en": "Greetings", "de": "Grüße" },
@@ -547,25 +546,8 @@ impl Example {
         )
     }
 
-    /// `GET /internal/v1/stalwart/servers`: the origins of the Stalwart
-    /// registry and whether custom servers are allowed (`connect-src`).
-    pub async fn stalwart_servers(&self) -> Result<Value, HubError> {
-        self.call(Method::GET, "/stalwart/servers", None).await
-    }
-
-    /// `GET /internal/v1/users/<sub>/stalwart-accounts`.
-    pub async fn stalwart_accounts(&self, sub: &str) -> Result<Value, HubError> {
-        let sub: String = url::form_urlencoded::byte_serialize(sub.as_bytes()).collect();
-        self.call(
-            Method::GET,
-            &format!("/users/{sub}/stalwart-accounts"),
-            None,
-        )
-        .await
-    }
-
     /// `POST /internal/v1/users/<sub>/notifications`: a notification on the
-    /// user's bell (contract § 7.2); `body` as the contract describes it.
+    /// user's bell (contract § 7.1); `body` as the contract describes it.
     pub async fn notify(&self, sub: &str, body: &Value) -> Result<Value, HubError> {
         let sub: String = url::form_urlencoded::byte_serialize(sub.as_bytes()).collect();
         self.call(
@@ -574,27 +556,6 @@ impl Example {
             Some(body),
         )
         .await
-    }
-
-    /// `POST /internal/v1/users/<sub>/stalwart-accounts/<id>/token`: an
-    /// access token for the account, `refresh` when the server rejected the
-    /// previous one.
-    pub async fn stalwart_token(
-        &self,
-        sub: &str,
-        account_id: &str,
-        refresh: bool,
-    ) -> Result<Value, HubError> {
-        let encode = |value: &str| -> String {
-            url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
-        };
-        let path = format!(
-            "/users/{}/stalwart-accounts/{}/token",
-            encode(sub),
-            encode(account_id)
-        );
-        let body = refresh.then(|| serde_json::json!({ "refresh": true }));
-        self.call(Method::POST, &path, body.as_ref()).await
     }
 
     /// Fetches the JWKS from the hub and keeps it.
@@ -804,7 +765,7 @@ async fn readyz(State(example): State<Example>) -> Response {
 }
 
 /// "Send a test notification" on the page: the topic `greetings` to the
-/// signed-in user (contract § 7.2), then back to the page. Only from a page
+/// signed-in user (contract § 7.1), then back to the page. Only from a page
 /// of the same origin (`Sec-Fetch-Site`, where the browser sends it).
 async fn notify(State(example): State<Example>, headers: HeaderMap) -> Response {
     let foreign = headers
@@ -853,7 +814,7 @@ async fn whoami(State(example): State<Example>, headers: HeaderMap) -> Response 
 }
 
 /// What the example's search finds: title, detail, path and symbol
-/// (contract § 7.3). The same for every user.
+/// (contract § 7.2). The same for every user.
 pub const NOTES: [(&str, &str, &str, &str); 5] = [
     (
         "Quarterly figures",

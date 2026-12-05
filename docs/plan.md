@@ -156,10 +156,7 @@ New:
 | `event_delivery` | `app_id`, `last_seq`, `delivered_seq`, `attempts`, `retry_at`, `failing_since`, `last_error` |
 | `acme_accounts` | `directory`, `key_enc`, `url`, `created_at`: one ACME account per CA |
 | `tls_certificates` | `domain`, `key_enc`, `chain_pem`, `not_before`, `not_after`, `directory`, `created_at` |
-| `stalwart_servers` | Mail's `servers`: `id`, `label`, `base_url` (unique origin), `domains_json`, `oauth_client_id`, `oauth_client_secret_enc`, `reach`, `cors`, `oauth`, `tested_at`, `created_at`; the policy for custom servers in `app_settings.stalwart_policy` |
-| `stalwart_accounts` | Mail's `mail_accounts`: `user_id`, `base_url`, `email`, `account_id`, `username`, `auth_kind` (`oauth`, `token`), `client_id`, `secret_enc`, `access_token_enc`, `access_expires_at`, `session_url`, `session_json`, `state` (`ok`, `needs_sign_in`), `color`, `is_default` (one per user), storage and job times; unique (user, origin, account ID) |
 | `passkeys` | `id`, `user_id`, `credential_id` (unique), `public_key` (COSE), `alg` (ES256, EdDSA, RS256), `sign_count`, `transports`, `aaguid`, `backup_eligible`, `name`, `created_at`, `last_used_at` |
-| `stalwart_sign_ins` | Sign-ins at a server under way: `state_hash`, `user_id`, `session_id`, `server_id`, `base_url`, `client_id`, `account_id` (sign in again), `verifier_enc` (PKCE), `login_hint`, `return_to`, `expires_at` (10 minutes) |
 
 ### New dependencies (to be justified in the PRs)
 
@@ -652,7 +649,7 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
       the Chromium audit (`scripts/a11y/scenarios/home.mjs`, `apps.mjs`, the
       access states in `users.mjs`). The home page got its design later
       ("Home page in the new design", § 5): canvas page "Startseite", with
-      the search across apps (`GET search/<slug>`, contract § 7.3).
+      the search across apps (`GET search/<slug>`, contract § 7.2).
 6. [x] **Delivery, TLS, end-to-end** – four PRs. The user decided on 2026-11-27
    that there is no Caddy and no other infrastructure image: roedy-hub
    terminates TLS and gets its certificates itself, in-house.
@@ -825,8 +822,7 @@ checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
 
 ## 7. Open points (not in this assignment)
 
-The shared design tokens, Stalwart accounts and tokens, the app switcher,
-notifications, web push, backups in the app, update check, maintenance mode
+The shared design tokens, the app switcher, notifications, web push, backups in the app, update check, maintenance mode
 and GeoIP are milestones now (§ 9.6). Moving Mail's users into the hub is no
 longer a goal (decided on 2026-11-28): the standalone Roedy Mail is archived,
 the new Mail starts on the hub, and the mail itself stays in Stalwart.
@@ -848,13 +844,14 @@ the new Mail starts on the hub, and the mail itself stays in Stalwart.
   the hub could trigger and list them (an internal endpoint or an event) so
   that Administration › Maintenance covers the whole installation.
 - **Single sign-on to Stalwart:** the hub as an OpenID Connect provider for
-  Stalwart, so that connecting an account needs no second sign-in at the mail
-  server. Depends on what Stalwart supports as an external identity source.
+  Stalwart, so that the webmail image (§ 9.3) needs no second sign-in at the
+  mail server. Depends on what Stalwart supports as an external identity
+  source.
 - **Audit entries from apps:** an internal endpoint so that apps record
   administrative actions in the hub's audit log instead of keeping their own.
 - **Tags shared by several apps** – only once Calendar and Contacts exist.
   (The **search across apps** is done: the header asks every app with
-  `search` in its manifest, contract § 7.3; Mail, Calendar and Contacts
+  `search` in its manifest, contract § 7.2; Mail, Calendar and Contacts
   answer once they implement it.)
 - **Installable apps:** one installed "Roedy" with the switcher, or one web
   app manifest per app with its own scope – decided with the new Mail.
@@ -927,10 +924,13 @@ These go beyond the original brief and are part of the contract:
   maintainer, 2026-11-28):** the frame that every app shows the same way is
   served by the hub at run time, everything else comes as packages at build
   time (§ 9.4).
-- **Stalwart: the hub owns servers, accounts and tokens, without a JMAP proxy
-  (recommendation, no preference from the maintainer, 2026-11-28):** browsers
-  keep talking JMAP directly to Stalwart with short-lived tokens from the hub
-  (§ 9.3).
+- **Stalwart accounts and servers are not the hub's (decided on
+  2026-12-05):** users' Stalwart accounts, their tokens and the server
+  registry go to the future repository `roedylabs/webmail` (Mail, Calendar
+  and Contacts as one image), which owns them itself (§ 9.3). The hub keeps
+  only what every app shares and sends its system mails over JMAP from an
+  account of its own. This replaces the recommendation of 2026-11-28 that
+  the hub owns servers, accounts and tokens.
 - **Milestone order (recommendation, no preference from the maintainer,
   2026-11-28):** what the new Mail needs first (§ 9.6).
 
@@ -956,11 +956,11 @@ its milestone. **Mail:** stays in the app.
 | Actions and helpers: focus trap, tooltip, radio group, tab list, scroll bar; `api`, `ago`, `date`, `theme`, `swipe`, `keys`, `wait`, `undo`, network state and "No connection", new-build detection, developer log | `lib/actions/*`, `lib/*.ts`, `lib/state/{network,devlog}`, `lib/app-worker.ts` | Shared, 7 (`@roedy/ui`) |
 | Design tokens | `packages/tokens` | Shared, 7 (`@roedy/tokens`, the hub's copy becomes the source) |
 | JMAP for the browser: client, session, token, batching, sync, EventSource stream, push, errors; contact cards | `packages/jmap/src/{client,core,session,token,methods,sync,stream,push,errors,contacts}.ts` | Shared, 7 (`@roedy/jmap`) |
-| JMAP for servers | `crates/jmap` (session, requests, quota) | Shared, 7 (`roedy-jmap`, already in the hub for sending) |
-| Stalwart server registry, policy for custom servers, diagnosis, OAuth client by DCR | `api/servers`, `broker/{probe,dcr,outbound}`, `jobs/server_probe`, `db/repo/servers`, `admin/mail-servers`, `ServerDialog` | Shared, 8 (done) |
-| Users' Stalwart accounts: several per user, default account, colour, "Sign in again", removal | `api/mail_accounts`, `broker/account`, `db/repo/mail_accounts`, `routes/{account/mail-accounts,oauth/callback,no-account}`, `lib/auth/*` | Shared, 8 (done) |
-| Token broker with strict rotation, early refresh, revocation | `broker/{token,oauth,crypto}`, `jobs/token_refresh` | Shared, 8 (done) |
-| Storage per account | `jobs/quota_check`, `crates/jmap/src/quota.rs` | Shared, 8 (done) |
+| JMAP for servers | `crates/jmap` (session, requests, quota) | Shared, 7 (`roedy-jmap`, sending only; the quota went with the storage check) |
+| Stalwart server registry, policy for custom servers, diagnosis, OAuth client by DCR | `api/servers`, `broker/{probe,dcr,outbound}`, `jobs/server_probe`, `db/repo/servers`, `admin/mail-servers`, `ServerDialog` | Webmail (in the hub from milestone 8 until 2026-12-05) |
+| Users' Stalwart accounts: several per user, default account, colour, "Sign in again", removal | `api/mail_accounts`, `broker/account`, `db/repo/mail_accounts`, `routes/{account/mail-accounts,oauth/callback,no-account}`, `lib/auth/*` | Webmail (in the hub from milestone 8 until 2026-12-05) |
+| Token broker with strict rotation, early refresh, revocation | `broker/{token,oauth,crypto}`, `jobs/token_refresh` | Webmail (in the hub from milestone 8 until 2026-12-05) |
+| Storage per account | `jobs/quota_check`, `crates/jmap/src/quota.rs` | Webmail (in the hub from milestone 8 until 2026-12-05) |
 | Shared settings: region, time zone, date, time and number formats, week start, font size, density, animations, keyboard shortcuts on or off, confirmations and undo delay, developer mode | `settings`, `routes/settings/{appearance,language,general}`, `lib/{timezone,locale,date}.ts` | Shared, 9 |
 | Directory of the instance's users | `api/directory` | Shared, 9 |
 | Notifications: catalogue, bell, channels per topic, retention | `events/{mod,texts}`, `api/notifications`, `jobs/notification_cleanup`, `NotificationsMenu`, `routes/settings/notifications` | Shared, 10.1 (done) |
@@ -986,12 +986,12 @@ Borderline cases:
   yet. They stay with Mail; tags shared by several apps are an open point.
 - **Search:** Mail searches with `Email/query`, which only Mail can do. The
   search across apps in the hub's header asks each app's own search
-  (contract § 7.3) and merges the groups; the search stays the app's.
+  (contract § 7.2) and merges the groups; the search stays the app's.
 - **Backups:** the hub backs up its own database; each app its own until the
   hub coordinates them (open point). The mail, events and contacts are
   Stalwart's to back up.
 - **Account colour and default account** belong to the Stalwart account, so
-  the hub keeps them; every app shows them the same way.
+  they go with the accounts to the webmail image (§ 9.3).
 - **App settings:** the hub keeps the settings that every app applies (§ 9.2,
   milestone 9). An app's own settings stay in the app's database; the hub
   offers no generic settings store.
@@ -1007,45 +1007,23 @@ Borderline cases:
 ### 9.3 Stalwart
 
 Mail, Calendar and Contacts talk to the same Stalwart server: JMAP for Mail
-(RFC 8621), Calendars and Contacts (RFC 9610), one account and one OAuth grant
-per person and server. The hub owns what is the same for all of them:
+(RFC 8621), Calendars and Contacts (RFC 9610). Milestone 8 put the server
+registry, users' accounts and the token broker into the hub; since
+2026-12-05 (§ 9.1) they are not the hub's any more. They go to the future
+repository `roedylabs/webmail`, which ships Mail, Calendar and Contacts as
+one image and owns servers, accounts, OAuth grants and tokens itself, with
+the browser talking JMAP directly to Stalwart as in Mail. That repository
+does not exist yet; nothing of the hub's code has been ported to it.
 
-- **Servers:** the registry with the OAuth client per server (DCR with an
-  administrator's credentials, confidential clients with their secret in the
-  hub), the policy for custom servers (public addresses only, the SSRF guard
-  of Mail's `broker::outbound`), the diagnosis and its daily run. The system
-  mail's sending account picks a server from the registry.
-- **Accounts:** each user's connected accounts (several, one default, a
-  colour), the sign-in at Stalwart with PKCE (the code exchanged by the hub for
-  confidential clients), "Sign in again", removal with revocation, the check
-  and the storage per account.
-- **Tokens:** refresh tokens only in the hub, encrypted with the instance key;
-  the token broker with Stalwart's strict rotation, early refresh and one
-  refresh per account at a time. Access tokens are short-lived; a refresh
-  token never leaves the hub.
+The hub keeps:
 
-What the apps get (details with milestone 8):
-
-- **In the browser:** the hub's browser API lists the user's accounts (with
-  the JMAP session URL, state and the capabilities the server offers) and
-  hands out an access token per account. Apps share the hub's origin, so
-  their pages call it with the hub's session like the other browser API
-  (contract § 6). Apps add the servers' origins to their own `connect-src`.
-  Script in any app on the origin can fetch these tokens, which the trust
-  model already accepts (contract § 2: only apps trusted like the hub).
-- **In the background:** an internal endpoint gives an app's backend an
-  access token for a user's account – with the app's secret, only for users
-  with access to the app and only if its manifest asks for it.
-- **Events** when an account is added, removed or needs a new sign-in.
-
-What stays with the apps: everything above the JMAP session – their data
-types, their own push subscriptions at Stalwart, and per-account settings of
-their own (e.g. Mail's identities).
-
-No JMAP proxy: as in Mail, the browser talks to Stalwart directly (requests,
-EventSource, uploads and downloads of blobs). A proxy would carry all mail
-traffic through the hub against the budgets, and Stalwart has to be
-reachable from the browsers for webmail anyway.
+- **System mails** over JMAP from an account of its own (Administration ›
+  Email: server address, email address and an app password), with
+  `roedy-jmap`.
+- **The SSRF guard** (`outbound`, Mail's `broker::outbound`) for web push
+  and the apps' release feeds.
+- **`@roedy/jmap`** (§ 9.4) for the apps' browsers; whether the hub itself
+  still needs it is open.
 
 ### 9.4 Shared interface and packages
 
@@ -1130,7 +1108,11 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
       `CARGO_REGISTRY_TOKEN`). The npm scope `@roedy`, the tokens and the
       crates.io ownership are the maintainer's to set up before the first
       release (CONTRIBUTING.md › Packages and crates).
-8. [x] **Stalwart servers, accounts and tokens**
+8. [x] **Stalwart servers, accounts and tokens** – removed again on
+   2026-12-05 (§ 9.1, § 9.3): the web pages, the API, the internal
+   endpoints, the manifest field `stalwart`, the `stalwart.*` events, the
+   notification topic `accounts`, the jobs and the tables are gone; the
+   system mail kept its own account. What follows is the state before.
    1. [x] **API** – registry and policy, diagnosis and its daily job, DCR,
       accounts with OAuth and PKCE, the token broker with early refresh and
       revocation, storage, the system mail's server from the registry (since
@@ -1187,7 +1169,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
    week and number formats (automatic: the region's, without one the
    language's; a new region resets them; `dmy` and `1’234.56` added for
    the regions), ask before deleting, undo delay, keyboard shortcuts,
-   developer mode. Contract § 6.2: `prefs` in `GET /api/v1/session` (which
+   developer mode. Contract § 6.1: `prefs` in `GET /api/v1/session` (which
    loses `user.theme`) and the same object in `localStorage["roedy.hub.prefs"]`
    (a copy for the first paint and other tabs; after sign-out only theme,
    language, font size and animations); time zone, region and formats in
@@ -1207,7 +1189,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        security notices in it.
        Done: manifest `notifications.topics` (`id`, names, optional
        description, default channels `app`/`email`/`push`; contract § 8);
-       `POST /internal/v1/users/<sub>/notifications` (contract § 7.2: texts
+       `POST /internal/v1/users/<sub>/notifications` (contract § 7.1: texts
        in en/de and more, a link below the app's prefix, an idempotency
        `key` kept at least 7 days, only users with access and not locked,
        `503 app_disabled`, 60 a minute per user and 1200 per app); tables
@@ -1215,7 +1197,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        not deleted, while the app is off or the user lost access) and
        `notification_channels` (only choices that differ from a topic's
        defaults, so that 10.2 only adds delivery) in `0001_init.sql`; the
-       browser API (contract § 6.3: list in the user's language with the
+       browser API (contract § 6.2: list in the user's language with the
        sending app, read, read all, remove) and the live count as
        Server-Sent Events (`GET /api/v1/notifications/stream`), ending with
        the session like the gateway's streams; job `notification_retention`
@@ -1243,7 +1225,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        `notification_deliveries` (push only for users with a subscribed
        browser; the hub's security notices keep their own mails), all in
        `0001_init.sql`. The internal endpoint's `channels` names all three
-       (contract § 7.2 › Delivery). Job `notification_mailer` (Mail's, every
+       (contract § 7.1 › Delivery). Job `notification_mailer` (Mail's, every
        minute): each notification as its own email or a digest daily or on
        Mondays at 07:00 in the user's time zone (`email_digest`, default
        daily), never in the quiet hours (`quiet_hours`, `quiet_from`,

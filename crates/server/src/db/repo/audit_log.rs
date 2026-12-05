@@ -343,9 +343,6 @@ pub const OWN_ACTIONS: &[&str] = &[
     "auth.totp_remove",
     "users.invite_accept",
     "settings.change",
-    "stalwart.account_add",
-    "stalwart.account_remove",
-    "stalwart.account_sign_in",
 ];
 
 /// Actions on the user's account by someone else (`target` is the user):
@@ -356,7 +353,6 @@ pub const DONE_TO_ACTIONS: &[&str] = &[
     "users.lock",
     "users.unlock",
     "users.mfa_reset",
-    "stalwart.account_needs_sign_in",
 ];
 
 /// An entry of the user's own log.

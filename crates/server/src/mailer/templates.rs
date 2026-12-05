@@ -1551,10 +1551,13 @@ pub(super) mod tests {
                 "2026-10-24T11:00:00Z",
             ),
             notice(
-                ("Storage almost full", "Speicher fast voll"),
                 (
-                    "alex@example.com is 92% full.",
-                    "alex@example.com ist zu 92 % voll.",
+                    "Mia Example accepted the invitation",
+                    "Mia Example hat die Einladung angenommen",
+                ),
+                (
+                    "mia@example.com can sign in now.",
+                    "mia@example.com kann sich jetzt anmelden.",
                 ),
                 APP_NAME,
                 "2026-10-23T07:00:00Z",
@@ -1567,11 +1570,7 @@ pub(super) mod tests {
             ),
         ]
         .into_iter()
-        .zip([
-            Some("/calendar/events/01JDX8"),
-            Some("/settings/accounts/01JDX7"),
-            None,
-        ])
+        .zip([Some("/calendar/events/01JDX8"), Some("/admin/users"), None])
         .map(|(notice, path)| Notice {
             path: path.map(str::to_owned),
             ..notice

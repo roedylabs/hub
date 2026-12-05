@@ -91,8 +91,6 @@ pub enum Key {
     User(String),
     /// One counter for everyone (e.g. setup token).
     Global,
-    /// A Stalwart server (origin), e.g. to protect against its Fail2Ban.
-    Server(String),
 }
 
 /// Limit reached; another attempt is allowed after `retry_after`.
