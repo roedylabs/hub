@@ -33,7 +33,8 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | Term | Meaning |
 |---|---|
 | **Hub** | Roedy Hub: gateway, sign-in and home page at the root of the public origin, e.g. `https://app.example.com`. |
-| **App** | A Roedy app (Mail, Contacts, …) that runs in its own container and is reached through the hub. |
+| **App** | A Roedy app (Mail, Contacts, …) that runs in its own container and is reached through the hub: one slug, one pairing, one secret, one set of roles and one access per user. An app MAY offer several **entries** ([§ 8](#8-manifest)). |
+| **Entry** | What the home page, the app switcher and the search show of an app as if it were an app of its own, with its own name, description, icon and start path below the app's prefix – e.g. Mail, Calendar and Contacts of one image `webmail` at `/webmail/mail/`, `/webmail/calendar/` and `/webmail/contacts/`. Entries share everything else with their app: slug, namespace, access, role, status. An app without entries is shown as one entry made of itself. |
 | **Slug** | Path prefix of an app, e.g. `mail`. Format `^[a-z][a-z0-9-]{0,30}[a-z0-9]$` (2–32 characters), not one of the [reserved names](#reserved-paths). Chosen by the administrator in the hub. |
 | **Public URL of the app** | `<hub public URL>/<slug>`, e.g. `https://app.example.com/mail`. The app's `ROEDY_PUBLIC_URL` MUST be exactly this. |
 | **Internal address** | Scheme, host and port at which the hub reaches the app, e.g. `http://roedy-mail:8080`. No path. |
@@ -175,6 +176,7 @@ WebSocket ping).
 All apps share one origin, so everything the browser stores per origin MUST
 carry the app's slug. `<slug>` is the app's slug as configured in the hub
 (not its manifest `id`): two instances of one app get separate namespaces.
+An app's entries ([§ 8](#8-manifest)) share its one namespace.
 Every prefix ends with a character no slug can contain (`.` or `_`), so that
 a name belongs to exactly one slug: `roedy.mail.` is not a prefix of
 `roedy.mail-archive.…`.
@@ -495,9 +497,10 @@ For the frame as a whole:
 
 #### App switcher: `<roedy-app-switcher>`
 
-A 40 × 40 px button that opens a menu with the apps the user can open (icon
-and name, the current app marked, `Offline` for an app whose health check
-failed) and the links of [§ 5.4](#54-links-to-the-hub) to the home page, the
+A 40 × 40 px button that opens a menu with the apps the user can open – of
+an app with entries, its entries in its place – (icon and name, the current
+one marked, `Offline` for an app whose health check failed, with all its
+entries) and the links of [§ 5.4](#54-links-to-the-hub) to the home page, the
 account and, for administrators, the administration. Signed out, it offers
 `/login?next=<the current page>`; when the hub cannot be reached, a retry.
 
@@ -505,7 +508,7 @@ account and, for administrators, the administration. Signed out, it offers
 
   | Attribute | Meaning |
   |---|---|
-  | `current` | Slug of the current app; default the first segment of the page's path. |
+  | `current` | Slug of the current app; default the first segment of the page's path. Of an app with entries, the entry whose `url` is the longest prefix of the page's path is marked, else its first. |
   | `theme` | `light` or `dark` for the tokens the page does not set; default `prefers-color-scheme`. |
   | `lang` | Language of its texts (see above). |
   | `align` | `end` (default) or `start`: the edge of the button the menu lines up with. |
@@ -644,8 +647,23 @@ names and descriptions in the user's language (`user.locale` of
 {
   "apps": [
     { "slug": "mail", "name": "Mail", "description": "Email for the team",
-      "url": "/mail/", "icon": "/api/v1/apps/mail/icon.svg", "status": "online",
-      "search": true }
+      "url": "/mail/", "icon": "/api/v1/apps/mail/icon.svg?v=3f2a…", "status": "online",
+      "search": true,
+      "entries": [
+        { "id": null, "name": "Mail", "description": "Email for the team",
+          "url": "/mail/", "icon": "/api/v1/apps/mail/icon.svg?v=3f2a…", "search": true }
+      ] },
+    { "slug": "webmail", "name": "Webmail", "description": "Mail, calendar and contacts",
+      "url": "/webmail/", "icon": "/api/v1/apps/webmail/icon.svg?v=91c0…", "status": "online",
+      "search": false,
+      "entries": [
+        { "id": "mail", "name": "Mail", "description": "Email for the team",
+          "url": "/webmail/mail/", "icon": "/api/v1/apps/webmail/entries/mail/icon.svg?v=5d1e…",
+          "search": true },
+        { "id": "calendar", "name": "Calendar", "description": "Appointments and events",
+          "url": "/webmail/calendar/", "icon": "/api/v1/apps/webmail/entries/calendar/icon.svg?v=a7b4…",
+          "search": true }
+      ] }
   ]
 }
 ```
@@ -653,8 +671,19 @@ names and descriptions in the user's language (`user.locale` of
 `status`: `online` (the last health check succeeded) or `offline` (it failed,
 or there was none yet). `url` is `/<slug><home>` with `home` from the manifest.
 `icon` is the address of the icon below, with its version. `search`: the app
-answers the search across apps (`search` in its manifest,
+answers the search across apps without an entry (`search` in its manifest,
 [`GET /api/v1/search/<slug>`](#get-apiv1searchslug)).
+
+`entries` is what the home page, the app switcher and the search show in the
+app's place, in the manifest's order, never empty: the app's entries
+([§ 8](#8-manifest)), or for an app without entries one entry with `id`
+`null` made of the app's own `name`, `description`, `url`, `icon` and
+`search`. Each entry's `url` is `/<slug><home>` with the entry's `home`, its
+`icon` the address of its icon with its version, its `search` whether it
+answers the search across apps (with `entry=<id>`). The app's own name,
+description and icon name the app as a whole: the hub shows them in its
+administration, at the notification bell and under updates, not on the home
+page or in the app switcher of an app with entries.
 
 Only paired apps that are switched on are listed. An app that waits for
 pairing ([§ 9](#9-pairing)) is not, not even for hub administrators: it has
@@ -665,9 +694,9 @@ administrator sees the apps they have access to, like everyone else.
 ### `GET /api/v1/search/<slug>`
 
 One app's hits for the search across apps on the hub's home page
-(`?q=`, 1–200 characters after trimming): the hub asks the app as in
-[§ 7.2](#72-search-across-apps) and answers with the first three hits and how
-many the app has in all:
+(`?q=`, 1–200 characters after trimming), or with `&entry=<id>` one entry's:
+the hub asks the app as in [§ 7.2](#72-search-across-apps) and answers with
+the first three hits and how many the app (or entry) has in all:
 
 ```json
 {
@@ -679,17 +708,22 @@ many the app has in all:
 }
 ```
 
-`url` is the hit's `path` below the app's prefix. The home page asks every app
-with `"search": true` in parallel and shows each app's group as soon as it
-arrives. `404 not_found` for an app the user cannot open, one that is switched
-off, waits for pairing or has no `search` in its manifest; `422 invalid` for a
+`url` is the hit's `path` below the app's prefix. The home page asks every
+entry of `GET /api/v1/apps` with `"search": true` in parallel – with
+`entry=<id>` when its `id` is not `null` – and shows each entry's group as
+soon as it arrives. `404 not_found` for an app the user cannot open, one that
+is switched off or waits for pairing, without `entry` for an app whose
+manifest names no `search` at the top, and with `entry` for an entry it does
+not have or whose `search` it does not name; `422 invalid` for a
 missing or too long `q` (`fields.q.code` `required` or `too_long`);
 `503 app_unavailable` when the app is offline, does not answer within 3 s or
 answers with anything else than `200` and a `results` list.
 
 ### `GET /api/v1/apps/<slug>/icon.svg`
 
-The app's icon from its manifest, sanitized by the hub, with
+The app's icon from its manifest – and at
+`GET /api/v1/apps/<slug>/entries/<id>/icon.svg` the icon of one of its
+entries – sanitized by the hub, with
 `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`.
 For use in `<img>`. Public, cacheable, the URL changes when the icon changes
 (`?v=` with a hash).
@@ -697,8 +731,8 @@ For use in `<img>`. Public, cacheable, the URL changes when the icon changes
 `Content-Type: image/svg+xml`, an `ETag`, and with the current `v` (as
 `GET /api/v1/apps` names it) `Cache-Control: public, max-age=31536000,
 immutable`; without `v` or with an earlier one `no-cache`, so that the
-browser revalidates. An app that waits for pairing, or an unknown slug, gets
-`404 {"error": "not_found"}`. The icon has a square `viewBox` and scales to
+browser revalidates. An app that waits for pairing, an unknown slug or an
+entry the app does not have gets `404 {"error": "not_found"}`. The icon has a square `viewBox` and scales to
 any size.
 
 ### `GET /api/v1/directory`
@@ -1014,8 +1048,9 @@ notifications a minute per user or 1200 a minute in total.
 ### 7.2 Search across apps
 
 The hub's home page searches every app that names `search` in its manifest
-([§ 8](#8-manifest)). For a user's search the hub asks the app at its internal
-address, with the user's identity as on a forwarded request ([§ 4](#4-identity)):
+([§ 8](#8-manifest)), and of an app with entries every entry that names it.
+For a user's search the hub asks the app at its internal address, with the
+user's identity as on a forwarded request ([§ 4](#4-identity)):
 
 ```http
 GET /<slug>/_roedy/v1/search?q=quarterly&limit=3
@@ -1024,7 +1059,10 @@ Accept: application/json
 ```
 
 `q` is the search as the user typed it (trimmed, 1–200 characters), `limit`
-the most hits the hub shows (1–20). The app searches what this user may see,
+the most hits the hub shows (1–20). For an entry the hub adds `entry=<id>`
+(`?q=quarterly&limit=3&entry=calendar`), once per entry that names `search`;
+the app then answers with that entry's hits and their `total`, which the
+home page shows as the entry's group. The app searches what this user may see,
 in the order it finds best, and answers within **3 s** with `200`:
 
 ```json
@@ -1044,7 +1082,7 @@ in the order it finds best, and answers within **3 s** with `200`:
 | `results` | Up to `limit` hits; more are cut off. |
 | `title` | 1–200 characters, in the user's language where it is the app's own text. |
 | `detail` | Optional, up to 200 characters: sender, date, address …; empty is the same as missing. |
-| `path` | Where the hit opens, relative to the app's prefix like the manifest's `home` (one leading `/`, no `.` or `..` segments, no `\`, spaces or control characters, up to 1024 bytes); query and fragment allowed. |
+| `path` | Where the hit opens, relative to the app's prefix like the manifest's `home` – also for an entry, e.g. `/calendar/event/7` (one leading `/`, no `.` or `..` segments, no `\`, spaces or control characters, up to 1024 bytes); query and fragment allowed. |
 | `icon` | Optional symbol: `mail`, `event`, `contact`, `document`, `folder`, `task`, `note`, `chat`, `link` or `file`. |
 | `initials` | Optional, 1–2 letters or digits shown in place of the symbol, e.g. for a person. |
 | `total` | How many hits the app has in all for this search, at least the number of `results`; the hub shows the rest as "n more in the app". |
@@ -1090,6 +1128,35 @@ hub stay current.
 }
 ```
 
+An app that offers several entries ([§ 1](#1-terms)) lists them in
+`entries`; the home page, the app switcher and the search show them in the
+app's place. The rest of the manifest stays the app's: one set of roles and
+topics, one version, and its own name, description and icon for the hub's
+administration, the notification bell and updates:
+
+```json
+{
+  "contract": 1,
+  "id": "roedy.webmail",
+  "version": "0.1.0",
+  "name": { "en": "Webmail", "de": "Webmail" },
+  "description": { "en": "Mail, calendar and contacts", "de": "E-Mail, Kalender und Kontakte" },
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">…</svg>",
+  "entries": [
+    { "id": "mail", "name": { "en": "Mail", "de": "Mail" },
+      "description": { "en": "Email for the team", "de": "E-Mail für das Team" },
+      "icon": "<svg …>…</svg>", "home": "/mail/", "search": {} },
+    { "id": "calendar", "name": { "en": "Calendar", "de": "Kalender" },
+      "description": { "en": "Appointments and events", "de": "Termine und Ereignisse" },
+      "icon": "<svg …>…</svg>", "home": "/calendar/", "search": {} },
+    { "id": "contacts", "name": { "en": "Contacts", "de": "Kontakte" },
+      "description": { "en": "People and addresses", "de": "Personen und Adressen" },
+      "icon": "<svg …>…</svg>", "home": "/contacts/", "search": {} }
+  ],
+  "roles": [ … ]
+}
+```
+
 | Field | Rules |
 |---|---|
 | `contract` | Integer, the contract version the app implements: `1`. The hub rejects versions it does not support (`400 unsupported_contract`). |
@@ -1097,12 +1164,13 @@ hub stay current.
 | `version` | SemVer 2.0 of the app. |
 | `name`, `description` | Objects by language; `en` and `de` required, further languages optional. `name` 1–40 characters, `description` up to 200. |
 | `icon` | SVG document as a string, up to 64 KiB, square `viewBox`. The hub sanitizes it (no scripts, no event handlers, no external references, no `foreignObject`) and only ever shows it as an image. An SVG it cannot sanitize is rejected. |
-| `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`. |
+| `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`; with `entries`, each entry's tile to its own `home`, and the hub's administration still links to this one. |
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `notifications` | Optional object: what the app notifies its users about ([§ 7.1](#71-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.1](#71-notifications-for-a-user). Users see the topics under Settings › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
 
-| `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.2](#72-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. |
+| `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.2](#72-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. Not together with `entries`: there each entry names its own. |
+| `entries` | Optional list of 1–8 entries ([§ 1](#1-terms)); `null` counts as absent. Each: `id` `^[a-z][a-z0-9-]{0,31}$`, unique, stable (the hub names it in addresses); `name` and `description` as the manifest's; `icon` by the rules of the manifest's `icon`; `home`, its start path relative to the app's prefix by the rules of the manifest's `home`, required and unique; optional `search` as the manifest's, for this entry's hits ([§ 7.2](#72-search-across-apps)). Without `entries` the app is shown as one entry made of its `name`, `description`, `icon`, `home` and `search`. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
 experiments.
@@ -1126,8 +1194,16 @@ object or a list, `notifications.topics` `too_many` beyond 32,
 `notifications.topics.<n>.channels` `invalid` for an unknown channel or
 `duplicate` for one twice; `updates` gets `invalid` when it is no object
 (`null` counts as absent) or names neither or both, `updates.github` and
-`updates.url` when they break their rules. The hub stores the icon
-as it sanitized it.
+`updates.url` when they break their rules; `search` `invalid` as well when
+it stands beside `entries`; `entries` `invalid` when it is no list,
+`required` when it is empty, `too_many` beyond 8, `entries.<n>` `invalid`
+when an entry is no object, `entries.<n>.id` `duplicate` and
+`entries.<n>.home` `duplicate` for an `id` or `home` twice, and per entry
+the codes of the fields above (`entries.<n>.name.de` `required`,
+`entries.<n>.icon` `not_square`, …). The hub stores the icons as it
+sanitized them. The body of `PUT /internal/v1/manifest` and
+`POST /internal/v1/pair` may be up to 1 MiB, enough for nine icons of
+64 KiB.
 
 **Changed roles:** when a manifest no longer contains a role, users who had it
 fall back to the default role (with an entry in the hub's audit log and a
@@ -1496,7 +1572,8 @@ It SHOULD:
 - [ ] apply the shared settings ([§ 6.1](#61-shared-settings)) and offer no
   settings of its own for them; write texts for a user in their time zone
   and formats (`prefs` of [§ 7](#7-internal-api));
-- [ ] name `search` in its manifest and answer `GET /<slug>/_roedy/v1/search`
+- [ ] name `search` in its manifest (with `entries`, in each entry that has
+  content of its own) and answer `GET /<slug>/_roedy/v1/search`
   ([§ 7.2](#72-search-across-apps)) if it has content users look for;
 - [ ] catch up on events at start;
 - [ ] send keep-alives at least every 30 s on long-lived streams;
@@ -1532,7 +1609,9 @@ It SHOULD:
 ## 15. Examples
 
 The example app in this repository (`crates/example-app`) implements the whole
-contract and is what the hub's end-to-end tests run against.
+contract and is what the hub's end-to-end tests run against. With
+`ROEDY_EXAMPLE_ENTRIES=on` it pairs as an app with two entries, Notes and
+Calendar, each answering the search for its own hits.
 
 **Test vectors** are in [`app-contract/vectors.json`](app-contract/vectors.json):
 the JWKS (the public key of RFC 8037, appendix A.1, as in § 4.4), the

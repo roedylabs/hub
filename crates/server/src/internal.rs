@@ -41,9 +41,9 @@ use crate::{
 /// Prefix of the internal API, version 1.
 pub const PREFIX: &str = "/internal/v1";
 
-/// Largest request body: a manifest with its icon (at most 64 KiB) fits
-/// many times over.
-pub const MAX_BODY: usize = 256 * 1024;
+/// Largest request body: a manifest with its icon and the icons of its
+/// entries (at most 64 KiB each, 1 + 8 of them) fits with room to spare.
+pub const MAX_BODY: usize = 1024 * 1024;
 
 /// Longest `Authorization` value that can hold a secret.
 const MAX_SECRET_LEN: usize = 128;

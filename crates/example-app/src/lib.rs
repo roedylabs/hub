@@ -26,7 +26,11 @@
 //! | `/<slug>/slow?ms=&body_ms=` | Waits `ms` before the headers and `body_ms` before the body |
 //! | `/<slug>/respond?status=&header=Name:%20Value&body=` | A response with this status, these headers (repeatable) and body |
 //! | `/<slug>/_roedy/v1/events` | Event delivery (contract § 10.1), `204`; another status or a delay while [`Example::fail_events`] or [`Example::delay_events`] say so |
-//! | `/<slug>/_roedy/v1/search?q=&limit=` | Search across apps (contract § 7.2): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); a delay while [`Example::delay_search`] says so |
+//! | `/<slug>/_roedy/v1/search?q=&limit=&entry=` | Search across apps (contract § 7.2): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); with `entry=calendar` only the events, with `entry=notes` the others; a delay while [`Example::delay_search`] says so |
+//!
+//! [`manifest`] describes the example as one app; [`manifest_with_entries`]
+//! as an app with two entries, Notes (its page) and Calendar
+//! (`/<slug>/echo/calendar/`), each with the search (contract § 8).
 //!
 //! The example keeps its connection to the hub in memory only; a real app
 //! stores the secret encrypted with its instance key (contract § 9).
@@ -105,6 +109,33 @@ pub fn manifest() -> Value {
               "channels": ["app"] }
         ] }
     })
+}
+
+/// The example's manifest with two entries (contract § 8): Notes, its page
+/// at `/`, and Calendar at `/echo/calendar/`, each answering the search
+/// across apps for its own hits.
+pub fn manifest_with_entries() -> Value {
+    let mut manifest = manifest();
+    let fields = manifest.as_object_mut().expect("an object");
+    fields.remove("search");
+    fields.insert(
+        "entries".into(),
+        json!([
+            { "id": "notes",
+              "name": { "en": "Notes", "de": "Notizen" },
+              "description": { "en": "Notes of the example", "de": "Notizen des Beispiels" },
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M6 3h12v18H6z\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>",
+              "home": "/",
+              "search": {} },
+            { "id": "calendar",
+              "name": { "en": "Calendar", "de": "Kalender" },
+              "description": { "en": "Events of the example", "de": "Termine des Beispiels" },
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M3 5h18v16H3zM3 10h18\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>",
+              "home": "/echo/calendar/",
+              "search": {} }
+        ]),
+    );
+    manifest
 }
 
 /// What pairing gave the app.
@@ -843,6 +874,8 @@ struct SearchQuery {
     #[serde(default)]
     q: String,
     limit: Option<usize>,
+    /// An entry of [`manifest_with_entries`].
+    entry: Option<String>,
 }
 
 async fn search(
@@ -871,6 +904,11 @@ async fn search(
         .filter(|(title, detail, ..)| {
             !q.is_empty()
                 && (title.to_lowercase().contains(&q) || detail.to_lowercase().contains(&q))
+        })
+        .filter(|(.., icon)| match query.entry.as_deref() {
+            Some("calendar") => *icon == "event",
+            Some(_) => *icon != "event",
+            None => true,
         })
         .map(|(title, detail, path, icon)| {
             json!({ "title": title, "detail": detail, "path": path, "icon": icon })
@@ -1213,6 +1251,18 @@ mod tests {
         let manifest = Manifest::parse(&manifest()).unwrap();
         assert_eq!(manifest.id, MANIFEST_ID);
         assert_eq!(manifest.role_for_hub_admins().unwrap().id, "admin");
+    }
+
+    #[test]
+    fn its_manifest_with_entries_keeps_the_rules() {
+        let manifest = Manifest::parse(&manifest_with_entries()).unwrap();
+        assert_eq!(manifest.search, None);
+        let shown = manifest.shown();
+        assert_eq!(
+            shown.iter().map(|s| (s.id, s.home)).collect::<Vec<_>>(),
+            [(Some("notes"), "/"), (Some("calendar"), "/echo/calendar/")]
+        );
+        assert!(shown.iter().all(|s| s.search));
     }
 
     #[test]

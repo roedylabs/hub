@@ -720,6 +720,65 @@ async fn the_manifest_is_updated() {
             .version,
         "2.0.0"
     );
+
+    // Entries: every icon that fails is named, the app's and the entries'.
+    let mut entries = roedy_hub_example::manifest_with_entries();
+    entries["icon"] = json!("<svg><script>");
+    entries["entries"][1]["icon"] = json!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 16\"><path d=\"M0 0h1v1z\"/></svg>"
+    );
+    let reply = put(entries, Some(secret.clone())).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({ "error": "invalid_manifest", "fields": {
+            "icon": { "code": "unreadable" },
+            "entries.1.icon": { "code": "not_square" },
+        } })
+    );
+    // The rules of the entries themselves.
+    let mut entries = roedy_hub_example::manifest_with_entries();
+    entries["entries"][1]["id"] = json!("notes");
+    entries["search"] = json!({});
+    let reply = put(entries, Some(secret.clone())).await;
+    assert_eq!(
+        reply.json()["fields"],
+        json!({ "entries.1.id": { "code": "duplicate" }, "search": { "code": "invalid" } })
+    );
+    // Eight entries with icons near 64 KiB each fit in one request, and
+    // are stored sanitized.
+    let padded = |i: usize| {
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><!-- {} --><path d=\"M{i} 0h1v1z\" onclick=\"x()\"/></svg>",
+            "x".repeat(62 * 1024)
+        )
+    };
+    let mut large = roedy_hub_example::manifest_with_entries();
+    large["icon"] = json!(padded(9));
+    large["entries"] = json!(
+        (0..8)
+            .map(|i| json!({
+                "id": format!("e{i}"),
+                "name": { "en": "E", "de": "E" },
+                "description": { "en": "", "de": "" },
+                "icon": padded(i),
+                "home": format!("/e{i}/"),
+            }))
+            .collect::<Vec<_>>()
+    );
+    assert!(large.to_string().len() > 9 * 62 * 1024);
+    let reply = put(large, Some(secret.clone())).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let stored = env.state.apps.get("mail").unwrap();
+    let manifest_now = stored.manifest.clone().unwrap();
+    assert_eq!(manifest_now.entries.len(), 8);
+    assert!(
+        manifest_now
+            .entries
+            .iter()
+            .all(|e| !e.icon.contains("onclick"))
+    );
+    assert_eq!(stored.entry_icons.len(), 8);
 }
 
 #[tokio::test]

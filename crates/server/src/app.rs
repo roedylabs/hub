@@ -305,6 +305,7 @@ pub fn router(state: AppState) -> Router {
         // The apps' icons: public and cacheable images under the API's
         // path, without its middleware (`web::app_icons`).
         .route(app_icons::ICON_PATH, get(app_icons::icon))
+        .route(app_icons::ENTRY_ICON_PATH, get(app_icons::entry_icon))
         // The frame for the apps' pages, a script loaded with `<script>`
         // like the icons (`web::frame`).
         .route(frame::SCRIPT_PATH, get(frame::script))
