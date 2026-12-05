@@ -89,6 +89,12 @@ async fn administration_needs_an_administrator() {
             "/admin/org".into(),
             Some(json!({ "name": "X" })),
         ),
+        (Method::GET, "/admin/org/security".into(), None),
+        (
+            Method::PUT,
+            "/admin/org/security".into(),
+            Some(json!({ "mfa_required": "all" })),
+        ),
         (Method::GET, "/admin/branding".into(), None),
         (
             Method::PUT,
@@ -1309,4 +1315,54 @@ async fn storage_and_compact() {
     assert!(after["compacted_at"].is_string(), "{after}");
     let actions = t.env.audit_actions().await;
     assert_eq!(actions.last().map(String::as_str), Some("storage.compact"));
+}
+
+/// Administration › Organization › Security: who must use multi-factor,
+/// saved at once and recorded with the old and the new value.
+#[tokio::test]
+async fn organization_requires_multi_factor() {
+    let t = team().await;
+    let reply = t.admin(Method::GET, "/admin/org/security", None).await;
+    assert_eq!(reply.json(), json!({ "mfa_required": "none" }));
+    let reply = t
+        .admin(
+            Method::PUT,
+            "/admin/org/security",
+            Some(json!({ "mfa_required": "sometimes" })),
+        )
+        .await;
+    assert!(reply.status.is_client_error(), "{}", reply.body);
+    for value in ["admins", "admins", "all"] {
+        let reply = t
+            .admin(
+                Method::PUT,
+                "/admin/org/security",
+                Some(json!({ "mfa_required": value })),
+            )
+            .await;
+        assert_eq!(
+            reply.json(),
+            json!({ "mfa_required": value }),
+            "{}",
+            reply.body
+        );
+    }
+    let reply = t.admin(Method::GET, "/admin/org/security", None).await;
+    assert_eq!(reply.json(), json!({ "mfa_required": "all" }));
+    let me = t.env.as_user(&t.user, Method::GET, "/auth/me", None).await;
+    assert_eq!(me.json()["mfa_required"], true);
+    // Without a change no entry.
+    assert_eq!(
+        audit_rows(&t.env, "org.security").await,
+        [
+            (
+                "org.security".to_owned(),
+                r#"{"from":"none","to":"admins"}"#.to_owned()
+            ),
+            (
+                "org.security".to_owned(),
+                r#"{"from":"admins","to":"all"}"#.to_owned()
+            ),
+        ]
+    );
 }

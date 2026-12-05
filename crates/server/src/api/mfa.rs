@@ -8,7 +8,9 @@
 //!   password and code from the new app; with the first device the recovery
 //!   codes are created (once, in the response).
 //! - `DELETE auth/totp/devices/:id` (`{password, code}`): code of one of the
-//!   apps; with the last device the recovery codes are dropped.
+//!   apps; with the last device the recovery codes are dropped. Not the last
+//!   one while the organization requires multi-factor for the account (409
+//!   `mfa_required`, `auth::policy`).
 //! - `POST auth/recovery-codes` (`{password, code}`): new set.
 //!
 //! Responses with devices carry the whole state (`devices`, `recovery`), so
@@ -39,7 +41,7 @@ use super::{
 use crate::{
     app::AppState,
     auth::{
-        AuthUser, CurrentUser, recovery,
+        AuthUser, CurrentUser, policy, recovery,
         totp::{self, Confirm},
     },
     client_ip::ClientIp,
@@ -123,7 +125,7 @@ struct ConfirmBody {
 /// notice to the person: control characters, line separators and invisible
 /// characters (direction changes, zero width) could fake lines there or
 /// garble the text.
-fn check_name(errors: &mut FieldErrors, name: Option<&str>) -> Option<String> {
+pub(super) fn check_name(errors: &mut FieldErrors, name: Option<&str>) -> Option<String> {
     let name = name.map(str::trim).filter(|name| !name.is_empty())?;
     if name.chars().count() > MAX_NAME {
         errors.code("name", "too_long");
@@ -262,13 +264,17 @@ async fn remove(
     Path(id): Path<String>,
     JsonBody(body): JsonBody<VerifyBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let (user_id, device_id) = (user.id.clone(), id.clone());
-    let exists = db::call(&state.db, move |conn| {
-        Ok(totp_devices::name(conn, &user_id, &device_id)?.is_some())
+    let (user_id, device_id, role) = (user.id.clone(), id.clone(), user.role);
+    let found = db::call(&state.db, move |conn| {
+        if totp_devices::name(conn, &user_id, &device_id)?.is_none() {
+            return Ok(Err(ApiError::NotFound));
+        }
+        Ok(Ok(only_one_required(conn, &user_id, role)?))
     })
-    .await?;
-    if !exists {
-        return Err(ApiError::NotFound);
+    .await??;
+    // Before the code: a refused removal uses up none.
+    if found {
+        return Err(mfa_required());
     }
     let guard = verify(&state, &user, body).await?;
     let origin = auth::origin(&state, &headers, ip);
@@ -281,6 +287,10 @@ async fn remove(
         let Some(name) = totp_devices::name(&tx, &user.id, &id)? else {
             return Ok(Err(ApiError::NotFound));
         };
+        // Again in the transaction: required meanwhile, or another app removed.
+        if only_one_required(&tx, &user.id, user.role)? {
+            return Ok(Err(mfa_required()));
+        }
         totp_devices::delete(&tx, &user.id, &id)?;
         let last = !totp_devices::has_confirmed(&tx, &user.id)?;
         if last {
@@ -365,6 +375,19 @@ async fn regenerate(
     })
     .await?;
     Ok(Json(result?))
+}
+
+/// The account's only app, and the organization requires multi-factor for it.
+fn only_one_required(
+    conn: &Connection,
+    user_id: &str,
+    role: crate::db::repo::users::Role,
+) -> anyhow::Result<bool> {
+    Ok(totp_devices::list(conn, user_id)?.len() <= 1 && policy::required_for(conn, role)?)
+}
+
+fn mfa_required() -> ApiError {
+    ApiError::rejected(StatusCode::CONFLICT, "mfa_required")
 }
 
 pub(super) fn mfa_disabled() -> ApiError {
