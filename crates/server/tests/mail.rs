@@ -778,8 +778,14 @@ async fn invitations_with_an_authenticator_app() {
     let codes = reply.json()["recovery_codes"].as_array().unwrap().clone();
     assert_eq!(codes.len(), 10);
     let key = reply.json()["key"].as_str().unwrap().to_owned();
-    // The same time step only once; a later code renames the app and keeps the codes.
-    let reply = verify(confirmed, "Pixel").await;
+    // The same request again (its answer got lost): the same answer.
+    let reply = verify(confirmed.clone(), "Pixel").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["recovery_codes"].as_array().unwrap(), &codes);
+    assert_eq!(reply.json()["key"], key);
+    // The same time step under another name only once; a later code renames
+    // the app and keeps the codes.
+    let reply = verify(confirmed, "Galaxy").await;
     assert_eq!(reply.error(), "code_used");
     let reply = verify(code(&secret, 1), "iPhone").await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);

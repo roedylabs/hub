@@ -117,6 +117,34 @@ describe('MfaSetupFlow', () => {
     expect(flow.codes).toEqual([]);
   });
 
+  it('confirms once more when the answer got lost and takes the codes the server answers again', async () => {
+    const { flow, h, calls } = await started({
+      [verify]: [
+        () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
+        { body: { status: 'ok', user: USER, recovery_codes: CODES } },
+      ],
+    });
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.step).toBe(5));
+    const sent = { id: 'k1', name: 'iPhone', code: '123456' };
+    expect(calls.filter((c) => c.path === 'auth/totp/setup/verify').map((c) => c.body)).toEqual([sent, sent]);
+    expect(flow.codes).toEqual(CODES);
+    expect(h.offline).not.toHaveBeenCalled();
+  });
+
+  it('does not confirm once more after the sign-in was left', async () => {
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const { flow, calls } = await started({ [verify]: [() => reply.promise] });
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.loading).toBe(true));
+    flow.dispose();
+    reply.reject(new TypeError('Failed to fetch'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter((c) => c.path === 'auth/totp/setup/verify')).toHaveLength(1);
+  });
+
   it('shows a wrong code with the attempts left, and asks for a new key when the server has none', async () => {
     const { flow, h, calls } = await started({
       [verify]: [

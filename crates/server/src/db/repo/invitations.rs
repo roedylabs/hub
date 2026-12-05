@@ -290,7 +290,9 @@ pub enum Confirm {
 
 /// Confirms the key `sealed` of invitation `id` with a code of time step
 /// `step` under the app's `name` (in the caller's transaction). Every time
-/// step counts only once; a later confirmation renames the app.
+/// step counts only once; the same confirmation again (same time step and
+/// name, its answer got lost) is `Done` without a change. A later
+/// confirmation renames the app.
 pub fn confirm_totp(
     conn: &Connection,
     id: &str,
@@ -298,20 +300,25 @@ pub fn confirm_totp(
     step: u64,
     name: &str,
 ) -> rusqlite::Result<Confirm> {
-    let now: Option<(Option<Vec<u8>>, Option<i64>)> = conn
+    type Row = (Option<Vec<u8>>, Option<i64>, Option<String>);
+    let now: Option<Row> = conn
         .query_row(
             &format!(
-                "SELECT totp_enc, totp_step FROM invitations WHERE id = ?1 AND expires_at > {NOW}"
+                "SELECT totp_enc, totp_step, totp_name FROM invitations \
+                 WHERE id = ?1 AND expires_at > {NOW}"
             ),
             [id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((Some(current), last)) = now else {
+    let Some((Some(current), last, last_name)) = now else {
         return Ok(Confirm::Gone);
     };
     if current != sealed {
         return Ok(Confirm::Gone);
+    }
+    if last.map(step_of) == Some(step) && last_name.as_deref() == Some(name) {
+        return Ok(Confirm::Done);
     }
     if last.map(step_of).is_some_and(|last| step <= last) {
         return Ok(Confirm::Used);
@@ -499,6 +506,12 @@ mod tests {
                 Confirm::Used
             );
         }
+        // The same confirmation again (its answer got lost): no change.
+        assert_eq!(
+            confirm_totp(&conn, "i1", b"k1", 100, "iPhone").unwrap(),
+            Confirm::Done
+        );
+        assert_eq!(totp().unwrap().step, Some(100));
         // A later code renames the app.
         assert_eq!(
             confirm_totp(&conn, "i1", b"k1", 101, "Pixel").unwrap(),

@@ -40,7 +40,9 @@
 //! - `POST …/totp/verify` (`{code, name}`): confirms the key with a code from
 //!   the app under the app's name and answers the recovery codes (the same
 //!   ones on every confirmation of the same key; a later one renames the
-//!   app) and `key`, an opaque name of this key for `accept`. Like the setup's: an invalid name 422 with its field error (no
+//!   app; the same code with the same name again answers the same, so a lost
+//!   answer can be fetched again) and `key`, an opaque name of this key for
+//!   `accept`. Like the setup's: an invalid name 422 with its field error (no
 //!   attempt used), a wrong code 422 `invalid_code` with `remaining` (the
 //!   fifth within 15 minutes answers 429 and locks for 15 minutes), a time
 //!   step accepted already 422 `code_used`, no key 422 `totp_required`.
