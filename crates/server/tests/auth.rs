@@ -620,6 +620,8 @@ async fn a_required_app_is_set_up_at_sign_in() {
     .await;
     assert_eq!(reply.error(), "invalid_code");
     assert_eq!(reply.json()["remaining"], 4);
+    // The failed attempt is logged in the background.
+    env.wait_for_audit("auth.login_failed", 1).await;
     let reply = post(
         "/auth/totp/setup/verify",
         Some(json!({ "id": device, "name": "a\u{7}b", "code": code(&secret, 0) })),
