@@ -933,9 +933,12 @@ These go beyond the original brief and are part of the contract:
   the hub owns servers, accounts and tokens. `@roedy/jmap` (JMAP for the
   browser) goes to webmail as well: only Mail, Calendar and Contacts speak
   JMAP, and the hub no longer used it. Its last state is in commit
-  `fa2ae717b633354ad65f7dc628b92b21dcbac179` of `main`; webmail takes it
-  over with `git checkout fa2ae717b633354ad65f7dc628b92b21dcbac179 --
-  packages/jmap`. The crate `roedy-jmap` stays for the system mails.
+  `fa2ae717b633354ad65f7dc628b92b21dcbac179` of the hub's `main`. In a
+  checkout of webmail, `git fetch https://github.com/roedylabs/hub.git main`
+  brings that commit in, then `git checkout
+  fa2ae717b633354ad65f7dc628b92b21dcbac179 -- packages/jmap` puts the
+  package into webmail's working tree. The crate `roedy-jmap` stays for the
+  system mails.
 - **Milestone order (recommendation, no preference from the maintainer,
   2026-11-28):** what the new Mail needs first (§ 9.6).
 
