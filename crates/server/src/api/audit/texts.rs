@@ -374,6 +374,7 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         },
         // Settings
         "org.update" => plain("ti-building"),
+        "org.security" => Line::new("ti-shield-lock", act(Some(p.text("to")?), &[])),
         "branding.update" => plain("ti-brush"),
         "banner.enable" | "banner.disable" | "banner.update" => {
             plain("ti-speakerphone").meta(p.text("title").map(str::to_owned))
@@ -483,7 +484,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 86] = {
+    const ACTIONS: [(&str, Category); 87] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -540,6 +541,7 @@ mod tests {
             ("apps.access_revoke", Apps),
             ("apps.invite_access", Apps),
             ("org.update", Settings),
+            ("org.security", Settings),
             ("branding.update", Settings),
             ("banner.enable", Settings),
             ("banner.disable", Settings),
@@ -587,6 +589,7 @@ mod tests {
             "domain": "hub.example.com", "error": "the CA answered 429 (rateLimited)",
             "label": "Mail", "url": "https://mail.example.com", "allow_custom_servers": true,
             "size": 1_288_490, "at": "2026-11-27T03:00:00Z", "address": "mia@example.com",
+            "from": "none", "to": "admins",
         })
     }
 
@@ -601,6 +604,7 @@ mod tests {
             "domain": "app.example.com", "error": "connection refused",
             "label": "Mail 2", "url": "https://mail2.example.com", "allow_custom_servers": false,
             "size": 512, "at": "2026-11-28T18:30:00Z", "address": "jonas@example.com",
+            "from": "admins", "to": "none",
         })
     }
 

@@ -8,7 +8,9 @@
 //!   password and code from the new app; with the first device the recovery
 //!   codes are created (once, in the response).
 //! - `DELETE auth/totp/devices/:id` (`{password, code}`): code of one of the
-//!   apps; with the last device the recovery codes are dropped.
+//!   apps; with the last device the recovery codes are dropped. Not the last
+//!   one while the organization requires multi-factor for the account (409
+//!   `mfa_required`, `auth::policy`).
 //! - `POST auth/recovery-codes` (`{password, code}`): new set.
 //!
 //! Responses with devices carry the whole state (`devices`, `recovery`), so
@@ -39,7 +41,7 @@ use super::{
 use crate::{
     app::AppState,
     auth::{
-        AuthUser, CurrentUser, recovery,
+        AuthUser, CurrentUser, policy, recovery,
         totp::{self, Confirm},
     },
     client_ip::ClientIp,
@@ -47,7 +49,7 @@ use crate::{
         self,
         repo::{
             audit_log::{self, Category, Entry},
-            recovery_codes, totp_devices,
+            recovery_codes, totp_devices, users,
         },
     },
     notices::{self, Outbox, Security},
@@ -263,12 +265,16 @@ async fn remove(
     JsonBody(body): JsonBody<VerifyBody>,
 ) -> Result<Json<Value>, ApiError> {
     let (user_id, device_id) = (user.id.clone(), id.clone());
-    let exists = db::call(&state.db, move |conn| {
-        Ok(totp_devices::name(conn, &user_id, &device_id)?.is_some())
+    let found = db::call(&state.db, move |conn| {
+        if totp_devices::name(conn, &user_id, &device_id)?.is_none() {
+            return Ok(Err(ApiError::NotFound));
+        }
+        Ok(Ok(only_one_required(conn, &user_id)?))
     })
-    .await?;
-    if !exists {
-        return Err(ApiError::NotFound);
+    .await??;
+    // Before the code: a refused removal uses up none.
+    if found {
+        return Err(mfa_required());
     }
     let guard = verify(&state, &user, body).await?;
     let origin = auth::origin(&state, &headers, ip);
@@ -281,6 +287,11 @@ async fn remove(
         let Some(name) = totp_devices::name(&tx, &user.id, &id)? else {
             return Ok(Err(ApiError::NotFound));
         };
+        // Again in the transaction: required meanwhile (also by a new role),
+        // or another app removed.
+        if only_one_required(&tx, &user.id)? {
+            return Ok(Err(mfa_required()));
+        }
         totp_devices::delete(&tx, &user.id, &id)?;
         let last = !totp_devices::has_confirmed(&tx, &user.id)?;
         if last {
@@ -367,6 +378,23 @@ async fn regenerate(
     Ok(Json(result?))
 }
 
+/// The account's only app, and the organization requires multi-factor for
+/// it. The role is read as stored now, not from the request's session: a
+/// promotion while the removal runs counts.
+fn only_one_required(conn: &Connection, user_id: &str) -> anyhow::Result<bool> {
+    if totp_devices::list(conn, user_id)?.len() > 1 {
+        return Ok(false);
+    }
+    let Some(credentials) = users::credentials_by_id(conn, user_id)? else {
+        return Ok(false);
+    };
+    policy::required_for(conn, credentials.user.role)
+}
+
+fn mfa_required() -> ApiError {
+    ApiError::rejected(StatusCode::CONFLICT, "mfa_required")
+}
+
 pub(super) fn mfa_disabled() -> ApiError {
     ApiError::rejected(StatusCode::CONFLICT, "mfa_disabled")
 }
@@ -374,6 +402,35 @@ pub(super) fn mfa_disabled() -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        auth::policy::MfaRequired,
+        db::repo::users::{
+            Role,
+            tests::{add, conn},
+        },
+    };
+
+    #[test]
+    fn the_last_app_stays_by_the_role_stored_now() {
+        let conn = conn();
+        let max = add(&conn, "max@example.com", Role::User);
+        let app = |id: &str| {
+            totp_devices::insert_pending(&conn, id, &max, b"sealed").unwrap();
+            assert!(totp_devices::confirm(&conn, id, "Phone", 1).unwrap());
+        };
+        app("one");
+        policy::store(&conn, MfaRequired::Admins).unwrap();
+        assert!(!only_one_required(&conn, &max).unwrap());
+        // Promoted while a removal runs: the stored role counts.
+        users::set_role(&conn, &max, Role::Admin).unwrap();
+        assert!(only_one_required(&conn, &max).unwrap());
+        app("two");
+        assert!(
+            !only_one_required(&conn, &max).unwrap(),
+            "another app stays"
+        );
+        assert!(!only_one_required(&conn, "unknown").unwrap());
+    }
 
     #[test]
     fn names_are_trimmed_and_limited() {

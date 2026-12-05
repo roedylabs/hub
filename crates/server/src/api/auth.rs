@@ -10,9 +10,21 @@
 //! - `POST auth/passkey/options` and `POST auth/passkey` (`{credential,
 //!   remember?}`): sign-in with a passkey (`auth::webauthn`), which counts
 //!   as a full sign-in with two factors (possession and fingerprint, face or
-//!   PIN) and needs no code. Errors: `passkey_unknown` (the passkey is not
+//!   PIN) and needs no code. Where the organization requires multi-factor
+//!   and the account has no authenticator app yet, the passkey does not
+//!   count for it: `status: totp_setup_required` as after the password.
+//!   Errors: `passkey_unknown` (the passkey is not
 //!   registered here, perhaps removed), `passkey_invalid` (the answer does
 //!   not check out, its challenge expired, or the account is suspended).
+//! - An account the organization requires multi-factor for
+//!   (`auth::policy`) without an authenticator app gets `status:
+//!   totp_setup_required` instead, with a setup step in the same cookie
+//!   (15 minutes): `POST auth/totp/setup` creates a key (`{id, secret,
+//!   uri}`, in place of an earlier one), `POST auth/totp/setup/verify`
+//!   (`{id, name?, code}`) adds the app, creates the recovery codes and
+//!   signs in – the response carries them once (`recovery_codes`). A wrong
+//!   code counts like one of the second step; without the key 422
+//!   `totp_required`; an invalid name 422 with its field error.
 //! - `POST auth/logout` ends the session (docs/app-contract.md › Signing
 //!   out).
 //!
@@ -38,7 +50,7 @@
 //! Taken over from Roedy Mail (`crates/server/src/api/auth.rs`) without
 //! maintenance mode.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -58,12 +70,14 @@ use crate::{
         AuthUser, CurrentUser,
         challenge::{self, Challenge, Claim, Ticket},
         device::Device,
+        policy,
         recovery::{self, Redeem},
         session::{self, Origin},
-        totp::{self, Check},
+        totp::{self, Check, Confirm},
         webauthn::{self, AssertionJson, Ceremony, Stored},
     },
     client_ip::ClientIp,
+    crypto::SecretKey,
     db::{
         self,
         repo::{
@@ -125,6 +139,8 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/recovery", post(recovery_step))
         .route("/auth/passkey/options", post(passkey_options))
         .route("/auth/passkey", post(passkey_step))
+        .route("/auth/totp/setup", post(setup_key))
+        .route("/auth/totp/setup/verify", post(setup_verify))
         .route("/auth/logout", post(logout))
 }
 
@@ -173,6 +189,11 @@ pub fn code_used() -> ApiError {
 
 fn login_expired() -> ApiError {
     rejected("login_expired")
+}
+
+/// The setup step's key is missing: create one first.
+fn totp_required() -> ApiError {
+    rejected("totp_required")
 }
 
 /// Attempts left before the next lock: the smallest allowance of the rules.
@@ -292,6 +313,16 @@ enum Method {
         seen: u32,
         sign_count: u32,
     },
+    /// The app the organization requires, added in the sign-in's setup step.
+    Setup(Setup),
+}
+
+/// The setup step's started key, the app's name and its checked code.
+struct Setup {
+    secrets: Arc<SecretKey>,
+    device_id: String,
+    name: Option<String>,
+    code: String,
 }
 
 impl Method {
@@ -301,6 +332,8 @@ impl Method {
             Self::Totp { device } => json!({ "method": "totp", "device": device }),
             Self::Recovery { remaining } => json!({ "method": "recovery", "remaining": remaining }),
             Self::Passkey { name, .. } => json!({ "method": "passkey", "passkey": name }),
+            // Its name is settled when it is added.
+            Self::Setup(_) => json!({ "method": "totp" }),
         }
     }
 }
@@ -315,10 +348,14 @@ impl Method {
 /// the old password would survive the change. An account locked in the
 /// meantime gets the same answer as a wrong password ([`Started::Locked`]).
 /// A password alone signs in only without an authenticator app (otherwise
-/// [`Started::Code`]), a code or recovery code only while one is still set up
-/// (otherwise [`Started::Expired`]: it was removed after the code was
-/// checked), both checked in the same transaction. The session carries the
-/// current profile, not the one from the check.
+/// [`Started::Code`]) and only if the organization does not require one for
+/// the account (otherwise [`Started::Setup`]), a code or recovery code only
+/// while one is still set up (otherwise [`Started::Expired`]: it was removed
+/// after the code was checked), all checked in the same transaction. The
+/// setup step adds its app here, with the recovery codes, the notice and
+/// `auth.totp_add`, in the session's transaction: never an app without a
+/// session, nor the reverse. The session carries the current profile, not
+/// the one from the check.
 ///
 /// The device is remembered (`known_devices`); an unknown one adds "New
 /// sign-in" to `outbox`, a recovery code "Recovery code used" instead.
@@ -353,8 +390,13 @@ fn start_session(
         return Ok(Started::Maintenance);
     }
     let mfa = totp_devices::has_confirmed(&tx, user_id)?;
+    let mut details = method.details();
+    let mut codes = None;
     match method {
         Method::Password if mfa => return Ok(Started::Code),
+        Method::Password if policy::required_for(&tx, profile.role)? => {
+            return Ok(Started::Setup);
+        }
         Method::Totp { .. } | Method::Recovery { .. } if !mfa => return Ok(Started::Expired),
         // The counter as checked, else a concurrent sign-in came first (or
         // the passkey was removed meanwhile).
@@ -365,6 +407,46 @@ fn start_session(
             ..
         } if !passkeys::record_use(&tx, id, *seen, *sign_count)? => {
             return Ok(Started::Expired);
+        }
+        // Like the password: an account the organization requires
+        // multi-factor for sets up its app first. A passkey does not count
+        // for it (decided on 2026-12-05); its counter is not stored then.
+        Method::Passkey { .. } if !mfa && policy::required_for(&tx, profile.role)? => {
+            return Ok(Started::Setup);
+        }
+        // An app was added meanwhile (another tab): sign in with its code.
+        Method::Setup(_) if mfa => return Ok(Started::Expired),
+        Method::Setup(setup) => {
+            let confirmed = totp::confirm(
+                &tx,
+                &setup.secrets,
+                user_id,
+                &setup.device_id,
+                setup.name.as_deref(),
+                &setup.code,
+                totp::now(),
+            )?;
+            let name = match confirmed {
+                Confirm::Done { name, .. } => name,
+                Confirm::Invalid => return Ok(Started::InvalidCode),
+                Confirm::NotFound => return Ok(Started::NoKey),
+            };
+            codes = Some(recovery::replace(&tx, user_id)?);
+            let event = Security::TotpAdded {
+                name: &name,
+                first: true,
+                at: origin.into(),
+            };
+            notices::security_for(&tx, outbox, user_id, event)?;
+            audit_log::insert(
+                &tx,
+                &Entry::new(Category::Login, "auth.totp_add")
+                    .actor_profile(&profile)
+                    .client(&origin.client())
+                    .target(&setup.device_id)
+                    .details(json!({ "name": name, "first": true })),
+            )?;
+            details = json!({ "method": "totp", "device": name });
         }
         _ => {}
     }
@@ -383,10 +465,10 @@ fn start_session(
                 .actor(&user)
                 .target(&user.session_id)
                 .client(&client)
-                .details(method.details()),
+                .details(details),
         )?;
         tx.commit()?;
-        return Ok(Started::Done(user, None));
+        return Ok(Started::Done(user, None, codes));
     }
     if let Some(previous) = previous {
         sessions::delete(&tx, &previous.id, &previous.session_id, Reason::Logout)?;
@@ -400,10 +482,10 @@ fn start_session(
             .actor(&user)
             .target(&started.id)
             .client(&client)
-            .details(method.details()),
+            .details(details),
     )?;
     tx.commit()?;
-    Ok(Started::Done(user, Some(started.cookie)))
+    Ok(Started::Done(user, Some(started.cookie), codes))
 }
 
 /// Remembers the device of a sign-in and reports "New sign-in" or "Recovery
@@ -435,10 +517,18 @@ fn notice(
 /// Result of [`start_session`].
 enum Started {
     /// Signed in; the cookie of a new session (`None`: the session was
-    /// renewed and keeps its cookie).
-    Done(AuthUser, Option<HeaderValue>),
+    /// renewed and keeps its cookie) and the recovery codes of an app added
+    /// by the setup step.
+    Done(AuthUser, Option<HeaderValue>, Option<Vec<String>>),
     /// The account has an authenticator app: continue with the intermediate step.
     Code,
+    /// The organization requires an app the account lacks: continue with
+    /// the setup step.
+    Setup,
+    /// The setup step's code no longer matches its key.
+    InvalidCode,
+    /// The setup step's key is gone (replaced by a newer one).
+    NoKey,
     Expired,
     Locked,
     /// Maintenance mode is on, and the account is no administrator's.
@@ -484,10 +574,11 @@ async fn sign_in(
         // before it (then no step) or after it (then its discard ends the
         // step) – never in between.
         let code = match &started {
-            Started::Code => Some(worker.challenges.start(Challenge {
+            Started::Code | Started::Setup => Some(worker.challenges.start(Challenge {
                 user_id: user_id.clone(),
                 remember: persistent,
                 password_changed_at: checked_at.clone(),
+                setup: matches!(started, Started::Setup),
             })?),
             _ => None,
         };
@@ -495,16 +586,19 @@ async fn sign_in(
     })
     .await?;
     match started {
-        (Started::Done(user, cookie), _) => {
+        (Started::Done(user, cookie, codes), _) => {
             tracing::info!(user = %user.id, "signed in");
             // A new session replaced the browser's earlier one.
             if let Some(previous) = previous_sid.filter(|sid| *sid != user.session_id) {
                 state.end_session(&previous);
             }
-            Ok(SignedIn::Done(user, cookie))
+            Ok(SignedIn::Done(user, cookie, codes))
         }
         (Started::Code, Some(cookie)) => Ok(SignedIn::Code(cookie)),
-        (Started::Code, None) | (Started::Expired, _) => Err(login_expired()),
+        (Started::Setup, Some(cookie)) => Ok(SignedIn::Setup(cookie)),
+        (Started::InvalidCode, _) => Err(invalid_code()),
+        (Started::NoKey, _) => Err(totp_required()),
+        (Started::Code | Started::Setup, None) | (Started::Expired, _) => Err(login_expired()),
         (Started::Locked, _) => Err(rejected("invalid_credentials")),
         (Started::Maintenance, _) => {
             Err(state.instance.maintenance().error(jiff::Timestamp::now()))
@@ -514,15 +608,26 @@ async fn sign_in(
 
 /// Result of [`sign_in`].
 enum SignedIn {
-    /// With the cookie of a new session (`None`: renewed).
-    Done(AuthUser, Option<HeaderValue>),
+    /// With the cookie of a new session (`None`: renewed) and the recovery
+    /// codes of an app the setup step added.
+    Done(AuthUser, Option<HeaderValue>, Option<Vec<String>>),
     /// The second factor is due; the cookie of the intermediate step.
     Code(HeaderValue),
+    /// An app has to be set up first; the cookie of the setup step.
+    Setup(HeaderValue),
 }
 
-/// 200 with `status: ok`, the user and the cookies.
-fn signed_in(user: &AuthUser, cookies: impl IntoIterator<Item = HeaderValue>) -> Response {
-    let mut response = Json(json!({ "status": "ok", "user": user_json(user) })).into_response();
+/// 200 with `status: ok`, the user, new recovery codes and the cookies.
+fn signed_in(
+    user: &AuthUser,
+    codes: Option<Vec<String>>,
+    cookies: impl IntoIterator<Item = HeaderValue>,
+) -> Response {
+    let mut body = json!({ "status": "ok", "user": user_json(user) });
+    if let Some(codes) = codes {
+        body["recovery_codes"] = json!(codes);
+    }
+    let mut response = Json(body).into_response();
     for cookie in cookies {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
@@ -637,13 +742,14 @@ async fn login(
             error
         }
     })?;
-    let cookie = match signed {
-        SignedIn::Done(user, cookie) => return Ok(signed_in(&user, cookie)),
-        SignedIn::Code(cookie) => cookie,
+    let (cookie, status) = match signed {
+        SignedIn::Done(user, cookie, codes) => return Ok(signed_in(&user, codes, cookie)),
+        SignedIn::Code(cookie) => (cookie, "totp_required"),
+        SignedIn::Setup(cookie) => (cookie, "totp_setup_required"),
     };
     Ok((
         [(header::SET_COOKIE, cookie)],
-        Json(json!({ "status": "totp_required" })),
+        Json(json!({ "status": status })),
     )
         .into_response())
 }
@@ -761,9 +867,16 @@ async fn passkey_step(
         }
     })?;
     match signed {
-        SignedIn::Done(user, cookie) => Ok(signed_in(&user, cookie)),
+        SignedIn::Done(user, cookie, codes) => Ok(signed_in(&user, codes, cookie)),
         // A passkey needs no code.
         SignedIn::Code(_) => Err(super::passkeys::passkey_invalid()),
+        // The organization requires an authenticator app, and the account
+        // has none yet: set it up as after the password.
+        SignedIn::Setup(cookie) => Ok((
+            [(header::SET_COOKIE, cookie)],
+            Json(json!({ "status": "totp_setup_required" })),
+        )
+            .into_response()),
     }
 }
 
@@ -797,20 +910,27 @@ fn rehash_if_outdated(state: &AppState, credentials: &Credentials, password: &st
 }
 
 /// Takes out the intermediate step for checking a code (see
-/// `auth::challenge`). If the account has since been locked, the password
-/// changed or the second factor removed, it is no longer valid
-/// (`login_expired`, enter the password again).
-async fn claim(state: &AppState, headers: &HeaderMap) -> Result<(Claim, Profile), ApiError> {
+/// `auth::challenge`): the second step's (`setup` false) or the setup
+/// step's (`setup` true), never the other. If the account has since been
+/// locked, the password changed or the second factor removed – for the
+/// setup step: an app added –, it is no longer valid (`login_expired`, enter
+/// the password again).
+async fn claim(
+    state: &AppState,
+    headers: &HeaderMap,
+    setup: bool,
+) -> Result<(Claim, Profile), ApiError> {
     let claim = state.challenges.claim(headers).ok_or_else(login_expired)?;
     let id = claim.challenge().user_id.clone();
+    let kind = claim.challenge().setup == setup;
     let found = db::call(&state.db, move |conn| {
         let credentials = users::credentials_by_id(conn, &id)?;
         let mfa = totp_devices::has_confirmed(conn, &id)?;
-        Ok(credentials.filter(|c| c.active && mfa))
+        Ok(credentials.filter(|c| c.active && mfa != setup))
     })
     .await?;
     match found {
-        Some(c) if c.password_changed_at == claim.challenge().password_changed_at => {
+        Some(c) if kind && c.password_changed_at == claim.challenge().password_changed_at => {
             Ok((claim, c.user))
         }
         _ => {
@@ -842,11 +962,12 @@ async fn complete(
     )
     .await?;
     // With a confirmed code there is no further step.
-    let SignedIn::Done(user, cookie) = signed else {
+    let SignedIn::Done(user, cookie, codes) = signed else {
         return Err(login_expired());
     };
     Ok(signed_in(
         &user,
+        codes,
         cookie.into_iter().chain([challenge::clear_cookie()]),
     ))
 }
@@ -865,7 +986,7 @@ async fn totp_step(
     previous: Option<CurrentUser>,
     JsonBody(body): JsonBody<CodeBody>,
 ) -> Result<Response, ApiError> {
-    let claimed = claim(&state, &headers).await?;
+    let claimed = claim(&state, &headers, false).await?;
     let code = totp::compact(&body.code);
     let user_id = claimed.1.id.clone();
     // Not six digits: not an attempt, nothing to count.
@@ -909,7 +1030,7 @@ async fn recovery_step(
     previous: Option<CurrentUser>,
     JsonBody(body): JsonBody<CodeBody>,
 ) -> Result<Response, ApiError> {
-    let claimed = claim(&state, &headers).await?;
+    let claimed = claim(&state, &headers, false).await?;
     let user_id = claimed.1.id.clone();
     let Some(code) = recovery::normalize(&body.code) else {
         return Err(wrong_code(&state, ip, &user_id));
@@ -937,6 +1058,110 @@ async fn recovery_step(
             ip_attempt.count();
             code_attempt.count();
             record_later(&state, failed(&state, &claimed.1, ip, &headers, "recovery"));
+            Err(wrong_code(&state, ip, &claimed.1.id))
+        }
+    }
+}
+
+/// The setup step: a new key for the required authenticator app (in place
+/// of an earlier unconfirmed one), with the setup step's cookie and without
+/// a session. The step stays valid; its account must still be active, have
+/// the same password and no app yet.
+async fn setup_key(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let challenge = state
+        .challenges
+        .peek(&headers)
+        .filter(|challenge| challenge.setup)
+        .ok_or_else(login_expired)?;
+    let id = challenge.user_id.clone();
+    let found = db::call(&state.db, move |conn| {
+        let credentials = users::credentials_by_id(conn, &id)?;
+        let mfa = totp_devices::has_confirmed(conn, &id)?;
+        Ok(credentials.filter(|c| c.active && !mfa))
+    })
+    .await?;
+    let Some(credentials) =
+        found.filter(|c| c.password_changed_at == challenge.password_changed_at)
+    else {
+        return Err(login_expired());
+    };
+    let device_id = db::new_id()?;
+    let secret = totp::generate_secret()?;
+    let sealed = state
+        .secrets
+        .seal(totp::SECRET_PURPOSE, &device_id, &secret)?;
+    let (base32, uri) = totp::enrollment(&secret, &state.issuer(), &credentials.user.email)?;
+    let (row, user_id) = (device_id.clone(), challenge.user_id);
+    db::call(&state.db, move |conn| {
+        Ok(totp_devices::insert_pending(conn, &row, &user_id, &sealed)?)
+    })
+    .await?;
+    Ok(Json(
+        json!({ "id": device_id, "secret": base32, "uri": uri }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupBody {
+    id: String,
+    /// Empty: the default name ("Authenticator app", possibly with a number).
+    name: Option<String>,
+    code: String,
+}
+
+/// The setup step's confirmation: the code from the new app adds it and
+/// signs in, with the recovery codes in the response. The code is checked
+/// against the key first and counts like one of the second step; adding the
+/// app happens with the session ([`start_session`]).
+async fn setup_verify(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    previous: Option<CurrentUser>,
+    JsonBody(body): JsonBody<SetupBody>,
+) -> Result<Response, ApiError> {
+    let mut errors = FieldErrors::default();
+    let name = super::mfa::check_name(&mut errors, body.name.as_deref());
+    if !errors.is_empty() {
+        return Err(errors.into_error());
+    }
+    let claimed = claim(&state, &headers, true).await?;
+    let code = totp::compact(&body.code);
+    let user_id = claimed.1.id.clone();
+    // Not six digits: not an attempt, nothing to count.
+    if !totp::is_well_formed(&code) {
+        return Err(wrong_code(&state, ip, &user_id));
+    }
+    let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
+    let code_attempt = state
+        .limiter
+        .reserve(&LOGIN_CODE, Key::User(user_id.clone()))?;
+    let (secrets, device_id, checked) = (state.secrets.clone(), body.id.clone(), code.clone());
+    let matches = db::call(&state.db, move |conn| {
+        totp::check_pending(conn, &secrets, &user_id, &device_id, &checked, totp::now())
+    })
+    .await?;
+    match matches {
+        Some(true) => {
+            drop((ip_attempt, code_attempt));
+            let method = Method::Setup(Setup {
+                secrets: state.secrets.clone(),
+                device_id: body.id,
+                name,
+                code,
+            });
+            complete(&state, &headers, ip, previous, claimed, method).await
+        }
+        // No key: nothing was checked.
+        None => Err(totp_required()),
+        Some(false) => {
+            ip_attempt.count();
+            code_attempt.count();
+            record_later(&state, failed(&state, &claimed.1, ip, &headers, "totp"));
             Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }
@@ -1132,6 +1357,7 @@ mod tests {
                 user_id: id.clone(),
                 remember: true,
                 password_changed_at: now.clone(),
+                setup: false,
             })
             .unwrap();
         let pair = cookie.to_str().unwrap().split(';').next().unwrap();
@@ -1163,7 +1389,7 @@ mod tests {
             [&id],
         )
         .unwrap();
-        let Started::Done(user, Some(_)) = start(&mut conn, &id, &now, None, &Method::Password)
+        let Started::Done(user, Some(_), _) = start(&mut conn, &id, &now, None, &Method::Password)
         else {
             panic!("expected a new session");
         };
@@ -1209,7 +1435,7 @@ mod tests {
         let max = add(&conn, "max@example.com", Role::User);
         let eva = add(&conn, "eva@example.com", Role::User);
         let at = checked_at(&conn, &max);
-        let Started::Done(first, Some(_)) = start(&mut conn, &max, &at, None, &Method::Password)
+        let Started::Done(first, Some(_), _) = start(&mut conn, &max, &at, None, &Method::Password)
         else {
             panic!("expected a new session");
         };
@@ -1223,7 +1449,7 @@ mod tests {
             ..first.clone()
         };
 
-        let Started::Done(renewed, None) =
+        let Started::Done(renewed, None, _) =
             start(&mut conn, &max, &at, Some(&old), &Method::Password)
         else {
             panic!("expected the same session");
@@ -1242,7 +1468,7 @@ mod tests {
 
         // Another account in the same browser: the previous session ends.
         let other_at = checked_at(&conn, &eva);
-        let Started::Done(switched, Some(_)) = start(
+        let Started::Done(switched, Some(_), _) = start(
             &mut conn,
             &eva,
             &other_at,
@@ -1260,7 +1486,7 @@ mod tests {
             session_id: "gone".into(),
             ..renewed
         };
-        let Started::Done(fresh, Some(_)) =
+        let Started::Done(fresh, Some(_), _) =
             start(&mut conn, &max, &at, Some(&ended), &Method::Password)
         else {
             panic!("expected a new session");

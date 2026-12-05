@@ -11,7 +11,14 @@ use ring::{
     rand::SystemRandom,
     signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _},
 };
-use roedy_hub_server::{auth::session, db::repo::users::Role};
+use roedy_hub_server::{
+    auth::{
+        challenge,
+        policy::{self, MfaRequired},
+        session,
+    },
+    db::{self, repo::users::Role},
+};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -402,4 +409,33 @@ async fn challenges_serve_only_their_purpose() {
     credential["response"]["signature"] = json!("AAAA");
     assert_eq!(sign_in(&env, &credential).await.error(), "passkey_invalid");
     env.wait_for_audit("auth.login_failed", 1).await;
+}
+
+#[tokio::test]
+async fn a_passkey_does_not_count_where_an_app_is_required() {
+    let env = env().await;
+    env.add_user("max@example.com", Role::User).await;
+    let session = env.session_for("max@example.com").await;
+    let mut auth = Authenticator::new();
+    add(&env, &session, &mut auth, json!({ "password": PASSWORD })).await;
+    db::call(&env.state.db, |c| policy::store(c, MfaRequired::All))
+        .await
+        .unwrap();
+
+    // As after the password: set up the app first, no session yet.
+    let options = sign_in_options(&env).await;
+    let reply = sign_in(&env, &auth.get(&options)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "status": "totp_setup_required" }));
+    assert!(reply.cookie(session::COOKIE).is_none());
+    let step = reply.cookie(challenge::COOKIE).unwrap();
+    let key = env
+        .request(
+            Method::POST,
+            "/auth/totp/setup",
+            None,
+            &[(challenge::COOKIE, &step)],
+        )
+        .await;
+    assert_eq!(key.status, StatusCode::OK, "{}", key.body);
 }

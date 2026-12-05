@@ -215,6 +215,15 @@ or a recovery code; one narrow card with a tilted card behind it, language and
 theme in the card; plain messages with the attempts left (`remaining` of
 `auth/login`, `auth/totp`, `auth/recovery`), no "Hello" screen – the step
 stays busy until the target page shows; `reauth=1` starts at the password).
+An account the organization requires multi-factor for (Administration ›
+Organization › Security: nobody, administrators or everyone; `auth::policy`,
+`admin/org/security`) and without an authenticator app continues after the
+password with two steps in the setup's card – the app (`auth/totp/setup`,
+`auth/totp/setup/verify`) and its recovery codes – before the hub opens
+(canvas "Required: authenticator app", "Required: recovery codes"); it can't
+remove its last app (409 `mfa_required`), and `auth/me` says
+`mfa_required`. A passkey does not count for it: such an account signing in
+with one gets the same two steps.
 The password reset follows the canvas page "Password reset" on the sign-in's
 frame (reset password with the address only; check your inbox with a preview
 of the real reset mail, "Resend" counting down; set a new password with the
@@ -1435,7 +1444,9 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        or the device. Sign-in: `POST auth/passkey/options` (no address, no
        `allowCredentials`; 30 per IP, then one every 20 s) and `POST
        auth/passkey`, a full sign-in without code (`auth.login` with
-       `method: passkey`, `auth_time` as with password and code); unknown
+       `method: passkey`, `auth_time` as with password and code; where the
+       organization requires multi-factor and the account has no app yet,
+       `totp_setup_required` as after the password); unknown
        passkeys `passkey_unknown`, failed checks `passkey_invalid`, both
        counting towards the sign-in limit per IP, a known passkey's failure
        logged (`auth.login_failed`, reason `passkey`). Security notice
