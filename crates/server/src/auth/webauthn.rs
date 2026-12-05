@@ -308,24 +308,20 @@ impl<'a> AuthData<'a> {
 }
 
 /// Whether `ring`'s `RSA_PKCS1_2048_8192_SHA256` can check signatures of the
-/// key: a modulus of 2048 to 8192 bits and an odd exponent from 3 to
-/// 2³³ − 1 (big-endian, leading zeros allowed).
+/// key, by its rules (ring 0.17): big-endian without leading zeros, an odd
+/// modulus of 256 to 1024 bytes and an odd exponent from 3 to 2³³ − 1.
 fn rsa_usable(n: &[u8], e: &[u8]) -> bool {
-    fn significant(bytes: &[u8]) -> &[u8] {
-        let start = bytes.iter().position(|b| *b != 0).unwrap_or(bytes.len());
-        &bytes[start..]
+    let minimal = |bytes: &[u8]| bytes.first().is_some_and(|top| *top != 0);
+    if !minimal(n) || !minimal(e) || e.len() > 5 {
+        return false;
     }
-    let bits = |bytes: &[u8]| {
-        bytes.first().map_or(0, |top| {
-            (bytes.len() - 1) * 8 + (8 - top.leading_zeros() as usize)
-        })
-    };
-    let (n, e) = (significant(n), significant(e));
     let exponent = e
         .iter()
-        .take(8)
         .fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
-    (2048..=8192).contains(&bits(n)) && bits(e) <= 33 && exponent >= 3 && exponent % 2 == 1
+    (256..=1024).contains(&n.len())
+        && n.last().is_some_and(|low| low % 2 == 1)
+        && (3..1 << 33).contains(&exponent)
+        && exponent % 2 == 1
 }
 
 /// A public key in one of the three supported forms.
@@ -1045,19 +1041,23 @@ pub(crate) mod tests {
         let f4 = [1, 0, 1];
         assert!(rsa_usable(&n(256, 0x80), &f4));
         assert!(rsa_usable(&n(1024, 0xff), &[3]));
-        // Leading zeros do not count.
-        assert!(rsa_usable(
-            &[&[0, 0][..], &n(256, 0x80)].concat(),
-            &[0, 1, 0, 1]
-        ));
-        // 1024, 2047 and 8193 bits.
-        assert!(!rsa_usable(&n(128, 0xff), &f4));
-        assert!(!rsa_usable(&n(256, 0x7f), &f4));
+        // 2041 bits in 256 bytes: ring rounds up to whole bytes.
+        assert!(rsa_usable(&n(256, 0x01), &f4));
+        // 255 bytes (2040 bits), 1025 bytes, none.
+        assert!(!rsa_usable(&n(255, 0xff), &f4));
         assert!(!rsa_usable(&n(1025, 0x01), &f4));
         assert!(!rsa_usable(&[], &f4));
+        // Leading zeros, which ring refuses.
+        assert!(!rsa_usable(&[&[0][..], &n(256, 0x80)].concat(), &f4));
+        assert!(!rsa_usable(&n(256, 0x80), &[0, 1, 0, 1]));
+        // An even modulus.
+        let mut even = n(256, 0x80);
+        *even.last_mut().unwrap() = 0xfe;
+        assert!(!rsa_usable(&even, &f4));
         // Exponent: odd, from 3 to 2^33 - 1.
         assert!(rsa_usable(&n(256, 0x80), &[1, 0xff, 0xff, 0xff, 0xff]));
         assert!(!rsa_usable(&n(256, 0x80), &[2, 0, 0, 0, 1]));
+        assert!(!rsa_usable(&n(256, 0x80), &[1, 0, 0, 0, 0, 1]));
         assert!(!rsa_usable(&n(256, 0x80), &[1]));
         assert!(!rsa_usable(&n(256, 0x80), &[1, 0, 0]));
         assert!(!rsa_usable(&n(256, 0x80), &[]));
