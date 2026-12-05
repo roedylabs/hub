@@ -119,3 +119,16 @@ export function limitAppName(value: string): string {
   const chars = [...value];
   return chars.length <= MAX_APP_NAME ? value : chars.slice(0, MAX_APP_NAME).join('');
 }
+
+/**
+ * Characters the name of an authenticator app or a passkey under Settings › Security must not contain, checked before
+ * anything is sent: control characters, line and paragraph separators and invisible format characters (soft hyphen,
+ * direction marks and overrides, zero width, BOM). The name is checked as typed, so a tab or line break at either end
+ * counts too. The server (`api::mfa::check_name`) stays the fallback.
+ */
+const DEVICE_NAME_BAD = /[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
+
+/** The name of an app or a passkey (Settings › Security) has a character the server refuses. */
+export function badDeviceName(value: string): boolean {
+  return DEVICE_NAME_BAD.test(value);
+}

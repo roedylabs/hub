@@ -114,11 +114,14 @@ function titleOf(e: LogEntry): { icon: IconName; title: string } {
   const d = e.details;
   switch (e.action) {
     case 'auth.login':
+      if (d.method === 'passkey') return { icon: 'ti-fingerprint', title: m.log_ev_sign_in_passkey() };
       return d.method === 'recovery'
         ? { icon: 'ti-lifebuoy', title: m.log_ev_code_used() }
         : { icon: 'ti-login-2', title: m.log_ev_sign_in() };
     case 'auth.reauth':
-      return { icon: 'ti-shield-check', title: m.log_ev_reauth() };
+      return d.method === 'passkey'
+        ? { icon: 'ti-fingerprint', title: m.log_ev_reauth_passkey() }
+        : { icon: 'ti-shield-check', title: m.log_ev_reauth() };
     case 'auth.login_failed':
       return { icon: 'ti-lock-x', title: m.log_ev_failed() };
     case 'auth.password_change':
@@ -152,6 +155,10 @@ function titleOf(e: LogEntry): { icon: IconName; title: string } {
       return { icon: 'ti-shield-plus', title: m.log_ev_app_add({ name: text(d.name) }) };
     case 'auth.totp_remove':
       return { icon: 'ti-shield-minus', title: m.log_ev_app_remove({ name: text(d.name) }) };
+    case 'auth.passkey_add':
+      return { icon: 'ti-lock-check', title: m.log_ev_passkey_add({ name: text(d.name) }) };
+    case 'auth.passkey_remove':
+      return { icon: 'ti-trash', title: m.log_ev_passkey_remove({ name: text(d.name) }) };
     case 'users.invite_accept':
       return { icon: 'ti-user-check', title: m.log_ev_created() };
     case 'settings.change':
@@ -188,6 +195,8 @@ function failReason(reason: unknown): string {
       return m.log_fail_totp();
     case 'recovery':
       return m.log_fail_recovery();
+    case 'passkey':
+      return m.log_fail_passkey();
     case 'locked':
       return m.log_fail_locked();
     default:
