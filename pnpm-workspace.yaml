@@ -19,6 +19,11 @@ minimumReleaseAgeExclude:
   # arguments to batch files run commands on Windows (eslint, execa). Remove
   # once 7.1.2 is older than the cooldown (from 2026-12-06).
   - cross-spawn@7.1.2
+  # Security advisory GHSA-3924-r96c-gp9w: minimatch 11.0.6 to 11.0.9 let a
+  # proto key bypass cache-key weighting in the shared matcher cache (only
+  # via ESLint and typescript-eslint, the lint tooling). Remove once 11.0.10
+  # is older than the cooldown (from 2026-12-07).
+  - minimatch@11.0.10
 
 # Security advisory GHSA-g3hv-75wg-m249:
 # minimatch < 11.0.1 blows up glob patterns with optimizationLevel >= 2.
