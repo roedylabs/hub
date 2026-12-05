@@ -471,3 +471,69 @@ async fn a_passkey_does_not_count_where_an_app_is_required() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_registration_ends_with_a_reset_of_the_second_factor() {
+    let env = env().await;
+    env.add_user("admin@example.com", Role::Admin).await;
+    let admin = env.session_for("admin@example.com").await;
+    let id = env.add_user("eva@example.com", Role::User).await;
+    let session = env.session_for("eva@example.com").await;
+    let mut auth = Authenticator::new();
+    let (env, session) = (&env, &session);
+    let options = || async move {
+        let reply = env
+            .as_user(
+                session,
+                Method::POST,
+                "/auth/passkeys/options",
+                Some(json!({ "password": PASSWORD })),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.json()
+    };
+    let store = |credential: Value| async move {
+        env.as_user(
+            session,
+            Method::POST,
+            "/auth/passkeys",
+            Some(json!({ "credential": credential })),
+        )
+        .await
+    };
+
+    // Checked without an app, one set up meanwhile: its code is needed.
+    let before_app = options().await;
+    env.add_device(&id, "Phone").await;
+    let reply = store(auth.create(&before_app)).await;
+    assert_eq!(
+        reply.json()["fields"]["code"]["code"],
+        "required",
+        "{}",
+        reply.body
+    );
+
+    // Checked without an app, one set up and the second factor reset by an
+    // administrator: the registration does not apply any more.
+    db::call(&env.state.db, {
+        let id = id.clone();
+        move |c| Ok(c.execute("DELETE FROM totp_devices WHERE user_id = ?1", [&id])?)
+    })
+    .await
+    .unwrap();
+    let before_reset = options().await;
+    env.add_device(&id, "Phone").await;
+    let reset = env
+        .as_user(
+            &admin,
+            Method::POST,
+            &format!("/users/{id}/reset-mfa"),
+            None,
+        )
+        .await;
+    assert_eq!(reset.status, StatusCode::OK, "{}", reset.body);
+    let reply = store(auth.create(&before_reset)).await;
+    assert_eq!(reply.error(), "passkey_invalid", "{}", reply.body);
+    assert_eq!(env.count("passkeys").await, 0);
+}

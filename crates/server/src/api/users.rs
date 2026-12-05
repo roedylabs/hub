@@ -416,9 +416,9 @@ async fn reset_mfa(
         },
         move |(_, outbox)| {
             // Otherwise a pending sign-in step would apply again as soon as the
-            // person confirms a new app within the five minutes. Registrations
-            // of passkeys started before fail at their end anyway (their apps
-            // are gone); dropped here as well.
+            // person confirms a new app within the five minutes. Likewise
+            // passkey registrations started before, also one being stored
+            // right now (`Ceremonies::discarded_since`).
             challenges.discard_user(&id);
             sender.ceremonies.discard_user(&id);
             std::mem::take(outbox).send(&sender);

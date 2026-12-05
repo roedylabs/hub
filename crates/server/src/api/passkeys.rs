@@ -250,7 +250,9 @@ async fn add(
         .credential
         .check(&state.relying_party)
         .map_err(|_| passkey_invalid())?;
-    // The challenge is used up either way.
+    // The challenge is used up either way. A reset of the second factor
+    // after this mark ends the registration (`discarded_since`).
+    let mark = state.ceremonies.mark();
     let (guard, apps) = match state.ceremonies.take(answer.client.challenge()) {
         Some(Ceremony::Register {
             user_id,
@@ -271,7 +273,12 @@ async fn add(
             return Ok(Err(stale.into()));
         }
         // A reset of the second factor since the check ends its
-        // authorization, also if a new app is set up by now.
+        // authorization, also if a new app is set up by now: noted by the
+        // reset's job right after its commit, so seen here if it came
+        // first – otherwise the reset removes this passkey too.
+        if worker.ceremonies.discarded_since(&user.id, mark) {
+            return Ok(Err(passkey_invalid()));
+        }
         match second_factor(&tx, &user.id, &apps)? {
             SecondFactor::Unchanged => {}
             SecondFactor::CodeRequired => return Ok(Err(code_required())),

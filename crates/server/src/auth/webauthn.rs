@@ -20,7 +20,7 @@ mod cbor;
 
 use std::{
     collections::HashMap,
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -645,7 +645,17 @@ pub enum Ceremony {
 /// After a restart they are gone: the browser asks again.
 #[derive(Default)]
 pub struct Ceremonies {
-    open: Mutex<HashMap<[u8; 32], (Ceremony, Instant)>>,
+    inner: Mutex<Entries>,
+}
+
+#[derive(Default)]
+struct Entries {
+    open: HashMap<[u8; 32], (Ceremony, Instant)>,
+    /// Discard counter, only read and incremented under the lock.
+    discards: u64,
+    /// Users whose registrations were discarded: counter value and time
+    /// (for cleanup).
+    discarded: HashMap<String, (u64, Instant)>,
 }
 
 impl Ceremonies {
@@ -656,7 +666,8 @@ impl Ceremonies {
 
     fn start_at(&self, ceremony: Ceremony, now: Instant) -> anyhow::Result<Option<[u8; 32]>> {
         let challenge = crate::random::bytes::<32>()?;
-        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut inner = self.lock();
+        let open = &mut inner.open;
         open.retain(|_, (_, expires)| *expires > now);
         if open.len() >= MAX_OPEN {
             return Ok(None);
@@ -672,17 +683,46 @@ impl Ceremonies {
 
     fn take_at(&self, challenge: &[u8], now: Instant) -> Option<Ceremony> {
         let key: [u8; 32] = challenge.try_into().ok()?;
-        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        let (ceremony, expires) = open.remove(&key)?;
+        let (ceremony, expires) = self.lock().open.remove(&key)?;
         (expires > now).then_some(ceremony)
     }
 
-    /// Drops the open registrations of a user (account reset or removed).
+    /// Drops the open registrations of a user (second factor reset) and
+    /// notes it for [`Ceremonies::discarded_since`]. Called right after the
+    /// reset's commit, in its database job.
     pub fn discard_user(&self, user_id: &str) {
-        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        open.retain(|_, (ceremony, _)| {
+        self.discard_user_at(user_id, Instant::now());
+    }
+
+    fn discard_user_at(&self, user_id: &str, now: Instant) {
+        let mut inner = self.lock();
+        inner.open.retain(|_, (ceremony, _)| {
             !matches!(ceremony, Ceremony::Register { user_id: id, .. } if id == user_id)
         });
+        // A registration taken out is stored right away; older notes are
+        // of no use.
+        inner.discarded.retain(|_, (_, at)| *at + TIMEOUT > now);
+        inner.discards += 1;
+        let discards = inner.discards;
+        inner.discarded.insert(user_id.to_owned(), (discards, now));
+    }
+
+    /// The discard counter, read before a registration is taken out.
+    pub fn mark(&self) -> u64 {
+        self.lock().discards
+    }
+
+    /// Whether the user's registrations were discarded since `mark`: a
+    /// registration taken out before then must not be stored afterwards.
+    pub fn discarded_since(&self, user_id: &str, mark: u64) -> bool {
+        self.lock()
+            .discarded
+            .get(user_id)
+            .is_some_and(|(n, _)| *n > mark)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Entries> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -1218,8 +1258,19 @@ pub(crate) mod tests {
             password_changed_at: "t".into(),
             apps: Vec::new(),
         };
-        let mine = store.start_at(register, now).unwrap().unwrap();
+        let mine = store.start_at(register.clone(), now).unwrap().unwrap();
         store.discard_user("u1");
         assert_eq!(store.take_at(&mine, now), None);
+
+        // Taken out before a reset: the reset is noticed before storing.
+        let mark = store.mark();
+        let taken = store.start_at(register, now).unwrap().unwrap();
+        assert!(store.take_at(&taken, now).is_some());
+        assert!(!store.discarded_since("u1", mark));
+        store.discard_user_at("u2", now);
+        assert!(!store.discarded_since("u1", mark));
+        store.discard_user_at("u1", now);
+        assert!(store.discarded_since("u1", mark));
+        assert!(!store.discarded_since("u1", store.mark()));
     }
 }
