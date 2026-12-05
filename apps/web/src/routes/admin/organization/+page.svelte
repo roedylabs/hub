@@ -1,6 +1,8 @@
 <!--
   Administration › Organization: name, support, legal and source code with
-  tabs, a note where the details appear and the "Unsaved changes" bar. Flow
+  tabs, a note where the details appear and the "Unsaved changes" bar; then
+  Security, who must use multi-factor authentication (`SettingsSegments`,
+  saved at once, not part of the bar; shown once it has loaded). Flow
   and values in `#lib/org.svelte.ts`. Field errors: red ring and text with
   `role="alert"` below the field, on desktop right-aligned below the row, on
   mobile directly below the field; the field names the text via
@@ -11,8 +13,17 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { DirtyBar, Icon, ui } from '@roedy/ui';
-  import { OrgPage, orgValues, type OrgContext, type OrgField, type OrgSection } from '#lib/org.svelte.ts';
+  import { DirtyBar, Icon, SettingsSegments, ui } from '@roedy/ui';
+  import {
+    MFA_REQUIRED,
+    mfaRequiredLabel,
+    OrgPage,
+    orgValues,
+    type MfaRequired,
+    type OrgContext,
+    type OrgField,
+    type OrgSection,
+  } from '#lib/org.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { scrollToSection } from '#lib/sections.ts';
   import { pageOf } from '#lib/settings-nav.ts';
@@ -29,7 +40,9 @@
   const info = $derived(pageOf('/admin/organization'));
 
   /** Sections in tab order; headings like the tabs. */
-  const sections = $derived<{ key: OrgSection; title: string; desc: string; fields: OrgField[] }[]>([
+  const sections = $derived<
+    { key: Exclude<OrgSection, 'security'>; title: string; desc: string; fields: OrgField[] }[]
+  >([
     { key: 'firm', title: m.org_tab_firm(), desc: m.org_firm_desc(), fields: v.orgFirm },
     { key: 'support', title: m.org_tab_support(), desc: m.org_support_desc(), fields: v.orgSupport },
     { key: 'legal', title: m.org_tab_legal(), desc: m.org_legal_desc(), fields: v.orgLegal },
@@ -95,6 +108,29 @@
       </div>
     </section>
   {/each}
+
+  <section data-sec="security" class="sec">
+    <h2>{m.org_tab_security()}</h2>
+    <p class="sec-desc">{m.org_security_desc()}</p>
+    <div class="box">
+      <div class="row">
+        <div class="row-text">
+          <div class="label" id="{uid}-mfa">{m.org_mfa()}</div>
+          <div class="desc">{m.org_mfa_desc()}</div>
+        </div>
+        {#if p.mfa}
+          <div class="seg">
+            <SettingsSegments
+              labelledby="{uid}-mfa"
+              options={MFA_REQUIRED.map((value) => ({ value, label: mfaRequiredLabel(value) }))}
+              value={p.mfa}
+              onchange={(value: string) => void p.setMfa(value as MfaRequired)}
+            />
+          </div>
+        {/if}
+      </div>
+    </div>
+  </section>
 
   {#if v.orgDirty}
     <DirtyBar onDiscard={v.orgDiscard} onSave={v.orgSave} {isMobile} saving={v.orgSaving} />
@@ -315,6 +351,15 @@
     font-weight: 600;
     outline: none;
     transition: box-shadow var(--dur, 220ms);
+  }
+
+  .seg {
+    display: flex;
+    max-width: 100%;
+  }
+
+  .mobile .seg {
+    margin-top: 12px;
   }
 
   .mobile input {

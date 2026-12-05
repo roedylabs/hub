@@ -30,6 +30,9 @@ const ORG0: Org = {
 
 const ctx = { scrollTo: vi.fn() };
 
+/** Who must use multi-factor authentication (`GET admin/org/security`). */
+const SECURITY = { mfa_required: 'none' };
+
 beforeEach(() => {
   signIn('admin', { org: ORG0, name: 'Example Inc' });
 });
@@ -164,11 +167,13 @@ describe('checking the fields like the backend', () => {
 describe('OrgPage', () => {
   it('starts with org from public/config and takes admin/org into the session', async () => {
     const fresh = { ...ORG0, name: 'Other Inc' };
-    const api = mockApi({ 'GET admin/org': [{ body: fresh }] });
+    const api = mockApi({ 'GET admin/org': [{ body: fresh }], 'GET admin/org/security': [{ body: SECURITY }] });
     const p = new OrgPage(ctx);
     expect(p.draft.name).toBe('Example Inc');
+    expect(p.mfa).toBeNull();
     await p.load();
-    expect(sent(api.calls)).toEqual(['GET admin/org']);
+    expect(sent(api.calls)).toEqual(['GET admin/org', 'GET admin/org/security']);
+    expect(p.mfa).toBe('none');
     expect(p.draft.name).toBe('Other Inc');
     expect(session.config?.org.name).toBe('Other Inc');
     expect(session.appName).toBe('Other Inc');
@@ -186,7 +191,10 @@ describe('OrgPage', () => {
   });
 
   it('stays at the state from public/config if admin/org fails; 403 reloads the account', async () => {
-    mockApi({ 'GET admin/org': [{ status: 500, body: { error: 'internal' } }] });
+    mockApi({
+      'GET admin/org': [{ status: 500, body: { error: 'internal' } }],
+      'GET admin/org/security': [{ body: SECURITY }],
+    });
     const p = new OrgPage(ctx);
     await p.load();
     expect(p.draft.name).toBe('Example Inc');
@@ -194,11 +202,12 @@ describe('OrgPage', () => {
 
     const api = mockApi({
       'GET admin/org': [{ status: 403, body: { error: 'forbidden' } }],
+      'GET admin/org/security': [{ body: SECURITY }],
       'GET session': [{ body: sessionOf({ ...TEST_USER, role: 'user' }) }],
     });
     await p.load();
     await vi.waitFor(() => expect(session.isAdmin).toBe(false));
-    expect(sent(api.calls)).toEqual(['GET admin/org', 'GET session']);
+    expect(sent(api.calls)).toEqual(['GET admin/org', 'GET admin/org/security', 'GET session']);
   });
 
   it('only the latest of two overlapping loads applies', async () => {
@@ -542,11 +551,81 @@ describe('OrgPage', () => {
   });
 });
 
+describe('OrgPage security', () => {
+  /** A page with the security choice loaded as `value`. */
+  async function loaded(value: 'none' | 'admins' | 'all' = 'none') {
+    mockApi({ 'GET admin/org': [{ body: ORG0 }], 'GET admin/org/security': [{ body: { mfa_required: value } }] });
+    const p = new OrgPage(ctx);
+    await p.load();
+    await vi.waitFor(() => expect(p.mfa).toBe(value));
+    return p;
+  }
+
+  it('saves a choice at once and confirms it', async () => {
+    const p = await loaded();
+    const api = mockApi({ 'PUT admin/org/security': [{ body: { mfa_required: 'admins' } }] });
+    const saving = p.setMfa('admins');
+    expect(p.mfa).toBe('admins');
+    await saving;
+    expect(api.calls).toMatchObject([{ method: 'PUT', path: 'admin/org/security', body: { mfa_required: 'admins' } }]);
+    expect(ui.toast).toMatchObject({ text: 'Changes saved', error: false });
+    // The same choice again sends nothing.
+    await p.setMfa('admins');
+    expect(api.calls).toHaveLength(1);
+    // The fields' bar stays out of it.
+    expect(p.dirty).toBe(false);
+  });
+
+  it('brings the choice before back with the error when saving fails', async () => {
+    const p = await loaded('all');
+    mockApi({ 'PUT admin/org/security': [{ status: 500, body: { error: 'internal' } }] });
+    await p.setMfa('none');
+    expect(p.mfa).toBe('all');
+    expect(ui.toast?.error).toBe(true);
+  });
+
+  it('saves choices one after another; a failure no longer applies once another was made', async () => {
+    const p = await loaded();
+    const first = later();
+    const api = mockApi({ 'PUT admin/org/security': [first.reply, { body: { mfa_required: 'all' } }] });
+    const one = p.setMfa('admins');
+    const two = p.setMfa('all');
+    // The second waits for the first.
+    expect(api.calls).toHaveLength(1);
+    first.answer({ status: 500, body: { error: 'internal' } });
+    await Promise.all([one, two]);
+    expect(api.calls.map((c) => c.body)).toEqual([{ mfa_required: 'admins' }, { mfa_required: 'all' }]);
+    expect(p.mfa).toBe('all');
+  });
+
+  it('shows no choice until it has loaded; a failed load says so, a lost session reloads the account', async () => {
+    mockApi({
+      'GET admin/org': [{ body: ORG0 }],
+      'GET admin/org/security': [{ status: 500, body: { error: 'internal' } }],
+    });
+    const p = new OrgPage(ctx);
+    await p.load();
+    await vi.waitFor(() => expect(ui.toast?.error).toBe(true));
+    expect(p.mfa).toBeNull();
+    // Nothing to save without a loaded choice.
+    await p.setMfa('all');
+    expect(p.mfa).toBeNull();
+
+    const api = mockApi({
+      'GET admin/org': [{ body: ORG0 }],
+      'GET admin/org/security': [{ status: 401, body: { error: 'unauthorized' } }],
+      'GET session': [{ body: sessionOf({ ...TEST_USER, role: 'user' }) }],
+    });
+    await p.load();
+    await vi.waitFor(() => expect(sent(api.calls)).toContain('GET session'));
+  });
+});
+
 describe('orgValues', () => {
   it('returns sections, tabs and actions', () => {
     const p = new OrgPage(ctx);
     const v = orgValues(p, ctx);
-    expect(v.orgTabs.map((t) => t.label)).toEqual(['Company', 'Support', 'Legal', 'Source code']);
+    expect(v.orgTabs.map((t) => t.label)).toEqual(['Company', 'Support', 'Legal', 'Source code', 'Security']);
     v.orgTabs[2]?.onClick();
     expect(ctx.scrollTo).toHaveBeenCalledWith('legal');
     expect(v.orgFirm.map((f) => [f.label, f.type, f.ph, f.value, f.sep])).toEqual([

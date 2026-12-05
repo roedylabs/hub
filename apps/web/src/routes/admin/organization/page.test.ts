@@ -12,6 +12,8 @@ vi.mock('#lib/sections.ts', () => sections);
 
 /** State from `public/config`. */
 const ORG: Org = { ...TEST_CONFIG.org, website: 'https://example.com', privacy: null };
+/** Who must use multi-factor authentication (`GET admin/org/security`). */
+const SECURITY = { mfa_required: 'none' };
 /** State from `GET admin/org`, extended in the meantime. */
 const ADMIN_ORG: Org = { ...ORG, help: 'https://example.com/help', source: 'https://git.example.com/example/hub' };
 
@@ -24,7 +26,7 @@ function renderPage(routes: ApiRoutes = {}) {
   return renderSignedIn(Page, {
     path: '/admin/organization',
     config: { org: ORG },
-    api: { 'GET admin/org': [{ body: ADMIN_ORG }], ...routes },
+    api: { 'GET admin/org': [{ body: ADMIN_ORG }], 'GET admin/org/security': [{ body: SECURITY }], ...routes },
   });
 }
 
@@ -37,7 +39,7 @@ describe('Organization page', () => {
     const view = renderPage();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Organization');
     expect(view.getByText('Company details, support, and legal notices.')).toBeInTheDocument();
-    for (const tab of ['Company', 'Support', 'Legal', 'Source code']) {
+    for (const tab of ['Company', 'Support', 'Legal', 'Source code', 'Security']) {
       expect(view.getByRole('button', { name: tab })).toBeInTheDocument();
       expect(view.getByRole('heading', { level: 2, name: tab })).toBeInTheDocument();
     }
@@ -59,7 +61,7 @@ describe('Organization page', () => {
     // Then the state from admin/org.
     await loaded();
     expect(field('Source code')).toHaveValue('https://git.example.com/example/hub');
-    expect(view.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET admin/org']);
+    expect(view.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET admin/org', 'GET admin/org/security']);
     expect(bar()).toBeNull();
   });
 
@@ -97,6 +99,31 @@ describe('Organization page', () => {
     expect(field('Legal notice')).toHaveValue('');
   });
 
+  it('saves who must use multi-factor authentication at once, without the bar', async () => {
+    const view = renderPage({ 'PUT admin/org/security': [{ body: { mfa_required: 'all' } }] });
+    const group = await view.findByRole('radiogroup', { name: 'Multi-factor authentication' });
+    expect(view.getByText('How accounts must sign in.')).toBeInTheDocument();
+    const radios = within(group).getAllByRole('radio');
+    expect(radios.map((r) => r.textContent?.trim())).toEqual(['Nobody', 'Admins', 'Everyone']);
+    expect(within(group).getByRole('radio', { name: 'Nobody' })).toHaveAttribute('aria-checked', 'true');
+
+    await fireEvent.click(within(group).getByRole('radio', { name: 'Everyone' }));
+    expect(within(group).getByRole('radio', { name: 'Everyone' })).toHaveAttribute('aria-checked', 'true');
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Changes saved'));
+    expect(view.calls.at(-1)).toMatchObject({
+      method: 'PUT',
+      path: 'admin/org/security',
+      body: { mfa_required: 'all' },
+    });
+    expect(bar()).toBeNull();
+  });
+
+  it('shows the choice only once it has loaded', () => {
+    const view = renderPage({ 'GET admin/org/security': [() => new Promise(() => {})] });
+    expect(view.getByText('Multi-factor authentication')).toBeInTheDocument();
+    expect(view.queryByRole('radiogroup')).toBeNull();
+  });
+
   it('scrolls to the section via the tabs', async () => {
     const view = renderPage();
     await fireEvent.click(view.getByRole('button', { name: 'Legal' }));
@@ -109,6 +136,7 @@ describe('Organization page', () => {
       'support',
       'legal',
       'source',
+      'security',
     ]);
   });
 

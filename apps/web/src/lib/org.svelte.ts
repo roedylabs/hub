@@ -23,6 +23,12 @@
  * with the state the server stored last (saves from another browser aside);
  * nothing writes page state after `dispose`.
  *
+ * Security (`GET/PUT admin/org/security`): who must use multi-factor
+ * authentication – nobody, administrators or everyone. A choice of its own,
+ * not part of the bar: a click saves it at once ("Changes saved"); if that
+ * fails, the choice before comes back with the error toast. Until the first
+ * answer the choice is not shown.
+ *
  * Taken over from Roedy Mail (`apps/web/src/lib/org.svelte.ts`) without the
  * deferred save with undo (the hub's toasts only inform) and the link to
  * Settings › About, which the hub does not have.
@@ -35,7 +41,10 @@ import { session, type Org } from '#lib/state/session.svelte.ts';
 import { trimWs } from '#lib/trim.ts';
 
 export type OrgKey = keyof Org;
-export type OrgSection = 'firm' | 'support' | 'legal' | 'source';
+export type OrgSection = 'firm' | 'support' | 'legal' | 'source' | 'security';
+/** Who must use multi-factor authentication (`admin/org/security`). */
+export type MfaRequired = 'none' | 'admins' | 'all';
+export const MFA_REQUIRED: readonly MfaRequired[] = ['none', 'admins', 'all'];
 /** Inputs per field; `''` means "not given". */
 export type OrgDraft = Record<OrgKey, string>;
 
@@ -133,8 +142,8 @@ interface FieldDef {
   ph: () => string;
 }
 
-/** Fields per section. */
-export const ORG_FIELDS: Record<OrgSection, readonly FieldDef[]> = {
+/** Fields per section (security has a choice instead). */
+export const ORG_FIELDS: Record<Exclude<OrgSection, 'security'>, readonly FieldDef[]> = {
   firm: [
     { k: 'name', label: m.org_name, desc: m.org_name_desc, type: 'text', ph: m.org_name_ph },
     { k: 'website', label: m.org_website, desc: m.org_website_desc, type: 'url', ph: URL_PH },
@@ -157,6 +166,7 @@ const ORG_TABS: readonly [OrgSection, () => string][] = [
   ['support', m.org_tab_support],
   ['legal', m.org_tab_legal],
   ['source', m.org_tab_source],
+  ['security', m.org_tab_security],
 ];
 
 /** Inputs from a saved organization (`null` → `''`). */
@@ -173,7 +183,9 @@ export function orgOf(draft: OrgDraft): Org {
 
 /** Section of the first field with an error in page order. */
 export function firstBadSection(errors: OrgErrors): OrgSection | null {
-  for (const [section] of ORG_TABS) if (ORG_FIELDS[section].some((f) => errors[f.k])) return section;
+  for (const [section] of ORG_TABS) {
+    if (section !== 'security' && ORG_FIELDS[section].some((f) => errors[f.k])) return section;
+  }
   return null;
 }
 
@@ -195,6 +207,13 @@ export function applyOrg(org: Org): void {
  * revision to order saves of several browsers.)
  */
 const saves = { started: 0, queue: serial() };
+/** Saves of the security choice, one after another like those of the fields. */
+const securitySaves = serial();
+
+/** Label of a choice of who must use multi-factor authentication. */
+export function mfaRequiredLabel(value: MfaRequired): string {
+  return value === 'admins' ? m.org_mfa_admins() : value === 'all' ? m.org_mfa_all() : m.org_mfa_none();
+}
 
 export class OrgPage {
   /** Saved state: `org` of `session.config` (until the response of `admin/org` the one from `public/config`). */
@@ -217,22 +236,29 @@ export class OrgPage {
     return out;
   });
 
+  /** Who must use multi-factor authentication; `null` until `admin/org/security` answered. */
+  mfa = $state<MfaRequired | null>(null);
+
   #ctx: Pick<OrgContext, 'scrollTo'>;
   /** Counts loads and saves: a response of `admin/org` only applies if nothing started after it. */
   #seq = 0;
+  /** Counts loads and changes of the security choice: only the newest decides what is shown. */
+  #mfaSeq = 0;
   #disposed = false;
 
   constructor(ctx: Pick<OrgContext, 'scrollTo'>) {
     this.#ctx = ctx;
   }
 
-  /** Loads `admin/org`; without a response the state from `public/config` stays. */
+  /** Loads `admin/org` and the security choice; without a response the state from `public/config` stays. */
   async load(): Promise<void> {
     const seq = ++this.#seq;
     const started = saves.started;
     const before = session.config?.org;
+    const request = api<Org>('GET', 'admin/org');
+    void this.#loadSecurity();
     try {
-      const org = await api<Org>('GET', 'admin/org');
+      const org = await request;
       // Left, loaded again or saved in the meantime (also on another page instance): the newer state applies.
       if (seq !== this.#seq || this.#disposed || this.saving) return;
       if (saves.started !== started || session.config?.org !== before) return;
@@ -242,6 +268,36 @@ export class OrgPage {
       // Without a session or role: reload the account, the layout then shows the sign-in or "Access denied".
       // Otherwise the state from `public/config` stays – the same details, the page has no error state.
       lostAccess(error);
+    }
+  }
+
+  /** `GET admin/org/security`; an error other than a lost session shows a toast (the choice stays hidden). */
+  async #loadSecurity(): Promise<void> {
+    const seq = ++this.#mfaSeq;
+    try {
+      const res = await api<{ mfa_required: MfaRequired }>('GET', 'admin/org/security');
+      if (seq === this.#mfaSeq && !this.#disposed) this.mfa = res.mfa_required;
+    } catch (error) {
+      if (seq !== this.#mfaSeq || this.#disposed || lostAccess(error)) return;
+      ui.toasts.error(failText(error, m.org_security_failed()));
+    }
+  }
+
+  /**
+   * A choice under Security: shown at once and saved (`PUT admin/org/security`, one after another). "Changes saved"
+   * confirms it; if it fails, the choice before comes back (unless another one was made meanwhile) with the error.
+   */
+  async setMfa(value: MfaRequired): Promise<void> {
+    const before = this.mfa;
+    if (before === null || value === before) return;
+    const seq = ++this.#mfaSeq;
+    this.mfa = value;
+    try {
+      await securitySaves(() => api('PUT', 'admin/org/security', { mfa_required: value }));
+      ui.toasts.show(m.org_saved());
+    } catch (error) {
+      if (seq === this.#mfaSeq && !this.#disposed) this.mfa = before;
+      if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
     }
   }
 
@@ -375,7 +431,7 @@ export function orgValues(p: OrgPage, ctx: OrgContext): OrgValues {
     const code = p.errors[k];
     return { bad: !!code, badA: code ? 'true' : 'false', err: code ? orgErrorText(k, code) : '' };
   };
-  const fields = (section: OrgSection): OrgField[] =>
+  const fields = (section: Exclude<OrgSection, 'security'>): OrgField[] =>
     ORG_FIELDS[section].map((f, i) => ({
       k: f.k,
       label: f.label(),

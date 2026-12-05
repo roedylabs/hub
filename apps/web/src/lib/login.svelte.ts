@@ -3,6 +3,9 @@
  * The sign-in has three steps: the email address (checked here only, the
  * server never says whether an account exists), the password with "Stay
  * signed in", then the code of the authenticator app or a recovery code.
+ * An account the organization requires multi-factor for that has no
+ * authenticator app sets one up instead (`setup`, the steps of
+ * `#lib/mfa-setup.svelte.ts`) before the hub opens.
  * Wrong input names the attempts left (`remaining` of the server), the last
  * one locks with a countdown. After the sign-in the step stays busy until the
  * home page (or `next`) shows. "Reset password" with "Email sent" and "Set a
@@ -27,7 +30,7 @@ export const STEP_MS = 5 * 60_000;
 /** "Resend" after 30 seconds at the earliest. */
 export const RESEND_S = 30;
 
-export type View = 'email' | 'login' | 'otp' | 'backup' | 'forgot' | 'sent' | 'newpw' | 'pwdone' | 'linkbad';
+export type View = 'email' | 'login' | 'otp' | 'backup' | 'setup' | 'forgot' | 'sent' | 'newpw' | 'pwdone' | 'linkbad';
 /** Route of the page: `/login`, `/login/forgot` or `/login/reset/[token]`. */
 export type LoginRoute = { kind: 'login' } | { kind: 'forgot' } | { kind: 'newpw'; token: string };
 export type Field = 'id' | 'pw' | 'otp' | 'bc' | 'fg' | 'np' | 'np2';
@@ -79,7 +82,8 @@ export interface LoginHooks {
 /** Locks of the buttons and the countdown of "Resend". */
 type LockKind = 'pw' | 'code' | 'np' | 'fg' | 'resend';
 
-type LoginAnswer = { status: 'ok'; user: SignedInUser } | { status: 'totp_required' };
+type LoginAnswer =
+  { status: 'ok'; user: SignedInUser } | { status: 'totp_required' } | { status: 'totp_setup_required' };
 
 /** Message under the password step's row "Stay signed in": wrong (attempts left), server error, maintenance. */
 export type PwNote = { kind: 'wrong'; left: number } | { kind: 'server' } | { kind: 'maintenance' };
@@ -429,6 +433,12 @@ export class LoginFlow {
         return;
       }
       this.loading = false;
+      if (res.status === 'totp_setup_required') {
+        // The organization requires an app the account doesn't have yet: it is set up first (the step focuses).
+        this.view = 'setup';
+        this.pw = '';
+        return;
+      }
       this.view = 'otp';
       this.pw = '';
       this.clearCodes();
@@ -523,6 +533,39 @@ export class LoginFlow {
     this.handoff = false;
     this.clearCodes();
     this.toPassword();
+  }
+
+  // ---- Required setup of an authenticator app ----
+
+  /** "Back" on the setup's app step: the password step, address kept, password empty. */
+  leaveSetup(): void {
+    if (this.view !== 'setup') return;
+    this.req++;
+    this.toPassword();
+  }
+
+  /** The setup's intermediate step ran out: the password again with "Sign-in expired". */
+  setupExpired(): void {
+    if (this.view !== 'setup') return;
+    this.req++;
+    this.toPassword();
+    this.expired = true;
+  }
+
+  /**
+   * The setup signed in: load account and settings and leave for the home page or `next` (as `finish`); `false` if
+   * the account did not load (the setup's step stays). A route that came in meanwhile applies then.
+   */
+  async setupSignedIn(): Promise<boolean> {
+    this.signingIn = true;
+    this.routeWhileSigningIn = null;
+    const ok = (await this.hooks.signedIn?.()) ?? true;
+    if (ok) return true;
+    this.signingIn = false;
+    const to = this.routeWhileSigningIn;
+    this.routeWhileSigningIn = null;
+    if (to) this.route(to);
+    return false;
   }
 
   // ---- Reset password ----

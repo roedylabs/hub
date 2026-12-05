@@ -122,6 +122,14 @@ const STATES: State[] = [
     },
   },
   {
+    name: 'multi-factor required by the organization',
+    api: { 'GET auth/me': [{ body: { password_changed_at: '2026-10-20T12:00:00Z', mfa_required: true } }] },
+    prepare: async (view) => {
+      await loaded(view);
+      await view.findByText('Required by your administrator');
+    },
+  },
+  {
     name: 'removing the last app',
     prepare: async (view) => {
       await loaded(view);
