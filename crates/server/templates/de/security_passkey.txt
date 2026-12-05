@@ -1,0 +1,16 @@
+{% extends "de/layout.txt" %}
+{%- block body -%}
+Hallo{% if let Some(first) = v.first %} {{ first }}{% endif %},
+
+{% if t.added %}zu Ihrem Konto {{ f.to }} wurde der Passkey „{{ t.passkey }}“ hinzugefügt. Mit ihm melden Sie sich ohne Passwort an.{% else %}von Ihrem Konto {{ f.to }} wurde der Passkey „{{ t.passkey }}“ entfernt. Mit ihm ist keine Anmeldung mehr möglich.{% endif %}
+
+Passkey: {{ t.passkey }}
+Zeitpunkt: {{ v.when }}
+Gerät: {{ v.device }}
+{{ v.loc_key }}: {{ v.loc_value }}
+
+Waren Sie das nicht? Ändern Sie sofort Ihr Passwort, melden Sie alle anderen Geräte ab und entfernen Sie Passkeys, die Sie nicht kennen:
+{{ v.link }}
+
+Diese Nachricht erhalten Sie bei jeder Änderung an Ihren Passkeys.
+{%- endblock %}

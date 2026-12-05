@@ -132,6 +132,34 @@ CREATE TABLE totp_devices (
 
 CREATE INDEX totp_devices_user ON totp_devices (user_id);
 
+-- Passkeys (`auth::webauthn`): discoverable WebAuthn credentials that sign
+-- in on their own. Only the public key is stored.
+CREATE TABLE passkeys (
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- The authenticator's ID of the credential (§ 5.8.3: at most 1023 bytes).
+    credential_id   BLOB NOT NULL UNIQUE
+                    CHECK (length(credential_id) BETWEEN 1 AND 1023),
+    -- Public key as COSE_Key, as the authenticator sent it.
+    public_key      BLOB NOT NULL,
+    -- COSE algorithm: ES256, EdDSA or RS256.
+    alg             INTEGER NOT NULL CHECK (alg IN (-7, -8, -257)),
+    -- Signature counter: has to go up with every sign-in unless it stays 0;
+    -- checked and set in one UPDATE.
+    sign_count      INTEGER NOT NULL DEFAULT 0 CHECK (sign_count BETWEEN 0 AND 4294967295),
+    -- Transports the browser named (JSON array), as hints for its dialog.
+    transports      TEXT NOT NULL DEFAULT '[]',
+    -- The authenticator's model (16 bytes, zero when the browser hides it).
+    aaguid          BLOB NOT NULL CHECK (length(aaguid) = 16),
+    -- Synced, e.g. in a password manager.
+    backup_eligible INTEGER NOT NULL CHECK (backup_eligible IN (0, 1)),
+    name            TEXT NOT NULL CHECK (name <> '' AND length(name) <= 64),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    last_used_at    TEXT
+) STRICT;
+
+CREATE INDEX passkeys_user ON passkeys (user_id);
+
 -- Recovery codes: ten per user, each valid once. Only a hash is stored
 -- (`auth::recovery`).
 CREATE TABLE recovery_codes (

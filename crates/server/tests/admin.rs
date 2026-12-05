@@ -386,7 +386,7 @@ async fn a_locked_admin_session_can_no_longer_act() {
 }
 
 #[tokio::test]
-async fn reset_mfa_removes_apps_and_codes() {
+async fn reset_mfa_removes_apps_codes_and_passkeys() {
     let t = team().await;
     let path = format!("/users/{}/reset-mfa", t.user_id);
     let reply = t.admin(Method::POST, &path, None).await;
@@ -402,6 +402,12 @@ async fn reset_mfa_removes_apps_and_codes() {
             conn.execute(
                 "INSERT INTO recovery_codes (user_id, code_hash) VALUES (?1, zeroblob(32))",
                 [&user_id],
+            )?;
+            conn.execute(
+                "INSERT INTO passkeys (id, user_id, credential_id, public_key, alg, aaguid, \
+                                       backup_eligible, name) \
+                 VALUES ('p1', ?1, x'01', x'02', -7, zeroblob(16), 1, 'Phone')",
+                [&user_id],
             )
         })
         .await;
@@ -410,6 +416,7 @@ async fn reset_mfa_removes_apps_and_codes() {
     assert_eq!(reply.json()["user"]["mfa"], false);
     assert_eq!(t.env.count("totp_devices").await, 0);
     assert_eq!(t.env.count("recovery_codes").await, 0);
+    assert_eq!(t.env.count("passkeys").await, 0);
     // The session stays; the password alone signs in now.
     let session = t.env.as_user(&t.user, Method::GET, "/session", None).await;
     assert_eq!(session.status, StatusCode::OK);
@@ -417,6 +424,7 @@ async fn reset_mfa_removes_apps_and_codes() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let rows = audit_rows(&t.env, "users.mfa_reset").await;
     assert!(rows[0].1.contains(r#""devices":2"#), "{}", rows[0].1);
+    assert!(rows[0].1.contains(r#""passkeys":1"#), "{}", rows[0].1);
 }
 
 #[tokio::test]

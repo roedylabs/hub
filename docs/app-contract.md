@@ -324,7 +324,7 @@ Claims:
 | `app_role` | string | The user's role in this app, an `id` from the app's manifest |
 | `locale` | string | The user's language, `en` or `de` |
 | `sid` | string | ID of the hub session (ULID); not secret |
-| `auth_time` | number | When the user last entered their password (and second factor) in this session, Unix seconds |
+| `auth_time` | number | When the user last signed in fully in this session – password (and second factor) or a passkey –, Unix seconds |
 | `iat` | number | Issued at, Unix seconds |
 | `exp` | number | Expires, Unix seconds; `exp - iat` ≤ 60 |
 
@@ -419,7 +419,7 @@ For an action that needs proof of a recent sign-in (such as deleting data
 irreversibly), the app compares `auth_time` with the current time. If it is
 too old (the app's choice, e.g. 10 minutes), it navigates to
 `/login?reauth=1&next=…`; the hub asks for the password and the second factor
-again and returns with a new `auth_time`. While the session is still valid,
+(or a passkey) again and returns with a new `auth_time`. While the session is still valid,
 it stays the same, with the same `sid`; if it ended in the meantime (expired,
 revoked), the sign-in starts a new session with a new `sid`.
 

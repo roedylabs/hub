@@ -156,8 +156,9 @@ fn describe(reset: &Reset) -> String {
         (Secret::Link(_), None) => {}
     }
     out.push_str(&format!(
-        "Authenticator apps removed: {}, sessions ended: {}{}.\n",
+        "Authenticator apps removed: {}, passkeys removed: {}, sessions ended: {}{}.\n",
         reset.devices,
+        reset.passkeys,
         reset.sessions,
         if reset.unlocked {
             ", account unlocked"

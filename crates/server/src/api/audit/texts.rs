@@ -204,13 +204,18 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         "auth.login" | "auth.reauth" if p.text("method") == Some("recovery") => {
             Line::new("ti-lifebuoy", act(Some("recovery"), &[]))
         }
+        "auth.login" | "auth.reauth" if p.text("method") == Some("passkey") => {
+            Line::new("ti-fingerprint", act(Some("passkey"), &[]))
+        }
         "auth.login" => plain("ti-login"),
         "auth.reauth" => plain("ti-shield-check"),
         "auth.login_failed" => Line::new(
             "ti-alert-triangle",
             act(
                 match p.text("reason") {
-                    Some(reason @ ("locked" | "password" | "totp" | "recovery")) => Some(reason),
+                    Some(reason @ ("locked" | "password" | "totp" | "recovery" | "passkey")) => {
+                        Some(reason)
+                    }
                     _ => None,
                 },
                 &[],
@@ -236,6 +241,8 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         "settings.change" => plain("ti-settings"),
         "auth.totp_add" => with("ti-shield-plus", "name", &p.text("name")?),
         "auth.totp_remove" => with("ti-shield-minus", "name", &p.text("name")?),
+        "auth.passkey_add" => with("ti-fingerprint", "name", &p.text("name")?),
+        "auth.passkey_remove" => with("ti-fingerprint-off", "name", &p.text("name")?),
         // Users
         "users.invite" => Line::new(
             "ti-user-plus",
@@ -451,7 +458,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 76] = {
+    const ACTIONS: [(&str, Category); 78] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -471,6 +478,8 @@ mod tests {
             ("auth.sessions_revoke", Login),
             ("auth.totp_add", Login),
             ("auth.totp_remove", Login),
+            ("auth.passkey_add", Login),
+            ("auth.passkey_remove", Login),
             ("auth.avatar_change", Login),
             ("auth.avatar_remove", Login),
             ("settings.change", Settings),
@@ -580,6 +589,24 @@ mod tests {
                 Login,
                 json!({ "method": "totp" }),
                 " confirmed their sign-in",
+            ),
+            (
+                "auth.login",
+                Login,
+                json!({ "method": "passkey", "passkey": "Pixel" }),
+                " signed in with a passkey",
+            ),
+            (
+                "auth.login_failed",
+                Login,
+                json!({ "reason": "passkey" }),
+                ": Sign-in denied, passkey not accepted",
+            ),
+            (
+                "auth.passkey_remove",
+                Login,
+                json!({ "name": "Pixel" }),
+                " removed the passkey “Pixel”",
             ),
             (
                 "auth.login_failed",

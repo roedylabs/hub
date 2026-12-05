@@ -1,0 +1,18 @@
+Hi Max,
+
+A passkey “Google Password Manager” was added to your account max@example.net. It signs in without a password.
+
+Passkey: Google Password Manager
+Time: Today, 15:57
+Device: Safari on iPhone
+IP address: 198.51.x.x
+
+Wasn’t this you? Change your password right away, sign out all other devices, and remove passkeys you don’t know:
+https://hub.example.com/settings/security
+
+You receive this message whenever your passkeys change.
+
+--
+Example Ltd · support@example.com
+Legal notice: https://example.com/imprint
+Privacy policy: https://example.com/privacy

@@ -205,12 +205,19 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// The state of a check at `password_changed_at`, for tests.
-    #[cfg(test)]
+    /// The state of a check at `password_changed_at`: kept apart from the
+    /// request that checked (passkeys between options and answer), and for
+    /// tests.
     pub(crate) fn at(password_changed_at: &str) -> Self {
         Self {
             password_changed_at: password_changed_at.to_owned(),
         }
+    }
+
+    /// `password_changed_at` at the check, to keep it with a passkey's
+    /// challenge.
+    pub fn password_changed_at(&self) -> &str {
+        &self.password_changed_at
     }
 
     /// Whether the session still exists, the account is active and the
