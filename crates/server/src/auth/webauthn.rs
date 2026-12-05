@@ -1097,12 +1097,12 @@ pub(crate) mod tests {
             "type": "public-key",
             "response": {
                 "clientDataJSON": encode(&client),
-                "attestationObject": encode(&object),
                 "transports": ["usb", "internal", "carrier-pigeon", "usb"],
             },
             "clientExtensionResults": { "credProps": { "rk": true } },
             "authenticatorAttachment": "platform",
         });
+        json["response"]["attestationObject"] = Value::String(encode(&object));
         let parsed: RegistrationJson = serde_json::from_value(json.clone()).unwrap();
         let answer = parsed.check(&rp).unwrap();
         assert_eq!(answer.client.challenge(), b"c");
