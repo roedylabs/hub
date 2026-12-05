@@ -30,6 +30,7 @@ function hooks() {
     leave: vi.fn(),
     expired: vi.fn(),
     signedIn: vi.fn(() => Promise.resolve(true)),
+    signOut: vi.fn(),
   } satisfies MfaSetupHooks;
 }
 
@@ -77,6 +78,7 @@ describe('MfaSetupFlow', () => {
     const { flow, calls } = await atCodes(h);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([setup, verify]);
     expect(calls[1]?.body).toEqual({ id: 'k1', name: 'iPhone', code: '123456' });
+    expect(h.signOut).not.toHaveBeenCalled();
     expect(flow.codes).toEqual(CODES);
     expect(h.entered).toHaveBeenLastCalledWith(5, 'heading');
     // The app's name stays in this tab.
@@ -95,6 +97,24 @@ describe('MfaSetupFlow', () => {
     expect(again.flow.canBack).toBe(true);
     again.flow.back();
     expect(again.h.leave).toHaveBeenCalledOnce();
+  });
+
+  it('takes the sign-in’s account for the codes’ download', () => {
+    mockApi({ [setup]: [{ body: KEY }] });
+    expect(new MfaSetupFlow(hooks(), 'max@example.net').email).toBe('max@example.net');
+  });
+
+  it('signs out again when the app is confirmed after the sign-in was left', async () => {
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const { flow, h } = await started({ [verify]: [() => reply.promise] });
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.loading).toBe(true));
+    flow.dispose();
+    reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
+    await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
+    expect(flow.step).toBe(4);
+    expect(flow.codes).toEqual([]);
   });
 
   it('shows a wrong code with the attempts left, and asks for a new key when the server has none', async () => {

@@ -85,6 +85,19 @@
     }
     hadCodes = has;
   });
+  // An app's removal closed by the page itself (required meanwhile, `409 mfa_required`): its Remove control takes the
+  // focus the closed form had, unless the user moved on already.
+  let removing: string | null = null;
+  $effect(() => {
+    const target = s.totpMode === 'off' ? s.totpTarget : null;
+    const closed = removing;
+    removing = target;
+    if (!closed || target) return;
+    void tick().then(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) document.getElementById(`st-b-rm-${closed}`)?.focus();
+    });
+  });
   // Clock for "Last used …", the devices and the activity while the page is open.
   let now = $state(Date.now());
   onMount(() => {

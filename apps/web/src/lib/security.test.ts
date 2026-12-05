@@ -586,6 +586,20 @@ describe('Authenticator apps', () => {
     expect(p.mfaRequired).toBe(true);
   });
 
+  it('closes the last app’s removal when the organization requires multi-factor meanwhile; another app’s stays', async () => {
+    const required = { body: { ...ME, mfa_required: true } };
+    const { p } = await loaded({ 'GET auth/me': [{ body: ME }, required] }, { ...MFA, devices: [IPHONE] });
+    p.askRemove('t1');
+    p.setTPw('Secret-123');
+    await p.load();
+    expect([p.mfaRequired, p.totpMode, p.totpTarget, p.tPw]).toEqual([true, null, null, '']);
+
+    const { p: two } = await loaded({ 'GET auth/me': [{ body: ME }, required] });
+    two.askRemove('t1');
+    await two.load();
+    expect([two.mfaRequired, two.totpMode, two.totpTarget]).toEqual([true, 'off', 't1']);
+  });
+
   it('a late answer neither closes nor locks the prompt opened in the meantime', async () => {
     const answer = later();
     const after: MfaOverview = {

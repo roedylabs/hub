@@ -241,6 +241,24 @@ describe('Security page', () => {
     expect(within(card).getAllByText('Add authenticator app').length).toBeGreaterThan(0);
   });
 
+  it('a 409 for the last app closes its removal and gives the greyed-out Remove the focus', async () => {
+    const me = { password_changed_at: '2026-10-20T12:00:00Z' };
+    const view = renderPage({
+      'DELETE auth/totp/devices/t1': [{ status: 409, body: { error: 'mfa_required' } }],
+      'GET auth/me': [{ body: me }, { body: { ...me, mfa_required: true } }],
+    });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Remove “iPhone”' }));
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'One-time code', '123456');
+    const confirm = view.getByRole('button', { name: 'Remove' });
+    confirm.focus();
+    await fireEvent.click(confirm);
+    const remove = await view.findByRole('button', { name: 'The last app can’t be removed: multi-factor is required' });
+    expect(view.queryByLabelText('Current password')).toBeNull();
+    await vi.waitFor(() => expect(remove).toHaveFocus());
+  });
+
   it('generates new recovery codes in their tile', async () => {
     const view = renderPage({
       'POST auth/recovery-codes': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],

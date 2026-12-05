@@ -598,6 +598,41 @@ describe('OrgPage security', () => {
     expect(p.mfa).toBe('all');
   });
 
+  it('brings back what the server last confirmed when the newest of several saves fails', async () => {
+    const p = await loaded();
+    mockApi({
+      'PUT admin/org/security': [
+        { status: 500, body: { error: 'internal' } },
+        { status: 500, body: { error: 'internal' } },
+      ],
+    });
+    await Promise.all([p.setMfa('admins'), p.setMfa('all')]);
+    expect(p.mfa).toBe('none');
+
+    mockApi({ 'PUT admin/org/security': [{ body: {} }, { status: 500, body: { error: 'internal' } }] });
+    await Promise.all([p.setMfa('admins'), p.setMfa('all')]);
+    expect(p.mfa).toBe('admins');
+  });
+
+  it('a page opened while a save is on its way reads the choice after it', async () => {
+    const p = await loaded();
+    const save = later();
+    const api = mockApi({
+      'PUT admin/org/security': [save.reply],
+      'GET admin/org': [{ body: ORG0 }],
+      'GET admin/org/security': [{ body: { mfa_required: 'all' } }],
+    });
+    const saving = p.setMfa('all');
+    p.dispose();
+    const next = new OrgPage(ctx);
+    await next.load();
+    expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['PUT admin/org/security', 'GET admin/org']);
+    save.answer({ body: {} });
+    await saving;
+    await vi.waitFor(() => expect(next.mfa).toBe('all'));
+    expect(api.calls.at(-1)).toMatchObject({ method: 'GET', path: 'admin/org/security' });
+  });
+
   it('shows no choice until it has loaded; a failed load says so, a lost session reloads the account', async () => {
     mockApi({
       'GET admin/org': [{ body: ORG0 }],

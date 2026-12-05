@@ -55,6 +55,8 @@ export interface MfaSetupHooks extends WizardHooks {
    * not signed in afterwards.
    */
   signedIn?: () => Promise<boolean>;
+  /** The app was confirmed after the sign-in was left: the session the server just created no longer applies. */
+  signOut?: () => void;
 }
 
 /** Key in `sessionStorage` (prefix `roedy.hub.mfa.`): the app's name. */
@@ -107,10 +109,12 @@ export class MfaSetupFlow extends WizardFlow {
 
   declare readonly hooks: MfaSetupHooks;
 
-  constructor(hooks: MfaSetupHooks = {}) {
+  /** `account`: the sign-in's address or name, the account line of the recovery codes' download. */
+  constructor(hooks: MfaSetupHooks = {}, account = '') {
     super(hooks, SESSION);
     this.step = 4;
     this.app = SESSION.read('app') ?? '';
+    this.email = account;
   }
 
   override get total(): number {
@@ -156,14 +160,19 @@ export class MfaSetupFlow extends WizardFlow {
     return api('POST', 'auth/totp/setup', undefined, { signal: AbortSignal.timeout(SETUP_REQUEST_MS) });
   }
 
-  /** Adds the app and signs in: the session exists from here on, the recovery codes come with it. */
-  protected override verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
-    return api(
+  /**
+   * Adds the app and signs in: the session exists from here on, the recovery codes come with it. Answered after the
+   * sign-in was left (another view of the page, the page itself): signed out again, nothing created stays behind.
+   */
+  protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
+    const res = await api<{ recovery_codes: string[] }>(
       'POST',
       'auth/totp/setup/verify',
       { id: this.keyNow?.id ?? '', name, code },
       { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
     );
+    if (this.gone) this.hooks.signOut?.();
+    return res;
   }
 
   // ---- Recovery codes ----

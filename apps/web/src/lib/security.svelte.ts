@@ -272,6 +272,8 @@ export class SecurityPage {
       this.placeSources = placeSources(list.place_sources);
       this.changedAt = me.password_changed_at ?? null;
       this.mfaRequired = me.mfa_required === true;
+      // Required meanwhile while the last app's removal is being confirmed: it can no longer be removed.
+      if (this.mfaRequired && this.totpMode === 'off' && this.devices.length === 1) this.cancelTotp();
       this.status = 'ready';
       void this.#loadActivity();
     } catch (error) {

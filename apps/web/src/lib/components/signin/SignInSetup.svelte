@@ -12,7 +12,7 @@
   "Required: authenticator app" and "Required: recovery codes".
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { ui } from '@roedy/ui';
   import StepCodes from '#lib/components/setup/StepCodes.svelte';
   import StepMfa from '#lib/components/setup/StepMfa.svelte';
@@ -40,28 +40,33 @@
   /** Pending focus timer of an entered step (see `focusLater`); cleared when the step goes. */
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const flow = new MfaSetupFlow({
-    fail: (field) => {
-      void tick().then(() => {
-        shake(targets.get('card'), targets.get('tile'));
-        if (field) focus(field, false);
-      });
+  const flow = new MfaSetupFlow(
+    {
+      fail: (field) => {
+        void tick().then(() => {
+          shake(targets.get('card'), targets.get('tile'));
+          if (field) focus(field, false);
+        });
+      },
+      focus: (field) => focus(field, false),
+      entered: (_step, target) => {
+        if (!target) return;
+        // Only while nobody has chosen a field of the card in the meantime (fast typing, autofill).
+        const before = document.activeElement;
+        focusLater(target, (now) => now === before || !targets.get('card')?.contains(now));
+      },
+      // Same step: only while no control has the focus (the heading, the page; not after a Tab to Back meanwhile).
+      refocus: (target) => focusLater(target, (now) => !now?.closest(CONTROLS)),
+      error: (text) => ui.toasts.error(text),
+      offline: () => offline(),
+      leave: () => login.leaveSetup(),
+      expired: () => login.setupExpired(),
+      signedIn: () => login.setupSignedIn(),
+      signOut: () => login.hooks.signOut?.(),
     },
-    focus: (field) => focus(field, false),
-    entered: (_step, target) => {
-      if (!target) return;
-      // Only while nobody has chosen a field of the card in the meantime (fast typing, autofill).
-      const before = document.activeElement;
-      focusLater(target, (now) => now === before || !targets.get('card')?.contains(now));
-    },
-    // Same step: only while no control has the focus (the heading, the page; not after a Tab to Back meanwhile).
-    refocus: (target) => focusLater(target, (now) => !now?.closest(CONTROLS)),
-    error: (text) => ui.toasts.error(text),
-    offline: () => offline(),
-    leave: () => login.leaveSetup(),
-    expired: () => login.setupExpired(),
-    signedIn: () => login.setupSignedIn(),
-  });
+    // The account the password was for: it stays the same while this step is open.
+    untrack(() => login.ident.trim()),
+  );
 
   /** Focuses `target` 40 ms from now if `may` still allows it; the latest request wins. */
   function focusLater(target: Focus, may: (now: Element | null) => boolean) {

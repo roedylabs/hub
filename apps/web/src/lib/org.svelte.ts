@@ -244,6 +244,8 @@ export class OrgPage {
   #seq = 0;
   /** Counts loads and changes of the security choice: only the newest decides what is shown. */
   #mfaSeq = 0;
+  /** The choice the server last confirmed (loaded or saved): what a failed save brings back. */
+  #mfaSaved: MfaRequired | null = null;
   #disposed = false;
 
   constructor(ctx: Pick<OrgContext, 'scrollTo'>) {
@@ -271,12 +273,17 @@ export class OrgPage {
     }
   }
 
-  /** `GET admin/org/security`; an error other than a lost session shows a toast (the choice stays hidden). */
+  /**
+   * `GET admin/org/security`, behind the saves still on their way (also those of a page left meanwhile), so it reads
+   * what they stored; an error other than a lost session shows a toast (the choice stays hidden).
+   */
   async #loadSecurity(): Promise<void> {
     const seq = ++this.#mfaSeq;
     try {
-      const res = await api<{ mfa_required: MfaRequired }>('GET', 'admin/org/security');
-      if (seq === this.#mfaSeq && !this.#disposed) this.mfa = res.mfa_required;
+      const res = await securitySaves(() => api<{ mfa_required: MfaRequired }>('GET', 'admin/org/security'));
+      if (seq !== this.#mfaSeq || this.#disposed) return;
+      this.mfa = res.mfa_required;
+      this.#mfaSaved = res.mfa_required;
     } catch (error) {
       if (seq !== this.#mfaSeq || this.#disposed || lostAccess(error)) return;
       ui.toasts.error(failText(error, m.org_security_failed()));
@@ -285,18 +292,19 @@ export class OrgPage {
 
   /**
    * A choice under Security: shown at once and saved (`PUT admin/org/security`, one after another). "Changes saved"
-   * confirms it; if it fails, the choice before comes back (unless another one was made meanwhile) with the error.
+   * confirms it; if the newest one fails, the choice the server last confirmed comes back with the error (several
+   * failed in a row: the one before all of them).
    */
   async setMfa(value: MfaRequired): Promise<void> {
-    const before = this.mfa;
-    if (before === null || value === before) return;
+    if (this.mfa === null || value === this.mfa) return;
     const seq = ++this.#mfaSeq;
     this.mfa = value;
     try {
       await securitySaves(() => api('PUT', 'admin/org/security', { mfa_required: value }));
+      this.#mfaSaved = value;
       ui.toasts.show(m.org_saved());
     } catch (error) {
-      if (seq === this.#mfaSeq && !this.#disposed) this.mfa = before;
+      if (seq === this.#mfaSeq && !this.#disposed) this.mfa = this.#mfaSaved;
       if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
     }
   }
