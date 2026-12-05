@@ -28,8 +28,7 @@ pub use claims::{Event, Identity};
 pub use jwks::{Jwk, Jwks};
 pub use jws::{Error, Expected, InvalidKey, SigningKey, verify};
 pub use manifest::{
-    Channel, Manifest, ManifestError, Notifications, Search, Stalwart, Topic, UpdateSource,
-    compare_semver,
+    Channel, Manifest, ManifestError, Notifications, Search, Topic, UpdateSource, compare_semver,
 };
 
 /// The request header with the identity (contract § 4.1).

@@ -257,7 +257,7 @@ choice!(
 choice!(
     /// Date in digits. The hub's mails spell `de` out with the month's name
     /// ("25 October 2026"), which the contract allows for running text
-    /// (§ 6.2); the others they write in digits.
+    /// (§ 6.1); the others they write in digits.
     DateFormat {
         /// "25.10.2026"
         De = "de",

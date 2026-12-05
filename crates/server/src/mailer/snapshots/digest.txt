@@ -8,9 +8,9 @@ You have 3 new notifications since your last digest.
   Alex Example invites you to Thursday, 10:00.
   https://hub.example.com/calendar/events/01JDX8
 
-* Storage almost full (Roedy Hub, 33 hours ago)
-  alex@example.com is 92% full.
-  https://hub.example.com/settings/accounts/01JDX7
+* Mia Example accepted the invitation (Roedy Hub, 33 hours ago)
+  mia@example.com can sign in now.
+  https://hub.example.com/admin/users
 
 Open Roedy Hub:
 https://hub.example.com/

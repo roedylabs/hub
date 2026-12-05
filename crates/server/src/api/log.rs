@@ -6,11 +6,11 @@
 //!   when there are more). The web app filters and counts in the browser.
 //!
 //! Each entry: `id`, `at`, the `action` key, its category `cat` – `in`
-//! (sign-ins), `sec` (security), `prof` (profile), `acc` (email accounts),
-//! `set` (settings) –, the details the text needs (never codes, tokens or
-//! passwords), the device (`key`, `label`, `kind`) and place of the request,
-//! the shortened IP address, `bad` for a blocked sign-in and `unknown` for a
-//! device that never got into the account in that time.
+//! (sign-ins), `sec` (security), `prof` (profile), `set` (settings) –, the
+//! details the text needs (never codes, tokens or passwords), the device
+//! (`key`, `label`, `kind`) and place of the request, the shortened IP
+//! address, `bad` for a blocked sign-in and `unknown` for a device that
+//! never got into the account in that time.
 //!
 //! What an administrator did to the account (role, lock, unlock, reset of
 //! the second factor) shows with `by_admin` and without the administrator's
@@ -55,7 +55,6 @@ fn category(action: &str) -> &'static str {
         | "auth.email_change_discard"
         | "users.invite_accept" => "prof",
         "settings.change" => "set",
-        a if a.starts_with("stalwart.account_") => "acc",
         _ => "sec",
     }
 }
@@ -69,7 +68,6 @@ const DETAIL_KEYS: &[&str] = &[
     "sessions_ended",
     "keys",
     "role",
-    "address",
     "device",
 ];
 
@@ -105,19 +103,13 @@ pub fn entries_json(rows: &[OwnRow], user_id: &str, lang: Language) -> Vec<Value
     // are known (a session may be older than the log reaches back).
     let known: HashSet<String> = rows
         .iter()
-        .filter(|row| {
-            row.action != "auth.login_failed"
-                && !row.action.starts_with("users.")
-                && row.action != "stalwart.account_needs_sign_in"
-        })
+        .filter(|row| row.action != "auth.login_failed" && !row.action.starts_with("users."))
         .filter_map(|row| device_of(row.user_agent.as_deref(), lang).map(|(key, _)| key))
         .collect();
     rows.iter()
         .map(|row| {
             let by_admin = row.action.starts_with("users.") && row.actor_id.as_deref() != Some(user_id);
-            let system = row.action == "stalwart.account_needs_sign_in";
-            let hidden = by_admin || system;
-            let device = if hidden { None } else { device_of(row.user_agent.as_deref(), lang) };
+            let device = if by_admin { None } else { device_of(row.user_agent.as_deref(), lang) };
             let bad = row.action == "auth.login_failed";
             let unknown = device.as_ref().is_some_and(|(key, _)| !known.contains(key));
             json!({
@@ -127,8 +119,8 @@ pub fn entries_json(rows: &[OwnRow], user_id: &str, lang: Language) -> Vec<Value
                 "cat": category(&row.action),
                 "details": details_of(row),
                 "device": device.map(|(_, json)| json),
-                "place": if hidden { None } else { row.place.as_ref().map(|place| place.name(lang)) },
-                "ip": if hidden { None } else { row.ip.as_deref().and_then(|ip| ip.parse().ok()).map(short_ip) },
+                "place": if by_admin { None } else { row.place.as_ref().map(|place| place.name(lang)) },
+                "ip": if by_admin { None } else { row.ip.as_deref().and_then(|ip| ip.parse().ok()).map(short_ip) },
                 "by_admin": by_admin,
                 "bad": bad,
                 "unknown": unknown,
@@ -184,7 +176,6 @@ mod tests {
         assert_eq!(category("users.mfa_reset"), "sec");
         assert_eq!(category("auth.email_change_confirm"), "prof");
         assert_eq!(category("settings.change"), "set");
-        assert_eq!(category("stalwart.account_add"), "acc");
     }
 
     #[test]

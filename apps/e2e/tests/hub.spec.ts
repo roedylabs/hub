@@ -213,7 +213,7 @@ test('the search in the header finds the example’s notes through its own searc
   await state(page, 'Hello, Alex', 'home page before the search');
   const field = page.getByRole('combobox', { name: 'Search' });
   await field.click();
-  // The example answers the search (manifest `search`, contract § 7.3); the hub lists it as a scope.
+  // The example answers the search (manifest `search`, contract § 7.2); the hub lists it as a scope.
   await expect(page.getByRole('radio', { name: 'Example' })).toBeVisible();
   await field.fill('quarterly');
   const hit = page.getByRole('option', { name: /Quarterly figures/ });

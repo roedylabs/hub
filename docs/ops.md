@@ -31,9 +31,7 @@ own still works with `ROEDY_TLS=off` ([Behind your own proxy](#behind-your-own-p
   certificate ([TLS](#tls)). Nothing else may use these ports on the host. The hub needs the root `/` of its origin;
   the apps live under `/<slug>/` of the same origin, a sub-path for the hub does not work.
 - **Outgoing connections:** HTTPS to the Stalwart server of the system mails (Administration › Email: its address, the
-  email address of the hub's own account there and an app password of it), to the Stalwart servers of the registry
-  ([Stalwart servers](#stalwart-servers): users' accounts and tokens, the daily diagnosis), to other Stalwart servers
-  when users may connect accounts there, and whatever the apps need. For the [update check](#update-check) (on by default, off with
+  email address of the hub's own account there and an app password of it) and whatever the apps need. For the [update check](#update-check) (on by default, off with
   `ROEDY_UPDATE_CHECK=off`): HTTPS to `api.github.com` and to the release feeds the apps name. With
   `ROEDY_GEOIP=country` or `city` ([Places from GeoIP](#places-from-geoip), off by default): HTTPS to
   `download.db-ip.com`.
@@ -217,10 +215,9 @@ is running (`docker compose ps`), switch the app on in Administration › Apps a
 hub checks its health from then on, not while it is off. The hub has no Docker socket and never starts or stops containers itself.
 
 While an app is switched off, its internal API keeps working, so that its container can start, send its manifest and
-catch up on events; only access tokens for users' Stalwart accounts are refused (`503 app_disabled`), so a switched-off
-app does no work in their mail, calendars and contacts. Events that wait longer than 30 days are deleted: the app then
-catches up with `410` and reconciles when it is switched on again
-([app contract › Catching up](app-contract.md#103-catching-up)). Removing an app (Administration › Apps › Remove app)
+catch up on events; only new notifications are refused (`503 app_disabled`), so a switched-off app does not reach the
+users on the bell. Events that wait longer than 30 days are deleted: the app then catches up with `410` and reconciles
+when it is switched on again ([app contract › Catching up](app-contract.md#103-catching-up)). Removing an app (Administration › Apps › Remove app)
 is different: it ends the pairing and everyone's access and deletes its events.
 
 ## Maintenance mode and banner
@@ -260,31 +257,6 @@ Both appear in the apps through the notice bar of the hub's frame
 ([app contract › The hub's frame](app-contract.md#55-the-hubs-frame)); an app that does not place
 `<roedy-notice-bar>` on its pages shows neither, but maintenance mode still keeps its users out.
 
-## Stalwart servers
-
-The hub keeps the Stalwart servers the apps (Mail, Calendar, Contacts) work with, and every user's accounts on them:
-a user signs in at a server once, and every app uses that account. The browser talks JMAP directly to Stalwart, so
-the servers must be reachable from the users' browsers at their public address.
-
-- **Registry:** an administrator adds a server under Administration › Stalwart servers with its address
-  (`https://mail.example.com`, the origin only) and the domains of its addresses. Users connect their accounts under
-  Settings › Email accounts; the server is
-  suggested by the domain of their address. Apps send users without an account to "No account yet"
-  (`/settings/no-account`).
-- **OAuth client:** the hub signs users in with an OAuth client of its own per server, a confidential client whose
-  secret stays in the hub, encrypted with the instance key. Easiest by registration (DCR) with the user name and an
-  app password of a Stalwart administrator that may create OAuth clients; they are used for this one request and not
-  stored. By hand: create a client in Stalwart with the redirect URI `<ROEDY_PUBLIC_URL>/oauth/callback`, the scopes
-  Mail, Contacts and Calendars, and the grant types Authorization Code and Refresh Token, and enter its ID (and secret).
-- **Diagnosis:** the hub checks every server daily and on "Test connection": the JMAP session, CORS for the hub's
-  origin (Stalwart's "Permissive CORS", or at least the hub's origin with `Authorization` and `Content-Type`) and the
-  OAuth metadata of Stalwart v1.
-- **Custom servers:** off by default. When an administrator allows them, users can connect accounts on other servers
-  with an access token (API key) they created there; the hub then connects only to public addresses.
-- **Tokens:** refresh tokens never leave the hub; browsers and the apps' backends get access tokens with Stalwart's
-  lifetime. Removing an account or a user revokes the grant at Stalwart. A new instance key makes the stored tokens
-  and client secrets unreadable: register each server's client again, and users sign in to their accounts again.
-
 ## Notifications by email and push
 
 Users choose per topic under Settings › Notifications whether a notification of the hub or an app reaches the bell,
@@ -299,7 +271,7 @@ email" there checks that mails reach them. Nothing to configure:
   `web.push.apple.com`): the hub sends each message, encrypted for the browser (RFC 8291), signed with its VAPID key
   (RFC 8292), which it creates on first use and keeps encrypted with the [instance key](#instance-key) in the database;
   the push services see the server's IP address, when it sends and how much, not the content. The addresses come from
-  the browsers: the hub only connects to public addresses (as for custom Stalwart servers), never through a proxy,
+  the browsers: the hub only connects to public addresses, never through a proxy,
   and logs only the push service's host, never a browser's address. A browser's subscription ends with its session
   (signing out, revoked, expired) and when its push service no longer knows it; the browser registers again on the
   next sign-in of the same account. Push goes out right away (quiet hours hold it back, except security notices); a
@@ -515,8 +487,8 @@ new ACME account and certificate. There is no command to change the key.
 
 ## Backup and restore
 
-The hub backs up its own database under Administration › Maintenance › Backups: users and their settings, factors
-and Stalwart accounts, invitations, apps and access, organization, branding, banner, notifications and the audit log
+The hub backs up its own database under Administration › Maintenance › Backups: users and their settings and factors,
+invitations, apps and access, organization, branding, banner, notifications and the audit log
 – everything in `roedy.sqlite3`. Never the instance key: a backup only restores with the same key, and whoever holds
 a backup cannot read the secrets in it ([Instance key](#instance-key)). Nor the GeoIP database: with
 `ROEDY_GEOIP=country` or `city` the hub downloads it again, but an own file (`ROEDY_GEOIP_DB`) you back up or
@@ -549,9 +521,8 @@ then nothing changes. Afterwards:
   administrator who restored, if their account is active in the backup; links from mails (password reset, email
   change) end, invitations and pairing codes stay only if they still exist.
 - Kept from the running installation: the audit log (with the restore as its newest entry), maintenance mode and the
-  backup schedule, the signing keys and the TLS account and certificate, the pairing of apps that exist in both
-  (the running app has the newer secret) and the Stalwart tokens of accounts that exist in both (the server rotated
-  them since). A user deleted since the backup stays deleted, and a user created since then counts as deleted for
+  backup schedule, the signing keys and the TLS account and certificate and the pairing of apps that exist in both
+  (the running app has the newer secret). A user deleted since the backup stays deleted, and a user created since then counts as deleted for
   the apps (`410 user_deleted`); an app paired since the backup has to pair again.
 - Each paired app's event stream jumps past the highest number given out (also to an app removed since) and
   continues with `hub.restored`, followed by `session.revoked` for every session the restore ended whose user still

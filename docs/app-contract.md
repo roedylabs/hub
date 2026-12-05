@@ -58,11 +58,6 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
   never published.
 - **The hub decides who may use an app; the app decides what they may do in
   it,** based on `app_role` ([§ 11](#11-access-and-roles)).
-- **Stalwart access tokens are reachable from every app's pages.** Script in
-  any app on the origin can fetch an access token for the signed-in user's
-  Stalwart accounts ([§ 6.1](#61-stalwart-accounts)) and read and change
-  their mail, calendars and contacts with it, as long as the token lives.
-  Refresh tokens and client secrets never leave the hub.
 
 ## 3. Routing
 
@@ -199,7 +194,7 @@ The hub itself uses the namespace `hub` (`roedy.hub.`; its session cookie
 `__Host-roedy_hub_session` lies outside every app's namespace). Apps MAY
 read `localStorage["roedy.hub.prefs"]` – the user's shared settings as a JSON
 object with the fields of `prefs` in `GET /api/v1/session`
-([§ 6.2](#62-shared-settings)) – to apply them before their first request, and
+([§ 6.1](#61-shared-settings)) – to apply them before their first request, and
 follow its `storage` events to apply a change the user makes in another tab.
 The hub writes it whenever a setting changes. Any field may be missing or
 hold a value the app does not know; the app then keeps its default. After
@@ -214,7 +209,7 @@ Apps MUST NOT write any key outside their namespace.
 **The hub's service worker.** For web push the hub registers its own
 service worker, `/service-worker.js` with the scope `/`, once the user turns
 push on for a browser (Settings › Notifications). It shows the notifications
-of the hub and of every app ([§ 7.2](#72-notifications-for-a-user)) and opens
+of the hub and of every app ([§ 7.1](#71-notifications-for-a-user)) and opens
 their link on a click; apps do not subscribe to push for hub notifications
 themselves. It has **no `fetch` handler** and does not claim open pages: an
 app's requests never reach it. An app's own worker under `/<slug>/` is the
@@ -245,11 +240,9 @@ app is switched off:
   switcher do as well. Its icon stays available.
 - **Internal API:** keeps working ([§ 7](#7-internal-api)), so that the app's
   container can start cleanly, send its manifest, catch up on events and read
-  users – except access tokens for users' Stalwart accounts
-  ([§ 7.1](#71-stalwart-accounts-for-the-apps-backend)) and new
-  notifications ([§ 7.2](#72-notifications-for-a-user)), which get `503
-  app_disabled`: a switched-off app does no work in the users' mail,
-  calendars and contacts and does not reach them on the bell.
+  users – except new notifications ([§ 7.1](#71-notifications-for-a-user)),
+  which get `503 app_disabled`: a switched-off app does not reach the users
+  on the bell.
 - **Events** are still written for the app but not delivered
   ([§ 10.1](#101-delivery)); the health check pauses ([§ 9](#9-pairing)).
 - Its pairing, secret, access entries and roles stay. Switching it on again
@@ -459,18 +452,8 @@ frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
 | Name, email address, profile picture | `/settings/profile` |
 | Password, two-factor authentication, signed-in devices | `/settings/security` |
 | Which notifications come where, quiet hours, pause | `/settings/notifications` |
-| Stalwart accounts: add, sign in again, colour, default, remove | `/settings/accounts` |
-| Connect a Stalwart account (the user has none yet) | `/settings/no-account?next=<path, URL-encoded>` |
 | Administration (only for `role` = `admin`) | `/admin` |
 | Access to this app (only for `role` = `admin`) | `/admin/apps/<slug>` |
-
-An app that needs a Stalwart account ([§ 6.1](#61-stalwart-accounts)) and
-gets an empty list sends the user to `/settings/no-account?next=…` with the
-current page, checked like the sign-in's `next` ([§ 5.1](#51-not-signed-in)).
-The hub explains what is missing, lets the user connect an account – after
-the sign-in at the server the browser comes back to `next` – and goes on to
-`next` at once for a user who has an account by now. For an account in
-`state` `needs_sign_in` the app links to `/settings/accounts`.
 
 ### 5.5 The hub's frame
 
@@ -569,7 +552,7 @@ text wraps below the title.
 #### Notification bell: `<roedy-notification-bell>`
 
 A 40 × 40 px button with the number of the user's unread notifications
-([§ 6.3](#63-notifications)) that opens a panel: the title with the number
+([§ 6.2](#62-notifications)) that opens a panel: the title with the number
 of new ones, "Mark all as read", a link to Settings › Notifications
 (`/settings/notifications`), and the notifications newest first, grouped by
 "Today" and "Earlier" – each with the sending app's icon and name (the
@@ -644,7 +627,7 @@ Only the endpoints listed here are part of the contract; other paths under
 (`"Roedy Hub"` while none is set); `hub.admin` is `"/admin"` for
 administrators, else `null`. `user.locale` is the language the hub writes in
 (as in the identity); `prefs` are the user's shared settings
-([§ 6.2](#62-shared-settings)). `user.avatar` is how the hub shows the user:
+([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
 for signed-in users of the hub, cached for good – a new picture gets a new
 address) or `null`, then the initials on `color` – one of `apricot`, `sage`,
@@ -683,7 +666,7 @@ administrator sees the apps they have access to, like everyone else.
 
 One app's hits for the search across apps on the hub's home page
 (`?q=`, 1–200 characters after trimming): the hub asks the app as in
-[§ 7.3](#73-search-across-apps) and answers with the first three hits and how
+[§ 7.2](#72-search-across-apps) and answers with the first three hits and how
 many the app has in all:
 
 ```json
@@ -784,93 +767,7 @@ given. `tone` is one of `accent`, `soft`, `dark`, `warning`; `icon` one of
 
 See [§ 5.3](#53-signing-out).
 
-### 6.1 Stalwart accounts
-
-All Roedy apps talk JMAP (RFC 8620, RFC 8621, RFC 9610) to the same Stalwart
-servers. The hub owns the servers (a registry kept by its administrators),
-each user's accounts on them and the OAuth grants: a user connects an account
-once under Settings › Email accounts, and every app uses it. The browser talks JMAP
-**directly to the Stalwart server** with a short-lived access token it gets
-from the hub; there is no proxy. The app adds the servers' origins to its
-own `connect-src` (`GET /internal/v1/stalwart/servers`, [§ 7.1](#71-stalwart-accounts-for-the-apps-backend))
-and keeps everything above the JMAP session – its data types, its push
-subscriptions at Stalwart, its own per-account settings.
-
-A user signs in at a server with the hub's OAuth client (authorization code
-with PKCE, exchanged by the hub), or, on a server the registry allows it for,
-connects an access token they created there (an API key). An account is
-identified by the server's origin and the primary mail account of its JMAP
-session; a user can have several, exactly one of which is the **default
-account**, and each has a **colour** (0–5, an index into `MA_COLORS` of
-`@roedy/tokens`). The hub's own pages add, sign in again, recolour and remove
-accounts; apps only read them.
-
-#### `GET /api/v1/stalwart/accounts`
-
-The signed-in user's accounts, oldest first; `401 {"error": "unauthorized"}`
-when signed out:
-
-```json
-{
-  "accounts": [
-    { "id": "01JDX6…", "email": "alex@example.com", "username": "alex@example.com",
-      "url": "https://mail.example.com",
-      "server": { "id": "01JDX5…", "label": "Mail" },
-      "auth": "oauth",
-      "session_url": "https://mail.example.com/jmap/session",
-      "capabilities": ["urn:ietf:params:jmap:calendars", "urn:ietf:params:jmap:contacts",
-                       "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
-      "default": true, "color": 0, "state": "ok",
-      "quota": { "used": 2048, "total": 104857600, "checked_at": "2026-11-28T09:00:00.000Z" },
-      "created_at": "2026-11-28T08:00:00.000Z" }
-  ]
-}
-```
-
-| Field | Meaning |
-|---|---|
-| `id` | The account's ID in the hub (ULID); use it for the token. |
-| `email`, `username` | The account's address (lower case) and the `username` of its JMAP session. |
-| `url` | Origin of the Stalwart server. |
-| `server` | The registry server with this origin, `null` for a custom server. |
-| `auth` | `oauth` (signed in at the server) or `token` (an access token the user entered). |
-| `session_url` | The JMAP session resource as found at the last sign-in. Fetch it with an access token; it names `apiUrl`, `downloadUrl`, `uploadUrl` and `eventSourceUrl`, all on `url`'s origin. |
-| `capabilities` | The capabilities of that session, sorted. A new sign-in updates them. |
-| `default`, `color` | The default account (exactly one while there are accounts) and the colour. |
-| `state` | `ok`; `needs_sign_in` (the server rejected the refresh token – the app links to `/settings/accounts`, the hub's page signs it in again); `blocked` (a custom server while the administrator does not allow custom servers – no tokens). |
-| `quota` | Storage as of the hub's last check (daily), `null` before the first; `used` and `total` in bytes, both `null` without a limit. |
-
-#### `POST /api/v1/stalwart/accounts/<id>/token`
-
-An access token for one of the user's accounts, from the hub's token broker.
-The body is optional: `{"refresh": true}` renews the token although it has
-not expired – send it once when Stalwart rejected the token with `401` (for
-example after a new password). Requires `X-Requested-With` like every
-modifying request.
-
-```json
-{ "access_token": "…", "expires_at": "2026-11-28T10:00:00.000Z" }
-```
-
-The response carries `Cache-Control: no-store`. `expires_at` is when Stalwart
-lets the token expire (Stalwart's lifetime, an hour by default); the hub
-renews a token with less than five minutes left before handing it out, and
-renews the tokens of accounts used in the last hour ten minutes before they
-expire. `expires_at` is `null` for
-`auth: "token"`: the token is the one the user entered and lives as long as
-it does at Stalwart. Keep the token in memory only, fetch a new one when it
-expires or the server rejects it, and send it as `Authorization: Bearer` to
-the session's URLs and nowhere else.
-
-| Error | Meaning |
-|---|---|
-| `404 not_found` | No account with this ID for the signed-in user |
-| `409 needs_sign_in` | The account needs a new sign-in (see `state`) |
-| `409 blocked` | Custom server while custom servers are not allowed |
-| `429 rate_limited` | More than 60 tokens a minute, or more than 10 refreshes in 10 minutes; `retry_after` in seconds |
-| `502 refresh_failed` | Stalwart could not be reached or refused for now, and no token is valid any more; `reason` names why. Try again later. |
-
-### 6.2 Shared settings
+### 6.1 Shared settings
 
 Users set how every Roedy app looks and behaves once, under Account in the
 hub: appearance, language and region, and general behaviour. An app applies
@@ -908,9 +805,9 @@ other devices with the next `GET /api/v1/session`. The app's backend gets
 time zone, region and formats with the users ([§ 7](#7-internal-api)) and
 `user.updated` ([§ 10.2](#102-event-types)).
 
-### 6.3 Notifications
+### 6.2 Notifications
 
-The signed-in user's notifications – from the apps ([§ 7.2](#72-notifications-for-a-user))
+The signed-in user's notifications – from the apps ([§ 7.1](#71-notifications-for-a-user))
 and from the hub itself – as the frame's bell ([§ 5.5](#55-the-hubs-frame))
 shows them. Apps need not call these endpoints; they place the bell. All of
 them answer `401 {"error": "unauthorized"}` when signed out.
@@ -935,8 +832,7 @@ them answer `401 {"error": "unauthorized"}` when signed out.
 
 Texts are in the user's language (`user.locale`), else in English. `app`
 is `null` for the hub's own notifications, whose `topic` is `security`
-(sign-ins, password, second factor, email address), `accounts` (a
-Stalwart account needs a new sign-in or is almost full) or, for
+(sign-ins, password, second factor, email address) or, for
 administrators, `apps` (an app is not responding or waits for its pairing),
 `updates` (a new version of the hub or an app) and `users` (someone accepted
 an invitation, or an invitation expired). `body` and `link`
@@ -961,7 +857,7 @@ locking) and in maintenance mode, like the gateway's streams
 
 The hub keeps notifications 90 days and at most the newest 200 per user.
 Users choose per topic under Settings › Notifications whether it reaches the
-bell, comes by email and by push ([§ 7.2](#72-notifications-for-a-user));
+bell, comes by email and by push ([§ 7.1](#71-notifications-for-a-user));
 the hub's `security` topic is always on at the bell and by email.
 
 ## 7. Internal API
@@ -982,9 +878,8 @@ Authorization: Bearer rhs_01JDX4…_k3J9…
 An unknown or revoked secret gets `401 {"error": "invalid_app_credentials"}`.
 The app should then report "connection to the hub lost, pair again" in its
 logs and its admin area. A switched-off app ([§ 3.7](#37-switched-off)) keeps
-using the internal API with its secret; only the Stalwart access tokens of
-[§ 7.1](#71-stalwart-accounts-for-the-apps-backend) and new notifications
-([§ 7.2](#72-notifications-for-a-user)) are refused then (`503 app_disabled`).
+using the internal API with its secret; only new notifications
+([§ 7.1](#71-notifications-for-a-user)) are refused then (`503 app_disabled`).
 
 | Method and path | Auth | Purpose |
 |---|---|---|
@@ -994,10 +889,7 @@ using the internal API with its secret; only the Stalwart access tokens of
 | `GET /internal/v1/events?after=<seq>&limit=<n>` | secret | Read missed events ([§ 10.3](#103-catching-up)) |
 | `GET /internal/v1/users?cursor=<c>&limit=<n>` | secret | Users with access to this app, with their time zone and formats |
 | `GET /internal/v1/users/<sub>` | secret | One user: with access, without access or deleted |
-| `POST /internal/v1/users/<sub>/notifications` | secret | A notification on the user's bell ([§ 7.2](#72-notifications-for-a-user)) |
-| `GET /internal/v1/stalwart/servers` | secret | The Stalwart servers' origins ([§ 7.1](#71-stalwart-accounts-for-the-apps-backend)) |
-| `GET /internal/v1/users/<sub>/stalwart-accounts` | secret | A user's Stalwart accounts |
-| `POST /internal/v1/users/<sub>/stalwart-accounts/<id>/token` | secret | An access token for a user's account, without a request from the user |
+| `POST /internal/v1/users/<sub>/notifications` | secret | A notification on the user's bell ([§ 7.1](#71-notifications-for-a-user)) |
 
 ### `PUT /internal/v1/manifest`
 
@@ -1035,7 +927,7 @@ reconciling after missed events). Ordered by `sub`, `limit` 1–500 (default
 `status`: `active` or `locked`. `prefs` are what the app needs to write
 texts and mails for the user without a request: the time zone (the last one
 the user's browser reported while it follows the device), region and formats
-as in [§ 6.2](#62-shared-settings), resolved. Write in `locale` and these.
+as in [§ 6.1](#61-shared-settings), resolved. Write in `locale` and these.
 For the next page the app passes
 `next_cursor` as `cursor`; it is `null` on the last page. A `limit` outside
 1–500 gets `400 bad_request`. Users without access to the app are not
@@ -1055,40 +947,7 @@ The authoritative answer for one user:
 
 An unknown `sub` (never issued by this hub) also gets `404 no_access`.
 
-### 7.1 Stalwart accounts for the app's backend
-
-Only for apps whose manifest has `stalwart` ([§ 8](#8-manifest)); others get
-`403 {"error": "not_requested"}`.
-
-**`GET /internal/v1/stalwart/servers`** – what the app's
-`Content-Security-Policy` needs so that its pages may talk to the servers:
-
-```json
-{ "origins": ["https://mail.example.com"], "custom": false }
-```
-
-`origins` are the registry's servers; with `custom: true` users may also
-connect accounts on other servers (any public `https:` origin), so the app's
-`connect-src` needs `https:`. The app reads this at start and again after
-`stalwart.servers.changed` ([§ 10.2](#102-event-types)).
-
-**`GET /internal/v1/users/<sub>/stalwart-accounts`** – the user's accounts,
-`{"accounts": [...]}` exactly as in [§ 6.1](#61-stalwart-accounts); `404
-no_access` for users without access to the app (also unknown ones).
-
-**`POST /internal/v1/users/<sub>/stalwart-accounts/<id>/token`** – an access
-token for work without a request from the user (scheduled sending, push
-handling), only if the manifest has `"stalwart": {"backend": true}` (otherwise
-`403 not_requested`). Optional body `{"refresh": true}` as in the browser API;
-response and errors as there, plus `404 no_access` (no access to the app),
-`403 user_locked` (the user is locked) and `503 app_disabled` (an
-administrator switched the app off, [§ 3.7](#37-switched-off); the app
-pauses such work and tries again later). At most 60 tokens a minute and 10
-refreshes in 10 minutes per user. A token fetched here does not count as use
-by a browser: the hub does not renew it early, so fetch it when needed rather
-than keeping one around.
-
-### 7.2 Notifications for a user
+### 7.1 Notifications for a user
 
 **`POST /internal/v1/users/<sub>/notifications`** sends a notification to the
 user – on the bell ([§ 5.5](#55-the-hubs-frame)), by email and by web push,
@@ -1152,7 +1011,7 @@ users; `503 app_disabled` while an administrator has switched the app off
 ([§ 3.7](#37-switched-off)); `429 rate_limited` with `Retry-After` beyond 60
 notifications a minute per user or 1200 a minute in total.
 
-### 7.3 Search across apps
+### 7.2 Search across apps
 
 The hub's home page searches every app that names `search` in its manifest
 ([§ 8](#8-manifest)). For a user's search the hub asks the app at its internal
@@ -1219,7 +1078,6 @@ hub stay current.
       "description": { "en": "Also manages mail servers", "de": "Verwaltet auch die Mailserver" },
       "admin": true }
   ],
-  "stalwart": { "backend": true },
   "notifications": {
     "topics": [
       { "id": "invitations", "name": { "en": "Invitations", "de": "Einladungen" },
@@ -1241,11 +1099,10 @@ hub stay current.
 | `icon` | SVG document as a string, up to 64 KiB, square `viewBox`. The hub sanitizes it (no scripts, no event handlers, no external references, no `foreignObject`) and only ever shows it as an image. An SVG it cannot sanitize is rejected. |
 | `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`. |
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
-| `stalwart` | Optional object: the app uses the users' Stalwart accounts. With it the app gets the `stalwart.*` events ([§ 10.2](#102-event-types)) and may call the internal endpoints of [§ 7.1](#71-stalwart-accounts-for-the-apps-backend). `backend` (boolean, default `false`): the app's backend fetches access tokens without a request from the user. The browser API ([§ 6.1](#61-stalwart-accounts)) needs no manifest field. |
-| `notifications` | Optional object: what the app notifies its users about ([§ 7.2](#72-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.2](#72-notifications-for-a-user). Users see the topics under Settings › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
+| `notifications` | Optional object: what the app notifies its users about ([§ 7.1](#71-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.1](#71-notifications-for-a-user). Users see the topics under Settings › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
 
-| `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.3](#73-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. |
+| `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.2](#72-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
 experiments.
@@ -1262,9 +1119,7 @@ default role), `admin_role` (more than one admin role); for `icon` also
 `too_large` (over 64 KiB, or too complex to draw), `not_square` (no square
 `viewBox`), `svg_text` (text elements: the hub draws icons without fonts)
 and `unreadable` (not an SVG the hub can sanitize, or nothing left to draw
-after sanitizing, such as only external images); `stalwart` and
-`stalwart.backend` get `invalid` when they are not an object or a boolean;
-`search` `invalid` when it is not an object;
+after sanitizing, such as only external images); `search` `invalid` when it is not an object;
 `notifications` and `notifications.topics` `invalid` when they are not an
 object or a list, `notifications.topics` `too_many` beyond 32,
 `notifications.topics.<n>.id` `duplicate` for an `id` twice and
@@ -1458,11 +1313,6 @@ it: the app may hold data from earlier access.
 | `user.deleted` | `{"sub"}` | delete the user's data (or anonymize it, as the app documents) |
 | `session.revoked` | `{"sub", "sid", "reason"}`; `reason`: `logout`, `revoked`, `expired`, `password_changed`, `locked` | end server-side state bound to this session (push subscriptions, streams) |
 | `access.changed` | `{"sub", "access": true\|false, "app_role": "<id>"\|null}` – for this app only | apply the new role; on `false` treat the user like a locked one in this app, on `true` lift that again |
-| `stalwart.account.added` | `{"sub", "account"}` – the account as in [§ 6.1](#61-stalwart-accounts) | set up what the app keeps per account, if anything |
-| `stalwart.account.removed` | `{"sub", "account_id"}` | delete what it keeps for the account and stop work for it (push subscriptions at Stalwart, scheduled sending) |
-| `stalwart.account.needs_sign_in` | `{"sub", "account_id"}` | pause background work for the account; tokens come again after a new sign-in |
-| `stalwart.account.signed_in` | `{"sub", "account_id"}` | the account was signed in again after `needs_sign_in`; resume |
-| `stalwart.servers.changed` | `{}` | a registry origin was added, changed or removed, or the policy for custom servers changed: read `GET /internal/v1/stalwart/servers` and renew the CSP |
 | `hub.restored` | `{}` | nothing beyond the gap before it: the hub's data was reset to a backup ([§ 10.1](#101-delivery) › Restore), and the catch-up the gap causes reconciles |
 
 - Events start with pairing: the first ones are `access.changed` for the
@@ -1481,13 +1331,7 @@ it: the app may hold data from earlier access.
   expired sessions, up to an hour after the expiry; `revoked` also covers the
   least recently used session of a user who signs in with 20 sessions open.
 - After `user.deleted` nothing more follows for the `sub`: the end of the
-  user's sessions and access is part of it – and of their Stalwart accounts,
-  whose grants the hub revokes; there is no `stalwart.account.removed` for
-  them.
-- The `stalwart.*` events go only to apps whose manifest has `stalwart`
-  ([§ 8](#8-manifest)), to each of them whether or not the user has access
-  (like the user events). A colour or default account that changes gives no
-  event; the app reads them with the accounts.
+  user's sessions and access is part of it.
 
 **Requests racing with events.** A request can check its identity before a
 `session.revoked`, `user.locked` or `user.deleted` event is processed and try
@@ -1559,16 +1403,6 @@ which it cannot get back, and **reconciles**, in this order:
    again on their next visit with a valid identity.
 3. It asks `GET /internal/v1/users/<sub>` for every user it holds data for
    and acts on the answer as described there.
-   If its manifest has `stalwart` ([§ 8](#8-manifest)), it also asks
-   `GET /internal/v1/users/<sub>/stalwart-accounts` for every user with
-   access (`GET /internal/v1/users`), also those it holds no account data
-   for yet: it sets up what it keeps for accounts it did not know (missed
-   `stalwart.account.added`), deletes what it keeps for accounts no longer
-   listed (missed `stalwart.account.removed`) and takes each listed
-   account's `state` as current – resuming background work for accounts
-   back at `ok` (missed `stalwart.account.signed_in`) and pausing it for the
-   others. It reads `GET /internal/v1/stalwart/servers` again as
-   well (missed `stalwart.servers.changed`).
 4. It stores `resume_after` as the highest `seq` processed.
 5. It processes deliveries again; the hub sends every event it still keeps,
    from `resume_after + 1` on. Events that the lookups in step 3 already
@@ -1656,22 +1490,18 @@ It SHOULD:
 
 - [ ] use the app switcher, the notification bell and the notice bar of the hub's frame ([§ 5.5](#55-the-hubs-frame));
 - [ ] tell users about what concerns them through the hub's notifications
-  ([§ 7.2](#72-notifications-for-a-user)) on topics declared in its manifest,
+  ([§ 7.1](#71-notifications-for-a-user)) on topics declared in its manifest,
   with a `key` where a retry could send one twice, rather than with a bell
   of its own;
-- [ ] apply the shared settings ([§ 6.2](#62-shared-settings)) and offer no
+- [ ] apply the shared settings ([§ 6.1](#61-shared-settings)) and offer no
   settings of its own for them; write texts for a user in their time zone
   and formats (`prefs` of [§ 7](#7-internal-api));
 - [ ] name `search` in its manifest and answer `GET /<slug>/_roedy/v1/search`
-  ([§ 7.3](#73-search-across-apps)) if it has content users look for;
+  ([§ 7.2](#72-search-across-apps)) if it has content users look for;
 - [ ] catch up on events at start;
 - [ ] send keep-alives at least every 30 s on long-lived streams;
 - [ ] log `X-Roedy-Request-Id`;
-- [ ] send a CSP with `frame-ancestors 'self'` or stricter;
-- [ ] if it uses Stalwart accounts: name `stalwart` in its manifest, take the
-  servers' origins into its `connect-src`, keep access tokens in memory
-  only and send users without an account to `/settings/no-account?next=…`
-  ([§ 5.4](#54-links-to-the-hub), [§ 6.1](#61-stalwart-accounts), [§ 7.1](#71-stalwart-accounts-for-the-apps-backend)).
+- [ ] send a CSP with `frame-ancestors 'self'` or stricter.
 
 ## 14. Versioning and extensions
 
@@ -1687,15 +1517,14 @@ It SHOULD:
   the hub then supports both versions for at least one minor release.
 - **Planned platform services:** the hub is becoming the shared platform for
   all Roedy apps ([`plan.md`](plan.md) § 9): what several apps need is built
-  in the hub, and an app should not build its own. Stalwart servers, accounts
-  and access tokens are part of this document ([§ 6.1](#61-stalwart-accounts)).
-  So are the shared settings and the directory ([§ 6.2](#62-shared-settings),
+  in the hub, and an app should not build its own. Part of this document are
+  the shared settings and the directory ([§ 6.1](#61-shared-settings),
   [`GET /api/v1/directory`](#get-apiv1directory)), the app switcher
   and the notice bar ([§ 5.5](#55-the-hubs-frame)), switching an app off
   ([§ 3.7](#37-switched-off)) and maintenance mode
   ([§ 3.8](#38-maintenance-mode)), notifications with topics from the
-  manifest and the notification bell ([§ 6.3](#63-notifications),
-  [§ 7.2](#72-notifications-for-a-user)). Planned as compatible additions:
+  manifest and the notification bell ([§ 6.2](#62-notifications),
+  [§ 7.1](#71-notifications-for-a-user)). Planned as compatible additions:
   notifications by email (a digest, quiet hours) and web push as further
   channels of the same topics. Until each is in this document, nothing here
   depends on it.

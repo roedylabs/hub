@@ -262,7 +262,7 @@ mod tests {
         let morning: Timestamp = "2026-11-05T06:00:00Z".parse().unwrap();
         let list = || {
             vec![
-                pending("1", None, "accounts"),
+                pending("1", None, "updates"),
                 pending("2", None, "security"),
                 pending("3", Some("app"), "security"),
             ]

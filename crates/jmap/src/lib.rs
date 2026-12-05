@@ -1,8 +1,7 @@
 //! Minimal JMAP client (RFC 8620, RFC 8621) for the hub's system mails:
 //! session, requests with several method calls and sending
 //! (`Identity/get`, `Mailbox/get`, `Email/set` and `EmailSubmission/set` with
-//! references to created objects) and the storage of an account
-//! (`Quota/get`, RFC 9425) for the check of users' Stalwart accounts.
+//! references to created objects).
 //!
 //! The caller passes the HTTP client, which must not follow redirects itself
 //! (`.redirect(reqwest::redirect::Policy::none())`): the crate follows them,
@@ -15,14 +14,12 @@
 mod client;
 mod error;
 mod mail;
-mod quota;
 mod request;
 mod session;
 
 pub use client::{Auth, Client, read_json, same_origin};
 pub use error::Error;
 pub use mail::{Identity, Message, Outbox, Sent};
-pub use quota::{QUOTA, Storage};
 pub use request::{CallId, Request, Response};
 pub use session::Session;
 
