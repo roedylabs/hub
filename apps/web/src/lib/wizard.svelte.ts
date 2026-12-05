@@ -521,7 +521,8 @@ export abstract class WizardFlow {
    * and goes on; a wrong or used code clears the field and shows "Invalid code" with the attempts left; `429` locks
    * the field for `retry_after`; a rejected name shows under its field (no attempt is used up); no key on the server
    * any more asks for a new one; any other answer keeps the code and shows the server error (not counted towards the
-   * lock).
+   * lock). Without an answer (no connection, the wait ran out, the body broke off) the same check goes once more
+   * (`verifyAgain`): the server may have confirmed it already and answers the same recovery codes again.
    */
   async submitOtp(): Promise<void> {
     if (this.step !== 4 || this.loading || this.otpOff) return;
@@ -541,7 +542,7 @@ export abstract class WizardFlow {
     this.otpErr = null;
     const key = this.keyReq;
     try {
-      const res = await this.verifyKey(this.otp, name);
+      const res = await this.verifyAgain(this.otp, name, () => this.step === 4 && key === this.keyReq);
       // Left the step meanwhile (its own request reset `loading`), or the code belonged to an older key (`loading` is
       // then another check's, such as one of the next invitation's in the same flow).
       if (this.step !== 4 || key !== this.keyReq) return;
@@ -585,6 +586,24 @@ export abstract class WizardFlow {
           this.hooks.fail?.('otp');
         });
       }
+    }
+  }
+
+  /**
+   * `verifyKey`, sent once more with the same code and name if the first gets no answer (`NetworkError`) while
+   * `current` holds. The server may have confirmed the code without the answer arriving; the same request again
+   * answers the same recovery codes (and the sign-in's session) instead of new ones.
+   */
+  private async verifyAgain(
+    code: string,
+    name: string,
+    current: () => boolean,
+  ): Promise<{ recovery_codes: string[]; key?: string }> {
+    try {
+      return await this.verifyKey(code, name);
+    } catch (error) {
+      if (!(error instanceof NetworkError) || this.gone || !current()) throw error;
+      return this.verifyKey(code, name);
     }
   }
 

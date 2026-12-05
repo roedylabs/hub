@@ -214,8 +214,11 @@ Organization › Security: nobody, administrators or everyone; `auth::policy`,
 `admin/org/security`) and without an authenticator app continues after the
 password with two steps in the setup's card – the app (`auth/totp/setup`,
 `auth/totp/setup/verify`) and its recovery codes – before the hub opens
-(canvas "Required: authenticator app", "Required: recovery codes"); it can't
-remove its last app (409 `mfa_required`), and `auth/me` says
+(canvas "Required: authenticator app", "Required: recovery codes"). A
+confirmation whose answer got lost is sent once more and gets the same
+recovery codes and session again for five minutes (`auth::challenge`; the
+setup's and invitation's confirmations likewise answer the same code again).
+Such an account can't remove its last app (409 `mfa_required`), and `auth/me` says
 `mfa_required`.
 The password reset follows the canvas page "Password reset" on the sign-in's
 frame (reset password with the address only; check your inbox with a preview

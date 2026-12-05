@@ -25,6 +25,24 @@ pub fn replace(conn: &Connection, user_id: &str, hashes: &[[u8; 32]]) -> rusqlit
     Ok(())
 }
 
+/// Whether the user's codes are exactly `hashes`, none of them used.
+pub fn is_set(conn: &Connection, user_id: &str, hashes: &[[u8; 32]]) -> rusqlite::Result<bool> {
+    let mut stmt = conn
+        .prepare("SELECT code_hash FROM recovery_codes WHERE user_id = ?1 AND used_at IS NULL")?;
+    let mut stored = stmt
+        .query_map([user_id], |row| row.get::<_, Vec<u8>>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let total: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM recovery_codes WHERE user_id = ?1",
+        [user_id],
+        |row| row.get(0),
+    )?;
+    let mut wanted: Vec<Vec<u8>> = hashes.iter().map(|hash| hash.to_vec()).collect();
+    stored.sort();
+    wanted.sort();
+    Ok(usize::try_from(total).is_ok_and(|total| total == wanted.len()) && stored == wanted)
+}
+
 /// Redeems the code with `hash`: `Some(true)` redeemed, `Some(false)` already
 /// used, `None` unknown.
 pub fn redeem(conn: &Connection, user_id: &str, hash: &[u8; 32]) -> rusqlite::Result<Option<bool>> {
@@ -90,6 +108,30 @@ mod tests {
         let s = summary(&conn, &user).unwrap().unwrap();
         assert_eq!((s.total, s.unused), (3, 2));
         assert_eq!(delete_all(&conn, &user).unwrap(), 3);
+        assert_eq!(summary(&conn, &user).unwrap(), None);
+    }
+
+    #[test]
+    fn is_set_needs_exactly_these_codes_unused() {
+        let conn = conn();
+        let user = add(&conn, "max@example.com", Role::User);
+        assert!(is_set(&conn, &user, &[]).unwrap());
+        replace(&conn, &user, &[[1; 32], [2; 32]]).unwrap();
+        assert!(is_set(&conn, &user, &[[2; 32], [1; 32]]).unwrap());
+        assert!(
+            !is_set(&conn, &user, &[[1; 32]]).unwrap(),
+            "one more stored"
+        );
+        assert!(
+            !is_set(&conn, &user, &[[1; 32], [3; 32]]).unwrap(),
+            "replaced"
+        );
+        assert_eq!(redeem(&conn, &user, &[2; 32]).unwrap(), Some(true));
+        assert!(
+            !is_set(&conn, &user, &[[1; 32], [2; 32]]).unwrap(),
+            "one used"
+        );
+        assert_eq!(delete_all(&conn, &user).unwrap(), 2);
         assert_eq!(summary(&conn, &user).unwrap(), None);
     }
 }
