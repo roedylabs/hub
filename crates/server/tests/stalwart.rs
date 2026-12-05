@@ -991,60 +991,6 @@ async fn jobs_probe_servers_refresh_early_and_check_storage() {
 }
 
 #[tokio::test]
-async fn the_system_mail_sends_from_a_registry_server() {
-    let hub = hub().await;
-    let fake = Server::start(Options::default()).await;
-    let server = hub.env.add_server("s1", &fake.url).await;
-    let reply = hub
-        .admin(
-            Method::PUT,
-            "/admin/system-mail",
-            Some(json!({
-                "server_id": server, "server_url": fake.url, "user": MAIL_USER,
-                "app_password": fake_stalwart::MAIL_PASSWORD,
-            })),
-        )
-        .await;
-    assert_eq!(reply.json()["status"], "ok", "{}", reply.body);
-    let list = hub
-        .admin(Method::GET, "/admin/stalwart/servers", None)
-        .await;
-    assert_eq!(list.json()["system_mail_server"], json!(server));
-    // A new address makes the sending account forget its password.
-    hub.admin(
-        Method::PATCH,
-        &format!("/admin/stalwart/servers/{server}"),
-        Some(json!({ "url": "https://mail.example.com" })),
-    )
-    .await;
-    let shown = hub.admin(Method::GET, "/admin/system-mail", None).await;
-    assert_eq!(shown.json()["has_secret"], false, "{}", shown.body);
-    // The check was of the connection with the forgotten secret.
-    assert_eq!(shown.json()["status"], "unchecked");
-    // A password typed while the form still showed the old address is not
-    // stored for the new one.
-    let stale = hub
-        .admin(
-            Method::PUT,
-            "/admin/system-mail",
-            Some(json!({ "app_password": "new", "server_url": fake.url })),
-        )
-        .await;
-    assert_eq!(
-        stale.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        stale.body
-    );
-    assert_eq!(
-        stale.json()["fields"]["server_id"],
-        json!({ "code": "changed", "url": "https://mail.example.com" })
-    );
-    let shown = hub.admin(Method::GET, "/admin/system-mail", None).await;
-    assert_eq!(shown.json()["has_secret"], false);
-}
-
-#[tokio::test]
 async fn a_discarded_grant_is_revoked_even_after_its_server_is_removed() {
     let hub = hub().await;
     let fake = Server::start(confidential()).await;

@@ -1118,7 +1118,8 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
 8. [x] **Stalwart servers, accounts and tokens**
    1. [x] **API** – registry and policy, diagnosis and its daily job, DCR,
       accounts with OAuth and PKCE, the token broker with early refresh and
-      revocation, storage, the system mail's server from the registry, the
+      revocation, storage, the system mail's server from the registry (since
+      2026-12-05 again its own address with an app password), the
       browser and internal endpoints, events, the manifest field.
       Done: `stalwart` (Mail's `broker`: probe, DCR, OAuth, SSRF guard,
       token broker with strict rotation) and `api::stalwart` – the registry

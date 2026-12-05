@@ -48,7 +48,6 @@ use crate::{
             stalwart_servers::{self as servers, Fields, SECRET_PURPOSE, SecretChange, Server},
         },
     },
-    mailer::system_mail,
     rate_limit::{Key, Policy},
     stalwart::{
         dcr, normalize_url,
@@ -194,19 +193,9 @@ async fn list(State(state): State<AppState>, _: CurrentUser) -> Result<Json<Valu
 }
 
 async fn admin_list(State(state): State<AppState>, _: AdminUser) -> Result<Json<Value>, ApiError> {
-    let (list, system_mail_server) = db::call(&state.db, |conn| {
+    let list = db::call(&state.db, |conn| {
         let list = servers::list(conn)?;
         let accounts = accounts::count_by_base_url(conn)?;
-        // Server of the system mail (warning on removal); only if it still
-        // exists. An unreadable sending account only costs the hint, not the
-        // list.
-        let system = system_mail::load(conn)
-            .unwrap_or_else(|error| {
-                tracing::warn!("system mail not readable: {error:#}");
-                None
-            })
-            .map(|mail| mail.server_id)
-            .filter(|id| list.iter().any(|s| &s.id == id));
         let list: Vec<AdminServer> = list
             .into_iter()
             .map(|s| {
@@ -214,7 +203,7 @@ async fn admin_list(State(state): State<AppState>, _: AdminUser) -> Result<Json<
                 AdminServer::new(s, n)
             })
             .collect();
-        Ok((list, system))
+        Ok(list)
     })
     .await?;
     // For copying into a client created by hand.
@@ -222,7 +211,6 @@ async fn admin_list(State(state): State<AppState>, _: AdminUser) -> Result<Json<
     Ok(Json(json!({
         "servers": list,
         "redirect_uri": redirect_uri,
-        "system_mail_server": system_mail_server,
     })))
 }
 
@@ -508,15 +496,6 @@ async fn update(
         let reset = moved || input.client_id != current.client_id;
         servers::update(&tx, &id, &fields(&input), &secret, reset)?;
         if moved {
-            if let Some(field) = system_mail::forget_secret_of(&tx, &id)? {
-                // Like a change of the email settings, so the audit log shows
-                // why the system mail is no longer set up.
-                audit_log::insert(
-                    &tx,
-                    &audit_entry(Category::Settings, "system_mail.update", &user, ip)
-                        .details(json!({ "fields": [field] })),
-                )?;
-            }
             events::stalwart_servers_changed(&tx)?;
         }
         audit_log::insert(

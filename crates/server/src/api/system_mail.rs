@@ -9,13 +9,13 @@
 //!   stored account) without saving; with `to` a test email then goes to this
 //!   address.
 //!
-//! The server is one of the Stalwart registry (`server_id`); another server
-//! drops the stored secret, which never goes to an address it was not
-//! entered for. A new secret comes with the address the form showed
-//! (`server_url`): if an administrator moved the server meanwhile, 422 with
-//! `server_id` `changed` and the current `url` – the secret is not stored.
+//! The account is the hub's own on a Stalwart server: its address
+//! (`server_url`), the email address (`user`) and an app password. Another
+//! server drops the stored app password, which never goes to an address it
+//! was not entered for; so a new app password always comes with the address
+//! the form showed (`server_url`).
 //!
-//! Secrets appear in no response, no log and no audit entry.
+//! The app password appears in no response, no log and no audit entry.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/system_mail.rs`)
 //! without the template preview.
@@ -32,7 +32,6 @@ use jiff::Timestamp;
 use roedy_jmap as jmap;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use url::Url;
 
 use super::{
     ApiError, FieldErrors, JsonBody,
@@ -54,7 +53,7 @@ use crate::{
         Account, MailError,
         delivery::Delivery,
         format::Format,
-        system_mail::{self, Auth, Credentials, Identity, Outcome, SystemMail},
+        system_mail::{self, Credentials, Identity, Outcome, SystemMail},
         templates::SystemTest,
     },
     rate_limit::{Key, Policy},
@@ -63,7 +62,7 @@ use crate::{
 
 /// Reply-to address and recipient of the test email, in characters.
 const MAX_REPLY_TO: usize = 254;
-/// Login name of the sending account (at most 254 characters, like an address).
+/// Email address of the sending account, in characters.
 const MAX_USER: usize = 254;
 /// JMAP IDs have at most 255 characters (RFC 8620, 1.2).
 const MAX_IDENTITY: usize = 255;
@@ -72,7 +71,7 @@ const MAX_IDENTITY: usize = 255;
 /// should not be able to write to any number of addresses through the system
 /// mail.
 const TEST_MAIL: Policy = Policy::rate("system_mail.test", 10, Duration::from_secs(10 * 60));
-/// Longest secret (app password, token).
+/// Longest app password.
 const MAX_SECRET: usize = 1024;
 
 pub fn routes() -> Router<AppState> {
@@ -84,10 +83,8 @@ pub fn routes() -> Router<AppState> {
 /// Response of `GET` and `PUT`.
 #[derive(Debug, Serialize)]
 struct View {
-    /// Registry server; `null` without an account or after its server was
-    /// removed.
-    server_id: Option<String>,
-    auth: &'static str,
+    /// The server's origin; `null` without an account.
+    server_url: Option<String>,
     user: String,
     has_secret: bool,
     identity_id: Option<String>,
@@ -106,16 +103,14 @@ struct View {
 
 impl View {
     fn load(conn: &rusqlite::Connection) -> anyhow::Result<Self> {
-        let Some(mail) = system_mail::load(conn)? else {
+        let Some(mail) = system_mail::load(conn)?.filter(SystemMail::is_complete) else {
             return Ok(Self::empty());
         };
-        let on_server = system_mail::base_url(conn, &mail.server_id)?.is_some();
-        let has_secret = mail.secret_enc().is_some();
-        let (status, reason, role, checked_at, identities) = match (on_server, mail.check) {
-            (false, _) => ("none", None, None, None, Vec::new()),
-            (true, None) => ("unchecked", None, None, None, Vec::new()),
-            (true, Some(check)) if check.ok => ("ok", None, None, Some(check.at), check.identities),
-            (true, Some(check)) => (
+        let has_secret = mail.app_password_enc.is_some();
+        let (status, reason, role, checked_at, identities) = match mail.check {
+            None => ("unchecked", None, None, None, Vec::new()),
+            Some(check) if check.ok => ("ok", None, None, Some(check.at), check.identities),
+            Some(check) => (
                 "err",
                 check.reason,
                 check.role,
@@ -124,8 +119,7 @@ impl View {
             ),
         };
         Ok(Self {
-            server_id: on_server.then_some(mail.server_id),
-            auth: mail.auth.as_str(),
+            server_url: Some(mail.server_url),
             user: mail.user,
             has_secret,
             identity_id: mail.identity_id,
@@ -143,8 +137,7 @@ impl View {
     /// Without an account: the defaults with empty credentials.
     fn empty() -> Self {
         Self {
-            server_id: None,
-            auth: Auth::Password.as_str(),
+            server_url: None,
             user: String::new(),
             has_secret: false,
             identity_id: None,
@@ -169,15 +162,12 @@ async fn show(State(state): State<AppState>, _: AdminUser) -> Result<Json<View>,
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Body {
-    server_id: Option<String>,
-    /// The server's address as the form showed it; required with a new
-    /// `app_password` or `token`.
+    /// The server's address as the form shows it; required with a new
+    /// `app_password`.
     server_url: Option<String>,
-    auth: Option<String>,
     user: Option<String>,
-    /// Empty or missing: the stored one stays (like `client_secret`).
+    /// Empty or missing: the stored one stays.
     app_password: Option<String>,
-    token: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     identity_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable")]
@@ -192,38 +182,25 @@ struct Body {
 /// `Some(None)` = empty.
 #[derive(Default)]
 struct Changes {
-    /// Registry server; [`apply`] checks that it exists.
-    server_id: Option<String>,
-    /// The address the form showed, without a trailing `/`.
+    /// The server's origin.
     server_url: Option<String>,
-    auth: Option<Auth>,
     user: Option<String>,
     app_password: Option<String>,
-    token: Option<String>,
     identity_id: Option<Option<String>>,
     sender_name: Option<Option<String>>,
     reply_to: Option<Option<String>>,
     keep_sent: Option<bool>,
 }
 
-/// By hand, so the secrets never appear in any output.
+/// By hand, so the app password never appears in any output.
 impl std::fmt::Debug for Changes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let hidden = |secret: &Option<String>| secret.as_ref().map(|_| "…");
         f.debug_struct("Changes")
-            .field("server_id", &self.server_id)
-            .field("auth", &self.auth)
+            .field("server_url", &self.server_url)
             .field("user", &self.user)
-            .field("app_password", &hidden(&self.app_password))
-            .field("token", &hidden(&self.token))
+            .field("app_password", &self.app_password.as_ref().map(|_| "…"))
             .finish_non_exhaustive()
     }
-}
-
-/// User of the sending account: without whitespace and control characters, at
-/// most [`MAX_USER`] bytes.
-fn is_bad_user(user: &str) -> bool {
-    user.len() > MAX_USER || user.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// Identity of the sending account: at most [`MAX_IDENTITY`] bytes without
@@ -242,24 +219,33 @@ impl Body {
     /// fields on the result. Returns the changes and `to`.
     fn checked(self) -> Result<(Changes, Option<String>), ApiError> {
         let mut errors = FieldErrors::default();
-        let server_id = self.server_id.map(|id| id.trim().to_owned());
-        if server_id.as_deref() == Some("") {
-            errors.code("server_id", "required");
-        }
-        let auth = self.auth.as_deref().map(Auth::parse);
-        if auth == Some(None) {
-            errors.code("auth", "invalid");
-        }
+        let server_url = match self
+            .server_url
+            .as_deref()
+            .map(system_mail::normalize_server_url)
+        {
+            None => None,
+            Some(Ok(url)) => Some(url.origin().ascii_serialization()),
+            Some(Err(code)) => {
+                errors.code("server_url", code);
+                None
+            }
+        };
         let user = self.user.map(|user| user.trim().to_owned());
-        if user.as_deref().is_some_and(is_bad_user) {
-            errors.code("user", "invalid");
+        if let Some(user) = &user {
+            if user.is_empty() {
+                errors.code("user", "required");
+            } else if user.chars().count() > MAX_USER || !email::is_valid(user) {
+                errors.code("user", "invalid");
+            }
         }
-        // Do not trim secrets: they may start with spaces.
+        // Do not trim the app password: it may start with spaces.
         let app_password = self.app_password.filter(|value| !value.is_empty());
-        check_client_field(&mut errors, "app_password", app_password.as_deref());
-        let token = self.token.map(|value| value.trim().to_owned());
-        let token = token.filter(|value| !value.is_empty());
-        check_client_field(&mut errors, "token", token.as_deref());
+        check_secret(&mut errors, "app_password", app_password.as_deref());
+        // A new app password only together with the address the person saw.
+        if app_password.is_some() && self.server_url.is_none() {
+            errors.code("server_url", "required");
+        }
         let identity_id = optional_text(self.identity_id);
         if identity_id
             .as_ref()
@@ -294,15 +280,10 @@ impl Body {
         if !errors.is_empty() {
             return Err(errors.into_error());
         }
-        let server_url =
-            clean_optional(self.server_url).map(|url| url.trim_end_matches('/').to_owned());
         let changes = Changes {
-            server_id,
             server_url,
-            auth: auth.flatten(),
             user,
             app_password,
-            token,
             identity_id,
             sender_name,
             reply_to,
@@ -315,77 +296,47 @@ impl Body {
 /// Result of [`apply`].
 struct Applied {
     mail: SystemMail,
-    base_url: Url,
     /// Names of the changed fields for the audit log (for the secret only the name).
     changed: Vec<&'static str>,
-    /// Whether server, sign-in method, user or secret differ from the stored ones.
+    /// Whether server, user or app password differ from the stored ones.
     new_connection: bool,
 }
 
 /// Applies the changes to the stored account (without saving) and checks the
-/// result: a server in the registry, user with password, secret of the
-/// chosen sign-in method.
+/// result: server, user and app password.
 fn apply(
-    conn: &rusqlite::Connection,
     secrets: &SecretKey,
     current: Option<&SystemMail>,
     changes: Changes,
 ) -> anyhow::Result<Result<Applied, FieldErrors>> {
     let mut errors = FieldErrors::default();
     let mut next = current.cloned().unwrap_or_default();
-    if let Some(server_id) = changes.server_id {
-        if server_id != next.server_id {
-            // The stored secret belongs to its server; another one does not
-            // get it.
-            next.forget_secret();
-        }
-        next.server_id = server_id;
+    if let Some(server_url) = changes.server_url
+        && server_url != next.server_url
+    {
+        // The stored app password belongs to its server; another one does
+        // not get it.
+        next.forget_password();
+        next.server_url = server_url;
     }
-    let base_url = system_mail::base_url(conn, &next.server_id)?;
-    if base_url.is_none() {
-        let code = if next.server_id.is_empty() {
-            "required"
-        } else {
-            "not_found"
-        };
-        errors.code("server_id", code);
-    }
-    if let Some(auth) = changes.auth {
-        next.set_auth(auth);
+    if next.server_url.is_empty() {
+        errors.code("server_url", "required");
     }
     if let Some(user) = changes.user {
         next.user = user;
     }
-    let secret = match next.auth {
-        Auth::Password => changes.app_password,
-        Auth::Token => changes.token,
-    };
-    // A new secret only for the address the person saw: another
-    // administrator may have moved the server since the form loaded.
-    if secret.is_some()
-        && let Some(base_url) = &base_url
-    {
-        let current = base_url.origin().ascii_serialization();
-        match changes.server_url {
-            None => errors.code("server_url", "required"),
-            Some(shown) if shown != current => {
-                errors.add("server_id", json!({ "code": "changed", "url": current }));
-            }
-            Some(_) => {}
-        }
-    }
-    // The same secret again changes nothing (the values are compared); an
-    // unreadable stored one counts as different.
-    if let Some(secret) = secret
-        && next.secret(secrets).ok().flatten().as_deref() != Some(secret.as_str())
-    {
-        next.set_secret(secrets, next.auth, &secret)?;
-    }
-    if next.secret_enc().is_none() {
-        errors.code(next.auth.secret_field(), "required");
-    }
-    if next.auth == Auth::Password && next.user.is_empty() {
+    if next.user.is_empty() {
         errors.code("user", "required");
+    }
+    // The same app password again changes nothing (the values are compared);
+    // an unreadable stored one counts as different.
+    if let Some(password) = changes.app_password
+        && next.password(secrets).ok().flatten().as_deref() != Some(password.as_str())
+    {
+        next.set_password(secrets, &password)?;
+    }
+    if next.app_password_enc.is_none() {
+        errors.code("app_password", "required");
     }
     if let Some(identity_id) = changes.identity_id {
         next.identity_id = identity_id;
@@ -399,18 +350,17 @@ fn apply(
     if let Some(keep_sent) = changes.keep_sent {
         next.keep_sent = keep_sent;
     }
-    let Some(base_url) = base_url.filter(|_| errors.is_empty()) else {
+    if !errors.is_empty() {
         return Ok(Err(errors));
-    };
+    }
     let before = current.cloned().unwrap_or_default();
     let mut changed = Vec::new();
     for (field, differs) in [
-        ("server_id", before.server_id != next.server_id),
-        ("auth", before.auth != next.auth),
+        ("server_url", before.server_url != next.server_url),
         ("user", before.user != next.user),
         (
-            next.auth.secret_field(),
-            next.secret_enc().is_some() && before.secret_enc() != next.secret_enc(),
+            "app_password",
+            next.app_password_enc.is_some() && before.app_password_enc != next.app_password_enc,
         ),
         ("identity_id", before.identity_id != next.identity_id),
         ("sender_name", before.sender_name != next.sender_name),
@@ -427,7 +377,6 @@ fn apply(
     }
     Ok(Ok(Applied {
         mail: next,
-        base_url,
         changed,
         new_connection,
     }))
@@ -454,7 +403,7 @@ async fn update(
             return Ok(Err(error));
         }
         let current = system_mail::load(&tx)?;
-        let applied = match apply(&tx, &secrets, current.as_ref(), changes)? {
+        let applied = match apply(&secrets, current.as_ref(), changes)? {
             Ok(applied) => applied,
             Err(errors) => return Ok(Err(errors.into_error())),
         };
@@ -471,7 +420,7 @@ async fn update(
     })
     .await??;
     if saved.new_connection {
-        let account = saved.mail.account(saved.base_url.clone(), &state.secrets)?;
+        let account = saved.mail.account(&state.secrets)?;
         let outcome = match state.mailer.test(&account).await {
             Ok(identities) => Outcome::Ok(Some(identities.into_iter().map(Into::into).collect())),
             Err(error) => Outcome::failed(&error),
@@ -537,12 +486,12 @@ async fn test(
     let admin_id = admin.id.clone();
     let draft = db::call(&state.db, move |conn| {
         let current = system_mail::load(conn)?;
-        let applied = match apply(conn, &secrets, current.as_ref(), changes)? {
+        let applied = match apply(&secrets, current.as_ref(), changes)? {
             Ok(applied) => applied,
             Err(errors) => return Ok(Err(errors.into_error())),
         };
         let saved = (!applied.new_connection).then(|| applied.mail.credentials());
-        let account = applied.mail.account(applied.base_url, &secrets)?;
+        let account = applied.mail.account(&secrets)?;
         let format: Format = settings::format_of(conn, &admin_id)?;
         Ok(Ok(Draft {
             account,
@@ -597,8 +546,8 @@ fn clean_optional(value: Option<String>) -> Option<String> {
     value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
-/// A secret: at most [`MAX_SECRET`] bytes without control characters.
-fn check_client_field(errors: &mut FieldErrors, field: &str, value: Option<&str>) {
+/// The app password: at most [`MAX_SECRET`] bytes without control characters.
+fn check_secret(errors: &mut FieldErrors, field: &str, value: Option<&str>) {
     if let Some(value) = value
         && (value.len() > MAX_SECRET || value.chars().any(char::is_control))
     {
@@ -616,7 +565,6 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::db::repo::stalwart_servers;
 
     fn checked(value: Value) -> Result<(Changes, Option<String>), Value> {
         let body: Body = serde_json::from_value(value).unwrap();
@@ -632,21 +580,18 @@ mod tests {
     #[test]
     fn fields_are_trimmed_and_emptied() {
         let (changes, to) = checked(json!({
-            "server_id": " s1 ", "auth": "token", "user": " noreply@example.org ",
-            "app_password": "", "token": " abc ", "identity_id": "",
+            "server_url": " https://Mail.Example.com/ ", "user": " noreply@example.org ",
+            "app_password": "", "identity_id": "",
             "sender_name": "  ", "reply_to": null, "keep_sent": false,
-            "to": " max@example.com ", "server_url": " https://mail.example.com/ ",
+            "to": " max@example.com ",
         }))
         .unwrap();
         assert_eq!(
             changes.server_url.as_deref(),
             Some("https://mail.example.com")
         );
-        assert_eq!(changes.server_id.as_deref(), Some("s1"));
-        assert_eq!(changes.auth, Some(Auth::Token));
         assert_eq!(changes.user.as_deref(), Some("noreply@example.org"));
         assert_eq!(changes.app_password, None);
-        assert_eq!(changes.token.as_deref(), Some("abc"));
         assert_eq!(changes.identity_id, Some(None));
         assert_eq!(changes.sender_name, Some(None));
         assert_eq!(changes.reply_to, Some(None));
@@ -654,62 +599,78 @@ mod tests {
         assert_eq!(to.as_deref(), Some("max@example.com"));
 
         let (changes, to) = checked(json!({})).unwrap();
-        assert!(changes.identity_id.is_none() && changes.auth.is_none() && to.is_none());
+        assert!(changes.identity_id.is_none() && changes.server_url.is_none() && to.is_none());
         // The password stays as it is – even with spaces.
-        let (changes, _) = checked(json!({ "app_password": " a b " })).unwrap();
+        let (changes, _) = checked(json!({
+            "app_password": " a b ", "server_url": "https://mail.example.com",
+        }))
+        .unwrap();
         assert_eq!(changes.app_password.as_deref(), Some(" a b "));
     }
 
     #[test]
     fn each_field_reports_its_own_code() {
         let errors = checked(json!({
-            "server_id": "", "auth": "sso", "user": "no reply",
-            "app_password": "a\u{7}b", "token": "x".repeat(5000),
+            "server_url": "http://mail.example.com", "user": "no reply",
+            "app_password": "a\u{7}b",
             "identity_id": "i\n1", "sender_name": "x".repeat(101),
             "reply_to": "no-at", "to": "",
         }))
         .unwrap_err();
         let code = |field: &str| errors[field]["code"].as_str().unwrap().to_owned();
-        assert_eq!(code("server_id"), "required");
-        assert_eq!(code("auth"), "invalid");
+        assert_eq!(code("server_url"), "invalid");
         assert_eq!(code("user"), "invalid");
         assert_eq!(code("app_password"), "invalid");
-        assert_eq!(code("token"), "invalid");
         assert_eq!(code("identity_id"), "invalid");
         assert_eq!(code("sender_name"), "too_long");
         assert_eq!(code("reply_to"), "invalid");
         assert_eq!(code("to"), "required");
 
         let errors = checked(json!({
+            "server_url": "", "user": "",
             "sender_name": "Ex\u{200b}ample",
             "reply_to": format!("{}@example.org", "a".repeat(250)),
             "to": "max@",
         }))
         .unwrap_err();
+        assert_eq!(errors["server_url"]["code"], "required");
+        assert_eq!(errors["user"]["code"], "required");
         assert_eq!(errors["sender_name"]["code"], "invalid");
         assert_eq!(errors["reply_to"]["code"], "too_long");
         assert_eq!(errors["to"]["code"], "invalid");
+
+        // A new app password only with the address the form showed.
+        let errors = checked(json!({ "app_password": "new" })).unwrap_err();
+        assert_eq!(errors, json!({ "server_url": { "code": "required" } }));
     }
 
     #[test]
     fn unknown_fields_are_rejected() {
-        assert!(serde_json::from_value::<Body>(json!({ "url": "https://x.test" })).is_err());
-        assert!(serde_json::from_value::<Body>(json!({ "pass": "x" })).is_err());
+        for field in ["url", "pass", "server_id", "auth", "token"] {
+            assert!(
+                serde_json::from_value::<Body>(json!({ field: "x" })).is_err(),
+                "{field}"
+            );
+        }
     }
 
-    /// A new server drops the stored secret; the same server keeps it.
+    /// A new server drops the stored app password; the same server keeps it.
     #[test]
-    fn another_server_needs_the_secret_again() {
-        let conn = crate::db::repo::users::tests::conn();
-        stalwart_servers::tests::add(&conn, "s1", "https://mail.s1.test");
-        stalwart_servers::tests::add(&conn, "s2", "https://mail.s2.test");
+    fn another_server_needs_the_password_again() {
         let secrets = SecretKey::random().unwrap();
-        let stored = SystemMail::new(&secrets, "s1", "noreply@example.com", "pw", None).unwrap();
+        let stored = SystemMail::new(
+            &secrets,
+            "https://mail.s1.test",
+            "noreply@example.com",
+            "pw",
+            None,
+        )
+        .unwrap();
         let moved = Changes {
-            server_id: Some("s2".into()),
+            server_url: Some("https://mail.s2.test".into()),
             ..Changes::default()
         };
-        let errors = apply(&conn, &secrets, Some(&stored), moved)
+        let errors = apply(&secrets, Some(&stored), moved)
             .unwrap()
             .err()
             .unwrap();
@@ -718,59 +679,51 @@ mod tests {
             json!({ "app_password": { "code": "required" } })
         );
         let same = Changes {
+            server_url: Some("https://mail.s1.test".into()),
             sender_name: Some(Some("Example".into())),
             ..Changes::default()
         };
-        let applied = apply(&conn, &secrets, Some(&stored), same)
-            .unwrap()
-            .ok()
-            .unwrap();
+        let applied = apply(&secrets, Some(&stored), same).unwrap().ok().unwrap();
         assert_eq!(applied.changed, ["sender_name"]);
         assert!(!applied.new_connection);
-        let gone = Changes {
-            server_id: Some("s3".into()),
-            ..Changes::default()
-        };
-        let errors = apply(&conn, &secrets, Some(&stored), gone)
-            .unwrap()
-            .err()
-            .unwrap();
-        assert_eq!(errors.into_value()["server_id"]["code"], "not_found");
 
-        // A new secret needs the address the form showed, and it must still
-        // be the server's.
-        let password = |url: Option<&str>| Changes {
+        // With a new app password the other server is taken.
+        let moved = Changes {
+            server_url: Some("https://mail.s2.test".into()),
             app_password: Some("new".into()),
-            server_url: url.map(str::to_owned),
             ..Changes::default()
         };
-        let errors = apply(&conn, &secrets, Some(&stored), password(None))
+        let applied = apply(&secrets, Some(&stored), moved).unwrap().ok().unwrap();
+        assert_eq!(applied.changed, ["server_url", "app_password"]);
+        assert!(applied.new_connection);
+        assert_eq!(
+            applied.mail.password(&secrets).unwrap().as_deref(),
+            Some("new")
+        );
+
+        // The same app password again changes nothing.
+        let again = Changes {
+            server_url: Some("https://mail.s1.test".into()),
+            app_password: Some("pw".into()),
+            ..Changes::default()
+        };
+        let applied = apply(&secrets, Some(&stored), again).unwrap().ok().unwrap();
+        assert!(applied.changed.is_empty());
+        assert!(!applied.new_connection);
+
+        // Without a stored account everything is required.
+        let errors = apply(&secrets, None, Changes::default())
             .unwrap()
             .err()
             .unwrap();
         assert_eq!(
             errors.into_value(),
-            json!({ "server_url": { "code": "required" } })
+            json!({
+                "server_url": { "code": "required" },
+                "user": { "code": "required" },
+                "app_password": { "code": "required" },
+            })
         );
-        let moved = password(Some("https://mail.s2.test"));
-        let errors = apply(&conn, &secrets, Some(&stored), moved)
-            .unwrap()
-            .err()
-            .unwrap();
-        assert_eq!(
-            errors.into_value(),
-            json!({ "server_id": { "code": "changed", "url": "https://mail.s1.test" } })
-        );
-        let applied = apply(
-            &conn,
-            &secrets,
-            Some(&stored),
-            password(Some("https://mail.s1.test")),
-        )
-        .unwrap()
-        .ok()
-        .unwrap();
-        assert_eq!(applied.changed, ["app_password"]);
     }
 
     /// The page names the missing mailbox; other reasons without `role`.

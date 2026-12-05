@@ -1,11 +1,9 @@
 /**
  * Administration › Email: the sending account of the system mails against
  * `GET/PUT admin/system-mail` and `POST admin/system-mail/test`: status,
- * connection (server from the hub's Stalwart registry, sign-in by password or
- * token), sender, sending, test email and the bar "Unsaved changes". The
- * registry (`GET admin/stalwart/servers`) loads with the account and fills the
- * "Mail server" pick list; without a server in it the page shows a hint
- * instead, and saving or testing reports the server as missing.
+ * connection (the address of a Stalwart server, the email address of the
+ * hub's own account there and an app password of it), sender, sending, test
+ * email and the bar "Unsaved changes".
  *
  * Status: "Checking" during a check, "Connected" as long as the draft matches
  * the last successfully checked connection (`good`), "Not set up" without a
@@ -15,20 +13,22 @@
  * "Checking …"; if that does not work (no response), "Not checked" stays with
  * the text for `unchecked`.
  *
- * The page knows secrets only as input: an empty field keeps the stored
- * secret of the same sign-in method on the same server (`has_secret`; another
- * server drops it on the server), it is only sent when entered. "Save" sends
- * the changed fields right away (the bar shows "Saving …"); the backend checks
- * a changed connection itself (status "Checking" during the request) and
- * answers with the stored account and the result. Inputs made during the
- * request stay; checking and sending wait for a running save.
+ * The page knows the app password only as input: an empty field keeps the
+ * stored one as long as the server address stays (`has_secret`; another
+ * address drops it on the server). A new app password always goes with the
+ * address the form shows (`server_url`), so it never reaches an address it
+ * was not entered for. "Save" sends the changed fields right away (the bar
+ * shows "Saving …"); the backend checks a changed connection itself (status
+ * "Checking" during the request) and answers with the stored account and the
+ * result. Inputs made during the request stay; checking and sending wait for
+ * a running save.
  *
- * Field errors: the page checks live per the backend's rules (username,
- * secret, sender name, reply-to address) and shows the text at the field.
- * Saving with an error – or without the server, username or secret the
- * account needs – shows "Please check the highlighted fields",
- * jumps to the section and sends nothing. A 422 of the server shows the same
- * texts at the field until it is changed.
+ * Field errors: the page checks live per the backend's rules (server address,
+ * email address, app password, sender name, reply-to address) and shows the
+ * text at the field. Saving with an error – or without a field the account
+ * needs – shows "Please check the highlighted fields", jumps to the section
+ * and sends nothing. A 422 of the server shows the same texts at the field
+ * until it is changed.
  *
  * Error texts per reason of `mail_failed`: in the status "No connection" and
  * in the error toast of "Send". "Test connection" only reports "Connection
@@ -36,10 +36,10 @@
  * sending, the status stays, likewise for 429 `rate_limited`, server errors
  * and without a response (only an error toast).
  *
- * Taken over from Roedy Mail (`apps/web/src/lib/system-mail.svelte.ts`) with
- * the server from the hub's Stalwart registry instead of Mail's server list,
- * without "Manage mail servers", the template preview (the hub's API has none)
- * and the deferred save with undo (the hub's toasts only inform).
+ * Taken over from Roedy Mail (`apps/web/src/lib/system-mail.svelte.ts`)
+ * without the server list, sign-in by token, the template preview (the hub's
+ * API has none) and the deferred save with undo (the hub's toasts only
+ * inform).
  */
 import { lostAccess } from '#lib/access.ts';
 import {
@@ -56,14 +56,11 @@ import {
   ui,
   waitText,
 } from '@roedy/ui';
-import { segOptions, selectValues, type SelectContext, type SelectState, type SelectValues } from '#lib/select.ts';
-import type { SegOption } from '#lib/appearance.ts';
 import { isEmail } from '#lib/email.ts';
+import { hostOf, serverOrigin } from '#lib/server-url.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { session } from '#lib/state/session.svelte.ts';
 import { trimWs } from '#lib/trim.ts';
-
-export type MailAuth = 'password' | 'token';
 
 /** Identity of the sending account. */
 export interface MailIdentity {
@@ -74,9 +71,9 @@ export interface MailIdentity {
 
 /** Response of `GET`/`PUT admin/system-mail`. */
 export interface SystemMail {
-  /** Server of the Stalwart registry; `null` without an account or after it was removed from the registry. */
-  server_id: string | null;
-  auth: MailAuth;
+  /** Origin of the Stalwart server, e.g. `https://mail.example.com`; `null` without an account. */
+  server_url: string | null;
+  /** Email address of the sending account. */
   user: string;
   has_secret: boolean;
   identity_id: string | null;
@@ -91,24 +88,12 @@ export interface SystemMail {
   identities: MailIdentity[];
 }
 
-/** Server of the Stalwart registry for the pick list (`admin/stalwart/servers`). */
-export interface MailServer {
-  id: string;
-  label: string;
-  /** Address as the registry stores it, e.g. `https://mail.example.com/`. */
-  url: string;
-  /** Host with port for the texts, e.g. `mail.example.com:8443`. */
-  host: string;
-}
-
-/** Draft of the form; secrets only as input (empty = keep the stored one). */
+/** Draft of the form; the app password only as input (empty = keep the stored one). */
 export interface MailDraft {
-  /** ID of the chosen server; empty = none. */
-  srv: string;
-  auth: MailAuth;
+  /** Server address as typed. */
+  url: string;
   user: string;
   pass: string;
-  token: string;
   name: string;
   replyTo: string;
   keepSent: boolean;
@@ -116,34 +101,29 @@ export interface MailDraft {
 
 export type MailDraftKey = keyof MailDraft;
 
-const DRAFT_KEYS: readonly MailDraftKey[] = ['srv', 'auth', 'user', 'pass', 'token', 'name', 'replyTo', 'keepSent'];
+const DRAFT_KEYS: readonly MailDraftKey[] = ['url', 'user', 'pass', 'name', 'replyTo', 'keepSent'];
 
 /** Fields that can carry an error. */
-export type MailField = 'srv' | 'user' | 'pass' | 'token' | 'name' | 'replyTo';
-/** `not_found`: the chosen server is no longer in the registry. */
-export type MailFieldError = 'required' | 'invalid' | 'too_long' | 'not_found' | 'changed';
+export type MailField = 'url' | 'user' | 'pass' | 'name' | 'replyTo';
+export type MailFieldError = 'required' | 'invalid' | 'too_long';
 export type MailErrors = Partial<Record<MailField, MailFieldError>>;
 
 /** Request fields of the backend per field of the draft. */
 const API_FIELD: Record<MailField, string> = {
-  srv: 'server_id',
+  url: 'server_url',
   user: 'user',
   pass: 'app_password',
-  token: 'token',
   name: 'sender_name',
   replyTo: 'reply_to',
 };
 
 /** Fields in page order for the jump to the first error. */
-const FIELD_ORDER: readonly MailField[] = ['srv', 'user', 'pass', 'token', 'name', 'replyTo'];
+const FIELD_ORDER: readonly MailField[] = ['url', 'user', 'pass', 'name', 'replyTo'];
 
 /** Status of the card; `unchecked` only while the silent check cannot run. */
 export type MailStatusKey = 'busy' | 'new' | 'unchecked' | 'none' | 'ok' | 'err';
 
 export type MailSection = 'conn' | 'sender' | 'delivery' | 'test';
-
-/** Pick lists of the page: the mail server. */
-export type MailPick = 'mailsrv';
 
 /** Sections of the tabs. */
 const MAIL_TABS: readonly [MailSection, () => string][] = [
@@ -171,8 +151,7 @@ const CONNECTION_REASONS: ReadonlySet<string> = new Set([
 
 /** Without a sending account: the defaults. */
 export const NO_MAIL: SystemMail = {
-  server_id: null,
-  auth: 'password',
+  server_url: null,
   user: '',
   has_secret: false,
   identity_id: null,
@@ -185,90 +164,64 @@ export const NO_MAIL: SystemMail = {
   identities: [],
 };
 
-/** Maximum lengths like the backend: username in bytes, secret in bytes, sender name and reply-to in characters. */
+/**
+ * Maximum lengths like the backend: email address, sender name and reply-to in characters, app password in bytes.
+ */
 export const MAIL_MAX = { user: 254, secret: 1024, name: 100, replyTo: 254 } as const;
 
 /** Control characters like Rust `char::is_control` (category Cc). */
 const CONTROL = /\p{Cc}/u;
-/** Whitespace like Rust `char::is_whitespace`. */
-const SPACE = /\p{White_Space}/u;
 /** Invisible characters like the backend's `me::is_invisible`. */
 const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/u;
 const bytes = (value: string): number => new TextEncoder().encode(value).length;
+/** Origin of a valid address, otherwise the trimmed input (for comparisons). */
+function originOf(raw: string): string {
+  const res = serverOrigin(raw);
+  return 'origin' in res ? res.origin : trimWs(raw);
+}
 
 export function draftOf(mail: SystemMail): MailDraft {
   return {
-    srv: mail.server_id ?? '',
-    auth: mail.auth,
+    url: mail.server_url ?? '',
     user: mail.user,
     pass: '',
-    token: '',
     name: mail.sender_name ?? '',
     replyTo: mail.reply_to ?? '',
     keepSent: mail.keep_sent,
   };
 }
 
-/** Entered secret of the chosen sign-in method (token trimmed like Rust `str::trim`, app password not). */
-function secretOf(d: MailDraft): string {
-  return d.auth === 'token' ? trimWs(d.token) : d.pass;
-}
-
-/**
- * Connection of the draft: server, sign-in method, user only with password,
- * entered secret (empty = the stored one).
- */
+/** Connection of the draft: server, email address, entered app password (empty = the stored one). */
 export function connOf(d: MailDraft): string {
-  return JSON.stringify([d.srv, d.auth, d.auth === 'password' ? trimWs(d.user) : '', secretOf(d)]);
+  return JSON.stringify([originOf(d.url), trimWs(d.user), d.pass]);
 }
 
-/**
- * A new secret goes with the address of the server the page shows (`server_url`): if another administrator moved the
- * server meanwhile, the backend refuses it (`server_id` `changed`) instead of storing it for the new address.
- */
-function secretBody(d: MailDraft, servers: readonly MailServer[]): Record<string, unknown> {
-  const secret = secretOf(d);
-  if (secret === '') return {};
-  const url = servers.find((s) => s.id === d.srv)?.url;
+/** Fields of the connection for `test`; a new app password always with the address the page shows. */
+function connBody(d: MailDraft): Record<string, unknown> {
   return {
-    ...(d.auth === 'token' ? { token: secret } : { app_password: secret }),
-    ...(url !== undefined && { server_url: url }),
-  };
-}
-
-/** Fields of the connection for `test` and `PUT`. */
-function connBody(d: MailDraft, servers: readonly MailServer[]): Record<string, unknown> {
-  return {
-    server_id: d.srv,
-    auth: d.auth,
-    // With a token the field is hidden; the backend keeps the stored user.
-    ...(d.auth === 'password' && { user: trimWs(d.user) }),
-    ...secretBody(d, servers),
+    server_url: originOf(d.url),
+    user: trimWs(d.user),
+    ...(d.pass !== '' && { app_password: d.pass }),
   };
 }
 
 /** The whole draft for the test email (sender and sending already apply to it). */
-function draftBody(d: MailDraft, servers: readonly MailServer[]): Record<string, unknown> {
+function draftBody(d: MailDraft): Record<string, unknown> {
   return {
-    ...connBody(d, servers),
+    ...connBody(d),
     sender_name: trimWs(d.name) || null,
     reply_to: trimWs(d.replyTo) || null,
     keep_sent: d.keepSent,
   };
 }
 
-/** Only the changed fields for `PUT`; the secret only if entered, with the server's address. */
-export function changedBody(
-  d: MailDraft,
-  base: MailDraft,
-  servers: readonly MailServer[] = [],
-): Record<string, unknown> {
-  const conn = connBody(d, servers);
+/** Only the changed fields for `PUT`; a new app password with the server's address. */
+export function changedBody(d: MailDraft, base: MailDraft): Record<string, unknown> {
+  const conn = connBody(d);
   const body: Record<string, unknown> = {};
-  if (d.srv !== base.srv) body.server_id = conn.server_id;
-  if (d.auth !== base.auth) body.auth = d.auth;
-  if ('user' in conn && conn.user !== base.user) body.user = conn.user;
-  Object.assign(body, secretBody(d, servers));
+  if (conn.server_url !== originOf(base.url) || d.pass !== '') body.server_url = conn.server_url;
+  if (conn.user !== base.user) body.user = conn.user;
+  if (d.pass !== '') body.app_password = d.pass;
   const name = trimWs(d.name);
   const reply = trimWs(d.replyTo);
   if (name !== base.name) body.sender_name = name || null;
@@ -278,29 +231,30 @@ export function changedBody(
 }
 
 /** Fields of the connection; if a `PUT` changes one of them, the backend checks right away. */
-const CONNECTION_FIELDS: readonly string[] = ['server_id', 'auth', 'user', 'app_password', 'token'];
+const CONNECTION_FIELDS: readonly string[] = ['server_url', 'user', 'app_password'];
 
 function touchesConnection(body: Record<string, unknown>): boolean {
   return CONNECTION_FIELDS.some((k) => k in body);
 }
 
-/** Does a stored secret apply to the draft (same sign-in method, same server)? */
+/** Does the stored app password apply to the draft (same server)? */
 function storedSecret(d: MailDraft, saved: SystemMail): boolean {
-  return saved.has_secret && saved.auth === d.auth && saved.server_id !== null && d.srv === saved.server_id;
+  return saved.has_secret && saved.server_url !== null && originOf(d.url) === saved.server_url;
 }
 
 /**
- * Errors of the fields with a value, like the backend checks them one by one (`Body::checked`): username (password
- * only), the secret of the chosen method, sender name and reply-to address.
+ * Errors of the fields with a value, like the backend checks them one by one (`Body::checked`): server address,
+ * email address, app password, sender name and reply-to address.
  */
 export function liveErrors(d: MailDraft): MailErrors {
   const out: MailErrors = {};
+  if (trimWs(d.url)) {
+    const url = serverOrigin(d.url);
+    if ('error' in url) out.url = url.error;
+  }
   const user = trimWs(d.user);
-  if (d.auth === 'password' && user && (bytes(user) > MAIL_MAX.user || SPACE.test(user) || CONTROL.test(user)))
-    out.user = 'invalid';
-  const secret = secretOf(d);
-  if (secret && (bytes(secret) > MAIL_MAX.secret || CONTROL.test(secret)))
-    out[d.auth === 'token' ? 'token' : 'pass'] = 'invalid';
+  if (user && (Array.from(user).length > MAIL_MAX.user || !isEmail(user))) out.user = 'invalid';
+  if (d.pass && (bytes(d.pass) > MAIL_MAX.secret || CONTROL.test(d.pass))) out.pass = 'invalid';
   const name = trimWs(d.name);
   if (name)
     if (Array.from(name).length > MAIL_MAX.name) out.name = 'too_long';
@@ -313,30 +267,26 @@ export function liveErrors(d: MailDraft): MailErrors {
 }
 
 /**
- * What the account needs, like the backend's `apply`: a server of the registry, with a password the username, and a
- * secret – entered or stored for the same sign-in method on the same server.
+ * What the account needs, like the backend's `apply`: the server address, the email address and an app password –
+ * entered or stored for the same server.
  */
-export function requiredErrors(d: MailDraft, saved: SystemMail, servers: readonly MailServer[]): MailErrors {
+export function requiredErrors(d: MailDraft, saved: SystemMail): MailErrors {
   const out: MailErrors = {};
-  if (!d.srv) out.srv = 'required';
-  else if (!servers.some((s) => s.id === d.srv)) out.srv = 'not_found';
-  if (d.auth === 'password' && !trimWs(d.user)) out.user = 'required';
-  if (!secretOf(d) && !storedSecret(d, saved)) out[d.auth === 'token' ? 'token' : 'pass'] = 'required';
+  if (!trimWs(d.url)) out.url = 'required';
+  if (!trimWs(d.user)) out.user = 'required';
+  if (!d.pass && !storedSecret(d, saved)) out.pass = 'required';
   return out;
 }
 
 /** Text of a field error. */
 export function mailErrorText(field: MailField, code: MailFieldError): string {
   switch (field) {
-    case 'srv':
-      if (code === 'changed') return m.email_err_srv_changed();
-      return code === 'not_found' ? m.email_err_srv_gone() : m.email_err_srv_required();
+    case 'url':
+      return code === 'required' ? m.email_err_url_required() : m.email_err_url();
     case 'user':
       return code === 'required' ? m.email_err_user_required() : m.email_err_user();
     case 'pass':
       return code === 'required' ? m.email_err_pass_required() : m.email_err_pass();
-    case 'token':
-      return code === 'required' ? m.email_err_token_required() : m.email_err_token();
     case 'name':
       return code === 'too_long' ? m.email_err_name_long() : m.email_err_name();
     case 'replyTo':
@@ -351,15 +301,9 @@ export function mailErrorsOf(error: unknown): MailErrors {
   const out: MailErrors = {};
   for (const field of FIELD_ORDER) {
     const code = fields[API_FIELD[field]]?.code;
-    if (code === 'required' || code === 'invalid' || code === 'too_long' || code === 'not_found' || code === 'changed')
-      out[field] = code;
+    if (code === 'required' || code === 'invalid' || code === 'too_long') out[field] = code;
   }
   return out;
-}
-
-/** Fields of the chosen sign-in method: with a token the username and the app password are hidden. */
-function shownField(field: MailField, auth: MailAuth): boolean {
-  return auth === 'token' ? field !== 'user' && field !== 'pass' : field !== 'token';
 }
 
 /** Section of the first field with an error in page order. */
@@ -370,14 +314,12 @@ export function firstBadSection(errors: MailErrors): MailSection | null {
 }
 
 /**
- * Check before the request: a server of the registry, a token or user and password – a stored secret of the same
- * sign-in method on the same server counts. Returns the text for the status.
+ * Check before the request: server address, email address and app password – a stored one for the same server
+ * counts. Returns the text for the status.
  */
-export function precheck(d: MailDraft, saved: SystemMail, servers: readonly MailServer[]): string | null {
-  const errors = { ...requiredErrors(d, saved, servers), ...liveErrors(d) };
-  if (errors.srv) return mailErrorText('srv', errors.srv);
-  if (d.auth === 'token')
-    return errors.token ? (errors.token === 'required' ? m.email_err_no_token() : m.email_err_token()) : null;
+export function precheck(d: MailDraft, saved: SystemMail): string | null {
+  const errors = { ...requiredErrors(d, saved), ...liveErrors(d) };
+  if (errors.url) return mailErrorText('url', errors.url);
   if (errors.user === 'required' || errors.pass === 'required') return m.email_err_no_login();
   if (errors.user) return mailErrorText('user', errors.user);
   if (errors.pass) return mailErrorText('pass', errors.pass);
@@ -386,8 +328,6 @@ export function precheck(d: MailDraft, saved: SystemMail, servers: readonly Mail
 
 /** Details of the reason. */
 export interface ReasonContext {
-  /** Sign-in by token. */
-  tok?: boolean;
   /** `retry_after` in seconds (429 `auth_locked`, `throttled`); without: "later" or "in a few minutes". */
   wait?: number;
   /** Missing mailbox for `no_mailbox` (`drafts`, `sent`). */
@@ -405,7 +345,7 @@ export function reasonText(reason: string | null, o: ReasonContext = {}): string
     case 'foreign_origin':
       return m.email_err_foreign();
     case 'auth_failed':
-      return o.tok ? m.email_err_auth_token() : m.email_err_auth_password();
+      return m.email_err_auth_password();
     case 'forbidden':
       return m.email_err_forbidden();
     case 'auth_locked':
@@ -430,12 +370,12 @@ function fieldNames(error: ApiError): string[] {
   return error.code === 'invalid' ? Object.keys(apiFieldsOf(error)) : [];
 }
 
-/** Text for a rejected check of the draft `d` (`mail_failed` with `reason`, 422 per field). */
-function errorText(error: ApiError, d: MailDraft): string {
+/** Text for a rejected check (`mail_failed` with `reason`, 422 per field). */
+function errorText(error: ApiError): string {
   if (error.code === 'mail_failed') {
     const reason = typeof error.body.reason === 'string' ? error.body.reason : null;
     const role = typeof error.body.role === 'string' ? error.body.role : null;
-    return reasonText(reason, { tok: d.auth === 'token', wait: retryAfter(error, 0), role });
+    return reasonText(reason, { wait: retryAfter(error, 0), role });
   }
   const errors = mailErrorsOf(error);
   const first = FIELD_ORDER.find((k) => errors[k]);
@@ -472,8 +412,6 @@ export class SystemMailPage {
   readonly loading = new Loading();
   /** Stored state (after `PUT` the response). */
   saved = $state.raw<SystemMail>(NO_MAIL);
-  /** Servers of the Stalwart registry for the pick list. */
-  servers = $state.raw<MailServer[]>([]);
   /** Inputs on top of the stored state. */
   edits = $state.raw<Partial<MailDraft>>({});
   base = $derived(draftOf(this.saved));
@@ -486,20 +424,17 @@ export class SystemMailPage {
   serverErrors = $state.raw<MailErrors>({});
   /**
    * "Save" found a required field missing: from then on the fields the account needs show their error, derived
-   * from the current draft and the stored account (the stored server chosen again brings the stored secret back).
+   * from the current draft and the stored account (the stored server address typed again brings the stored app
+   * password back).
    */
   showRequired = $state(false);
-  /**
-   * Error per field of the chosen sign-in method (a hidden field never blocks "Save"): the check in the browser,
-   * then a missing required field, then the server's.
-   */
+  /** Error per field: the check in the browser, then a missing required field, then the server's. */
   errors = $derived.by((): MailErrors => {
     const d = this.draft;
     const live = liveErrors(d);
-    const required = this.showRequired ? requiredErrors(d, this.saved, this.servers) : {};
+    const required = this.showRequired ? requiredErrors(d, this.saved) : {};
     const out: MailErrors = {};
     for (const k of FIELD_ORDER) {
-      if (!shownField(k, d.auth)) continue;
       const code = live[k] ?? required[k] ?? this.serverErrors[k];
       if (code) out[k] = code;
     }
@@ -541,13 +476,13 @@ export class SystemMailPage {
   #scrollTo: (section: MailSection) => void;
   #seq = 0;
   #disposed = false;
-  /** The running `PUT`: checking and sending wait for it, otherwise they would use the old secret. */
+  /** The running `PUT`: checking and sending wait for it, otherwise they would use the old app password. */
   #inflight: Promise<unknown> | null = null;
   /** Counts saves: only the save that is still the latest clears `#inflight`. */
   #saveId = 0;
   /**
    * Counts saves that change the connection: a check that started before one says nothing about the stored
-   * credentials any more (the draft's key can be the same, an empty secret field means "the stored one").
+   * credentials any more (the draft's key can be the same, an empty password field means "the stored one").
    */
   #credSeq = 0;
 
@@ -555,18 +490,12 @@ export class SystemMailPage {
     this.#scrollTo = scrollTo;
   }
 
-  /** Loads the account and the registry's servers; with `unchecked` the page then checks silently. */
+  /** Loads the account; with `unchecked` the page then checks silently. */
   async load(): Promise<void> {
     const seq = ++this.#seq;
     try {
-      const [mail, list] = await this.loading.run(
-        Promise.all([
-          api<SystemMail>('GET', 'admin/system-mail'),
-          api<{ servers: MailServer[] }>('GET', 'admin/stalwart/servers'),
-        ]),
-      );
+      const mail = await this.loading.run(api<SystemMail>('GET', 'admin/system-mail'));
       if (seq !== this.#seq || this.#disposed || this.saving) return;
-      this.servers = list.servers.map(({ id, label, url, host }) => ({ id, label, url, host }));
       this.#adopt(mail);
       this.status = 'ready';
       if (mail.status === 'unchecked') void this.test(true);
@@ -587,17 +516,16 @@ export class SystemMailPage {
 
   /** Take over the stored state with its status and identities (also none: they describe the stored connection). */
   #adopt(view: SystemMail): void {
-    const before = this.draft.srv;
+    const before = originOf(this.draft.url);
     this.saved = view;
-    // The stored account names another server than the draft did (another administrator chose it): a secret entered
-    // for the previous one goes, as with `set` (the first load, without a server before, keeps nothing to drop).
-    if (before !== '' && this.draft.srv !== before) this.edits = { ...this.edits, pass: '', token: '' };
+    // The stored account names another server than the draft did (another administrator changed it): an app password
+    // entered for the previous one goes (the first load, without a server before, keeps nothing to drop).
+    if (before !== '' && originOf(this.draft.url) !== before) this.edits = { ...this.edits, pass: '' };
     const k = connOf(draftOf(view));
     this.tested = k;
     this.result = view.status === 'none' ? 'new' : view.status;
     // The stored status knows no wait time; without `role` "Drafts" applies.
-    this.errText =
-      view.status === 'err' ? reasonText(view.reason, { tok: view.auth === 'token', role: view.role ?? null }) : '';
+    this.errText = view.status === 'err' ? reasonText(view.reason, { role: view.role ?? null }) : '';
     if (view.status === 'ok') this.good = k;
     else if (this.good === k) this.good = null;
     this.checkedAt = view.checked_at ? Date.parse(view.checked_at) : this.checkedAt;
@@ -605,17 +533,11 @@ export class SystemMailPage {
   }
 
   set<K extends MailDraftKey>(key: K, value: MailDraft[K]): void {
-    // Like the backend: a secret belongs to the server it was entered for. Another server drops it (the first choice,
-    // without a server before, keeps it).
-    const other = key === 'srv' && this.draft.srv !== '' && value !== this.draft.srv;
-    this.edits = { ...this.edits, [key]: value, ...(other && { pass: '', token: '' }) };
+    this.edits = { ...this.edits, [key]: value };
     const field = key as MailField;
-    // A secret entered after the server moved is for its new address: the server's `changed` error is answered.
-    const moved = (key === 'pass' || key === 'token') && this.serverErrors.srv === 'changed';
-    if (this.serverErrors[field] || moved) {
+    if (this.serverErrors[field]) {
       const rest = { ...this.serverErrors };
       delete rest[field];
-      if (moved) delete rest.srv;
       this.serverErrors = rest;
     }
   }
@@ -650,13 +572,13 @@ export class SystemMailPage {
   /** "Test connection"; `quiet` reports only errors. */
   async test(quiet = false): Promise<void> {
     if (this.busy) return;
-    // A stored new secret is only in the backend after the save: wait for it (it checks itself).
+    // A stored new app password is only in the backend after the save: wait for it (it checks itself).
     await this.#settle();
     if (this.busy || this.#disposed) return;
     const d = this.draft;
     const conn = connOf(d);
     const cred = this.#credSeq;
-    const local = precheck(d, this.saved, this.servers);
+    const local = precheck(d, this.saved);
     if (local) {
       this.#fail(conn, local);
       return;
@@ -665,7 +587,7 @@ export class SystemMailPage {
     this.rot += 720;
     try {
       const res = await api<{ identities: MailIdentity[] }>('POST', 'admin/system-mail/test', {
-        ...connBody(d, this.servers),
+        ...connBody(d),
         ...this.#identityOf(d),
       });
       // A save changed the connection meanwhile: its own check applies, this result is older.
@@ -687,24 +609,22 @@ export class SystemMailPage {
         if (!quiet || error instanceof ApiError) ui.toasts.error(toastText(error));
         return;
       }
-      this.#refreshIfMoved(error, d.srv);
-      this.#fail(conn, errorText(error, d));
+      this.#fail(conn, errorText(error));
     } finally {
       this.checks--;
     }
   }
 
   /**
-   * `identity_id` for checking and saving: another account (server, sign-in
-   * method, user or new token) might not know the stored identity, and the
-   * page has no selection. It then only applies if the last successful check
-   * of this connection returned it, otherwise the first one (`null`).
+   * `identity_id` for checking and saving: another account (server or email
+   * address) might not know the stored identity, and the page has no
+   * selection. It then only applies if the last successful check of this
+   * connection returned it, otherwise the first one (`null`).
    */
   #identityOf(d: MailDraft): { identity_id?: null } {
     const id = this.saved.identity_id;
     const b = this.base;
-    const same =
-      d.srv === b.srv && d.auth === b.auth && (d.auth === 'token' ? secretOf(d) === '' : trimWs(d.user) === b.user);
+    const same = originOf(d.url) === originOf(b.url) && trimWs(d.user) === b.user;
     if (id === null || same) return {};
     return this.good === connOf(d) && this.identities.some((i) => i.id === id) ? {} : { identity_id: null };
   }
@@ -730,13 +650,13 @@ export class SystemMailPage {
       d = this.draft;
       cred = this.#credSeq;
       if (this.key !== 'ok' || this.#disposed) return;
-      await api('POST', 'admin/system-mail/test', { ...draftBody(d, this.servers), ...this.#identityOf(d), to });
+      await api('POST', 'admin/system-mail/test', { ...draftBody(d), ...this.#identityOf(d), to });
       if (!this.#disposed) ui.toasts.show(m.email_sent({ to }));
     } catch (error) {
       if (this.#disposed) return;
       if (lostAccess(error)) return;
       if (isConnectionError(error)) {
-        const text = errorText(error, d);
+        const text = errorText(error);
         // A save changed the connection meanwhile: its own check sets the status, only the toast stays.
         if (cred !== this.#credSeq) ui.toasts.error(text);
         else this.#fail(connOf(d), text, text);
@@ -754,15 +674,11 @@ export class SystemMailPage {
     }
   }
 
-  /**
-   * Field errors at the fields that are shown (sign-in method of the current draft) and still show the sent value,
-   * and the jump to the first one; otherwise a toast.
-   */
+  /** Field errors at the fields that still show the sent value, and the jump to the first one; otherwise a toast. */
   #showErrors(errors: MailErrors, sent: MailDraft): void {
     const fields: MailErrors = {};
-    const auth = this.draft.auth;
     for (const k of FIELD_ORDER) {
-      if (errors[k] && shownField(k, auth) && this.draft[k] === sent[k]) fields[k] = errors[k];
+      if (errors[k] && this.draft[k] === sent[k]) fields[k] = errors[k];
     }
     const section = firstBadSection(fields);
     if (!section) {
@@ -777,7 +693,7 @@ export class SystemMailPage {
   async save(): Promise<void> {
     if (!this.dirty || this.saving) return;
     const d = this.draft;
-    const required = requiredErrors(d, this.saved, this.servers);
+    const required = requiredErrors(d, this.saved);
     const bad = firstBadSection({ ...required, ...this.errors });
     if (bad) {
       if (Object.keys(required).length > 0) this.showRequired = true;
@@ -785,7 +701,7 @@ export class SystemMailPage {
       this.#scrollTo(bad);
       return;
     }
-    const body: Record<string, unknown> = { ...changedBody(d, this.base, this.servers), ...this.#identityOf(d) };
+    const body: Record<string, unknown> = { ...changedBody(d, this.base), ...this.#identityOf(d) };
     // Only whitespace changed: nothing to send.
     if (Object.keys(body).length === 0) {
       this.edits = {};
@@ -823,13 +739,9 @@ export class SystemMailPage {
         const value = this.edits[k];
         if (value !== undefined && value !== d[k]) Object.assign(rest, { [k]: value });
       }
-      // A secret typed meanwhile was for the server shown then; if the saved account names another one (another
-      // administrator chose it), the secret goes, as with `set` and `#adopt`.
-      const typedFor = rest.srv ?? d.srv;
-      if (typedFor !== '' && (rest.srv ?? view.server_id ?? '') !== typedFor) {
-        delete rest.pass;
-        delete rest.token;
-      }
+      // An app password typed meanwhile was for the address shown then; if the saved account names another one
+      // (another administrator changed it), the app password goes, as with `#adopt`.
+      if (rest.url === undefined && originOf(d.url) !== (view.server_url ?? '')) delete rest.pass;
       this.#adopt(view);
       this.edits = rest;
       this.serverErrors = {};
@@ -840,53 +752,11 @@ export class SystemMailPage {
       if (this.#disposed) return;
       if (lostAccess(error)) return;
       const errors = mailErrorsOf(error);
-      this.#refreshIfMoved(error, d.srv);
       if (Object.keys(errors).length > 0) this.#showErrors(errors, d);
       else ui.toasts.error(isApiError(error, 429) ? toastText(error) : failText(error, m.error_act()));
     } finally {
       if (check) this.checks--;
     }
-  }
-
-  /**
-   * The server's address changed since the page loaded (`server_id` `changed`): the entered secret was meant for the
-   * previous address, so it goes – it must not reach the new one with the next test or save. Then load the registry
-   * again, so that the pick list shows the current address before the secret is entered again (which answers the
-   * error, `set`); a secret typed before the reload arrived is dropped once it shows another address. `sent` is the
-   * server the refused request was for: a secret entered meanwhile for another one stays. A moved server also lost its
-   * stored secret and check in the backend, so the stored account is loaded again too.
-   */
-  #refreshIfMoved(error: unknown, sent: string): void {
-    if (mailErrorsOf(error).srv !== 'changed') return;
-    if (this.draft.srv === sent) this.edits = { ...this.edits, pass: '', token: '' };
-    void api<{ servers: MailServer[] }>('GET', 'admin/stalwart/servers')
-      .then((list) => {
-        if (this.#disposed) return;
-        const urlOf = (servers: readonly MailServer[]) => servers.find((s) => this.draft.srv === s.id)?.url;
-        const shown = urlOf(this.servers);
-        this.servers = list.servers.map(({ id, label, url, host }) => ({ id, label, url, host }));
-        // A secret typed while the previous address was still shown is for that one, too: it goes as well, and the
-        // error stays until a secret is entered for the address shown now.
-        if (urlOf(this.servers) !== shown) {
-          this.edits = { ...this.edits, pass: '', token: '' };
-          this.serverErrors = { ...this.serverErrors, srv: 'changed' };
-          // "Connected" and the identities were of the previous address – also if the stored account cannot be
-          // loaded again.
-          this.good = null;
-          this.tested = null;
-          this.result = 'unchecked';
-          this.errText = '';
-          this.identities = [];
-        }
-        // A save that starts meanwhile answers with a newer account than this request.
-        const saveId = this.#saveId;
-        return api<SystemMail>('GET', 'admin/system-mail').then((view) => ({ view, saveId }));
-      })
-      .then((reloaded) => {
-        if (!reloaded || this.#disposed || this.saving || this.#saveId !== reloaded.saveId) return;
-        this.#adopt(reloaded.view);
-      })
-      .catch(() => {});
   }
 
   dispose(): void {
@@ -911,14 +781,10 @@ export interface MailFieldState {
 }
 
 export interface MailSecretValues extends MailFieldState {
-  field: 'pass' | 'token';
-  label: string;
-  desc: string;
   value: string;
-  /** Placeholder while a stored secret of the same sign-in method applies. */
+  /** Placeholder while the stored app password applies. */
   ph: string;
   type: 'text' | 'password';
-  ac: 'off' | 'new-password';
   eyeIcon: IconName;
   eyeTip: string;
   onChange: (value: string) => void;
@@ -937,14 +803,8 @@ export interface SystemMailValues {
   mailNotOk: boolean;
   mailRows: { k: string; v: string; sep: boolean }[];
   mailF: MailDraft;
-  mailOn: Record<'user' | 'name' | 'replyTo', (value: string) => void>;
-  mailErr: Record<'srv' | 'user' | 'name' | 'replyTo', MailFieldState>;
-  /** "Mail server" pick list; only with servers in the registry (`mailSrvHas`). */
-  selMailSrv: SelectValues;
-  mailSrvHas: boolean;
-  mailSrvSub: string;
-  mailAuthOpts: SegOption<MailAuth>[];
-  mailIsPw: boolean;
+  mailOn: Record<'url' | 'user' | 'name' | 'replyTo', (value: string) => void>;
+  mailErr: Record<'url' | 'user' | 'name' | 'replyTo', MailFieldState>;
   mailSecret: MailSecretValues;
   mailNamePh: string;
   mailFrom: string;
@@ -961,12 +821,12 @@ export interface SystemMailValues {
   mailDiscard: () => void;
 }
 
-export interface SystemMailInput extends SelectState<MailPick> {
+export interface SystemMailInput {
   /** Clock for "Last checked". */
   now?: number | undefined;
 }
 
-export interface SystemMailContext extends SelectContext<MailPick> {
+export interface SystemMailContext {
   scrollTo: (section: MailSection) => void;
 }
 
@@ -980,10 +840,9 @@ function fromOf(name: string, id: MailIdentity | undefined, user: string): strin
 
 export function systemMailValues(p: SystemMailPage, input: SystemMailInput, ctx: SystemMailContext): SystemMailValues {
   const d = p.draft;
-  const token = d.auth === 'token';
-  const server = p.servers.find((s) => s.id === d.srv);
-  const host = server?.host ?? '';
-  const origin = server ? server.url.replace(/\/+$/, '') : '';
+  const server = serverOrigin(d.url);
+  const origin = 'origin' in server ? server.origin : '';
+  const host = origin ? hostOf(origin) : '';
   const key = p.key;
   const ok = key === 'ok';
   const shownHost = host || m.email_host_fallback();
@@ -1000,24 +859,9 @@ export function systemMailValues(p: SystemMailPage, input: SystemMailInput, ctx:
     return { bad: !!code, badA: code ? 'true' : 'false', err: code ? mailErrorText(k, code) : '' };
   };
   const id = p.identities.find((i) => i.id === p.saved.identity_id) ?? p.identities[0];
-  const stored = storedSecret(d, p.saved);
   const toVal = p.to ?? session.user?.email ?? '';
   const canSend = ok && !p.sending;
   const send = () => void p.send();
-  const secretField = token ? 'token' : 'pass';
-  const has = p.servers.length > 0;
-  const select = selectValues(
-    'mailsrv',
-    m.email_srv_label(),
-    p.servers.map((s) => ({ v: s.id, l: s.label, sub: s.host })),
-    d.srv,
-    (v) => p.set('srv', v),
-    !has,
-    input,
-    ctx,
-  );
-  // Without a server of the registry (none chosen, or removed meanwhile) the button asks for one.
-  if (!server) select.label = m.email_srv_choose();
   return {
     mailTabs: MAIL_TABS.map(([section, label]) => ({ label: label(), onClick: () => ctx.scrollTo(section) })),
     mSt: { key, ...card[key] },
@@ -1029,41 +873,28 @@ export function systemMailValues(p: SystemMailPage, input: SystemMailInput, ctx:
     mailNotOk: !ok,
     mailRows: [
       [m.email_row_session(), origin ? `${origin}/.well-known/jmap` : ''],
-      [m.email_row_account(), token ? m.email_row_token() : trimWs(d.user)],
+      [m.email_row_account(), trimWs(d.user)],
       [m.email_row_checked(), p.checkedAt === null ? '' : ago(p.checkedAt, input.now)],
     ].map(([k = '', v = ''], i) => ({ k, v, sep: i > 0 })),
     mailF: d,
     mailOn: {
+      url: (v) => p.set('url', v),
       user: (v) => p.set('user', v),
       name: (v) => p.set('name', v),
       replyTo: (v) => p.set('replyTo', v),
     },
-    mailErr: { srv: errorOf('srv'), user: errorOf('user'), name: errorOf('name'), replyTo: errorOf('replyTo') },
-    selMailSrv: select,
-    mailSrvHas: has,
-    mailSrvSub: host ? m.email_srv_sub({ host }) : m.email_srv_desc(),
-    mailAuthOpts: segOptions<MailAuth>(
-      ['password', 'token'],
-      d.auth,
-      (a) => (a === 'token' ? m.email_auth_token() : m.email_auth_password()),
-      (a) => p.set('auth', a),
-    ),
-    mailIsPw: !token,
+    mailErr: { url: errorOf('url'), user: errorOf('user'), name: errorOf('name'), replyTo: errorOf('replyTo') },
     mailSecret: {
-      field: secretField,
-      label: token ? m.email_secret_token() : m.email_secret_password(),
-      desc: token ? m.email_secret_token_desc() : m.email_secret_password_desc(),
-      value: token ? d.token : d.pass,
-      ph: stored ? m.email_secret_stored_ph() : '',
+      value: d.pass,
+      ph: storedSecret(d, p.saved) ? m.email_secret_stored_ph() : '',
       type: p.showSecret ? 'text' : 'password',
-      ac: token ? 'off' : 'new-password',
       eyeIcon: p.showSecret ? 'ti-eye-off' : 'ti-eye',
       eyeTip: p.showSecret ? m.email_secret_hide() : m.email_secret_show(),
-      onChange: (v) => p.set(secretField, v),
+      onChange: (v) => p.set('pass', v),
       onEye: () => {
         p.showSecret = !p.showSecret;
       },
-      ...errorOf(secretField),
+      ...errorOf('pass'),
     },
     mailNamePh: id?.name ?? '',
     mailFrom: fromOf(d.name, id, d.user),

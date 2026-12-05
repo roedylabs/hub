@@ -82,14 +82,13 @@ async fn administrators_set_and_test_the_sending_account() {
     env.add_user("max@example.com", Role::User).await;
     let admin = env.session_for("anna@example.com").await;
     let user = env.session_for("max@example.com").await;
-    let server = env.add_server("s1", &fake.url).await;
 
     let shown = env
         .as_user(&admin, Method::GET, "/admin/system-mail", None)
         .await;
     assert_eq!(shown.status, StatusCode::OK);
     assert_eq!(shown.json()["status"], "none");
-    assert_eq!(shown.json()["server_id"], Value::Null);
+    assert_eq!(shown.json()["server_url"], Value::Null);
     let me = env.as_user(&admin, Method::GET, "/auth/me", None).await;
     assert_eq!(me.json()["system_mail_configured"], false);
     // Only for administrators.
@@ -108,7 +107,7 @@ async fn administrators_set_and_test_the_sending_account() {
     // A wrong password is stored, but checked right away.
     let put = |body: Value| env.as_user(&admin, Method::PUT, "/admin/system-mail", Some(body));
     let reply = put(json!({
-        "server_id": server, "server_url": fake.url, "user": MAIL_USER, "app_password": "wrong",
+        "server_url": fake.url, "user": MAIL_USER, "app_password": "wrong",
     }))
     .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
@@ -119,19 +118,28 @@ async fn administrators_set_and_test_the_sending_account() {
     let reply = put(json!({ "app_password": MAIL_PASSWORD, "server_url": fake.url })).await;
     let view = reply.json();
     assert_eq!(view["status"], "ok", "{view}");
-    assert_eq!(view["server_id"], server);
+    assert_eq!(view["server_url"], fake.url);
     assert_eq!(view["has_secret"], true);
     assert_eq!(view["identities"].as_array().unwrap().len(), 2);
     assert!(!reply.body.contains(MAIL_PASSWORD));
     let me = env.as_user(&admin, Method::GET, "/auth/me", None).await;
     assert_eq!(me.json()["system_mail_configured"], true);
 
-    // A server that is not in the registry.
-    let reply = put(json!({ "server_id": "unknown" })).await;
+    // Another server does not get the stored password.
+    let reply = put(json!({ "server_url": "https://mail.example.com" })).await;
     assert_eq!(
         reply.json()["fields"],
-        json!({ "server_id": { "code": "not_found" }, "app_password": { "code": "required" } })
+        json!({ "app_password": { "code": "required" } })
     );
+    // An address that is no origin, and plain HTTP outside the machine.
+    for url in ["https://mail.example.com/jmap", "http://mail.example.com"] {
+        let reply = put(json!({ "server_url": url })).await;
+        assert_eq!(
+            reply.json()["fields"],
+            json!({ "server_url": { "code": "invalid" } }),
+            "{url}"
+        );
+    }
 
     // Test without saving, then a test email.
     let test =
