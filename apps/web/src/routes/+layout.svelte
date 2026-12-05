@@ -98,7 +98,7 @@
     type PanelPage,
     type SettingsNavValues,
   } from '#lib/settings-nav.ts';
-  import { settingsFrame, settingsGroups, settingsSubs, signInsNeeded } from '#lib/settings-frame.svelte.ts';
+  import { settingsFrame, settingsGroups, settingsSubs } from '#lib/settings-frame.svelte.ts';
   // Registers what happens when the session ends in another tab or from outside.
   import '#lib/state/account.ts';
   import { push } from '#lib/push.svelte.ts';
@@ -360,7 +360,7 @@
    * Settings not yet in the new design: their content keeps its 780 px column (on the phone its card) inside the
    * new frame.
    */
-  const LEGACY = new Set(['accounts', 'appearance', 'language', 'general']);
+  const LEGACY = new Set(['appearance', 'language', 'general']);
   const legacy = $derived(LEGACY.has(pageOf(path)?.id ?? ''));
   // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
   // page the reset doesn't discard what that loads.
@@ -368,7 +368,7 @@
     void session.user?.id;
     untrack(() => settingsFrame.reset());
   });
-  // Multi-factor and the email accounts for the lists, fresh on every page of the settings and for another account.
+  // Multi-factor for the lists, fresh on every page of the settings and for another account.
   $effect(() => {
     void path;
     void session.user?.id;
@@ -383,7 +383,6 @@
           values: prefs.values,
           lang: prefs.lang,
           mfa: settingsFrame.mfa,
-          accounts: settingsFrame.accounts,
           now: Date.now(),
         })
       : {},
@@ -393,7 +392,6 @@
       path,
       list: panelList,
       subs,
-      signIns: signInsNeeded(settingsFrame.accounts),
       href: (route) => resolve(route as '/settings/profile'),
       open: (route) => go(resolve(route as '/settings/profile')),
     }),

@@ -7,7 +7,6 @@
 
 // Components
 export { default as AccountMenu } from './components/AccountMenu.svelte';
-export { default as AccountTile } from './components/AccountTile.svelte';
 export { default as AppsMenu } from './components/AppsMenu.svelte';
 export { default as ColorEditor } from './components/ColorEditor.svelte';
 export { default as CommandPalette } from './components/CommandPalette.svelte';
@@ -60,6 +59,7 @@ export * from './ago.ts';
 export * from './api.ts';
 export * from './app-worker.ts';
 export * from './branding.ts';
+export * from './bytes.ts';
 export * from './color-editor.svelte.ts';
 export * from './color.ts';
 export * from './date.ts';
@@ -79,7 +79,6 @@ export * from './prefs.ts';
 export * from './settings.svelte.ts';
 export * from './settings-frame.ts';
 export * from './shell.ts';
-export * from './stalwart.ts';
 export * from './state/devlog.svelte.ts';
 export * from './state/network.svelte.ts';
 export * from './state/ui.svelte.ts';

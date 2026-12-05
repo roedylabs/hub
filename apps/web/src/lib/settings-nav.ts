@@ -5,8 +5,8 @@
  * subtitle from here (`pageOf(path)`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/settings-nav.ts`), trimmed to
- * the hub's pages: Stalwart accounts and servers in place of mail accounts and
- * servers, General with the settings every app applies, no app settings, no "Advanced settings" and no filter.
+ * the hub's pages: no mail accounts and servers, General with the settings every app applies, no app settings, no
+ * "Advanced settings" and no filter.
  */
 import type { IconName, LogoValues } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
@@ -18,7 +18,6 @@ export type PanelSection = 'account' | 'admin';
 export type PanelRoute =
   | '/settings/profile'
   | '/settings/security'
-  | '/settings/accounts'
   | '/settings/notifications'
   | '/settings/log'
   | '/settings/appearance'
@@ -28,7 +27,6 @@ export type PanelRoute =
   | '/admin/apps'
   | '/admin/organization'
   | '/admin/branding'
-  | '/admin/stalwart'
   | '/admin/email'
   | '/admin/maintenance'
   | '/admin/updates'
@@ -60,7 +58,7 @@ const page = (id: string, route: PanelRoute, label: string, icon: IconName, desc
   desc,
 });
 
-/** Settings (canvas "Settings › Account"): the account, the mail server's accounts, then how the hub looks and speaks. */
+/** Settings (canvas "Settings › Account"): the account, then how the hub looks and speaks. */
 function accountGroups(): PanelGroup[] {
   return [
     {
@@ -71,10 +69,6 @@ function accountGroups(): PanelGroup[] {
         page('notifications', '/settings/notifications', m.nav_notifications(), 'ti-bell', m.nav_notifications_desc()),
         page('log', '/settings/log', m.nav_log(), 'ti-list-search', m.nav_log_desc()),
       ],
-    },
-    {
-      label: m.nav_group_mail(),
-      pages: [page('accounts', '/settings/accounts', m.nav_accounts(), 'ti-mail', m.nav_accounts_desc())],
     },
     {
       label: m.nav_group_display(),
@@ -102,7 +96,6 @@ function adminGroups(): PanelGroup[] {
     {
       label: m.nav_group_system(),
       pages: [
-        page('stalwart', '/admin/stalwart', m.nav_stalwart(), 'ti-server-2', m.nav_stalwart_desc()),
         page('email', '/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc()),
         page('maintenance', '/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc()),
         page('updates', '/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc()),
@@ -134,16 +127,10 @@ function within(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
-/** "No account yet" (`/settings/no-account`): a page of its own without the shell, like the home page. */
-export const NO_ACCOUNT_PATH = '/settings/no-account';
-
-/**
- * Area of an address with the shell: `/admin` and below, `/settings` and below except the guest page
- * "No account yet"; otherwise `null`.
- */
+/** Area of an address with the shell: `/admin` and below, `/settings` and below; otherwise `null`. */
 export function sectionOf(path: string): PanelSection | null {
   if (within(path, '/admin')) return 'admin';
-  if (within(path, '/settings') && !within(path, NO_ACCOUNT_PATH)) return 'account';
+  if (within(path, '/settings')) return 'account';
   return null;
 }
 
