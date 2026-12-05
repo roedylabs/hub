@@ -4,7 +4,7 @@ import { ui } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { CREDENTIAL, stubWebAuthn, unstubWebAuthn } from '#lib/test/webauthn.ts';
-import { ADD_ID, CREATE_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
+import { ADD_ID, CREATE_ID, passkeyWhere, type Passkey, type PasskeyList } from '#lib/passkeys.svelte.ts';
 import { SecurityPage, type MfaOverview } from '#lib/security.svelte.ts';
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
@@ -370,39 +370,52 @@ describe('Removing', () => {
     expect(sent(calls)[1]).toEqual({ call: 'DELETE auth/passkeys/k1', body: { password: 'Secret-123' } });
   });
 
-  it('loads the list again when an earlier change answers after a later one', async () => {
-    let answer: (() => void) | undefined;
+  // A removes k1 and is sent first, B removes k2; the server may handle them in either order, so either answer may
+  // still list the other passkey.
+  it.each([
+    ['B answers first', [1, 0]],
+    ['A answers first', [0, 1]],
+  ])('loads the list again after removals that overlapped (%s)', async (_, order) => {
+    const answers: (() => void)[] = [];
+    const later = (passkeys: Passkey[]) => () =>
+      new Promise<{ body: PasskeyList }>((resolve) => answers.push(() => resolve({ body: { passkeys } })));
     const { pk, calls } = await loaded(
       {
-        'DELETE auth/passkeys/k1': [
-          () => new Promise((resolve) => (answer = () => resolve({ body: { passkeys: [LAPTOP] } }))),
-        ],
-        'DELETE auth/passkeys/k2': [{ body: { passkeys: [] } }],
-        'GET auth/passkeys': thrice({ passkeys: [PIXEL, LAPTOP] }).map((r, i) =>
-          i === 0 ? r : { body: { passkeys: [] } },
-        ),
+        // B handled first: its list still has k1; A's list is empty.
+        'DELETE auth/passkeys/k1': [later([])],
+        'DELETE auth/passkeys/k2': [later([PIXEL])],
+        'GET auth/passkeys': [{ body: { passkeys: [PIXEL, LAPTOP] } }, ...thrice({ passkeys: [] })],
       },
       NO_MFA,
       [PIXEL, LAPTOP],
     );
     pk.askRemove('k1');
     pk.setRmPw('Secret-123');
-    const first = pk.remove();
-    await vi.waitFor(() => expect(answer).toBeDefined());
+    const a = pk.remove();
     // The form is closed, its request still runs; then the other passkey is removed.
     pk.cancelRemove();
     pk.askRemove('k2');
     pk.setRmPw('Secret-123');
+    const b = pk.remove();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    const gets = () => calls.filter((c) => c.path === 'auth/passkeys' && c.method === 'GET').length;
+    // Neither answer sets the list: each loads the page again, also the one arriving after that load.
+    answers[order[0] ?? 0]?.();
+    await vi.waitFor(() => expect(gets()).toBe(2));
+    await vi.waitFor(() => expect(pk.list).toEqual([]));
+    answers[order[1] ?? 1]?.();
+    await Promise.all([a, b]);
+    await vi.waitFor(() => expect(gets()).toBe(3));
+    await vi.waitFor(() => expect(pk.list).toEqual([]));
+  });
+
+  it('sets the list from the answer of a change that overlapped none', async () => {
+    const { pk, calls } = await loaded({ 'DELETE auth/passkeys/k1': [{ body: { passkeys: [] } }] }, NO_MFA);
+    pk.askRemove('k1');
+    pk.setRmPw('Secret-123');
     await pk.remove();
     expect(pk.list).toEqual([]);
-    // The older answer still lists the other passkey: the page loads again instead.
-    answer?.();
-    await first;
-    expect(pk.list).toEqual([]);
-    await vi.waitFor(() =>
-      expect(calls.filter((c) => c.path === 'auth/passkeys' && c.method === 'GET')).toHaveLength(2),
-    );
-    expect(pk.list).toEqual([]);
+    expect(calls.filter((c) => c.path === 'auth/passkeys' && c.method === 'GET')).toHaveLength(1);
   });
 
   it('closes the other form', async () => {

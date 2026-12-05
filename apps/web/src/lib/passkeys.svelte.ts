@@ -18,10 +18,11 @@
  * replaces them nor turns multi-factor on. There is no renaming.
  *
  * Request sequencing as for the apps (`#lib/security.svelte.ts`): answers to a
- * form closed or opened again in the meantime only update the list. Of
- * several changes in flight (a form closed while its request runs, then
- * another change) only the answer of the latest one sets the list; an older
- * one loads the page again, as its list may miss a later change.
+ * form closed or opened again in the meantime only update the list. An add
+ * or removal whose request overlapped another one (a form closed while its
+ * request runs, then another change) loads the page again instead of setting
+ * the list: the server may have handled them in either order, so its list may
+ * miss the other change.
  */
 import { SvelteSet } from 'svelte/reactivity';
 import { api, fieldsOf, isApiError, ui } from '@roedy/ui';
@@ -109,8 +110,9 @@ export class Passkeys {
   #rmForm = 0;
   /** Counts the changes in password and code (and the forms): options asked for with older inputs are not kept. */
   #inputs = 0;
-  /** Counts the adds and removals sent: only the latest one's answer sets the list. */
-  #changes = 0;
+  /** The adds and removals in flight: one that overlapped another does not set the list from its answer. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing renders it
+  readonly #inFlight = new Set<{ overlapped: boolean }>();
   /** Ends the browser's dialog when the form closes or the page is left. */
   #abort: AbortController | null = null;
   /**
@@ -204,10 +206,11 @@ export class Passkeys {
       if (form !== this.#form || this.#disposed) return;
       // The challenge is used up by the answer, whatever the server says.
       this.#options = null;
-      const change = ++this.#changes;
-      const res = await api<PasskeyList>('POST', 'auth/passkeys', { credential, name });
+      const { res, overlapped } = await this.#change(() =>
+        api<PasskeyList>('POST', 'auth/passkeys', { credential, name }),
+      );
       if (this.#disposed) return;
-      this.#applyList(res, change);
+      this.#applyList(res, overlapped);
       if (res.id) this.fresh.add(res.id);
       if (form === this.#form) {
         this.cancelAdd();
@@ -248,11 +251,24 @@ export class Passkeys {
     return publicKey;
   }
 
-  /** The list after a change confirmed by the server; a later change sent in the meantime: the page loads again. */
-  #applyList(res: PasskeyList, change: number): void {
+  /** Sends an add or removal and tells whether another one was in flight at the same time. */
+  async #change(request: () => Promise<PasskeyList>): Promise<{ res: PasskeyList; overlapped: boolean }> {
+    const change = { overlapped: this.#inFlight.size > 0 };
+    for (const other of this.#inFlight) other.overlapped = true;
+    this.#inFlight.add(change);
+    try {
+      const res = await request();
+      return { res, overlapped: change.overlapped };
+    } finally {
+      this.#inFlight.delete(change);
+    }
+  }
+
+  /** The list after a change confirmed by the server; after overlapping changes the page loads again. */
+  #applyList(res: PasskeyList, overlapped: boolean): void {
     this.#host.changed();
-    if (change === this.#changes) this.list = res.passkeys;
-    else this.#host.reload();
+    if (overlapped) this.#host.reload();
+    else this.list = res.passkeys;
   }
 
   #addFailed(error: unknown, mfa: boolean, appName: string): void {
@@ -355,14 +371,13 @@ export class Passkeys {
     const form = this.#rmForm;
     const appName = this.#host.codeAppName();
     this.rmBusy = true;
-    const change = ++this.#changes;
     try {
-      const res = await api<PasskeyList>('DELETE', `auth/passkeys/${encodeURIComponent(target.id)}`, {
-        password: this.rmPw,
-        ...(mfa ? { code: this.rmCode, ...this.#host.codeAppBody() } : {}),
-      });
+      const body = { password: this.rmPw, ...(mfa ? { code: this.rmCode, ...this.#host.codeAppBody() } : {}) };
+      const { res, overlapped } = await this.#change(() =>
+        api<PasskeyList>('DELETE', `auth/passkeys/${encodeURIComponent(target.id)}`, body),
+      );
       if (this.#disposed) return;
-      this.#applyList(res, change);
+      this.#applyList(res, overlapped);
       this.fresh.delete(target.id);
       if (form === this.#rmForm) this.cancelRemove();
       ui.toasts.show(m.pk_rm_done({ name: target.name }), 'ti-trash');
