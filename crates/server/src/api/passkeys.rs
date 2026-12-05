@@ -170,6 +170,8 @@ async fn options(
     CurrentUser(user): CurrentUser,
     JsonBody(body): JsonBody<VerifyBody>,
 ) -> Result<Json<Value>, ApiError> {
+    // Before the check: a reset from now on ends the registration.
+    let mark = state.ceremonies.mark();
     let (guard, apps) = verify(&state, &user, body).await?;
     let challenge = state
         .ceremonies
@@ -178,6 +180,7 @@ async fn options(
             session_id: user.session_id.clone(),
             password_changed_at: guard.password_changed_at().to_owned(),
             apps,
+            mark,
         })?
         .ok_or(ApiError::Busy)?;
     let id = user.id.clone();
@@ -250,17 +253,16 @@ async fn add(
         .credential
         .check(&state.relying_party)
         .map_err(|_| passkey_invalid())?;
-    // The challenge is used up either way. A reset of the second factor
-    // after this mark ends the registration (`discarded_since`).
-    let mark = state.ceremonies.mark();
-    let (guard, apps) = match state.ceremonies.take(answer.client.challenge()) {
+    // The challenge is used up either way.
+    let (guard, apps, mark) = match state.ceremonies.take(answer.client.challenge()) {
         Some(Ceremony::Register {
             user_id,
             session_id,
             password_changed_at,
             apps,
+            mark,
         }) if user_id == user.id && session_id == user.session_id => {
-            (Guard::at(&password_changed_at), apps)
+            (Guard::at(&password_changed_at), apps, mark)
         }
         _ => return Err(passkey_invalid()),
     };
@@ -275,7 +277,8 @@ async fn add(
         // A reset of the second factor since the check ends its
         // authorization, also if a new app is set up by now: noted by the
         // reset's job right after its commit, so seen here if it came
-        // first – otherwise the reset removes this passkey too.
+        // first – otherwise the reset removes this passkey too. `mark` was
+        // read before the check, so a reset during it counts as well.
         if worker.ceremonies.discarded_since(&user.id, mark) {
             return Ok(Err(passkey_invalid()));
         }

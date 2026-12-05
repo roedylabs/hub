@@ -630,12 +630,14 @@ pub fn provider(aaguid: &[u8; 16]) -> Option<&'static str> {
 pub enum Ceremony {
     /// "Add passkey" in this session, after the password (and with an
     /// authenticator app a code) were checked at `password_changed_at`;
-    /// `apps`: the user's confirmed apps (IDs) as of before the check.
+    /// `apps`: the user's confirmed apps (IDs) as of before the check;
+    /// `mark`: [`Ceremonies::mark`] before the check.
     Register {
         user_id: String,
         session_id: String,
         password_changed_at: String,
         apps: Vec<String>,
+        mark: u64,
     },
     /// A sign-in with any passkey.
     SignIn,
@@ -653,9 +655,10 @@ struct Entries {
     open: HashMap<[u8; 32], (Ceremony, Instant)>,
     /// Discard counter, only read and incremented under the lock.
     discards: u64,
-    /// Users whose registrations were discarded: counter value and time
-    /// (for cleanup).
-    discarded: HashMap<String, (u64, Instant)>,
+    /// Users whose registrations were discarded: the counter value of the
+    /// last discard. Kept for the process' lifetime – one entry per reset
+    /// account – so a registration however slow still notices the reset.
+    discarded: HashMap<String, u64>,
 }
 
 impl Ceremonies {
@@ -691,34 +694,28 @@ impl Ceremonies {
     /// notes it for [`Ceremonies::discarded_since`]. Called right after the
     /// reset's commit, in its database job.
     pub fn discard_user(&self, user_id: &str) {
-        self.discard_user_at(user_id, Instant::now());
-    }
-
-    fn discard_user_at(&self, user_id: &str, now: Instant) {
         let mut inner = self.lock();
         inner.open.retain(|_, (ceremony, _)| {
             !matches!(ceremony, Ceremony::Register { user_id: id, .. } if id == user_id)
         });
-        // A registration taken out is stored right away; older notes are
-        // of no use.
-        inner.discarded.retain(|_, (_, at)| *at + TIMEOUT > now);
         inner.discards += 1;
         let discards = inner.discards;
-        inner.discarded.insert(user_id.to_owned(), (discards, now));
+        inner.discarded.insert(user_id.to_owned(), discards);
     }
 
-    /// The discard counter, read before a registration is taken out.
+    /// The discard counter, read before the check that authorizes a
+    /// registration (kept in [`Ceremony::Register`]).
     pub fn mark(&self) -> u64 {
         self.lock().discards
     }
 
     /// Whether the user's registrations were discarded since `mark`: a
-    /// registration taken out before then must not be stored afterwards.
+    /// registration authorized before then must not be stored afterwards.
     pub fn discarded_since(&self, user_id: &str, mark: u64) -> bool {
         self.lock()
             .discarded
             .get(user_id)
-            .is_some_and(|(n, _)| *n > mark)
+            .is_some_and(|n| *n > mark)
     }
 
     fn lock(&self) -> MutexGuard<'_, Entries> {
@@ -1252,24 +1249,37 @@ pub(crate) mod tests {
         let late = store.start_at(Ceremony::SignIn, now).unwrap().unwrap();
         assert_eq!(store.take_at(&late, now + TIMEOUT), None);
         assert_eq!(store.take_at(b"short", now), None);
-        let register = Ceremony::Register {
+        let register = |mark| Ceremony::Register {
             user_id: "u1".into(),
             session_id: "s1".into(),
             password_changed_at: "t".into(),
             apps: Vec::new(),
+            mark,
         };
-        let mine = store.start_at(register.clone(), now).unwrap().unwrap();
+        let mine = store.start_at(register(0), now).unwrap().unwrap();
         store.discard_user("u1");
         assert_eq!(store.take_at(&mine, now), None);
 
-        // Taken out before a reset: the reset is noticed before storing.
+        // Checked before a reset, the challenge started after it (nothing
+        // to discard then): its mark notices the reset.
         let mark = store.mark();
-        let taken = store.start_at(register, now).unwrap().unwrap();
+        store.discard_user("u1");
+        let late = store.start_at(register(mark), now).unwrap().unwrap();
+        assert!(store.take_at(&late, now).is_some());
+        assert!(store.discarded_since("u1", mark));
+
+        // Taken out before a reset: noticed before storing, however long
+        // the storing takes and whatever else is reset meanwhile.
+        let mark = store.mark();
+        let taken = store.start_at(register(mark), now).unwrap().unwrap();
         assert!(store.take_at(&taken, now).is_some());
         assert!(!store.discarded_since("u1", mark));
-        store.discard_user_at("u2", now);
+        store.discard_user("u2");
         assert!(!store.discarded_since("u1", mark));
-        store.discard_user_at("u1", now);
+        store.discard_user("u1");
+        for other in 0..10 {
+            store.discard_user(&format!("other-{other}"));
+        }
         assert!(store.discarded_since("u1", mark));
         assert!(!store.discarded_since("u1", store.mark()));
     }
