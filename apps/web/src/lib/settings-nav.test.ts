@@ -21,7 +21,6 @@ describe('settings navigation', () => {
           ['Log', '/settings/log', 'ti-list-search'],
         ],
       ],
-      ['Mail server', [['Email accounts', '/settings/accounts', 'ti-mail']]],
       [
         'Display & language',
         [
@@ -33,14 +32,13 @@ describe('settings navigation', () => {
     ]);
     expect(panelGroups('admin').map((g) => [g.label, g.pages.map((p) => p.id)])).toEqual([
       [null, ['users', 'apps', 'organization', 'branding']],
-      ['System', ['stalwart', 'email', 'maintenance', 'updates', 'banner', 'audit-log']],
+      ['System', ['email', 'maintenance', 'updates', 'banner', 'audit-log']],
     ]);
     expect(panelGroups('admin').flatMap((g) => g.pages.map((p) => p.icon))).toEqual([
       'ti-users',
       'ti-apps',
       'ti-building',
       'ti-brush',
-      'ti-server-2',
       'ti-mail',
       'ti-tool',
       'ti-cloud-download',
@@ -62,10 +60,6 @@ describe('settings navigation', () => {
     expect(sectionOf('/admin/audit-log')).toBe('admin');
     // The guest page "Confirm email" has no shell.
     expect(sectionOf('/confirm-email')).toBeNull();
-    // "No account yet" neither; the accounts' subpages belong to Settings › Email accounts.
-    expect(sectionOf('/settings/no-account')).toBeNull();
-    expect(pageOf('/settings/accounts/new')).toMatchObject({ id: 'accounts' });
-    expect(pageOf('/settings/accounts/01JACCT')).toMatchObject({ id: 'accounts' });
     expect(sectionOf('/')).toBeNull();
     expect(sectionOf('/accounts')).toBeNull();
     expect(sectionOf('/administration')).toBeNull();
@@ -94,7 +88,6 @@ describe('settings navigation', () => {
     expect(items.filter((i) => !i.on).every((i) => i.fw === 600)).toBe(true);
     expect(groups.map((g) => [g.label, g.hasLabel])).toEqual([
       ['Account', true],
-      ['Mail server', true],
       ['Display & language', true],
     ]);
     items.find((i) => i.id === 'security')!.onClick();

@@ -30,9 +30,6 @@ export interface SettingsNavRow {
   current: boolean;
   /** The phone's list: what is set right now. */
   sub?: string;
-  /** A count (e.g. accounts that need a sign-in), with its text for screen readers. */
-  badge?: string;
-  badgeLabel?: string;
   onclick?: (event: MouseEvent) => void;
 }
 

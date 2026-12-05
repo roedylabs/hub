@@ -4,8 +4,7 @@
   administration's sidebar), "Settings" in the serif, then the groups – each
   a label in the serif and its settings as rows with a tile. The open setting
   sits on the surface with its tile in the accent, tilted (`aria-current`);
-  hovering another tilts its tile. A count (accounts that need a sign-in)
-  shows as a red badge.
+  hovering another tilts its tile.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -41,13 +40,6 @@
         >
           <span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>
           <span class="lbl">{row.label}</span>
-          {#if row.badge}<span class="badge">
-              <span aria-hidden={row.badgeLabel ? 'true' : undefined}>{row.badge}</span>{#if row.badgeLabel}<span
-                  class="sr-only"
-                >
-                  {row.badgeLabel}
-                </span>{/if}
-            </span>{/if}
         </a>
       {/each}
     </div>
@@ -198,18 +190,5 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .badge {
-    min-width: 22px;
-    height: 22px;
-    padding: 0 7px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    background: var(--errsoft);
-    color: var(--errfg);
-    font-size: 11.5px;
-    font-weight: 800;
   }
 </style>
