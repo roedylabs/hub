@@ -54,13 +54,6 @@
               <span class="lbl">{row.label}</span>
               {#if row.sub}<span class="sub">{row.sub}</span>{/if}
             </span>
-            {#if row.badge}<span class="badge">
-                <span aria-hidden={row.badgeLabel ? 'true' : undefined}>{row.badge}</span>{#if row.badgeLabel}<span
-                    class="sr-only"
-                  >
-                    {row.badgeLabel}
-                  </span>{/if}
-              </span>{/if}
             <span class="go" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
           </a>
         {/each}
@@ -234,19 +227,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .badge {
-    min-width: 22px;
-    height: 22px;
-    padding: 0 7px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    background: var(--errsoft);
-    color: var(--errfg);
-    font-size: 11.5px;
-    font-weight: 800;
   }
 
   .go {
