@@ -11,6 +11,11 @@
 //! finish their setup; the administration lists them (`admin/apps`). Apps
 //! an administrator switched off are left out as well, for everyone.
 //!
+//! Each app carries `entries`, what the home page, the app switchers and
+//! the search show in its place: the manifest's entries, or for an app
+//! without them one entry with `id` `null` made of the app's own name,
+//! description, icon, address and search.
+//!
 //! The icon (`GET apps/<slug>/icon.svg`) is served outside the API's
 //! middleware by `web::app_icons`: it is public and cacheable, and the
 //! browser loads it as an image.
@@ -40,7 +45,10 @@ pub fn routes() -> Router<AppState> {
 /// `200 {"apps": [...]}` while signed in, otherwise `401 unauthorized`.
 /// `url` is `/<slug><home>`, `icon` carries the icon's version, `status` is
 /// `online` after a passed health check, otherwise `offline`; `search`
-/// whether the app answers the search across apps (`GET search/<slug>`).
+/// whether the app answers the search across apps without an entry (`GET
+/// search/<slug>`); `entries` as in the module documentation, each with
+/// `id`, `name`, `description`, `url`, `icon` and `search` (`GET
+/// search/<slug>?entry=<id>`).
 async fn list(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -60,6 +68,20 @@ async fn list(
         })
         .filter_map(|app| {
             let manifest = app.manifest.as_ref()?;
+            let entries: Vec<Value> = manifest
+                .shown()
+                .iter()
+                .map(|shown| {
+                    json!({
+                        "id": shown.id,
+                        "name": shown.name_in(lang),
+                        "description": shown.description_in(lang),
+                        "url": format!("/{}{}", app.slug, shown.home),
+                        "icon": apps::shown_icon_url(&app.slug, shown),
+                        "search": shown.search,
+                    })
+                })
+                .collect();
             Some(json!({
                 "slug": app.slug,
                 "name": manifest.name_in(lang),
@@ -68,6 +90,7 @@ async fn list(
                 "icon": apps::icon_url(&app.slug, manifest),
                 "status": if app.health == Some(Health::Online) { "online" } else { "offline" },
                 "search": manifest.search.is_some(),
+                "entries": entries,
             }))
         })
         .collect();

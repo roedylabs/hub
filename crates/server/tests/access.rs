@@ -364,6 +364,11 @@ async fn permission_matrix_of_apps_icons_and_gateway() {
             "slug": "mail", "name": "Beispiel",
             "description": "Test-App, die den App-Vertrag umsetzt",
             "url": "/mail/", "icon": icon, "status": "offline", "search": true,
+            "entries": [{
+                "id": null, "name": "Beispiel",
+                "description": "Test-App, die den App-Vertrag umsetzt",
+                "url": "/mail/", "icon": icon, "search": true,
+            }],
         })
     );
     let mail = hub.app_id("mail").await;
@@ -508,6 +513,137 @@ async fn icons_are_cacheable_and_change_their_address() {
     let reply = hub.admin(Method::GET, "/admin/apps/mail", None).await;
     assert_eq!(reply.json()["app"]["icon"], moved.as_str());
     assert_eq!(reply.json()["app"]["url"], "/mail/");
+}
+
+#[tokio::test]
+async fn entries_are_listed_with_their_icons() {
+    let hub = hub().await;
+    let max = hub.env.session_for("max@example.com").await;
+    let (_, code) = hub.add("webmail").await;
+    let secret = hub
+        .pair_with(
+            &code,
+            "webmail",
+            &roedy_hub_example::manifest_with_entries(),
+        )
+        .await;
+    let reply = hub.env.as_user(&max, Method::GET, "/apps", None).await;
+    let apps = reply.json()["apps"].as_array().unwrap().clone();
+    let webmail = apps.iter().find(|a| a["slug"] == "webmail").unwrap();
+    // The app as a whole, and its two entries in the manifest's order.
+    assert_eq!(webmail["name"], "Example");
+    assert_eq!(webmail["url"], "/webmail/");
+    assert_eq!(webmail["search"], json!(false));
+    let entries = webmail["entries"].as_array().unwrap();
+    let icons: Vec<String> = entries
+        .iter()
+        .map(|e| e["icon"].as_str().unwrap().to_owned())
+        .collect();
+    for (icon, id) in icons.iter().zip(["notes", "calendar"]) {
+        let prefix = format!("/api/v1/apps/webmail/entries/{id}/icon.svg?v=");
+        assert!(icon.starts_with(&prefix), "{icon}");
+        assert_eq!(icon.len(), prefix.len() + 16, "{icon}");
+    }
+    assert_ne!(icons[0], icons[1]);
+    assert_eq!(
+        webmail["entries"],
+        json!([
+            { "id": "notes", "name": "Notes", "description": "Notes of the example",
+              "url": "/webmail/", "icon": icons[0], "search": true },
+            { "id": "calendar", "name": "Calendar", "description": "Events of the example",
+              "url": "/webmail/echo/calendar/", "icon": icons[1], "search": true },
+        ])
+    );
+
+    // The icons: like the app's, public, a year in the cache with the
+    // current version, with the contract's CSP; unknown entries are 404.
+    let reply = hub.get(&icons[1], None, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        header(&reply.headers, "content-type"),
+        Some("image/svg+xml")
+    );
+    assert_eq!(
+        header(&reply.headers, "cache-control"),
+        Some("public, max-age=31536000, immutable")
+    );
+    assert_eq!(
+        header(&reply.headers, "content-security-policy"),
+        Some("default-src 'none'; style-src 'unsafe-inline'; sandbox")
+    );
+    assert!(reply.body.contains("M 3 10 L 21 10"), "{}", reply.body);
+    let etag = header(&reply.headers, "etag").unwrap().to_owned();
+    let reply = hub
+        .get(
+            "/api/v1/apps/webmail/entries/calendar/icon.svg",
+            None,
+            &[("if-none-match", &etag)],
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NOT_MODIFIED);
+    let reply = hub
+        .get("/api/v1/apps/webmail/entries/calendar/icon.svg", None, &[])
+        .await;
+    assert_eq!(header(&reply.headers, "cache-control"), Some("no-cache"));
+    for path in [
+        "/api/v1/apps/webmail/entries/contacts/icon.svg",
+        "/api/v1/apps/mail/entries/notes/icon.svg",
+        "/api/v1/apps/draft/entries/notes/icon.svg",
+        "/api/v1/apps/nothing/entries/notes/icon.svg",
+    ] {
+        let reply = hub.get(path, None, &[]).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(header(&reply.headers, "cache-control"), Some("no-store"));
+    }
+    // The app's own icon stays.
+    let reply = hub.get("/api/v1/apps/webmail/icon.svg", None, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    // The administration lists the entries with their texts and start.
+    let reply = hub.admin(Method::GET, "/admin/apps/webmail", None).await;
+    let app = &reply.json()["app"];
+    assert_eq!(app["entries"][1]["id"], "calendar");
+    assert_eq!(
+        app["entries"][1]["name"],
+        json!({ "en": "Calendar", "de": "Kalender" })
+    );
+    assert_eq!(app["entries"][1]["home"], "/echo/calendar/");
+    assert_eq!(app["entries"][1]["url"], "/webmail/echo/calendar/");
+    assert_eq!(app["entries"][1]["icon"], icons[1].as_str());
+    assert_eq!(app["entries"][1]["search"], json!(true));
+    let reply = hub.admin(Method::GET, "/admin/apps/mail", None).await;
+    assert_eq!(reply.json()["app"]["entries"], json!([]));
+    let reply = hub.admin(Method::GET, "/admin/apps/draft", None).await;
+    assert_eq!(reply.json()["app"]["entries"], Value::Null);
+
+    // A new icon of one entry moves only its address; without entries the
+    // app is shown as itself again.
+    let mut next = roedy_hub_example::manifest_with_entries();
+    next["version"] = json!("2.0.0");
+    next["entries"][1]["icon"] = json!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>"
+    );
+    let reply = hub
+        .internal(Method::PUT, "/manifest", Some(&secret), Some(next))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = hub.env.as_user(&max, Method::GET, "/apps", None).await;
+    let apps = reply.json()["apps"].as_array().unwrap().clone();
+    let webmail = apps.iter().find(|a| a["slug"] == "webmail").unwrap();
+    assert_eq!(webmail["entries"][0]["icon"], icons[0].as_str());
+    assert_ne!(webmail["entries"][1]["icon"], icons[1].as_str());
+    let reply = hub
+        .internal(Method::PUT, "/manifest", Some(&secret), Some(manifest()))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = hub.env.as_user(&max, Method::GET, "/apps", None).await;
+    let apps = reply.json()["apps"].as_array().unwrap().clone();
+    let webmail = apps.iter().find(|a| a["slug"] == "webmail").unwrap();
+    assert_eq!(webmail["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(webmail["entries"][0]["id"], Value::Null);
+    assert_eq!(webmail["entries"][0]["icon"], webmail["icon"]);
+    let reply = hub.get(&icons[0], None, &[]).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

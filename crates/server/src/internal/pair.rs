@@ -81,8 +81,9 @@ fn invalid_manifest(fields: impl IntoIterator<Item = (String, &'static str)>) ->
     ApiError::rejected(StatusCode::BAD_REQUEST, "invalid_manifest").with("fields", fields)
 }
 
-/// The manifest as the hub stores it: checked, with the icon sanitized.
-/// Runs the SVG check off the async threads.
+/// The manifest as the hub stores it: checked, with its icon and its
+/// entries' icons sanitized (every icon that fails is named, `icon` or
+/// `entries.<n>.icon`). Runs the SVG checks off the async threads.
 async fn accept_manifest(value: Option<Value>) -> Result<Manifest, ApiError> {
     let Some(value) = value else {
         return Err(invalid_manifest([("manifest".to_owned(), "required")]));
@@ -95,9 +96,22 @@ async fn accept_manifest(value: Option<Value>) -> Result<Manifest, ApiError> {
             }
             ManifestError::Invalid(fields) => invalid_manifest(fields),
         })?;
-        manifest.icon = apps::sanitize_icon(&manifest.icon)
-            .map_err(|code| invalid_manifest([("icon".to_owned(), code)]))?;
-        Ok(manifest)
+        let mut broken = Vec::new();
+        match apps::sanitize_icon(&manifest.icon) {
+            Ok(icon) => manifest.icon = icon,
+            Err(code) => broken.push(("icon".to_owned(), code)),
+        }
+        for (i, entry) in manifest.entries.iter_mut().enumerate() {
+            match apps::sanitize_icon(&entry.icon) {
+                Ok(icon) => entry.icon = icon,
+                Err(code) => broken.push((format!("entries.{i}.icon"), code)),
+            }
+        }
+        if broken.is_empty() {
+            Ok(manifest)
+        } else {
+            Err(invalid_manifest(broken))
+        }
     })
     .await
     .map_err(|error| ApiError::Internal(error.into()))?
