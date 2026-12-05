@@ -1890,6 +1890,58 @@ async fn search(hub: &Hub, session: &str, slug: &str, q: &str) -> common::Reply 
 }
 
 #[tokio::test]
+async fn search_per_entry() {
+    let hub = hub().await;
+    hub.example
+        .send_manifest_with(&roedy_hub_example::manifest_with_entries())
+        .await
+        .unwrap();
+    let reply = hub.env.as_user(&hub.max, Method::GET, "/apps", None).await;
+    let app = &reply.json()["apps"][0];
+    assert_eq!(app["search"], json!(false));
+    assert_eq!(app["entries"][0]["search"], json!(true));
+    assert_eq!(app["entries"][1]["search"], json!(true));
+
+    // Each entry its own hits and total: the app learns the entry.
+    let reply = search(&hub, &hub.max, "example", "e&entry=calendar").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let hits = reply.json();
+    let titles: Vec<&str> = hits["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Design review", "Team standup"]);
+    assert_eq!(reply.json()["total"], json!(2));
+    assert_eq!(
+        reply.json()["results"][0]["url"],
+        "/example/echo/notes/3",
+        "below the app's prefix"
+    );
+    let reply = search(&hub, &hub.max, "example", "e&entry=notes").await;
+    assert_eq!(reply.json()["total"], json!(3));
+
+    // Without an entry, or with one that is unknown or does not search:
+    // not found.
+    for q in ["e", "e&entry=contacts", "e&entry="] {
+        let reply = search(&hub, &hub.max, "example", q).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{q}: {}", reply.body);
+    }
+    let mut quiet = roedy_hub_example::manifest_with_entries();
+    quiet["entries"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("search");
+    hub.example.send_manifest_with(&quiet).await.unwrap();
+    let reply = search(&hub, &hub.max, "example", "e&entry=calendar").await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+    // No access.
+    let reply = search(&hub, &hub.eva, "example", "e&entry=notes").await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+}
+
+#[tokio::test]
 async fn search_across_apps() {
     let hub = hub().await;
     // Offline after a failed health check.

@@ -8,11 +8,13 @@
 //! - `ROEDY_LISTEN`: default `0.0.0.0:8080`.
 //! - `ROEDY_PAIRING_CODE`: pairs at start with this code. The example keeps
 //!   its connection in memory only, so every start needs a new code.
+//! - `ROEDY_EXAMPLE_ENTRIES=on`: pairs with the manifest with two entries,
+//!   Notes and Calendar (`manifest_with_entries`, contract § 8).
 
 use std::{net::SocketAddr, time::Duration};
 
 use anyhow::Context as _;
-use roedy_hub_example::Example;
+use roedy_hub_example::{Example, manifest, manifest_with_entries};
 
 /// The JWKS is refreshed at least this often (contract § 4.4).
 const JWKS_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -41,7 +43,15 @@ async fn main() -> anyhow::Result<()> {
     );
 
     if let Some(code) = env("ROEDY_PAIRING_CODE") {
-        let paired = example.pair(&code).await.context("pairing failed")?;
+        let manifest = if env("ROEDY_EXAMPLE_ENTRIES").as_deref() == Some("on") {
+            manifest_with_entries()
+        } else {
+            manifest()
+        };
+        let paired = example
+            .pair_with(&code, &manifest)
+            .await
+            .context("pairing failed")?;
         eprintln!("paired as {} with the hub {}", paired.slug, paired.issuer);
         // As on every start of a real app (contract § 10.3).
         match example.catch_up().await {

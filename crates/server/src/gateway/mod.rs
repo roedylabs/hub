@@ -938,6 +938,7 @@ mod tests {
             health: None,
             enabled: true,
             icon_version: None,
+            entry_icons: std::collections::BTreeMap::new(),
         }
     }
 

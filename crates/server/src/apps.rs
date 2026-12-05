@@ -5,8 +5,10 @@
 //!   without a database round trip.
 //! - The rules for what an administrator enters: [`check_slug`] (format and
 //!   reserved names) and [`internal_origin`] (scheme, host and port).
-//! - [`sanitize_icon`]: the manifest's SVG, checked and rewritten like an
-//!   uploaded branding logo (`logo::upload`), with a square `viewBox`.
+//! - [`sanitize_icon`]: the manifest's SVG (and each entry's), checked and
+//!   rewritten like an uploaded branding logo (`logo::upload`), with a
+//!   square `viewBox`; [`icon_url`] and [`shown_icon_url`] their versioned
+//!   addresses.
 //! - Pairing codes and app secrets ([`new_pairing_code`], [`new_secret`],
 //!   [`hash`]): random, only their SHA-256 is stored.
 //! - [`check_health`]: `GET /<slug>/readyz` against the internal address,
@@ -19,7 +21,7 @@ use std::{
 };
 
 use roedy_hub_contract::{
-    Manifest,
+    Manifest, Shown,
     pairing::{APP_SECRET_PREFIX, CROCKFORD, PAIRING_CODE_PREFIX, is_reserved_slug, is_valid_slug},
 };
 use rusqlite::Connection;
@@ -49,6 +51,8 @@ pub struct App {
     pub enabled: bool,
     /// [`icon_version`] of the manifest's icon; `None` while pending.
     pub icon_version: Option<String>,
+    /// [`icon_hash`] of each entry's icon, by the entry's `id`.
+    pub entry_icons: BTreeMap<String, String>,
 }
 
 impl App {
@@ -69,6 +73,12 @@ impl App {
             internal_url,
             status: row.status,
             icon_version: row.manifest.as_ref().map(icon_version),
+            entry_icons: row
+                .manifest
+                .iter()
+                .flat_map(|manifest| &manifest.entries)
+                .map(|entry| (entry.id.clone(), icon_hash(&entry.icon)))
+                .collect(),
             manifest: row.manifest.map(Arc::new),
             access_default: row.access_default,
             health: row.health,
@@ -137,25 +147,49 @@ impl AppTable {
     }
 }
 
-/// The version of the manifest's (sanitized) icon for `?v=` in its URL: the
-/// first 16 hex digits of its SHA-256, so that the URL changes with the
-/// icon.
+/// The version of the manifest's (sanitized) icon for `?v=` in its URL
+/// ([`icon_hash`]).
 pub fn icon_version(manifest: &Manifest) -> String {
+    icon_hash(&manifest.icon)
+}
+
+/// The version of a (sanitized) icon for `?v=` in its URL: the first 16 hex
+/// digits of its SHA-256, so that the URL changes with the icon.
+pub fn icon_hash(svg: &str) -> String {
     use std::fmt::Write as _;
 
-    Sha256::digest(manifest.icon.as_bytes())
-        .iter()
-        .take(8)
-        .fold(String::with_capacity(16), |mut hex, byte| {
+    Sha256::digest(svg.as_bytes()).iter().take(8).fold(
+        String::with_capacity(16),
+        |mut hex, byte| {
             let _ = write!(hex, "{byte:02x}");
             hex
-        })
+        },
+    )
 }
 
 /// The browser's address of the app's icon (contract § 6), with the
 /// version: `/api/v1/apps/<slug>/icon.svg?v=<version>`.
 pub fn icon_url(slug: &str, manifest: &Manifest) -> String {
     format!("/api/v1/apps/{slug}/icon.svg?v={}", icon_version(manifest))
+}
+
+/// The browser's address of the icon of what is shown in the app's place
+/// (contract § 6): an entry's
+/// `/api/v1/apps/<slug>/entries/<id>/icon.svg?v=<version>`, for the app
+/// itself [`icon_url`].
+pub fn shown_icon_url(slug: &str, shown: &Shown<'_>) -> String {
+    match shown.id {
+        Some(id) => entry_icon_url(slug, id, shown.icon),
+        None => format!("/api/v1/apps/{slug}/icon.svg?v={}", icon_hash(shown.icon)),
+    }
+}
+
+/// The browser's address of an entry's icon `svg`, with the version.
+pub fn entry_icon_url(slug: &str, id: &str, svg: &str) -> String {
+    format!(
+        "/api/v1/apps/{slug}/entries/{id}/icon.svg?v={}",
+        icon_hash(svg)
+    )
 }
 
 /// Why a slug is not accepted: `invalid` (format) or `reserved`.

@@ -931,6 +931,20 @@ These go beyond the original brief and are part of the contract:
   only what every app shares and sends its system mails over JMAP from an
   account of its own. This replaces the recommendation of 2026-11-28 that
   the hub owns servers, accounts and tokens.
+- **Several entries per app (decided on 2026-12-05):** `roedylabs/webmail`
+  is one image with three apps for its users – Mail, Calendar, Contacts –
+  and one app for the hub: one slug (suggested `webmail`, chosen by the
+  administrator), one pairing and secret, `aud` = that slug, one browser
+  namespace, one access and one role for all three. Its manifest lists
+  `entries` (1–8, each with `id`, name, description, icon, `home` below the
+  slug and optionally `search`); the home page, the app switcher and the
+  search show the entries as apps of their own, without a tile of the app
+  itself; the search asks the app once per entry (`entry=<id>`), each entry
+  its own group. Administration › Apps keeps one row per app, its page lists
+  the entries. Name, description and icon of the app stay required: the
+  administration, the bell and updates show the app as a whole. Without
+  `entries` nothing changes. No several slugs per app, no access per entry
+  (contract § 1, § 6, § 7.2, § 8).
 - **Milestone order (recommendation, no preference from the maintainer,
   2026-11-28):** what the new Mail needs first (§ 9.6).
 
@@ -1440,3 +1454,21 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
     3. [ ] **Sign-in** – "Sign in with a passkey" and the browser's autofill
        (conditional mediation) on the sign-in page and the fresh sign-in;
        end-to-end tests with a virtual authenticator.
+13. [ ] **Several entries per app** – one PR each (decision of 2026-12-05,
+    § 9.1):
+    1. [x] **Contract and server** – `entries` in the manifest
+       (`roedy_hub_contract::Entry`, `Manifest::shown`), its rules and
+       error codes, the entries' icons sanitized at pairing and with every
+       manifest (bodies of the internal API up to 1 MiB), `entries` in `GET
+       /api/v1/apps` (always, for an app without them one entry with `id`
+       `null`) and in `GET /api/v1/admin/apps`, `GET
+       /api/v1/apps/<slug>/entries/<id>/icon.svg`, `GET
+       /api/v1/search/<slug>?entry=<id>` and `entry=<id>` towards the app;
+       the example app pairs with two entries under
+       `ROEDY_EXAMPLE_ENTRIES=on`. No change of the schema: the manifest is
+       stored as JSON.
+    2. [ ] **Web** – the home page, the app switcher of the frame and the
+       search show the entries in their apps' place (tiles, marked current
+       entry, one search group per entry); Administration › Apps lists the
+       entries on the app's page. Design in the canvas "Roedy Hub" (home
+       page, Administration › Apps).
