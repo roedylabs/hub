@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { shown, type LogEntry } from '#lib/own-log.svelte.ts';
+
+const entry = (action: string, details: Record<string, unknown> = {}, bad = false): LogEntry => ({
+  id: 1,
+  at: '2026-10-26T12:00:00Z',
+  action,
+  cat: action === 'auth.passkey_add' || action === 'auth.passkey_remove' ? 'sec' : 'in',
+  details,
+  device: { key: 'firefox-linux', label: 'Firefox on Linux', kind: 'desktop' },
+  place: null,
+  ip: null,
+  by_admin: false,
+  bad,
+  unknown: false,
+});
+
+describe('Own log', () => {
+  it('names the passkeys added and removed', () => {
+    expect(shown(entry('auth.passkey_add', { name: 'Pixel' }))).toEqual({
+      icon: 'ti-lock-check',
+      title: 'Passkey “Pixel” added',
+      detail: 'Firefox on Linux',
+    });
+    expect(shown(entry('auth.passkey_remove', { name: 'Pixel' }))).toMatchObject({
+      icon: 'ti-trash',
+      title: 'Passkey “Pixel” removed',
+    });
+  });
+
+  it('tells a sign-in with a passkey and a refused passkey apart', () => {
+    expect(shown(entry('auth.login', { method: 'passkey', passkey: 'Pixel' }))).toMatchObject({
+      icon: 'ti-fingerprint',
+      title: 'Sign-in with a passkey',
+    });
+    expect(shown(entry('auth.reauth', { method: 'passkey' }))).toMatchObject({
+      icon: 'ti-fingerprint',
+      title: 'Sign-in confirmed with a passkey',
+    });
+    expect(shown(entry('auth.login', { method: 'password' })).title).toBe('Sign-in');
+    expect(shown(entry('auth.login_failed', { reason: 'passkey' }, true)).detail).toBe(
+      'Passkey not accepted · Firefox on Linux',
+    );
+  });
+});
