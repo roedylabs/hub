@@ -482,13 +482,26 @@ mod tests {
         }
     }
 
+    /// What a gzip file unpacks to, if it is one intact member and nothing
+    /// after it.
+    fn gunzip(packed: &[u8]) -> Option<Vec<u8>> {
+        let mut decoder = flate2::bufread::GzDecoder::new(packed);
+        let mut unpacked = Vec::new();
+        decoder.read_to_end(&mut unpacked).ok()?;
+        decoder.into_inner().is_empty().then_some(unpacked)
+    }
+
     #[test]
     fn notices_damage_anywhere_in_the_file() {
         let tmp = tempfile::tempdir().unwrap();
         let secrets = SecretKey::random().unwrap();
-        let archive = packed(tmp.path(), &secrets, &[7; 100_000]);
+        let data = [7; 100_000];
+        let archive = packed(tmp.path(), &secrets, &data);
         let good = fs::read(&archive).unwrap();
+        let content = gunzip(&good).unwrap();
         let target = tmp.path().join("target");
+        let manifest = read(&archive, &target, &secrets).unwrap();
+        fs::remove_file(&target).unwrap();
 
         // Truncated, even if only by the length at the end.
         for cut in [good.len() / 2, good.len() - 1] {
@@ -500,13 +513,28 @@ mod tests {
         // One bit flipped anywhere: the manifest, the data, the checksum.
         // Every byte after gzip's 10-byte header, whose time and system
         // fields no checksum covers.
+        //
+        // Deflate can spell the same bytes in more than one way: a flip in
+        // a back-reference into a run of equal bytes (the database, tar's
+        // zero padding) may point it elsewhere in the run, and the file
+        // unpacks to the very same tar stream. That is no damage: CRC and
+        // MAC hold, and `read` must take it. Whether an archive has such a
+        // spot depends on the tar headers' time (when `write` ran) and the
+        // MAC; about one archive in a hundred has one.
         for at in 10..good.len() {
             let mut bad = good.clone();
             bad[at] ^= 1;
             fs::write(&archive, &bad).unwrap();
             let result = read(&archive, &target, &secrets);
-            assert_eq!(refused(result), Refused::Invalid, "at {at}");
-            assert!(!target.exists(), "at {at}");
+            if gunzip(&bad).as_ref() == Some(&content) {
+                assert_eq!(result.unwrap(), manifest, "at {at}");
+                assert_eq!(fs::read(&target).unwrap(), data, "at {at}");
+                fs::remove_file(&target).unwrap();
+            } else {
+                let refused = result.err().and_then(|error| error.downcast().ok());
+                assert_eq!(refused, Some(Refused::Invalid), "at {at}");
+                assert!(!target.exists(), "at {at}");
+            }
         }
     }
 
