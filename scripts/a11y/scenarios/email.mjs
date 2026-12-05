@@ -1,10 +1,8 @@
 // Administration › Email in the Chromium audit (scripts/a11y/audit.mjs): load failed, connected, not set up,
-// no connection, token sign-in with unsaved changes, field errors, and saving with "Checking …". The server
-// comes from the Stalwart registry (`admin/stalwart/servers`).
+// no connection, another server with unsaved changes, field errors, and saving with "Checking …".
 export default ({ mock }) => {
   const STORED = {
-    server_id: 's1',
-    auth: 'password',
+    server_url: 'https://mail.example.com',
     user: 'noreply@example.com',
     has_secret: true,
     identity_id: 'i1',
@@ -18,7 +16,7 @@ export default ({ mock }) => {
   };
   const NONE = {
     ...STORED,
-    server_id: null,
+    server_url: null,
     user: '',
     has_secret: false,
     identity_id: null,
@@ -27,15 +25,10 @@ export default ({ mock }) => {
     identities: [],
   };
   const path = '/admin/email';
-  const SERVERS = {
-    servers: [{ id: 's1', label: 'Mail', url: 'https://mail.example.com', host: 'mail.example.com' }],
-    redirect_uri: 'https://app.example.com/oauth/callback',
-    system_mail_server: 's1',
-  };
   const at = (mail, extra = {}) =>
     mock({
       signedIn: true,
-      routes: { 'GET admin/system-mail': mail, 'GET admin/stalwart/servers': { body: SERVERS }, ...extra },
+      routes: { 'GET admin/system-mail': mail, ...extra },
     });
   const ready = (page) => page.getByRole('heading', { level: 2, name: 'Status' }).waitFor();
   const field = (page, name) => page.getByLabel(name, { exact: true });
@@ -55,16 +48,15 @@ export default ({ mock }) => {
       prepare: ready,
     },
     {
-      id: 'email token unsaved',
+      id: 'email other server unsaved',
       path,
       opts: at({ body: STORED }),
       prepare: async (page) => {
         await ready(page);
-        await page.getByRole('button', { name: 'Token', exact: true }).dispatchEvent('click');
-        await field(page, 'Access token').waitFor();
-        // The access token field in the middle: at the top the bar "Unsaved changes" would cover the server's
-        // pick list (a target, unlike the address field it replaced).
-        await field(page, 'Access token').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await field(page, 'Server address').fill('https://other.example.com');
+        await page.getByRole('region', { name: 'Unsaved changes' }).waitFor();
+        // The field in the middle: at the top the bar "Unsaved changes" would cover it.
+        await field(page, 'Server address').evaluate((el) => el.scrollIntoView({ block: 'center' }));
       },
     },
     {
@@ -73,7 +65,8 @@ export default ({ mock }) => {
       opts: at({ body: NONE }),
       prepare: async (page) => {
         await ready(page);
-        await field(page, 'Username').fill('no reply');
+        await field(page, 'Server address').fill('http://mail.example.com');
+        await field(page, 'Email address').fill('no reply');
         await field(page, 'Reply-to address').fill('no-at');
         await page.getByRole('alert').first().waitFor();
       },
@@ -84,7 +77,7 @@ export default ({ mock }) => {
       opts: at({ body: STORED }, { 'PUT admin/system-mail': () => new Promise(() => {}) }),
       prepare: async (page) => {
         await ready(page);
-        await field(page, 'Password').fill('new-password');
+        await field(page, 'App password').fill('new-password');
         await page
           .getByRole('region', { name: 'Unsaved changes' })
           .getByRole('button', { name: 'Save' })

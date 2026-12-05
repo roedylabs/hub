@@ -1,8 +1,8 @@
-//! Sending account of the system mails in `app_settings.system_mail`: an
-//! account on a server of the Stalwart registry ([`SystemMail::server_id`])
-//! with user and app password or with a token, plus identity, sender name,
-//! reply-to address and copy in "Sent". The secret is stored encrypted with
-//! its own purpose in the AAD. Administration › Email sets it
+//! Sending account of the system mails in `app_settings.system_mail`: the
+//! hub's own account on a Stalwart server ([`SystemMail::server_url`]) with
+//! its email address and an app password (HTTP Basic), plus identity, sender
+//! name, reply-to address and copy in "Sent". The app password is stored
+//! encrypted with its own purpose in the AAD. Administration › Email sets it
 //! (`api::system_mail`).
 //!
 //! Plus the last check of the stored account ([`Check`]): from
@@ -17,62 +17,14 @@ use jiff::Timestamp;
 use roedy_jmap as jmap;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use url::Url;
+use url::{Host, Url};
 
 use super::{Account, MailError};
-use crate::{
-    crypto::SecretKey,
-    db::repo::{app_settings, stalwart_servers as servers},
-};
+use crate::{crypto::SecretKey, db::repo::app_settings};
 
 /// Purpose for the app password's AAD; the row is the key in
 /// `app_settings`.
 pub const PASSWORD_PURPOSE: &str = "app_settings.system_mail.app_password";
-/// Purpose for the token's AAD.
-pub const TOKEN_PURPOSE: &str = "app_settings.system_mail.token";
-
-/// Sign-in of the sending account: "Password" or "Token".
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Auth {
-    /// User and app password via Basic (accounts from the setup).
-    #[default]
-    Password,
-    /// Access token via Bearer, e.g. an API key from Stalwart.
-    Token,
-}
-
-impl Auth {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "password" => Some(Self::Password),
-            "token" => Some(Self::Token),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Password => "password",
-            Self::Token => "token",
-        }
-    }
-
-    /// Name of the secret in requests and in the audit log.
-    pub fn secret_field(self) -> &'static str {
-        match self {
-            Self::Password => "app_password",
-            Self::Token => "token",
-        }
-    }
-
-    fn purpose(self) -> &'static str {
-        match self {
-            Self::Password => PASSWORD_PURPOSE,
-            Self::Token => TOKEN_PURPOSE,
-        }
-    }
-}
 
 /// Identity of the account for the selection on the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,22 +65,14 @@ pub struct Check {
 /// Stored sending account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemMail {
-    /// Registry server (`stalwart_servers`); empty before the first save.
-    /// If it is removed, the account counts as not configured
-    /// (`system_mail_configured`).
-    pub server_id: String,
-    /// Sign-in with an app password or a token.
-    pub auth: Auth,
-    /// User for the sign-in, usually the address (`noreply@…`); with a
-    /// token irrelevant for the sign-in.
+    /// The Stalwart server's origin ([`normalize_server_url`]), e.g.
+    /// `https://mail.example.com`; empty before the first save.
+    pub server_url: String,
+    /// Email address of the account, the user of the sign-in.
     pub user: String,
-    /// App password, encrypted with [`PASSWORD_PURPOSE`], as Base64 –
-    /// only with [`Auth::Password`].
+    /// App password, encrypted with [`PASSWORD_PURPOSE`], as Base64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_password_enc: Option<String>,
-    /// Token, encrypted with [`TOKEN_PURPOSE`] – only with [`Auth::Token`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token_enc: Option<String>,
     /// Identity (`mail.identity`); without it the first applies.
     pub identity_id: Option<String>,
     /// Sender name instead of the identity's (`mail.name`).
@@ -144,28 +88,25 @@ pub struct SystemMail {
 
 /// What makes up a check (including the identity that `Mailer::test` checks
 /// too, and the copy in "Sent", which needs that mailbox): a result only
-/// applies as long as server, sign-in, user (only with
-/// password), identity and the encrypted secret are the same.
+/// applies as long as server, user, identity and the encrypted app password
+/// are the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credentials {
-    server_id: String,
-    auth: Auth,
-    user: Option<String>,
+    server_url: String,
+    user: String,
     identity_id: Option<String>,
     secret_enc: Option<String>,
     keep_sent: bool,
 }
 
-/// Empty account (without server and secret) with the defaults: sign-in with
-/// password, copy in "Sent".
+/// Empty account (without server and app password), copy in "Sent" by
+/// default.
 impl Default for SystemMail {
     fn default() -> Self {
         Self {
-            server_id: String::new(),
-            auth: Auth::Password,
+            server_url: String::new(),
             user: String::new(),
             app_password_enc: None,
-            token_enc: None,
             identity_id: None,
             sender_name: None,
             reply_to: None,
@@ -176,118 +117,139 @@ impl Default for SystemMail {
 }
 
 impl SystemMail {
-    /// New sending account with app password; sender name and reply-to address
-    /// empty, copy in "Sent" by default.
+    /// New sending account; sender name and reply-to address empty, copy in
+    /// "Sent" by default.
     pub fn new(
         secrets: &SecretKey,
-        server_id: &str,
+        server_url: &str,
         user: &str,
         app_password: &str,
         identity_id: Option<String>,
     ) -> anyhow::Result<Self> {
         let mut mail = Self {
-            server_id: server_id.to_owned(),
+            server_url: server_url.to_owned(),
             user: user.to_owned(),
             identity_id,
             ..Self::default()
         };
-        mail.set_secret(secrets, Auth::Password, app_password)?;
+        mail.set_password(secrets, app_password)?;
         Ok(mail)
     }
 
-    /// The encrypted secret of the chosen sign-in.
-    pub fn secret_enc(&self) -> Option<&str> {
-        match self.auth {
-            Auth::Password => self.app_password_enc.as_deref(),
-            Auth::Token => self.token_enc.as_deref(),
-        }
-    }
-
-    /// Switches to the sign-in `auth` with the secret `plain`; the secret of the
-    /// other sign-in is dropped.
-    pub fn set_secret(
-        &mut self,
-        secrets: &SecretKey,
-        auth: Auth,
-        plain: &str,
-    ) -> anyhow::Result<()> {
-        let sealed = secrets.seal(auth.purpose(), app_settings::SYSTEM_MAIL, plain.as_bytes())?;
-        let sealed = Some(STANDARD.encode(sealed));
-        self.auth = auth;
-        (self.app_password_enc, self.token_enc) = match auth {
-            Auth::Password => (sealed, None),
-            Auth::Token => (None, sealed),
-        };
+    /// Stores the app password `plain` encrypted.
+    pub fn set_password(&mut self, secrets: &SecretKey, plain: &str) -> anyhow::Result<()> {
+        let sealed = secrets.seal(
+            PASSWORD_PURPOSE,
+            app_settings::SYSTEM_MAIL,
+            plain.as_bytes(),
+        )?;
+        self.app_password_enc = Some(STANDARD.encode(sealed));
         Ok(())
     }
 
-    /// Forgets the secret of both sign-ins, e.g. because another server
-    /// or a new address must not get it – and the last check, which was of
-    /// the connection with it.
-    pub fn forget_secret(&mut self) {
+    /// Forgets the app password, e.g. because another server must not get
+    /// it – and the last check, which was of the connection with it.
+    pub fn forget_password(&mut self) {
         self.app_password_enc = None;
-        self.token_enc = None;
         self.check = None;
     }
 
-    /// Switches to the sign-in `auth` without a new secret: the stored one
-    /// stays only if it belongs to `auth`.
-    pub fn set_auth(&mut self, auth: Auth) {
-        if auth != self.auth {
-            self.auth = auth;
-            self.app_password_enc = None;
-            self.token_enc = None;
-        }
-    }
-
-    /// Decrypted secret of the chosen sign-in, if there is one.
-    pub fn secret(&self, secrets: &SecretKey) -> anyhow::Result<Option<String>> {
-        let Some(encoded) = self.secret_enc() else {
+    /// Decrypted app password, if there is one.
+    pub fn password(&self, secrets: &SecretKey) -> anyhow::Result<Option<String>> {
+        let Some(encoded) = &self.app_password_enc else {
             return Ok(None);
         };
         let sealed = STANDARD
             .decode(encoded)
-            .context("app_settings.system_mail: secret is not Base64")?;
-        let plain = secrets.open(self.auth.purpose(), app_settings::SYSTEM_MAIL, &sealed)?;
+            .context("app_settings.system_mail: app password is not Base64")?;
+        let plain = secrets.open(PASSWORD_PURPOSE, app_settings::SYSTEM_MAIL, &sealed)?;
         String::from_utf8(plain)
             .map(Some)
-            .context("app_settings.system_mail: secret is not UTF-8")
+            .context("app_settings.system_mail: app password is not UTF-8")
+    }
+
+    /// Whether server, user and app password are there: the account can
+    /// send.
+    pub fn is_complete(&self) -> bool {
+        !self.server_url.is_empty() && !self.user.is_empty() && self.app_password_enc.is_some()
     }
 
     pub fn credentials(&self) -> Credentials {
         Credentials {
-            server_id: self.server_id.clone(),
-            auth: self.auth,
-            // Bearer needs no user.
-            user: (self.auth == Auth::Password).then(|| self.user.clone()),
+            server_url: self.server_url.clone(),
+            user: self.user.clone(),
             identity_id: self.identity_id.clone(),
-            secret_enc: self.secret_enc().map(str::to_owned),
+            secret_enc: self.app_password_enc.clone(),
             keep_sent: self.keep_sent,
         }
     }
 
-    /// Sign-in and sender for [`super::Mailer`] with the server's base
-    /// URL.
-    pub fn account(&self, base_url: Url, secrets: &SecretKey) -> anyhow::Result<Account> {
-        let secret = self
-            .secret(secrets)?
-            .ok_or_else(|| anyhow!("app_settings.system_mail: no secret for the sign-in"))?;
-        let auth = match self.auth {
-            Auth::Password => jmap::Auth::Basic {
-                username: self.user.clone(),
-                password: secret,
-            },
-            Auth::Token => jmap::Auth::Bearer(secret),
-        };
+    /// The server's base URL.
+    pub fn base_url(&self) -> anyhow::Result<Url> {
+        Url::parse(&self.server_url).context("app_settings.system_mail: server_url invalid")
+    }
+
+    /// Sign-in and sender for [`super::Mailer`].
+    pub fn account(&self, secrets: &SecretKey) -> anyhow::Result<Account> {
+        let password = self
+            .password(secrets)?
+            .ok_or_else(|| anyhow!("app_settings.system_mail: no app password"))?;
         Ok(Account {
-            base_url,
-            auth,
+            base_url: self.base_url()?,
+            auth: jmap::Auth::Basic {
+                username: self.user.clone(),
+                password,
+            },
             identity_id: self.identity_id.clone(),
             sender_name: self.sender_name.clone(),
             reply_to: self.reply_to.clone(),
             keep_sent: self.keep_sent,
         })
     }
+}
+
+/// Address of the Stalwart server as its origin: `https://`, `http://` only
+/// for `localhost` and `127.0.0.1` (development), without user, path, query
+/// or fragment. Error codes `required` and `invalid`.
+pub fn normalize_server_url(raw: &str) -> Result<Url, &'static str> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("required");
+    }
+    let url = Url::parse(raw.trim_end_matches('/')).map_err(|_| "invalid")?;
+    let loopback = match url.host() {
+        Some(Host::Domain(domain)) => {
+            if !domain.split('.').all(is_dns_label) {
+                return Err("invalid");
+            }
+            domain == "localhost"
+        }
+        // Exactly the address the page names, not all of 127/8.
+        Some(Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Some(Host::Ipv6(_)) | None => return Err("invalid"),
+    };
+    let scheme_ok = url.scheme() == "https" || (url.scheme() == "http" && loopback);
+    let bare = url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if !scheme_ok || !bare {
+        return Err("invalid");
+    }
+    Url::parse(&url.origin().ascii_serialization()).map_err(|_| "invalid")
+}
+
+/// A DNS label of a host name: `a–z`, `0–9` and `-`, not at either end, at
+/// most 63 characters.
+fn is_dns_label(label: &str) -> bool {
+    !label.is_empty()
+        && label.len() <= 63
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 pub fn load(conn: &Connection) -> anyhow::Result<Option<SystemMail>> {
@@ -298,56 +260,22 @@ pub fn save(conn: &Connection, mail: &SystemMail) -> anyhow::Result<()> {
     app_settings::set(conn, app_settings::SYSTEM_MAIL, mail)
 }
 
-/// If the address of the server `server_id` changes, the sending account
-/// forgets its secret if it uses this server: it never goes to an address it
-/// was not entered for. Returns the field of the forgotten secret
-/// (`app_password` or `token`) for the audit log.
-pub fn forget_secret_of(
-    conn: &Connection,
-    server_id: &str,
-) -> anyhow::Result<Option<&'static str>> {
-    let Some(mut mail) = load(conn)? else {
-        return Ok(None);
-    };
-    if mail.server_id != server_id || mail.secret_enc().is_none() {
-        return Ok(None);
-    }
-    mail.forget_secret();
-    save(conn, &mail)?;
-    Ok(Some(mail.auth.secret_field()))
+/// Stored sending account if it is complete ([`SystemMail::is_complete`]).
+fn complete(conn: &Connection) -> anyhow::Result<Option<SystemMail>> {
+    Ok(load(conn)?.filter(SystemMail::is_complete))
 }
 
-/// Base URL of a registry server; `None` if it does not exist.
-pub fn base_url(conn: &Connection, server_id: &str) -> anyhow::Result<Option<Url>> {
-    let Some(server) = servers::get(conn, server_id)? else {
-        return Ok(None);
-    };
-    Url::parse(&server.base_url)
-        .map(Some)
-        .with_context(|| format!("stalwart_servers.base_url of {} invalid", server.id))
-}
-
-/// Stored sending account with its server's base URL; `None` if none is
-/// configured, the server is removed or the secret of the chosen sign-in is
-/// missing.
-pub fn with_server(conn: &Connection) -> anyhow::Result<Option<(SystemMail, Url)>> {
-    let Some(mail) = load(conn)?.filter(|mail| mail.secret_enc().is_some()) else {
-        return Ok(None);
-    };
-    Ok(base_url(conn, &mail.server_id)?.map(|url| (mail, url)))
-}
-
-/// Whether a sending account is stored on a registry server, without a
-/// connection test (`system_mail_configured` in `auth/me` and `POST invites`).
+/// Whether a complete sending account is stored, without a connection test
+/// (`system_mail_configured` in `auth/me` and `POST invites`).
 pub fn is_configured(conn: &Connection) -> anyhow::Result<bool> {
-    Ok(with_server(conn)?.is_some())
+    Ok(complete(conn)?.is_some())
 }
 
 /// Sending account for [`super::Mailer::send`]; `None` if none is configured
 /// (callers then do not send).
 pub fn account(conn: &Connection, secrets: &SecretKey) -> anyhow::Result<Option<Account>> {
-    with_server(conn)?
-        .map(|(mail, base_url)| mail.account(base_url, secrets))
+    complete(conn)?
+        .map(|mail| mail.account(secrets))
         .transpose()
 }
 
@@ -356,8 +284,8 @@ pub fn account_with_credentials(
     conn: &Connection,
     secrets: &SecretKey,
 ) -> anyhow::Result<Option<(Account, Credentials)>> {
-    with_server(conn)?
-        .map(|(mail, base_url)| Ok((mail.account(base_url, secrets)?, mail.credentials())))
+    complete(conn)?
+        .map(|mail| Ok((mail.account(secrets)?, mail.credentials())))
         .transpose()
 }
 
@@ -482,7 +410,6 @@ mod tests {
     fn conn() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
         migrations::run(&mut conn).unwrap();
-        servers::tests::add(&conn, SERVER, "https://mail.s1.test");
         conn
     }
 
@@ -495,7 +422,7 @@ mod tests {
         .unwrap()
     }
 
-    const SERVER: &str = "s1";
+    const SERVER: &str = "https://mail.s1.test";
 
     #[test]
     fn stores_password_sealed_and_builds_account() {
@@ -509,10 +436,7 @@ mod tests {
         save(&conn, &mail).unwrap();
         let json = json_of(&conn);
         assert!(!json.contains("kT9v"), "{json}");
-        assert!(
-            !json.contains("token_enc") && !json.contains("check"),
-            "{json}"
-        );
+        assert!(!json.contains("check"), "{json}");
         assert_eq!(load(&conn).unwrap(), Some(mail));
         assert!(is_configured(&conn).unwrap());
 
@@ -532,84 +456,12 @@ mod tests {
         let other = SecretKey::random().unwrap();
         assert!(super::account(&conn, &other).is_err());
 
-        // Without its server the account is not configured; a moved server
-        // makes it forget the secret.
-        assert_eq!(forget_secret_of(&conn, "s2").unwrap(), None);
-        assert_eq!(
-            forget_secret_of(&conn, SERVER).unwrap(),
-            Some("app_password")
-        );
-        assert!(!is_configured(&conn).unwrap());
-        save(&conn, &load(&conn).unwrap().unwrap()).unwrap();
-        let mail =
-            SystemMail::new(&secrets, SERVER, "noreply@example.com", "kT9v-Qm2x", None).unwrap();
-        save(&conn, &mail).unwrap();
-        servers::delete(&conn, SERVER).unwrap();
-        assert!(!is_configured(&conn).unwrap());
-    }
-
-    #[test]
-    fn token_replaces_the_password_and_signs_in_with_bearer() {
-        let conn = conn();
-        let secrets = SecretKey::random().unwrap();
-        let mut mail =
-            SystemMail::new(&secrets, SERVER, "noreply@example.com", "pw", None).unwrap();
-        mail.set_secret(&secrets, Auth::Token, "api-key-1").unwrap();
-        assert_eq!(mail.app_password_enc, None);
-        save(&conn, &mail).unwrap();
-        let json = json_of(&conn);
-        assert!(json.contains(r#""auth":"token""#), "{json}");
-        assert!(!json.contains("api-key"), "{json}");
-
-        let account = account(&conn, &secrets).unwrap().unwrap();
-        assert_eq!(account.auth, jmap::Auth::Bearer("api-key-1".into()));
-
-        // The token is bound to its purpose.
-        let sealed = STANDARD.decode(mail.token_enc.as_ref().unwrap()).unwrap();
-        assert!(
-            secrets
-                .open(PASSWORD_PURPOSE, app_settings::SYSTEM_MAIL, &sealed)
-                .is_err()
-        );
-
-        // Back to the password without a new secret: none left.
-        mail.set_auth(Auth::Password);
-        assert_eq!(mail.secret(&secrets).unwrap(), None);
-        assert!(
-            mail.account("https://a.b".parse().unwrap(), &secrets)
-                .is_err()
-        );
-    }
-
-    /// With a token the user does not count towards the connection; without a
-    /// secret the account counts as not configured.
-    #[test]
-    fn token_ignores_the_user_and_no_secret_is_not_configured() {
-        let conn = conn();
-        let secrets = SecretKey::random().unwrap();
-        let mut mail = SystemMail::new(&secrets, SERVER, "a@example.com", "pw", None).unwrap();
-        mail.set_secret(&secrets, Auth::Token, "t").unwrap();
-        let credentials = mail.credentials();
-        mail.user = "b@example.com".into();
-        assert_eq!(mail.credentials(), credentials);
-        mail.set_auth(Auth::Password);
-        assert_ne!(mail.credentials(), credentials);
-
+        // Without the app password the account is not configured.
+        let mut mail = load(&conn).unwrap().unwrap();
+        mail.forget_password();
         save(&conn, &mail).unwrap();
         assert!(!is_configured(&conn).unwrap());
-        assert!(account(&conn, &secrets).unwrap().is_none());
-    }
-
-    /// Another server is another connection.
-    #[test]
-    fn the_server_is_part_of_the_connection() {
-        let secrets = SecretKey::random().unwrap();
-        let mail = SystemMail::new(&secrets, SERVER, "a@example.com", "pw", None).unwrap();
-        let other = SystemMail {
-            server_id: "s2".into(),
-            ..mail.clone()
-        };
-        assert_ne!(mail.credentials(), other.credentials());
+        assert!(super::account(&conn, &secrets).unwrap().is_none());
     }
 
     #[test]
@@ -619,7 +471,68 @@ mod tests {
         let sealed = STANDARD
             .decode(mail.app_password_enc.as_ref().unwrap())
             .unwrap();
-        assert!(secrets.open(TOKEN_PURPOSE, "system_mail", &sealed).is_err());
+        assert!(secrets.open("other", "system_mail", &sealed).is_err());
+        assert_eq!(mail.password(&secrets).unwrap().as_deref(), Some("x"));
+    }
+
+    /// Server and user belong to the connection.
+    #[test]
+    fn server_and_user_are_part_of_the_connection() {
+        let secrets = SecretKey::random().unwrap();
+        let mail = SystemMail::new(&secrets, SERVER, "a@example.com", "pw", None).unwrap();
+        let other_server = SystemMail {
+            server_url: "https://mail.s2.test".into(),
+            ..mail.clone()
+        };
+        assert_ne!(mail.credentials(), other_server.credentials());
+        let other_user = SystemMail {
+            user: "b@example.com".into(),
+            ..mail.clone()
+        };
+        assert_ne!(mail.credentials(), other_user.credentials());
+        let other_name = SystemMail {
+            sender_name: Some("Example".into()),
+            ..mail.clone()
+        };
+        assert_eq!(mail.credentials(), other_name.credentials());
+    }
+
+    #[test]
+    fn server_urls_are_origins() {
+        for (raw, origin) in [
+            ("https://mail.example.com", "https://mail.example.com"),
+            (" https://mail.example.com/ ", "https://mail.example.com"),
+            (
+                "https://mail.example.com:8443",
+                "https://mail.example.com:8443",
+            ),
+            ("https://mail.example.com:443/", "https://mail.example.com"),
+            ("http://localhost:8080", "http://localhost:8080"),
+            ("http://127.0.0.1:8080", "http://127.0.0.1:8080"),
+        ] {
+            assert_eq!(
+                normalize_server_url(raw)
+                    .unwrap()
+                    .origin()
+                    .ascii_serialization(),
+                origin,
+                "{raw}"
+            );
+        }
+        assert_eq!(normalize_server_url("  "), Err("required"));
+        for raw in [
+            "mail.example.com",
+            "http://mail.example.com",
+            "http://127.0.0.2",
+            "https://mail.example.com/jmap",
+            "https://mail.example.com/?x=1",
+            "https://user@mail.example.com",
+            "https://[::1]",
+            "https://mail_1.example.com",
+            "ftp://mail.example.com",
+        ] {
+            assert_eq!(normalize_server_url(raw), Err("invalid"), "{raw}");
+        }
     }
 
     #[test]
@@ -696,7 +609,7 @@ mod tests {
 
         // New secret: the old result no longer applies to the account.
         let mut changed = load(&conn).unwrap().unwrap();
-        changed.set_secret(&secrets, Auth::Password, "new").unwrap();
+        changed.set_password(&secrets, "new").unwrap();
         changed.check = None;
         save(&conn, &changed).unwrap();
         assert!(!record(&mut conn, &credentials, later, Outcome::Ok(None)).unwrap());

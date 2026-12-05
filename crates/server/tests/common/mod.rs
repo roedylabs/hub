@@ -110,11 +110,10 @@ impl Env {
     }
 
     /// Stores a sending account on the JMAP server `url` with the fake's
-    /// credentials (`fake_stalwart::MAIL_USER`, `MAIL_PASSWORD`); the server goes
-    /// into the Stalwart registry first (ID `system`) unless it is there.
+    /// credentials (`fake_stalwart::MAIL_USER`, `MAIL_PASSWORD`).
     pub async fn configure_mail(&self, url: &str, user: &str, password: &str) {
-        let server_id = self.add_server("system", url).await;
-        let mail = SystemMail::new(&self.state.secrets, &server_id, user, password, None).unwrap();
+        let origin = Url::parse(url).unwrap().origin().ascii_serialization();
+        let mail = SystemMail::new(&self.state.secrets, &origin, user, password, None).unwrap();
         db::call(&self.state.db, move |conn| system_mail::save(conn, &mail))
             .await
             .unwrap();

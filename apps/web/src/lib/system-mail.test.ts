@@ -4,6 +4,7 @@ import { session } from '#lib/state/session.svelte.ts';
 import { ApiError, ui } from '@roedy/ui';
 import { resetSignedIn, signIn, TEST_USER } from '#lib/test/signed-in.ts';
 import { sessionOf } from '#lib/test/session.ts';
+import { serverOrigin } from '#lib/server-url.ts';
 import {
   changedBody,
   connOf,
@@ -18,16 +19,13 @@ import {
   requiredErrors,
   SystemMailPage,
   systemMailValues,
-  type MailServer,
   type SystemMail,
-  type SystemMailInput,
 } from './system-mail.svelte.ts';
 
 const IDS = [{ id: 'i1', name: 'Example Org', email: 'noreply@example.com' }];
 /** A stored, checked account. */
 const STORED: SystemMail = {
-  server_id: 's1',
-  auth: 'password',
+  server_url: 'https://mail.example.com',
   user: 'noreply@example.com',
   has_secret: true,
   identity_id: 'i1',
@@ -40,34 +38,7 @@ const STORED: SystemMail = {
   identities: IDS,
 };
 
-/** Servers of the Stalwart registry. */
-const SERVERS: MailServer[] = [
-  { id: 's1', label: 'Example mail', url: 'https://mail.example.com', host: 'mail.example.com' },
-  { id: 's2', label: 'Other mail', url: 'https://other.example.com:8443', host: 'other.example.com:8443' },
-];
-/** `GET admin/stalwart/servers` with the fields the page does not use. */
-const registry = (servers: MailServer[] = SERVERS) => ({
-  body: {
-    servers: servers.map((s) => ({
-      ...s,
-      domains: [],
-      client_id: null,
-      has_secret: false,
-      reach: 'ok',
-      cors: 'ok',
-      oauth: 'ok',
-      tested_at: null,
-      accounts: 0,
-      created_at: '2026-11-01T10:00:00Z',
-    })),
-    redirect_uri: 'https://hub.example.com/oauth/stalwart',
-    system_mail_server: servers[0]?.id ?? null,
-  },
-});
-
 const scrollTo = vi.fn();
-const show = vi.fn();
-const mark = vi.fn();
 
 beforeEach(() => {
   signIn('admin');
@@ -75,8 +46,6 @@ beforeEach(() => {
 
 afterEach(() => {
   scrollTo.mockClear();
-  show.mockClear();
-  mark.mockClear();
   resetSignedIn();
 });
 
@@ -90,131 +59,132 @@ function later() {
   return { reply, answer: (r: Reply) => answer(r) };
 }
 
-async function loaded(
-  mail: SystemMail = STORED,
-  routes: Parameters<typeof mockApi>[0] = {},
-  servers: MailServer[] = SERVERS,
-) {
-  const api = mockApi({
-    'GET admin/system-mail': [{ body: mail }],
-    'GET admin/stalwart/servers': [registry(servers)],
-    ...routes,
-  });
+async function loaded(mail: SystemMail = STORED, routes: Parameters<typeof mockApi>[0] = {}) {
+  const api = mockApi({ 'GET admin/system-mail': [{ body: mail }], ...routes });
   const p = new SystemMailPage(scrollTo);
   await p.load();
   return { p, api };
 }
 
-const values = (p: SystemMailPage, now?: number, pick: Partial<SystemMailInput> = {}) =>
-  systemMailValues(p, { now, open: null, hi: null, isMobile: false, ...pick }, { scrollTo, show, mark });
+const values = (p: SystemMailPage, now?: number) => systemMailValues(p, { now }, { scrollTo });
+
+const OTHER = 'https://other.example.com:8443';
 
 describe('draft, connection and body', () => {
   it('draft from the stored account without secrets', () => {
     expect(draftOf(STORED)).toEqual({
-      srv: 's1',
-      auth: 'password',
+      url: 'https://mail.example.com',
       user: 'noreply@example.com',
       pass: '',
-      token: '',
       name: '',
       replyTo: '',
       keepSent: true,
     });
-    expect(draftOf(NO_MAIL).srv).toBe('');
+    expect(draftOf(NO_MAIL).url).toBe('');
   });
-
-  it('connection: server, user only with password, sender does not count', () => {
+  it('connection: server origin, email address and app password; the sender does not count', () => {
     const d = draftOf(STORED);
-    expect(connOf({ ...d, srv: 's2' })).not.toBe(connOf(d));
+    expect(connOf({ ...d, url: OTHER })).not.toBe(connOf(d));
+    expect(connOf({ ...d, url: ' HTTPS://Mail.Example.com:443/ ' })).toBe(connOf(d));
     expect(connOf({ ...d, user: ' noreply@example.com ' })).toBe(connOf(d));
     expect(connOf({ ...d, name: 'Other' })).toBe(connOf(d));
-    expect(connOf({ ...d, auth: 'token', user: 'x' })).toBe(connOf({ ...d, auth: 'token', user: 'y' }));
     expect(connOf({ ...d, pass: 'pw' })).not.toBe(connOf(d));
   });
 
-  it('PUT sends only what changed, secrets only when entered', () => {
+  it('server addresses like the backend: https, http only for this machine, nothing but the origin', () => {
+    expect(serverOrigin(' https://Mail.Example.com/ ')).toEqual({ origin: 'https://mail.example.com' });
+    expect(serverOrigin('https://mail.example.com:443')).toEqual({ origin: 'https://mail.example.com' });
+    expect(serverOrigin('https://mail.example.com:8443')).toEqual({ origin: 'https://mail.example.com:8443' });
+    expect(serverOrigin('http://localhost:8080')).toEqual({ origin: 'http://localhost:8080' });
+    expect(serverOrigin('http://127.0.0.1:8080')).toEqual({ origin: 'http://127.0.0.1:8080' });
+    expect(serverOrigin('https://192.0.2.1')).toEqual({ origin: 'https://192.0.2.1' });
+    expect(serverOrigin('  ')).toEqual({ error: 'required' });
+    for (const bad of [
+      'mail.example.com',
+      'http://mail.example.com',
+      'http://127.0.0.2',
+      'https://mail.example.com/jmap',
+      'https://mail.example.com?x=1',
+      'https://mail.example.com#top',
+      'https://user:pw@mail.example.com',
+      'https://[::1]',
+      'https://mail_box.example.com',
+      'ftp://mail.example.com',
+    ])
+      expect(serverOrigin(bad), bad).toEqual({ error: 'invalid' });
+  });
+  it('PUT sends only what changed; a new app password always with the address the page shows', () => {
     const base = draftOf(STORED);
-    expect(changedBody({ ...base, user: ' noreply@example.com ' }, base)).toEqual({});
+    expect(changedBody({ ...base, user: ' noreply@example.com ', url: 'https://mail.example.com/' }, base)).toEqual({});
     expect(changedBody({ ...base, name: ' Example ', replyTo: '', keepSent: false }, base)).toEqual({
       sender_name: 'Example',
       keep_sent: false,
     });
-    expect(changedBody({ ...base, srv: 's2', pass: ' pw ' }, base)).toEqual({
-      server_id: 's2',
+    expect(changedBody({ ...base, url: `${OTHER}/`, pass: ' pw ' }, base)).toEqual({
+      server_url: OTHER,
       app_password: ' pw ',
     });
-    expect(changedBody({ ...base, auth: 'token', token: ' tok ' }, base)).toEqual({ auth: 'token', token: 'tok' });
-    // A new secret names the address of the server the page shows.
-    expect(changedBody({ ...base, pass: 'pw' }, base, SERVERS)).toEqual({
-      app_password: 'pw',
+    expect(changedBody({ ...base, pass: 'pw' }, base)).toEqual({
       server_url: 'https://mail.example.com',
+      app_password: 'pw',
     });
-    expect(changedBody({ ...base, name: 'Example' }, base, SERVERS)).toEqual({ sender_name: 'Example' });
+    expect(changedBody({ ...base, user: 'other@example.com' }, base)).toEqual({ user: 'other@example.com' });
   });
-
-  it('a moved server is an error of the server field', () => {
-    const error = new ApiError(422, {
-      error: 'invalid',
-      fields: { server_id: { code: 'changed', url: 'https://mail.example.net' } },
-    });
-    expect(mailErrorsOf(error)).toEqual({ srv: 'changed' });
-    expect(mailErrorText('srv', 'changed')).toContain('address has changed');
+  it('the server address has its own error texts', () => {
+    expect(mailErrorText('url', 'required')).toBe('Enter the server’s address.');
+    expect(mailErrorText('url', 'invalid')).toBe(
+      'Enter the address with https://, for example https://mail.example.com.',
+    );
+    expect(mailErrorText('user', 'invalid')).toBe('Please enter a valid email address.');
   });
-
   it('checks fields live like the backend', () => {
     const d = draftOf(STORED);
     expect(liveErrors(d)).toEqual({});
-    expect(liveErrors({ ...d, user: 'no reply', name: 'x'.repeat(101), replyTo: 'no-at' })).toEqual({
+    expect(
+      liveErrors({ ...d, url: 'http://mail.example.com', user: 'no reply', name: 'x'.repeat(101), replyTo: 'no-at' }),
+    ).toEqual({
+      url: 'invalid',
       user: 'invalid',
       name: 'too_long',
       replyTo: 'invalid',
     });
+    expect(liveErrors({ ...d, user: `${'a'.repeat(250)}@example.org` }).user).toBe('invalid');
     expect(liveErrors({ ...d, name: `Ex${String.fromCharCode(0x200b)}ample` }).name).toBe('invalid');
     expect(liveErrors({ ...d, pass: 'x'.repeat(1025) }).pass).toBe('invalid');
-    expect(liveErrors({ ...d, auth: 'token', token: `a${String.fromCharCode(7)}b` }).token).toBe('invalid');
+    expect(liveErrors({ ...d, pass: `a${String.fromCharCode(7)}b` }).pass).toBe('invalid');
     expect(liveErrors({ ...d, replyTo: `${'a'.repeat(250)}@example.org` }).replyTo).toBe('too_long');
-    // No server chosen is not a live error (only on saving or testing).
-    expect(liveErrors({ ...d, srv: '' })).toEqual({});
+    // Empty fields are not a live error (only on saving or testing).
+    expect(liveErrors({ ...d, url: '', user: '' })).toEqual({});
   });
-
-  it('required: a server of the registry, user with password, a secret – a stored one of the same method on the same server counts', () => {
+  it('required: server address, email address, an app password – a stored one for the same server counts', () => {
     const d = draftOf(STORED);
-    expect(requiredErrors(d, STORED, SERVERS)).toEqual({});
-    expect(requiredErrors({ ...d, srv: 's2' }, STORED, SERVERS)).toEqual({ pass: 'required' });
-    expect(requiredErrors({ ...d, auth: 'token' }, STORED, SERVERS)).toEqual({ token: 'required' });
-    expect(requiredErrors(draftOf(NO_MAIL), NO_MAIL, SERVERS)).toEqual({
-      srv: 'required',
+    expect(requiredErrors(d, STORED)).toEqual({});
+    expect(requiredErrors({ ...d, url: 'https://MAIL.example.com/' }, STORED)).toEqual({});
+    expect(requiredErrors({ ...d, url: OTHER }, STORED)).toEqual({ pass: 'required' });
+    expect(requiredErrors(draftOf(NO_MAIL), NO_MAIL)).toEqual({
+      url: 'required',
       user: 'required',
       pass: 'required',
     });
-    // Removed from the registry meanwhile; an empty registry needs a server too.
-    expect(requiredErrors({ ...d, srv: 'gone' }, STORED, SERVERS)).toEqual({ srv: 'not_found', pass: 'required' });
-    expect(requiredErrors({ ...draftOf(NO_MAIL), user: 'a', pass: 'pw' }, NO_MAIL, [])).toEqual({ srv: 'required' });
     expect(firstBadSection({ replyTo: 'invalid' })).toBe('sender');
-    expect(firstBadSection({ replyTo: 'invalid', token: 'required' })).toBe('conn');
+    expect(firstBadSection({ replyTo: 'invalid', url: 'required' })).toBe('conn');
     expect(firstBadSection({})).toBeNull();
   });
-
   it('checks beforehand', () => {
     const d = draftOf(STORED);
-    expect(precheck(d, STORED, SERVERS)).toBeNull();
-    expect(precheck({ ...d, srv: '' }, STORED, SERVERS)).toBe('Choose the mail server.');
-    expect(precheck({ ...d, srv: 'gone' }, STORED, SERVERS)).toBe(
-      'The server is no longer in the server list. Choose another one.',
+    expect(precheck(d, STORED)).toBeNull();
+    expect(precheck({ ...d, url: '' }, STORED)).toBe('Enter the server’s address.');
+    expect(precheck({ ...d, url: 'mail.example.com' }, STORED)).toBe(
+      'Enter the address with https://, for example https://mail.example.com.',
     );
-    expect(precheck(d, STORED, [])).toBe('The server is no longer in the server list. Choose another one.');
-    expect(precheck({ ...d, auth: 'token' }, STORED, SERVERS)).toBe('Sign-in failed. No token provided.');
-    expect(precheck({ ...d, user: '' }, STORED, SERVERS)).toBe('Sign-in failed. Enter a username and password.');
-    expect(precheck({ ...d, srv: 's2' }, STORED, SERVERS)).toBe('Sign-in failed. Enter a username and password.');
-    expect(precheck({ ...d, srv: 's2', pass: 'pw' }, STORED, SERVERS)).toBeNull();
+    expect(precheck({ ...d, user: '' }, STORED)).toBe('Sign-in failed. Enter the email address and app password.');
+    expect(precheck({ ...d, url: OTHER }, STORED)).toBe('Sign-in failed. Enter the email address and app password.');
+    expect(precheck({ ...d, user: 'no reply' }, STORED)).toBe('Please enter a valid email address.');
+    expect(precheck({ ...d, url: OTHER, pass: 'pw' }, STORED)).toBeNull();
   });
-
   it('texts per reason', () => {
     expect(reasonText('unreachable')).toBe('Can’t reach the server. Check the address.');
-    expect(reasonText('auth_failed')).toBe('Sign-in failed. The username or password is incorrect.');
-    expect(reasonText('auth_failed', { tok: true })).toBe(
-      'Sign-in failed. The access token is incorrect, expired, or revoked.',
-    );
+    expect(reasonText('auth_failed')).toBe('Sign-in failed. The email address or app password is incorrect.');
     expect(reasonText('auth_locked', { wait: 900 })).toBe('Too many failed attempts. Try again in 15 minutes.');
     expect(reasonText('auth_locked')).toBe('Too many failed attempts. Try again later.');
     expect(reasonText('throttled')).toBe(
@@ -230,13 +200,13 @@ describe('draft, connection and body', () => {
     const err = new ApiError(422, {
       error: 'invalid',
       fields: {
-        server_id: { code: 'not_found' },
+        server_url: { code: 'invalid' },
         app_password: { code: 'required' },
         reply_to: { code: 'too_long' },
         to: { code: 'invalid' },
       },
     });
-    expect(mailErrorsOf(err)).toEqual({ srv: 'not_found', pass: 'required', replyTo: 'too_long' });
+    expect(mailErrorsOf(err)).toEqual({ url: 'invalid', pass: 'required', replyTo: 'too_long' });
     expect(mailErrorsOf(new ApiError(400, { error: 'bad_request' }))).toEqual({});
   });
 });
@@ -244,9 +214,8 @@ describe('draft, connection and body', () => {
 describe('loading and status', () => {
   it('connected: status, rows, sender', async () => {
     const { p, api } = await loaded();
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET admin/stalwart/servers']);
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
     expect(p.status).toBe('ready');
-    expect(p.servers).toEqual(SERVERS);
     const v = values(p, Date.parse('2026-11-26T12:00:00Z'));
     expect(v.mSt).toMatchObject({
       key: 'ok',
@@ -260,68 +229,49 @@ describe('loading and status', () => {
     ]);
     expect(v.mailFrom).toBe('Example Org <noreply@example.com>');
     expect(v.mailNamePh).toBe('Example Org');
-    expect(v.mailSecret).toMatchObject({ label: 'Password', ph: '••••••••', type: 'password', bad: false });
-    expect(v.mailSrvSub).toBe('JMAP session via mail.example.com');
-    expect(v.mailSrvHas).toBe(true);
-    expect(v.selMailSrv).toMatchObject({ title: 'Mail server', label: 'Example mail', open: false, disabled: false });
-    expect(v.selMailSrv.opts.map((o) => [o.label, o.sub, o.on])).toEqual([
-      ['Example mail', 'mail.example.com', true],
-      ['Other mail', 'other.example.com:8443', false],
-    ]);
+    expect(v.mailSecret).toMatchObject({ ph: '••••••••', type: 'password', bad: false });
+    expect(v.mailF.url).toBe('https://mail.example.com');
     expect(v.mailDirty).toBe(false);
   });
 
-  it('without an account "Not set up"; a chosen server is "Not checked"', async () => {
+  it('without an account "Not set up"; a typed server is "Not checked"', async () => {
     const { p } = await loaded(NO_MAIL);
     expect(values(p).mSt).toMatchObject({ key: 'none', title: 'Not set up' });
     expect(values(p).mailSecret.ph).toBe('');
-    expect(values(p).mailSrvSub).toBe('The sending account’s Stalwart server');
-    expect(values(p).selMailSrv.label).toBe('Choose server');
-    p.set('srv', 's1');
+    expect(values(p).mailRows[0]?.v).toBe('');
+    p.set('url', 'https://mail.example.com');
     expect(values(p).mSt).toMatchObject({ key: 'new', title: 'Not checked' });
-    expect(values(p).selMailSrv.label).toBe('Example mail');
+    expect(values(p).mailRows[0]?.v).toBe('https://mail.example.com/.well-known/jmap');
   });
-
-  it('the pick list opens on the desktop, marks a row and chooses with a click', async () => {
+  it('another server address drops the stored app password and names its host', async () => {
     const { p } = await loaded(STORED);
-    values(p).selMailSrv.toggle();
-    expect(show).toHaveBeenLastCalledWith('mailsrv');
-    let v = values(p, undefined, { open: 'mailsrv', hi: 1 });
-    expect(v.selMailSrv).toMatchObject({ open: true, active: 1 });
-    expect(values(p, undefined, { open: 'mailsrv', isMobile: true }).selMailSrv.open).toBe(false);
-    v.selMailSrv.opts[1]?.onClick();
-    expect(show).toHaveBeenLastCalledWith(null);
-    expect(p.draft.srv).toBe('s2');
-    v = values(p);
-    expect(v.selMailSrv.label).toBe('Other mail');
-    expect(v.mailSrvSub).toBe('JMAP session via other.example.com:8443');
-    expect(v.mSt.key).toBe('new');
-  });
-
-  it('a server removed from the registry asks for another one', async () => {
-    const { p } = await loaded({ ...STORED, server_id: null, status: 'err', reason: 'unreachable' });
+    p.set('url', OTHER);
     const v = values(p);
-    expect(v.selMailSrv.label).toBe('Choose server');
-    expect(v.selMailSrv.opts.some((o) => o.on)).toBe(false);
-    // The stored password belonged to the removed server.
     expect(v.mailSecret.ph).toBe('');
+    expect(v.mailRows[0]?.v).toBe('https://other.example.com:8443/.well-known/jmap');
+    expect(v.mSt.key).toBe('new');
+    p.set('url', 'https://mail.example.com/');
+    expect(values(p).mailSecret.ph).toBe('••••••••');
+    expect(values(p).mSt.key).toBe('ok');
   });
-
-  it('an empty registry: no pick list, saving and testing ask for the server', async () => {
-    const { p, api } = await loaded(NO_MAIL, {}, []);
-    expect(values(p)).toMatchObject({ mailSrvHas: false, mailSrvSub: 'The sending account’s Stalwart server' });
-    expect(values(p).selMailSrv.disabled).toBe(true);
+  it('an invalid address: marked live, saving and testing send nothing', async () => {
+    const { p, api } = await loaded(NO_MAIL);
+    p.set('url', 'http://mail.example.com');
     p.set('user', 'noreply@example.com');
     p.set('pass', 'pw');
+    expect(values(p).mailErr.url).toMatchObject({
+      bad: true,
+      err: 'Enter the address with https://, for example https://mail.example.com.',
+    });
     await p.save();
-    expect(p.errors).toEqual({ srv: 'required' });
-    expect(values(p).mailErr.srv).toMatchObject({ bad: true, err: 'Choose the mail server.' });
     expect(scrollTo).toHaveBeenCalledWith('conn');
     await p.test();
-    expect(values(p).mSt).toMatchObject({ key: 'err', sub: 'Choose the mail server.' });
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET admin/stalwart/servers']);
+    expect(values(p).mSt).toMatchObject({
+      key: 'err',
+      sub: 'Enter the address with https://, for example https://mail.example.com.',
+    });
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
   });
-
   it('a stored error shows the reason and names `role`', async () => {
     const { p } = await loaded({ ...STORED, status: 'err', reason: 'no_mailbox', role: 'sent' });
     expect(values(p).mSt).toMatchObject({ key: 'err', title: 'No connection' });
@@ -334,9 +284,9 @@ describe('loading and status', () => {
       { 'POST admin/system-mail/test': [{ body: { identities: IDS, sent: false } }] },
     );
     await vi.waitFor(() => expect(p.key).toBe('ok'));
-    expect(api.calls[2]).toMatchObject({
+    expect(api.calls[1]).toMatchObject({
       path: 'admin/system-mail/test',
-      body: { server_id: 's1', auth: 'password', user: 'noreply@example.com' },
+      body: { server_url: 'https://mail.example.com', user: 'noreply@example.com' },
     });
     expect(ui.toast).toBeNull();
   });
@@ -354,7 +304,6 @@ describe('loading and status', () => {
   it('an error while loading shows the card; 403 reloads the account', async () => {
     const api = mockApi({
       'GET admin/system-mail': [{ status: 403, body: { error: 'forbidden' } }],
-      'GET admin/stalwart/servers': [{ status: 403, body: { error: 'forbidden' } }],
       'GET session': [{ body: sessionOf({ ...TEST_USER, role: 'user' }) }],
     });
     const p = new SystemMailPage(scrollTo);
@@ -362,13 +311,12 @@ describe('loading and status', () => {
     expect(p.status).toBe('failed');
     expect(p.failure).toBe('That didn’t work. Please try again.');
     await vi.waitFor(() => expect(session.isAdmin).toBe(false));
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET admin/stalwart/servers', 'GET session']);
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET session']);
   });
 
   it('"Try again" shows the skeleton again and loads', async () => {
     mockApi({
       'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }, { body: STORED }],
-      'GET admin/stalwart/servers': [registry(), registry()],
     });
     const p = new SystemMailPage(scrollTo);
     await p.load();
@@ -383,7 +331,6 @@ describe('loading and status', () => {
     const first = later();
     mockApi({
       'GET admin/system-mail': [first.reply, { body: { ...STORED, sender_name: 'Newer' } }],
-      'GET admin/stalwart/servers': [registry(), registry()],
     });
     const p = new SystemMailPage(scrollTo);
     const a = p.load();
@@ -393,7 +340,7 @@ describe('loading and status', () => {
     expect(p.draft.name).toBe('Newer');
 
     const late = later();
-    mockApi({ 'GET admin/system-mail': [late.reply], 'GET admin/stalwart/servers': [registry()] });
+    mockApi({ 'GET admin/system-mail': [late.reply] });
     const q = new SystemMailPage(scrollTo);
     const run = q.load();
     q.dispose();
@@ -408,14 +355,14 @@ describe('test connection', () => {
     const { p, api } = await loaded(NO_MAIL, {
       'POST admin/system-mail/test': [{ body: { identities: IDS, sent: false } }],
     });
-    p.set('srv', 's1');
+    p.set('url', 'https://mail.example.com');
     p.set('user', ' noreply@example.com ');
     p.set('pass', 'pw');
     await p.test();
-    expect(api.calls[2]).toMatchObject({
+    expect(api.calls[1]).toMatchObject({
       method: 'POST',
       path: 'admin/system-mail/test',
-      body: { server_id: 's1', auth: 'password', user: 'noreply@example.com', app_password: 'pw' },
+      body: { server_url: 'https://mail.example.com', user: 'noreply@example.com', app_password: 'pw' },
     });
     expect(p.key).toBe('ok');
     expect(ui.toast).toMatchObject({ text: 'Connection established', error: false });
@@ -425,8 +372,8 @@ describe('test connection', () => {
   it('pre-check without a request', async () => {
     const { p, api } = await loaded(NO_MAIL);
     await p.test();
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET admin/stalwart/servers']);
-    expect(values(p).mSt).toMatchObject({ key: 'err', sub: 'Choose the mail server.' });
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
+    expect(values(p).mSt).toMatchObject({ key: 'err', sub: 'Enter the server’s address.' });
     expect(ui.toast).toMatchObject({ text: 'Connection failed', error: true });
   });
 
@@ -438,7 +385,10 @@ describe('test connection', () => {
       ],
     });
     await p.test();
-    expect(values(p).mSt).toMatchObject({ key: 'err', sub: 'Sign-in failed. The username or password is incorrect.' });
+    expect(values(p).mSt).toMatchObject({
+      key: 'err',
+      sub: 'Sign-in failed. The email address or app password is incorrect.',
+    });
     await p.test();
     expect(values(p).mSt.sub).toBe('Too many failed attempts. Try again in 10 minutes.');
     expect(p.good).toBeNull();
@@ -465,11 +415,11 @@ describe('test connection', () => {
   it('a 422 per field names the field in the status', async () => {
     const { p } = await loaded(STORED, {
       'POST admin/system-mail/test': [
-        { status: 422, body: { error: 'invalid', fields: { server_id: { code: 'not_found' } } } },
+        { status: 422, body: { error: 'invalid', fields: { server_url: { code: 'invalid' } } } },
       ],
     });
     await p.test();
-    expect(values(p).mSt.sub).toBe('The server is no longer in the server list. Choose another one.');
+    expect(values(p).mSt.sub).toBe('Enter the address with https://, for example https://mail.example.com.');
   });
 
   it('a second test while one runs does nothing; a result after leaving writes nothing', async () => {
@@ -497,10 +447,10 @@ describe('test connection', () => {
     p.set('user', 'other@example.com');
     p.set('pass', 'pw');
     await p.test();
-    expect(api.calls[2]?.body).toMatchObject({ identity_id: null });
+    expect(api.calls[1]?.body).toMatchObject({ identity_id: null });
     await p.test();
     // The last check of this connection returned the stored identity: it stays.
-    expect(api.calls[3]?.body).not.toHaveProperty('identity_id');
+    expect(api.calls[2]?.body).not.toHaveProperty('identity_id');
   });
 });
 
@@ -513,7 +463,7 @@ describe('saving', () => {
     const run = p.save();
     expect(p.saving).toBe(true);
     expect(p.key).toBe('busy');
-    expect(api.calls[2]).toMatchObject({
+    expect(api.calls[1]).toMatchObject({
       method: 'PUT',
       path: 'admin/system-mail',
       body: { app_password: 'new-pw', sender_name: 'Example' },
@@ -529,9 +479,9 @@ describe('saving', () => {
 
   it('a new connection that fails: saved, status with the reason, error toast', async () => {
     const { p } = await loaded(STORED, {
-      'PUT admin/system-mail': [{ body: { ...STORED, server_id: 's2', status: 'err', reason: 'unreachable' } }],
+      'PUT admin/system-mail': [{ body: { ...STORED, server_url: OTHER, status: 'err', reason: 'unreachable' } }],
     });
-    p.set('srv', 's2');
+    p.set('url', OTHER);
     p.set('pass', 'pw');
     await p.save();
     expect(values(p).mSt).toMatchObject({ key: 'err', sub: 'Can’t reach the server. Check the address.' });
@@ -540,73 +490,64 @@ describe('saving', () => {
 
   it('with a missing secret or a field error: toast, jump, fields marked, nothing sent', async () => {
     const { p, api } = await loaded(STORED);
-    p.set('srv', 's2');
+    p.set('url', OTHER);
     await p.save();
     expect(ui.toast).toMatchObject({ text: 'Please check the highlighted fields', error: false });
     expect(scrollTo).toHaveBeenCalledWith('conn');
     expect(p.errors).toEqual({ pass: 'required' });
-    expect(values(p).mailSecret).toMatchObject({ bad: true, err: 'Enter the password.' });
+    expect(values(p).mailSecret).toMatchObject({ bad: true, err: 'Enter the app password.' });
     p.set('pass', 'pw');
     expect(p.errors).toEqual({});
     p.set('replyTo', 'no-at');
     await p.save();
     expect(scrollTo).toHaveBeenLastCalledWith('sender');
     expect(values(p).mailErr.replyTo).toMatchObject({ bad: true, err: 'Please enter a valid email address.' });
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET admin/stalwart/servers']);
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
   });
 
   it('required errors follow the draft: the stored server chosen again brings the stored secret back', async () => {
     const { p, api } = await loaded(STORED, {
       'PUT admin/system-mail': [{ body: { ...STORED, sender_name: 'Example' } }],
     });
-    p.set('srv', 's2');
+    p.set('url', OTHER);
     await p.save();
     expect(p.errors).toEqual({ pass: 'required' });
     // Back to the stored server: the stored password applies again.
-    p.set('srv', 's1');
+    p.set('url', 'https://mail.example.com');
     p.set('name', 'Example');
     expect(p.errors).toEqual({});
     await p.save();
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET admin/stalwart/servers', 'PUT admin/system-mail']);
-    expect(api.calls[2]?.body).toEqual({ sender_name: 'Example' });
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'PUT admin/system-mail']);
+    expect(api.calls[1]?.body).toEqual({ sender_name: 'Example' });
   });
 
-  it('a hidden field of the other sign-in method does not block saving', async () => {
+  it('a 422 of the app password is marked at the field until it changes', async () => {
     const { p, api } = await loaded(STORED, {
       'PUT admin/system-mail': [
         { status: 422, body: { error: 'invalid', fields: { app_password: { code: 'invalid' } } } },
-        { body: { ...STORED, auth: 'token', status: 'ok' } },
+        { body: STORED },
       ],
     });
-    p.set('srv', 's2');
-    await p.save();
-    expect(p.errors).toEqual({ pass: 'required' });
-    p.set('srv', 's1');
     p.set('pass', 'pw');
     await p.save();
     expect(p.errors).toEqual({ pass: 'invalid' });
-    // Token: the password field is hidden, its errors do not count.
-    p.set('auth', 'token');
-    p.set('token', 'tok');
+    expect(values(p).mailSecret).toMatchObject({
+      bad: true,
+      err: 'The app password is too long or contains invalid characters.',
+    });
+    p.set('pass', 'pw2');
     expect(p.errors).toEqual({});
     await p.save();
-    expect(sent(api.calls)).toEqual([
-      'GET admin/system-mail',
-      'GET admin/stalwart/servers',
-      'PUT admin/system-mail',
-      'PUT admin/system-mail',
-    ]);
-    expect(api.calls[3]?.body).toMatchObject({ auth: 'token', token: 'tok' });
-    expect(api.calls[3]?.body).not.toHaveProperty('app_password');
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'PUT admin/system-mail', 'PUT admin/system-mail']);
+    expect(api.calls[2]?.body).toEqual({ server_url: 'https://mail.example.com', app_password: 'pw2' });
   });
-
   it('a saved connection change that fails its check clears the identities of the previous account', async () => {
     const { p } = await loaded(STORED, {
       'PUT admin/system-mail': [
         {
           body: {
             ...STORED,
-            server_id: 's2',
+            server_url: OTHER,
             user: 'sender@example.com',
             status: 'err',
             reason: 'auth_failed',
@@ -616,7 +557,7 @@ describe('saving', () => {
       ],
     });
     expect(values(p).mailFrom).toBe('Example Org <noreply@example.com>');
-    p.set('srv', 's2');
+    p.set('url', OTHER);
     p.set('user', 'sender@example.com');
     p.set('pass', 'pw');
     await p.save();
@@ -660,7 +601,10 @@ describe('saving', () => {
     post.answer({ status: 502, body: { error: 'mail_failed', reason: 'auth_failed' } });
     await sending;
     expect(p.key).toBe('ok');
-    expect(ui.toast).toMatchObject({ text: 'Sign-in failed. The username or password is incorrect.', error: true });
+    expect(ui.toast).toMatchObject({
+      text: 'Sign-in failed. The email address or app password is incorrect.',
+      error: true,
+    });
   });
 
   it('a 422 shows the text at the field while it shows the sent value', async () => {
@@ -681,13 +625,12 @@ describe('saving', () => {
     expect(ui.toast).toBeNull();
   });
 
-  it('a 422 on a field hidden meanwhile (other sign-in method) shows the error toast', async () => {
+  it('a 422 on a field changed meanwhile shows the error toast', async () => {
     const put = later();
     const { p } = await loaded(STORED, { 'PUT admin/system-mail': [put.reply] });
     p.set('pass', 'pw');
     const run = p.save();
-    // The password field is hidden with a token, but still holds the sent value.
-    p.set('auth', 'token');
+    p.set('pass', 'pw2');
     put.answer({ status: 422, body: { error: 'invalid', fields: { app_password: { code: 'invalid' } } } });
     await run;
     expect(p.serverErrors).toEqual({});
@@ -695,6 +638,17 @@ describe('saving', () => {
     expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
   });
 
+  it('an app password typed while another administrator changed the server goes', async () => {
+    const put = later();
+    const { p } = await loaded(STORED, { 'PUT admin/system-mail': [put.reply] });
+    p.set('name', 'Example');
+    const run = p.save();
+    p.set('pass', 'pw');
+    put.answer({ body: { ...STORED, server_url: OTHER, sender_name: 'Example', has_secret: false } });
+    await run;
+    expect(p.draft.url).toBe(OTHER);
+    expect(p.draft.pass).toBe('');
+  });
   it('a server error keeps the inputs with the secret and the bar', async () => {
     const { p } = await loaded(STORED, { 'PUT admin/system-mail': [{ status: 500, body: { error: 'internal' } }] });
     p.set('pass', 'pw');
@@ -732,13 +686,8 @@ describe('saving', () => {
     expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
     put.answer({ body: { ...STORED, sender_name: 'Example' } });
     await Promise.all([saving, testing]);
-    expect(sent(api.calls)).toEqual([
-      'GET admin/system-mail',
-      'GET admin/stalwart/servers',
-      'PUT admin/system-mail',
-      'POST admin/system-mail/test',
-    ]);
-    expect(api.calls[3]?.body).not.toHaveProperty('app_password');
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'PUT admin/system-mail', 'POST admin/system-mail/test']);
+    expect(api.calls[2]?.body).not.toHaveProperty('app_password');
   });
 
   it('a load that started before a save does not overwrite its result', async () => {
@@ -748,7 +697,6 @@ describe('saving', () => {
     });
     mockApi({
       'GET admin/system-mail': [get.reply],
-      'GET admin/stalwart/servers': [registry()],
       'PUT admin/system-mail': [{ body: { ...STORED, sender_name: 'Example' } }],
     });
     const loading = p.load();
@@ -766,7 +714,7 @@ describe('saving', () => {
     await p.save();
     expect(ui.toast?.text).toBe('Changes saved');
     expect(p.dirty).toBe(false);
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET admin/stalwart/servers']);
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
   });
 
   it('401 when saving reloads the account', async () => {
@@ -790,9 +738,8 @@ describe('test email', () => {
     // The sender name does not change the connection: still connected.
     expect(p.key).toBe('ok');
     await p.send();
-    expect(api.calls[2]?.body).toEqual({
-      server_id: 's1',
-      auth: 'password',
+    expect(api.calls[1]?.body).toEqual({
+      server_url: 'https://mail.example.com',
       user: 'noreply@example.com',
       sender_name: 'Example',
       reply_to: null,
@@ -854,19 +801,14 @@ describe('test email', () => {
 });
 
 describe('values', () => {
-  it('token mode hides the user and names the access token; the eye shows the secret', async () => {
+  it('the eye shows the app password; inputs set the draft', async () => {
     const { p } = await loaded(STORED);
-    let v = values(p);
-    expect(v.mailAuthOpts.map((o) => [o.label, o.on])).toEqual([
-      ['Password', true],
-      ['Token', false],
-    ]);
-    v.mailAuthOpts[1]?.onClick();
-    v = values(p);
-    expect(v.mailIsPw).toBe(false);
-    expect(v.mailSecret).toMatchObject({ label: 'Access token', ph: '', ac: 'off', field: 'token' });
-    expect(v.mailRows[1]?.v).toBe('Via access token');
-    expect(v.mSt.key).toBe('new');
+    const v = values(p);
+    v.mailOn.url(OTHER);
+    v.mailOn.user('other@example.com');
+    v.mailSecret.onChange('pw');
+    expect(p.draft).toMatchObject({ url: OTHER, user: 'other@example.com', pass: 'pw' });
+    expect(values(p).mailRows[1]?.v).toBe('other@example.com');
     v.mailSecret.onEye();
     expect(values(p).mailSecret).toMatchObject({ type: 'text', eyeTip: 'Hide', eyeIcon: 'ti-eye-off' });
     v.tgMailSent.onClick();
@@ -874,7 +816,6 @@ describe('values', () => {
     v.mailDiscard();
     expect(p.dirty).toBe(false);
   });
-
   it('tabs scroll to their section; Enter in the recipient sends', async () => {
     const { p } = await loaded(STORED, { 'POST admin/system-mail/test': [{ body: { identities: IDS, sent: true } }] });
     const v = values(p);

@@ -30,9 +30,10 @@ own still works with `ROEDY_TLS=off` ([Behind your own proxy](#behind-your-own-p
   and port 443 open to the internet – port 80 as well for the redirect from `http://` and as a fallback for the
   certificate ([TLS](#tls)). Nothing else may use these ports on the host. The hub needs the root `/` of its origin;
   the apps live under `/<slug>/` of the same origin, a sub-path for the hub does not work.
-- **Outgoing connections:** HTTPS to the Stalwart servers of the registry ([Stalwart servers](#stalwart-servers): the
-  system mails, users' accounts and tokens, the daily diagnosis), to other Stalwart servers when users may connect
-  accounts there, and whatever the apps need. For the [update check](#update-check) (on by default, off with
+- **Outgoing connections:** HTTPS to the Stalwart server of the system mails (Administration › Email: its address, the
+  email address of the hub's own account there and an app password of it), to the Stalwart servers of the registry
+  ([Stalwart servers](#stalwart-servers): users' accounts and tokens, the daily diagnosis), to other Stalwart servers
+  when users may connect accounts there, and whatever the apps need. For the [update check](#update-check) (on by default, off with
   `ROEDY_UPDATE_CHECK=off`): HTTPS to `api.github.com` and to the release feeds the apps name. With
   `ROEDY_GEOIP=country` or `city` ([Places from GeoIP](#places-from-geoip), off by default): HTTPS to
   `download.db-ip.com`.
@@ -266,8 +267,8 @@ a user signs in at a server once, and every app uses that account. The browser t
 the servers must be reachable from the users' browsers at their public address.
 
 - **Registry:** an administrator adds a server under Administration › Stalwart servers with its address
-  (`https://mail.example.com`, the origin only) and the domains of its addresses. The system mail's sending account
-  (Administration › Email) is on one of them. Users connect their accounts under Settings › Email accounts; the server is
+  (`https://mail.example.com`, the origin only) and the domains of its addresses. Users connect their accounts under
+  Settings › Email accounts; the server is
   suggested by the domain of their address. Apps send users without an account to "No account yet"
   (`/settings/no-account`).
 - **OAuth client:** the hub signs users in with an OAuth client of its own per server, a confidential client whose
