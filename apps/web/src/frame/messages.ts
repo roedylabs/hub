@@ -25,7 +25,6 @@ import {
   bell_today as enBellToday,
   bell_toggle as enBellToggle,
   bell_toggle_unread as enBellToggleUnread,
-  bell_topic_accounts as enBellTopicAccounts,
   bell_topic_security as enBellTopicSecurity,
   bell_topic_apps as enBellTopicApps,
   bell_topic_updates as enBellTopicUpdates,
@@ -75,7 +74,6 @@ import {
   bell_today as deBellToday,
   bell_toggle as deBellToggle,
   bell_toggle_unread as deBellToggleUnread,
-  bell_topic_accounts as deBellTopicAccounts,
   bell_topic_security as deBellTopicSecurity,
   bell_topic_apps as deBellTopicApps,
   bell_topic_updates as deBellTopicUpdates,
@@ -159,7 +157,6 @@ export interface BellMessages {
   today: string;
   toggle: string;
   toggleUnread: string;
-  topicAccounts: string;
   topicUpdates: string;
   topicApps: string;
   topicUsers: string;
@@ -191,7 +188,6 @@ export const BELL_MESSAGES: Record<Locale, BellMessages> = {
     today: enBellToday,
     toggle: enBellToggle,
     toggleUnread: enBellToggleUnread,
-    topicAccounts: enBellTopicAccounts,
     topicUpdates: enBellTopicUpdates,
     topicApps: enBellTopicApps,
     topicUsers: enBellTopicUsers,
@@ -221,7 +217,6 @@ export const BELL_MESSAGES: Record<Locale, BellMessages> = {
     today: deBellToday,
     toggle: deBellToggle,
     toggleUnread: deBellToggleUnread,
-    topicAccounts: deBellTopicAccounts,
     topicUpdates: deBellTopicUpdates,
     topicApps: deBellTopicApps,
     topicUsers: deBellTopicUsers,

@@ -26,7 +26,7 @@ use roedy_hub_server::{
     db::{
         self, Db,
         repo::{
-            stalwart_servers, totp_devices,
+            totp_devices,
             users::{self, NewUser, Role},
         },
     },
@@ -117,33 +117,6 @@ impl Env {
         db::call(&self.state.db, move |conn| system_mail::save(conn, &mail))
             .await
             .unwrap();
-    }
-
-    /// A Stalwart server in the registry with the origin of `url`, without an
-    /// OAuth client; returns its ID (an existing one with the origin keeps
-    /// its own).
-    pub async fn add_server(&self, id: &str, url: &str) -> String {
-        let origin = Url::parse(url).unwrap().origin().ascii_serialization();
-        let id = id.to_owned();
-        db::call(&self.state.db, move |conn| {
-            if let Some(server) = stalwart_servers::find_by_base_url(conn, &origin)? {
-                return Ok(server.id);
-            }
-            stalwart_servers::insert(
-                conn,
-                &id,
-                &stalwart_servers::Fields {
-                    label: "Stalwart",
-                    base_url: &origin,
-                    domains: &[],
-                    client_id: None,
-                },
-                None,
-            )?;
-            Ok(id)
-        })
-        .await
-        .unwrap()
     }
 
     pub async fn sql<T: Send + 'static>(

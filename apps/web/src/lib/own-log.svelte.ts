@@ -4,16 +4,16 @@
  * texts are built here from the action and its details; filters and counts
  * run in the browser over the loaded entries (at most 1000, `more`).
  *
- * Categories: `in` sign-ins, `sec` security, `prof` profile, `acc` email
- * accounts, `set` settings. "Unusual": a blocked sign-in or a device that
- * never got into the account in that time.
+ * Categories: `in` sign-ins, `sec` security, `prof` profile, `set`
+ * settings. "Unusual": a blocked sign-in or a device that never got into the
+ * account in that time.
  */
 import { api, formatTime, type IconName } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 
-export type LogCategory = 'in' | 'sec' | 'prof' | 'acc' | 'set';
-export const LOG_CATEGORIES: readonly LogCategory[] = ['in', 'sec', 'prof', 'acc', 'set'];
+export type LogCategory = 'in' | 'sec' | 'prof' | 'set';
+export const LOG_CATEGORIES: readonly LogCategory[] = ['in', 'sec', 'prof', 'set'];
 
 export interface LogDevice {
   /** The same across languages: browser, system and kind. */
@@ -156,14 +156,6 @@ function titleOf(e: LogEntry): { icon: IconName; title: string } {
       return { icon: 'ti-user-check', title: m.log_ev_created() };
     case 'settings.change':
       return settingsTitle(Array.isArray(d.keys) ? d.keys.filter((k): k is string => typeof k === 'string') : []);
-    case 'stalwart.account_add':
-      return { icon: 'ti-mail-plus', title: m.log_ev_account_add({ address: text(d.address) }) };
-    case 'stalwart.account_remove':
-      return { icon: 'ti-mail-off', title: m.log_ev_account_remove({ address: text(d.address) }) };
-    case 'stalwart.account_sign_in':
-      return { icon: 'ti-login', title: m.log_ev_account_sign_in({ address: text(d.address) }) };
-    case 'stalwart.account_needs_sign_in':
-      return { icon: 'ti-plug-connected-x', title: m.log_ev_account_needs({ address: text(d.address) }) };
     case 'users.role':
       return {
         icon: 'ti-shield',
@@ -199,7 +191,6 @@ function failReason(reason: unknown): string {
 export function shown(e: LogEntry): Shown {
   const { icon, title } = titleOf(e);
   if (e.by_admin) return { icon, title, detail: m.log_by_admin() };
-  if (e.action === 'stalwart.account_needs_sign_in') return { icon, title, detail: m.log_account_rejected() };
   const where = e.place ?? (e.ip ? `IP ${e.ip}` : '');
   const parts = [e.bad ? failReason(e.details.reason) : '', e.device?.label ?? '', where].filter(Boolean);
   if (e.bad && e.unknown && !e.device) parts.push(m.log_device_unknown());

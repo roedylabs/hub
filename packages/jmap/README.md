@@ -1,7 +1,7 @@
 # @roedy/jmap
 
 JMAP for the browser, shared by the Roedy apps (Mail, Calendar, Contacts): the
-apps talk to Stalwart directly with an access token from the hub
+apps talk to Stalwart directly with an access token from their token broker
 (`docs/plan.md` § 9.3). The package holds what every app needs; each app adds
 its own data types on top.
 

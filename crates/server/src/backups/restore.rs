@@ -10,16 +10,15 @@
 //! the MAC over manifest and database.
 //!
 //! What a restore resets is the data people and administrators made: users,
-//! their settings, factors and Stalwart accounts, access, invitations, apps
-//! and their order, organization, branding, banner and notifications. What
-//! keeps the installation running is taken from the live state instead
-//! ([`finish`]): the audit log (the history, including the restore itself),
-//! the signing keys (the apps hold them), TLS account and certificate, the
-//! pairing of apps that exist in both (the running app has the newer
-//! secret), the Stalwart tokens of accounts that exist in both (the server
-//! rotated them since), maintenance mode and the backup schedule. Deletions
-//! stay final (contract § 10.3): a user deleted since the backup is deleted
-//! again, and a user created since then counts as deleted.
+//! their settings and factors, access, invitations, apps and their order,
+//! organization, branding, banner and notifications. What keeps the
+//! installation running is taken from the live state instead ([`finish`]):
+//! the audit log (the history, including the restore itself), the signing
+//! keys (the apps hold them), TLS account and certificate, the pairing of
+//! apps that exist in both (the running app has the newer secret),
+//! maintenance mode and the backup schedule. Deletions stay final (contract
+//! § 10.3): a user deleted since the backup is deleted again, and a user
+//! created since then counts as deleted.
 //!
 //! Every paired app's event stream continues after a gap: `seq` jumps one
 //! past the highest number given out (live or in the backup) and the first
@@ -69,7 +68,7 @@ pub enum Refused {
     /// from cannot be checked, or it was changed since it was created.
     Unverified,
     /// Created with a different instance key: secrets such as authenticator
-    /// apps and Stalwart tokens would not be readable.
+    /// apps and the system mail's app password would not be readable.
     OtherKey,
     /// The administrator's session ended during preparation.
     Unauthorized,
@@ -232,7 +231,7 @@ const LIVE_TABLES: [&str; 5] = [
 
 /// Prepares the working copy (see the module): sessions, links from mails,
 /// invitations, settings and tables of the live state, deletions, the
-/// pairing of the apps, the Stalwart tokens and the event streams; then the
+/// pairing of the apps and the event streams; then the
 /// audit entry `entry`. If the backup does not know the acting person, the
 /// audit log keeps their name.
 fn finish(
@@ -293,7 +292,6 @@ fn finish(
     }
     keep_deletions(&tx, live)?;
     keep_pairing(&tx, live)?;
-    keep_tokens(&tx, live)?;
     restart_events(&tx, live)?;
     revoke_ended(&tx, live, &live_sessions)?;
     // Entries of people the backup does not know keep the name, but lose
@@ -410,31 +408,6 @@ fn keep_pairing(copy: &Connection, live: &Connection) -> rusqlite::Result<()> {
             "UPDATE apps SET state = ?2, manifest_json = ?3, manifest_id = ?4, version = ?5, \
                     secret_hash = ?6, paired_at = ?7 \
              WHERE id = ?1",
-            params_from_iter(values),
-        )?;
-    }
-    Ok(())
-}
-
-/// Columns of a Stalwart account's sign-in: the server rotates refresh
-/// tokens, so the backup's are spent.
-const TOKENS: &str = "auth_kind, client_id, secret_enc, access_token_enc, access_expires_at, state";
-
-/// Accounts in both states (same ID, server and account) keep the tokens of
-/// the live state.
-fn keep_tokens(copy: &Connection, live: &Connection) -> rusqlite::Result<()> {
-    let mut select = live.prepare(&format!(
-        "SELECT id, base_url, account_id, {TOKENS} FROM stalwart_accounts"
-    ))?;
-    let mut rows = select.query([])?;
-    while let Some(row) = rows.next()? {
-        let values = (0..9)
-            .map(|i| row.get::<_, Value>(i))
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        copy.execute(
-            "UPDATE stalwart_accounts SET auth_kind = ?4, client_id = ?5, secret_enc = ?6, \
-                    access_token_enc = ?7, access_expires_at = ?8, state = ?9 \
-             WHERE id = ?1 AND base_url = ?2 AND account_id = ?3",
             params_from_iter(values),
         )?;
     }

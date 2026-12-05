@@ -48,11 +48,10 @@ use crate::{
         self,
         repo::push_subscriptions::{self, New, Subscription},
     },
-    i18n,
+    i18n, outbound,
     push::{Data, Message, Outcome, START_PATH, Sender, Urgency, ece},
     rate_limit::{Key, Policy},
     settings::{self, Language},
-    stalwart::outbound,
 };
 
 /// Longest endpoint (those of the big push services are under 1 KiB).

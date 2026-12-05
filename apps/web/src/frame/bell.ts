@@ -183,7 +183,6 @@ function adoptStyles(root: ShadowRoot) {
 // A `Map`: an app's topic `constructor` must not find `Object`'s.
 const TOPIC_ICONS = new Map<string, IconName>([
   ['security', 'shieldLock'],
-  ['accounts', 'mail'],
   ['updates', 'download'],
   ['apps', 'plug'],
   ['users', 'userPlus'],
@@ -192,7 +191,6 @@ const TOPIC_ICONS = new Map<string, IconName>([
 /** The names of the hub's own topics, shown where an app's notification shows the app. */
 const HUB_TOPICS = new Map<string, (t: BellMessages) => string>([
   ['security', (t) => t.topicSecurity],
-  ['accounts', (t) => t.topicAccounts],
   ['updates', (t) => t.topicUpdates],
   ['apps', (t) => t.topicApps],
   ['users', (t) => t.topicUsers],

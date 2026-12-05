@@ -22,7 +22,7 @@ export default ({ mock }) => {
   });
   const ENTRIES = [
     entry(16, ago(1, 2), 'auth.login', 'in', CHROME),
-    entry(15, ago(2), 'stalwart.account_needs_sign_in', 'acc', null, { details: { address: 'team@example.com' } }),
+    entry(15, ago(2), 'users.mfa_reset', 'sec', null, { by_admin: true }),
     entry(14, ago(3), 'auth.login_failed', 'in', SAFARI, {
       details: { reason: 'password' },
       place: 'Warsaw, Poland',
@@ -31,7 +31,7 @@ export default ({ mock }) => {
       unknown: true,
     }),
     entry(13, ago(4), 'auth.login', 'in', FIREFOX),
-    entry(12, ago(12), 'stalwart.account_add', 'acc', FIREFOX, { details: { address: 'team@example.com' } }),
+    entry(12, ago(12), 'auth.avatar_change', 'prof', FIREFOX),
     entry(11, ago(16), 'settings.change', 'set', FIREFOX, { details: { keys: ['accent'] } }),
     entry(10, ago(18), 'auth.totp_add', 'sec', FIREFOX, { details: { name: 'Pixel 10 Pro' } }),
     entry(9, ago(18, 1), 'auth.login', 'in', CHROME),

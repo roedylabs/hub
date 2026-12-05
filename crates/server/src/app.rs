@@ -67,7 +67,6 @@ use crate::{
     rate_limit::RateLimiter,
     setup_token,
     signing::{self, KeyStore},
-    stalwart::Stalwart,
     tls::{self, Tls},
     updates::Updates,
     web::{
@@ -128,8 +127,6 @@ pub struct AppState {
     /// Wake-up and timing of the event delivery (`events`); [`events::start`]
     /// runs it.
     pub events: Arc<Events>,
-    /// Clients and locks for the Stalwart servers and accounts (`stalwart`).
-    pub stalwart: Arc<Stalwart>,
     /// Wakes the notification streams of a user after a change
     /// (`notifications`).
     pub notifier: Arc<Notifier>,
@@ -229,7 +226,6 @@ impl AppState {
             apps: Arc::new(AppTable::default()),
             probe: apps::probe_client()?,
             events: Arc::new(Events::new()?),
-            stalwart: Arc::new(Stalwart::new()?),
             notifier: Arc::default(),
             updates: Arc::new(Updates::new(config)?),
             push: Arc::new(Push::new()?),

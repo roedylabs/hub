@@ -50,23 +50,20 @@ pub struct Manifest {
     #[serde(default = "default_home")]
     pub home: String,
     pub roles: Vec<Role>,
-    /// The app uses users' Stalwart accounts (contract § 8, § 6.1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stalwart: Option<Stalwart>,
-    /// The topics of the app's notifications (contract § 8, § 7.2).
+    /// The topics of the app's notifications (contract § 8, § 7.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notifications: Option<Notifications>,
     /// Where the hub learns the app's newest version (contract § 8); without
     /// it the hub only shows the installed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdateSource>,
-    /// The app answers the hub's search across apps (contract § 8, § 7.3).
+    /// The app answers the hub's search across apps (contract § 8, § 7.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<Search>,
 }
 
 /// The app takes part in the search across apps (`search` in the manifest):
-/// it answers `GET /<slug>/_roedy/v1/search` (contract § 7.3). An object, so
+/// it answers `GET /<slug>/_roedy/v1/search` (contract § 7.2). An object, so
 /// that options can follow; unknown fields in it are ignored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Search {}
@@ -145,17 +142,6 @@ pub enum UpdateSource {
     Github(String),
     /// An `https` address of a release feed, `{"version": …, "notes": …}`.
     Url(String),
-}
-
-/// What the app needs of users' Stalwart accounts (`stalwart` in the
-/// manifest). Present at all: the app gets the `stalwart.*` events and may
-/// read the servers' origins over the internal API.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stalwart {
-    /// The app's backend fetches access tokens for users' accounts over the
-    /// internal API, without a request from the user.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub backend: bool,
 }
 
 /// A role in the app (contract § 8, § 11).
@@ -247,7 +233,6 @@ impl Manifest {
             }
         };
         let roles = errors.roles(object);
-        let stalwart = errors.stalwart(object);
         let notifications = errors.notifications(object);
         let updates = errors.updates(object);
         let search = errors.search(object);
@@ -269,7 +254,6 @@ impl Manifest {
                 icon,
                 home,
                 roles,
-                stalwart,
                 notifications,
                 updates,
                 search,
@@ -410,28 +394,6 @@ impl Errors {
             }
         }
         (self.0.len() == before).then_some(texts)
-    }
-
-    /// The optional `stalwart` object with an optional `backend` flag;
-    /// unknown fields in it are ignored like everywhere else.
-    fn stalwart(&mut self, object: &Map<String, Value>) -> Option<Stalwart> {
-        let fields = match object.get("stalwart") {
-            None | Some(Value::Null) => return None,
-            Some(Value::Object(fields)) => fields,
-            Some(_) => {
-                self.add("stalwart", "invalid");
-                return None;
-            }
-        };
-        let backend = match fields.get("backend") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(value)) => *value,
-            Some(_) => {
-                self.add("stalwart.backend", "invalid");
-                false
-            }
-        };
-        Some(Stalwart { backend })
     }
 
     /// The optional `search` object; unknown fields in it are ignored.
@@ -1125,33 +1087,6 @@ mod tests {
                 [("search".to_owned(), "invalid")]
             );
         }
-    }
-
-    #[test]
-    fn stalwart_accounts() {
-        assert_eq!(Manifest::parse(&example()).unwrap().stalwart, None);
-        let browser = with(|v| v["stalwart"] = json!({ "x-later": 1 }));
-        let parsed = Manifest::parse(&browser).unwrap();
-        assert_eq!(parsed.stalwart, Some(Stalwart { backend: false }));
-        // Stored without the default, and it parses again.
-        let stored = serde_json::to_value(&parsed).unwrap();
-        assert_eq!(stored["stalwart"], json!({}));
-        assert_eq!(Manifest::parse(&stored).unwrap(), parsed);
-        let backend = with(|v| v["stalwart"] = json!({ "backend": true }));
-        assert_eq!(
-            Manifest::parse(&backend).unwrap().stalwart,
-            Some(Stalwart { backend: true })
-        );
-        let null = with(|v| v["stalwart"] = Value::Null);
-        assert_eq!(Manifest::parse(&null).unwrap().stalwart, None);
-        assert_eq!(
-            fields(&with(|v| v["stalwart"] = json!(true))),
-            [("stalwart".to_owned(), "invalid")]
-        );
-        assert_eq!(
-            fields(&with(|v| v["stalwart"] = json!({ "backend": "yes" }))),
-            [("stalwart.backend".to_owned(), "invalid")]
-        );
     }
 
     #[test]

@@ -31,10 +31,10 @@
 //!     `GET apps` leaves it out, its open streams and WebSockets close, its
 //!     events wait in the outbox and its health is not checked; pairing,
 //!     access, settings and its data stay, and its internal API keeps
-//!     working except for Stalwart access tokens (contract § 7.1). On
-//!     again, a failing delivery's backoff is reset, the waiting events go
-//!     out at once and its health is checked right away. Audit
-//!     `apps.disable` / `apps.enable`.
+//!     working except for new notifications (contract § 7.1). On again, a
+//!     failing delivery's backoff is reset, the waiting events go out at
+//!     once and its health is checked right away. Audit `apps.disable` /
+//!     `apps.enable`.
 //! - `GET admin/apps/:slug/users`: every user (active and locked) with
 //!   their role in the app (`app_role`, `null` without access) and every
 //!   open invitation with the role it will give.
