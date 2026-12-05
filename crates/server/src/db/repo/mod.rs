@@ -14,6 +14,7 @@ pub mod invitations;
 pub mod known_devices;
 pub mod notification_deliveries;
 pub mod notifications;
+pub mod passkeys;
 pub mod password_resets;
 pub mod push_subscriptions;
 pub mod recovery_codes;

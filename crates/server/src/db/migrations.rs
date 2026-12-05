@@ -147,6 +147,7 @@ mod tests {
                 "notification_deliveries",
                 "notifications",
                 "pairing_codes",
+                "passkeys",
                 "password_resets",
                 "push_subscriptions",
                 "recovery_codes",

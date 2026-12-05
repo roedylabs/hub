@@ -2,7 +2,7 @@
 {%- block body -%}
 Hallo{% if let Some(first) = v.first %} {{ first }}{% endif %},
 
-{{ t.by }} hat am {{ t.when }} die Multi-Faktor-Authentifizierung Ihres Kontos bei {{ f.app }} zurückgesetzt. Sie melden sich jetzt nur mit Ihrem Passwort an. Richten Sie unter Konto > Sicherheit wieder eine Authenticator-App ein:
+{{ t.by }} hat am {{ t.when }} die Multi-Faktor-Authentifizierung Ihres Kontos bei {{ f.app }} zurückgesetzt: Ihre Authenticator-Apps, Wiederherstellungscodes und Passkeys wurden entfernt. Sie melden sich jetzt nur mit Ihrem Passwort an. Richten Sie unter Konto > Sicherheit wieder eine Authenticator-App ein:
 {{ v.link }}
 
 Haben Sie das nicht veranlasst? Ändern Sie Ihr Passwort und wenden Sie sich an Ihre Administration.

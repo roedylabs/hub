@@ -123,7 +123,7 @@ struct ConfirmBody {
 /// notice to the person: control characters, line separators and invisible
 /// characters (direction changes, zero width) could fake lines there or
 /// garble the text.
-fn check_name(errors: &mut FieldErrors, name: Option<&str>) -> Option<String> {
+pub(super) fn check_name(errors: &mut FieldErrors, name: Option<&str>) -> Option<String> {
     let name = name.map(str::trim).filter(|name| !name.is_empty())?;
     if name.chars().count() > MAX_NAME {
         errors.code("name", "too_long");

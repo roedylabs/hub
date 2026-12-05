@@ -1,6 +1,6 @@
 //! `roedy-hub reset-admin`: restores an administrator's access, e.g. after a
 //! lost password and a lost authenticator app. Sets a new random password,
-//! removes authenticator apps and recovery codes, ends all sessions,
+//! removes authenticator apps, recovery codes and passkeys, ends all sessions,
 //! discards open links from mails and unlocks the account. With `--link`
 //! the new password stays unknown and the command prints a password reset
 //! link instead (valid for an hour), so the operator never learns the
@@ -20,7 +20,7 @@ use crate::{
         self,
         audit_log::{self, Category, Entry},
         events::Reason,
-        password_resets, recovery_codes, sessions, totp_devices,
+        passkeys, password_resets, recovery_codes, sessions, totp_devices,
         users::{self, Credentials},
     },
     random,
@@ -40,6 +40,7 @@ pub struct Reset {
     /// The new password, or the token of the reset link (`--link`).
     pub secret: Secret,
     pub devices: usize,
+    pub passkeys: usize,
     pub sessions: usize,
     pub unlocked: bool,
     /// The reset link, filled in by the command (which knows the address).
@@ -121,6 +122,7 @@ pub fn reset(
     users::set_password(&tx, id, password_hash)?;
     let devices = totp_devices::delete_all(&tx, id)?;
     recovery_codes::delete_all(&tx, id)?;
+    let passkeys = passkeys::delete_all(&tx, id)?;
     let sessions = sessions::delete_for_user(&tx, id, None, Reason::PasswordChanged)?;
     // Like "reset password": open links from mails are no longer valid.
     repo::discard_links(&tx, id)?;
@@ -134,6 +136,7 @@ pub fn reset(
             "user": admin.user.display_name,
             "email": admin.user.email,
             "devices": devices,
+            "passkeys": passkeys,
             "sessions": sessions,
             "unlocked": unlocked,
             "link": matches!(secret, Secret::Link(_)),
@@ -147,6 +150,7 @@ pub fn reset(
         email: admin.user.email.clone(),
         secret,
         devices,
+        passkeys,
         sessions,
         unlocked,
         link: None,
@@ -227,7 +231,7 @@ mod tests {
     }
 
     /// An administrator with everything `reset` removes: authenticator app,
-    /// recovery codes, two sessions, open links, locked.
+    /// recovery codes, a passkey, two sessions, open links, locked.
     fn compromised(conn: &Connection) -> String {
         let max = add(conn, "max@example.com", Role::Admin);
         // Open links from mails (such as a change made by an attacker).
@@ -237,6 +241,22 @@ mod tests {
         totp_devices::insert_pending(conn, "t1", &max, b"x").unwrap();
         totp_devices::confirm(conn, "t1", "Phone", 1).unwrap();
         recovery::replace(conn, &max).unwrap();
+        passkeys::insert(
+            conn,
+            &passkeys::NewPasskey {
+                id: "p1",
+                user_id: &max,
+                credential_id: b"credential",
+                public_key: b"key",
+                alg: -7,
+                sign_count: 0,
+                transports: "[]",
+                aaguid: &[0; 16],
+                backup_eligible: true,
+                name: "Stranger",
+            },
+        )
+        .unwrap();
         session::start(conn, &max, &Client::default(), true).unwrap();
         session::start(conn, &max, &Client::default(), false).unwrap();
         conn.execute("UPDATE users SET status = 'locked' WHERE id = ?1", [&max])
@@ -257,14 +277,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            (reset.devices, reset.sessions, reset.unlocked),
-            (1, 2, true)
+            (
+                reset.devices,
+                reset.passkeys,
+                reset.sessions,
+                reset.unlocked
+            ),
+            (1, 1, 2, true)
         );
         let after = users::credentials_by_id(&conn, &max).unwrap().unwrap();
         assert_eq!(after.password_hash, "$argon2id$new");
         assert!(after.active);
         assert!(!totp_devices::has_confirmed(&conn, &max).unwrap());
         assert_eq!(recovery_codes::summary(&conn, &max).unwrap(), None);
+        assert_eq!(passkeys::count(&conn, &max).unwrap(), 0);
         assert_eq!(email_changes::open(&conn, &max).unwrap(), None);
         assert_eq!(
             password_resets::lookup(&conn, &[2; 32]).unwrap(),

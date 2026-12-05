@@ -1,0 +1,16 @@
+{% extends "en/layout.txt" %}
+{%- block body -%}
+Hi{% if let Some(first) = v.first %} {{ first }}{% endif %},
+
+{% if t.added %}A passkey “{{ t.passkey }}” was added to your account {{ f.to }}. It signs in without a password.{% else %}The passkey “{{ t.passkey }}” was removed from your account {{ f.to }}. It no longer signs in.{% endif %}
+
+Passkey: {{ t.passkey }}
+Time: {{ v.when }}
+Device: {{ v.device }}
+{{ v.loc_key }}: {{ v.loc_value }}
+
+Wasn’t this you? Change your password right away, sign out all other devices, and remove passkeys you don’t know:
+{{ v.link }}
+
+You receive this message whenever your passkeys change.
+{%- endblock %}

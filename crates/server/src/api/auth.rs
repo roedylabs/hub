@@ -7,6 +7,12 @@
 //!   `__Host-roedy_hub_mfa` (`auth::challenge`, five minutes).
 //! - `POST auth/totp` (`{code}`, code from an authenticator app) and
 //!   `POST auth/recovery` (`{code}`, recovery code) complete the sign-in.
+//! - `POST auth/passkey/options` and `POST auth/passkey` (`{credential,
+//!   remember?}`): sign-in with a passkey (`auth::webauthn`), which counts
+//!   as a full sign-in with two factors (possession and fingerprint, face or
+//!   PIN) and needs no code. Errors: `passkey_unknown` (the passkey is not
+//!   registered here, perhaps removed), `passkey_invalid` (the answer does
+//!   not check out, its challenge expired, or the account is suspended).
 //! - `POST auth/logout` ends the session (docs/app-contract.md › Signing
 //!   out).
 //!
@@ -55,6 +61,7 @@ use crate::{
         recovery::{self, Redeem},
         session::{self, Origin},
         totp::{self, Check},
+        webauthn::{self, AssertionJson, Ceremony, Stored},
     },
     client_ip::ClientIp,
     db::{
@@ -62,7 +69,7 @@ use crate::{
         repo::{
             audit_log::{self, Category, Entry},
             events::Reason,
-            known_devices, recovery_codes, sessions, totp_devices,
+            known_devices, passkeys, recovery_codes, sessions, totp_devices,
             users::{self, Credentials, Profile, Role, Since},
         },
     },
@@ -99,6 +106,12 @@ const LOGIN_CODE: Policy = Policy::lockout(
     Duration::from_secs(15 * 60),
 );
 
+/// Challenges for a sign-in with a passkey per client IP (IPv6 per /64): 30
+/// at once, then one every 20 s – the sign-in page asks for one when it
+/// opens and again when one expires.
+const PASSKEY_OPTIONS_IP: Policy =
+    Policy::rate("auth.passkey.options.ip", 30, Duration::from_secs(10 * 60));
+
 /// Longest email address.
 const MAX_LOGIN: usize = 254;
 /// Argon2 handles any length; no password needs more (also for setup and
@@ -110,6 +123,8 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/login", post(login))
         .route("/auth/totp", post(totp_step))
         .route("/auth/recovery", post(recovery_step))
+        .route("/auth/passkey/options", post(passkey_options))
+        .route("/auth/passkey", post(passkey_step))
         .route("/auth/logout", post(logout))
 }
 
@@ -263,8 +278,20 @@ fn record_later(state: &AppState, entry: Entry) {
 /// How the sign-in was completed (audit log).
 enum Method {
     Password,
-    Totp { device: String },
-    Recovery { remaining: u32 },
+    Totp {
+        device: String,
+    },
+    Recovery {
+        remaining: u32,
+    },
+    /// The passkey `id` with the counter it was checked against (`seen`) and
+    /// its new one.
+    Passkey {
+        id: String,
+        name: String,
+        seen: u32,
+        sign_count: u32,
+    },
 }
 
 impl Method {
@@ -273,6 +300,7 @@ impl Method {
             Self::Password => json!({ "method": "password" }),
             Self::Totp { device } => json!({ "method": "totp", "device": device }),
             Self::Recovery { remaining } => json!({ "method": "recovery", "remaining": remaining }),
+            Self::Passkey { name, .. } => json!({ "method": "passkey", "passkey": name }),
         }
     }
 }
@@ -328,6 +356,16 @@ fn start_session(
     match method {
         Method::Password if mfa => return Ok(Started::Code),
         Method::Totp { .. } | Method::Recovery { .. } if !mfa => return Ok(Started::Expired),
+        // The counter as checked, else a concurrent sign-in came first (or
+        // the passkey was removed meanwhile).
+        Method::Passkey {
+            id,
+            seen,
+            sign_count,
+            ..
+        } if !passkeys::record_use(&tx, id, *seen, *sign_count)? => {
+            return Ok(Started::Expired);
+        }
         _ => {}
     }
     let client = origin.client();
@@ -608,6 +646,125 @@ async fn login(
         Json(json!({ "status": "totp_required" })),
     )
         .into_response())
+}
+
+/// "Sign in with a passkey", first step: a challenge for any passkey of
+/// this hub. Without an address, so it reveals nothing about accounts.
+async fn passkey_options(
+    State(state): State<AppState>,
+    ip: ClientIp,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .limiter
+        .reserve(&PASSKEY_OPTIONS_IP, Key::Ip(ip.network()))?
+        .count();
+    let challenge = state
+        .ceremonies
+        .start(Ceremony::SignIn)?
+        .ok_or(ApiError::Busy)?;
+    Ok(Json(json!({
+        "publicKey": webauthn::request_options(&state.relying_party, &challenge),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PasskeyBody {
+    credential: AssertionJson,
+    /// "Stay signed in" (preselected on the page).
+    #[serde(default = "yes")]
+    remember: bool,
+}
+
+fn passkey_unknown() -> ApiError {
+    rejected("passkey_unknown")
+}
+
+/// "Sign in with a passkey", second step: the browser's answer. A passkey
+/// that is not registered (any more) and a failed check count towards
+/// [`LOGIN_IP`]; a failed check of a known passkey is logged
+/// (`auth.login_failed`, reason `passkey`).
+async fn passkey_step(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    previous: Option<CurrentUser>,
+    JsonBody(body): JsonBody<PasskeyBody>,
+) -> Result<Response, ApiError> {
+    let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
+    let Ok(assertion) = body.credential.decode() else {
+        ip_attempt.count();
+        return Err(super::passkeys::passkey_invalid());
+    };
+    // Used up whatever follows; only a sign-in's challenge applies.
+    if state.ceremonies.take(assertion.client.challenge()) != Some(Ceremony::SignIn) {
+        return Err(super::passkeys::passkey_invalid());
+    }
+    let credential_id = assertion.credential_id.clone();
+    let found = db::call(&state.db, move |conn| {
+        let Some(passkey) = passkeys::by_credential_id(conn, &credential_id)? else {
+            return Ok(None);
+        };
+        let credentials = users::credentials_by_id(conn, &passkey.user_id)?;
+        Ok(credentials.map(|c| (passkey, c)))
+    })
+    .await?;
+    let Some((passkey, credentials)) = found else {
+        ip_attempt.count();
+        tracing::info!(ip = %ip.0, "sign-in with an unknown passkey");
+        return Err(passkey_unknown());
+    };
+    let stored = Stored {
+        public_key: &passkey.public_key,
+        alg: passkey.alg,
+        sign_count: passkey.sign_count,
+    };
+    let checked = assertion.check(&state.relying_party, &passkey.user_id, &stored);
+    let reason = match checked {
+        Ok(_) if !credentials.active => Some("locked"),
+        Ok(_) => None,
+        Err(_) => Some("passkey"),
+    };
+    if let Some(reason) = reason {
+        ip_attempt.count();
+        record_later(
+            &state,
+            failed(&state, &credentials.user, ip, &headers, reason),
+        );
+        tracing::info!(ip = %ip.0, "sign-in with a passkey rejected");
+        return Err(super::passkeys::passkey_invalid());
+    }
+    drop(ip_attempt);
+    let sign_count = checked.unwrap_or_default();
+    let signed = sign_in(
+        &state,
+        passkey.user_id,
+        credentials.password_changed_at,
+        origin(&state, &headers, ip),
+        body.remember,
+        previous,
+        Method::Passkey {
+            id: passkey.id,
+            name: passkey.name,
+            seen: passkey.sign_count,
+            sign_count,
+        },
+        None,
+    )
+    .await
+    // Locked, password changed or a concurrent sign-in in the meantime.
+    .map_err(|error| {
+        if error.is_rejected("invalid_credentials") || error.is_rejected("login_expired") {
+            super::passkeys::passkey_invalid()
+        } else {
+            error
+        }
+    })?;
+    match signed {
+        SignedIn::Done(user, cookie) => Ok(signed_in(&user, cookie)),
+        // A passkey needs no code.
+        SignedIn::Code(_) => Err(super::passkeys::passkey_invalid()),
+    }
 }
 
 /// Rehashes the password after a sign-in when the hash was created with

@@ -36,8 +36,9 @@ use crate::{
         delivery::{Delivery, Unavailable},
         format::Format,
         templates::{
-            Context, Place as MailPlace, SecurityLogin, SecurityMfaReset, SecurityPassword,
-            SecurityRecoveryCodes, SecurityRecoveryUsed, SecurityTotpAdded, SecurityTotpRemoved,
+            Context, Place as MailPlace, SecurityLogin, SecurityMfaReset, SecurityPasskey,
+            SecurityPassword, SecurityRecoveryCodes, SecurityRecoveryUsed, SecurityTotpAdded,
+            SecurityTotpRemoved,
         },
     },
     notifications::{self, HubTopic},
@@ -127,6 +128,10 @@ pub enum Security<'a> {
         last: bool,
         at: Whereabouts,
     },
+    /// "Passkey added" (`security_passkey`).
+    PasskeyAdded { name: &'a str, at: Whereabouts },
+    /// "Passkey removed" (`security_passkey`).
+    PasskeyRemoved { name: &'a str, at: Whereabouts },
     /// "Recovery code used" (sign-in, `security_recovery_used`). From an
     /// unknown device this is stated here (`new_device`) instead of in a
     /// second mail "New sign-in".
@@ -141,8 +146,8 @@ pub enum Security<'a> {
     /// previous ones are no longer valid.
     RecoveryCodesRenewed { at: Whereabouts },
     /// "Multi-factor reset" (`security_mfa_reset`): an administrator (`by`,
-    /// display name) removed the person's authenticator apps and recovery
-    /// codes; they now sign in with the password alone.
+    /// display name) removed the person's authenticator apps, recovery codes
+    /// and passkeys; they now sign in with the password alone.
     MfaReset { by: &'a str },
 }
 
@@ -184,6 +189,18 @@ impl Security<'_> {
             } => Notice::TotpRemoved {
                 app: name.to_owned(),
                 last,
+                seen,
+                at,
+            },
+            Self::PasskeyAdded { name, at: seen } => Notice::Passkey {
+                passkey: name.to_owned(),
+                added: true,
+                seen,
+                at,
+            },
+            Self::PasskeyRemoved { name, at: seen } => Notice::Passkey {
+                passkey: name.to_owned(),
+                added: false,
                 seen,
                 at,
             },
@@ -287,6 +304,22 @@ impl Security<'_> {
                     )
                 }
             }
+            Self::PasskeyAdded { name, at } => (
+                title("passkey_add", "title"),
+                tf(
+                    lang,
+                    &key("passkey_add", "text"),
+                    &[("name", &name), ("device", &device_at(&at))],
+                ),
+            ),
+            Self::PasskeyRemoved { name, at } => (
+                title("passkey_remove", "title"),
+                tf(
+                    lang,
+                    &key("passkey_remove", "text"),
+                    &[("name", &name), ("device", &device_at(&at))],
+                ),
+            ),
             Self::RecoveryUsed {
                 remaining,
                 total,
@@ -428,6 +461,12 @@ enum Notice {
         seen: Whereabouts,
         at: Timestamp,
     },
+    Passkey {
+        passkey: String,
+        added: bool,
+        seen: Whereabouts,
+        at: Timestamp,
+    },
     RecoveryUsed {
         remaining: u32,
         total: u32,
@@ -461,6 +500,7 @@ impl Pending {
             Notice::Password { .. } => "security_password",
             Notice::TotpAdded { .. } => "security_totp_add",
             Notice::TotpRemoved { .. } => "security_totp_remove",
+            Notice::Passkey { .. } => "security_passkey",
             Notice::RecoveryUsed { .. } => "security_recovery_used",
             Notice::RecoveryCodes { .. } => "security_recovery_codes",
             Notice::MfaReset { .. } => "security_mfa_reset",
@@ -520,6 +560,21 @@ impl Pending {
                 name,
                 app,
                 last: *last,
+                device: &seen.device.label(lang),
+                place: seen.mail_place(lang),
+                at: *at,
+            }
+            .render(ctx),
+            Notice::Passkey {
+                passkey,
+                added,
+                seen,
+                at,
+            } => SecurityPasskey {
+                to,
+                name,
+                passkey,
+                added: *added,
                 device: &seen.device.label(lang),
                 place: seen.mail_place(lang),
                 at: *at,
@@ -684,6 +739,14 @@ mod tests {
             },
             Security::RecoveryCodesRenewed { at: seen() },
             Security::MfaReset { by: "Anna Example" },
+            Security::PasskeyAdded {
+                name: "Pixel",
+                at: seen(),
+            },
+            Security::PasskeyRemoved {
+                name: "Pixel",
+                at: seen(),
+            },
         ] {
             security(&conn, &mut outbox, (&profile).into(), event).unwrap();
         }
@@ -697,6 +760,8 @@ mod tests {
                 "security_recovery_used",
                 "security_recovery_codes",
                 "security_mfa_reset",
+                "security_passkey",
+                "security_passkey",
             ]
         );
         let texts = texts(&outbox);
@@ -704,6 +769,21 @@ mod tests {
         assert!(texts[0].contains("198.51.x.x"), "{}", texts[0]);
         assert!(texts[4].contains("Unused: 9 of 10"), "{}", texts[4]);
         assert!(texts[6].contains("Anna Example reset"), "{}", texts[6]);
+        assert!(
+            texts[6].contains("and passkeys were removed"),
+            "{}",
+            texts[6]
+        );
+        assert!(
+            texts[7].contains("passkey “Pixel” was added"),
+            "{}",
+            texts[7]
+        );
+        assert!(
+            texts[8].contains("passkey “Pixel” was removed"),
+            "{}",
+            texts[8]
+        );
 
         // The same at the bell, in both languages, even with the topic off.
         let bell = crate::db::repo::notifications::list(&conn, &profile.id, None, 50).unwrap();
@@ -719,7 +799,7 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(shown.len(), 7);
+        assert_eq!(shown.len(), 9);
         assert_eq!(shown[0].0["en"], "New sign-in");
         assert_eq!(shown[0].0["de"], "Neue Anmeldung");
         assert_eq!(
@@ -743,7 +823,12 @@ mod tests {
             shown[6].1["de"],
             "Von Anna Example. Richten Sie wieder eine Authenticator-App ein."
         );
-        assert_eq!(outbox.1, vec![profile.id.clone(); 7]);
+        assert_eq!(shown[7].0["de"], "Passkey hinzugefügt");
+        assert_eq!(
+            shown[8].1["en"],
+            "“Pixel”, from Firefox on Linux, 198.51.x.x."
+        );
+        assert_eq!(outbox.1, vec![profile.id.clone(); 9]);
     }
 
     /// Security notices reach the bell even when the user turned the topic

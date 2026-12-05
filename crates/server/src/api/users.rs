@@ -33,7 +33,7 @@
 //! account this cannot happen today, the check guards the invariant in the
 //! same transaction anyway. Locking ends all sessions, discards open links
 //! from mails and the person's pending sign-in steps. "Reset second factor"
-//! removes authenticator apps and recovery codes like `reset-admin`, without
+//! removes authenticator apps, recovery codes and passkeys like `reset-admin`, without
 //! a new password and without ending the sessions, and sends the person the
 //! security notice `security_mfa_reset`.
 //!
@@ -70,7 +70,7 @@ use crate::{
             apps::{self as app_repo, App, Status},
             audit_log,
             events::Reason,
-            invitations, recovery_codes, sessions, totp_devices,
+            invitations, passkeys, recovery_codes, sessions, totp_devices,
             users::{self, Listed, Profile, Role},
         },
     },
@@ -372,7 +372,7 @@ async fn remove(
 
 /// "Reset second factor": also for administrators and locked accounts, not
 /// for the own one or the last administrator, and without a confirmed app
-/// 409 `mfa_disabled`. The mail is not part of the transaction: the reset
+/// 409 `mfa_disabled`. Removes the apps, recovery codes and passkeys. The mail is not part of the transaction: the reset
 /// applies even without system mail or on a sending error.
 async fn reset_mfa(
     State(state): State<AppState>,
@@ -401,6 +401,7 @@ async fn reset_mfa(
             }
             let devices = totp_devices::delete_all(tx, &user.id)?;
             recovery_codes::delete_all(tx, &user.id)?;
+            let passkeys = passkeys::delete_all(tx, &user.id)?;
             let mut outbox = Outbox::default();
             let event = Security::MfaReset {
                 by: &actor.admin.display_name,
@@ -408,6 +409,7 @@ async fn reset_mfa(
             notices::security(tx, &mut outbox, (&user).into(), event)?;
             let mut details = names(&user);
             details["devices"] = json!(devices);
+            details["passkeys"] = json!(passkeys);
             audit_log::insert(tx, &actor.entry("users.mfa_reset", &user.id, details))?;
             let row = row_of(tx, &user.id)?;
             Ok(Ok((row, outbox)))

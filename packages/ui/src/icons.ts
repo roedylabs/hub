@@ -108,6 +108,8 @@ import IconFileTypePdf from '@tabler/icons-svelte-runes/icons/file-type-pdf';
 import IconFilter from '@tabler/icons-svelte-runes/icons/filter';
 import IconFilterOff from '@tabler/icons-svelte-runes/icons/filter-off';
 import IconFilterPause from '@tabler/icons-svelte-runes/icons/filter-pause';
+import IconFingerprint from '@tabler/icons-svelte-runes/icons/fingerprint';
+import IconFingerprintOff from '@tabler/icons-svelte-runes/icons/fingerprint-off';
 import IconFlame from '@tabler/icons-svelte-runes/icons/flame';
 import IconFolder from '@tabler/icons-svelte-runes/icons/folder';
 import IconFolderCog from '@tabler/icons-svelte-runes/icons/folder-cog';
@@ -380,6 +382,8 @@ export const icons = registry({
   'ti-filter': IconFilter,
   'ti-filter-off': IconFilterOff,
   'ti-filter-pause': IconFilterPause,
+  'ti-fingerprint': IconFingerprint,
+  'ti-fingerprint-off': IconFingerprintOff,
   'ti-flame': IconFlame,
   'ti-folder': IconFolder,
   'ti-folder-cog': IconFolderCog,
