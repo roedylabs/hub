@@ -172,6 +172,34 @@ async function reset(
   return view;
 }
 
+/** The sign-in's required setup (`totp_setup_required`): the app's step, a wrong code there, or the recovery codes. */
+async function signInSetup(step: 'app' | 'app-wrong' | 'codes') {
+  const key = { id: 'k1', secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Hub:max?secret=JBSWY3DP' };
+  const codes = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i).padStart(2, '2')}`);
+  mockApi({
+    'POST auth/login': [{ body: { status: 'totp_setup_required' } }],
+    'POST auth/totp/setup': [{ body: key }],
+    'POST auth/totp/setup/verify': [
+      step === 'codes'
+        ? { body: { status: 'ok', user: { id: '01J', email: 'max@example.com' }, recovery_codes: codes } }
+        : { status: 422, body: { error: 'invalid_code', remaining: 4 } },
+    ],
+  });
+  const view = login({ kind: 'login' });
+  await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'max@example.com' } });
+  await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  await view.findByLabelText('Password');
+  await fireEvent.input(view.getByLabelText('Password'), { target: { value: 'Safe-enough1' } });
+  await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+  await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+  if (step === 'app') return view;
+  await fireEvent.input(view.getByLabelText('Name'), { target: { value: 'iPhone' } });
+  await fireEvent.input(view.getByLabelText('Verification code'), { target: { value: '123456' } });
+  if (step === 'app-wrong') await view.findByText('Invalid code – 4 attempts left.');
+  else await view.findByRole('checkbox', { name: 'I’ve saved the codes in a safe place' });
+  return view;
+}
+
 /** The sign-in up to `step`: the password with the answer `answer`, or the code step (`otp`, `bc`) with `codeAnswer`. */
 async function signIn(
   step: 'email-error' | 'password' | 'otp' | 'bc',
@@ -371,6 +399,9 @@ const CASES: Case[] = [
     () => signIn('otp', undefined, { status: 429, body: { error: 'rate_limited', retry_after: 900 } }),
   ],
   ['sign-in: recovery code', () => signIn('bc')],
+  ['sign-in: required authenticator app', () => signInSetup('app')],
+  ['sign-in: required authenticator app, invalid code', () => signInSetup('app-wrong')],
+  ['sign-in: required recovery codes', () => signInSetup('codes')],
   [
     'sign-in: no connection',
     async () => {

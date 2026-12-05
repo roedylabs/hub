@@ -5,7 +5,9 @@
   in the tile), multi-factor (one tile per authenticator app; removing asks
   for password and code inside the tile; the last tile adds one, its setup
   opens in its place), the recovery codes (ten slots; new codes are confirmed
-  in the tile and then shown there once), the signed-in devices (sign out one,
+  in the tile and then shown there once; when the organization requires
+  multi-factor the card says so in a quiet banner with the pill "Required",
+  and the last app's Remove is greyed out), the signed-in devices (sign out one,
   or all others after the confirmation) and the recent activity from the log.
   `?change=password` opens the password's form (the log's help). Flows in
   `#lib/security.svelte.ts`.
@@ -82,6 +84,19 @@
       });
     }
     hadCodes = has;
+  });
+  // An app's removal closed by the page itself (required meanwhile, `409 mfa_required`): its Remove control takes the
+  // focus the closed form had, unless the user moved on already.
+  let removing: string | null = null;
+  $effect(() => {
+    const target = s.totpMode === 'off' ? s.totpTarget : null;
+    const closed = removing;
+    removing = target;
+    if (!closed || target) return;
+    void tick().then(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) document.getElementById(`st-b-rm-${closed}`)?.focus();
+    });
   });
   // Clock for "Last used …", the devices and the activity while the page is open.
   let now = $state(Date.now());
@@ -381,14 +396,19 @@
     tile={mfaOn
       ? { icon: 'ti-shield-check', bg: 'var(--sage)', fg: 'var(--sage-ink)' }
       : { icon: 'ti-shield-off', bg: 'var(--errsoft)', fg: 'var(--errfg)' }}
-    pill={mfaOn
-      ? {
-          label: m.sec_on(),
-          icon: 'ti-circle-check',
-          bg: 'color-mix(in oklab, var(--sage) 18%, var(--surface))',
-          fg: 'var(--okfg)',
-        }
-      : { label: m.sec_off(), icon: 'ti-alert-circle', bg: 'var(--errsoft)', fg: 'var(--errfg)' }}
+    pill={s.mfaRequired
+      ? { label: m.sec_req_pill(), icon: 'ti-lock', bg: 'var(--sunken)', fg: 'var(--mfg)' }
+      : mfaOn
+        ? {
+            label: m.sec_on(),
+            icon: 'ti-circle-check',
+            bg: 'color-mix(in oklab, var(--sage) 18%, var(--surface))',
+            fg: 'var(--okfg)',
+          }
+        : { label: m.sec_off(), icon: 'ti-alert-circle', bg: 'var(--errsoft)', fg: 'var(--errfg)' }}
+    banner={s.mfaRequired
+      ? { tone: 'quiet', icon: 'ti-shield-lock', title: m.sec_req_title(), text: m.sec_req_text(), spaced: true }
+      : null}
     pad="tiles"
     {isMobile}
   >
@@ -406,7 +426,18 @@
         {isMobile}
       >
         {#snippet controls()}
-          {#if !rm}
+          {#if !rm && s.mfaRequired && last}
+            <!-- The organization requires multi-factor: the last app stays (greyed out, its label says why) -->
+            <SettingsButton
+              id="st-b-rm-{a.id}"
+              label={m.sec_req_rm()}
+              tone="tokd"
+              icon="ti-trash"
+              iconOnly
+              disabled
+              {isMobile}
+            />
+          {:else if !rm}
             <SettingsButton
               id="st-b-rm-{a.id}"
               label={m.sec_mfa_rm({ name: a.name })}

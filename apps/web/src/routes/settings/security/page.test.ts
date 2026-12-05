@@ -221,6 +221,44 @@ describe('Security page', () => {
     expect(view.getByRole('status')).toHaveTextContent('Protect your account with a second step');
   });
 
+  it('says when the organization requires multi-factor and keeps the last app', async () => {
+    const me = { password_changed_at: '2026-10-20T12:00:00Z', mfa_required: true };
+    const view = renderPage({ 'GET auth/me': [{ body: me }, { body: me }] });
+    await loaded(view);
+    const card = view.getByRole('heading', { name: 'Multi-factor authentication' }).closest('section') ?? document.body;
+    const note = within(card).getByRole('note');
+    expect(note).toHaveTextContent('Required by your administrator');
+    expect(note).toHaveTextContent('You can add and swap apps, but not remove the last one.');
+    expect(within(card).getByText('Required')).toBeInTheDocument();
+    expect(within(card).queryByText('On')).toBeNull();
+    // The only app's Remove is greyed out and says why; a click opens nothing.
+    const remove = view.getByRole('button', { name: 'The last app can’t be removed: multi-factor is required' });
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(remove);
+    expect(view.queryByLabelText('Current password')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Remove “iPhone”' })).toBeNull();
+    // Adding an app stays possible.
+    expect(within(card).getAllByText('Add authenticator app').length).toBeGreaterThan(0);
+  });
+
+  it('a 409 for the last app closes its removal and gives the greyed-out Remove the focus', async () => {
+    const me = { password_changed_at: '2026-10-20T12:00:00Z' };
+    const view = renderPage({
+      'DELETE auth/totp/devices/t1': [{ status: 409, body: { error: 'mfa_required' } }],
+      'GET auth/me': [{ body: me }, { body: { ...me, mfa_required: true } }],
+    });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Remove “iPhone”' }));
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'One-time code', '123456');
+    const confirm = view.getByRole('button', { name: 'Remove' });
+    confirm.focus();
+    await fireEvent.click(confirm);
+    const remove = await view.findByRole('button', { name: 'The last app can’t be removed: multi-factor is required' });
+    expect(view.queryByLabelText('Current password')).toBeNull();
+    await vi.waitFor(() => expect(remove).toHaveFocus());
+  });
+
   it('generates new recovery codes in their tile', async () => {
     const view = renderPage({
       'POST auth/recovery-codes': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],

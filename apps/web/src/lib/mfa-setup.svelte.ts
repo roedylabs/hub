@@ -1,0 +1,226 @@
+/**
+ * The sign-in's required second step: the organization requires multi-factor
+ * authentication for the account (Administration › Organization › Security)
+ * and it has no authenticator app yet, so the password answered
+ * `totp_setup_required` (the intermediate step in its cookie, no session
+ * yet). Before the hub opens, the sign-in continues on the setup's frame with
+ * the invitation's steps 4 and 5, counted as steps 2 and 3 of three (the
+ * password done):
+ *
+ * - the app: the key from `POST auth/totp/setup` (`{id, secret, uri}`) on
+ *   entering the step, the app's name and the code, confirmed with
+ *   `POST auth/totp/setup/verify` (`{id, name, code}`), which adds the app,
+ *   signs in and answers the recovery codes. "Back" leaves the sign-in for
+ *   the password; an intermediate step that ran out (`login_expired`, also a
+ *   password changed or the account locked meanwhile) does so too, with
+ *   "Sign-in expired".
+ * - the recovery codes, without "Back" (the app is set up and the session
+ *   exists): with the box ticked, Continue loads the account and opens the
+ *   hub or `next` ("Signing in …" until it shows).
+ *
+ * Session of this browser tab (`roedy.hub.mfa.*`): the app's name typed; the
+ * key, the code and the recovery codes live in memory only.
+ *
+ * Design: the "Roedy Hub" design canvas, page "Sign-in", artboards
+ * "Required: authenticator app" and "Required: recovery codes".
+ */
+import { api, failText, isApiError } from '@roedy/ui';
+import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { locales } from '#lib/paraglide/runtime.js';
+import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
+import {
+  TabSession,
+  WizardFlow,
+  type Focus,
+  type ReviewRow,
+  type Step,
+  type WizardCopy,
+  type WizardHooks,
+} from '#lib/wizard.svelte.ts';
+
+/** Longest wait for the answer of `totp/setup` and `totp/setup/verify` (as the invitation's steps). */
+export const SETUP_REQUEST_MS = 15_000;
+
+/** Steps the bars and the overview count: the password (done), the app, the recovery codes. */
+export const SETUP_STEPS = 3;
+
+export interface MfaSetupHooks extends WizardHooks {
+  /** "Back" on the app's step: the sign-in's password step. */
+  leave?: () => void;
+  /** The intermediate step ran out (or no longer applies): the password again, with "Sign-in expired". */
+  expired?: () => void;
+  /**
+   * Continue after the recovery codes: load settings and account, open the hub or `next`; `false` if the account is
+   * not signed in afterwards.
+   */
+  signedIn?: () => Promise<boolean>;
+  /** The app was confirmed after the sign-in was left: the session the server just created no longer applies. */
+  signOut?: () => void;
+}
+
+/** Key in `sessionStorage` (prefix `roedy.hub.mfa.`): the app's name. */
+type SessionKey = 'app';
+export const SESSION_PREFIX = 'roedy.hub.mfa.';
+const SESSION = new TabSession<SessionKey>(SESSION_PREFIX);
+
+/** Heading and intro of both steps in every language (the space the shell keeps above the overview). */
+export function mfaSetupHeads(): StepHead[] {
+  return locales.flatMap((locale) => {
+    const o = { locale };
+    const plain = (text: string): IntroParts => [text, '', ''];
+    return [
+      {
+        title: m.setup_mfa_title({}, o),
+        // Never breaks inside a word: "Authentifizierung" fits one line of the column.
+        cqi: MFA_TITLE_CQI,
+        long: plain(m.login_setup_mfa_intro({}, o)),
+        short: plain(m.setup_mfa_intro_short({}, o)),
+      },
+      {
+        title: m.setup_codes_title({}, o),
+        long: plain(m.setup_codes_intro({}, o)),
+        short: plain(m.setup_codes_intro_short({}, o)),
+      },
+    ];
+  });
+}
+
+export class MfaSetupFlow extends WizardFlow {
+  override readonly copy: WizardCopy = {
+    step: (n) => m.login_setup_step({ n }),
+    stepsLabel: () => m.login_setup_steps_label(),
+    steps: () => [m.setup_step_password(), m.setup_step_mfa(), m.setup_step_codes()],
+    heads: () => mfaSetupHeads(),
+    docTitle: (step) => m.login_setup_doc_title({ step }),
+    // No password or review step here.
+    pwIntro: () => '',
+    pwIntroShort: () => '',
+    mfaIntro: () => m.login_setup_mfa_intro(),
+    mfaIntroShort: () => m.setup_mfa_intro_short(),
+    keyError: () => m.invite_key_error(),
+    reviewIntro: () => '',
+    reviewIntroShort: () => '',
+    nextTitle: () => '',
+    nextText: () => '',
+    finish: () => m.setup_next(),
+    finishing: () => m.login_submitting(),
+  };
+
+  declare readonly hooks: MfaSetupHooks;
+
+  /** `account`: the sign-in's address or name, the account line of the recovery codes' download. */
+  constructor(hooks: MfaSetupHooks = {}, account = '') {
+    super(hooks, SESSION);
+    this.step = 4;
+    this.app = SESSION.read('app') ?? '';
+    this.email = account;
+  }
+
+  override get total(): number {
+    return SETUP_STEPS;
+  }
+
+  /** The app is step 2 of three, the recovery codes step 3. */
+  override shown(step: Step): number {
+    return step - 2;
+  }
+
+  /** "Back" on the app's step only: it leaves the sign-in. */
+  protected override hasBack(step: Step): boolean {
+    return step === 4;
+  }
+
+  override back(): void {
+    if (this.step === 4 && !this.loading) this.hooks.leave?.();
+  }
+
+  override focusOf(step: Step): Focus {
+    return step === 4 ? 'otp' : 'heading';
+  }
+
+  /** Opens the app's step: the key is requested, the focus goes as on entering it. */
+  start(): void {
+    this.go(4);
+  }
+
+  /** The setup has no summary. */
+  override get review(): ReviewRow[] {
+    return [];
+  }
+
+  // ---- Key ----
+
+  /** One key per sign-in step: the cookie says whose. */
+  protected override keyFor(): string {
+    return 'setup';
+  }
+
+  protected override fetchKey(): Promise<{ id: string; secret: string; uri: string }> {
+    return api('POST', 'auth/totp/setup', undefined, { signal: AbortSignal.timeout(SETUP_REQUEST_MS) });
+  }
+
+  /**
+   * Adds the app and signs in: the session exists from here on, the recovery codes come with it. Answered after the
+   * sign-in was left (another view of the page, the page itself): signed out again, nothing created stays behind.
+   */
+  protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
+    const res = await api<{ recovery_codes: string[] }>(
+      'POST',
+      'auth/totp/setup/verify',
+      { id: this.keyNow?.id ?? '', name, code },
+      { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
+    );
+    if (this.gone) this.hooks.signOut?.();
+    return res;
+  }
+
+  // ---- Recovery codes ----
+
+  /** Continue: with the box ticked the hub opens; unticked the error under it. */
+  override submitCodes(): void {
+    if (this.step !== 5 || this.loading) return;
+    if (!this.saved) {
+      this.savedErr = true;
+      this.hooks.fail?.('saved');
+      return;
+    }
+    void this.finish();
+  }
+
+  /**
+   * Loads the account and opens the hub ("Signing in …" stays until it shows). If the account does not load, the step
+   * stays with the error toast; Continue tries again.
+   */
+  override async finish(): Promise<void> {
+    if (this.step !== 5 || this.loading || !this.codes.length) return;
+    this.loading = true;
+    const ok = (await this.hooks.signedIn?.()) ?? true;
+    if (this.gone) return;
+    if (ok) {
+      SESSION.clear();
+      return;
+    }
+    this.loading = false;
+    this.hooks.error?.(m.login_server_error());
+    this.hooks.fail?.();
+  }
+
+  // ---- Answers ----
+
+  /**
+   * No answer: "No connection". The intermediate step ran out or no longer applies (`login_expired`, also after the
+   * password changed or the account was locked): the password again. Anything else `other` (by default a toast).
+   */
+  protected override rejected(error: unknown, other?: () => void): Promise<void> {
+    if (this.offline(error)) return Promise.resolve();
+    if (isApiError(error, 422, 'login_expired') || isApiError(error, 422, 'invalid_credentials')) {
+      this.keyReq++;
+      this.dropKey();
+      this.loading = false;
+      this.hooks.expired?.();
+    } else if (other) other();
+    else this.hooks.error?.(failText(error));
+    return Promise.resolve();
+  }
+}

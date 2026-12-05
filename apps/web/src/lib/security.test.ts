@@ -557,6 +557,49 @@ describe('Authenticator apps', () => {
     await vi.waitFor(() => expect(count(calls, 'auth/totp/devices')).toBe(2));
   });
 
+  it('reads whether the organization requires multi-factor', async () => {
+    const { p } = await loaded();
+    expect(p.mfaRequired).toBe(false);
+    const { p: required } = await loaded({ 'GET auth/me': thrice({ ...ME, mfa_required: true }) });
+    expect(required.mfaRequired).toBe(true);
+  });
+
+  it('keeps the last app when the organization requires multi-factor meanwhile (409)', async () => {
+    const { p, calls } = await loaded(
+      {
+        'DELETE auth/totp/devices/t1': [{ status: 409, body: { error: 'mfa_required' } }],
+        'GET auth/me': [{ body: ME }, { body: { ...ME, mfa_required: true } }],
+      },
+      { ...MFA, devices: [IPHONE] },
+    );
+    expect(p.mfaRequired).toBe(false);
+    p.askRemove('t1');
+    p.setTPw('Secret-123');
+    p.setTCode('123456');
+    await p.confirmTotp();
+    // The prompt closes with the reason; the page loads again and keeps the app.
+    expect([p.totpMode, p.tPw, p.tCode]).toEqual([null, '', '']);
+    expect(p.mfaRequired).toBe(true);
+    expect(ui.toast).toMatchObject({ text: 'The last app can’t be removed: multi-factor is required', error: true });
+    await vi.waitFor(() => expect(count(calls, 'auth/totp/devices')).toBe(2));
+    expect(p.devices).toEqual([IPHONE]);
+    expect(p.mfaRequired).toBe(true);
+  });
+
+  it('closes the last app’s removal when the organization requires multi-factor meanwhile; another app’s stays', async () => {
+    const required = { body: { ...ME, mfa_required: true } };
+    const { p } = await loaded({ 'GET auth/me': [{ body: ME }, required] }, { ...MFA, devices: [IPHONE] });
+    p.askRemove('t1');
+    p.setTPw('Secret-123');
+    await p.load();
+    expect([p.mfaRequired, p.totpMode, p.totpTarget, p.tPw]).toEqual([true, null, null, '']);
+
+    const { p: two } = await loaded({ 'GET auth/me': [{ body: ME }, required] });
+    two.askRemove('t1');
+    await two.load();
+    expect([two.mfaRequired, two.totpMode, two.totpTarget]).toEqual([true, 'off', 't1']);
+  });
+
   it('a late answer neither closes nor locks the prompt opened in the meantime', async () => {
     const answer = later();
     const after: MfaOverview = {

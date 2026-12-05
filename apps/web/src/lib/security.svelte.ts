@@ -7,7 +7,10 @@
  * Whatever changes the sign-in asks for the current password (and a code
  * with an authenticator app) in the page itself; the server checks the
  * password before the code (`api::me::Reauth`). The last app may be removed:
- * multi-factor is then off and the recovery codes are dropped. Changing the
+ * multi-factor is then off and the recovery codes are dropped – not while the
+ * organization requires multi-factor for the account (`auth/me`
+ * `mfa_required`): its Remove is then greyed out, and a 409 `mfa_required`
+ * (required meanwhile) closes the prompt with a toast and loads again. Changing the
  * password ends all other sessions. "Sign out" (a device) goes immediately,
  * "Sign out all others" after a confirmation – the hub's toasts have no undo.
  * Errors without a text of their own show the generic error toast.
@@ -84,6 +87,8 @@ export interface ListedSession {
 /** The part of `GET auth/me` the page reads. */
 interface OwnAccount {
   password_changed_at: string | null;
+  /** The organization requires multi-factor authentication for this account. */
+  mfa_required?: boolean;
 }
 
 /** Started enrolment (`POST auth/totp/devices/enroll`). */
@@ -145,6 +150,8 @@ export class SecurityPage {
   placeSources = $state<PlaceSource[]>([]);
   /** Last password change (`GET auth/me`). */
   changedAt = $state<string | null>(null);
+  /** The organization requires multi-factor authentication for this account (`GET auth/me`): the last app stays. */
+  mfaRequired = $state(false);
   /** Sessions whose sign-out is on its way (hidden). */
   readonly hidden = new SvelteSet<string>();
 
@@ -264,6 +271,9 @@ export class SecurityPage {
       this.sessions = list.sessions;
       this.placeSources = placeSources(list.place_sources);
       this.changedAt = me.password_changed_at ?? null;
+      this.mfaRequired = me.mfa_required === true;
+      // Required meanwhile while the last app's removal is being confirmed: it can no longer be removed.
+      if (this.mfaRequired && this.totpMode === 'off' && this.devices.length === 1) this.cancelTotp();
       this.status = 'ready';
       void this.#loadActivity();
     } catch (error) {
@@ -558,6 +568,14 @@ export class SecurityPage {
       if (isApiError(error, 404)) {
         // Already removed (another tab): reload the list.
         this.cancelTotp();
+        void this.load();
+        return;
+      }
+      if (isApiError(error, 409, 'mfa_required')) {
+        // Required meanwhile (or another app removed in another tab): the last app stays; the page shows why.
+        this.cancelTotp();
+        this.mfaRequired = true;
+        ui.toasts.error(m.sec_req_rm());
         void this.load();
         return;
       }
