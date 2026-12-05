@@ -158,6 +158,7 @@ New:
 | `tls_certificates` | `domain`, `key_enc`, `chain_pem`, `not_before`, `not_after`, `directory`, `created_at` |
 | `stalwart_servers` | Mail's `servers`: `id`, `label`, `base_url` (unique origin), `domains_json`, `oauth_client_id`, `oauth_client_secret_enc`, `reach`, `cors`, `oauth`, `tested_at`, `created_at`; the policy for custom servers in `app_settings.stalwart_policy` |
 | `stalwart_accounts` | Mail's `mail_accounts`: `user_id`, `base_url`, `email`, `account_id`, `username`, `auth_kind` (`oauth`, `token`), `client_id`, `secret_enc`, `access_token_enc`, `access_expires_at`, `session_url`, `session_json`, `state` (`ok`, `needs_sign_in`), `color`, `is_default` (one per user), storage and job times; unique (user, origin, account ID) |
+| `passkeys` | `id`, `user_id`, `credential_id` (unique), `public_key` (COSE), `alg` (ES256, EdDSA, RS256), `sign_count`, `transports`, `aaguid`, `backup_eligible`, `name`, `created_at`, `last_used_at` |
 | `stalwart_sign_ins` | Sign-ins at a server under way: `state_hash`, `user_id`, `session_id`, `server_id`, `base_url`, `client_id`, `account_id` (sign in again), `verifier_enc` (PKCE), `login_hint`, `return_to`, `expires_at` (10 minutes) |
 
 ### New dependencies (to be justified in the PRs)
@@ -181,6 +182,11 @@ No ACME and no X.509 library either (decided on 2026-11-27): the ACME client
 (RFC 8555 with TLS-ALPN-01 from RFC 8737 and ARI from RFC 9773), the ES256
 JWS and the DER of the CSR and of the TLS-ALPN-01 certificate are written in
 `tls` on top of `ring`, `reqwest` and `rustls`.
+
+No WebAuthn library either (decided on 2026-12-05): passkeys (`auth::webauthn`)
+check registrations and assertions on top of `ring` (ES256, Ed25519, RSA with
+its `alloc` feature) with a small CBOR reader (~250 lines); attestation is
+`none`, so no certificate chains or metadata service are needed.
 
 No DNS library either (decided on 2026-11-27): DNS-01's deSEC client
 (`tls::desec`, on `reqwest`) and the TXT queries to the zone's name servers
@@ -216,7 +222,8 @@ password with two steps in the setup's card – the app (`auth/totp/setup`,
 `auth/totp/setup/verify`) and its recovery codes – before the hub opens
 (canvas "Required: authenticator app", "Required: recovery codes"); it can't
 remove its last app (409 `mfa_required`), and `auth/me` says
-`mfa_required`.
+`mfa_required`. A passkey does not count for it: such an account signing in
+with one gets the same two steps.
 The password reset follows the canvas page "Password reset" on the sign-in's
 frame (reset password with the address only; check your inbox with a preview
 of the real reset mail, "Resend" counting down; set a new password with the
@@ -1418,3 +1425,36 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        unchanged. Tests build a small MaxMind DB from the documentation
        ranges (`geoip/test_db.rs`) and download from a fake; nothing goes
        out. docs/ops.md › Places from GeoIP.
+12. [ ] **Passkeys** – a sign-in of its own besides password and
+    authenticator app (decided on 2026-12-05: optional, never instead of
+    them; design in the canvas "Roedy Hub", boards Sign-in and Settings ›
+    Security). One PR each:
+    1. [x] **API** – registration and sign-in, notices, resets.
+       Done: `auth::webauthn` (WebAuthn Level 3 § 7.1 and § 7.2 without a
+       library: discoverable credentials with user verification required,
+       attestation `none`, ES256, EdDSA and RS256; the relying party is the
+       host of `ROEDY_PUBLIC_URL`, the only origin its origin; challenges
+       in memory for five minutes and once; the signature counter has to go
+       up unless it stays 0, set by compare-and-set), table `passkeys` in
+       `0001_init.sql`. Settings › Security: `GET auth/passkeys`, `POST
+       auth/passkeys/options` after password (and code while an app is set
+       up), `POST auth/passkeys` with the browser's answer for this
+       session's challenge, `DELETE auth/passkeys/:id` after password (and
+       code); the name defaults to the password manager known by its AAGUID
+       or the device. Sign-in: `POST auth/passkey/options` (no address, no
+       `allowCredentials`; 30 per IP, then one every 20 s) and `POST
+       auth/passkey`, a full sign-in without code (`auth.login` with
+       `method: passkey`, `auth_time` as with password and code; where the
+       organization requires multi-factor and the account has no app yet,
+       `totp_setup_required` as after the password); unknown
+       passkeys `passkey_unknown`, failed checks `passkey_invalid`, both
+       counting towards the sign-in limit per IP, a known passkey's failure
+       logged (`auth.login_failed`, reason `passkey`). Security notice
+       `security_passkey` (added, removed) by mail and at the bell; audit
+       `auth.passkey_add`, `auth.passkey_remove`. "Reset second factor" and
+       `roedy-hub reset-admin` remove the passkeys too; a password change or
+       reset keeps them. No new dependency (`ring`'s `alloc` feature).
+    2. [ ] **Settings › Security** – the passkeys area: list, add, remove.
+    3. [ ] **Sign-in** – "Sign in with a passkey" and the browser's autofill
+       (conditional mediation) on the sign-in page and the fresh sign-in;
+       end-to-end tests with a virtual authenticator.

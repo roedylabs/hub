@@ -15,14 +15,14 @@ Device: {{ v.device }}
 
 {% if t.first_app -%}
 {% if t.sole_admin -%}
-Wasn’t this you? Then someone knows your password and has set up their own app. You’re the only administrator, so no one in {{ f.app }} can suspend your account. Set a new password right away with “Forgot password” – this signs out the other person’s device – and ask the server operator to reset your access with the command roedy-hub reset-admin. This sets a new password and removes all authenticator apps.
+Wasn’t this you? Then someone knows your password and has set up their own app. You’re the only administrator, so no one in {{ f.app }} can suspend your account. Set a new password right away with “Forgot password” – this signs out the other person’s device – and ask the server operator to reset your access with the command roedy-hub reset-admin. This sets a new password and removes all authenticator apps and passkeys.
 {%- else -%}
-Wasn’t this you? Then someone knows your password and has set up their own app. Contact your administrator right away: they can suspend your account – which also signs out the other person’s device – and reset multi-factor authentication. Also use “Forgot password” to set a new password. Until your administrator resets it, signing in requires a code from the other person’s app.
+Wasn’t this you? Then someone knows your password and has set up their own app. Contact your administrator right away: they can suspend your account – which also signs out the other person’s device – and reset multi-factor authentication and passkeys. Also use “Forgot password” to set a new password. Until your administrator resets it, signing in with your password requires a code from the other person’s app.
 {%- endif %}
 
 Reset password:
 {%- else -%}
-Wasn’t this you? Remove the app, change your password, and sign out all other devices:
+Wasn’t this you? Remove the app and any passkeys you don’t recognize, change your password, and sign out all other devices:
 {%- endif %}
 {{ v.link }}
 

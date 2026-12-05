@@ -9,7 +9,7 @@ Time: Today, 15:57
 Device: Safari on iPhone
 IP address: 198.51.x.x
 
-Wasn’t this you? Then someone knows your password and has set up their own app. Contact your administrator right away: they can suspend your account – which also signs out the other person’s device – and reset multi-factor authentication. Also use “Forgot password” to set a new password. Until your administrator resets it, signing in requires a code from the other person’s app.
+Wasn’t this you? Then someone knows your password and has set up their own app. Contact your administrator right away: they can suspend your account – which also signs out the other person’s device – and reset multi-factor authentication and passkeys. Also use “Forgot password” to set a new password. Until your administrator resets it, signing in with your password requires a code from the other person’s app.
 
 Reset password:
 https://hub.example.com/login/forgot
