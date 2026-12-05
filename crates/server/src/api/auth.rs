@@ -317,12 +317,14 @@ enum Method {
     Setup(Setup),
 }
 
-/// The setup step's started key, the app's name and its checked code.
+/// The setup step's started key, the app's name and its checked code; the
+/// passkey the sign-in began with, if so.
 struct Setup {
     secrets: Arc<SecretKey>,
     device_id: String,
     name: Option<String>,
     code: String,
+    passkey: Option<String>,
 }
 
 impl Method {
@@ -416,6 +418,10 @@ fn start_session(
         }
         // An app was added meanwhile (another tab): sign in with its code.
         Method::Setup(_) if mfa => return Ok(Started::Expired),
+        // The passkey that began the sign-in was removed meanwhile.
+        Method::Setup(Setup {
+            passkey: Some(id), ..
+        }) if passkeys::name(&tx, user_id, id)?.is_none() => return Ok(Started::Expired),
         Method::Setup(setup) => {
             let confirmed = totp::confirm(
                 &tx,
@@ -579,6 +585,10 @@ async fn sign_in(
                 remember: persistent,
                 password_changed_at: checked_at.clone(),
                 setup: matches!(started, Started::Setup),
+                passkey: match &method {
+                    Method::Passkey { id, .. } => Some(id.clone()),
+                    _ => None,
+                },
             })?),
             _ => None,
         };
@@ -804,6 +814,7 @@ async fn passkey_step(
     };
     // Used up whatever follows; only a sign-in's challenge applies.
     if state.ceremonies.take(assertion.client.challenge()) != Some(Ceremony::SignIn) {
+        ip_attempt.count();
         return Err(super::passkeys::passkey_invalid());
     }
     let credential_id = assertion.credential_id.clone();
@@ -1153,6 +1164,7 @@ async fn setup_verify(
                 device_id: body.id,
                 name,
                 code,
+                passkey: claimed.0.challenge().passkey.clone(),
             });
             complete(&state, &headers, ip, previous, claimed, method).await
         }
@@ -1358,6 +1370,7 @@ mod tests {
                 remember: true,
                 password_changed_at: now.clone(),
                 setup: false,
+                passkey: None,
             })
             .unwrap();
         let pair = cookie.to_str().unwrap().split(';').next().unwrap();

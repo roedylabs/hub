@@ -151,7 +151,9 @@ impl<'a> Reader<'a> {
             }
             4 => {
                 let n = self.length(info)?;
-                let mut items = Vec::with_capacity(n);
+                // Grows with the items read: the declared count is the
+                // sender's claim.
+                let mut items = Vec::new();
                 for _ in 0..n {
                     items.push(self.item(depth + 1)?);
                 }
@@ -159,7 +161,7 @@ impl<'a> Reader<'a> {
             }
             5 => {
                 let n = self.length(info)?;
-                let mut entries = Vec::with_capacity(n);
+                let mut entries = Vec::new();
                 for _ in 0..n {
                     let key = self.item(depth + 1)?;
                     let value = self.item(depth + 1)?;

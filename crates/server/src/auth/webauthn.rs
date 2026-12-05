@@ -307,6 +307,27 @@ impl<'a> AuthData<'a> {
     }
 }
 
+/// Whether `ring`'s `RSA_PKCS1_2048_8192_SHA256` can check signatures of the
+/// key: a modulus of 2048 to 8192 bits and an odd exponent from 3 to
+/// 2³³ − 1 (big-endian, leading zeros allowed).
+fn rsa_usable(n: &[u8], e: &[u8]) -> bool {
+    fn significant(bytes: &[u8]) -> &[u8] {
+        let start = bytes.iter().position(|b| *b != 0).unwrap_or(bytes.len());
+        &bytes[start..]
+    }
+    let bits = |bytes: &[u8]| {
+        bytes.first().map_or(0, |top| {
+            (bytes.len() - 1) * 8 + (8 - top.leading_zeros() as usize)
+        })
+    };
+    let (n, e) = (significant(n), significant(e));
+    let exponent = e
+        .iter()
+        .take(8)
+        .fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
+    (2048..=8192).contains(&bits(n)) && bits(e) <= 33 && exponent >= 3 && exponent % 2 == 1
+}
+
 /// A public key in one of the three supported forms.
 enum PublicKey<'a> {
     Es256 { point: [u8; 65] },
@@ -343,8 +364,10 @@ impl<'a> PublicKey<'a> {
                 _ => return Err(Rejected::Malformed),
             },
             // kty RSA, n and e.
+            // kty RSA, n and e – only a key the check at sign-in accepts.
             (Some(3), RS256) => match (bytes(-1), bytes(-2)) {
-                (Some(n), Some(e)) => Self::Rs256 { n, e },
+                (Some(n), Some(e)) if rsa_usable(n, e) => Self::Rs256 { n, e },
+                (Some(_), Some(_)) => return Err(Rejected::Unsupported),
                 _ => return Err(Rejected::Malformed),
             },
             _ => return Err(Rejected::Unsupported),
@@ -554,19 +577,16 @@ impl AssertionJson {
 }
 
 impl Assertion {
-    /// § 7.2 with the stored passkey: the user handle, if the authenticator
-    /// sends one, names the passkey's account.
+    /// § 7.2 with the stored passkey: the user handle names the passkey's
+    /// account. The options name no passkeys (`allowCredentials` empty), so
+    /// it is required (§ 7.2 step 6).
     pub fn check(
         &self,
         rp: &RelyingParty,
         user_id: &str,
         stored: &Stored<'_>,
     ) -> Result<u32, Rejected> {
-        if self
-            .user_handle
-            .as_ref()
-            .is_some_and(|handle| handle != user_id.as_bytes())
-        {
+        if self.user_handle.as_deref() != Some(user_id.as_bytes()) {
             return Err(Rejected::Context);
         }
         authenticate(
@@ -612,13 +632,14 @@ pub fn provider(aaguid: &[u8; 16]) -> Option<&'static str> {
 /// What a challenge was issued for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ceremony {
-    /// "Add passkey" in this session, after the password (and code, if
-    /// `with_code`) were checked at `password_changed_at`.
+    /// "Add passkey" in this session, after the password (and with an
+    /// authenticator app a code) were checked at `password_changed_at`;
+    /// `apps`: the user's confirmed apps (IDs) as of before the check.
     Register {
         user_id: String,
         session_id: String,
         password_changed_at: String,
-        with_code: bool,
+        apps: Vec<String>,
     },
     /// A sign-in with any passkey.
     SignIn,
@@ -1019,6 +1040,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn rsa_keys_are_those_the_sign_in_check_accepts() {
+        let n = |len: usize, top: u8| [&[top][..], &vec![0xff; len - 1]].concat();
+        let f4 = [1, 0, 1];
+        assert!(rsa_usable(&n(256, 0x80), &f4));
+        assert!(rsa_usable(&n(1024, 0xff), &[3]));
+        // Leading zeros do not count.
+        assert!(rsa_usable(
+            &[&[0, 0][..], &n(256, 0x80)].concat(),
+            &[0, 1, 0, 1]
+        ));
+        // 1024, 2047 and 8193 bits.
+        assert!(!rsa_usable(&n(128, 0xff), &f4));
+        assert!(!rsa_usable(&n(256, 0x7f), &f4));
+        assert!(!rsa_usable(&n(1025, 0x01), &f4));
+        assert!(!rsa_usable(&[], &f4));
+        // Exponent: odd, from 3 to 2^33 - 1.
+        assert!(rsa_usable(&n(256, 0x80), &[1, 0xff, 0xff, 0xff, 0xff]));
+        assert!(!rsa_usable(&n(256, 0x80), &[2, 0, 0, 0, 1]));
+        assert!(!rsa_usable(&n(256, 0x80), &[1]));
+        assert!(!rsa_usable(&n(256, 0x80), &[1, 0, 0]));
+        assert!(!rsa_usable(&n(256, 0x80), &[]));
+    }
+
+    #[test]
     fn refuses_unsupported_keys_and_broken_registrations() {
         let rp = rp();
         let auth = Authenticator::new(ES256);
@@ -1138,6 +1183,10 @@ pub(crate) mod tests {
         assert_eq!(decoded.check(&rp, "01USER", &stored), Ok(0));
         let other = assertion(b"01OTHER").decode().unwrap();
         assert_eq!(other.check(&rp, "01USER", &stored), Err(Rejected::Context));
+        // Without a user handle: the options named no passkey, so it is required.
+        let mut none = assertion(b"01USER").decode().unwrap();
+        none.user_handle = None;
+        assert_eq!(none.check(&rp, "01USER", &stored), Err(Rejected::Context));
     }
 
     #[test]
@@ -1167,7 +1216,7 @@ pub(crate) mod tests {
             user_id: "u1".into(),
             session_id: "s1".into(),
             password_changed_at: "t".into(),
-            with_code: false,
+            apps: Vec::new(),
         };
         let mine = store.start_at(register, now).unwrap().unwrap();
         store.discard_user("u1");

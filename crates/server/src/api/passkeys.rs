@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 
 use super::{
     ApiError, FieldErrors, JsonBody, auth,
-    me::{Guard, Reauth, check_code, check_current_password, mfa_enabled},
+    me::{Guard, Reauth, check_code, check_current_password},
     mfa::check_name,
 };
 use crate::{
@@ -96,29 +96,65 @@ struct VerifyBody {
 }
 
 /// Password and, with multi-factor on, a code of one of the user's apps;
-/// with the state of the check, and whether a code was checked.
+/// with the state of the check and the user's confirmed apps (IDs) as of
+/// before it, for [`second_factor`].
 async fn verify(
     state: &AppState,
     user: &AuthUser,
     body: VerifyBody,
-) -> Result<(Guard, bool), ApiError> {
-    let mfa = mfa_enabled(state, user).await?;
+) -> Result<(Guard, Vec<String>), ApiError> {
+    let id = user.id.clone();
+    let apps = db::call(&state.db, move |conn| confirmed_apps(conn, &id)).await?;
     let mut errors = FieldErrors::default();
     check_current_password(&mut errors, "password", &body.password);
-    let code = check_code(&mut errors, mfa, body.code.as_deref());
+    let code = check_code(&mut errors, !apps.is_empty(), body.code.as_deref());
     if !errors.is_empty() {
         return Err(errors.into_error());
     }
     let reauth = Reauth::password(state, user, &body.password).await?;
-    Ok(match code {
-        Some(code) => (reauth.totp(state, user, code, body.code_app).await?, true),
-        None => (reauth.guard(), false),
-    })
+    let guard = match code {
+        Some(code) => reauth.totp(state, user, code, body.code_app).await?,
+        None => reauth.guard(),
+    };
+    Ok((guard, apps))
 }
 
-/// An app confirmed after a check without code: the change needs its code.
-fn code_now_required(conn: &Connection, user_id: &str, with_code: bool) -> rusqlite::Result<bool> {
-    Ok(!with_code && totp_devices::has_confirmed(conn, user_id)?)
+fn confirmed_apps(conn: &Connection, user_id: &str) -> anyhow::Result<Vec<String>> {
+    Ok(totp_devices::list(conn, user_id)?
+        .into_iter()
+        .map(|device| device.id)
+        .collect())
+}
+
+/// How the user's authenticator apps compare with `apps`, those before the
+/// check.
+#[derive(Debug, PartialEq)]
+enum SecondFactor {
+    /// One of them is still set up, or there were and are none.
+    Unchanged,
+    /// Only apps the check did not know: one added after a check without
+    /// code, or the second factor reset and a new app set up – a code from
+    /// it was not part of the check.
+    CodeRequired,
+    /// None any more (removed, or the second factor reset).
+    Removed,
+}
+
+fn second_factor(
+    conn: &Connection,
+    user_id: &str,
+    apps: &[String],
+) -> anyhow::Result<SecondFactor> {
+    let now = confirmed_apps(conn, user_id)?;
+    Ok(if now.iter().any(|id| apps.contains(id)) {
+        SecondFactor::Unchanged
+    } else if !now.is_empty() {
+        SecondFactor::CodeRequired
+    } else if apps.is_empty() {
+        SecondFactor::Unchanged
+    } else {
+        SecondFactor::Removed
+    })
 }
 
 fn code_required() -> ApiError {
@@ -134,14 +170,14 @@ async fn options(
     CurrentUser(user): CurrentUser,
     JsonBody(body): JsonBody<VerifyBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let (guard, with_code) = verify(&state, &user, body).await?;
+    let (guard, apps) = verify(&state, &user, body).await?;
     let challenge = state
         .ceremonies
         .start(Ceremony::Register {
             user_id: user.id.clone(),
             session_id: user.session_id.clone(),
             password_changed_at: guard.password_changed_at().to_owned(),
-            with_code,
+            apps,
         })?
         .ok_or(ApiError::Busy)?;
     let id = user.id.clone();
@@ -215,14 +251,14 @@ async fn add(
         .check(&state.relying_party)
         .map_err(|_| passkey_invalid())?;
     // The challenge is used up either way.
-    let (guard, with_code) = match state.ceremonies.take(answer.client.challenge()) {
+    let (guard, apps) = match state.ceremonies.take(answer.client.challenge()) {
         Some(Ceremony::Register {
             user_id,
             session_id,
             password_changed_at,
-            with_code,
+            apps,
         }) if user_id == user.id && session_id == user.session_id => {
-            (Guard::at(&password_changed_at), with_code)
+            (Guard::at(&password_changed_at), apps)
         }
         _ => return Err(passkey_invalid()),
     };
@@ -234,8 +270,12 @@ async fn add(
         if let Err(stale) = guard.check(&tx, &user)? {
             return Ok(Err(stale.into()));
         }
-        if code_now_required(&tx, &user.id, with_code)? {
-            return Ok(Err(code_required()));
+        // A reset of the second factor since the check ends its
+        // authorization, also if a new app is set up by now.
+        match second_factor(&tx, &user.id, &apps)? {
+            SecondFactor::Unchanged => {}
+            SecondFactor::CodeRequired => return Ok(Err(code_required())),
+            SecondFactor::Removed => return Ok(Err(passkey_invalid())),
         }
         let new = &answer.registration;
         if passkeys::by_credential_id(&tx, &new.credential_id)?.is_some() {
@@ -316,7 +356,7 @@ async fn remove(
     if !exists {
         return Err(ApiError::NotFound);
     }
-    let (guard, with_code) = verify(&state, &user, body).await?;
+    let (guard, apps) = verify(&state, &user, body).await?;
     let origin = auth::origin(&state, &headers, ip);
     let worker = state.clone();
     let result = db::call(&state.db, move |conn| {
@@ -324,7 +364,8 @@ async fn remove(
         if let Err(stale) = guard.check(&tx, &user)? {
             return Ok(Err(stale.into()));
         }
-        if code_now_required(&tx, &user.id, with_code)? {
+        // Without apps now, removing a passkey needs no code.
+        if second_factor(&tx, &user.id, &apps)? == SecondFactor::CodeRequired {
             return Ok(Err(code_required()));
         }
         let Some(name) = passkeys::delete(&tx, &user.id, &id)? else {
@@ -356,6 +397,32 @@ async fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::repo::users::{
+        Role,
+        tests::{add, conn},
+    };
+
+    #[test]
+    fn a_check_applies_while_one_of_its_apps_remains() {
+        let conn = conn();
+        let user = add(&conn, "max@example.com", Role::User);
+        let state = |apps: &[&str]| {
+            let apps: Vec<String> = apps.iter().map(|a| (*a).to_owned()).collect();
+            second_factor(&conn, &user, &apps).unwrap()
+        };
+        assert_eq!(state(&[]), SecondFactor::Unchanged);
+        totp_devices::insert_confirmed(&conn, "a1", &user, "Phone", b"s", 0).unwrap();
+        // Set up after a check without code.
+        assert_eq!(state(&[]), SecondFactor::CodeRequired);
+        assert_eq!(state(&["a1"]), SecondFactor::Unchanged);
+        totp_devices::insert_confirmed(&conn, "a2", &user, "Tablet", b"s", 0).unwrap();
+        assert_eq!(state(&["a1"]), SecondFactor::Unchanged);
+        // Reset, then a new app: the check knew none of them.
+        totp_devices::delete_all(&conn, &user).unwrap();
+        assert_eq!(state(&["a1", "a2"]), SecondFactor::Removed);
+        totp_devices::insert_confirmed(&conn, "a3", &user, "Phone", b"s", 0).unwrap();
+        assert_eq!(state(&["a1", "a2"]), SecondFactor::CodeRequired);
+    }
 
     #[test]
     fn default_names_follow_the_provider_or_device() {

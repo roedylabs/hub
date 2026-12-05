@@ -17,7 +17,10 @@ use roedy_hub_server::{
         policy::{self, MfaRequired},
         session,
     },
-    db::{self, repo::users::Role},
+    db::{
+        self,
+        repo::{passkeys, users::Role},
+    },
 };
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -414,28 +417,57 @@ async fn challenges_serve_only_their_purpose() {
 #[tokio::test]
 async fn a_passkey_does_not_count_where_an_app_is_required() {
     let env = env().await;
-    env.add_user("max@example.com", Role::User).await;
-    let session = env.session_for("max@example.com").await;
-    let mut auth = Authenticator::new();
-    add(&env, &session, &mut auth, json!({ "password": PASSWORD })).await;
+    let mut accounts = Vec::new();
+    for (login, removed) in [("max@example.com", false), ("eva@example.com", true)] {
+        let id = env.add_user(login, Role::User).await;
+        let session = env.session_for(login).await;
+        let mut auth = Authenticator::new();
+        auth.credential_id = format!("passkey-of-{login}").into_bytes();
+        add(&env, &session, &mut auth, json!({ "password": PASSWORD })).await;
+        accounts.push((id, auth, removed));
+    }
     db::call(&env.state.db, |c| policy::store(c, MfaRequired::All))
         .await
         .unwrap();
-
-    // As after the password: set up the app first, no session yet.
-    let options = sign_in_options(&env).await;
-    let reply = sign_in(&env, &auth.get(&options)).await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(reply.json(), json!({ "status": "totp_setup_required" }));
-    assert!(reply.cookie(session::COOKIE).is_none());
-    let step = reply.cookie(challenge::COOKIE).unwrap();
-    let key = env
-        .request(
-            Method::POST,
-            "/auth/totp/setup",
-            None,
-            &[(challenge::COOKIE, &step)],
+    // As after the password: set up the app first, no session yet. The
+    // setup completes only while the passkey still exists.
+    for (id, mut auth, removed) in accounts {
+        let options = sign_in_options(&env).await;
+        let reply = sign_in(&env, &auth.get(&options)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(reply.json(), json!({ "status": "totp_setup_required" }));
+        assert!(reply.cookie(session::COOKIE).is_none());
+        let step = reply.cookie(challenge::COOKIE).unwrap();
+        let post = |path: &'static str, body: Option<Value>| {
+            let step = step.clone();
+            let env = &env;
+            async move {
+                env.request(Method::POST, path, body, &[(challenge::COOKIE, &step)])
+                    .await
+            }
+        };
+        let key = post("/auth/totp/setup", None).await;
+        assert_eq!(key.status, StatusCode::OK, "{}", key.body);
+        let device = key.json()["id"].as_str().unwrap().to_owned();
+        let secret = totp_rs::Secret::try_from_base32(key.json()["secret"].as_str().unwrap())
+            .unwrap()
+            .to_vec();
+        if removed {
+            db::call(&env.state.db, move |c| Ok(passkeys::delete_all(c, &id)?))
+                .await
+                .unwrap();
+        }
+        let reply = post(
+            "/auth/totp/setup/verify",
+            Some(json!({ "id": device, "code": code(&secret, 0) })),
         )
         .await;
-    assert_eq!(key.status, StatusCode::OK, "{}", key.body);
+        if removed {
+            assert_eq!(reply.error(), "login_expired", "{}", reply.body);
+            assert!(reply.cookie(session::COOKIE).is_none());
+        } else {
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+            assert!(reply.cookie(session::COOKIE).is_some());
+        }
+    }
 }
