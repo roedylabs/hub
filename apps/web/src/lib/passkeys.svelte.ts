@@ -18,7 +18,10 @@
  * replaces them nor turns multi-factor on. There is no renaming.
  *
  * Request sequencing as for the apps (`#lib/security.svelte.ts`): answers to a
- * form closed or opened again in the meantime only update the list.
+ * form closed or opened again in the meantime only update the list. Of
+ * several changes in flight (a form closed while its request runs, then
+ * another change) only the answer of the latest one sets the list; an older
+ * one loads the page again, as its list may miss a later change.
  */
 import { SvelteSet } from 'svelte/reactivity';
 import { api, fieldsOf, isApiError, ui } from '@roedy/ui';
@@ -72,6 +75,8 @@ export interface PasskeyHost {
 
 /** "Create passkey": the focus goes back there when the browser's dialog is closed. */
 export const CREATE_ID = 'st-b-pkcreate';
+/** "Add passkey": the focus goes back there when the form closes. */
+export const ADD_ID = 'st-b-pkadd';
 
 export class Passkeys {
   list = $state<Passkey[]>([]);
@@ -102,6 +107,10 @@ export class Passkeys {
   /** Counts the add forms opened and closed: a late answer touches only the form it was sent from. */
   #form = 0;
   #rmForm = 0;
+  /** Counts the changes in password and code (and the forms): options asked for with older inputs are not kept. */
+  #inputs = 0;
+  /** Counts the adds and removals sent: only the latest one's answer sets the list. */
+  #changes = 0;
   /** Ends the browser's dialog when the form closes or the page is left. */
   #abort: AbortController | null = null;
   /**
@@ -138,6 +147,7 @@ export class Passkeys {
     this.#abort = null;
     this.open = false;
     this.busy = false;
+    this.#inputs++;
     this.#options = null;
     this.name = this.pw = this.code = '';
     this.err = {};
@@ -152,6 +162,7 @@ export class Passkeys {
 
   setPw(value: string): void {
     this.pw = value;
+    this.#inputs++;
     this.#options = null;
     this.msg = null;
     if (this.err.pw) this.err = { ...this.err, pw: undefined };
@@ -159,6 +170,7 @@ export class Passkeys {
 
   setCode(value: string): void {
     this.code = formatOtp(value);
+    this.#inputs++;
     this.#options = null;
     this.msg = null;
     if (this.err.code) this.err = { ...this.err, code: undefined };
@@ -192,12 +204,15 @@ export class Passkeys {
       if (form !== this.#form || this.#disposed) return;
       // The challenge is used up by the answer, whatever the server says.
       this.#options = null;
+      const change = ++this.#changes;
       const res = await api<PasskeyList>('POST', 'auth/passkeys', { credential, name });
       if (this.#disposed) return;
-      this.list = res.passkeys;
+      this.#applyList(res, change);
       if (res.id) this.fresh.add(res.id);
-      this.#host.changed();
-      if (form === this.#form) this.cancelAdd();
+      if (form === this.#form) {
+        this.cancelAdd();
+        this.#host.focus(ADD_ID);
+      }
       const added = res.passkeys.find((p) => p.id === res.id)?.name ?? name;
       ui.toasts.show(m.pk_done({ name: added }), 'ti-lock-check');
     } catch (error) {
@@ -216,14 +231,28 @@ export class Passkeys {
     const kept = this.#options;
     if (kept && Date.now() < kept.until) return kept.publicKey;
     this.#options = null;
+    const form = this.#form;
+    const inputs = this.#inputs;
+    // The challenge may be up to the request's duration older than its answer.
+    const sent = Date.now();
     const { publicKey } = await api<{ publicKey: PublicKeyCredentialCreationOptionsJSON }>(
       'POST',
       'auth/passkeys/options',
       { password: this.pw, ...(mfa ? { code: this.code, ...this.#host.codeAppBody() } : {}) },
     );
-    // A margin before the server's timeout (five minutes), for the browser's dialog.
-    this.#options = { publicKey, until: Date.now() + (publicKey.timeout ?? 300_000) - 60_000 };
+    // Kept only for the inputs they were asked with; a margin before the server's timeout (five minutes), for the
+    // browser's dialog.
+    if (form === this.#form && inputs === this.#inputs) {
+      this.#options = { publicKey, until: sent + (publicKey.timeout ?? 300_000) - 60_000 };
+    }
     return publicKey;
+  }
+
+  /** The list after a change confirmed by the server; a later change sent in the meantime: the page loads again. */
+  #applyList(res: PasskeyList, change: number): void {
+    this.#host.changed();
+    if (change === this.#changes) this.list = res.passkeys;
+    else this.#host.reload();
   }
 
   #addFailed(error: unknown, mfa: boolean, appName: string): void {
@@ -326,15 +355,15 @@ export class Passkeys {
     const form = this.#rmForm;
     const appName = this.#host.codeAppName();
     this.rmBusy = true;
+    const change = ++this.#changes;
     try {
       const res = await api<PasskeyList>('DELETE', `auth/passkeys/${encodeURIComponent(target.id)}`, {
         password: this.rmPw,
         ...(mfa ? { code: this.rmCode, ...this.#host.codeAppBody() } : {}),
       });
       if (this.#disposed) return;
-      this.list = res.passkeys;
+      this.#applyList(res, change);
       this.fresh.delete(target.id);
-      this.#host.changed();
       if (form === this.#rmForm) this.cancelRemove();
       ui.toasts.show(m.pk_rm_done({ name: target.name }), 'ti-trash');
     } catch (error) {

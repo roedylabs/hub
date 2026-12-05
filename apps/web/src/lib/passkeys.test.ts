@@ -4,7 +4,7 @@ import { ui } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { CREDENTIAL, stubWebAuthn, unstubWebAuthn } from '#lib/test/webauthn.ts';
-import { CREATE_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
+import { ADD_ID, CREATE_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
 import { SecurityPage, type MfaOverview } from '#lib/security.svelte.ts';
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
@@ -106,12 +106,13 @@ describe('Adding', () => {
   it('confirms with password and code, asks the browser and stores the answer', async () => {
     const { create } = stubWebAuthn();
     const added = key('k3', { name: 'Laptop', provider: null });
-    const { pk, calls } = await loaded({
+    const { pk, calls, focus } = await loaded({
       'POST auth/passkeys/options': [{ body: OPTIONS }],
       'POST auth/passkeys': [{ body: { passkeys: [PIXEL, added], id: 'k3' } }],
     });
     fill(pk);
     await pk.add();
+    expect(focus).toHaveBeenCalledWith(ADD_ID);
     expect(sent(calls)).toEqual([
       { call: 'POST auth/passkeys/options', body: { password: 'Secret-123', code: '123456', code_app: 't1' } },
       { call: 'POST auth/passkeys', body: { credential: CREDENTIAL, name: 'Laptop' } },
@@ -170,6 +171,64 @@ describe('Adding', () => {
     pk.setCode('654321');
     await pk.add();
     expect(sent(calls).map((c) => c.call)).toEqual(Array(3).fill('POST auth/passkeys/options'));
+  });
+
+  it('counts the kept options’ time from the request, not from its answer', async () => {
+    stubWebAuthn({ error: 'NotAllowedError' });
+    let answer: (() => void) | undefined;
+    const { pk, calls } = await loaded({
+      'POST auth/passkeys/options': [
+        () => new Promise((resolve) => (answer = () => resolve({ body: OPTIONS }))),
+        { body: OPTIONS },
+      ],
+    });
+    fill(pk);
+    const first = pk.add();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    // A slow answer: two minutes of the challenge's five are gone.
+    vi.setSystemTime(NOW + 2 * 60_000);
+    answer?.();
+    await first;
+    vi.setSystemTime(NOW + 4 * 60_000 + 1);
+    await pk.add();
+    expect(sent(calls).map((c) => c.call)).toEqual(Array(2).fill('POST auth/passkeys/options'));
+  });
+
+  it('keeps no options from an answer to a form closed or inputs changed in the meantime', async () => {
+    stubWebAuthn({ error: 'NotAllowedError' });
+    const answers: (() => void)[] = [];
+    const { pk, calls } = await loaded({
+      'POST auth/passkeys/options': [
+        () => new Promise((resolve) => answers.push(() => resolve({ body: OPTIONS }))),
+        { body: OPTIONS },
+        () => new Promise((resolve) => answers.push(() => resolve({ body: OPTIONS }))),
+        { body: OPTIONS },
+      ],
+    });
+    // Closed and opened again: the next try checks the new password.
+    fill(pk);
+    const closed = pk.add();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    pk.cancelAdd();
+    fill(pk);
+    pk.setPw('Other-123');
+    answers[0]?.();
+    await closed;
+    await pk.add();
+    // The password changed while the request ran: the options are not kept for it.
+    pk.setPw('Third-123');
+    const changed = pk.add();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    pk.setPw('Fourth-123');
+    answers[1]?.();
+    await changed;
+    await pk.add();
+    expect(sent(calls).map((c) => (c.body as { password: string }).password)).toEqual([
+      'Secret-123',
+      'Other-123',
+      'Third-123',
+      'Fourth-123',
+    ]);
   });
 
   it('says so when the authenticator holds one of the account’s passkeys already', async () => {
@@ -309,6 +368,41 @@ describe('Removing', () => {
     expect(pk.rm).toBeNull();
     await vi.waitFor(() => expect(pk.list).toEqual([]));
     expect(sent(calls)[1]).toEqual({ call: 'DELETE auth/passkeys/k1', body: { password: 'Secret-123' } });
+  });
+
+  it('loads the list again when an earlier change answers after a later one', async () => {
+    let answer: (() => void) | undefined;
+    const { pk, calls } = await loaded(
+      {
+        'DELETE auth/passkeys/k1': [
+          () => new Promise((resolve) => (answer = () => resolve({ body: { passkeys: [LAPTOP] } }))),
+        ],
+        'DELETE auth/passkeys/k2': [{ body: { passkeys: [] } }],
+        'GET auth/passkeys': thrice({ passkeys: [PIXEL, LAPTOP] }).map((r, i) =>
+          i === 0 ? r : { body: { passkeys: [] } },
+        ),
+      },
+      NO_MFA,
+      [PIXEL, LAPTOP],
+    );
+    pk.askRemove('k1');
+    pk.setRmPw('Secret-123');
+    const first = pk.remove();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    // The form is closed, its request still runs; then the other passkey is removed.
+    pk.cancelRemove();
+    pk.askRemove('k2');
+    pk.setRmPw('Secret-123');
+    await pk.remove();
+    expect(pk.list).toEqual([]);
+    // The older answer still lists the other passkey: the page loads again instead.
+    answer?.();
+    await first;
+    expect(pk.list).toEqual([]);
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.path === 'auth/passkeys' && c.method === 'GET')).toHaveLength(2),
+    );
+    expect(pk.list).toEqual([]);
   });
 
   it('closes the other form', async () => {

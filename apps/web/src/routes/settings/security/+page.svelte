@@ -35,10 +35,11 @@
   } from '@roedy/ui';
   import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
   import { loginHref } from '#lib/next.ts';
+  import { dayNumber } from '#lib/audit-time.ts';
   import { logTime, shown } from '#lib/own-log.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { PW_RULES } from '#lib/password.ts';
-  import { CREATE_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
+  import { ADD_ID, CREATE_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
   import { MAX_APP_NAME, SecurityPage, securityDate } from '#lib/security.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -114,7 +115,9 @@
   const pk = $derived(s.passkeys);
   const pkUsed = (p: Passkey) => {
     if (!p.last_used_at) return m.pk_unused();
-    const n = days(p.last_used_at);
+    // Calendar days in the chosen time zone: "Used today" and "yesterday" are dates.
+    const time = { tz: prefs.values.time_zone, lang: prefs.lang };
+    const n = Math.max(0, dayNumber(now, time) - dayNumber(Date.parse(p.last_used_at), time));
     return n < 1 ? m.pk_used0() : n === 1 ? m.pk_used1() : m.pk_usedn({ n });
   };
   const codeApps = $derived(s.devices.map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
@@ -758,7 +761,15 @@
           </div>
           {#if pk.msg}<span class="msg" role="alert"><Icon name="ti-x" />{pk.msg}</span>{/if}
           <div class="btns">
-            <SettingsButton label={m.sec_cancel()} tone="ghost" {isMobile} onclick={() => pk.cancelAdd()} />
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                pk.cancelAdd();
+                focusSoon(ADD_ID);
+              }}
+            />
             <SettingsButton
               id={CREATE_ID}
               label={m.pk_create()}
@@ -809,6 +820,7 @@
             }
           : { icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
         nav={{
+          id: ADD_ID,
           href: '#',
           label: m.pk_add(),
           onclick: (e: MouseEvent) => {

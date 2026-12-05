@@ -5,6 +5,7 @@ import { goto } from '$app/navigation';
 import { ui } from '@roedy/ui';
 import type { ListedSession, MfaOverview } from '#lib/security.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { stubWebAuthn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 import Page from './+page.svelte';
 
@@ -311,6 +312,20 @@ describe('Passkeys', () => {
     expect(view.getByText('On this device or in your password manager')).toBeInTheDocument();
   });
 
+  it('counts “Used today” and “yesterday” by the calendar in the chosen time zone', async () => {
+    stubWebAuthn();
+    prefs.values.time_zone = 'UTC';
+    // Twelve and a half hours ago, but yesterday; in Tokyo half past eight this morning.
+    const view = withKeys([{ ...PIXEL, last_used_at: '2026-10-25T23:30:00Z' }]);
+    await loaded(view);
+    expect(view.getByText('Used yesterday')).toBeInTheDocument();
+    view.unmount();
+    prefs.values.time_zone = 'Asia/Tokyo';
+    const tokyo = withKeys([{ ...PIXEL, last_used_at: '2026-10-25T23:30:00Z' }]);
+    await loaded(tokyo);
+    expect(tokyo.getByText('Used today')).toBeInTheDocument();
+  });
+
   it('invites to the first passkey', async () => {
     stubWebAuthn();
     const view = withKeys([]);
@@ -346,6 +361,15 @@ describe('Passkeys', () => {
     expect(create).toHaveBeenCalledOnce();
     expect(view.getByText('Only on one device · Added just now')).toBeInTheDocument();
     expect(view.queryByLabelText('Name')).toBeNull();
+  });
+
+  it('puts the focus back on "Add passkey" when the form is cancelled', async () => {
+    stubWebAuthn();
+    const view = withKeys([PIXEL]);
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add passkey' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add passkey' })).toHaveFocus());
   });
 
   it('removes a passkey after the password in its tile', async () => {

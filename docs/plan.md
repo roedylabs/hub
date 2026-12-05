@@ -1458,12 +1458,15 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        Done: card "Passkeys" under multi-factor (`#lib/passkeys.svelte.ts`):
        one tile per passkey (fingerprint; the password manager, else
        "Synced" or "Only on one device"; added, last used), "Add passkey"
-       with a required name, password and code, then
+       with a required name, the password and, while an authenticator app
+       is set up, its code (without one the password alone), then
        `navigator.credentials.create` – closing the browser's dialog says
-       nothing and keeps the server's options while their challenge lasts
-       (the code is used up); an authenticator holding one already or a
-       refused answer says so under the fields; greyed out without WebAuthn.
-       Removing asks for password and code in the tile. No renaming (none in
+       nothing and keeps the server's options for a minute less than their
+       challenge lasts, counted from the request (the code is used up; a try
+       after that asks the server again, with a fresh code); an
+       authenticator holding one already or a refused answer says so under
+       the fields; greyed out without WebAuthn. Removing asks in the tile
+       for the password and, with an app, its code. No renaming (none in
        the canvas or the API). `#lib/webauthn.ts`: the JSON forms of
        WebAuthn (`parseCreationOptionsFromJSON`,
        `parseRequestOptionsFromJSON`, `toJSON`) with a fallback, for the
