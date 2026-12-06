@@ -110,6 +110,25 @@ describe('MfaSetupFlow', () => {
     expect(new MfaSetupFlow(hooks(), 'max@example.net').email).toBe('max@example.net');
   });
 
+  it('marks the codes as unconfirmed before the check; a refused code drops the mark, no answer keeps it', async () => {
+    const reply = Promise.withResolvers<{ status: number; body: unknown }>();
+    const { flow } = await started({
+      [verify]: [() => reply.promise, () => Promise.reject(new TypeError('Failed to fetch'))],
+    });
+    flow.edit('app', 'iPhone');
+    flow.editOtp('111111');
+    // The cookie may come with an answer that breaks off: marked while the check runs.
+    await vi.waitFor(() => expect(flow.loading).toBe(true));
+    expect(pending()).toBe('1');
+    reply.resolve({ status: 422, body: { error: 'invalid_code', remaining: 4 } });
+    await vi.waitFor(() => expect(flow.otpErr).toBe('invalid'));
+    expect(pending()).toBeNull();
+
+    flow.editOtp('222222');
+    await vi.waitFor(() => expect(flow.loading).toBe(false));
+    expect(pending()).toBe('1');
+  });
+
   it('signs out again when the app is confirmed after the sign-in was left', async () => {
     const reply = Promise.withResolvers<{ body: unknown }>();
     const { flow, h } = await started({ [verify]: [() => reply.promise] });
@@ -119,7 +138,8 @@ describe('MfaSetupFlow', () => {
     flow.dispose();
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
     await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
-    expect(pending()).toBeNull();
+    // The mark stays until the sign-out is sure: the next start ends the session or finds none.
+    expect(pending()).toBe('1');
     expect(flow.step).toBe(4);
     expect(flow.codes).toEqual([]);
   });

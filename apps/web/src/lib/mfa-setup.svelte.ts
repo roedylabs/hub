@@ -24,7 +24,7 @@
  * Design: the "Roedy Hub" design canvas, page "Sign-in", artboards
  * "Required: authenticator app" and "Required: recovery codes".
  */
-import { api, failText, isApiError } from '@roedy/ui';
+import { api, ApiError, failText, isApiError } from '@roedy/ui';
 import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
 import { clearCodesPending, markCodesPending } from '#lib/codes-pending.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -170,17 +170,27 @@ export class MfaSetupFlow extends WizardFlow {
   /**
    * Adds the app and signs in: the session exists from here on, the recovery codes come with it. Answered after the
    * sign-in was left (another view of the page, the page itself): signed out again, nothing created stays behind.
+   *
+   * The mark of unconfirmed codes (`#lib/codes-pending.ts`) comes before the request: the session cookie may arrive
+   * with an answer that breaks off, or the page reloads meanwhile, and until Continue the next start signs out first.
+   * An answer refusing the code created no session and drops the mark; without an answer the outcome is open and it
+   * stays (the next start signs out, or finds no session).
    */
   protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
-    const res = await api<{ recovery_codes: string[] }>(
-      'POST',
-      'auth/totp/setup/verify',
-      { id: this.keyNow?.id ?? '', name, code },
-      { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
-    );
+    markCodesPending();
+    let res: { recovery_codes: string[] };
+    try {
+      res = await api<{ recovery_codes: string[] }>(
+        'POST',
+        'auth/totp/setup/verify',
+        { id: this.keyNow?.id ?? '', name, code },
+        { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
+      );
+    } catch (error) {
+      if (error instanceof ApiError) clearCodesPending();
+      throw error;
+    }
     if (this.gone) this.hooks.signOut?.();
-    // Until Continue, a reload or a new tab signs out first (`#lib/codes-pending.ts`).
-    else markCodesPending();
     return res;
   }
 
