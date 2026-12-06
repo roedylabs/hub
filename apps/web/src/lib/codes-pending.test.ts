@@ -14,39 +14,12 @@ import {
   whileChecking,
 } from '#lib/codes-pending.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { dropLocks, fakeLocks } from '#lib/test/locks.ts';
 
 const KEY = 'roedy.hub.mfa.pending';
 
-/** The Web Locks API (jsdom has none): one lock at a time, the others wait in turn or, `ifAvailable`, get `null`. */
-function fakeLocks() {
-  let held = false;
-  const queue: (() => void)[] = [];
-  async function request(
-    name: string,
-    options: LockOptions | LockGrantedCallback<unknown>,
-    callback?: LockGrantedCallback<unknown>,
-  ): Promise<unknown> {
-    const opts = typeof options === 'function' ? {} : options;
-    const granted = typeof options === 'function' ? options : callback;
-    if (!granted) throw new TypeError('no callback');
-    if (held) {
-      if (opts.ifAvailable) return granted(null);
-      await new Promise<void>((resolve) => queue.push(resolve));
-    }
-    held = true;
-    try {
-      return await granted({ name, mode: 'exclusive' });
-    } finally {
-      const next = queue.shift();
-      if (next) next();
-      else held = false;
-    }
-  }
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
-}
-
 afterEach(() => {
-  Reflect.deleteProperty(navigator, 'locks');
+  dropLocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -61,7 +34,7 @@ describe('codes pending', () => {
 
   it('with a mark the start signs out first and drops it; no session (401) drops it too', async () => {
     markCodesPending();
-    expect(localStorage.getItem(KEY)).toBe('shown');
+    expect(localStorage.getItem(KEY)).toMatch(/^shown:\d+$/);
     const { calls } = mockApi({
       'POST auth/logout': [{ status: 204 }, { status: 401, body: { error: 'unauthorized' } }],
     });
@@ -83,9 +56,9 @@ describe('codes pending', () => {
       ],
     });
     expect(await endUnconfirmedSetup()).toBe(true);
-    expect(localStorage.getItem(KEY)).toBe('shown');
+    expect(localStorage.getItem(KEY)).toMatch(/^shown:\d+$/);
     expect(await endUnconfirmedSetup()).toBe(true);
-    expect(localStorage.getItem(KEY)).toBe('shown');
+    expect(localStorage.getItem(KEY)).toMatch(/^shown:\d+$/);
     clearCodesPending();
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(codesPending()).toBe(false);
@@ -150,7 +123,7 @@ describe('codes pending', () => {
     const { calls } = mockApi({});
     expect(await endUnconfirmedSetup()).toBe(true);
     expect(calls).toEqual([]);
-    expect(localStorage.getItem(KEY)).toBe('shown');
+    expect(localStorage.getItem(KEY)).toMatch(/^shown:\d+$/);
     check.resolve(undefined);
     await running;
   });
@@ -198,11 +171,27 @@ describe('codes pending', () => {
     });
     // Continue in this tab meanwhile: it waits for the check.
     let confirmed = false;
-    const confirm = confirmCodes().then(() => (confirmed = true));
+    const confirm = confirmCodes(Date.now()).then(() => (confirmed = true));
     await Promise.resolve();
     expect(confirmed).toBe(false);
     answer.resolve(undefined);
     await Promise.all([check, confirm]);
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('leaves a mark written after Continue began: another tab’s check created a newer session', async () => {
+    fakeLocks();
+    const since = Date.now();
+    localStorage.setItem(KEY, `shown:${since - 60_000}`);
+    const answer = Promise.withResolvers<undefined>();
+    // Another tab's check holds the lock; its code is confirmed and its codes are shown after this Continue began.
+    const check = whileChecking(async () => {
+      await answer.promise;
+      localStorage.setItem(KEY, `shown:${since + 5}`);
+    });
+    const confirm = confirmCodes(since);
+    answer.resolve(undefined);
+    await Promise.all([check, confirm]);
+    expect(localStorage.getItem(KEY)).toBe(`shown:${since + 5}`);
   });
 });

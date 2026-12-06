@@ -5,8 +5,8 @@
  * first (`endUnconfirmedSetup`), and the sign-in begins again with the password and the app. Without a storage
  * (blocked by the browser) only leaving the page in the app ends it.
  *
- * Two states: `checking:<time>` while the app's check runs (its session may arrive any moment, even with an answer
- * that breaks off), `shown` once the codes are there. A start in another tab never drops a fresh `checking` mark:
+ * Two states, each with the time it was written: `checking:<time>` while the app's check runs (its session may arrive
+ * any moment, even with an answer that breaks off), `shown:<time>` once the codes are there. A start in another tab never drops a fresh `checking` mark:
  * finding no session then says nothing about the check still on its way. After `CHECK_MS` such a mark is stale (the
  * check has ended one way or the other) and a start treats it like `shown`.
  *
@@ -21,6 +21,7 @@ import { api, isApiError } from '@roedy/ui';
 
 const KEY = 'roedy.hub.mfa.pending';
 const CHECKING = 'checking:';
+const SHOWN = 'shown:';
 const LOCK = 'roedy.hub.mfa.check';
 
 function locks(): LockManager | undefined {
@@ -48,7 +49,7 @@ export const CHECK_MS = 30_000;
  * Until Continue, a start of the web app signs out.
  */
 export function markCodesPending(state: 'checking' | 'shown' = 'shown'): string {
-  const mark = state === 'checking' ? `${CHECKING}${Date.now()}` : 'shown';
+  const mark = `${state === 'checking' ? CHECKING : SHOWN}${Date.now()}`;
   try {
     localStorage.setItem(KEY, mark);
   } catch {
@@ -105,13 +106,21 @@ export function restoreCodesPending(own: string, mark: string | null): void {
   }
 }
 
+/** When a mark was written (`0` for one without a time). */
+function written(mark: string): number {
+  const time = Number(mark.slice(mark.indexOf(':') + 1));
+  return mark.includes(':') && Number.isFinite(time) ? time : 0;
+}
+
 /**
- * Signed in for good (Continue after the codes, or another sign-in): the mark goes, under the check's lock, so a
- * check running in another tab cannot put back the mark it found (`restoreCodesPending`) after this clear.
+ * Signed in for good at `since` (Continue after the codes, or another sign-in): the mark goes, under the check's lock,
+ * so a check running in another tab cannot put back the mark it found (`restoreCodesPending`) after this clear. A
+ * mark written after `since` stays: another tab's check that created a newer session shows its own codes.
  */
-export function confirmCodes(): Promise<void> {
+export function confirmCodes(since: number): Promise<void> {
   return whileChecking(() => {
-    clearCodesPending();
+    const mark = read();
+    if (mark !== null && written(mark) <= since) clearCodesPending();
     return Promise.resolve();
   });
 }

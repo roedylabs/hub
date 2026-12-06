@@ -550,7 +550,7 @@ describe('page required setup', () => {
     expect(view.getByText(CODES[0]!)).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Back' })).toBeNull();
     // Until Continue, a reload or a new tab signs out first.
-    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBe('shown');
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toMatch(/^shown:\d+$/);
 
     await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
     expect(await view.findByText('Confirm that you’ve saved the codes.')).toBeInTheDocument();

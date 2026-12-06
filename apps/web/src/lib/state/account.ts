@@ -30,6 +30,7 @@ export async function loadSignedIn(): Promise<boolean> {
  * meantime), `failed` the account did not load (no answer, server error), so trying again may help.
  */
 export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
+  const since = Date.now();
   try {
     await prefs.load();
   } catch {
@@ -43,7 +44,9 @@ export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
   if (!session.authed) return 'out';
   // Signed in for good (also Continue after the required setup's recovery codes): no session left to end. Waits for
   // a check running in another tab (at most its timeout).
-  await confirmCodes();
+  await confirmCodes(since);
+  // The session may have ended while waiting (another tab signed out).
+  if (!session.authed) return 'out';
   session.announce();
   if (session.user) push.resume(session.user.id).catch(() => {});
   return 'in';

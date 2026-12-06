@@ -85,7 +85,7 @@ describe('MfaSetupFlow', () => {
     expect(calls[1]?.body).toEqual({ id: 'k1', name: 'iPhone', code: '123456' });
     expect(h.signOut).not.toHaveBeenCalled();
     // Until Continue, a reload or a new tab signs out first.
-    expect(pending()).toBe('shown');
+    expect(pending()).toMatch(/^shown:\d+$/);
     expect(flow.codes).toEqual(CODES);
     expect(h.entered).toHaveBeenLastCalledWith(5, 'heading');
     // The app's name stays in this tab.
@@ -128,7 +128,7 @@ describe('MfaSetupFlow', () => {
     flow.editOtp('222222');
     await vi.waitFor(() => expect(flow.loading).toBe(false));
     // The check is over and its session may exist: marked anew, also if another tab cleared the storage meanwhile.
-    expect(pending()).toBe('shown');
+    expect(pending()).toMatch(/^shown:\d+$/);
   });
 
   it('leaves another tab’s unconfirmed codes marked when its own code is refused', async () => {
@@ -165,7 +165,7 @@ describe('MfaSetupFlow', () => {
     clearCodesPending();
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
     await vi.waitFor(() => expect(flow.step).toBe(5));
-    expect(pending()).toBe('shown');
+    expect(pending()).toMatch(/^shown:\d+$/);
   });
 
   it('signs out again when the app is confirmed after the sign-in was left', async () => {
@@ -178,7 +178,7 @@ describe('MfaSetupFlow', () => {
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
     await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
     // The mark stays until the sign-out is sure: the next start ends the session or finds none.
-    expect(pending()).toBe('shown');
+    expect(pending()).toMatch(/^shown:\d+$/);
     expect(flow.step).toBe(4);
     expect(flow.codes).toEqual([]);
   });
