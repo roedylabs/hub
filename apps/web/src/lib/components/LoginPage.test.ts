@@ -549,6 +549,8 @@ describe('page required setup', () => {
     expect(view.getByRole('img', { name: 'Step 3 of 3' })).toBeInTheDocument();
     expect(view.getByText(CODES[0]!)).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Back' })).toBeNull();
+    // Until Continue, a reload or a new tab signs out first.
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBe('1');
 
     await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
     expect(await view.findByText('Confirm that you’ve saved the codes.')).toBeInTheDocument();
@@ -557,6 +559,7 @@ describe('page required setup', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
     await vi.waitFor(() => expect(session.user?.id).toBe('01J'));
     expect(view.getByRole('button', { name: 'Signing in …' })).toHaveAttribute('aria-busy', 'true');
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBeNull();
   });
 
   it('returns to the password with "Sign-in expired" when the intermediate step ran out', async () => {

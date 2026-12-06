@@ -26,6 +26,7 @@
  */
 import { api, failText, isApiError } from '@roedy/ui';
 import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
+import { clearCodesPending, markCodesPending } from '#lib/codes-pending.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
@@ -178,6 +179,8 @@ export class MfaSetupFlow extends WizardFlow {
       { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
     );
     if (this.gone) this.hooks.signOut?.();
+    // Until Continue, a reload or a new tab signs out first (`#lib/codes-pending.ts`).
+    else markCodesPending();
     return res;
   }
 
@@ -218,6 +221,7 @@ export class MfaSetupFlow extends WizardFlow {
     if (ok === 'out') {
       this.codes = [];
       SESSION.clear();
+      clearCodesPending();
       this.hooks.expired?.();
       return;
     }
@@ -227,7 +231,7 @@ export class MfaSetupFlow extends WizardFlow {
 
   /**
    * Leaving the page. With the recovery codes shown and Continue not chosen, the session the app's check created ends:
-   * the hub opens only after the codes.
+   * the hub opens only after the codes. (A reload or a closed tab: the next start ends it, `#lib/codes-pending.ts`.)
    */
   override dispose(): void {
     if (!this.gone && this.step === 5 && this.codes.length > 0 && !this.#opening) this.hooks.signOut?.();

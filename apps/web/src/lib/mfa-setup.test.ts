@@ -17,7 +17,11 @@ const verify = 'POST auth/totp/setup/verify';
 afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  localStorage.clear();
 });
+
+/** Mark of recovery codes shown and not yet confirmed (`#lib/codes-pending.ts`). */
+const pending = () => localStorage.getItem('roedy.hub.mfa.pending');
 
 function hooks() {
   return {
@@ -79,6 +83,8 @@ describe('MfaSetupFlow', () => {
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([setup, verify]);
     expect(calls[1]?.body).toEqual({ id: 'k1', name: 'iPhone', code: '123456' });
     expect(h.signOut).not.toHaveBeenCalled();
+    // Until Continue, a reload or a new tab signs out first.
+    expect(pending()).toBe('1');
     expect(flow.codes).toEqual(CODES);
     expect(h.entered).toHaveBeenLastCalledWith(5, 'heading');
     // The app's name stays in this tab.
@@ -113,6 +119,7 @@ describe('MfaSetupFlow', () => {
     flow.dispose();
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
     await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
+    expect(pending()).toBeNull();
     expect(flow.step).toBe(4);
     expect(flow.codes).toEqual([]);
   });
@@ -141,6 +148,7 @@ describe('MfaSetupFlow', () => {
     expect(h.expired).toHaveBeenCalledOnce();
     expect(h.error).not.toHaveBeenCalled();
     expect([flow.loading, flow.codes]).toEqual([false, []]);
+    expect(pending()).toBeNull();
     // Leaving now signs nothing out: the session is gone already.
     flow.dispose();
     expect(h.signOut).not.toHaveBeenCalled();
