@@ -930,7 +930,15 @@ These go beyond the original brief and are part of the contract:
   and Contacts as one image), which owns them itself (§ 9.3). The hub keeps
   only what every app shares and sends its system mails over JMAP from an
   account of its own. This replaces the recommendation of 2026-11-28 that
-  the hub owns servers, accounts and tokens.
+  the hub owns servers, accounts and tokens. `@roedy/jmap` (JMAP for the
+  browser) goes to webmail as well: only Mail, Calendar and Contacts speak
+  JMAP, and the hub no longer used it. Its last state is in commit
+  `a0a0eab97c5d280b292589088030da51a3f37de6` of the hub's `main`. In a
+  checkout of webmail, `git fetch https://github.com/roedylabs/hub.git main`
+  brings that commit in, then `git checkout
+  a0a0eab97c5d280b292589088030da51a3f37de6 -- packages/jmap` puts the
+  package into webmail's working tree. The crate `roedy-jmap` stays for the
+  system mails.
 - **Several entries per app (decided on 2026-12-05):** `roedylabs/webmail`
   is one image with three apps for its users – Mail, Calendar, Contacts –
   and one app for the hub: one slug (suggested `webmail`, chosen by the
@@ -969,7 +977,7 @@ its milestone. **Mail:** stays in the app.
 | Interface building blocks: Sheet, Toast, Tooltip, ConfirmDialog, DirtyBar, Skeleton, PickerList, ErrorView, FirstLoad, Header, AccountMenu, SettingsNav, ColorEditor, TimePicker, CommandPalette, ShortcutsDialog, LicensesDialog, DebugBar | `lib/components/*` | Shared, 7 (`@roedy/ui`) |
 | Actions and helpers: focus trap, tooltip, radio group, tab list, scroll bar; `api`, `ago`, `date`, `theme`, `swipe`, `keys`, `wait`, `undo`, network state and "No connection", new-build detection, developer log | `lib/actions/*`, `lib/*.ts`, `lib/state/{network,devlog}`, `lib/app-worker.ts` | Shared, 7 (`@roedy/ui`) |
 | Design tokens | `packages/tokens` | Shared, 7 (`@roedy/tokens`, the hub's copy becomes the source) |
-| JMAP for the browser: client, session, token, batching, sync, EventSource stream, push, errors; contact cards | `packages/jmap/src/{client,core,session,token,methods,sync,stream,push,errors,contacts}.ts` | Shared, 7 (`@roedy/jmap`) |
+| JMAP for the browser: client, session, token, batching, sync, EventSource stream, push, errors; contact cards | `packages/jmap/src/{client,core,session,token,methods,sync,stream,push,errors,contacts}.ts` | Webmail (in the hub as `@roedy/jmap` from milestone 7 until 2026-12-05) |
 | JMAP for servers | `crates/jmap` (session, requests, quota) | Shared, 7 (`roedy-jmap`, sending only; the quota went with the storage check) |
 | Stalwart server registry, policy for custom servers, diagnosis, OAuth client by DCR | `api/servers`, `broker/{probe,dcr,outbound}`, `jobs/server_probe`, `db/repo/servers`, `admin/mail-servers`, `ServerDialog` | Webmail (in the hub from milestone 8 until 2026-12-05) |
 | Users' Stalwart accounts: several per user, default account, colour, "Sign in again", removal | `api/mail_accounts`, `broker/account`, `db/repo/mail_accounts`, `routes/{account/mail-accounts,oauth/callback,no-account}`, `lib/auth/*` | Webmail (in the hub from milestone 8 until 2026-12-05) |
@@ -1014,7 +1022,8 @@ Borderline cases:
 - **New-build detection and the offline app shell** are shared helpers; every
   app registers its own service worker under its prefix.
 - **Push for new mail** is JMAP push from Stalwart to Mail's service worker,
-  not a hub notification; `@roedy/jmap` has the shared part.
+  not a hub notification; `@roedy/jmap` has the shared part and goes with
+  it to webmail (§ 9.3).
 - **Imports and exports** (mbox, iCalendar, vCard) and attachments are each
   app's; JMAP blobs live in Stalwart, so the hub needs no blob storage.
 
@@ -1028,6 +1037,8 @@ repository `roedylabs/webmail`, which ships Mail, Calendar and Contacts as
 one image and owns servers, accounts, OAuth grants and tokens itself, with
 the browser talking JMAP directly to Stalwart as in Mail. That repository
 does not exist yet; nothing of the hub's code has been ported to it.
+`@roedy/jmap`, JMAP for the browser, goes there too (§ 9.1); it is in the
+hub's Git history.
 
 The hub keeps:
 
@@ -1036,8 +1047,6 @@ The hub keeps:
   `roedy-jmap`.
 - **The SSRF guard** (`outbound`, Mail's `broker::outbound`) for web push
   and the apps' release feeds.
-- **`@roedy/jmap`** (§ 9.4) for the apps' browsers; whether the hub itself
-  still needs it is open.
 
 ### 9.4 Shared interface and packages
 
@@ -1056,8 +1065,6 @@ The hub keeps:
     as source with `@sveltejs/package`, with their own English and German
     texts so that apps need no message keys for them. The hub's web app uses
     the same package from the workspace.
-  - `@roedy/jmap` – JMAP for the browser: the core, contact cards and
-    calendars. Mail-specific types (mail, Sieve) stay in Mail.
   - Crates `roedy-hub-contract` (identity and event verification, manifest,
     vectors) and `roedy-jmap` (JMAP for servers).
 - **Publishing:** the release workflow publishes to npm with provenance and
@@ -1105,7 +1112,8 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
       and `registerCapabilities()`, with room for calendars.
       `@roedy/tokens` is the source. Left for later: Mail's time field
       around the picker, the palette as an ARIA combobox, building
-      `licenses.json` in the hub.
+      `licenses.json` in the hub. `@roedy/jmap` left the hub for webmail
+      on 2026-12-05 (§ 9.1).
    3. [x] **Publishing** – packing (`@sveltejs/package`), versions with the
       hub's release, npm with provenance and crates.io in the release
       workflow, a dry run in CI.

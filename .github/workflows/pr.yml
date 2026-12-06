@@ -51,7 +51,6 @@ jobs:
             web
             tokens
             ui
-            jmap
             ci
             deploy
             docs

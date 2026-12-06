@@ -150,7 +150,7 @@ npm packages and the crates."
 
   body="Release **$tag**: version in \`package.json\`, \`packages/*/package.json\`, \`Cargo.toml\` and \`Cargo.lock\`, \`CHANGELOG.md\` from the commits since the last tag (git-cliff).
 
-After the merge: \`just release-tag $version\` sets the tag on the release commit on \`main\`; \`release.yml\` builds, checks and publishes \`ghcr.io/roedylabs/hub:$version\`, then \`@roedy/tokens\`, \`@roedy/jmap\` and \`@roedy/ui\` on npm and \`roedy-hub-contract\` and \`roedy-jmap\` on crates.io.
+After the merge: \`just release-tag $version\` sets the tag on the release commit on \`main\`; \`release.yml\` builds, checks and publishes \`ghcr.io/roedylabs/hub:$version\`, then \`@roedy/tokens\` and \`@roedy/ui\` on npm and \`roedy-hub-contract\` and \`roedy-jmap\` on crates.io.
 
 ## Changes
 

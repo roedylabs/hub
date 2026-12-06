@@ -19,7 +19,7 @@ The package is published as Svelte source with type declarations
 What an app does not get here: the hub's frame (the app switcher and later the
 notification bell and notice bar) comes at run time from the hub
 (`GET /api/v1/frame.js`, `docs/app-contract.md` § 5.5); the design tokens are
-`@roedy/tokens`; JMAP is `@roedy/jmap`.
+`@roedy/tokens`.
 
 ## Use
 
