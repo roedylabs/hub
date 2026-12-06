@@ -15,12 +15,21 @@ import { session } from '#lib/state/session.svelte.ts';
 import { forgetRecent } from '#lib/search.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
+import { clearCodesPending } from '#lib/codes-pending.ts';
 
 /**
  * After a new session (sign-in, invitation accepted, setup): first the settings (the account's theme), then the
  * account. `false` if the account is not signed in afterwards (cookie rejected, session ended in the meantime).
  */
 export async function loadSignedIn(): Promise<boolean> {
+  return (await loadSession()) === 'in';
+}
+
+/**
+ * `loadSignedIn` telling why the account is not there: `out` the server answered without a session (it ended in the
+ * meantime), `failed` the account did not load (no answer, server error), so trying again may help.
+ */
+export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
   try {
     await prefs.load();
   } catch {
@@ -29,11 +38,14 @@ export async function loadSignedIn(): Promise<boolean> {
   try {
     await session.refreshUser();
   } catch {
-    return false;
+    return 'failed';
   }
-  if (session.authed) session.announce();
-  if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
-  return session.authed;
+  if (!session.authed) return 'out';
+  // Signed in for good (also Continue after the required setup's recovery codes): no session left to end.
+  clearCodesPending();
+  session.announce();
+  if (session.user) push.resume(session.user.id).catch(() => {});
+  return 'in';
 }
 
 // The session ended without signing out in this tab, or another tab signed in a different account.

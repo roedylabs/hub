@@ -8,7 +8,9 @@
   typed stays.
 
   The sign-in itself has three steps in the new design (`SignInShell`):
-  email, password, code or recovery code. After it the step stays busy until
+  email, password, code or recovery code. An account the organization
+  requires multi-factor for without an authenticator app sets one up after
+  the password (`SignInSetup`, on the setup's frame). After it the step stays busy until
   `next` (`#lib/next.ts`) shows; with `reauth=1` it starts at the password of
   the signed-in account and keeps the session (docs/app-contract.md ›
   Signing in and out).
@@ -27,6 +29,7 @@
   import SignInPassword from '#lib/components/signin/SignInPassword.svelte';
   import SignInPasswordChanged from '#lib/components/signin/SignInPasswordChanged.svelte';
   import SignInSent from '#lib/components/signin/SignInSent.svelte';
+  import SignInSetup from '#lib/components/signin/SignInSetup.svelte';
   import { SignInTargets } from '#lib/components/signin/targets.ts';
   import { page } from '$app/state';
   import { api, NetworkError, Reconnect, ui } from '@roedy/ui';
@@ -36,7 +39,7 @@
   import { isReauth, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { shake } from '#lib/shake.ts';
-  import { forgetAccount, loadSignedIn, signOut } from '#lib/state/account.ts';
+  import { forgetAccount, loadSession, signOut } from '#lib/state/account.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   interface Props {
@@ -95,7 +98,8 @@
     home: () => home(),
     signedIn: async () => {
       // Afterwards the layout leads on to `next`; without an account (cookie rejected) the step stays.
-      if (!(await loadSignedIn())) return false;
+      const state = await loadSession();
+      if (state !== 'in') return state === 'out' ? 'out' : false;
       // A fresh sign-in (`reauth=1`) and the steps of the other routes leave by themselves: the layout leaves them be.
       if (reauth || route.kind !== 'login') leaveTo(nextOf(page.url));
       return true;
@@ -162,6 +166,8 @@
   <SignInCode {flow} {targets} kind="otp" hidden={net.open} />
 {:else if flow.view === 'backup'}
   <SignInCode {flow} {targets} kind="bc" hidden={net.open} />
+{:else if flow.view === 'setup'}
+  <SignInSetup login={flow} offline={() => net.show()} hidden={net.open} />
 {:else if flow.view === 'forgot'}
   <SignInForgot {flow} {values} {targets} hidden={net.open} />
 {:else if flow.view === 'sent'}
