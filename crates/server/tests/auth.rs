@@ -19,7 +19,7 @@ use roedy_hub_server::{
     },
     db::{self, repo::users::Role},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 #[tokio::test]
@@ -206,17 +206,28 @@ async fn second_factor_with_codes_valid_once() {
 
     let first = env.login("max@example.com", PASSWORD).await;
     assert_eq!(first.status, StatusCode::OK);
-    assert_eq!(first.json(), json!({ "status": "totp_required" }));
+    let device = env.device_id(&id, "Phone").await;
+    let confirmed: String = env
+        .sql(|c| c.query_row("SELECT confirmed_at FROM totp_devices", [], |r| r.get(0)))
+        .await;
+    // Not used since its confirmation: that is its last use.
+    assert_eq!(
+        first.json(),
+        json!({
+            "status": "totp_required",
+            "devices": [{ "id": device, "name": "Phone", "last_used_at": confirmed }],
+        })
+    );
     assert!(first.cookie(session::COOKIE).is_none(), "no session yet");
     let mfa = first.cookie(challenge::COOKIE).unwrap();
     let step = |code: String| {
-        let mfa = mfa.clone();
+        let (mfa, device) = (mfa.clone(), device.clone());
         let env = &env;
         async move {
             env.request(
                 Method::POST,
                 "/auth/totp",
-                Some(json!({ "code": code })),
+                Some(json!({ "code": code, "code_app": device })),
                 &[(challenge::COOKIE, &mfa)],
             )
             .await
@@ -250,6 +261,96 @@ async fn second_factor_with_codes_valid_once() {
         })
         .await;
     assert_eq!(method, "totp");
+}
+
+#[tokio::test]
+async fn the_code_counts_for_the_chosen_app_only() {
+    let env = env().await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let phone = env.add_device(&id, "Phone").await;
+    let tablet = env.add_device(&id, "Tablet").await;
+    let eva = env.add_user("eva@example.com", Role::User).await;
+    env.add_device(&eva, "Eva's phone").await;
+    let foreign = env.device_id(&eva, "Eva's phone").await;
+    env.sql(|c| {
+        c.execute(
+            "UPDATE totp_devices SET last_used_at = '2026-11-30T08:00:00.000Z' WHERE name = 'Tablet'",
+            [],
+        )
+    })
+    .await;
+
+    // The step offers the account's apps, oldest first, with their last use.
+    let first = env.login("max@example.com", PASSWORD).await;
+    let devices = first.json()["devices"].clone();
+    let names: Vec<&str> = devices
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Phone", "Tablet"]);
+    assert_eq!(devices[1]["last_used_at"], "2026-11-30T08:00:00.000Z");
+
+    let mfa = first.cookie(challenge::COOKIE).unwrap();
+    let step = |app: Value, code: String| {
+        let mfa = mfa.clone();
+        let env = &env;
+        async move {
+            env.request(
+                Method::POST,
+                "/auth/totp",
+                Some(json!({ "code": code, "code_app": app })),
+                &[(challenge::COOKIE, &mfa)],
+            )
+            .await
+        }
+    };
+    // The tablet's code with the phone chosen, an unknown app and another
+    // account's app: wrong codes like any other, each an attempt.
+    let wrong = [
+        (devices[0]["id"].clone(), code(&tablet, 0)),
+        (json!("unknown"), code(&phone, 0)),
+        (json!(foreign), code(&phone, 0)),
+    ];
+    for (left, (app, code)) in (2..5).rev().zip(wrong) {
+        let reply = step(app, code).await;
+        assert_eq!(reply.error(), "invalid_code", "{}", reply.body);
+        assert_eq!(reply.json()["remaining"], left);
+    }
+    // Without the app: not a sign-in request at all.
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp",
+            Some(json!({ "code": code(&phone, 0) })),
+            &[(challenge::COOKIE, &mfa)],
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+
+    let reply = step(devices[1]["id"].clone(), code(&tablet, 0)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let used: String = env
+        .sql(|c| {
+            c.query_row(
+                "SELECT details ->> 'device' FROM audit_log WHERE action = 'auth.login'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .await;
+    assert_eq!(used, "Tablet");
+    // The phone's code is still unused: only the chosen app took one.
+    let reply = env
+        .login_with_code_from("max@example.com", Some("Phone"), &code(&phone, 0))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    // The tablet's code is used up, named as such for the tablet.
+    let reply = env
+        .login_with_code_from("max@example.com", Some("Tablet"), &code(&tablet, 0))
+        .await;
+    assert_eq!(reply.error(), "code_used", "{}", reply.body);
 }
 
 #[tokio::test]
@@ -318,14 +419,9 @@ async fn second_step_without_or_with_an_outdated_challenge() {
     let env = env().await;
     let id = env.add_user("max@example.com", Role::User).await;
     let secret = env.add_device(&id, "Phone").await;
-    let reply = env
-        .request(
-            Method::POST,
-            "/auth/totp",
-            Some(json!({ "code": code(&secret, 0) })),
-            &[],
-        )
-        .await;
+    let device = env.device_id(&id, "Phone").await;
+    let body = || Some(json!({ "code": code(&secret, 0), "code_app": device }));
+    let reply = env.request(Method::POST, "/auth/totp", body(), &[]).await;
     assert_eq!(reply.error(), "login_expired");
 
     // The password changed after the first step.
@@ -342,7 +438,7 @@ async fn second_step_without_or_with_an_outdated_challenge() {
         .request(
             Method::POST,
             "/auth/totp",
-            Some(json!({ "code": code(&secret, 0) })),
+            body(),
             &[(challenge::COOKIE, &mfa)],
         )
         .await;
@@ -386,7 +482,7 @@ async fn a_fresh_sign_in_keeps_the_session_and_renews_auth_time() {
         .request(
             Method::POST,
             "/auth/totp",
-            Some(json!({ "code": code(&secret, 1) })),
+            Some(json!({ "code": code(&secret, 1), "code_app": first.json()["devices"][0]["id"] })),
             &[(session::COOKIE, &token), (challenge::COOKIE, &mfa)],
         )
         .await;
@@ -590,7 +686,7 @@ async fn a_required_app_is_set_up_at_sign_in() {
         .request(
             Method::POST,
             "/auth/totp",
-            Some(json!({ "code": "123456" })),
+            Some(json!({ "code": "123456", "code_app": "none" })),
             &[(challenge::COOKIE, &other)],
         )
         .await;

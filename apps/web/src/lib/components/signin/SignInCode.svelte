@@ -2,22 +2,30 @@
   Sign-in, step 3 (`/login`): the 6-digit code from the authenticator app
   (`kind="otp"`) or one of the recovery codes (`kind="bc"`, `XXXX-XXXX`).
   Both share the layout, one lock and the answers; they differ in the code
-  and the texts. Under the intro the account as a chip. One box per
-  character in two halves; under them one plain sentence (wrong with the
-  attempts left, already used, the lock with its time, "Something went
-  wrong"), then a quiet hint (a new code every 30 seconds, or each code only
-  once) and the link to the other kind of code. "Verify" stays greyed out
-  until every box is filled and while locked. "Back" returns to the password.
+  and the texts. Under the intro the account as a chip. Above the code from
+  the app the authenticator app it comes from (`SignInAppField`: several
+  apps a menu, preselected the one chosen last in this tab or else used
+  last; one app a fixed value); choosing another clears the code and moves
+  on to the boxes (on mobile back to the field, so the keyboard stays shut).
+  One box per character in two halves; under them one plain sentence (wrong
+  with the attempts left, already used – both naming the app –, the lock
+  with its time, "Something went wrong"), then a quiet hint (a new code every
+  30 seconds, or each code only once) and the link to the other kind of
+  code. "Verify" stays greyed out until every box is filled and while
+  locked. "Back" returns to the password.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInCode.svelte`).
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+  import SignInAppField from '#lib/components/signin/SignInAppField.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { Icon } from '@roedy/ui';
-  import type { LoginFlow } from '#lib/login.svelte.ts';
+  import { Icon, ui } from '@roedy/ui';
+  import { isMobileWidth } from '#lib/auth-layout.ts';
+  import { appUsedText, type LoginFlow } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -37,13 +45,25 @@
   const red = $derived(!!flow.codeNote && flow.codeNote.kind !== 'server');
 
   let codeInput: HTMLInputElement | undefined = $state();
+  let appButton: HTMLButtonElement | undefined = $state();
   $effect(() => targets.hold(kind, codeInput));
+
+  /** The apps with when each was last used (as of opening the step; it lasts five minutes). */
+  const now = Date.now();
+  const apps = $derived(flow.apps.map((a) => ({ id: a.id, name: a.name, sub: appUsedText(a.last_used_at, now) })));
+
+  /** Another app: the code is cleared; on to the boxes, on mobile back to the field (the keyboard stays shut). */
+  function pickApp(id: string) {
+    flow.pickApp(id);
+    const mobile = isMobileWidth(ui.width);
+    void tick().then(() => (mobile ? appButton : codeInput)?.focus({ preventScroll: true }));
+  }
 </script>
 
 <SignInShell
   docTitle={m.login_doc_title({ screen: rc ? m.login_doc_bc() : m.login_doc_otp(), app: session.appName })}
   title={rc ? m.login_bc_title() : m.login_otp_title()}
-  intro={rc ? m.login_bc_intro() : m.login_otp_intro()}
+  intro={rc ? m.login_bc_intro() : flow.manyApps ? m.login_otp_intro_many() : m.login_otp_intro()}
   tile={locked ? { icon: 'ti-lock', bad: true } : { icon: rc ? 'ti-lifebuoy' : 'ti-device-mobile' }}
   {hidden}
   back={() => flow.leaveOtp()}
@@ -59,6 +79,18 @@
     </div>
   {/snippet}
   {#snippet fields(mobile: boolean)}
+    {#if !rc && apps.length}
+      <SignInAppField
+        label={m.login_app_label()}
+        {apps}
+        appId={flow.app?.id ?? ''}
+        onpick={pickApp}
+        {locked}
+        busy={flow.codeLoading}
+        {mobile}
+        bind:button={appButton}
+      />
+    {/if}
     <div class="fld">
       <CodeField
         id="si-otp"

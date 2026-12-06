@@ -267,12 +267,13 @@ async fn locking_ends_sessions_and_pending_sign_ins() {
         .admin(Method::POST, &format!("/users/{}/unlock", t.user_id), None)
         .await;
     assert_eq!(reply.json()["user"]["status"], "active");
+    let device = t.env.device_id(&t.user_id, "Phone").await;
     let totp = async |challenge: &str| {
         t.env
             .request(
                 Method::POST,
                 "/auth/totp",
-                Some(json!({ "code": code(&secret, 0) })),
+                Some(json!({ "code": code(&secret, 0), "code_app": device })),
                 &[(challenge::COOKIE, challenge)],
             )
             .await
