@@ -172,14 +172,22 @@ async function reset(
   return view;
 }
 
-/** The sign-in up to `step`: the password with the answer `answer`, or the code step (`otp`, `bc`) with `codeAnswer`. */
+/** The account's authenticator apps (`devices` of `totp_required`). */
+const PHONE = { id: 'd1', name: 'Phone', last_used_at: '2026-11-01T08:00:00.000Z' };
+const TABLET = { id: 'd2', name: 'Tablet', last_used_at: '2026-12-05T08:00:00.000Z' };
+
+/**
+ * The sign-in up to `step`: the password with the answer `answer`, or the code step (`otp`, `bc`) with `codeAnswer`
+ * and the account's `devices` (the phone alone).
+ */
 async function signIn(
   step: 'email-error' | 'password' | 'otp' | 'bc',
   answer?: { status: number; body: unknown },
   codeAnswer?: { status: number; body: unknown },
+  devices = [PHONE],
 ) {
   mockApi({
-    'POST auth/login': [answer ?? { body: { status: 'totp_required' } }],
+    'POST auth/login': [answer ?? { body: { status: 'totp_required', devices } }],
     'POST auth/totp': [codeAnswer ?? { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
     'POST auth/recovery': [codeAnswer ?? { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
   });
@@ -362,6 +370,20 @@ const CASES: Case[] = [
     () => signIn('password', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }),
   ],
   ['sign-in: code', () => signIn('otp')],
+  ['sign-in: code, several apps', () => signIn('otp', undefined, undefined, [PHONE, TABLET])],
+  [
+    'sign-in: code, choosing the app',
+    async () => {
+      const view = await signIn('otp', undefined, undefined, [PHONE, TABLET]);
+      await fireEvent.click(view.getByRole('button', { name: /^Authenticator app/ }));
+      await view.findByRole('listbox');
+      return view;
+    },
+  ],
+  [
+    'sign-in: code, several apps, invalid',
+    () => signIn('otp', undefined, { status: 422, body: { error: 'invalid_code', remaining: 4 } }, [PHONE, TABLET]),
+  ],
   [
     'sign-in: code, invalid',
     () => signIn('otp', undefined, { status: 422, body: { error: 'invalid_code', remaining: 4 } }),

@@ -361,9 +361,18 @@ describe('page sign-in, password', () => {
   });
 });
 
-/** Signs in up to the code step (`auth/login` answers `totp_required`). */
-async function atCode(routes: Parameters<typeof mockApi>[0] = {}) {
-  const { calls } = mockApi({ 'POST auth/login': [{ body: { status: 'totp_required' } }], ...routes });
+/** The account's authenticator apps: the phone used 34 days ago, the tablet yesterday. */
+function apps() {
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString();
+  return [
+    { id: 'd1', name: 'Phone', last_used_at: ago(34) },
+    { id: 'd2', name: 'Tablet', last_used_at: ago(1) },
+  ];
+}
+
+/** Signs in up to the code step (`auth/login` answers `totp_required` with `devices`, by default the phone alone). */
+async function atCode(routes: Parameters<typeof mockApi>[0] = {}, devices = apps().slice(0, 1)) {
+  const { calls } = mockApi({ 'POST auth/login': [{ body: { status: 'totp_required', devices } }], ...routes });
   const view = show();
   await toPassword(view);
   await type('Password', 'Secure-enough1');
@@ -411,9 +420,9 @@ describe('page code steps', () => {
     expect(view.calls).toHaveLength(1);
     expect(view.getByRole('button', { name: 'Verify' })).toHaveAttribute('aria-disabled', 'false');
     await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
-    await vi.waitFor(() => expect(view.calls.at(-1)?.body).toEqual({ code: '123456' }));
+    await vi.waitFor(() => expect(view.calls.at(-1)?.body).toEqual({ code: '123456', code_app: 'd1' }));
     const err = await shown(view, '#si-otp-err');
-    expect(err).toHaveTextContent('Invalid code – 4 attempts left.');
+    expect(err).toHaveTextContent('Invalid code from “Phone” – 4 attempts left.');
     const field = view.getByLabelText('Code from your app');
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAttribute('aria-describedby', 'si-otp-err si-otp-hint');
@@ -440,11 +449,11 @@ describe('page code steps', () => {
     });
   });
 
-  it('names an already used code by itself', async () => {
+  it('names an already used code by itself, with the app', async () => {
     const view = await atCode({ 'POST auth/totp': [{ status: 422, body: { error: 'code_used' } }] });
     await type('Code from your app', '123456');
     await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
-    expect(await view.findByText('Code already used – wait for the next one in your app.')).toBeInTheDocument();
+    expect(await view.findByText('Code already used – wait for the next one in “Phone”.')).toBeInTheDocument();
   });
 
   it('switches to the recovery code and shows the lock that needs the password again', async () => {
@@ -496,6 +505,120 @@ describe('page code steps', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
     await vi.waitFor(() => expect(session.user?.id).toBe('01J'));
     expect(view.getByRole('button', { name: 'Checking …' })).toHaveAttribute('aria-busy', 'true');
+  });
+});
+
+describe('page code step, authenticator app', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('shows the only app as a fixed value above the code', async () => {
+    const view = await atCode();
+    expect(view.getByText('Enter the 6-digit code from your authenticator app.')).toBeInTheDocument();
+    const app = view.getByRole('group', { name: 'Authenticator app' });
+    expect(app).toHaveTextContent('Phone');
+    expect(app).toHaveTextContent('Last used 34 days ago');
+    expect(view.queryByRole('button', { name: /^Authenticator app/ })).toBeNull();
+    // The recovery code comes from no app.
+    await fireEvent.click(view.getByRole('button', { name: 'Use a recovery code' }));
+    expect(view.queryByRole('group', { name: 'Authenticator app' })).toBeNull();
+  });
+
+  it('offers several apps in a menu, preselected the one used last', async () => {
+    const view = await atCode({}, apps());
+    expect(
+      view.getByText('Choose your authenticator app and enter the 6-digit code it shows right now.'),
+    ).toBeInTheDocument();
+    const button = view.getByRole('button', { name: 'Authenticator app Tablet' });
+    expect(button).toHaveAttribute('aria-haspopup', 'listbox');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveTextContent('Last used yesterday');
+    expect(view.queryByRole('listbox')).toBeNull();
+
+    await fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    const list = view.getByRole('listbox', { name: 'Authenticator app' });
+    const [phone, tablet] = view.getAllByRole('option');
+    expect(phone).toHaveTextContent(/^Phone\s*Last used 34 days ago$/);
+    expect(phone).toHaveAttribute('aria-selected', 'false');
+    expect(tablet).toHaveAttribute('aria-selected', 'true');
+    expect(tablet!.querySelector('.check svg')).not.toBeNull();
+    // Opening focuses the chosen app; the arrows move round, Home and End jump to the ends.
+    await vi.waitFor(() => expect(document.activeElement).toBe(tablet));
+    await fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(phone);
+    await fireEvent.keyDown(list, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(tablet);
+    await fireEvent.keyDown(list, { key: 'Home' });
+    expect(document.activeElement).toBe(phone);
+    await fireEvent.keyDown(list, { key: 'End' });
+    expect(document.activeElement).toBe(tablet);
+  });
+
+  it('clears the code on another app, moves on to the boxes and sends the code for it', async () => {
+    const view = await atCode(
+      { 'POST auth/totp': [{ status: 422, body: { error: 'invalid_code', remaining: 4 } }] },
+      apps(),
+    );
+    await type('Code from your app', '123');
+    await fireEvent.click(view.getByRole('button', { name: 'Authenticator app Tablet' }));
+    await fireEvent.click(view.getByRole('option', { name: /^Phone/ }));
+    expect(view.queryByRole('listbox')).toBeNull();
+    const button = view.getByRole('button', { name: 'Authenticator app Phone' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    const field = view.getByLabelText('Code from your app');
+    expect(field).toHaveValue('');
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    await type('Code from your app', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
+    await vi.waitFor(() => expect(view.calls.at(-1)?.body).toEqual({ code: '123456', code_app: 'd1' }));
+    expect((await shown(view, '#si-otp-err')).textContent).toContain('Invalid code from “Phone” – 4 attempts left.');
+  });
+
+  it('closes the menu with Escape back to the button, opens it with the arrows, closes it on Tab', async () => {
+    const view = await atCode({}, apps());
+    const button = view.getByRole('button', { name: 'Authenticator app Tablet' });
+    await fireEvent.click(button);
+    const list = view.getByRole('listbox');
+    await fireEvent.keyDown(list, { key: 'Escape' });
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    await fireEvent.keyDown(button, { key: 'ArrowDown' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('option', { name: /^Tablet/ })));
+    await fireEvent.keyDown(view.getByRole('listbox'), { key: 'Tab' });
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(view.getByRole('button', { name: 'Authenticator app Tablet' })).toBeInTheDocument();
+  });
+
+  it('closes the menu when the focus leaves it', async () => {
+    const view = await atCode({}, apps());
+    await fireEvent.click(view.getByRole('button', { name: 'Authenticator app Tablet' }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('option', { name: /^Tablet/ })));
+    view.getByLabelText('Code from your app').focus();
+    await vi.waitFor(() => expect(view.queryByRole('listbox')).toBeNull());
+  });
+
+  it('keeps the focus on the field after choosing on mobile, so the keyboard stays shut', async () => {
+    await onPhone(async () => {
+      const view = await atCode({}, apps());
+      await fireEvent.click(view.getByRole('button', { name: 'Authenticator app Tablet' }));
+      await fireEvent.click(view.getByRole('option', { name: /^Phone/ }));
+      const button = view.getByRole('button', { name: 'Authenticator app Phone' });
+      await vi.waitFor(() => expect(document.activeElement).toBe(button));
+    });
+  });
+
+  it('locks the menu with the boxes', async () => {
+    const view = await atCode(
+      { 'POST auth/totp': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }] },
+      apps(),
+    );
+    await type('Code from your app', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
+    await shown(view, '#si-otp-err');
+    const button = view.getByRole('button', { name: 'Authenticator app Tablet' });
+    expect(button).toBeDisabled();
+    await fireEvent.click(button);
+    expect(view.queryByRole('listbox')).toBeNull();
   });
 });
 
