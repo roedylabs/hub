@@ -9,7 +9,7 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use common::{PASSWORD, code, env, wrong_code};
+use common::{Env, PASSWORD, code, env, wrong_code};
 use roedy_hub_server::{
     app::router,
     auth::{
@@ -693,4 +693,165 @@ async fn a_required_app_is_set_up_at_sign_in() {
         })
         .await;
     assert_eq!(device_name, "Phone");
+}
+
+/// The answer of the setup step got lost (the browser gave up waiting, the
+/// body broke off): the same request again gets it once more – with the
+/// step's cookie, or with the session's if only the cookies arrived – and
+/// creates nothing new. Another code, a removed app or a used step get none.
+#[tokio::test]
+async fn a_lost_setup_answer_is_sent_again() {
+    let env = env().await;
+    env.add_user("max@example.com", Role::User).await;
+    db::call(&env.state.db, |c| policy::store(c, MfaRequired::All))
+        .await
+        .unwrap();
+    let first = env.login("max@example.com", PASSWORD).await;
+    assert_eq!(first.json()["status"], "totp_setup_required");
+    let step = first.cookie(challenge::COOKIE).unwrap();
+    let key = env
+        .request(
+            Method::POST,
+            "/auth/totp/setup",
+            None,
+            &[(challenge::COOKIE, &step)],
+        )
+        .await;
+    let device = key.json()["id"].as_str().unwrap().to_owned();
+    let secret = totp_rs::Secret::try_from_base32(key.json()["secret"].as_str().unwrap())
+        .unwrap()
+        .to_vec();
+    let confirmed = code(&secret, 0);
+    let body = |code: &str| Some(json!({ "id": device, "name": "Phone", "code": code }));
+    let verify = |cookies: Vec<(&'static str, String)>, code: String| {
+        let (env, body) = (&env, body(&code));
+        async move {
+            let cookies: Vec<(&str, &str)> =
+                cookies.iter().map(|(n, v)| (*n, v.as_str())).collect();
+            env.request(Method::POST, "/auth/totp/setup/verify", body, &cookies)
+                .await
+        }
+    };
+
+    let lost = verify(vec![(challenge::COOKIE, step.clone())], confirmed.clone()).await;
+    assert_eq!(lost.status, StatusCode::OK, "{}", lost.body);
+    let codes = lost.json()["recovery_codes"].clone();
+    let session = lost.cookie(session::COOKIE).unwrap();
+    let sessions = env.count("sessions").await;
+    let actions = env.audit_actions().await;
+
+    // Nothing arrived: the step's cookie again, the same answer.
+    let again = verify(vec![(challenge::COOKIE, step.clone())], confirmed.clone()).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.json(), lost.json());
+    assert_eq!(
+        again.cookie(session::COOKIE).as_deref(),
+        Some(session.as_str())
+    );
+    assert!(again.clears(challenge::COOKIE));
+    // Only the cookies arrived: the session's cookie, the same answer.
+    let again = verify(vec![(session::COOKIE, session.clone())], confirmed.clone()).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.json()["recovery_codes"], codes);
+    // No new session, codes, notice or audit entry.
+    assert_eq!(env.count("sessions").await, sessions);
+    assert_eq!(env.audit_actions().await, actions);
+    let devices = env
+        .as_user(&session, Method::GET, "/auth/totp/devices", None)
+        .await;
+    assert_eq!(devices.json()["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(devices.json()["recovery"]["unused"], 10);
+
+    // Another code is not the same request.
+    let other = verify(vec![(challenge::COOKIE, step.clone())], code(&secret, 1)).await;
+    assert_eq!(other.error(), "login_expired", "{}", other.body);
+    // A recovery code used since: the codes are no longer the account's set.
+    let next = env.login("max@example.com", PASSWORD).await;
+    let mfa = next.cookie(challenge::COOKIE).unwrap();
+    let first_code = codes[0].as_str().unwrap();
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/recovery",
+            Some(json!({ "code": first_code })),
+            &[(challenge::COOKIE, &mfa)],
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let again = verify(vec![(challenge::COOKIE, step.clone())], confirmed.clone()).await;
+    assert_eq!(again.error(), "login_expired", "{}", again.body);
+}
+
+/// A completed setup step whose answer is kept: the step's cookie, the
+/// verify body, the session's cookie, the app's id and its secret.
+async fn kept_setup(env: &Env) -> (String, Option<serde_json::Value>, String, String, Vec<u8>) {
+    env.add_user("max@example.com", Role::User).await;
+    db::call(&env.state.db, |c| policy::store(c, MfaRequired::All))
+        .await
+        .unwrap();
+    let step = env
+        .login("max@example.com", PASSWORD)
+        .await
+        .cookie(challenge::COOKIE)
+        .unwrap();
+    let cookies = [(challenge::COOKIE, step.as_str())];
+    let key = env
+        .request(Method::POST, "/auth/totp/setup", None, &cookies)
+        .await;
+    let device = key.json()["id"].as_str().unwrap().to_owned();
+    let secret = totp_rs::Secret::try_from_base32(key.json()["secret"].as_str().unwrap())
+        .unwrap()
+        .to_vec();
+    let body = Some(json!({ "id": device, "code": code(&secret, 0) }));
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp/setup/verify",
+            body.clone(),
+            &cookies,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let session = reply.cookie(session::COOKIE).unwrap();
+    (step, body, session, device, secret)
+}
+
+/// Removing the app drops the kept answer with the user's steps.
+#[tokio::test]
+async fn a_removed_app_ends_the_kept_setup_answer() {
+    let env = env().await;
+    let (step, body, session, device, secret) = kept_setup(&env).await;
+    db::call(&env.state.db, |c| policy::store(c, MfaRequired::None))
+        .await
+        .unwrap();
+    let reply = env
+        .as_user(
+            &session,
+            Method::DELETE,
+            &format!("/auth/totp/devices/{device}"),
+            Some(json!({ "password": PASSWORD, "code": code(&secret, 1) })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let cookies = [(challenge::COOKIE, step.as_str())];
+    let reply = env
+        .request(Method::POST, "/auth/totp/setup/verify", body, &cookies)
+        .await;
+    assert_eq!(reply.error(), "login_expired", "{}", reply.body);
+}
+
+/// A session that ended (signed out, revoked) is not handed out again.
+#[tokio::test]
+async fn an_ended_session_ends_the_kept_setup_answer() {
+    let env = env().await;
+    let (step, body, session, _, _) = kept_setup(&env).await;
+    let reply = env
+        .as_user(&session, Method::POST, "/auth/logout", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let cookies = [(challenge::COOKIE, step.as_str())];
+    let reply = env
+        .request(Method::POST, "/auth/totp/setup/verify", body, &cookies)
+        .await;
+    assert_eq!(reply.error(), "login_expired", "{}", reply.body);
 }

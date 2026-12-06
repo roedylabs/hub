@@ -218,6 +218,20 @@ describe('Step 4: the key', () => {
     expect(sessionStorage.getItem(`${SESSION_PREFIX}app`)).toBe(' iPhone ');
   });
 
+  it('confirms once more when the answer got lost and takes the codes the server answers again', async () => {
+    const { flow, calls } = await atMfa({
+      [verify]: [
+        () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
+        { body: { recovery_codes: CODES, key: 'K1' } },
+      ],
+    });
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.step).toBe(5));
+    expect(calls.filter((c) => c.path.endsWith('/totp/verify'))).toHaveLength(2);
+    expect([flow.codes, flow.confirmedKey]).toEqual([CODES, 'K1']);
+  });
+
   it('leaves the check of another invitation running when an earlier one answers late', async () => {
     let late: (a: { status: number; body: unknown }) => void = () => {};
     const { flow } = await atMfa({

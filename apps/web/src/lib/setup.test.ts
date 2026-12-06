@@ -787,6 +787,33 @@ describe('Step 4: authenticator app', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('checks once more when the answer got lost and takes the codes the server answers again', async () => {
+    const offline = vi.fn();
+    const { calls } = mockApi({
+      'POST setup/totp/verify': [
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        { body: { recovery_codes: CODES } },
+      ],
+    });
+    const { flow } = at(4, { ...hooks(), offline } as ReturnType<typeof hooks>);
+    flow.editOtp('555555');
+    await vi.waitFor(() => expect(flow.step).toBe(5));
+    const sent = { code: '555555', name: 'iPhone' };
+    expect(calls.map((c) => c.body)).toEqual([sent, sent]);
+    expect(flow.codes).toEqual(CODES);
+    expect(offline).not.toHaveBeenCalled();
+  });
+
+  it('checks only once more: without an answer again "No connection", the code stays for Confirm', async () => {
+    const offline = vi.fn();
+    const { calls } = mockApi({ 'POST setup/totp/verify': [] });
+    const { flow } = at(4, { ...hooks(), offline } as ReturnType<typeof hooks>);
+    flow.editOtp('555555');
+    await vi.waitFor(() => expect(offline).toHaveBeenCalledOnce());
+    expect(calls).toHaveLength(2);
+    expect([flow.otp, flow.loading, flow.step]).toEqual(['555555', false, 4]);
+  });
+
   it('asks for a new key when the server no longer has one', async () => {
     const { calls } = mockApi({
       'POST setup/totp/verify': [{ status: 422, body: { error: 'totp_required' } }],
