@@ -25,7 +25,7 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use common::{Env, Reply, env};
-use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Options, Server};
+use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Server};
 use http_body_util::BodyExt as _;
 use jiff::Timestamp;
 use ring::{
@@ -168,7 +168,7 @@ async fn hub() -> Hub {
     let alex_id = env.add_user("alex@example.com", Role::User).await;
     let anna = env.session_for("anna@example.com").await;
     let alex = env.session_for("alex@example.com").await;
-    let mail = Server::start(Options::default()).await;
+    let mail = Server::start().await;
     env.configure_mail(&mail.url, MAIL_USER, MAIL_PASSWORD)
         .await;
     let reply = env

@@ -10,9 +10,6 @@
 //! - `GET /internal/v1/events` ([`events`]): catching up on events.
 //! - `POST /internal/v1/users/<sub>/notifications` ([`notifications`]): a
 //!   notification on a user's bell.
-//! - `GET /internal/v1/stalwart/servers`, `GET /internal/v1/users/<sub>/
-//!   stalwart-accounts[/<id>/token]` ([`stalwart`]): Stalwart servers,
-//!   users' accounts and access tokens for the app's backend.
 //!
 //! Every endpoint but `pair` and `jwks` needs the app secret
 //! ([`PairedApp`]). Responses are JSON with `Cache-Control: no-store` unless
@@ -21,7 +18,6 @@
 pub mod events;
 pub mod notifications;
 pub mod pair;
-pub mod stalwart;
 pub mod users;
 
 use axum::{
@@ -45,9 +41,9 @@ use crate::{
 /// Prefix of the internal API, version 1.
 pub const PREFIX: &str = "/internal/v1";
 
-/// Largest request body: a manifest with its icon (at most 64 KiB) fits
-/// many times over.
-pub const MAX_BODY: usize = 256 * 1024;
+/// Largest request body: a manifest with its icon and the icons of its
+/// entries (at most 64 KiB each, 1 + 8 of them) fits with room to spare.
+pub const MAX_BODY: usize = 1024 * 1024;
 
 /// Longest `Authorization` value that can hold a secret.
 const MAX_SECRET_LEN: usize = 128;
@@ -62,20 +58,8 @@ pub fn router() -> Router<AppState> {
         .route(&format!("{PREFIX}/users/{{sub}}"), get(users::show))
         .route(&format!("{PREFIX}/events"), get(events::list))
         .route(
-            &format!("{PREFIX}/stalwart/servers"),
-            get(stalwart::servers),
-        )
-        .route(
             &format!("{PREFIX}/users/{{sub}}/notifications"),
             post(notifications::send),
-        )
-        .route(
-            &format!("{PREFIX}/users/{{sub}}/stalwart-accounts"),
-            get(stalwart::accounts),
-        )
-        .route(
-            &format!("{PREFIX}/users/{{sub}}/stalwart-accounts/{{id}}/token"),
-            post(stalwart::access_token),
         )
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(SetResponseHeaderLayer::if_not_present(

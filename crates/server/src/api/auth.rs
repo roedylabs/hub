@@ -7,6 +7,15 @@
 //!   `__Host-roedy_hub_mfa` (`auth::challenge`, five minutes).
 //! - `POST auth/totp` (`{code}`, code from an authenticator app) and
 //!   `POST auth/recovery` (`{code}`, recovery code) complete the sign-in.
+//! - `POST auth/passkey/options` and `POST auth/passkey` (`{credential,
+//!   remember?}`): sign-in with a passkey (`auth::webauthn`), which counts
+//!   as a full sign-in with two factors (possession and fingerprint, face or
+//!   PIN) and needs no code. Where the organization requires multi-factor
+//!   and the account has no authenticator app yet, the passkey does not
+//!   count for it: `status: totp_setup_required` as after the password.
+//!   Errors: `passkey_unknown` (the passkey is not
+//!   registered here, perhaps removed), `passkey_invalid` (the answer does
+//!   not check out, its challenge expired, or the account is suspended).
 //! - An account the organization requires multi-factor for
 //!   (`auth::policy`) without an authenticator app gets `status:
 //!   totp_setup_required` instead, with a setup step in the same cookie
@@ -65,6 +74,7 @@ use crate::{
         recovery::{self, Redeem},
         session::{self, Origin},
         totp::{self, Check, Confirm},
+        webauthn::{self, AssertionJson, Ceremony, Stored},
     },
     client_ip::ClientIp,
     crypto::SecretKey,
@@ -73,7 +83,7 @@ use crate::{
         repo::{
             audit_log::{self, Category, Entry},
             events::Reason,
-            known_devices, recovery_codes, sessions, totp_devices,
+            known_devices, passkeys, recovery_codes, sessions, totp_devices,
             users::{self, Credentials, Profile, Role, Since},
         },
     },
@@ -110,6 +120,12 @@ const LOGIN_CODE: Policy = Policy::lockout(
     Duration::from_secs(15 * 60),
 );
 
+/// Challenges for a sign-in with a passkey per client IP (IPv6 per /64): 30
+/// at once, then one every 20 s – the sign-in page asks for one when it
+/// opens and again when one expires.
+const PASSKEY_OPTIONS_IP: Policy =
+    Policy::rate("auth.passkey.options.ip", 30, Duration::from_secs(10 * 60));
+
 /// Longest email address.
 const MAX_LOGIN: usize = 254;
 /// Argon2 handles any length; no password needs more (also for setup and
@@ -121,6 +137,8 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/login", post(login))
         .route("/auth/totp", post(totp_step))
         .route("/auth/recovery", post(recovery_step))
+        .route("/auth/passkey/options", post(passkey_options))
+        .route("/auth/passkey", post(passkey_step))
         .route("/auth/totp/setup", post(setup_key))
         .route("/auth/totp/setup/verify", post(setup_verify))
         .route("/auth/logout", post(logout))
@@ -287,16 +305,26 @@ enum Method {
     Recovery {
         remaining: u32,
     },
+    /// The passkey `id` with the counter it was checked against (`seen`) and
+    /// its new one.
+    Passkey {
+        id: String,
+        name: String,
+        seen: u32,
+        sign_count: u32,
+    },
     /// The app the organization requires, added in the sign-in's setup step.
     Setup(Setup),
 }
 
-/// The setup step's started key, the app's name and its checked code.
+/// The setup step's started key, the app's name and its checked code; the
+/// passkey the sign-in began with, if so.
 struct Setup {
     secrets: Arc<SecretKey>,
     device_id: String,
     name: Option<String>,
     code: String,
+    passkey: Option<String>,
 }
 
 impl Method {
@@ -305,6 +333,7 @@ impl Method {
             Self::Password => json!({ "method": "password" }),
             Self::Totp { device } => json!({ "method": "totp", "device": device }),
             Self::Recovery { remaining } => json!({ "method": "recovery", "remaining": remaining }),
+            Self::Passkey { name, .. } => json!({ "method": "passkey", "passkey": name }),
             // Its name is settled when it is added.
             Self::Setup(_) => json!({ "method": "totp" }),
         }
@@ -371,8 +400,28 @@ fn start_session(
             return Ok(Started::Setup);
         }
         Method::Totp { .. } | Method::Recovery { .. } if !mfa => return Ok(Started::Expired),
+        // The counter as checked, else a concurrent sign-in came first (or
+        // the passkey was removed meanwhile).
+        Method::Passkey {
+            id,
+            seen,
+            sign_count,
+            ..
+        } if !passkeys::record_use(&tx, id, *seen, *sign_count)? => {
+            return Ok(Started::Expired);
+        }
+        // Like the password: an account the organization requires
+        // multi-factor for sets up its app first. A passkey does not count
+        // for it (decided on 2026-12-05); its counter is not stored then.
+        Method::Passkey { .. } if !mfa && policy::required_for(&tx, profile.role)? => {
+            return Ok(Started::Setup);
+        }
         // An app was added meanwhile (another tab): sign in with its code.
         Method::Setup(_) if mfa => return Ok(Started::Expired),
+        // The passkey that began the sign-in was removed meanwhile.
+        Method::Setup(Setup {
+            passkey: Some(id), ..
+        }) if passkeys::name(&tx, user_id, id)?.is_none() => return Ok(Started::Expired),
         Method::Setup(setup) => {
             let confirmed = totp::confirm(
                 &tx,
@@ -536,6 +585,10 @@ async fn sign_in(
                 remember: persistent,
                 password_changed_at: checked_at.clone(),
                 setup: matches!(started, Started::Setup),
+                passkey: match &method {
+                    Method::Passkey { id, .. } => Some(id.clone()),
+                    _ => None,
+                },
             })?),
             _ => None,
         };
@@ -709,6 +762,133 @@ async fn login(
         Json(json!({ "status": status })),
     )
         .into_response())
+}
+
+/// "Sign in with a passkey", first step: a challenge for any passkey of
+/// this hub. Without an address, so it reveals nothing about accounts.
+async fn passkey_options(
+    State(state): State<AppState>,
+    ip: ClientIp,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .limiter
+        .reserve(&PASSKEY_OPTIONS_IP, Key::Ip(ip.network()))?
+        .count();
+    let challenge = state
+        .ceremonies
+        .start(Ceremony::SignIn)?
+        .ok_or(ApiError::Busy)?;
+    Ok(Json(json!({
+        "publicKey": webauthn::request_options(&state.relying_party, &challenge),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PasskeyBody {
+    credential: AssertionJson,
+    /// "Stay signed in" (preselected on the page).
+    #[serde(default = "yes")]
+    remember: bool,
+}
+
+fn passkey_unknown() -> ApiError {
+    rejected("passkey_unknown")
+}
+
+/// "Sign in with a passkey", second step: the browser's answer. A passkey
+/// that is not registered (any more) and a failed check count towards
+/// [`LOGIN_IP`]; a failed check of a known passkey is logged
+/// (`auth.login_failed`, reason `passkey`).
+async fn passkey_step(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    previous: Option<CurrentUser>,
+    JsonBody(body): JsonBody<PasskeyBody>,
+) -> Result<Response, ApiError> {
+    let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
+    let Ok(assertion) = body.credential.decode() else {
+        ip_attempt.count();
+        return Err(super::passkeys::passkey_invalid());
+    };
+    // Used up whatever follows; only a sign-in's challenge applies.
+    if state.ceremonies.take(assertion.client.challenge()) != Some(Ceremony::SignIn) {
+        ip_attempt.count();
+        return Err(super::passkeys::passkey_invalid());
+    }
+    let credential_id = assertion.credential_id.clone();
+    let found = db::call(&state.db, move |conn| {
+        let Some(passkey) = passkeys::by_credential_id(conn, &credential_id)? else {
+            return Ok(None);
+        };
+        let credentials = users::credentials_by_id(conn, &passkey.user_id)?;
+        Ok(credentials.map(|c| (passkey, c)))
+    })
+    .await?;
+    let Some((passkey, credentials)) = found else {
+        ip_attempt.count();
+        tracing::info!(ip = %ip.0, "sign-in with an unknown passkey");
+        return Err(passkey_unknown());
+    };
+    let stored = Stored {
+        public_key: &passkey.public_key,
+        alg: passkey.alg,
+        sign_count: passkey.sign_count,
+    };
+    let checked = assertion.check(&state.relying_party, &passkey.user_id, &stored);
+    let reason = match checked {
+        Ok(_) if !credentials.active => Some("locked"),
+        Ok(_) => None,
+        Err(_) => Some("passkey"),
+    };
+    if let Some(reason) = reason {
+        ip_attempt.count();
+        record_later(
+            &state,
+            failed(&state, &credentials.user, ip, &headers, reason),
+        );
+        tracing::info!(ip = %ip.0, "sign-in with a passkey rejected");
+        return Err(super::passkeys::passkey_invalid());
+    }
+    drop(ip_attempt);
+    let sign_count = checked.unwrap_or_default();
+    let signed = sign_in(
+        &state,
+        passkey.user_id,
+        credentials.password_changed_at,
+        origin(&state, &headers, ip),
+        body.remember,
+        previous,
+        Method::Passkey {
+            id: passkey.id,
+            name: passkey.name,
+            seen: passkey.sign_count,
+            sign_count,
+        },
+        None,
+    )
+    .await
+    // Locked, password changed or a concurrent sign-in in the meantime.
+    .map_err(|error| {
+        if error.is_rejected("invalid_credentials") || error.is_rejected("login_expired") {
+            super::passkeys::passkey_invalid()
+        } else {
+            error
+        }
+    })?;
+    match signed {
+        SignedIn::Done(user, cookie, codes) => Ok(signed_in(&user, codes, cookie)),
+        // A passkey needs no code.
+        SignedIn::Code(_) => Err(super::passkeys::passkey_invalid()),
+        // The organization requires an authenticator app, and the account
+        // has none yet: set it up as after the password.
+        SignedIn::Setup(cookie) => Ok((
+            [(header::SET_COOKIE, cookie)],
+            Json(json!({ "status": "totp_setup_required" })),
+        )
+            .into_response()),
+    }
 }
 
 /// Rehashes the password after a sign-in when the hash was created with
@@ -984,6 +1164,7 @@ async fn setup_verify(
                 device_id: body.id,
                 name,
                 code,
+                passkey: claimed.0.challenge().passkey.clone(),
             });
             complete(&state, &headers, ip, previous, claimed, method).await
         }
@@ -1189,6 +1370,7 @@ mod tests {
                 remember: true,
                 password_changed_at: now.clone(),
                 setup: false,
+                passkey: None,
             })
             .unwrap();
         let pair = cookie.to_str().unwrap().split(';').next().unwrap();

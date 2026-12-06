@@ -1,16 +1,19 @@
-//! `GET search/<slug>?q=`: one app's hits for the search across apps on the
-//! home page (docs/app-contract.md › Browser API of the hub, › Search). The
-//! web app asks every app with `"search": true` in `GET apps` in parallel and
-//! shows each group as soon as it arrives.
+//! `GET search/<slug>?q=&entry=`: the hits of one app, or of one of its
+//! entries, for the search across apps on the home page
+//! (docs/app-contract.md › Browser API of the hub, › Search). The web app
+//! asks every app and entry with `"search": true` in `GET apps` in parallel
+//! and shows each group as soon as it arrives.
 //!
 //! The hub asks the app `GET <internal address>/<slug>/_roedy/v1/search?q=&limit=`
-//! with the user's identity, as the gateway would forward it, and gives it
-//! [`TIMEOUT`] to answer. Hits that break the rules are left out (see
-//! `roedy_hub_contract::search`); `url` is the hit's path below the app's
-//! prefix. An app the user cannot open, one switched off, pending or without
-//! `search` in its manifest is `404 not_found`; one that is offline, does
-//! not answer in time or answers with anything but `200` and the answer's
-//! shape is `503 app_unavailable` – the page then names it below the hits.
+//! (with `&entry=<id>` for an entry) with the user's identity, as the
+//! gateway would forward it, and gives it [`TIMEOUT`] to answer. Hits that
+//! break the rules are left out (see `roedy_hub_contract::search`); `url` is
+//! the hit's path below the app's prefix. An app the user cannot open, one
+//! switched off or pending, and one whose manifest names no `search` for
+//! what is asked – the app without `entry`, else that entry – is `404
+//! not_found`; one that is offline, does not answer in time or answers with
+//! anything but `200` and the answer's shape is `503 app_unavailable` – the
+//! page then names it below the hits.
 
 use std::{sync::LazyLock, time::Duration};
 
@@ -64,6 +67,8 @@ pub fn routes() -> Router<AppState> {
 struct SearchQuery {
     #[serde(default)]
     q: String,
+    /// An entry of the app (`entries` in its manifest).
+    entry: Option<String>,
 }
 
 fn unavailable() -> ApiError {
@@ -89,7 +94,12 @@ async fn search_app(
         .apps
         .get(&slug)
         .filter(|app| app.status == Status::Paired && app.enabled)
-        .filter(|app| app.manifest.as_ref().is_some_and(|m| m.search.is_some()))
+        .filter(|app| {
+            app.manifest.as_ref().is_some_and(|m| match &query.entry {
+                None => m.search.is_some(),
+                Some(id) => m.entry(id).is_some_and(|entry| entry.search.is_some()),
+            })
+        })
         .ok_or(ApiError::NotFound)?;
     let user_id = user.id.clone();
     let app_slug = app.slug.clone();
@@ -118,6 +128,9 @@ async fn search_app(
     url.query_pairs_mut()
         .append_pair("q", &q)
         .append_pair("limit", &LIMIT.to_string());
+    if let Some(entry) = &query.entry {
+        url.query_pairs_mut().append_pair("entry", entry);
+    }
     let answer = async {
         let mut response = client
             .get(url)

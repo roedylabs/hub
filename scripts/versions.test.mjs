@@ -32,7 +32,7 @@ test('Cargo.toml has the release version', () => {
 test('the published packages have the release version and are publishable', () => {
   assert.deepEqual(
     packages.map((path) => json(path).name),
-    ['@roedy/jmap', '@roedy/tokens', '@roedy/ui'],
+    ['@roedy/tokens', '@roedy/ui'],
   );
   for (const path of packages) {
     const pkg = json(path);

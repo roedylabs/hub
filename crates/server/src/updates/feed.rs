@@ -1,7 +1,7 @@
 //! Release feeds: an app whose manifest names `updates.url` publishes its
 //! newest version there as `{"version": "1.2.0", "notes": "https://…"}`
 //! (contract § 8). The address comes from the app, so the hub only asks
-//! public addresses (the SSRF guard of `stalwart::outbound`, checked before
+//! public addresses (the SSRF guard of `outbound`, checked before
 //! the request and again on every connection), follows no redirects, reads
 //! at most 64 KiB and gives up after 10 seconds.
 
@@ -11,7 +11,7 @@ use serde::Deserialize;
 use url::Url;
 
 use super::{Failure, Release, read_limited};
-use crate::stalwart::outbound::{self, Blocked};
+use crate::outbound::{self, Blocked};
 
 /// Largest feed.
 const MAX_BODY: usize = 64 * 1024;

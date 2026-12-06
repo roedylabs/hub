@@ -3,9 +3,10 @@
 //! [`Manifest::parse`] checks a manifest as JSON the way the hub does when
 //! an app pairs or sends it again: field by field, so that the answer names
 //! every field that breaks a rule (`400 invalid_manifest` with `fields`).
-//! Unknown fields are ignored. The icon is only checked for its type and
-//! size here; the hub sanitizes the SVG itself and rejects what it cannot
-//! sanitize or what has no square `viewBox`.
+//! Unknown fields are ignored. The icons (the manifest's and its entries')
+//! are only checked for their type and size here; the hub sanitizes the SVGs
+//! itself and rejects what it cannot sanitize or what has no square
+//! `viewBox`.
 
 use std::collections::BTreeMap;
 
@@ -29,6 +30,8 @@ pub const MAX_HOME_LEN: usize = 256;
 pub const MAX_VERSION_LEN: usize = 64;
 /// Most notification topics per app.
 pub const MAX_TOPICS: usize = 32;
+/// Most entries per app (`entries`).
+pub const MAX_ENTRIES: usize = 8;
 /// Longest `updates.url`, in bytes.
 pub const MAX_UPDATES_URL_LEN: usize = 512;
 /// Languages every name and description has.
@@ -50,23 +53,72 @@ pub struct Manifest {
     #[serde(default = "default_home")]
     pub home: String,
     pub roles: Vec<Role>,
-    /// The app uses users' Stalwart accounts (contract § 8, § 6.1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stalwart: Option<Stalwart>,
-    /// The topics of the app's notifications (contract § 8, § 7.2).
+    /// The topics of the app's notifications (contract § 8, § 7.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notifications: Option<Notifications>,
     /// Where the hub learns the app's newest version (contract § 8); without
     /// it the hub only shows the installed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdateSource>,
-    /// The app answers the hub's search across apps (contract § 8, § 7.3).
+    /// The app answers the hub's search across apps (contract § 8, § 7.2);
+    /// never together with `entries`, which name it per entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<Search>,
+    /// What the home page, the app switcher and the search show of the app
+    /// in its place (contract § 8): up to [`MAX_ENTRIES`], each `id` and
+    /// `home` once; empty for an app without entries, which is shown as
+    /// one app from `name`, `description`, `icon`, `home` and `search`
+    /// ([`Self::shown`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<Entry>,
+}
+
+/// An entry of an app (`entries` in the manifest): shown on the home page,
+/// in the app switcher and in the search like an app of its own, with the
+/// app's access, roles and status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// `^[a-z][a-z0-9-]{0,31}$`, unique in the app; stable, since the hub
+    /// names it in addresses (the icon, the search).
+    pub id: String,
+    pub name: Texts,
+    pub description: Texts,
+    /// The SVG document, by the rules of the manifest's `icon`.
+    pub icon: String,
+    /// Start path relative to the app's prefix, like the manifest's `home`.
+    pub home: String,
+    /// The entry answers the search across apps, asked with `entry=<id>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<Search>,
 }
 
+/// What the hub shows in an app's place: an [`Entry`], or for an app
+/// without entries the app itself (`id` `None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown<'a> {
+    /// The entry's `id`; `None` for the app itself.
+    pub id: Option<&'a str>,
+    pub name: &'a Texts,
+    pub description: &'a Texts,
+    pub icon: &'a str,
+    pub home: &'a str,
+    pub search: bool,
+}
+
+impl Shown<'_> {
+    /// The name in `lang`, else in English.
+    pub fn name_in(&self, lang: &str) -> &str {
+        text_in(self.name, lang)
+    }
+
+    /// The description in `lang`, else in English.
+    pub fn description_in(&self, lang: &str) -> &str {
+        text_in(self.description, lang)
+    }
+}
+
 /// The app takes part in the search across apps (`search` in the manifest):
-/// it answers `GET /<slug>/_roedy/v1/search` (contract § 7.3). An object, so
+/// it answers `GET /<slug>/_roedy/v1/search` (contract § 7.2). An object, so
 /// that options can follow; unknown fields in it are ignored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Search {}
@@ -145,17 +197,6 @@ pub enum UpdateSource {
     Github(String),
     /// An `https` address of a release feed, `{"version": …, "notes": …}`.
     Url(String),
-}
-
-/// What the app needs of users' Stalwart accounts (`stalwart` in the
-/// manifest). Present at all: the app gets the `stalwart.*` events and may
-/// read the servers' origins over the internal API.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stalwart {
-    /// The app's backend fetches access tokens for users' accounts over the
-    /// internal API, without a request from the user.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub backend: bool,
 }
 
 /// A role in the app (contract § 8, § 11).
@@ -247,11 +288,17 @@ impl Manifest {
             }
         };
         let roles = errors.roles(object);
-        let stalwart = errors.stalwart(object);
         let notifications = errors.notifications(object);
         let updates = errors.updates(object);
-        let search = errors.search(object);
-        match (id, version, name, description, icon, home, roles) {
+        let search = errors.search(object.get("search"), "search");
+        let entries = errors.entries(object);
+        let has_entries =
+            matches!(object.get("entries"), Some(Value::Array(list)) if !list.is_empty());
+        if search.is_some() && has_entries {
+            // With entries, each entry names the search itself.
+            errors.add("search", "invalid");
+        }
+        match (id, version, name, description, icon, home, roles, entries) {
             (
                 Some(id),
                 Some(version),
@@ -260,6 +307,7 @@ impl Manifest {
                 Some(icon),
                 Some(home),
                 Some(roles),
+                Some(entries),
             ) if errors.0.is_empty() => Ok(Self {
                 contract: 1,
                 id,
@@ -269,10 +317,10 @@ impl Manifest {
                 icon,
                 home,
                 roles,
-                stalwart,
                 notifications,
                 updates,
                 search,
+                entries,
             }),
             _ => Err(errors.into_error()),
         }
@@ -308,6 +356,38 @@ impl Manifest {
     /// The description in `lang`, else in English.
     pub fn description_in(&self, lang: &str) -> &str {
         text_in(&self.description, lang)
+    }
+
+    /// What the home page, the app switcher and the search show in the
+    /// app's place, in the manifest's order: its entries, or without
+    /// entries the app itself. Never empty.
+    pub fn shown(&self) -> Vec<Shown<'_>> {
+        if self.entries.is_empty() {
+            return vec![Shown {
+                id: None,
+                name: &self.name,
+                description: &self.description,
+                icon: &self.icon,
+                home: &self.home,
+                search: self.search.is_some(),
+            }];
+        }
+        self.entries
+            .iter()
+            .map(|entry| Shown {
+                id: Some(&entry.id),
+                name: &entry.name,
+                description: &entry.description,
+                icon: &entry.icon,
+                home: &entry.home,
+                search: entry.search.is_some(),
+            })
+            .collect()
+    }
+
+    /// The entry with this ID.
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.id == id)
     }
 }
 
@@ -412,38 +492,107 @@ impl Errors {
         (self.0.len() == before).then_some(texts)
     }
 
-    /// The optional `stalwart` object with an optional `backend` flag;
-    /// unknown fields in it are ignored like everywhere else.
-    fn stalwart(&mut self, object: &Map<String, Value>) -> Option<Stalwart> {
-        let fields = match object.get("stalwart") {
-            None | Some(Value::Null) => return None,
-            Some(Value::Object(fields)) => fields,
-            Some(_) => {
-                self.add("stalwart", "invalid");
-                return None;
-            }
-        };
-        let backend = match fields.get("backend") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(value)) => *value,
-            Some(_) => {
-                self.add("stalwart.backend", "invalid");
-                false
-            }
-        };
-        Some(Stalwart { backend })
-    }
-
-    /// The optional `search` object; unknown fields in it are ignored.
-    fn search(&mut self, object: &Map<String, Value>) -> Option<Search> {
-        match object.get("search") {
+    /// An optional `search` object; unknown fields in it are ignored.
+    fn search(&mut self, value: Option<&Value>, path: &str) -> Option<Search> {
+        match value {
             None | Some(Value::Null) => None,
             Some(Value::Object(_)) => Some(Search {}),
             Some(_) => {
-                self.add("search", "invalid");
+                self.add(path, "invalid");
                 None
             }
         }
+    }
+
+    /// The optional `entries`: 1 to [`MAX_ENTRIES`] entries, each `id` and
+    /// `home` once. `Some(vec![])` when absent, `None` when broken.
+    fn entries(&mut self, object: &Map<String, Value>) -> Option<Vec<Entry>> {
+        let list = match object.get("entries") {
+            None | Some(Value::Null) => return Some(Vec::new()),
+            Some(Value::Array(list)) => list,
+            Some(_) => {
+                self.add("entries", "invalid");
+                return None;
+            }
+        };
+        if list.is_empty() {
+            self.add("entries", "required");
+            return None;
+        }
+        if list.len() > MAX_ENTRIES {
+            self.add("entries", "too_many");
+            return None;
+        }
+        let before = self.0.len();
+        let mut entries = Vec::with_capacity(list.len());
+        let (mut ids, mut homes) = (
+            std::collections::BTreeSet::new(),
+            std::collections::BTreeSet::new(),
+        );
+        for (i, value) in list.iter().enumerate() {
+            let path = format!("entries.{i}");
+            let Some(entry) = value.as_object() else {
+                self.add(&path, "invalid");
+                continue;
+            };
+            let id = self
+                .string_at(entry, "id", &format!("{path}.id"))
+                .filter(|id| {
+                    let valid = is_valid_entry_id(id);
+                    if !valid {
+                        self.add(&format!("{path}.id"), "invalid");
+                    } else if !ids.insert(id.clone()) {
+                        self.add(&format!("{path}.id"), "duplicate");
+                    }
+                    valid
+                });
+            let name = self.texts_at(
+                entry.get("name"),
+                &format!("{path}.name"),
+                1,
+                MAX_NAME_CHARS,
+            );
+            let description = self.texts_at(
+                entry.get("description"),
+                &format!("{path}.description"),
+                0,
+                MAX_DESCRIPTION_CHARS,
+            );
+            let icon = self
+                .string_at(entry, "icon", &format!("{path}.icon"))
+                .filter(|icon| {
+                    let fits = icon.len() <= MAX_ICON_BYTES;
+                    if !fits {
+                        self.add(&format!("{path}.icon"), "too_large");
+                    }
+                    fits
+                });
+            let home = self
+                .string_at(entry, "home", &format!("{path}.home"))
+                .filter(|home| {
+                    let valid = is_valid_home(home);
+                    if !valid {
+                        self.add(&format!("{path}.home"), "invalid");
+                    } else if !homes.insert(home.clone()) {
+                        self.add(&format!("{path}.home"), "duplicate");
+                    }
+                    valid
+                });
+            let search = self.search(entry.get("search"), &format!("{path}.search"));
+            if let (Some(id), Some(name), Some(description), Some(icon), Some(home)) =
+                (id, name, description, icon, home)
+            {
+                entries.push(Entry {
+                    id,
+                    name,
+                    description,
+                    icon,
+                    home,
+                    search,
+                });
+            }
+        }
+        (self.0.len() == before).then_some(entries)
     }
 
     /// The optional `notifications` object with up to [`MAX_TOPICS`] topics
@@ -686,6 +835,16 @@ pub fn is_valid_role_id(id: &str) -> bool {
         && bytes[1..]
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+}
+
+/// `id` of an entry: `^[a-z][a-z0-9-]{0,31}$`.
+pub fn is_valid_entry_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    (1..=32).contains(&bytes.len())
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
 /// A language code as a key of [`Texts`]: two or three lowercase letters,
@@ -1127,31 +1286,201 @@ mod tests {
         }
     }
 
+    fn entry(id: &str, home: &str) -> Value {
+        json!({
+            "id": id,
+            "name": { "en": id, "de": id },
+            "description": { "en": "", "de": "" },
+            "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M0 0h24v24H0z\"/></svg>",
+            "home": home,
+        })
+    }
+
     #[test]
-    fn stalwart_accounts() {
-        assert_eq!(Manifest::parse(&example()).unwrap().stalwart, None);
-        let browser = with(|v| v["stalwart"] = json!({ "x-later": 1 }));
-        let parsed = Manifest::parse(&browser).unwrap();
-        assert_eq!(parsed.stalwart, Some(Stalwart { backend: false }));
-        // Stored without the default, and it parses again.
+    fn entries() {
+        // Without entries, the app itself is shown.
+        let plain = Manifest::parse(&with(|v| v["search"] = json!({}))).unwrap();
+        assert!(plain.entries.is_empty());
+        let shown = plain.shown();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].id, None);
+        assert_eq!(shown[0].name_in("de"), "Mail");
+        assert_eq!(shown[0].home, "/");
+        assert!(shown[0].search);
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap().get("entries"),
+            None,
+            "not stored without entries"
+        );
+        assert_eq!(
+            Manifest::parse(&with(|v| v["entries"] = Value::Null))
+                .unwrap()
+                .entries,
+            []
+        );
+
+        let value = with(|v| {
+            let mut mail = entry("mail", "/mail/");
+            mail["search"] = json!({ "x-later": 1 });
+            mail["name"] = json!({ "en": "Mail", "de": "E-Mail", "fr": "Courriel" });
+            mail["x-later"] = json!(true);
+            v["entries"] = json!([mail, entry("calendar", "/calendar/?view=week")]);
+        });
+        let parsed = Manifest::parse(&value).unwrap();
+        assert_eq!(parsed.entries.len(), 2);
+        assert_eq!(
+            parsed.entry("calendar").unwrap().home,
+            "/calendar/?view=week"
+        );
+        assert!(parsed.entry("contacts").is_none());
+        let shown = parsed.shown();
+        assert_eq!(
+            shown.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [Some("mail"), Some("calendar")]
+        );
+        assert_eq!(shown[0].name_in("de"), "E-Mail");
+        assert_eq!(shown[0].name_in("it"), "Mail");
+        assert!(shown[0].search && !shown[1].search);
+        // Stored and read back the same.
         let stored = serde_json::to_value(&parsed).unwrap();
-        assert_eq!(stored["stalwart"], json!({}));
+        assert_eq!(stored["entries"][0]["search"], json!({}));
+        assert!(stored["entries"][1].get("search").is_none());
         assert_eq!(Manifest::parse(&stored).unwrap(), parsed);
-        let backend = with(|v| v["stalwart"] = json!({ "backend": true }));
+        let read: Manifest = serde_json::from_value(stored).unwrap();
+        assert_eq!(read, parsed);
+
+        // The most entries.
+        let most: Vec<Value> = (0..MAX_ENTRIES)
+            .map(|i| entry(&format!("e{i}"), &format!("/e{i}/")))
+            .collect();
+        assert!(Manifest::parse(&with(|v| v["entries"] = json!(most))).is_ok());
+    }
+
+    #[test]
+    fn entry_rules() {
+        let one = |change: &dyn Fn(&mut Value)| {
+            with(|v| {
+                let mut first = entry("mail", "/mail/");
+                change(&mut first);
+                v["entries"] = json!([first, entry("contacts", "/contacts/")]);
+            })
+        };
+        for (value, field, code) in [
+            (with(|v| v["entries"] = json!([])), "entries", "required"),
+            (with(|v| v["entries"] = json!({})), "entries", "invalid"),
+            (with(|v| v["entries"] = json!([7])), "entries.0", "invalid"),
+            (
+                one(&|e| {
+                    e.as_object_mut().unwrap().remove("id");
+                }),
+                "entries.0.id",
+                "required",
+            ),
+            (one(&|e| e["id"] = json!("Mail")), "entries.0.id", "invalid"),
+            (
+                one(&|e| e["id"] = json!("e_mail")),
+                "entries.0.id",
+                "invalid",
+            ),
+            (
+                one(&|e| e["id"] = json!(format!("a{}", "b".repeat(32)))),
+                "entries.0.id",
+                "invalid",
+            ),
+            (
+                one(&|e| e["id"] = json!("contacts")),
+                "entries.1.id",
+                "duplicate",
+            ),
+            (
+                one(&|e| e["home"] = json!("/contacts/")),
+                "entries.1.home",
+                "duplicate",
+            ),
+            (
+                one(&|e| {
+                    e.as_object_mut().unwrap().remove("home");
+                }),
+                "entries.0.home",
+                "required",
+            ),
+            (
+                one(&|e| e["home"] = json!("/../admin")),
+                "entries.0.home",
+                "invalid",
+            ),
+            (
+                one(&|e| e["name"] = json!({ "en": "Mail" })),
+                "entries.0.name.de",
+                "required",
+            ),
+            (
+                one(&|e| e["description"]["de"] = json!("x".repeat(201))),
+                "entries.0.description.de",
+                "too_long",
+            ),
+            (
+                one(&|e| {
+                    e.as_object_mut().unwrap().remove("icon");
+                }),
+                "entries.0.icon",
+                "required",
+            ),
+            (one(&|e| e["icon"] = json!(5)), "entries.0.icon", "invalid"),
+            (
+                one(&|e| e["icon"] = json!(format!("<svg>{}</svg>", " ".repeat(MAX_ICON_BYTES)))),
+                "entries.0.icon",
+                "too_large",
+            ),
+            (
+                one(&|e| e["search"] = json!(true)),
+                "entries.0.search",
+                "invalid",
+            ),
+            // With entries, the search is named per entry.
+            (
+                with(|v| {
+                    v["search"] = json!({});
+                    v["entries"] = json!([entry("mail", "/mail/")]);
+                }),
+                "search",
+                "invalid",
+            ),
+        ] {
+            assert_eq!(fields(&value), [(field.to_owned(), code)], "{field} {code}");
+        }
+        let many: Vec<Value> = (0..=MAX_ENTRIES)
+            .map(|i| entry(&format!("e{i}"), &format!("/e{i}/")))
+            .collect();
         assert_eq!(
-            Manifest::parse(&backend).unwrap().stalwart,
-            Some(Stalwart { backend: true })
+            fields(&with(|v| v["entries"] = json!(many))),
+            [("entries".to_owned(), "too_many")]
         );
-        let null = with(|v| v["stalwart"] = Value::Null);
-        assert_eq!(Manifest::parse(&null).unwrap().stalwart, None);
+        // Every broken field is named, also next to other broken entries.
+        let broken = with(|v| {
+            v["entries"] = json!([
+                { "id": "a", "name": { "en": "A" }, "description": {}, "icon": "<svg/>", "home": "x" },
+                { "id": "a", "name": { "en": "A", "de": "A" }, "description": { "en": "", "de": "" } },
+            ]);
+        });
         assert_eq!(
-            fields(&with(|v| v["stalwart"] = json!(true))),
-            [("stalwart".to_owned(), "invalid")]
+            fields(&broken),
+            [
+                ("entries.0.description.de".to_owned(), "required"),
+                ("entries.0.description.en".to_owned(), "required"),
+                ("entries.0.home".to_owned(), "invalid"),
+                ("entries.0.name.de".to_owned(), "required"),
+                ("entries.1.home".to_owned(), "required"),
+                ("entries.1.icon".to_owned(), "required"),
+                ("entries.1.id".to_owned(), "duplicate"),
+            ]
         );
-        assert_eq!(
-            fields(&with(|v| v["stalwart"] = json!({ "backend": "yes" }))),
-            [("stalwart.backend".to_owned(), "invalid")]
-        );
+        for id in ["a", "mail", "e-2", &format!("a{}", "b".repeat(31))] {
+            assert!(is_valid_entry_id(id), "{id}");
+        }
+        for id in ["", "Mail", "-a", "2a", "a_b", "a.b"] {
+            assert!(!is_valid_entry_id(id), "{id}");
+        }
     }
 
     #[test]

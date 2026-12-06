@@ -26,7 +26,11 @@
 //! | `/<slug>/slow?ms=&body_ms=` | Waits `ms` before the headers and `body_ms` before the body |
 //! | `/<slug>/respond?status=&header=Name:%20Value&body=` | A response with this status, these headers (repeatable) and body |
 //! | `/<slug>/_roedy/v1/events` | Event delivery (contract § 10.1), `204`; another status or a delay while [`Example::fail_events`] or [`Example::delay_events`] say so |
-//! | `/<slug>/_roedy/v1/search?q=&limit=` | Search across apps (contract § 7.3): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); a delay while [`Example::delay_search`] says so |
+//! | `/<slug>/_roedy/v1/search?q=&limit=&entry=` | Search across apps (contract § 7.2): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); with `entry=calendar` only the events, with `entry=notes` the others; a delay while [`Example::delay_search`] says so |
+//!
+//! [`manifest`] describes the example as one app; [`manifest_with_entries`]
+//! as an app with two entries, Notes (its page) and Calendar
+//! (`/<slug>/echo/calendar/`), each with the search (contract § 8).
 //!
 //! The example keeps its connection to the hub in memory only; a real app
 //! stores the secret encrypted with its instance key (contract § 9).
@@ -95,7 +99,6 @@ pub fn manifest() -> Value {
               "description": { "en": "Manages the example", "de": "Verwaltet das Beispiel" },
               "admin": true }
         ],
-        "stalwart": { "backend": true },
         "search": {},
         "notifications": { "topics": [
             { "id": "greetings", "name": { "en": "Greetings", "de": "Grüße" },
@@ -106,6 +109,33 @@ pub fn manifest() -> Value {
               "channels": ["app"] }
         ] }
     })
+}
+
+/// The example's manifest with two entries (contract § 8): Notes, its page
+/// at `/`, and Calendar at `/echo/calendar/`, each answering the search
+/// across apps for its own hits.
+pub fn manifest_with_entries() -> Value {
+    let mut manifest = manifest();
+    let fields = manifest.as_object_mut().expect("an object");
+    fields.remove("search");
+    fields.insert(
+        "entries".into(),
+        json!([
+            { "id": "notes",
+              "name": { "en": "Notes", "de": "Notizen" },
+              "description": { "en": "Notes of the example", "de": "Notizen des Beispiels" },
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M6 3h12v18H6z\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>",
+              "home": "/",
+              "search": {} },
+            { "id": "calendar",
+              "name": { "en": "Calendar", "de": "Kalender" },
+              "description": { "en": "Events of the example", "de": "Termine des Beispiels" },
+              "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M3 5h18v16H3zM3 10h18\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>",
+              "home": "/echo/calendar/",
+              "search": {} }
+        ]),
+    );
+    manifest
 }
 
 /// What pairing gave the app.
@@ -547,25 +577,8 @@ impl Example {
         )
     }
 
-    /// `GET /internal/v1/stalwart/servers`: the origins of the Stalwart
-    /// registry and whether custom servers are allowed (`connect-src`).
-    pub async fn stalwart_servers(&self) -> Result<Value, HubError> {
-        self.call(Method::GET, "/stalwart/servers", None).await
-    }
-
-    /// `GET /internal/v1/users/<sub>/stalwart-accounts`.
-    pub async fn stalwart_accounts(&self, sub: &str) -> Result<Value, HubError> {
-        let sub: String = url::form_urlencoded::byte_serialize(sub.as_bytes()).collect();
-        self.call(
-            Method::GET,
-            &format!("/users/{sub}/stalwart-accounts"),
-            None,
-        )
-        .await
-    }
-
     /// `POST /internal/v1/users/<sub>/notifications`: a notification on the
-    /// user's bell (contract § 7.2); `body` as the contract describes it.
+    /// user's bell (contract § 7.1); `body` as the contract describes it.
     pub async fn notify(&self, sub: &str, body: &Value) -> Result<Value, HubError> {
         let sub: String = url::form_urlencoded::byte_serialize(sub.as_bytes()).collect();
         self.call(
@@ -574,27 +587,6 @@ impl Example {
             Some(body),
         )
         .await
-    }
-
-    /// `POST /internal/v1/users/<sub>/stalwart-accounts/<id>/token`: an
-    /// access token for the account, `refresh` when the server rejected the
-    /// previous one.
-    pub async fn stalwart_token(
-        &self,
-        sub: &str,
-        account_id: &str,
-        refresh: bool,
-    ) -> Result<Value, HubError> {
-        let encode = |value: &str| -> String {
-            url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
-        };
-        let path = format!(
-            "/users/{}/stalwart-accounts/{}/token",
-            encode(sub),
-            encode(account_id)
-        );
-        let body = refresh.then(|| serde_json::json!({ "refresh": true }));
-        self.call(Method::POST, &path, body.as_ref()).await
     }
 
     /// Fetches the JWKS from the hub and keeps it.
@@ -804,7 +796,7 @@ async fn readyz(State(example): State<Example>) -> Response {
 }
 
 /// "Send a test notification" on the page: the topic `greetings` to the
-/// signed-in user (contract § 7.2), then back to the page. Only from a page
+/// signed-in user (contract § 7.1), then back to the page. Only from a page
 /// of the same origin (`Sec-Fetch-Site`, where the browser sends it).
 async fn notify(State(example): State<Example>, headers: HeaderMap) -> Response {
     let foreign = headers
@@ -853,7 +845,7 @@ async fn whoami(State(example): State<Example>, headers: HeaderMap) -> Response 
 }
 
 /// What the example's search finds: title, detail, path and symbol
-/// (contract § 7.3). The same for every user.
+/// (contract § 7.2). The same for every user.
 pub const NOTES: [(&str, &str, &str, &str); 5] = [
     (
         "Quarterly figures",
@@ -882,6 +874,8 @@ struct SearchQuery {
     #[serde(default)]
     q: String,
     limit: Option<usize>,
+    /// An entry of [`manifest_with_entries`].
+    entry: Option<String>,
 }
 
 async fn search(
@@ -910,6 +904,11 @@ async fn search(
         .filter(|(title, detail, ..)| {
             !q.is_empty()
                 && (title.to_lowercase().contains(&q) || detail.to_lowercase().contains(&q))
+        })
+        .filter(|(.., icon)| match query.entry.as_deref() {
+            Some("calendar") => *icon == "event",
+            Some(_) => *icon != "event",
+            None => true,
         })
         .map(|(title, detail, path, icon)| {
             json!({ "title": title, "detail": detail, "path": path, "icon": icon })
@@ -1252,6 +1251,18 @@ mod tests {
         let manifest = Manifest::parse(&manifest()).unwrap();
         assert_eq!(manifest.id, MANIFEST_ID);
         assert_eq!(manifest.role_for_hub_admins().unwrap().id, "admin");
+    }
+
+    #[test]
+    fn its_manifest_with_entries_keeps_the_rules() {
+        let manifest = Manifest::parse(&manifest_with_entries()).unwrap();
+        assert_eq!(manifest.search, None);
+        let shown = manifest.shown();
+        assert_eq!(
+            shown.iter().map(|s| (s.id, s.home)).collect::<Vec<_>>(),
+            [(Some("notes"), "/"), (Some("calendar"), "/echo/calendar/")]
+        );
+        assert!(shown.iter().all(|s| s.search));
     }
 
     #[test]

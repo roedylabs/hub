@@ -6,9 +6,11 @@
 //!   passed check), `contacted_at` (the app's last request with its secret,
 //!   to the minute), the event delivery (`events`), the number of users
 //!   with access (`user_count`), the access default, the manifest's roles,
-//!   the address of its home (`url`), its icon (`icon`, versioned) and a
-//!   newer version from the update check (`update`: `latest`, `notes_url`;
-//!   `null` when none is known).
+//!   the address of its home (`url`), its icon (`icon`, versioned), its
+//!   entries (`entries`: `id`, `name` and `description` by language,
+//!   `home`, `url`, `icon`, `search`; empty without them, `null` while
+//!   pending) and a newer version from the update check (`update`:
+//!   `latest`, `notes_url`; `null` when none is known).
 //! - `PATCH admin/apps` (`{order: [slug, …]}`): the order on the home page;
 //!   `order` names every app exactly once (422 `fields.order`: `required`,
 //!   `invalid`). Returns the list.
@@ -31,10 +33,10 @@
 //!     `GET apps` leaves it out, its open streams and WebSockets close, its
 //!     events wait in the outbox and its health is not checked; pairing,
 //!     access, settings and its data stay, and its internal API keeps
-//!     working except for Stalwart access tokens (contract § 7.1). On
-//!     again, a failing delivery's backoff is reset, the waiting events go
-//!     out at once and its health is checked right away. Audit
-//!     `apps.disable` / `apps.enable`.
+//!     working except for new notifications (contract § 7.1). On again, a
+//!     failing delivery's backoff is reset, the waiting events go out at
+//!     once and its health is checked right away. Audit `apps.disable` /
+//!     `apps.enable`.
 //! - `GET admin/apps/:slug/users`: every user (active and locked) with
 //!   their role in the app (`app_role`, `null` without access) and every
 //!   open invitation with the role it will give.
@@ -167,6 +169,17 @@ pub fn app_json(state: &AppState, app: &App, extra: &Extra) -> Value {
         "home": manifest.map(|m| &m.home),
         "url": manifest.map(|m| format!("/{}{}", app.slug, m.home)),
         "icon": manifest.map(|m| apps::icon_url(&app.slug, m)),
+        "entries": manifest.map(|m| m.entries.iter().map(|entry| {
+            json!({
+                "id": entry.id,
+                "name": entry.name,
+                "description": entry.description,
+                "home": entry.home,
+                "url": format!("/{}{}", app.slug, entry.home),
+                "icon": apps::entry_icon_url(&app.slug, &entry.id, &entry.icon),
+                "search": entry.search.is_some(),
+            })
+        }).collect::<Vec<_>>()),
         "roles": manifest.map(|m| m.roles.iter().map(|role| json!({
             "id": role.id,
             "name": role.name,

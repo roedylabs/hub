@@ -190,14 +190,15 @@ describe('topics', () => {
     });
     const p = new NotificationSettings();
     await p.load();
-    const [security, accounts] = p.sources[0]!.topics;
-    void p.toggle(null, security!, 'email');
-    void p.toggle(null, accounts!, 'push');
-    expect(accounts!.channels).toEqual(['app', 'email', 'push']);
+    const security = p.sources[0]!.topics[0]!;
+    const reminders = p.sources[1]!.topics[1]!;
+    void p.toggle(null, security, 'email');
+    void p.toggle('calendar', reminders, 'push');
+    expect(reminders.channels).toEqual(['app', 'email', 'push']);
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
     expect(calls.at(-1)?.body).toEqual({
-      app: null,
-      topic: 'accounts',
+      app: 'calendar',
+      topic: 'reminders',
       channels: ['app', 'email', 'push'],
       session: '01SESSION',
     });
@@ -221,8 +222,8 @@ describe('topics', () => {
     const done = p.recommend();
     expect(p.sources.flatMap((s) => s.topics.map((t) => t.channels))).toEqual([
       ['app', 'email'],
-      ['app', 'email'],
       ['app'],
+      ['app', 'email'],
     ]);
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
     // The first answer (older) does not replace what shows; only the last one does.
@@ -233,8 +234,8 @@ describe('topics', () => {
     second({ body: { sources: last } });
     expect(await done).toBe(true);
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { app: null, topic: 'accounts', channels: null, session: '01SESSION' },
       { app: 'calendar', topic: 'invitations', channels: null, session: '01SESSION' },
+      { app: 'calendar', topic: 'reminders', channels: null, session: '01SESSION' },
     ]);
     expect(p.sources[0]!.topics[0]!.name).toBe('Security (server)');
     expect(countsOf(p.sources, true).on).toBe(3);
@@ -255,7 +256,7 @@ describe('topics', () => {
     });
     const p = new NotificationSettings();
     await p.load();
-    void p.toggle(null, p.sources[0]!.topics[1]!, 'app');
+    void p.toggle('calendar', p.sources[1]!.topics[1]!, 'app');
     void p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
     expect(ui.toast).toMatchObject({ text: 'Couldn’t save the change', error: true });
@@ -292,10 +293,10 @@ describe('topics', () => {
     const failed = p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
     // While the failed change is read back, another one comes (its answer still on its way).
-    void p.toggle(null, p.sources[0]!.topics[1]!, 'push');
+    void p.toggle('calendar', p.sources[1]!.topics[1]!, 'push');
     reload({ status: 500, body: {} });
     expect(await failed).toBe(false);
-    expect(p.sources[0]!.topics[1]!.channels).toContain('push');
+    expect(p.sources[1]!.topics[1]!.channels).toContain('push');
   });
 
   it('sends nothing for an account that signed out or was replaced meanwhile', async () => {
@@ -306,7 +307,7 @@ describe('topics', () => {
     });
     const p = new NotificationSettings();
     await p.load();
-    void p.toggle(null, p.sources[0]!.topics[1]!, 'push');
+    void p.toggle('calendar', p.sources[1]!.topics[1]!, 'push');
     const waiting = p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
     // The same account signs in again (a new session) before the queue drains – or another one: the session differs.
@@ -327,10 +328,10 @@ describe('topics', () => {
     });
     const p = new NotificationSettings();
     await p.load();
-    expect(await p.toggle(null, p.sources[0]!.topics[1]!, 'push')).toBe(false);
+    expect(await p.toggle('calendar', p.sources[1]!.topics[1]!, 'push')).toBe(false);
     expect(ui.toast).toBeNull();
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
-    expect(p.sources[0]!.topics[1]!.channels).not.toContain('push');
+    expect(p.sources[1]!.topics[1]!.channels).not.toContain('push');
   });
 
   it('changes nothing once the page is left', async () => {

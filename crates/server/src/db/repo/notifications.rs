@@ -605,7 +605,7 @@ pub(crate) mod tests {
             &conn,
             &alex,
             "",
-            "accounts",
+            "users",
             Some(&[Channel::Email, Channel::App]),
         )
         .unwrap();
@@ -614,12 +614,12 @@ pub(crate) mod tests {
             Some(vec![])
         );
         assert_eq!(
-            channels_of(&conn, &alex, "", "accounts").unwrap(),
+            channels_of(&conn, &alex, "", "users").unwrap(),
             Some(vec![Channel::App, Channel::Email])
         );
         assert_eq!(channels(&conn, &alex).unwrap().len(), 2);
-        set_channels(&conn, &alex, "", "accounts", None).unwrap();
-        assert_eq!(channels_of(&conn, &alex, "", "accounts").unwrap(), None);
+        set_channels(&conn, &alex, "", "users", None).unwrap();
+        assert_eq!(channels_of(&conn, &alex, "", "users").unwrap(), None);
         // They go with the app.
         conn.execute("DELETE FROM apps WHERE id = ?1", [&app])
             .unwrap();

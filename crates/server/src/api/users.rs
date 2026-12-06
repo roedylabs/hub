@@ -33,7 +33,7 @@
 //! account this cannot happen today, the check guards the invariant in the
 //! same transaction anyway. Locking ends all sessions, discards open links
 //! from mails and the person's pending sign-in steps. "Reset second factor"
-//! removes authenticator apps and recovery codes like `reset-admin`, without
+//! removes authenticator apps, recovery codes and passkeys like `reset-admin`, without
 //! a new password and without ending the sessions, and sends the person the
 //! security notice `security_mfa_reset`.
 //!
@@ -57,7 +57,6 @@ use super::{
     apps::{access_changed, app_pending, role_in, set_access},
     invites::{self, Actor, admin_change_then, invite_rows},
     mfa::mfa_disabled,
-    stalwart::accounts as stalwart,
 };
 use crate::{
     app::AppState,
@@ -70,7 +69,7 @@ use crate::{
             apps::{self as app_repo, App, Status},
             audit_log,
             events::Reason,
-            invitations, recovery_codes, sessions, totp_devices,
+            invitations, passkeys, recovery_codes, sessions, totp_devices,
             users::{self, Listed, Profile, Role},
         },
     },
@@ -272,14 +271,6 @@ async fn one_user(
     if id == admin.id {
         return Err(own_account());
     }
-    let removing = matches!(change, Change::Remove);
-    // Removing revokes the grants of the user's Stalwart accounts; no sign-in
-    // or refresh of theirs runs meanwhile.
-    let _locks = if removing {
-        stalwart::lock_owners(state, [id.clone()]).await?
-    } else {
-        Vec::new()
-    };
     let target = id.clone();
     let after = state.clone();
     admin_change_then(
@@ -293,21 +284,14 @@ async fn one_user(
             if change.takes_away() && is_last_admin(tx, &user)? {
                 return Ok(Err(last_admin()));
             }
-            let grants = if removing {
-                stalwart::grants(tx, &user.id)?
-            } else {
-                Vec::new()
-            };
             // Like `bulk`: a lock or removal that took place ends the
             // pending sign-in steps.
             let done = change.apply(tx, actor, &user)?;
             let ends_sign_ins = done && matches!(change, Change::Lock | Change::Remove);
             let row = row_of(tx, &target)?;
-            let grants = if done { grants } else { Vec::new() };
-            Ok(Ok((row, ends_sign_ins, grants)))
+            Ok(Ok((row, ends_sign_ins)))
         },
-        move |(_, ends_sign_ins, grants)| {
-            stalwart::revoke_grants(&after, std::mem::take(grants));
+        move |(_, ends_sign_ins)| {
             if *ends_sign_ins {
                 after.challenges.discard_user(&id);
                 after.end_user_sessions(&id, None);
@@ -318,7 +302,7 @@ async fn one_user(
         },
     )
     .await
-    .map(|(row, _, _)| row)
+    .map(|(row, _)| row)
 }
 
 #[derive(Deserialize)]
@@ -372,7 +356,7 @@ async fn remove(
 
 /// "Reset second factor": also for administrators and locked accounts, not
 /// for the own one or the last administrator, and without a confirmed app
-/// 409 `mfa_disabled`. The mail is not part of the transaction: the reset
+/// 409 `mfa_disabled`. Removes the apps, recovery codes and passkeys. The mail is not part of the transaction: the reset
 /// applies even without system mail or on a sending error.
 async fn reset_mfa(
     State(state): State<AppState>,
@@ -401,6 +385,7 @@ async fn reset_mfa(
             }
             let devices = totp_devices::delete_all(tx, &user.id)?;
             recovery_codes::delete_all(tx, &user.id)?;
+            let passkeys = passkeys::delete_all(tx, &user.id)?;
             let mut outbox = Outbox::default();
             let event = Security::MfaReset {
                 by: &actor.admin.display_name,
@@ -408,14 +393,18 @@ async fn reset_mfa(
             notices::security(tx, &mut outbox, (&user).into(), event)?;
             let mut details = names(&user);
             details["devices"] = json!(devices);
+            details["passkeys"] = json!(passkeys);
             audit_log::insert(tx, &actor.entry("users.mfa_reset", &user.id, details))?;
             let row = row_of(tx, &user.id)?;
             Ok(Ok((row, outbox)))
         },
         move |(_, outbox)| {
             // Otherwise a pending sign-in step would apply again as soon as the
-            // person confirms a new app within the five minutes.
+            // person confirms a new app within the five minutes. Likewise
+            // passkey registrations started before, also one being stored
+            // right now (`Ceremonies::discarded_since`).
             challenges.discard_user(&id);
+            sender.ceremonies.discard_user(&id);
             std::mem::take(outbox).send(&sender);
         },
     )
@@ -592,13 +581,8 @@ async fn bulk(
     if action != Action::Access {
         ids.remove(&admin.id);
     }
-    let _locks = if action == Action::Remove {
-        stalwart::lock_owners(&state, ids.iter().cloned()).await?
-    } else {
-        Vec::new()
-    };
     let after = state.clone();
-    let (changed, _, _, _) = admin_change_then(
+    let (changed, _, _) = admin_change_then(
         &state,
         admin,
         ip,
@@ -622,14 +606,9 @@ async fn bulk(
                 }
                 None => None,
             };
-            let (mut changed, mut gone, mut revoked) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut changed, mut gone) = (Vec::new(), Vec::new());
             for id in &ids {
                 let done = if let Some(user) = users::credentials_by_id(tx, id)?.map(|c| c.user) {
-                    let grants = if action == Action::Remove {
-                        stalwart::grants(tx, &user.id)?
-                    } else {
-                        Vec::new()
-                    };
                     let change = match action {
                         Action::Role => Some(Change::Role(role.unwrap_or(user.role))),
                         Action::Lock => Some(Change::Lock),
@@ -646,9 +625,6 @@ async fn bulk(
                     };
                     if done && matches!(action, Action::Lock | Action::Remove) {
                         gone.push(id.clone());
-                    }
-                    if done {
-                        revoked.extend(grants);
                     }
                     done
                 } else if let Some(invite) = invitations::get(tx, id)? {
@@ -677,10 +653,9 @@ async fn bulk(
                 }
             }
             let app = access.map(|(app, role)| (app.id, role.is_some()));
-            Ok(Ok((changed, gone, app, revoked)))
+            Ok(Ok((changed, gone, app)))
         },
-        move |(changed, gone, app, revoked)| {
-            stalwart::revoke_grants(&after, std::mem::take(revoked));
+        move |(changed, gone, app)| {
             for id in changed.iter() {
                 match app {
                     Some((app, access)) => access_changed(&after, id, app, *access),

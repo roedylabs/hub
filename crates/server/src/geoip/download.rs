@@ -128,7 +128,7 @@ impl std::fmt::Display for Month {
 /// HTTP client for the download; it follows `HTTPS_PROXY` like the update
 /// check.
 pub fn client() -> anyhow::Result<reqwest::Client> {
-    // As in `stalwart::http_client`: ring for the whole process.
+    // As in `mailer::http_client`: ring for the whole process.
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .user_agent(USER_AGENT)

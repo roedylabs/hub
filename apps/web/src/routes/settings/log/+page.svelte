@@ -104,7 +104,6 @@
     in: 'ti-login-2',
     sec: 'ti-shield-lock',
     prof: 'ti-user',
-    acc: 'ti-mail',
     set: 'ti-settings',
   };
   const CAT_LABEL: Record<LogCategory | 'all', () => string> = {
@@ -112,7 +111,6 @@
     in: m.log_cat_in,
     sec: m.log_cat_sec,
     prof: m.log_cat_prof,
-    acc: m.log_cat_acc,
     set: m.log_cat_set,
   };
   const count = (n: number) => (n === 1 ? m.log_n1() : m.log_nn({ n }));

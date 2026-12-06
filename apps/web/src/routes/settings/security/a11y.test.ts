@@ -2,7 +2,9 @@
  * axe-core over Settings › Security in its main states (loaded with and
  * without an authenticator app, loading failed, adding an app with an error,
  * setup replaced in another window, removing the last app, new recovery
- * codes shown, new codes with a lockout, the password form with errors),
+ * codes shown, new codes with a lockout, the password form with errors,
+ * adding a passkey with an error, removing a passkey, a browser without
+ * passkeys),
  * desktop and mobile, in the light and the dark theme. Colour contrast is
  * left to the browser audit (`scripts/a11y/scenarios/security.mjs`).
  */
@@ -12,6 +14,7 @@ import { violations } from '@roedy/ui/testing';
 import type { MfaOverview } from '#lib/security.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { stubWebAuthn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
@@ -19,6 +22,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
 afterEach(() => {
+  unstubWebAuthn();
   delete document.documentElement.dataset.mode;
   resetSignedIn();
 });
@@ -57,12 +61,31 @@ const ENROLL = {
   uri: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP',
 };
 
+const PASSKEYS = [
+  {
+    id: 'k1',
+    name: 'Pixel 10 Pro',
+    provider: 'Google Password Manager',
+    synced: true,
+    created_at: '2026-10-20T09:00:00Z',
+    last_used_at: '2026-10-25T09:00:00Z',
+  },
+];
+const CREATION = {
+  rp: { id: 'hub.example.com', name: 'Roedy' },
+  user: { id: 'dTE', name: 'ada@example.com', displayName: 'Ada' },
+  challenge: 'AAEC',
+  pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+};
+
 type View = ReturnType<typeof renderSignedIn>;
 
 interface State {
   name: string;
   mfa?: MfaOverview;
   api?: ApiRoutes;
+  /** Before the page renders: a browser with passkeys. */
+  webauthn?: boolean;
   prepare?: (view: View) => Promise<unknown>;
 }
 
@@ -153,6 +176,38 @@ const STATES: State[] = [
     },
   },
   {
+    name: 'adding a passkey with an error',
+    webauthn: true,
+    api: { 'POST auth/passkeys/options': [{ body: { publicKey: CREATION } }] },
+    prepare: async (view) => {
+      await loaded(view);
+      await fireEvent.click(view.getByRole('link', { name: 'Add passkey' }));
+      await input(view, 'Name', 'Laptop');
+      await input(view, 'Current password', 'Secret-123');
+      await input(view, 'One-time code', '123456');
+      await click(view, 'Create passkey');
+      await view.findByText('This passkey has already been added.');
+    },
+  },
+  {
+    name: 'removing a passkey',
+    webauthn: true,
+    api: { 'DELETE auth/passkeys/k1': [{ status: 422, body: { error: 'invalid_password' } }] },
+    prepare: async (view) => {
+      await loaded(view);
+      await click(view, 'Remove passkey “Pixel 10 Pro”');
+      await input(view, 'Current password', 'Wrong-123');
+      await input(view, 'One-time code', '123456');
+      await click(view, 'Remove');
+      await view.findByText('The password is incorrect.');
+    },
+  },
+  {
+    name: 'a browser without passkeys',
+    mfa: NO_MFA,
+    prepare: (view) => view.findByText('This browser can’t create passkeys.'),
+  },
+  {
     name: 'password form with errors',
     prepare: async (view) => {
       await loaded(view);
@@ -172,6 +227,7 @@ describe('Security page accessibility', () => {
           setPhone(mobile);
           document.documentElement.dataset.mode = mode;
           prefs.set({ mode });
+          if (state.webauthn) stubWebAuthn({ error: 'InvalidStateError' });
           const mfa = state.mfa ?? MFA;
           const view = renderSignedIn(Page, {
             role: 'user',
@@ -183,6 +239,7 @@ describe('Security page accessibility', () => {
               ],
               'GET auth/me': [{ body: { password_changed_at: '2026-10-20T12:00:00Z' } }],
               'GET auth/log': [{ body: { days: 90, more: false, entries: [] } }],
+              'GET auth/passkeys': [{ body: { passkeys: PASSKEYS } }],
               // A copy: `mockApi` uses the answers up.
               ...structuredClone(state.api),
             },

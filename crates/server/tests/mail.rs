@@ -9,7 +9,7 @@ use std::{sync::Arc, time::Duration};
 
 use axum::http::{Method, StatusCode};
 use common::{Env, PASSWORD, code, env};
-use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Options, Server};
+use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Server};
 use roedy_hub_server::{auth::session, config::Config, db::repo::users::Role, geoip::GeoIp};
 
 #[allow(dead_code, reason = "only the sample database")]
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 /// Environment with a sending account on a running fake server.
 async fn with_mail() -> (Env, Server) {
     let env = env().await;
-    let fake = Server::start(Options::default()).await;
+    let fake = Server::start().await;
     env.configure_mail(&fake.url, MAIL_USER, MAIL_PASSWORD)
         .await;
     (env, fake)
@@ -77,7 +77,7 @@ fn token_after(mail: &Value, path: &str) -> String {
 #[tokio::test]
 async fn administrators_set_and_test_the_sending_account() {
     let env = env().await;
-    let fake = Server::start(Options::default()).await;
+    let fake = Server::start().await;
     env.add_user("anna@example.com", Role::Admin).await;
     env.add_user("max@example.com", Role::User).await;
     let admin = env.session_for("anna@example.com").await;

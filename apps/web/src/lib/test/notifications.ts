@@ -1,7 +1,7 @@
 // Test data of Settings › Notifications (`GET notifications/settings`).
 import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
 
-/** The hub's topics and the app `calendar` with one topic, its bell on or off. */
+/** The hub's topic for everyone and the app `calendar` with two topics, the first one's bell on or off. */
 export function sourcesOf(bell = true): NotificationSource[] {
   return [
     {
@@ -15,14 +15,6 @@ export function sourcesOf(bell = true): NotificationSource[] {
           defaults: ['app', 'email'],
           locked: ['app', 'email'],
         },
-        {
-          id: 'accounts',
-          name: 'Accounts',
-          description: 'When an account needs a new sign-in or its storage is almost full.',
-          channels: ['app', 'email'],
-          defaults: ['app', 'email'],
-          locked: [],
-        },
       ],
     },
     {
@@ -34,6 +26,14 @@ export function sourcesOf(bell = true): NotificationSource[] {
           description: null,
           channels: bell ? ['app'] : [],
           defaults: ['app'],
+          locked: [],
+        },
+        {
+          id: 'reminders',
+          name: 'Reminders',
+          description: 'Before an event starts.',
+          channels: ['app', 'email'],
+          defaults: ['app', 'email'],
           locked: [],
         },
       ],

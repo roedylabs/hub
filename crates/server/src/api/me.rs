@@ -31,7 +31,6 @@ use super::{
     ApiError, FieldErrors, JsonBody,
     auth::{self, MAX_PASSWORD, code_used, invalid_code, user_json},
     email::{self as email_change, email_taken, open_json},
-    stalwart::accounts as stalwart,
 };
 use crate::{
     app::AppState,
@@ -206,12 +205,19 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// The state of a check at `password_changed_at`, for tests.
-    #[cfg(test)]
+    /// The state of a check at `password_changed_at`: kept apart from the
+    /// request that checked (passkeys between options and answer), and for
+    /// tests.
     pub(crate) fn at(password_changed_at: &str) -> Self {
         Self {
             password_changed_at: password_changed_at.to_owned(),
         }
+    }
+
+    /// `password_changed_at` at the check, to keep it with a passkey's
+    /// challenge.
+    pub fn password_changed_at(&self) -> &str {
+        &self.password_changed_at
     }
 
     /// Whether the session still exists, the account is active and the
@@ -715,10 +721,7 @@ async fn delete_me(
         return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
     }
     let removed = user.id.clone();
-    // The grants of the Stalwart accounts are revoked afterwards; no sign-in
-    // or refresh of theirs runs meanwhile.
-    let _locks = stalwart::lock_owners(&state, [user.id.clone()]).await?;
-    let deleted = db::call(&state.db, move |conn| {
+    db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         if !sessions::is_valid(&tx, &user.id, &user.session_id)? {
             return Ok(Err(ApiError::Unauthorized));
@@ -743,15 +746,13 @@ async fn delete_me(
                     "role": profile.role.as_str(),
                 })),
         )?;
-        let grants = stalwart::grants(&tx, &user.id)?;
         if !users::delete(&tx, &user.id)? {
             return Ok(Err(ApiError::Unauthorized));
         }
         tx.commit()?;
-        Ok(Ok(grants))
+        Ok(Ok(()))
     })
-    .await?;
-    stalwart::revoke_grants(&state, deleted?);
+    .await??;
     state.challenges.discard_user(&removed);
     state.end_user_sessions(&removed, None);
     tracing::info!(user = %removed, "account deleted");

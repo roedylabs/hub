@@ -26,6 +26,7 @@ pub mod mfa;
 pub mod notices;
 pub mod notifications;
 pub mod organization;
+pub mod passkeys;
 pub mod password;
 pub mod public;
 pub mod push;
@@ -34,7 +35,6 @@ pub mod session;
 pub mod sessions;
 pub mod settings;
 pub mod setup;
-pub mod stalwart;
 pub mod system_mail;
 pub mod updates;
 pub mod users;
@@ -90,10 +90,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(log::routes())
         .merge(avatar::routes())
         .merge(mfa::routes())
+        .merge(passkeys::routes())
         .merge(sessions::routes())
-        .merge(settings::routes())
-        .merge(stalwart::servers::routes())
-        .merge(stalwart::accounts::routes());
+        .merge(settings::routes());
     with_middleware(routes, state)
 }
 

@@ -52,7 +52,7 @@ pnpm test             # Vitest and script tests
 
 CI also runs Clippy and the tests with `--all-features`, which embeds `apps/web/build` (`embed-web`); run `pnpm build` first to do the same locally.
 
-While iterating, run single test files: `pnpm --filter @roedy/hub-web exec vitest run <file>` (the packages: `@roedy/ui`, `@roedy/jmap`, `@roedy/tokens`) or `cargo test -p roedy-hub-server <filter>`.
+While iterating, run single test files: `pnpm --filter @roedy/hub-web exec vitest run <file>` (the packages: `@roedy/ui`, `@roedy/tokens`) or `cargo test -p roedy-hub-server <filter>`.
 
 ### End-to-end suite
 
@@ -108,7 +108,7 @@ warns. Check it with `gh api orgs/roedylabs/packages/container/hub --jq .visibil
 ### Packages and crates
 
 The hub publishes what the Roedy apps share (`docs/plan.md` § 9.4) with every release, after the image and the GitHub
-release (job "Packages" of `release.yml`): `@roedy/tokens`, `@roedy/jmap` and `@roedy/ui` on npm with provenance,
+release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on npm with provenance,
 `roedy-hub-contract` and `roedy-jmap` on crates.io.
 
 - **One version:** everything carries the hub's version. The root `package.json` is the source; `just release` writes
@@ -150,7 +150,6 @@ release (job "Packages" of `release.yml`): `@roedy/tokens`, `@roedy/jmap` and `@
 | `apps/e2e` | End-to-end suite (Playwright with axe) against the hub and the example app |
 | `packages/tokens` | `@roedy/tokens`: design tokens as CSS and TypeScript constants, the source for all Roedy apps ([README](packages/tokens/README.md)) |
 | `packages/ui` | `@roedy/ui`: Svelte 5 components, actions and helpers that every Roedy app shares, with their own English and German texts ([README](packages/ui/README.md)) |
-| `packages/jmap` | `@roedy/jmap`: JMAP for the browser (client, session, tokens, sync, EventSource stream, push, contact cards) ([README](packages/jmap/README.md)) |
 | `docs/` | App contract, plan, operator documentation ([`ops.md`](docs/ops.md)) |
 | `deploy/` | Docker Compose setup (`compose.yml`, `.env.example`; the hub with built-in TLS, no proxy), `restore.sh` for backups, the test override with the example app and TLS from a test certificate |
 | `Dockerfile` | The image: packages `dist/<arch>/roedy-hub` on `scratch` |
@@ -169,7 +168,7 @@ release (job "Packages" of `release.yml`): `@roedy/tokens`, `@roedy/jmap` and `@
 ## Commits and pull requests
 
 - Branch from `main` with a short-lived branch, e.g. `feat/pairing` or `fix/cookie-filter`.
-- Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/en/): `<type>(<scope>): <description>` with the types `feat fix perf refactor docs test build ci chore style revert` and the scopes `server gateway contract example web tokens ui jmap ci deploy docs deps repo release`. The description starts lowercase and has no trailing period.
+- Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/en/): `<type>(<scope>): <description>` with the types `feat fix perf refactor docs test build ci chore style revert` and the scopes `server gateway contract example web tokens ui ci deploy docs deps repo release`. The description starts lowercase and has no trailing period.
 - Pull requests are squash-merged; the PR title becomes the commit and the changelog entry.
 - Keep pull requests focused. Add tests, update the docs and include screenshots for UI changes (light and dark, desktop and mobile).
 - CI, CodeQL and an automated review by CodeRabbit run on every pull request; a maintainer reviews and merges.

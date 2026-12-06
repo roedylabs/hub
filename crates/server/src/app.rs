@@ -39,7 +39,11 @@ use url::Url;
 use crate::{
     api::{self, health},
     apps::{self, AppTable},
-    auth::{challenge::Challenges, password::Hasher},
+    auth::{
+        challenge::Challenges,
+        password::Hasher,
+        webauthn::{Ceremonies, RelyingParty},
+    },
     backups::Backups,
     config::{Config, TrustProxy},
     crypto::SecretKey,
@@ -63,7 +67,6 @@ use crate::{
     rate_limit::RateLimiter,
     setup_token,
     signing::{self, KeyStore},
-    stalwart::Stalwart,
     tls::{self, Tls},
     updates::Updates,
     web::{
@@ -93,6 +96,10 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     /// Sign-ins between password and second factor (`auth::challenge`).
     pub challenges: Arc<Challenges>,
+    /// Passkeys: the hub as relying party and the open challenges
+    /// (`auth::webauthn`).
+    pub relying_party: Arc<RelyingParty>,
+    pub ceremonies: Arc<Ceremonies>,
     pub trust_proxy: TrustProxy,
     /// Public address of the hub (`ROEDY_PUBLIC_URL`).
     pub public_url: Arc<Url>,
@@ -120,8 +127,6 @@ pub struct AppState {
     /// Wake-up and timing of the event delivery (`events`); [`events::start`]
     /// runs it.
     pub events: Arc<Events>,
-    /// Clients and locks for the Stalwart servers and accounts (`stalwart`).
-    pub stalwart: Arc<Stalwart>,
     /// Wakes the notification streams of a user after a change
     /// (`notifications`).
     pub notifier: Arc<Notifier>,
@@ -206,6 +211,8 @@ impl AppState {
             hasher: Arc::new(Hasher::default()),
             limiter: Arc::new(RateLimiter::default()),
             challenges: Arc::new(Challenges::default()),
+            relying_party: Arc::new(RelyingParty::new(&public_url)),
+            ceremonies: Arc::new(Ceremonies::default()),
             trust_proxy: config.trust_proxy,
             identities: Arc::new(Identities::new(&public_url)),
             gateway: Arc::new(Gateway::new(&public_url)?),
@@ -219,7 +226,6 @@ impl AppState {
             apps: Arc::new(AppTable::default()),
             probe: apps::probe_client()?,
             events: Arc::new(Events::new()?),
-            stalwart: Arc::new(Stalwart::new()?),
             notifier: Arc::default(),
             updates: Arc::new(Updates::new(config)?),
             push: Arc::new(Push::new()?),
@@ -299,6 +305,7 @@ pub fn router(state: AppState) -> Router {
         // The apps' icons: public and cacheable images under the API's
         // path, without its middleware (`web::app_icons`).
         .route(app_icons::ICON_PATH, get(app_icons::icon))
+        .route(app_icons::ENTRY_ICON_PATH, get(app_icons::entry_icon))
         // The frame for the apps' pages, a script loaded with `<script>`
         // like the icons (`web::frame`).
         .route(frame::SCRIPT_PATH, get(frame::script))

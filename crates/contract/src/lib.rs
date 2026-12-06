@@ -28,7 +28,7 @@ pub use claims::{Event, Identity};
 pub use jwks::{Jwk, Jwks};
 pub use jws::{Error, Expected, InvalidKey, SigningKey, verify};
 pub use manifest::{
-    Channel, Manifest, ManifestError, Notifications, Search, Stalwart, Topic, UpdateSource,
+    Channel, Entry, Manifest, ManifestError, Notifications, Search, Shown, Topic, UpdateSource,
     compare_semver,
 };
 

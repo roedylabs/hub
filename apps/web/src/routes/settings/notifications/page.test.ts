@@ -253,7 +253,7 @@ describe('Settings › Notifications', () => {
         {
           body: {
             notifications: [
-              { id: 'n1', title: 'Storage almost full', topic: 'accounts', created_at: '2026-10-26T11:00:00Z' },
+              { id: 'n1', title: 'New sign-in', topic: 'security', created_at: '2026-10-26T11:00:00Z' },
               { id: 'n2', title: 'Update installed', topic: 'updates', created_at: '2026-10-25T11:00:00Z', read: true },
             ],
             unread: 1,
@@ -261,7 +261,7 @@ describe('Settings › Notifications', () => {
         },
       ],
     });
-    expect(await view.findByText('Storage almost full')).toBeInTheDocument();
+    expect(await view.findByText('New sign-in')).toBeInTheDocument();
     expect(view.getByText('Update installed')).toBeInTheDocument();
     expect(view.getByText('1 unread')).toBeInTheDocument();
     expect(view.getAllByText('New')).toHaveLength(1);
@@ -269,7 +269,7 @@ describe('Settings › Notifications', () => {
 
   it('shows the administrators’ topics in a card of their own', async () => {
     const [hub, ...apps] = sourcesOf();
-    const updates = { ...hub!.topics[1]!, id: 'updates', name: 'Updates', description: null };
+    const updates = { ...apps[0]!.topics[1]!, id: 'updates', name: 'Updates', description: null };
     const view = show([{ ...hub!, topics: [...hub!.topics, updates] }, ...apps], {}, 'admin');
     expect(await view.findByRole('heading', { level: 2, name: 'Administration' })).toBeInTheDocument();
     expect(view.getByText('Administrators')).toBeInTheDocument();

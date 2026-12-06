@@ -453,7 +453,7 @@ async fn channels_per_topic() {
     assert_eq!(sources[0]["topics"][0]["id"], "security");
     assert_eq!(sources[0]["topics"][0]["name"], "Sicherheit");
     assert_eq!(sources[0]["topics"][0]["locked"], json!(["app", "email"]));
-    assert_eq!(sources[0]["topics"][1]["id"], "accounts");
+    assert_eq!(sources[0]["topics"].as_array().unwrap().len(), 1);
     assert_eq!(sources[1]["app"]["slug"], "mail");
     assert_eq!(
         sources[1]["topics"][0],
@@ -522,7 +522,7 @@ async fn channels_per_topic() {
         ),
         // Made in another session (the page's tab is behind): nothing changes.
         (
-            json!({ "app": null, "topic": "accounts", "channels": [], "session": "01JOTHER" }),
+            json!({ "app": null, "topic": "security", "channels": [], "session": "01JOTHER" }),
             StatusCode::CONFLICT,
         ),
     ] {

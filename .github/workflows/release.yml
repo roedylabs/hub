@@ -7,9 +7,8 @@ name: Release
 #   Trivy → version not yet on ghcr.io → multi-arch push with SBOM and
 #   provenance → cosign signature and build attestations → check the published
 #   image → GitHub release with notes (git-cliff, cliff.toml) and binaries →
-#   the shared packages (scripts/packages.sh): @roedy/tokens, @roedy/jmap and
-#   @roedy/ui on npm with provenance, roedy-hub-contract and roedy-jmap on
-#   crates.io.
+#   the shared packages (scripts/packages.sh): @roedy/tokens and @roedy/ui on
+#   npm with provenance, roedy-hub-contract and roedy-jmap on crates.io.
 # - Manually (workflow_dispatch): build and check only, publish nothing – a
 #   dry run of the release build for both platforms, also when started on a
 #   tag. Pull requests check the amd64 image in ci.yml (job "Image").

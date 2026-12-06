@@ -11,7 +11,7 @@
 //! every app.
 //!
 //! The endpoints come from the browsers: the client connects only to public
-//! addresses (`stalwart::outbound`, as for custom Stalwart servers), and
+//! addresses (`outbound`), and
 //! `api::push` refuses IP addresses in non-public networks when subscribing.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/push/mod.rs`) with the
@@ -35,7 +35,7 @@ use url::Url;
 pub use vapid::Vapid;
 
 use crate::{
-    app::AppState, db, db::repo::push_subscriptions::Subscription, stalwart::outbound,
+    app::AppState, db, db::repo::push_subscriptions::Subscription, outbound,
     web::branding::SMALL_ICON_PATH,
 };
 

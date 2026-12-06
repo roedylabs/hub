@@ -335,16 +335,16 @@ async fn administrators_get_the_topics_of_apps_and_users() {
     };
     assert_eq!(
         topics("anna@example.com").await,
-        ["security", "accounts", "apps", "updates", "users"]
+        ["security", "apps", "updates", "users"]
     );
-    assert_eq!(topics("max@example.com").await, ["security", "accounts"]);
+    assert_eq!(topics("max@example.com").await, ["security"]);
     // The hub's name fills the text of `updates`.
     let token = env.session_for("anna@example.com").await;
     let reply = env
         .as_user(&token, Method::GET, "/notifications/settings", None)
         .await;
     assert_eq!(
-        reply.json()["sources"][0]["topics"][3]["description"],
+        reply.json()["sources"][0]["topics"][2]["description"],
         "When a new version of Roedy Hub is ready"
     );
 }

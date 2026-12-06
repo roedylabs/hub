@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The packages and crates the hub publishes for the Roedy apps (docs/plan.md
-# § 9.4): `@roedy/tokens`, `@roedy/jmap` and `@roedy/ui` on npm,
+# § 9.4): `@roedy/tokens` and `@roedy/ui` on npm,
 # `roedy-hub-contract` and `roedy-jmap` on crates.io, all under the hub's
 # version (package.json; scripts/release.sh sets it everywhere).
 #
@@ -8,7 +8,8 @@
 #                                        `workspace:` versions and publishConfig resolved).
 #   scripts/packages.sh verify <dir>     Install the tarballs from <dir> into a throwaway SvelteKit
 #                                        app outside the workspace (scripts/packages/consumer) with
-#                                        npm, then type check, build, test and import them in Node.
+#                                        npm, then type check, build, test and import @roedy/tokens
+#                                        in Node.
 #   scripts/packages.sh crates           `cargo package` of both crates: packs them like
 #                                        `cargo publish` and builds them from the packed sources.
 #   scripts/packages.sh publish-npm <dir> --dry-run
@@ -28,7 +29,7 @@ die() {
 }
 
 # Publishing order: @roedy/ui depends on @roedy/tokens.
-npm_packages=(tokens jmap ui)
+npm_packages=(tokens ui)
 crates=(roedy-hub-contract roedy-jmap)
 
 cd "$(git rev-parse --show-toplevel)"
@@ -92,9 +93,7 @@ const pkg = {
   name: 'roedy-package-consumer',
   private: true,
   type: 'module',
-  imports: { '#lib/*': './src/lib/*' },
   dependencies: {
-    '@roedy/jmap': tgz('jmap'),
     '@roedy/tokens': tgz('tokens'),
     '@roedy/ui': tgz('ui'),
     ...pick('@sveltejs/kit', '@tabler/icons-svelte-runes', 'svelte'),

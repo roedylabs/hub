@@ -79,8 +79,9 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 rustls-platform-verifier = "0.7.1"
 # Built-in TLS (`tls`): ECDSA P-256 keys and signatures for the own ACME
 # client (account JWS, CSR, the TLS-ALPN-01 certificate); already in the
-# tree through rustls, as in the contract crate.
-ring = { version = "0.17.14", default-features = false }
+# tree through rustls, as in the contract crate. Passkeys (`auth::webauthn`)
+# check their signatures with it too: ES256, Ed25519 and RSA (`alloc`).
+ring = { version = "0.17.14", default-features = false, features = ["alloc"] }
 # The TLS listener and the healthcheck's TLS client: rustls on tokio streams,
 # already in the tree through hyper-rustls and reqwest.
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }

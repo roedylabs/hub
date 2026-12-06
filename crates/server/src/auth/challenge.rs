@@ -51,6 +51,9 @@ pub struct Challenge {
     /// The account has to set up an authenticator app first (the
     /// organization requires multi-factor); only the setup accepts it.
     pub setup: bool,
+    /// The passkey the sign-in began with (ID): removed meanwhile, the setup
+    /// starts no session.
+    pub passkey: Option<String>,
 }
 
 impl Challenge {
@@ -260,6 +263,7 @@ mod tests {
             remember: false,
             password_changed_at: "2026-10-24T10:00:00.000Z".into(),
             setup: false,
+            passkey: None,
         }
     }
 

@@ -534,6 +534,21 @@ pub struct SecurityTotpRemoved<'a> {
     pub at: Timestamp,
 }
 
+/// Security notice "Passkey added" or "Passkey removed"
+/// (`security_passkey`).
+#[derive(Debug, Clone, Copy)]
+pub struct SecurityPasskey<'a> {
+    pub to: &'a str,
+    pub name: &'a str,
+    /// Name of the passkey.
+    pub passkey: &'a str,
+    /// Added, otherwise removed.
+    pub added: bool,
+    pub device: &'a str,
+    pub place: Place<'a>,
+    pub at: Timestamp,
+}
+
 /// Security notice "Signed in with a recovery code"
 /// (`security_recovery_used`).
 #[derive(Debug, Clone, Copy)]
@@ -703,6 +718,21 @@ impl SecurityTotpRemoved<'_> {
         let v = SecurityView::new(ctx, self.name, self.device, Some(self.place), self.at);
         let pair = security_totp_remove::pair(ctx.lang(), &f, &v, self)?;
         Ok(assemble("security_totp_remove", self.to, subject, pair))
+    }
+}
+
+impl SecurityPasskey<'_> {
+    pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
+        let key = if self.added {
+            "mail.security_passkey.subject"
+        } else {
+            "mail.security_passkey.subject_remove"
+        };
+        let subject = t(ctx.lang(), key).to_owned();
+        let f = Frame::new(ctx, &subject, self.to);
+        let v = SecurityView::new(ctx, self.name, self.device, Some(self.place), self.at);
+        let pair = security_passkey::pair(ctx.lang(), &f, &v, self)?;
+        Ok(assemble("security_passkey", self.to, subject, pair))
     }
 }
 
@@ -978,6 +1008,12 @@ templates! {
     ) {
         v: &'a SecurityView<'a>, t: &'a SecurityTotpRemoved<'a>
     }
+    security_passkey(
+        "en/security_passkey.html", "en/security_passkey.txt",
+        "de/security_passkey.html", "de/security_passkey.txt"
+    ) {
+        v: &'a SecurityView<'a>, t: &'a SecurityPasskey<'a>
+    }
     security_recovery_used(
         "en/security_recovery_used.html", "en/security_recovery_used.txt",
         "de/security_recovery_used.html", "de/security_recovery_used.txt"
@@ -1086,6 +1122,7 @@ pub(super) mod tests {
             let keys = [
                 format!("mail.{name}.subject"),
                 "mail.security_password.subject_reset".to_owned(),
+                "mail.security_passkey.subject_remove".to_owned(),
             ];
             let key = keys
                 .iter()
@@ -1220,6 +1257,18 @@ pub(super) mod tests {
             name: "Max Example",
             app: "Authenticator app",
             last,
+            device: "Safari on iPhone",
+            place: place(),
+            at: at(AT),
+        }
+    }
+
+    fn passkey(added: bool) -> SecurityPasskey<'static> {
+        SecurityPasskey {
+            to: "max@example.net",
+            name: "Max Example",
+            passkey: "Google Password Manager",
+            added,
             device: "Safari on iPhone",
             place: place(),
             at: at(AT),
@@ -1377,6 +1426,24 @@ pub(super) mod tests {
                 .unwrap(),
             ),
             (
+                "security_passkey_add",
+                SecurityPasskey {
+                    device: &safari,
+                    ..passkey(true)
+                }
+                .render(ctx)
+                .unwrap(),
+            ),
+            (
+                "security_passkey_remove",
+                SecurityPasskey {
+                    device: &safari,
+                    ..passkey(false)
+                }
+                .render(ctx)
+                .unwrap(),
+            ),
+            (
                 "security_recovery_used",
                 SecurityRecoveryUsed {
                     device: &safari,
@@ -1484,10 +1551,13 @@ pub(super) mod tests {
                 "2026-10-24T11:00:00Z",
             ),
             notice(
-                ("Storage almost full", "Speicher fast voll"),
                 (
-                    "alex@example.com is 92% full.",
-                    "alex@example.com ist zu 92 % voll.",
+                    "Mia Example accepted the invitation",
+                    "Mia Example hat die Einladung angenommen",
+                ),
+                (
+                    "mia@example.com can sign in now.",
+                    "mia@example.com kann sich jetzt anmelden.",
                 ),
                 APP_NAME,
                 "2026-10-23T07:00:00Z",
@@ -1500,11 +1570,7 @@ pub(super) mod tests {
             ),
         ]
         .into_iter()
-        .zip([
-            Some("/calendar/events/01JDX8"),
-            Some("/settings/accounts/01JDX7"),
-            None,
-        ])
+        .zip([Some("/calendar/events/01JDX8"), Some("/admin/users"), None])
         .map(|(notice, path)| Notice {
             path: path.map(str::to_owned),
             ..notice
@@ -1633,6 +1699,8 @@ pub(super) mod tests {
                 ("security_totp_add", net, "Authenticator app added"),
                 ("security_totp_remove", net, "Authenticator app removed"),
                 ("security_totp_remove", net, "Authenticator app removed"),
+                ("security_passkey", net, "Passkey added"),
+                ("security_passkey", net, "Passkey removed"),
                 (
                     "security_recovery_used",
                     net,
