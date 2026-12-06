@@ -131,6 +131,16 @@ describe('MfaSetupFlow', () => {
     expect(pending()).toBe('shown');
   });
 
+  it('leaves another tab’s unconfirmed codes marked when its own code is refused', async () => {
+    const { flow } = await started({ [verify]: [{ status: 422, body: { error: 'login_expired' } }] });
+    // Another tab's check took the shared intermediate step first and shows its codes.
+    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.loading).toBe(false));
+    expect(pending()).toBe('shown');
+  });
+
   it('marks the codes as shown once the session is there, also after the mark was dropped meanwhile', async () => {
     const reply = Promise.withResolvers<{ body: unknown }>();
     const { flow } = await started({ [verify]: [() => reply.promise] });

@@ -26,7 +26,13 @@
  */
 import { api, ApiError, failText, isApiError } from '@roedy/ui';
 import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
-import { clearCodesPending, markCodesPending, whileChecking } from '#lib/codes-pending.ts';
+import {
+  clearCodesPending,
+  codesMark,
+  markCodesPending,
+  restoreCodesPending,
+  whileChecking,
+} from '#lib/codes-pending.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
@@ -173,14 +179,16 @@ export class MfaSetupFlow extends WizardFlow {
    *
    * The mark of unconfirmed codes (`#lib/codes-pending.ts`) comes before the request: the session cookie may arrive
    * with an answer that breaks off, or the page reloads meanwhile, and until Continue the next start signs out first.
-   * An answer refusing the code created no session and drops the mark; without an answer the outcome is open and it
-   * stays (the next start signs out, or finds no session). While the check runs the mark says so (`checking`), and a
-   * start in another tab leaves it (it waits for that start's sign-out under way, `whileChecking`); the session's
-   * answer turns it into `shown`, and so does no answer: the check is over, its session may exist, and another tab's
-   * sign-out may have cleared the storage meanwhile.
+   * An answer refusing the code created no session and puts back the mark from before (another tab's codes stay
+   * unconfirmed), usually none. While the check runs the mark says so (`checking`), and a start in another tab leaves
+   * it (it waits for that start's sign-out under way, `whileChecking`); the session's answer turns it into `shown`, and
+   * so does no answer: the outcome is open, its session may exist (the next start signs out, or finds none), and
+   * another tab's sign-out may have cleared the storage meanwhile.
    */
   protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
     const res = await whileChecking(async () => {
+      // Another tab's codes may be shown and unconfirmed already: a refused code here leaves their mark.
+      const before = codesMark();
       markCodesPending('checking');
       let answer: { recovery_codes: string[] };
       try {
@@ -191,7 +199,7 @@ export class MfaSetupFlow extends WizardFlow {
           { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
         );
       } catch (error) {
-        if (error instanceof ApiError) clearCodesPending();
+        if (error instanceof ApiError) restoreCodesPending(before);
         else markCodesPending('shown');
         throw error;
       }

@@ -79,6 +79,27 @@ function checking(): boolean {
   return Number.isFinite(since) && Date.now() - since < CHECK_MS;
 }
 
+/** The mark as it is now (`null`: none), for `restoreCodesPending`. */
+export function codesMark(): string | null {
+  return read();
+}
+
+/**
+ * Puts back the mark from before a check that created no session (a refused code): another setup's codes (another
+ * tab's, whose check took the shared intermediate step first) stay unconfirmed; without one the mark goes.
+ */
+export function restoreCodesPending(mark: string | null): void {
+  if (mark === null) {
+    clearCodesPending();
+    return;
+  }
+  try {
+    localStorage.setItem(KEY, mark);
+  } catch {
+    // Without storage only leaving the page in the app signs out.
+  }
+}
+
 /** Continue opened the hub, or the session ended: nothing left to end. */
 export function clearCodesPending(): void {
   try {
