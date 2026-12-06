@@ -26,7 +26,7 @@
  */
 import { api, ApiError, failText, isApiError } from '@roedy/ui';
 import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
-import { clearCodesPending, markCodesPending } from '#lib/codes-pending.ts';
+import { clearCodesPending, markCodesPending, whileChecking } from '#lib/codes-pending.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
@@ -175,24 +175,30 @@ export class MfaSetupFlow extends WizardFlow {
    * with an answer that breaks off, or the page reloads meanwhile, and until Continue the next start signs out first.
    * An answer refusing the code created no session and drops the mark; without an answer the outcome is open and it
    * stays (the next start signs out, or finds no session). While the check runs the mark says so (`checking`), and a
-   * start in another tab leaves it; the session's answer turns it into `shown`.
+   * start in another tab leaves it (it waits for that start's sign-out under way, `whileChecking`); the session's
+   * answer turns it into `shown`, and so does no answer: the check is over, its session may exist, and another tab's
+   * sign-out may have cleared the storage meanwhile.
    */
   protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
-    markCodesPending('checking');
-    let res: { recovery_codes: string[] };
-    try {
-      res = await api<{ recovery_codes: string[] }>(
-        'POST',
-        'auth/totp/setup/verify',
-        { id: this.keyNow?.id ?? '', name, code },
-        { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
-      );
-    } catch (error) {
-      if (error instanceof ApiError) clearCodesPending();
-      throw error;
-    }
-    // The session is there: the next start signs out until Continue (also after the sign-out below, if it fails).
-    markCodesPending('shown');
+    const res = await whileChecking(async () => {
+      markCodesPending('checking');
+      let answer: { recovery_codes: string[] };
+      try {
+        answer = await api<{ recovery_codes: string[] }>(
+          'POST',
+          'auth/totp/setup/verify',
+          { id: this.keyNow?.id ?? '', name, code },
+          { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
+        );
+      } catch (error) {
+        if (error instanceof ApiError) clearCodesPending();
+        else markCodesPending('shown');
+        throw error;
+      }
+      // The session is there: the next start signs out until Continue (also after the sign-out below, if it fails).
+      markCodesPending('shown');
+      return answer;
+    });
     if (this.gone) this.hooks.signOut?.();
     return res;
   }

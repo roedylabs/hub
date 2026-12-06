@@ -9,11 +9,31 @@
  * that breaks off), `shown` once the codes are there. A start in another tab never drops a fresh `checking` mark:
  * finding no session then says nothing about the check still on its way. After `CHECK_MS` such a mark is stale (the
  * check has ended one way or the other) and a start treats it like `shown`.
+ *
+ * The start's sign-out and the check also take turns (Web Locks API, lock `roedy.hub.mfa.check`): the sign-out's
+ * answer clears the origin's storage (`Clear-Site-Data`), the mark too, and must not land while a check runs. A start
+ * that finds the check running leaves it and shows the sign-in; a check waits for a sign-out under way. A lock ends
+ * with its tab. Without the API (older browsers) only the fresh mark guards the check.
  */
 import { api, isApiError } from '@roedy/ui';
 
 const KEY = 'roedy.hub.mfa.pending';
 const CHECKING = 'checking:';
+const LOCK = 'roedy.hub.mfa.check';
+
+function locks(): LockManager | undefined {
+  return typeof navigator === 'object' ? navigator.locks : undefined;
+}
+
+/**
+ * Runs the app's check (its marks and the request) while no start in another tab signs out: it waits for one under
+ * way, and starts meanwhile leave it.
+ */
+export async function whileChecking<T>(check: () => Promise<T>): Promise<T> {
+  const manager = locks();
+  if (!manager) return check();
+  return manager.request(LOCK, () => check());
+}
 
 /** Longest wait for the sign-out at the start: a server that does not answer counts as no answer. */
 export const END_REQUEST_MS = 10_000;
@@ -70,10 +90,18 @@ export function clearCodesPending(): void {
  * At the start of the web app, before the session loads: a setup left with its codes unconfirmed ends its session.
  * `true` if that session may still exist or come: the sign-out got no answer or failed (the mark stays for the next
  * start), or another tab's check is on its way (its mark stays; this start shows the sign-in). Then this start does
- * not open the hub with it.
+ * not open the hub with it. The sign-out holds the check's lock until its answer (and the storage it clears) is in.
  */
 export async function endUnconfirmedSetup(): Promise<boolean> {
   if (!codesPending()) return false;
+  if (checking()) return true;
+  const manager = locks();
+  if (!manager) return endSession();
+  // A check holding the lock is on its way: leave it, as with its fresh mark.
+  return manager.request(LOCK, { ifAvailable: true }, (lock) => (lock ? endSession() : true));
+}
+
+async function endSession(): Promise<boolean> {
   if (checking()) return true;
   try {
     await api('POST', 'auth/logout', undefined, { signal: AbortSignal.timeout(END_REQUEST_MS) });

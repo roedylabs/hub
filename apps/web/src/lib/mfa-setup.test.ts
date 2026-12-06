@@ -127,7 +127,8 @@ describe('MfaSetupFlow', () => {
 
     flow.editOtp('222222');
     await vi.waitFor(() => expect(flow.loading).toBe(false));
-    expect(pending()).toMatch(/^checking:\d+$/);
+    // The check is over and its session may exist: marked anew, also if another tab cleared the storage meanwhile.
+    expect(pending()).toBe('shown');
   });
 
   it('marks the codes as shown once the session is there, also after the mark was dropped meanwhile', async () => {

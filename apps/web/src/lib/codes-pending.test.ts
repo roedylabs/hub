@@ -8,12 +8,42 @@ import {
   END_REQUEST_MS,
   endUnconfirmedSetup,
   markCodesPending,
+  whileChecking,
 } from '#lib/codes-pending.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 
 const KEY = 'roedy.hub.mfa.pending';
 
+/** The Web Locks API (jsdom has none): one lock at a time, the others wait in turn or, `ifAvailable`, get `null`. */
+function fakeLocks() {
+  let held = false;
+  const queue: (() => void)[] = [];
+  async function request(
+    name: string,
+    options: LockOptions | LockGrantedCallback<unknown>,
+    callback?: LockGrantedCallback<unknown>,
+  ): Promise<unknown> {
+    const opts = typeof options === 'function' ? {} : options;
+    const granted = typeof options === 'function' ? options : callback;
+    if (!granted) throw new TypeError('no callback');
+    if (held) {
+      if (opts.ifAvailable) return granted(null);
+      await new Promise<void>((resolve) => queue.push(resolve));
+    }
+    held = true;
+    try {
+      return await granted({ name, mode: 'exclusive' });
+    } finally {
+      const next = queue.shift();
+      if (next) next();
+      else held = false;
+    }
+  }
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+}
+
 afterEach(() => {
+  Reflect.deleteProperty(navigator, 'locks');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -106,5 +136,49 @@ describe('codes pending', () => {
     expect(await endUnconfirmedSetup()).toBe(false);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST auth/logout']);
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('leaves a check that holds the lock: no sign-out, the start shows the sign-in', async () => {
+    fakeLocks();
+    // An older mark of codes left unconfirmed, and another tab's check that has the lock.
+    markCodesPending();
+    const check = Promise.withResolvers<undefined>();
+    const running = whileChecking(() => check.promise);
+    const { calls } = mockApi({});
+    expect(await endUnconfirmedSetup()).toBe(true);
+    expect(calls).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBe('shown');
+    check.resolve(undefined);
+    await running;
+  });
+
+  it('lets a check wait until the start’s sign-out and the storage it clears are done', async () => {
+    fakeLocks();
+    markCodesPending();
+    const reply = Promise.withResolvers<{ status: number }>();
+    mockApi({
+      'POST auth/logout': [
+        async () => {
+          const answer = await reply.promise;
+          // `Clear-Site-Data: "cache", "storage"` of the sign-out.
+          localStorage.clear();
+          return answer;
+        },
+      ],
+    });
+    const ended = endUnconfirmedSetup();
+    // Another tab's check begins while the sign-out is on its way: it waits.
+    const marked = vi.fn(() => {
+      markCodesPending('checking');
+      return Promise.resolve();
+    });
+    const check = whileChecking(marked);
+    await Promise.resolve();
+    expect(marked).not.toHaveBeenCalled();
+    reply.resolve({ status: 204 });
+    expect(await ended).toBe(false);
+    await check;
+    expect(marked).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(KEY)).toMatch(/^checking:/);
   });
 });
