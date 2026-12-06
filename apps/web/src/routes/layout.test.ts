@@ -7,6 +7,7 @@ import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { BRAND0, ui } from '@roedy/ui';
+import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { setPhone } from '#lib/test/signed-in.ts';
@@ -652,17 +653,7 @@ describe('"Back" of the shell', () => {
   });
 });
 
-const APPS = [
-  {
-    slug: 'mail',
-    name: 'Mail',
-    description: 'Email for the team',
-    url: '/mail/',
-    icon: '/api/v1/apps/mail/icon.svg',
-    status: 'online',
-    search: true,
-  },
-];
+const APPS = [homeApp({ icon: '/api/v1/apps/mail/icon.svg', search: true })];
 
 /** The home page of the layout (`/`), signed in, with `routes` for further answers. */
 async function homeAt(phone: boolean, routes: Parameters<typeof mockApi>[0] = {}) {
@@ -731,6 +722,19 @@ describe('header of the home page', () => {
     await vi.waitFor(() => expect(view.getAllByRole('menuitem')).toHaveLength(2));
     const items = view.getAllByRole('menuitem');
     expect(items.map((i) => i.textContent?.trim())).toEqual(['Example Org', 'Mail']);
+    await fireEvent.keyDown(items[0]!, { key: 'Escape' });
+    expect(view.queryByRole('menu')).toBeNull();
+    expect(view.getByRole('button', { name: 'Apps' })).toHaveFocus();
+  });
+
+  it('shows the entries of an app in the apps menu in its place', async () => {
+    const apps = [...APPS, homeEntriesApp()];
+    const { view } = await homeAt(false, { 'GET apps': [{ body: { apps } }, { body: { apps } }] });
+    await fireEvent.click(view.getByRole('button', { name: 'Apps' }));
+    await vi.waitFor(() => expect(view.getAllByRole('menuitem')).toHaveLength(5));
+    const items = view.getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Example Org', 'Mail', 'Mail', 'Calendar', 'Contacts']);
+    expect(items[3]).toHaveAttribute('href', '/webmail/calendar/');
     await fireEvent.keyDown(items[0]!, { key: 'Escape' });
     expect(view.queryByRole('menu')).toBeNull();
     expect(view.getByRole('button', { name: 'Apps' })).toHaveFocus();

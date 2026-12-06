@@ -1,7 +1,9 @@
 <!--
   Administration › Apps › an app: the switch "Switched on" (off after a
   confirmation), status (health, addresses, version, event delivery), "New
-  pairing code" (shown once), and for a paired app the access
+  pairing code" (shown once), the entries of a paired app whose manifest
+  names some (how it appears on the home page, in the app switcher and in
+  the search: icon, name, description, start path), and for a paired app the access
   default for new users, the roles of its manifest and who has access; at the
   end "Remove app" with confirmation. "Apps" leads back to the list. Flow in
   `#lib/admin-apps.svelte.ts` (`AppPage`).
@@ -205,6 +207,32 @@
         </div>
       </div>
     </section>
+
+    {#if app.entries?.length}
+      <section class="sec">
+        <h2>{m.apps_sec_entries()}</h2>
+        <p class="sec-desc">{m.apps_sec_entries_desc()}</p>
+        <ul class="box">
+          {#each app.entries as e, i (e.id)}
+            <li>
+              {#if i > 0}<div class="sep"></div>{/if}
+              <div class="row">
+                <AppIcon src={e.icon} size={36} />
+                <div class="row-text">
+                  <div class="label">
+                    {textIn(e.name, e.id)}
+                    {#if e.search}<span class="badge">{m.apps_entry_search()}</span>{/if}
+                  </div>
+                  <div class="desc">{textIn(e.description)}</div>
+                </div>
+                <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the app's own path -->
+                <a class="value link" href={e.url}>{e.url}<Icon name="ti-external-link" /></a>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
 
     {#if paired}
       <section class="sec">

@@ -1497,7 +1497,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        fresh sign-in keeping the session, the button in a browser without
        autofill, a removed passkey refused; the relying party is checked not
        to be an IP address.
-13. [ ] **Several entries per app** – one PR each (decision of 2026-12-05,
+13. [x] **Several entries per app** – one PR each (decision of 2026-12-05,
     § 9.1):
     1. [x] **Contract and server** – `entries` in the manifest
        (`roedy_hub_contract::Entry`, `Manifest::shown`), its rules and
@@ -1510,8 +1510,12 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        the example app pairs with two entries under
        `ROEDY_EXAMPLE_ENTRIES=on`. No change of the schema: the manifest is
        stored as JSON.
-    2. [ ] **Web** – the home page, the app switcher of the frame and the
-       search show the entries in their apps' place (tiles, marked current
-       entry, one search group per entry); Administration › Apps lists the
-       entries on the app's page. Design in the canvas "Roedy Hub" (home
-       page, Administration › Apps).
+    2. [x] **Web** – the home page, the apps menu, the app switcher of the
+       frame, the search and the apps under Settings › Profile show the
+       entries in their apps' place (tiles, marked current entry, one search
+       request, group and scope per searching entry, offline with their app);
+       Administration › Apps keeps one row per app, and the app's page lists
+       the entries (section "Entries" after "Status": icon, name,
+       description, "Search", start path; left out without entries and while
+       pending). Design in the canvas "Roedy Hub" (home page,
+       Administration › Apps).

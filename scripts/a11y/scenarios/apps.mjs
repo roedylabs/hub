@@ -1,5 +1,5 @@
 // Administration › Apps: the list with a paired, an offline and a pending app, the form "Add app" with field
-// errors, the pairing code after adding, the empty list; the page of a paired app with roles and who has access,
+// errors, the pairing code after adding, the empty list; the page of a paired app with its entries, roles and who has access,
 // of a pending app with a new pairing code, of an offline one, and of an unknown one.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 

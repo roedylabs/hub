@@ -33,11 +33,13 @@
   const v = $derived(homeValues(p, { appsHref, openApps: () => void goto(appsHref) }));
   const isMobile = $derived(ui.isMobile);
   const uid = $props.id();
-  /** Tiles with the ids of what describes the link: the description and "Offline" (own prefixes: slugs cannot collide). */
+  /** Tiles with the ids of what describes the link: the description and "Offline" (by position). */
   const tiles = $derived(
-    v.tiles.map((t) => ({
+    v.tiles.map((t, i) => ({
       ...t,
-      described: t.offline ? `${uid}-desc-${t.slug} ${uid}-off-${t.slug}` : `${uid}-desc-${t.slug}`,
+      desc_id: `${uid}-desc-${i}`,
+      off_id: `${uid}-off-${i}`,
+      described: t.offline ? `${uid}-desc-${i} ${uid}-off-${i}` : `${uid}-desc-${i}`,
     })),
   );
 
@@ -95,7 +97,7 @@
   {:else}
     <h2 class="sr-only">{m.home_apps()}</h2>
     <ul class="tiles">
-      {#each tiles as t, i (t.slug)}
+      {#each tiles as t, i (t.key)}
         <!-- The name is the link; it covers the whole tile (`::after`), the rest describes it. -->
         <li class="tile" class:offline={t.offline} style:animation-delay="{60 * i}ms">
           <span class="icon"><img src={t.icon} alt="" width="36" height="36" /></span>
@@ -103,10 +105,10 @@
             <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path, outside the hub's routes -->
             <a class="name" href={t.url} aria-describedby={t.described}>{t.name}</a>
             <!-- eslint-enable svelte/no-navigation-without-resolve -->
-            <span class="desc" id="{uid}-desc-{t.slug}">{t.desc}</span>
+            <span class="desc" id={t.desc_id}>{t.desc}</span>
           </span>
           {#if t.offline}
-            <span class="off" id="{uid}-off-{t.slug}"><Icon name="ti-plug-connected-x" />{m.home_tile_offline()}</span>
+            <span class="off" id={t.off_id}><Icon name="ti-plug-connected-x" />{m.home_tile_offline()}</span>
           {/if}
         </li>
       {/each}
