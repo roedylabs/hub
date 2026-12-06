@@ -1,22 +1,15 @@
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { HomeApp } from '#lib/apps.ts';
+import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 
-const MAIL: HomeApp = {
-  slug: 'mail',
-  name: 'Mail',
-  description: 'Email for the team',
-  url: '/mail/',
-  icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
-  status: 'online',
-  search: false,
-};
-const NOTES: HomeApp = { ...MAIL, slug: 'notes', name: 'Notes', description: 'Shared notes', url: '/notes/' };
+const MAIL: HomeApp = homeApp();
+const NOTES: HomeApp = homeApp({ slug: 'notes', name: 'Notes', description: 'Shared notes', url: '/notes/' });
 
 afterEach(() => {
   resetSignedIn();
@@ -43,6 +36,27 @@ describe('home page', () => {
     expect(await view.findByText('No apps yet')).toBeInTheDocument();
     expect(view.queryByRole('link', { name: 'Manage apps' })).toBeNull();
     expect(view.getByRole('status')).toHaveTextContent('No apps yet');
+  });
+
+  test('shows the entries of an app as tiles of their own', async () => {
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: { 'GET apps': [{ body: { apps: [MAIL, homeEntriesApp({ status: 'offline' })] } }] },
+    });
+    const calendar = await view.findByRole('link', { name: 'Calendar' });
+    expect(calendar).toHaveAttribute('href', '/webmail/calendar/');
+    expect(calendar).toHaveAccessibleDescription('Calendar for the team Offline');
+    expect(calendar.closest('li')?.querySelector('img')).toHaveAttribute(
+      'src',
+      '/api/v1/apps/webmail/entries/calendar/icon.svg?v=0123456789abcdef',
+    );
+    expect(view.getAllByRole('listitem').map((li) => li.querySelector('a')?.textContent)).toEqual([
+      'Mail',
+      'Mail',
+      'Calendar',
+      'Contacts',
+    ]);
+    expect(view.queryByRole('link', { name: 'Webmail' })).toBeNull();
   });
 
   test('leads an administrator to the administration from the empty state and the pairing hint', async () => {

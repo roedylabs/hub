@@ -3,13 +3,16 @@
  * mobile: the search screen), canvas "Startseite" and docs/app-contract.md ›
  * Search across apps.
  *
- * Where it looks (`scope`): everywhere or in one app. Everywhere it finds the
- * user's apps by name and the hub's own pages (settings; administration for
- * administrators) by name and description – at once, in the browser – and
- * asks every app with `search` (`GET search/<slug>`) in parallel, shortly
- * after the last keystroke ({@link DEBOUNCE_MS}); each app's group shows as
- * soon as it answers, three hits and "n more in the app". An app that does
- * not answer (503 or no connection) is named below the hits. A newer search
+ * The apps are what the user sees of them: an app with entries is its
+ * entries, each like an app of its own (`shownEntries`). Where it looks
+ * (`scope`): everywhere or in one app. Everywhere it finds the user's apps by
+ * name and the hub's own pages (settings; administration for administrators)
+ * by name and description – at once, in the browser – and asks every app
+ * with `search` (`GET search/<slug>`, an entry with `&entry=<id>`) in
+ * parallel, shortly after the last keystroke ({@link DEBOUNCE_MS}); each
+ * app's group shows as soon as it answers, three hits and "n more in the
+ * app". An app that does not answer (503 or no connection) is named below the
+ * hits. A newer search
  * cancels the requests of the one before. The field takes at most
  * {@link MAX_QUERY_CHARS} characters ({@link limitQuery}), so the apps are
  * asked with exactly what the user sees. When
@@ -22,7 +25,7 @@
  * the marked one or the first hit, Escape empties the field, then closes.
  */
 import { api, ApiError, type IconName } from '@roedy/ui';
-import type { HomeApp } from '#lib/apps.ts';
+import { shownEntries, type HomeApp, type ShownEntry } from '#lib/apps.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { panelGroups, type PanelRoute } from '#lib/settings-nav.ts';
 
@@ -159,7 +162,7 @@ export function forgetRecent(): void {
 
 export class HubSearch {
   q = $state('');
-  /** `all` or an app's slug. */
+  /** `all` or an app's (entry's) `key`. */
   scope = $state('all');
   /** Desktop: the popover under the field is open. */
   open = $state(false);
@@ -168,7 +171,7 @@ export class HubSearch {
   /** Marked row (arrow keys), `-1` for none. */
   idx = $state(-1);
   recent = $state<string[]>([]);
-  /** The apps' answers to the current search, by slug. */
+  /** The apps' answers to the current search, by `key`. */
   results = $state<Record<string, AppResult>>({});
 
   #apps: () => HomeApp[];
@@ -183,9 +186,9 @@ export class HubSearch {
     this.#user = user;
   }
 
-  /** The apps asked in the current scope. */
-  searchable(): HomeApp[] {
-    return this.#apps().filter((a) => a.search && (this.scope === 'all' || this.scope === a.slug));
+  /** The apps (entries) asked in the current scope. */
+  searchable(): ShownEntry[] {
+    return shownEntries(this.#apps()).filter((e) => e.search && (this.scope === 'all' || this.scope === e.key));
   }
 
   loadRecent(): void {
@@ -249,7 +252,7 @@ export class HubSearch {
 
   /** The user's apps changed: drops a scope whose app is gone, asks the apps the current text did not ask yet. */
   appsChanged(): void {
-    if (this.scope !== 'all' && !this.#apps().some((a) => a.search && a.slug === this.scope)) {
+    if (this.scope !== 'all' && !shownEntries(this.#apps()).some((e) => e.search && e.key === this.scope)) {
       this.scope = 'all';
       this.idx = -1;
     }
@@ -262,10 +265,10 @@ export class HubSearch {
   }
 
   /** The text the apps get (trimmed) and the apps to ask. */
-  #asking(): { q: string; apps: HomeApp[]; key: string } {
+  #asking(): { q: string; apps: ShownEntry[]; key: string } {
     const q = this.q.trim();
     const apps = q ? this.searchable() : [];
-    return { q, apps, key: [q, ...apps.map((a) => a.slug)].join('\n') };
+    return { q, apps, key: [q, ...apps.map((a) => a.key)].join('\n') };
   }
 
   #schedule(): void {
@@ -274,28 +277,29 @@ export class HubSearch {
     this.#abort = null;
     const { q, apps, key } = this.#asking();
     this.#asked = key;
-    this.results = Object.fromEntries(apps.map((a): [string, AppResult] => [a.slug, { state: 'pending' }]));
+    this.results = Object.fromEntries(apps.map((a): [string, AppResult] => [a.key, { state: 'pending' }]));
     if (!apps.length) return;
     this.#timer = setTimeout(() => this.#run(q, apps), DEBOUNCE_MS);
   }
 
-  #run(q: string, apps: HomeApp[]): void {
+  #run(q: string, apps: ShownEntry[]): void {
     const abort = new AbortController();
     this.#abort = abort;
     for (const app of apps) {
+      const entry = app.id === null ? '' : `&entry=${encodeURIComponent(app.id)}`;
       api<{ results: AppHit[]; total: number }>(
         'GET',
-        `search/${encodeURIComponent(app.slug)}?q=${encodeURIComponent(q)}`,
+        `search/${encodeURIComponent(app.slug)}?q=${encodeURIComponent(q)}${entry}`,
         undefined,
         { signal: abort.signal },
       )
         .then(({ results, total }) => {
-          if (!abort.signal.aborted) this.results[app.slug] = { state: 'done', hits: results, total };
+          if (!abort.signal.aborted) this.results[app.key] = { state: 'done', hits: results, total };
         })
         .catch((error: unknown) => {
           if (abort.signal.aborted) return;
-          // An app the user can no longer open (404) is left out quietly.
-          this.results[app.slug] =
+          // An app (entry) the user can no longer open (404) is left out quietly.
+          this.results[app.key] =
             error instanceof ApiError && error.status === 404
               ? { state: 'done', hits: [], total: 0 }
               : { state: 'late' };
@@ -337,9 +341,10 @@ export interface SearchGroup {
 }
 
 export interface SearchScope {
+  /** `all` or an app's (entry's) `key`. */
   key: string;
   label: string;
-  /** An app's icon (address); `null` for "Everywhere". */
+  /** An app's (entry's) icon (address); `null` for "Everywhere". */
   icon: string | null;
   on: boolean;
 }
@@ -422,8 +427,9 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
     groups.push({ key, title, more: rest > 0 ? more(rest) : null, rows: shown.map(row) });
   };
 
+  const shown = shownEntries(ctx.apps);
   if (!idle && s.scope === 'all') {
-    const apps = ctx.apps.filter((a) => a.name.toLowerCase().includes(lower));
+    const apps = shown.filter((a) => a.name.toLowerCase().includes(lower));
     push(
       'apps',
       m.search_group_apps(),
@@ -461,11 +467,11 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
   }
   const late: string[] = [];
   for (const app of idle ? [] : s.searchable()) {
-    const result = s.results[app.slug];
+    const result = s.results[app.key];
     if (result?.state === 'late') late.push(app.name);
     if (result?.state !== 'done') continue;
     push(
-      app.slug,
+      app.key,
       app.name,
       result.hits.map((h) => ({
         ...blank,
@@ -481,12 +487,11 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
     );
   }
 
-  const pending = !idle && s.searchable().some((a) => s.results[a.slug]?.state === 'pending');
+  const pending = !idle && s.searchable().some((a) => s.results[a.key]?.state === 'pending');
   const rows = idle ? recent : groups.flatMap((g) => g.rows);
-  const scopeApps = ctx.apps.filter((a) => a.search);
   const scopes: SearchScope[] = [
     { key: 'all', label: m.search_all(), icon: null, on: s.scope === 'all' },
-    ...scopeApps.map((a) => ({ key: a.slug, label: a.name, icon: a.icon, on: s.scope === a.slug })),
+    ...shown.filter((a) => a.search).map((a) => ({ key: a.key, label: a.name, icon: a.icon, on: s.scope === a.key })),
   ];
   const scopeName = scopes.find((x) => x.on)?.label ?? m.search_all();
   return {

@@ -1,7 +1,7 @@
 import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
-import { disabledApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
+import { disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
@@ -41,6 +41,8 @@ describe('Administration › Apps › an app', () => {
     expect(view.getByRole('link', { name: '/mail/' })).toHaveAttribute('href', '/mail/');
     expect(view.getByText('http://mail.internal:8080')).toBeInTheDocument();
     expect(view.getByText('roedy.mail')).toBeInTheDocument();
+    // Without entries in its manifest the app is shown as itself: no section for them.
+    expect(view.queryByRole('heading', { name: 'Entries' })).toBeNull();
     // Roles with their marks.
     expect(view.getByText('Default')).toBeInTheDocument();
     expect(view.getByText('Full control')).toBeInTheDocument();
@@ -59,6 +61,37 @@ describe('Administration › Apps › an app', () => {
     expect(view.getByText('Without access (1)')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Manage access' }));
     expect(nav.goto).toHaveBeenCalledWith('/admin/users');
+  });
+
+  it('lists the entries of an app with entries: icon, name, description, search and start path', async () => {
+    const view = open('webmail', {
+      'GET admin/apps/webmail': [{ body: { app: entriesApp() } }],
+      'GET admin/apps/webmail/users': [{ body: USERS }],
+    });
+    const heading = await view.findByRole('heading', { level: 2, name: 'Entries' });
+    expect(
+      view.getByText('The app appears as these on the home page, in the app switcher and in the search.'),
+    ).toBeInTheDocument();
+    // Its own name and icon stay at the top.
+    expect(view.getByRole('heading', { level: 1, name: 'Webmail' })).toBeInTheDocument();
+    const list = heading.closest('section')?.querySelector('ul') as HTMLElement;
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((li) => li.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Mail Search Mail for the team /webmail/mail/',
+      'Calendar Search Calendar for the team /webmail/calendar/',
+      'Contacts Contacts for the team /webmail/contacts/',
+    ]);
+    expect(within(rows[1]!).getByRole('link', { name: '/webmail/calendar/' })).toHaveAttribute(
+      'href',
+      '/webmail/calendar/',
+    );
+    expect(rows[1]!.querySelector('img')).toHaveAttribute(
+      'src',
+      '/api/v1/apps/webmail/entries/calendar/icon.svg?v=0123456789abcdef',
+    );
+    // The heading's order: after the status, before the access.
+    const headings = view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings.slice(0, 3)).toEqual(['Status', 'Entries', 'Access']);
   });
 
   it('switches the app off after confirmation and shows it as off', async () => {
@@ -112,6 +145,7 @@ describe('Administration › Apps › an app', () => {
     expect(await view.findByRole('heading', { level: 1, name: 'wiki' })).toBeInTheDocument();
     expect(view.getByText('Waiting for pairing: give the app a pairing code.')).toBeInTheDocument();
     expect(view.queryByRole('heading', { name: 'Access' })).toBeNull();
+    expect(view.queryByRole('heading', { name: 'Entries' })).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'New pairing code' }));
     const code = await view.findByRole('region', { name: 'Pairing code for wiki' });
     expect(code).toHaveTextContent(PAIRING.display);

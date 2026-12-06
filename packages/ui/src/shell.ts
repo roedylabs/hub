@@ -73,14 +73,20 @@ export interface HeaderValues {
   apps?: AppsMenuItem[];
 }
 
-/** An app in the apps menu (`GET /api/v1/apps`). */
+/**
+ * An app in the apps menu (`GET /api/v1/apps`): of an app with entries, each entry is an item of its own, in the
+ * app's place.
+ */
 export interface AppsMenuItem {
+  /** Unique among the items: the app's slug, with `/<id>` for an entry. */
+  key: string;
   slug: string;
   name: string;
-  /** `/<slug><home>`: the app opens in this tab. */
+  /** `/<slug><home>` (the entry's `home`): it opens in this tab. */
   url: string;
-  /** Address of the app's icon. */
+  /** Address of the app's (entry's) icon. */
   icon: string;
+  /** The app's health check failed: all its entries are offline. */
   offline: boolean;
 }
 

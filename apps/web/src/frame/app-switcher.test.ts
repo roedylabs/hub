@@ -8,6 +8,7 @@ import {
   SESSION_URL,
   STALE_MS,
   TAG,
+  currentEntry,
   parseApps,
   parseLinks,
   typeahead,
@@ -26,6 +27,15 @@ const APPS = {
       url: '/mail/',
       icon: '/api/v1/apps/mail/icon.svg?v=1',
       status: 'online',
+      entries: [
+        {
+          id: null,
+          name: 'Mail',
+          description: 'Email for the team',
+          url: '/mail/',
+          icon: '/api/v1/apps/mail/icon.svg?v=1',
+        },
+      ],
     },
     {
       slug: 'contacts',
@@ -34,6 +44,34 @@ const APPS = {
       url: '/contacts/',
       icon: '/api/v1/apps/contacts/icon.svg?v=1',
       status: 'offline',
+      entries: [
+        { id: null, name: 'Contacts', description: '', url: '/contacts/', icon: '/api/v1/apps/contacts/icon.svg?v=1' },
+      ],
+    },
+  ],
+};
+/** An app with entries: Notes at its root, Calendar below it; offline. */
+const WITH_ENTRIES = {
+  slug: 'work',
+  name: 'Work',
+  description: 'Notes and calendar',
+  url: '/work/',
+  icon: '/api/v1/apps/work/icon.svg?v=1',
+  status: 'offline',
+  entries: [
+    {
+      id: 'notes',
+      name: 'Notes',
+      description: 'Shared notes',
+      url: '/work/',
+      icon: '/api/v1/apps/work/entries/notes/icon.svg',
+    },
+    {
+      id: 'calendar',
+      name: 'Calendar',
+      description: 'Events',
+      url: '/work/calendar/',
+      icon: '/api/v1/apps/work/entries/calendar/icon.svg',
     },
   ],
 };
@@ -106,6 +144,52 @@ describe('parsing', () => {
     expect(apps?.map((app) => app.slug)).toEqual(['mail', 'contacts', 'q']);
     expect(parseApps({ apps: 'none' })).toBeNull();
     expect(parseApps(null)).toBeNull();
+  });
+
+  it('keeps the entries with the needed fields; an app without any is shown as itself', () => {
+    const apps = parseApps({
+      apps: [
+        {
+          ...WITH_ENTRIES,
+          entries: [
+            ...WITH_ENTRIES.entries,
+            { id: 'x', name: 'X', url: '//evil.example/', icon: '/i.svg' },
+            { id: 'y', url: '/work/y/', icon: '/i.svg' },
+            null,
+          ],
+        },
+        {
+          slug: 'q',
+          name: 'Q',
+          url: '/q/',
+          icon: '/q.svg',
+          entries: [{ id: 'z', name: 'Z', url: 'z', icon: '/z.svg' }],
+        },
+        { slug: 'r', name: 'R', url: '/r/', icon: '/r.svg' },
+      ],
+    });
+    expect(apps?.map((app) => app.entries.map((e) => [e.id, e.name, e.url]))).toEqual([
+      [
+        ['notes', 'Notes', '/work/'],
+        ['calendar', 'Calendar', '/work/calendar/'],
+      ],
+      [[null, 'Q', '/q/']],
+      [[null, 'R', '/r/']],
+    ]);
+  });
+
+  it('marks the entry with the longest address the path starts with, else the first', () => {
+    const [app] = parseApps({ apps: [WITH_ENTRIES] }) ?? [];
+    const entries = app?.entries ?? [];
+    expect(currentEntry(entries, '/work/calendar/event/7')?.id).toBe('calendar');
+    expect(currentEntry(entries, '/work/calendar')?.id).toBe('calendar');
+    expect(currentEntry(entries, '/work/notes/1')?.id).toBe('notes');
+    expect(currentEntry(entries.slice(1), '/work/notes/1')?.id).toBe('calendar');
+    expect(currentEntry([], '/work/')).toBeUndefined();
+    // Compared as the browser serializes paths: an address with "é" matches the encoded page path.
+    const cafe = [entries[0]!, { ...entries[1]!, id: 'cafe', url: '/work/café/' }];
+    expect(currentEntry(cafe, '/work/caf%C3%A9/menu')?.id).toBe('cafe');
+    expect(currentEntry(cafe, '/work/café/menu')?.id).toBe('cafe');
   });
 
   it('takes the hub links from the session, with defaults', () => {
@@ -255,6 +339,39 @@ describe('<roedy-app-switcher>', () => {
     expect(items(element).map(label)).toEqual(['Mail', 'Contacts', 'Home', 'Manage account']);
     expect(items(element)[1]).toHaveAttribute('aria-current', 'page');
     expect(items(element)[0]).not.toHaveAttribute('aria-current');
+  });
+
+  it('shows the entries of an app in its place, the current one by the path, all offline with their app', async () => {
+    mockHub({
+      apps: { status: 200, body: { apps: [APPS.apps[0], WITH_ENTRIES] } },
+      session: { status: 200, body: SESSION },
+    });
+    history.replaceState(null, '', '/work/calendar/week');
+    const element = await mount();
+    toggle(element).click();
+    expect(items(element).map(label)).toEqual([
+      'Mail',
+      'Notes',
+      'Calendar',
+      'Home',
+      'Manage account',
+      'Administration',
+    ]);
+    const [mail, notes, calendar] = items(element);
+    expect(mail).not.toHaveAttribute('aria-current');
+    expect(notes).not.toHaveAttribute('aria-current');
+    expect(calendar).toHaveAttribute('aria-current', 'page');
+    expect(calendar).toHaveAttribute('href', '/work/calendar/');
+    expect(calendar).toHaveAttribute('title', 'Events');
+    expect(calendar?.querySelector('img')).toHaveAttribute('src', '/api/v1/apps/work/entries/calendar/icon.svg');
+    expect(notes).toHaveAccessibleDescription('Offline');
+    expect(calendar).toHaveAccessibleDescription('Offline');
+    // Elsewhere in the app: its first entry.
+    history.replaceState(null, '', '/work/settings');
+    element.close();
+    toggle(element).click();
+    expect(items(element)[1]).toHaveAttribute('aria-current', 'page');
+    expect(items(element)[2]).not.toHaveAttribute('aria-current');
   });
 
   it('works with the keyboard (menu button pattern)', async () => {

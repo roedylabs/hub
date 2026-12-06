@@ -2,16 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HomeApp } from '#lib/apps.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
+import { homeApp } from '#lib/test/apps.ts';
 
-const app = (slug: string): HomeApp => ({
-  slug,
-  name: slug,
-  description: '',
-  url: `/${slug}/`,
-  icon: `/api/v1/apps/${slug}/icon.svg`,
-  status: 'online',
-  search: true,
-});
+const app = (slug: string): HomeApp =>
+  homeApp({ slug, name: slug, description: '', url: `/${slug}/`, icon: `/api/v1/apps/${slug}/icon.svg`, search: true });
 
 /** An answer to `GET apps` that comes when `release` is called. */
 function held(apps: HomeApp[]) {
