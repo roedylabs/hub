@@ -174,7 +174,8 @@ export class MfaSetupFlow extends WizardFlow {
    * The mark of unconfirmed codes (`#lib/codes-pending.ts`) comes before the request: the session cookie may arrive
    * with an answer that breaks off, or the page reloads meanwhile, and until Continue the next start signs out first.
    * An answer refusing the code created no session and drops the mark; without an answer the outcome is open and it
-   * stays (the next start signs out, or finds no session).
+   * stays (the next start signs out, or finds no session). The session's answer marks again: another tab starting
+   * meanwhile may have found no session yet and dropped the mark.
    */
   protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
     markCodesPending();
@@ -191,6 +192,7 @@ export class MfaSetupFlow extends WizardFlow {
       throw error;
     }
     if (this.gone) this.hooks.signOut?.();
+    else markCodesPending();
     return res;
   }
 

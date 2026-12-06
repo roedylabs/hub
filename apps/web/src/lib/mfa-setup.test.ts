@@ -3,6 +3,7 @@
 // codes box) are tested with the setup (`#lib/setup.test.ts`); the screens in `#lib/components/LoginPage.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupFrame } from '#lib/components/setup/frame.ts';
+import { clearCodesPending } from '#lib/codes-pending.ts';
 import { MfaSetupFlow, SESSION_PREFIX, type MfaSetupHooks } from '#lib/mfa-setup.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 
@@ -126,6 +127,19 @@ describe('MfaSetupFlow', () => {
 
     flow.editOtp('222222');
     await vi.waitFor(() => expect(flow.loading).toBe(false));
+    expect(pending()).toBe('1');
+  });
+
+  it('marks again once the session is there: another tab may have dropped the mark meanwhile', async () => {
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const { flow } = await started({ [verify]: [() => reply.promise] });
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.loading).toBe(true));
+    // Another tab starts now: it finds no session yet (401) and drops the mark.
+    clearCodesPending();
+    reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
+    await vi.waitFor(() => expect(flow.step).toBe(5));
     expect(pending()).toBe('1');
   });
 
