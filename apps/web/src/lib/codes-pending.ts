@@ -9,12 +9,27 @@ import { api, isApiError } from '@roedy/ui';
 
 const KEY = 'roedy.hub.mfa.pending';
 
+/** Longest wait for the sign-out at the start: a server that does not answer counts as no answer. */
+export const END_REQUEST_MS = 10_000;
+
 /** The recovery codes are shown: until Continue, a start of the web app signs out. */
 export function markCodesPending(): void {
   try {
     localStorage.setItem(KEY, '1');
   } catch {
     // Without storage only leaving the page in the app signs out.
+  }
+}
+
+/**
+ * A setup's recovery codes are shown and not confirmed (also in another tab of this browser): a session found now is
+ * that setup's and does not open the hub.
+ */
+export function codesPending(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== null;
+  } catch {
+    return false;
   }
 }
 
@@ -33,13 +48,9 @@ export function clearCodesPending(): void {
  * and this start does not open the hub with it.
  */
 export async function endUnconfirmedSetup(): Promise<boolean> {
+  if (!codesPending()) return false;
   try {
-    if (localStorage.getItem(KEY) === null) return false;
-  } catch {
-    return false;
-  }
-  try {
-    await api('POST', 'auth/logout');
+    await api('POST', 'auth/logout', undefined, { signal: AbortSignal.timeout(END_REQUEST_MS) });
   } catch (error) {
     if (!isApiError(error, 401)) return true;
   }

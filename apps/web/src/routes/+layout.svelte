@@ -107,7 +107,7 @@
   import { guest } from '#lib/state/guest.svelte.ts';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { hubSearch } from '#lib/state/search.svelte.ts';
-  import { endUnconfirmedSetup } from '#lib/codes-pending.ts';
+  import { codesPending, endUnconfirmedSetup } from '#lib/codes-pending.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -120,9 +120,10 @@
    * unconfirmed ends its session (`#lib/codes-pending.ts`).
    */
   async function start(): Promise<void> {
-    // The sign-out failed: a session that may still exist does not open the hub (signing in again clears the mark).
+    // The sign-out failed, or another tab shows its recovery codes meanwhile: that session does not open the hub here
+    // (signing in again clears the mark).
     const unconfirmed = await endUnconfirmedSetup();
-    await session.load(undefined, unconfirmed);
+    await session.load(undefined, () => unconfirmed || codesPending());
     if (session.authed) await prefs.load().catch(() => {});
     if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
   }

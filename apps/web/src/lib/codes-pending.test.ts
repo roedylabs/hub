@@ -1,12 +1,19 @@
 // The mark of a required setup whose recovery codes were not confirmed (`#lib/codes-pending.ts`): the next start of
 // the web app ends that session first.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearCodesPending, endUnconfirmedSetup, markCodesPending } from '#lib/codes-pending.ts';
+import {
+  clearCodesPending,
+  codesPending,
+  END_REQUEST_MS,
+  endUnconfirmedSetup,
+  markCodesPending,
+} from '#lib/codes-pending.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 
 const KEY = 'roedy.hub.mfa.pending';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
@@ -47,5 +54,26 @@ describe('codes pending', () => {
     expect(localStorage.getItem(KEY)).toBe('1');
     clearCodesPending();
     expect(localStorage.getItem(KEY)).toBeNull();
+    expect(codesPending()).toBe(false);
+  });
+
+  it('counts a sign-out the server does not answer as no answer', async () => {
+    markCodesPending();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation(() => AbortSignal.abort(new DOMException('The operation timed out.', 'TimeoutError')));
+    // A server that takes the request and never answers: only the signal ends it.
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          const signal = init.signal;
+          if (signal?.aborted) reject(signal.reason as Error);
+          signal?.addEventListener('abort', () => reject(signal.reason as Error));
+        }),
+    );
+    expect(await endUnconfirmedSetup()).toBe(true);
+    expect(timeout).toHaveBeenCalledWith(END_REQUEST_MS);
+    expect(codesPending()).toBe(true);
   });
 });

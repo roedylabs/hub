@@ -108,6 +108,44 @@ describe('root layout', () => {
     expect(localStorage.getItem('roedy.hub.mfa.pending')).toBe('1');
   });
 
+  it('does not open the hub when another tab shows its recovery codes while this one loads', async () => {
+    const { calls } = renderAt(
+      '/',
+      true,
+      {},
+      {
+        // Another tab confirms its app while this one waits for the configuration: its codes are now shown there.
+        'GET public/config': [
+          () => {
+            localStorage.setItem('roedy.hub.mfa.pending', '1');
+            return { body: CONFIG };
+          },
+        ],
+      },
+    );
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(session.authed).toBe(false);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET public/config']);
+  });
+
+  it('does not take over the session either when the codes appear while it answers', async () => {
+    renderAt(
+      '/',
+      true,
+      {},
+      {
+        'GET session': [
+          () => {
+            localStorage.setItem('roedy.hub.mfa.pending', '1');
+            return { body: SESSION };
+          },
+        ],
+      },
+    );
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(session.authed).toBe(false);
+  });
+
   it('sends guests from the home page to the sign-in, without `next` for `/`', async () => {
     renderAt('/', false);
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
