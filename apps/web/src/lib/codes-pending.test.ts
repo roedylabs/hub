@@ -2,6 +2,7 @@
 // the web app ends that session first.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  CHECK_MS,
   clearCodesPending,
   codesPending,
   END_REQUEST_MS,
@@ -27,7 +28,7 @@ describe('codes pending', () => {
 
   it('with a mark the start signs out first and drops it; no session (401) drops it too', async () => {
     markCodesPending();
-    expect(localStorage.getItem(KEY)).toBe('1');
+    expect(localStorage.getItem(KEY)).toBe('shown');
     const { calls } = mockApi({
       'POST auth/logout': [{ status: 204 }, { status: 401, body: { error: 'unauthorized' } }],
     });
@@ -49,9 +50,9 @@ describe('codes pending', () => {
       ],
     });
     expect(await endUnconfirmedSetup()).toBe(true);
-    expect(localStorage.getItem(KEY)).toBe('1');
+    expect(localStorage.getItem(KEY)).toBe('shown');
     expect(await endUnconfirmedSetup()).toBe(true);
-    expect(localStorage.getItem(KEY)).toBe('1');
+    expect(localStorage.getItem(KEY)).toBe('shown');
     clearCodesPending();
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(codesPending()).toBe(false);
@@ -75,5 +76,35 @@ describe('codes pending', () => {
     expect(await endUnconfirmedSetup()).toBe(true);
     expect(timeout).toHaveBeenCalledWith(END_REQUEST_MS);
     expect(codesPending()).toBe(true);
+  });
+
+  it('leaves a check running in another tab: no sign-out, the mark stays, the start shows the sign-in', async () => {
+    markCodesPending('checking');
+    const mark = localStorage.getItem(KEY);
+    expect(mark).toMatch(/^checking:\d+$/);
+    const { calls } = mockApi({});
+    expect(await endUnconfirmedSetup()).toBe(true);
+    expect(calls).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBe(mark);
+  });
+
+  it('keeps a check that starts while the sign-out runs', async () => {
+    markCodesPending();
+    const reply = Promise.withResolvers<{ status: number }>();
+    mockApi({ 'POST auth/logout': [() => reply.promise] });
+    const ended = endUnconfirmedSetup();
+    // Another tab's check begins before the sign-out's answer.
+    markCodesPending('checking');
+    reply.resolve({ status: 204 });
+    expect(await ended).toBe(true);
+    expect(localStorage.getItem(KEY)).toMatch(/^checking:/);
+  });
+
+  it('signs out after a check whose mark is stale (the check has ended without its answer)', async () => {
+    localStorage.setItem(KEY, `checking:${Date.now() - CHECK_MS - 1}`);
+    const { calls } = mockApi({ 'POST auth/logout': [{ status: 401, body: { error: 'unauthorized' } }] });
+    expect(await endUnconfirmedSetup()).toBe(false);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST auth/logout']);
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 });

@@ -87,7 +87,7 @@ describe('root layout', () => {
   });
 
   it('ends a required setup left with its recovery codes unconfirmed before the session loads', async () => {
-    localStorage.setItem('roedy.hub.mfa.pending', '1');
+    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
     const { calls } = renderAt('/', false, {}, { 'POST auth/logout': [{ status: 204 }] });
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
     expect(calls.map((c) => `${c.method} ${c.path}`).slice(0, 3)).toEqual([
@@ -99,13 +99,23 @@ describe('root layout', () => {
   });
 
   it('does not open the hub with that session when the sign-out fails', async () => {
-    localStorage.setItem('roedy.hub.mfa.pending', '1');
+    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
     const { calls } = renderAt('/', true, {}, { 'POST auth/logout': [{ status: 500, body: { error: 'internal' } }] });
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
     expect(session.authed).toBe(false);
     expect(calls.some((c) => c.path === 'session')).toBe(false);
     // The mark stays for the next start.
-    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBe('1');
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBe('shown');
+  });
+
+  it('leaves another tab’s running check alone and does not open the hub with its session', async () => {
+    localStorage.setItem('roedy.hub.mfa.pending', `checking:${Date.now()}`);
+    const { calls } = renderAt('/', true);
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(session.authed).toBe(false);
+    // No sign-out: the session that check may create belongs to the other tab.
+    expect(calls.some((c) => c.path === 'auth/logout')).toBe(false);
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toMatch(/^checking:/);
   });
 
   it('does not open the hub when another tab shows its recovery codes while this one loads', async () => {
@@ -117,7 +127,7 @@ describe('root layout', () => {
         // Another tab confirms its app while this one waits for the configuration: its codes are now shown there.
         'GET public/config': [
           () => {
-            localStorage.setItem('roedy.hub.mfa.pending', '1');
+            localStorage.setItem('roedy.hub.mfa.pending', 'shown');
             return { body: CONFIG };
           },
         ],
@@ -136,7 +146,7 @@ describe('root layout', () => {
       {
         'GET session': [
           () => {
-            localStorage.setItem('roedy.hub.mfa.pending', '1');
+            localStorage.setItem('roedy.hub.mfa.pending', 'shown');
             return { body: SESSION };
           },
         ],

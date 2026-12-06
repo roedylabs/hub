@@ -85,7 +85,7 @@ describe('MfaSetupFlow', () => {
     expect(calls[1]?.body).toEqual({ id: 'k1', name: 'iPhone', code: '123456' });
     expect(h.signOut).not.toHaveBeenCalled();
     // Until Continue, a reload or a new tab signs out first.
-    expect(pending()).toBe('1');
+    expect(pending()).toBe('shown');
     expect(flow.codes).toEqual(CODES);
     expect(h.entered).toHaveBeenLastCalledWith(5, 'heading');
     // The app's name stays in this tab.
@@ -120,27 +120,27 @@ describe('MfaSetupFlow', () => {
     flow.editOtp('111111');
     // The cookie may come with an answer that breaks off: marked while the check runs.
     await vi.waitFor(() => expect(flow.loading).toBe(true));
-    expect(pending()).toBe('1');
+    expect(pending()).toMatch(/^checking:\d+$/);
     reply.resolve({ status: 422, body: { error: 'invalid_code', remaining: 4 } });
     await vi.waitFor(() => expect(flow.otpErr).toBe('invalid'));
     expect(pending()).toBeNull();
 
     flow.editOtp('222222');
     await vi.waitFor(() => expect(flow.loading).toBe(false));
-    expect(pending()).toBe('1');
+    expect(pending()).toMatch(/^checking:\d+$/);
   });
 
-  it('marks again once the session is there: another tab may have dropped the mark meanwhile', async () => {
+  it('marks the codes as shown once the session is there, also after the mark was dropped meanwhile', async () => {
     const reply = Promise.withResolvers<{ body: unknown }>();
     const { flow } = await started({ [verify]: [() => reply.promise] });
     flow.edit('app', 'iPhone');
     flow.editOtp('123456');
     await vi.waitFor(() => expect(flow.loading).toBe(true));
-    // Another tab starts now: it finds no session yet (401) and drops the mark.
+    // A check longer than its mark is fresh: another tab starting now finds no session yet and drops it.
     clearCodesPending();
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
     await vi.waitFor(() => expect(flow.step).toBe(5));
-    expect(pending()).toBe('1');
+    expect(pending()).toBe('shown');
   });
 
   it('signs out again when the app is confirmed after the sign-in was left', async () => {
@@ -153,7 +153,7 @@ describe('MfaSetupFlow', () => {
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
     await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
     // The mark stays until the sign-out is sure: the next start ends the session or finds none.
-    expect(pending()).toBe('1');
+    expect(pending()).toBe('shown');
     expect(flow.step).toBe(4);
     expect(flow.codes).toEqual([]);
   });
