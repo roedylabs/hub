@@ -14,16 +14,18 @@ import {
   searchValues,
 } from '#lib/search.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 
-const app = (slug: string, name: string, search: boolean, status: 'online' | 'offline' = 'online'): HomeApp => ({
-  slug,
-  name,
-  description: `${name} for the team`,
-  url: `/${slug}/`,
-  icon: `/api/v1/apps/${slug}/icon.svg`,
-  status,
-  search,
-});
+const app = (slug: string, name: string, search: boolean, status: 'online' | 'offline' = 'online'): HomeApp =>
+  homeApp({
+    slug,
+    name,
+    description: `${name} for the team`,
+    url: `/${slug}/`,
+    icon: `/api/v1/apps/${slug}/icon.svg`,
+    status,
+    search,
+  });
 const MAIL = app('mail', 'Mail', true);
 const CAL = app('cal', 'Calendar', true);
 const WIKI = app('wiki', 'Wiki', false);
@@ -109,6 +111,53 @@ describe('search across apps', () => {
       ['hit', 'Cal', '/mail/Calls', 'ti-mail'],
     ]);
     expect(v.rows.map((r) => r.n)).toEqual(v.rows.map((_, i) => i));
+  });
+
+  it('asks each searching entry of an app with entries, one group, scope and late name per entry', async () => {
+    const webmail = homeEntriesApp();
+    const apps = [MAIL, webmail];
+    const { calls } = mockApi({
+      'GET search/mail?q=sam': [{ body: { results: [hit('Sam')], total: 1 } }],
+      'GET search/webmail?q=sam&entry=mail': [{ body: { results: [hit('Sam 1'), hit('Sam 2')], total: 9 } }],
+      'GET search/webmail?q=sam&entry=calendar': [{ status: 503, body: { error: 'app_unavailable' } }],
+    });
+    const s = new HubSearch(
+      () => apps,
+      () => user,
+    );
+    const view = () => searchValues(s, { apps, isAdmin: false, lang: 'en' });
+    s.setQuery('sam');
+    await settle();
+    // Contacts does not search: not asked, no scope.
+    expect(calls.map((c) => c.path)).toEqual([
+      'search/mail?q=sam',
+      'search/webmail?q=sam&entry=mail',
+      'search/webmail?q=sam&entry=calendar',
+    ]);
+    const v = view();
+    expect(v.groups.filter((g) => g.key !== 'pages').map((g) => [g.key, g.title, g.more])).toEqual([
+      ['mail', 'Mail', null],
+      ['webmail/mail', 'Mail', '7 more in the app'],
+    ]);
+    expect(v.late).toBe('Calendar didn’t answer in time.');
+    expect(v.scopes.map((x) => [x.key, x.label, x.icon])).toEqual([
+      ['all', 'Everywhere', null],
+      ['mail', 'Mail', '/api/v1/apps/mail/icon.svg'],
+      ['webmail/mail', 'Mail', '/api/v1/apps/webmail/entries/mail/icon.svg?v=0123456789abcdef'],
+      ['webmail/calendar', 'Calendar', '/api/v1/apps/webmail/entries/calendar/icon.svg?v=0123456789abcdef'],
+    ]);
+    // The apps by name are the entries, each to its own address.
+    s.setQuery('con');
+    expect(view().groups[0]?.rows.map((r) => [r.kind, r.href, r.appIcon])).toEqual([
+      ['app', '/webmail/contacts/', '/api/v1/apps/webmail/entries/contacts/icon.svg?v=0123456789abcdef'],
+    ]);
+    // One entry in its scope.
+    const scoped = mockApi({ 'GET search/webmail?q=sam&entry=calendar': [{ body: { results: [], total: 0 } }] });
+    s.setScope('webmail/calendar');
+    s.setQuery('sam');
+    await settle();
+    expect(scoped.calls.map((c) => c.path)).toEqual(['search/webmail?q=sam&entry=calendar']);
+    expect(view().scopeLabel).toBe('Search in: Calendar');
   });
 
   it('lists the hub’s pages, the administration only for administrators', () => {

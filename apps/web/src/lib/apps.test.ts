@@ -7,16 +7,27 @@ import {
   defaultRole,
   eventsProblem,
   roleName,
+  shownEntries,
   textIn,
 } from '#lib/apps.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
-import { disabledApp, offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
+import { disabledApp, homeApp, homeEntriesApp, offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 
 afterEach(() => prefs.reset());
 
 describe('apps', () => {
+  it('shows the entries in their apps’ places, keyed by app and entry, with their app’s status', () => {
+    const shown = shownEntries([homeEntriesApp({ status: 'offline' }), homeApp()]);
+    expect(shown.map((e) => [e.key, e.slug, e.id, e.name, e.url, e.status])).toEqual([
+      ['webmail/mail', 'webmail', 'mail', 'Mail', '/webmail/mail/', 'offline'],
+      ['webmail/calendar', 'webmail', 'calendar', 'Calendar', '/webmail/calendar/', 'offline'],
+      ['webmail/contacts', 'webmail', 'contacts', 'Contacts', '/webmail/contacts/', 'offline'],
+      ['mail', 'mail', null, 'Mail', '/mail/', 'online'],
+    ]);
+  });
+
   it('takes texts in the interface’s language, otherwise English', () => {
     expect(textIn({ en: 'Mail', de: 'Post' })).toBe('Mail');
     prefs.set({ lang: 'de' });
