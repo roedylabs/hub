@@ -135,16 +135,30 @@ export function parseApps(body: unknown): HubApp[] | null {
 }
 
 /**
+ * The path of `url` as the browser serializes it (`location.pathname`: percent-encoded, without query or fragment),
+ * so that an entry at `/work/café/` matches the page `/work/caf%C3%A9/`.
+ */
+function pathOf(url: string): string {
+  try {
+    return new URL(url, 'http://hub.invalid').pathname;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * The entry marked as current of the current app (contract § 5.5): the one whose address is the longest start of
- * `path` (the address without its final `/` counts too), else the first.
+ * `path` (the address without its final `/` counts too), else the first. Both are compared as serialized paths.
  */
 export function currentEntry(entries: readonly HubEntry[], path: string): HubEntry | undefined {
-  let best: HubEntry | undefined;
+  const page = pathOf(path);
+  let best: { entry: HubEntry; length: number } | undefined;
   for (const entry of entries) {
-    const covers = path.startsWith(entry.url) || `${path}/` === entry.url;
-    if (covers && (!best || entry.url.length > best.url.length)) best = entry;
+    const start = pathOf(entry.url);
+    const covers = page.startsWith(start) || `${page}/` === start;
+    if (covers && (!best || start.length > best.length)) best = { entry, length: start.length };
   }
-  return best ?? entries[0];
+  return best?.entry ?? entries[0];
 }
 
 /** The hub's links of a `GET /api/v1/session` body, with the defaults for what is missing. */

@@ -186,6 +186,10 @@ describe('parsing', () => {
     expect(currentEntry(entries, '/work/notes/1')?.id).toBe('notes');
     expect(currentEntry(entries.slice(1), '/work/notes/1')?.id).toBe('calendar');
     expect(currentEntry([], '/work/')).toBeUndefined();
+    // Compared as the browser serializes paths: an address with "é" matches the encoded page path.
+    const cafe = [entries[0]!, { ...entries[1]!, id: 'cafe', url: '/work/café/' }];
+    expect(currentEntry(cafe, '/work/caf%C3%A9/menu')?.id).toBe('cafe');
+    expect(currentEntry(cafe, '/work/café/menu')?.id).toBe('cafe');
   });
 
   it('takes the hub links from the session, with defaults', () => {
