@@ -258,6 +258,7 @@ export class SecurityPage {
   async load(): Promise<void> {
     const seq = ++this.#seq;
     const changes = this.#changes;
+    const keysMark = this.passkeys.mark();
     try {
       const [mfa, list, me, keys] = await this.loading.run(
         Promise.all([
@@ -280,7 +281,7 @@ export class SecurityPage {
       this.sessions = list.sessions;
       this.placeSources = placeSources(list.place_sources);
       this.changedAt = me.password_changed_at ?? null;
-      this.passkeys.list = keys.passkeys;
+      this.passkeys.loaded(keys.passkeys, keysMark);
       this.status = 'ready';
       void this.#loadActivity();
     } catch (error) {

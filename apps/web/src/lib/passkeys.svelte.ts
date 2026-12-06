@@ -114,7 +114,10 @@ export class Passkeys {
   /** The adds and removals in flight: one that overlapped another does not set the list from its answer. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing renders it
   readonly #inFlight = new Set<{ overlapped: boolean }>();
-  /** Counts the list's own reads and the lists set from an answer: a read overtaken by a newer list does not apply. */
+  /**
+   * Counts the list's own reads and the lists set from an answer: a read overtaken by a newer list does not apply, the
+   * page's load included (`mark`, `loaded`).
+   */
   #listSeq = 0;
   /** Ends the browser's dialog when the form closes or the page is left. */
   #abort: AbortController | null = null;
@@ -276,6 +279,16 @@ export class Passkeys {
       this.#listSeq++;
       this.list = res.passkeys;
     }
+  }
+
+  /** Taken by the page's load before it reads: `loaded` then sets its list only if no newer one came since. */
+  mark(): number {
+    return this.#listSeq;
+  }
+
+  /** The list from the page's load, unless the passkeys read or set a newer one after `mark`. */
+  loaded(list: Passkey[], mark: number): void {
+    if (mark === this.#listSeq) this.list = list;
   }
 
   /** Reads the list again (`GET auth/passkeys`), apart from the page's other reads. */

@@ -451,6 +451,35 @@ describe('Removing', () => {
     expect(pk.list).toEqual([]);
   });
 
+  it('keeps the list read after a removal over a page load that read before it', async () => {
+    let answer: (() => void) | undefined;
+    const { p, pk } = await loaded(
+      {
+        'DELETE auth/passkeys/k1': [{ status: 404, body: { error: 'not_found' } }],
+        // The page loads again: the passkeys answer at once, the account late.
+        'GET auth/me': [
+          { body: { password_changed_at: null } },
+          () => new Promise((resolve) => (answer = () => resolve({ body: { password_changed_at: null } }))),
+        ],
+        'GET auth/passkeys': [
+          { body: { passkeys: [PIXEL] } },
+          { body: { passkeys: [PIXEL] } },
+          { body: { passkeys: [] } },
+        ],
+      },
+      NO_MFA,
+    );
+    const pending = p.load();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    pk.askRemove('k1');
+    pk.setRmPw('Secret-123');
+    await pk.remove();
+    await vi.waitFor(() => expect(pk.list).toEqual([]));
+    answer?.();
+    await pending;
+    expect(pk.list).toEqual([]);
+  });
+
   it('says so when reading the list again fails', async () => {
     const { pk } = await loaded(
       {
