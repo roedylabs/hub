@@ -20,7 +20,7 @@ function hooks() {
     unlocked: vi.fn<(field: Field) => void>(),
     navigate: vi.fn<(to: 'login' | 'forgot') => void>(),
     home: vi.fn(),
-    signedIn: vi.fn(() => Promise.resolve(true)),
+    signedIn: vi.fn((): Promise<boolean | 'out'> => Promise.resolve(true)),
     signOut: vi.fn(),
     passwordReset: vi.fn(),
     offline: vi.fn(),
@@ -357,6 +357,12 @@ describe('required setup of an authenticator app', () => {
     done(false);
     expect(await run).toBe(false);
     expect(flow.view).toBe('forgot');
+  });
+
+  it('tells the setup when the session ended before the account loaded', async () => {
+    const { flow, h } = await atSetup();
+    h.signedIn.mockResolvedValueOnce('out');
+    expect(await flow.setupSignedIn()).toBe('out');
   });
 });
 

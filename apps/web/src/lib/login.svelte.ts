@@ -68,9 +68,10 @@ export interface LoginHooks {
   home?: () => void;
   /**
    * Signed in: load settings and account, go on to the home page or `next`;
-   * `false` if the account is not signed in afterwards.
+   * `false` if the account did not load, `out` if the server answered without
+   * a session (it ended in the meantime).
    */
-  signedIn?: () => Promise<boolean>;
+  signedIn?: () => Promise<boolean | 'out'>;
   /** A session just created no longer applies (the step was left meanwhile): sign out. */
   signOut?: () => void;
   /** Password changed via the link: all sessions have ended, also one in this browser. */
@@ -554,18 +555,19 @@ export class LoginFlow {
 
   /**
    * The setup signed in: load account and settings and leave for the home page or `next` (as `finish`); `false` if
-   * the account did not load (the setup's step stays). A route that came in meanwhile applies then.
+   * the account did not load (the setup's step stays), `out` if its session has ended meanwhile (the setup then goes
+   * back to the password, `setupExpired`). A route that came in meanwhile applies then.
    */
-  async setupSignedIn(): Promise<boolean> {
+  async setupSignedIn(): Promise<boolean | 'out'> {
     this.signingIn = true;
     this.routeWhileSigningIn = null;
     const ok = (await this.hooks.signedIn?.()) ?? true;
-    if (ok) return true;
+    if (ok === true) return true;
     this.signingIn = false;
     const to = this.routeWhileSigningIn;
     this.routeWhileSigningIn = null;
     if (to) this.route(to);
-    return false;
+    return ok;
   }
 
   // ---- Reset password ----
@@ -809,7 +811,7 @@ export class LoginFlow {
     this.handoff = false;
     this.routeWhileSigningIn = null;
     const ok = (await this.hooks.signedIn?.()) ?? true;
-    if (ok) return;
+    if (ok === true) return;
     this.signingIn = false;
     this.loading = false;
     this.codeLoading = false;

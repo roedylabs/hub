@@ -39,7 +39,7 @@
   import { isReauth, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { shake } from '#lib/shake.ts';
-  import { forgetAccount, loadSignedIn, signOut } from '#lib/state/account.ts';
+  import { forgetAccount, loadSession, signOut } from '#lib/state/account.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   interface Props {
@@ -98,7 +98,8 @@
     home: () => home(),
     signedIn: async () => {
       // Afterwards the layout leads on to `next`; without an account (cookie rejected) the step stays.
-      if (!(await loadSignedIn())) return false;
+      const state = await loadSession();
+      if (state !== 'in') return state === 'out' ? 'out' : false;
       // A fresh sign-in (`reauth=1`) and the steps of the other routes leave by themselves: the layout leaves them be.
       if (reauth || route.kind !== 'login') leaveTo(nextOf(page.url));
       return true;

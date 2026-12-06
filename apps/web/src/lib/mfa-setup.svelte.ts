@@ -51,11 +51,14 @@ export interface MfaSetupHooks extends WizardHooks {
   /** The intermediate step ran out (or no longer applies): the password again, with "Sign-in expired". */
   expired?: () => void;
   /**
-   * Continue after the recovery codes: load settings and account, open the hub or `next`; `false` if the account is
-   * not signed in afterwards.
+   * Continue after the recovery codes: load settings and account, open the hub or `next`; `false` if the account did
+   * not load, `out` if the session has ended meanwhile.
    */
-  signedIn?: () => Promise<boolean>;
-  /** The app was confirmed after the sign-in was left: the session the server just created no longer applies. */
+  signedIn?: () => Promise<boolean | 'out'>;
+  /**
+   * The session the app's check created no longer applies: the check answered after the sign-in was left, or the
+   * recovery codes were left without Continue.
+   */
   signOut?: () => void;
 }
 
@@ -108,6 +111,9 @@ export class MfaSetupFlow extends WizardFlow {
   };
 
   declare readonly hooks: MfaSetupHooks;
+
+  /** Continue is opening the hub: leaving the page now is the way in, not a way around the codes. */
+  #opening = false;
 
   /** `account`: the sign-in's address or name, the account line of the recovery codes' download. */
   constructor(hooks: MfaSetupHooks = {}, account = '') {
@@ -190,20 +196,42 @@ export class MfaSetupFlow extends WizardFlow {
 
   /**
    * Loads the account and opens the hub ("Signing in …" stays until it shows). If the account does not load, the step
-   * stays with the error toast; Continue tries again.
+   * stays with the error toast; Continue tries again. If the session has ended meanwhile, the password again with
+   * "Sign-in expired" (the codes went with it).
    */
   override async finish(): Promise<void> {
     if (this.step !== 5 || this.loading || !this.codes.length) return;
     this.loading = true;
+    this.#opening = true;
     const ok = (await this.hooks.signedIn?.()) ?? true;
-    if (this.gone) return;
-    if (ok) {
+    if (ok === true) {
       SESSION.clear();
       return;
     }
+    this.#opening = false;
+    if (this.gone) {
+      // Left meanwhile (another route) without the hub opening: the session goes too.
+      if (ok === false) this.hooks.signOut?.();
+      return;
+    }
     this.loading = false;
+    if (ok === 'out') {
+      this.codes = [];
+      SESSION.clear();
+      this.hooks.expired?.();
+      return;
+    }
     this.hooks.error?.(m.login_server_error());
     this.hooks.fail?.();
+  }
+
+  /**
+   * Leaving the page. With the recovery codes shown and Continue not chosen, the session the app's check created ends:
+   * the hub opens only after the codes.
+   */
+  override dispose(): void {
+    if (!this.gone && this.step === 5 && this.codes.length > 0 && !this.#opening) this.hooks.signOut?.();
+    super.dispose();
   }
 
   // ---- Answers ----

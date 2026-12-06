@@ -440,24 +440,17 @@
         {isMobile}
       >
         {#snippet controls()}
-          {#if !rm && s.mfaRequired && last}
-            <!-- The organization requires multi-factor: the last app stays (greyed out, its label says why) -->
+          {#if !rm}
+            {@const kept = s.mfaRequired && last}
+            <!-- One control, so a change of `kept` keeps its focus. The organization requires multi-factor: the last
+                 app stays (greyed out, its label says why; the control blocks the click). -->
             <SettingsButton
               id="st-b-rm-{a.id}"
-              label={m.sec_req_rm()}
+              label={kept ? m.sec_req_rm() : m.sec_mfa_rm({ name: a.name })}
               tone="tokd"
               icon="ti-trash"
               iconOnly
-              disabled
-              {isMobile}
-            />
-          {:else if !rm}
-            <SettingsButton
-              id="st-b-rm-{a.id}"
-              label={m.sec_mfa_rm({ name: a.name })}
-              tone="tokd"
-              icon="ti-trash"
-              iconOnly
+              disabled={kept}
               {isMobile}
               onclick={() => {
                 s.askRemove(a.id);

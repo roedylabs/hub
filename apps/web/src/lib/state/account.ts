@@ -21,6 +21,14 @@ import { hubSearch } from '#lib/state/search.svelte.ts';
  * account. `false` if the account is not signed in afterwards (cookie rejected, session ended in the meantime).
  */
 export async function loadSignedIn(): Promise<boolean> {
+  return (await loadSession()) === 'in';
+}
+
+/**
+ * `loadSignedIn` telling why the account is not there: `out` the server answered without a session (it ended in the
+ * meantime), `failed` the account did not load (no answer, server error), so trying again may help.
+ */
+export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
   try {
     await prefs.load();
   } catch {
@@ -29,11 +37,11 @@ export async function loadSignedIn(): Promise<boolean> {
   try {
     await session.refreshUser();
   } catch {
-    return false;
+    return 'failed';
   }
   if (session.authed) session.announce();
   if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
-  return session.authed;
+  return session.authed ? 'in' : 'out';
 }
 
 // The session ended without signing out in this tab, or another tab signed in a different account.

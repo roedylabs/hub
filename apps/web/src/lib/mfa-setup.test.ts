@@ -29,7 +29,7 @@ function hooks() {
     offline: vi.fn(),
     leave: vi.fn(),
     expired: vi.fn(),
-    signedIn: vi.fn(() => Promise.resolve(true)),
+    signedIn: vi.fn((): Promise<boolean | 'out'> => Promise.resolve(true)),
     signOut: vi.fn(),
   } satisfies MfaSetupHooks;
 }
@@ -115,6 +115,35 @@ describe('MfaSetupFlow', () => {
     await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
     expect(flow.step).toBe(4);
     expect(flow.codes).toEqual([]);
+  });
+
+  it('signs out when the recovery codes are left without Continue; not while Continue opens the hub', async () => {
+    const h = hooks();
+    const { flow } = await atCodes(h);
+    flow.dispose();
+    expect(h.signOut).toHaveBeenCalledOnce();
+
+    const opening = hooks();
+    opening.signedIn.mockImplementationOnce(() => new Promise<boolean>(() => {}));
+    const next = await atCodes(opening);
+    next.flow.toggleSaved();
+    next.flow.submitCodes();
+    next.flow.dispose();
+    expect(opening.signOut).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the password when the session has ended before Continue', async () => {
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce('out');
+    const { flow } = await atCodes(h);
+    flow.toggleSaved();
+    await flow.finish();
+    expect(h.expired).toHaveBeenCalledOnce();
+    expect(h.error).not.toHaveBeenCalled();
+    expect([flow.loading, flow.codes]).toEqual([false, []]);
+    // Leaving now signs nothing out: the session is gone already.
+    flow.dispose();
+    expect(h.signOut).not.toHaveBeenCalled();
   });
 
   it('shows a wrong code with the attempts left, and asks for a new key when the server has none', async () => {

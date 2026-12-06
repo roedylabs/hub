@@ -263,6 +263,26 @@ describe('Security page', () => {
     await vi.waitFor(() => expect(remove).toHaveFocus());
   });
 
+  it('the last app’s Remove keeps the focus when a reload finds multi-factor required', async () => {
+    const me = { password_changed_at: '2026-10-20T12:00:00Z' };
+    const view = renderPage({
+      'DELETE auth/sessions/s1': [{ status: 500, body: { error: 'internal' } }],
+      'GET auth/me': [{ body: me }, { body: { ...me, mfa_required: true } }],
+    });
+    await loaded(view);
+    const remove = view.getByRole('button', { name: 'Remove “iPhone”' });
+    await fireEvent.click(view.getByRole('button', { name: 'Sign out Safari on iPhone' }));
+    remove.focus();
+    // The failed sign-out loads the page again: the same control, now greyed out, still has the focus.
+    await vi.waitFor(() =>
+      expect(view.getByRole('button', { name: 'The last app can’t be removed: multi-factor is required' })).toBe(
+        remove,
+      ),
+    );
+    expect(remove).toHaveFocus();
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('generates new recovery codes in their tile', async () => {
     const view = renderPage({
       'POST auth/recovery-codes': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
