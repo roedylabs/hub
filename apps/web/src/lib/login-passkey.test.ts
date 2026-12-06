@@ -341,6 +341,34 @@ describe('“Sign in with a passkey”', () => {
   });
 });
 
+describe('the setup the organization requires, after a passkey', () => {
+  it('opens the setup of an authenticator app, not its code, and “Back” returns to the step the passkey came from', async () => {
+    stubSignIn();
+    const h = hooks();
+    mockApi({
+      'POST auth/passkey/options': [options(), options()],
+      'POST auth/passkey': [{ body: { status: 'totp_setup_required' } }, { body: { status: 'totp_setup_required' } }],
+    });
+    // From an empty email field: back to the address.
+    const flow = new LoginFlow(h);
+    await flow.signInWithPasskey();
+    expect(flow.view).toBe('setup');
+    expect(flow.busy).toBe(false);
+    expect(h.signedIn).not.toHaveBeenCalled();
+    flow.setupExpired();
+    expect(flow.view).toBe('email');
+    expect(flow.expired).toBe(false);
+    // With an address: back to its password, “Sign-in expired”.
+    flow.editIdent('max@example.net');
+    flow.submitEmail();
+    await flow.signInWithPasskey();
+    expect(flow.view).toBe('setup');
+    flow.setupExpired();
+    expect(flow.view).toBe('login');
+    expect(flow.expired).toBe(true);
+  });
+});
+
 describe('“Use a passkey instead” on the password step', () => {
   /** The password step for an address, with a password typed. */
   function atPassword(h = hooks()) {

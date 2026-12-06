@@ -1,6 +1,6 @@
 /**
  * What every step of the setup and the invitation passes to `AuthShell`: the
- * six step bars, the step overview, the heads of all steps (the space kept
+ * step bars (six; the sign-in's required setup three), the step overview, the heads of all steps (the space kept
  * above the overview), "Back" from step 2 on and the height levels. The
  * texts come from the flow's `copy`.
  *
@@ -10,7 +10,7 @@
 import type { Back, Bars, Overview } from '#lib/components/auth/types.ts';
 import { DESK_LEVELS, MOB_LEVELS, SHARED_FIT, type FitTable, type MobLevel, type StepHead } from '#lib/auth-layout.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { STEPS, type Step, type WizardFlow } from '#lib/wizard.svelte.ts';
+import type { Step, WizardFlow } from '#lib/wizard.svelte.ts';
 
 /**
  * Mobile height levels of the setup: the shared ones with one more before the last. The last two are equally dense:
@@ -51,9 +51,10 @@ export interface SetupFrame {
 }
 
 export function setupFrame(flow: WizardFlow, step: Step): SetupFrame {
+  const n = flow.shown(step);
   return {
-    bars: { n: step, total: STEPS, label: flow.copy.step(step) },
-    overview: { label: flow.copy.stepsLabel(), items: flow.copy.steps(), current: step },
+    bars: { n, total: flow.total, label: flow.copy.step(n) },
+    overview: { label: flow.copy.stepsLabel(), items: flow.copy.steps(), current: n },
     heads: flow.copy.heads(),
     back: flow.canBack ? { label: m.setup_back(), onback: () => flow.back() } : undefined,
     fit: SETUP_FIT,

@@ -118,8 +118,10 @@ export class Session {
   /**
    * Loads configuration and account. Without an administrator (`setup_required`) it does not query `session`. The
    * setup calls it again after finishing. `signal` ends the requests early; without an answer it counts as offline.
+   * `guest`: signed out whatever the cookie says while it answers `true` (a session that must not open the hub,
+   * `#lib/codes-pending.ts`); asked before the request and again right before the account is taken over.
    */
-  async load(signal?: AbortSignal): Promise<void> {
+  async load(signal?: AbortSignal, guest: () => boolean = () => false): Promise<void> {
     // Reloading (after the setup or "Try again") leaves the page in place until the response is there.
     if (this.status === 'idle') this.status = 'loading';
     const options: ApiOptions = signal ? { signal } : {};
@@ -128,12 +130,14 @@ export class Session {
       const config = await api<PublicConfig>('GET', 'public/config', undefined, options);
       if (load !== this.#loadSeq) return;
       const seq = ++this.#meSeq;
-      const info = config.setup_required ? null : await this.#fetch(options);
+      const info = config.setup_required || guest() ? null : await this.#fetch(options);
       if (load !== this.#loadSeq) return;
+      // Changed while waiting (another tab of the browser): the newest state decides.
+      const shown = info && guest() ? null : info;
       // Both at once, otherwise the layout would redirect in between after half the state.
       this.config = config;
       this.#configSeq++;
-      if (seq === this.#meSeq) this.#settle(info);
+      if (seq === this.#meSeq) this.#settle(shown);
       this.status = 'ready';
       this.failure = null;
     } catch (error) {

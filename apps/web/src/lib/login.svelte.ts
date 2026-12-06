@@ -7,6 +7,10 @@
  * the email field's autofill list, the button "Sign in with a passkey" on
  * the email step or "Use a passkey instead" on the password step; its answer
  * goes the same way as the password's.
+ * An account the organization requires multi-factor for that has no
+ * authenticator app sets one up instead (`setup`, the steps of
+ * `#lib/mfa-setup.svelte.ts`) before the hub opens, after the password as
+ * after a passkey.
  * Wrong input names the attempts left (`remaining` of the server), the last
  * one locks with a countdown. After the sign-in the step stays busy until the
  * home page (or `next`) shows. "Reset password" with "Email sent" and "Set a
@@ -33,7 +37,7 @@ export const STEP_MS = 5 * 60_000;
 /** "Resend" after 30 seconds at the earliest. */
 export const RESEND_S = 30;
 
-export type View = 'email' | 'login' | 'otp' | 'backup' | 'forgot' | 'sent' | 'newpw' | 'pwdone' | 'linkbad';
+export type View = 'email' | 'login' | 'otp' | 'backup' | 'setup' | 'forgot' | 'sent' | 'newpw' | 'pwdone' | 'linkbad';
 /** Route of the page: `/login`, `/login/forgot` or `/login/reset/[token]`. */
 export type LoginRoute = { kind: 'login' } | { kind: 'forgot' } | { kind: 'newpw'; token: string };
 /** The fields of the screens, and the passkey's button (`pk`, on the email and the password step). */
@@ -72,9 +76,10 @@ export interface LoginHooks {
   home?: () => void;
   /**
    * Signed in: load settings and account, go on to the home page or `next`;
-   * `false` if the account is not signed in afterwards.
+   * `false` if the account did not load, `out` if the server answered without
+   * a session (it ended in the meantime).
    */
-  signedIn?: () => Promise<boolean>;
+  signedIn?: () => Promise<boolean | 'out'>;
   /** A session just created no longer applies (the step was left meanwhile): sign out. */
   signOut?: () => void;
   /** Password changed via the link: all sessions have ended, also one in this browser. */
@@ -86,7 +91,8 @@ export interface LoginHooks {
 /** Locks of the buttons and the countdown of "Resend". */
 type LockKind = 'pw' | 'code' | 'np' | 'fg' | 'resend' | 'pk';
 
-type LoginAnswer = { status: 'ok'; user: SignedInUser } | { status: 'totp_required' };
+type LoginAnswer =
+  { status: 'ok'; user: SignedInUser } | { status: 'totp_required' } | { status: 'totp_setup_required' };
 
 /** Message under the password step's row "Stay signed in": wrong (attempts left), server error, maintenance. */
 export type PwNote = { kind: 'wrong'; left: number } | { kind: 'server' } | { kind: 'maintenance' };
@@ -633,6 +639,43 @@ export class LoginFlow {
     this.toPassword();
   }
 
+  // ---- Required setup of an authenticator app ----
+
+  /**
+   * "Back" on the setup's app step: the password step, address kept, password empty (after a passkey from an empty
+   * email field, the email step).
+   */
+  leaveSetup(): void {
+    if (this.view !== 'setup') return;
+    this.req++;
+    this.toStart();
+  }
+
+  /** The setup's intermediate step ran out: the password again with "Sign-in expired" (or the email step, as above). */
+  setupExpired(): void {
+    if (this.view !== 'setup') return;
+    this.req++;
+    // The note belongs to the password step only.
+    this.expired = this.toStart() === 'login';
+  }
+
+  /**
+   * The setup signed in: load account and settings and leave for the home page or `next` (as `finish`); `false` if
+   * the account did not load (the setup's step stays), `out` if its session has ended meanwhile (the setup then goes
+   * back to the password, `setupExpired`). A route that came in meanwhile applies then.
+   */
+  async setupSignedIn(): Promise<boolean | 'out'> {
+    this.signingIn = true;
+    this.routeWhileSigningIn = null;
+    const ok = (await this.hooks.signedIn?.()) ?? true;
+    if (ok === true) return true;
+    this.signingIn = false;
+    const to = this.routeWhileSigningIn;
+    this.routeWhileSigningIn = null;
+    if (to) this.route(to);
+    return ok;
+  }
+
   // ---- Reset password ----
 
   /** "Forgot password?": the identifier becomes the address, route `/login/forgot`. */
@@ -876,7 +919,7 @@ export class LoginFlow {
     this.handoff = false;
     this.routeWhileSigningIn = null;
     const ok = (await this.hooks.signedIn?.()) ?? true;
-    if (ok) return;
+    if (ok === true) return;
     const byPasskey = this.pk !== 'idle';
     this.signingIn = false;
     this.loading = false;
@@ -894,8 +937,8 @@ export class LoginFlow {
   }
 
   /**
-   * The answer of a sign-in with the password or a passkey: signed in (`finish`), or on to the code of the
-   * authenticator app (never after a passkey). Both ways in take the same path from here.
+   * The answer of a sign-in with the password or a passkey: signed in (`finish`), the required setup of an
+   * authenticator app, or on to the code of the app (never after a passkey). Both ways in take the same path here.
    */
   private async answered(res: LoginAnswer): Promise<void> {
     if (res.status === 'ok') {
@@ -904,6 +947,12 @@ export class LoginFlow {
     }
     this.loading = false;
     this.pk = 'idle';
+    if (res.status === 'totp_setup_required') {
+      // The organization requires an app the account doesn't have yet: it is set up first (the step focuses).
+      this.view = 'setup';
+      this.pw = '';
+      return;
+    }
     this.view = 'otp';
     this.pw = '';
     this.clearCodes();
@@ -1123,14 +1172,19 @@ export class LoginFlow {
     this.fgSrv = false;
     this.clearNp();
     this.npLoading = false;
-    // With an address the password step, otherwise the address.
+    this.toStart();
+  }
+
+  /** With an address the password step, otherwise the address; returns the step opened. */
+  private toStart(): 'login' | 'email' {
     if (isEmail(this.ident.trim())) {
       this.toPassword();
-    } else {
-      this.view = 'email';
-      this.pw = '';
-      this.hooks.focus?.('id');
+      return 'login';
     }
+    this.view = 'email';
+    this.pw = '';
+    this.hooks.focus?.('id');
+    return 'email';
   }
 
   /** `/login/forgot` directly (`openFgDirect`): field empty. */

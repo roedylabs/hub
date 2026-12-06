@@ -600,6 +600,78 @@ describe('page code steps', () => {
   });
 });
 
+/** Signs in up to the required setup (`auth/login` answers `totp_setup_required`), the key there. */
+async function atSetup(routes: Parameters<typeof mockApi>[0] = {}) {
+  const key = { id: 'k1', secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Hub:max?secret=JBSWY3DP' };
+  const { calls } = mockApi({
+    'POST auth/login': [{ body: { status: 'totp_setup_required' } }],
+    'POST auth/totp/setup': [{ body: key }],
+    ...routes,
+  });
+  const view = show();
+  await toPassword(view);
+  await type('Password', 'Secure-enough1');
+  await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+  await view.findByRole('heading', { name: 'Multi-factor authentication' });
+  await vi.waitFor(() => expect(screen.getByLabelText('Verification code')).toBeEnabled());
+  return { ...view, calls };
+}
+
+describe('page required setup', () => {
+  const CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i).padStart(2, '2')}`);
+
+  it('sets an app up after the password: step 2 of 3 with QR code, name and code, Back to the password', async () => {
+    const view = await atSetup();
+    expect(guest.title).toBe('Authenticator app · Sign-in');
+    expect(view.getByText(/^Your organization requires a second step\./)).toBeInTheDocument();
+    expect(view.getByRole('img', { name: 'QR code for the authenticator app' })).toBeInTheDocument();
+    expect(view.getByLabelText('Name')).toBeInTheDocument();
+    expect(view.getByRole('img', { name: 'Step 2 of 3' })).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('button', { name: 'Back' }));
+    await view.findByRole('heading', { name: 'Enter your password' });
+    expect(view.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('adds the app, shows the recovery codes without Back and opens the hub', async () => {
+    const view = await atSetup({
+      'POST auth/totp/setup/verify': [{ body: { status: 'ok', user: ME, recovery_codes: CODES } }],
+      'GET settings': [{ body: { version: 1, settings: RESET0 } }],
+      'GET session': [{ body: SESSION }],
+    });
+    await type('Name', 'iPhone');
+    await type('Verification code', '123456');
+    await view.findByRole('heading', { name: 'Recovery codes' });
+    expect(view.calls.find((c) => c.path === 'auth/totp/setup/verify')?.body).toEqual({
+      id: 'k1',
+      name: 'iPhone',
+      code: '123456',
+    });
+    expect(guest.title).toBe('Recovery codes · Sign-in');
+    expect(view.getByRole('img', { name: 'Step 3 of 3' })).toBeInTheDocument();
+    expect(view.getByText(CODES[0]!)).toBeInTheDocument();
+    expect(view.queryByRole('button', { name: 'Back' })).toBeNull();
+    // Until Continue, a reload or a new tab signs out first.
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toMatch(/^shown:\d+$/);
+
+    await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+    expect(await view.findByText('Confirm that you’ve saved the codes.')).toBeInTheDocument();
+    expect(session.user).toBeNull();
+    await fireEvent.click(view.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+    await vi.waitFor(() => expect(session.user?.id).toBe('01J'));
+    expect(view.getByRole('button', { name: 'Signing in …' })).toHaveAttribute('aria-busy', 'true');
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBeNull();
+  });
+
+  it('returns to the password with "Sign-in expired" when the intermediate step ran out', async () => {
+    const view = await atSetup({ 'POST auth/totp/setup/verify': [{ status: 422, body: { error: 'login_expired' } }] });
+    await type('Name', 'iPhone');
+    await type('Verification code', '123456');
+    expect(await view.findByText('Sign-in expired – enter your password again.')).toBeInTheDocument();
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Enter your password');
+  });
+});
+
 /** Opens `/login/forgot` directly. */
 function atForgot(routes: Parameters<typeof mockApi>[0] = {}) {
   const { calls } = mockApi(routes);
