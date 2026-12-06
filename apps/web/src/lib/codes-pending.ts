@@ -47,12 +47,14 @@ export const CHECK_MS = 30_000;
  * `checking`: the app's check is on its way (its session may come with it); `shown`: the recovery codes are shown.
  * Until Continue, a start of the web app signs out.
  */
-export function markCodesPending(state: 'checking' | 'shown' = 'shown'): void {
+export function markCodesPending(state: 'checking' | 'shown' = 'shown'): string {
+  const mark = state === 'checking' ? `${CHECKING}${Date.now()}` : 'shown';
   try {
-    localStorage.setItem(KEY, state === 'checking' ? `${CHECKING}${Date.now()}` : 'shown');
+    localStorage.setItem(KEY, mark);
   } catch {
     // Without storage only leaving the page in the app signs out.
   }
+  return mark;
 }
 
 function read(): string | null {
@@ -86,9 +88,12 @@ export function codesMark(): string | null {
 
 /**
  * Puts back the mark from before a check that created no session (a refused code): another setup's codes (another
- * tab's, whose check took the shared intermediate step first) stay unconfirmed; without one the mark goes.
+ * tab's, whose check took the shared intermediate step first) stay unconfirmed; without one the mark goes. Only while
+ * the check's own mark (`own`) is still there: Continue in another tab meanwhile (its codes confirmed, the mark
+ * cleared) is not undone, nor a newer mark.
  */
-export function restoreCodesPending(mark: string | null): void {
+export function restoreCodesPending(own: string, mark: string | null): void {
+  if (read() !== own) return;
   if (mark === null) {
     clearCodesPending();
     return;

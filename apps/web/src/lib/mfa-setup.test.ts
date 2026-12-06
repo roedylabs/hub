@@ -141,6 +141,20 @@ describe('MfaSetupFlow', () => {
     expect(pending()).toBe('shown');
   });
 
+  it('does not bring back a mark that Continue in another tab cleared meanwhile', async () => {
+    const reply = Promise.withResolvers<{ status: number; body: unknown }>();
+    const { flow } = await started({ [verify]: [() => reply.promise] });
+    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.loading).toBe(true));
+    // The other tab chooses Continue: its codes are confirmed and the mark goes.
+    clearCodesPending();
+    reply.resolve({ status: 422, body: { error: 'login_expired' } });
+    await vi.waitFor(() => expect(flow.loading).toBe(false));
+    expect(pending()).toBeNull();
+  });
+
   it('marks the codes as shown once the session is there, also after the mark was dropped meanwhile', async () => {
     const reply = Promise.withResolvers<{ body: unknown }>();
     const { flow } = await started({ [verify]: [() => reply.promise] });

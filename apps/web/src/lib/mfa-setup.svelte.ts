@@ -189,7 +189,7 @@ export class MfaSetupFlow extends WizardFlow {
     const res = await whileChecking(async () => {
       // Another tab's codes may be shown and unconfirmed already: a refused code here leaves their mark.
       const before = codesMark();
-      markCodesPending('checking');
+      const own = markCodesPending('checking');
       let answer: { recovery_codes: string[] };
       try {
         answer = await api<{ recovery_codes: string[] }>(
@@ -199,7 +199,7 @@ export class MfaSetupFlow extends WizardFlow {
           { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
         );
       } catch (error) {
-        if (error instanceof ApiError) restoreCodesPending(before);
+        if (error instanceof ApiError) restoreCodesPending(own, before);
         else markCodesPending('shown');
         throw error;
       }
