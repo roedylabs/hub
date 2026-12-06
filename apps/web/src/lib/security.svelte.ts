@@ -2,12 +2,16 @@
  * Settings › Security (canvas "Settings › Account", artboard "Security")
  * against the API: change password (`PUT auth/password`),
  * add and remove authenticator apps (`auth/totp/devices`), new recovery codes
- * (`POST auth/recovery-codes`) and signed-in devices (`auth/sessions`).
+ * (`POST auth/recovery-codes`), signed-in devices (`auth/sessions`) and the
+ * passkeys (`auth/passkeys`, flows in `#lib/passkeys.svelte.ts`).
  *
  * Whatever changes the sign-in asks for the current password (and a code
  * with an authenticator app) in the page itself; the server checks the
  * password before the code (`api::me::Reauth`). The last app may be removed:
- * multi-factor is then off and the recovery codes are dropped. Changing the
+ * multi-factor is then off and the recovery codes are dropped – not while the
+ * organization requires multi-factor for the account (`auth/me`
+ * `mfa_required`): its Remove is then greyed out, and a 409 `mfa_required`
+ * (required meanwhile) closes the prompt with a toast and loads again. Changing the
  * password ends all other sessions. "Sign out" (a device) goes immediately,
  * "Sign out all others" after a confirmation – the hub's toasts have no undo.
  * Errors without a text of their own show the generic error toast.
@@ -32,11 +36,13 @@ import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
+import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { PW_RULES, tooLong, type PasswordRuleId } from '#lib/password.ts';
 import { placeSources, type PlaceSource } from '#lib/place-source.ts';
 import { qrSymbol, type QrSymbol } from '#lib/qr.ts';
 import type { LogEntry, LogResponse } from '#lib/own-log.svelte.ts';
+import { Passkeys, type PasskeyList } from '#lib/passkeys.svelte.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -84,6 +90,8 @@ export interface ListedSession {
 /** The part of `GET auth/me` the page reads. */
 interface OwnAccount {
   password_changed_at: string | null;
+  /** The organization requires multi-factor authentication for this account. */
+  mfa_required?: boolean;
 }
 
 /** Started enrolment (`POST auth/totp/devices/enroll`). */
@@ -111,14 +119,6 @@ export interface FieldErrors {
 /** Maximum length of an app's name as in the backend (`MAX_NAME` in `api::mfa`). */
 export const MAX_APP_NAME = 64;
 
-/**
- * Characters an app name must not contain, checked before anything is sent:
- * control characters, line and paragraph separators and invisible format
- * characters (soft hyphen, direction marks and overrides, zero width, BOM).
- * The name is checked as typed, so a tab or line break at either end counts
- * too. The server (`api::mfa::check_name`) stays the fallback.
- */
-const APP_NAME_BAD = /[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
 /** Date in the language of the interface ("1 Oct 2026", "01.10.2026"). */
 export function securityDate(t: number, timeZone?: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', ...(timeZone ? { timeZone } : {}) }).format(t);
@@ -130,6 +130,8 @@ export interface SecurityHooks {
    * `/login?reauth=1&next=/settings/security`.
    */
   reauth?: () => void;
+  /** Moves the focus to the element with this ID once it shows (the passkeys' "Create passkey"). */
+  focus?: (id: string) => void;
 }
 
 export class SecurityPage {
@@ -145,6 +147,8 @@ export class SecurityPage {
   placeSources = $state<PlaceSource[]>([]);
   /** Last password change (`GET auth/me`). */
   changedAt = $state<string | null>(null);
+  /** The organization requires multi-factor authentication for this account (`GET auth/me`): the last app stays. */
+  mfaRequired = $state(false);
   /** Sessions whose sign-out is on its way (hidden). */
   readonly hidden = new SvelteSet<string>();
 
@@ -208,8 +212,26 @@ export class SecurityPage {
   #disposed = false;
   readonly #hooks: SecurityHooks;
 
-  constructor(hooks: SecurityHooks = {}) {
+  /** The passkeys' list and forms. */
+  readonly passkeys: Passkeys;
+
+  constructor(hooks: SecurityHooks = {}, passkeysSupported?: boolean) {
     this.#hooks = hooks;
+    this.passkeys = new Passkeys(
+      {
+        mfa: () => this.mfa,
+        codeAppBody: () => this.#codeAppBody(),
+        codeAppName: () => this.#codeAppName(),
+        changed: () => {
+          this.#changes++;
+          void this.#loadActivity();
+        },
+        reload: () => void this.load(),
+        unexpected: (error) => this.#unexpected(error),
+        focus: (id) => hooks.focus?.(id),
+      },
+      passkeysSupported,
+    );
   }
 
   get mfa(): boolean {
@@ -243,12 +265,14 @@ export class SecurityPage {
   async load(): Promise<void> {
     const seq = ++this.#seq;
     const changes = this.#changes;
+    const keysMark = this.passkeys.mark();
     try {
-      const [mfa, list, me] = await this.loading.run(
+      const [mfa, list, me, keys] = await this.loading.run(
         Promise.all([
           api<MfaOverview>('GET', 'auth/totp/devices'),
           api<{ sessions: ListedSession[]; place_sources?: unknown }>('GET', 'auth/sessions'),
           api<OwnAccount>('GET', 'auth/me'),
+          api<PasskeyList>('GET', 'auth/passkeys'),
         ]),
       );
       if (seq !== this.#seq || this.#disposed) return;
@@ -264,6 +288,10 @@ export class SecurityPage {
       this.sessions = list.sessions;
       this.placeSources = placeSources(list.place_sources);
       this.changedAt = me.password_changed_at ?? null;
+      this.passkeys.loaded(keys.passkeys, keysMark);
+      this.mfaRequired = me.mfa_required === true;
+      // Required meanwhile while the last app's removal is being confirmed: it can no longer be removed.
+      if (this.mfaRequired && this.totpMode === 'off' && this.devices.length === 1) this.cancelTotp();
       this.status = 'ready';
       void this.#loadActivity();
     } catch (error) {
@@ -287,6 +315,7 @@ export class SecurityPage {
   /** Leave the page: late responses change nothing any more. */
   dispose(): void {
     this.#disposed = true;
+    this.passkeys.dispose();
     clearTimeout(this.#rcUnlock);
     this.#seq++;
     this.#enrollSeq++;
@@ -463,7 +492,7 @@ export class SecurityPage {
     const errors: FieldErrors = {};
     // The name comes first, before password and code; nothing is sent.
     if (mode === 'setup' && !this.tName.trim()) errors.name = m.sec_add_name_err();
-    else if (mode === 'setup' && APP_NAME_BAD.test(this.tName)) errors.name = m.error_name_invalid();
+    else if (mode === 'setup' && badDeviceName(this.tName)) errors.name = m.error_name_invalid();
     if (!this.tPw) errors.pw = m.sec_pw_empty();
     if (this.tCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
     if (Object.keys(errors).length) {
@@ -558,6 +587,14 @@ export class SecurityPage {
       if (isApiError(error, 404)) {
         // Already removed (another tab): reload the list.
         this.cancelTotp();
+        void this.load();
+        return;
+      }
+      if (isApiError(error, 409, 'mfa_required')) {
+        // Required meanwhile (or another app removed in another tab): the last app stays; the page shows why.
+        this.cancelTotp();
+        this.mfaRequired = true;
+        ui.toasts.error(m.sec_req_rm());
         void this.load();
         return;
       }

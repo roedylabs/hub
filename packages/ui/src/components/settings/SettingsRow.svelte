@@ -35,6 +35,8 @@
   interface Nav {
     href: string;
     label: string;
+    /** ID of the link, for moving the focus back to it. */
+    id?: string | undefined;
     onclick?: ((event: MouseEvent) => void) | undefined;
     /** The chevron's icon (`ti-chevron-right`; `ti-arrow-up-right` leads elsewhere). */
     icon?: IconName | undefined;
@@ -137,6 +139,7 @@
 >
   {#if nav}<a
       class="hit"
+      id={nav.id}
       href={nav.href}
       aria-label={nav.label}
       onclick={nav.onclick}

@@ -5,6 +5,8 @@ import { goto } from '$app/navigation';
 import { ui } from '@roedy/ui';
 import type { ListedSession, MfaOverview } from '#lib/security.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+import { stubWebAuthn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
@@ -47,6 +49,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  unstubWebAuthn();
   vi.mocked(goto).mockClear();
   resetSignedIn();
 });
@@ -61,6 +64,7 @@ function renderPage(routes: ApiRoutes = {}, mfa = MFA, path = '/settings/securit
       'GET auth/sessions': twice({ sessions: SESSIONS }),
       'GET auth/me': twice({ password_changed_at: '2026-10-20T12:00:00Z' }),
       'GET auth/log': twice({ days: 90, more: false, entries: [] }),
+      'GET auth/passkeys': twice({ passkeys: [] }),
       ...routes,
     },
   });
@@ -221,6 +225,64 @@ describe('Security page', () => {
     expect(view.getByRole('status')).toHaveTextContent('Protect your account with a second step');
   });
 
+  it('says when the organization requires multi-factor and keeps the last app', async () => {
+    const me = { password_changed_at: '2026-10-20T12:00:00Z', mfa_required: true };
+    const view = renderPage({ 'GET auth/me': [{ body: me }, { body: me }] });
+    await loaded(view);
+    const card = view.getByRole('heading', { name: 'Multi-factor authentication' }).closest('section') ?? document.body;
+    const note = within(card).getByRole('note');
+    expect(note).toHaveTextContent('Required by your administrator');
+    expect(note).toHaveTextContent('You can add and swap apps, but not remove the last one.');
+    expect(within(card).getByText('Required')).toBeInTheDocument();
+    expect(within(card).queryByText('On')).toBeNull();
+    // The only app's Remove is greyed out and says why; a click opens nothing.
+    const remove = view.getByRole('button', { name: 'The last app can’t be removed: multi-factor is required' });
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(remove);
+    expect(view.queryByLabelText('Current password')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Remove “iPhone”' })).toBeNull();
+    // Adding an app stays possible.
+    expect(within(card).getAllByText('Add authenticator app').length).toBeGreaterThan(0);
+  });
+
+  it('a 409 for the last app closes its removal and gives the greyed-out Remove the focus', async () => {
+    const me = { password_changed_at: '2026-10-20T12:00:00Z' };
+    const view = renderPage({
+      'DELETE auth/totp/devices/t1': [{ status: 409, body: { error: 'mfa_required' } }],
+      'GET auth/me': [{ body: me }, { body: { ...me, mfa_required: true } }],
+    });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Remove “iPhone”' }));
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'One-time code', '123456');
+    const confirm = view.getByRole('button', { name: 'Remove' });
+    confirm.focus();
+    await fireEvent.click(confirm);
+    const remove = await view.findByRole('button', { name: 'The last app can’t be removed: multi-factor is required' });
+    expect(view.queryByLabelText('Current password')).toBeNull();
+    await vi.waitFor(() => expect(remove).toHaveFocus());
+  });
+
+  it('the last app’s Remove keeps the focus when a reload finds multi-factor required', async () => {
+    const me = { password_changed_at: '2026-10-20T12:00:00Z' };
+    const view = renderPage({
+      'DELETE auth/sessions/s1': [{ status: 500, body: { error: 'internal' } }],
+      'GET auth/me': [{ body: me }, { body: { ...me, mfa_required: true } }],
+    });
+    await loaded(view);
+    const remove = view.getByRole('button', { name: 'Remove “iPhone”' });
+    await fireEvent.click(view.getByRole('button', { name: 'Sign out Safari on iPhone' }));
+    remove.focus();
+    // The failed sign-out loads the page again: the same control, now greyed out, still has the focus.
+    await vi.waitFor(() =>
+      expect(view.getByRole('button', { name: 'The last app can’t be removed: multi-factor is required' })).toBe(
+        remove,
+      ),
+    );
+    expect(remove).toHaveFocus();
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('generates new recovery codes in their tile', async () => {
     const view = renderPage({
       'POST auth/recovery-codes': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
@@ -270,5 +332,115 @@ describe('Security page', () => {
     expect(view.queryByText('Safari on iPhone')).toBeNull();
     // A single other device: no "Sign out all others".
     expect(view.queryByRole('button', { name: 'Sign out all others' })).toBeNull();
+  });
+});
+
+describe('Passkeys', () => {
+  const PIXEL = {
+    id: 'k1',
+    name: 'Pixel 10 Pro',
+    provider: 'Google Password Manager',
+    synced: true,
+    created_at: '2026-10-20T09:00:00Z',
+    last_used_at: '2026-10-24T09:00:00Z',
+  };
+  const LAPTOP = { ...PIXEL, id: 'k2', name: 'Laptop', provider: null, synced: false, last_used_at: null };
+  const OPTIONS = {
+    publicKey: {
+      rp: { id: 'hub.example.com', name: 'Roedy' },
+      user: { id: 'dTE', name: 'ada@example.com', displayName: 'Ada' },
+      challenge: 'AAEC',
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+    },
+  };
+  const withKeys = (passkeys: unknown[], routes: ApiRoutes = {}, mfa = MFA) =>
+    renderPage({ 'GET auth/passkeys': [{ body: { passkeys } }, { body: { passkeys } }], ...routes }, mfa);
+
+  it('shows each passkey with where it lives, when it was added and used', async () => {
+    stubWebAuthn();
+    const view = withKeys([PIXEL, LAPTOP]);
+    await loaded(view);
+    expect(view.getByRole('heading', { name: 'Passkeys' })).toBeInTheDocument();
+    expect(view.getByText('Google Password Manager · added on 20 Oct 2026')).toBeInTheDocument();
+    expect(view.getByText('Used 2 days ago')).toBeInTheDocument();
+    expect(view.getByText('Only on one device · added on 20 Oct 2026')).toBeInTheDocument();
+    expect(view.getByText('Not used yet')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Remove passkey “Laptop”' })).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Add passkey' })).toBeInTheDocument();
+    expect(view.getByText('On this device or in your password manager')).toBeInTheDocument();
+  });
+
+  it('counts “Used today” and “yesterday” by the calendar in the chosen time zone', async () => {
+    stubWebAuthn();
+    prefs.values.time_zone = 'UTC';
+    // Twelve and a half hours ago, but yesterday; in Tokyo half past eight this morning.
+    const view = withKeys([{ ...PIXEL, last_used_at: '2026-10-25T23:30:00Z' }]);
+    await loaded(view);
+    expect(view.getByText('Used yesterday')).toBeInTheDocument();
+    view.unmount();
+    prefs.values.time_zone = 'Asia/Tokyo';
+    const tokyo = withKeys([{ ...PIXEL, last_used_at: '2026-10-25T23:30:00Z' }]);
+    await loaded(tokyo);
+    expect(tokyo.getByText('Used today')).toBeInTheDocument();
+  });
+
+  it('invites to the first passkey', async () => {
+    stubWebAuthn();
+    const view = withKeys([]);
+    await loaded(view);
+    expect(
+      view.getByText('Sign in without a password from now on – faster, and safe from phishing.'),
+    ).toBeInTheDocument();
+  });
+
+  it('greys out "Add passkey" in a browser without passkeys', async () => {
+    const view = withKeys([PIXEL]);
+    await loaded(view);
+    expect(view.getByText('This browser can’t create passkeys.')).toBeInTheDocument();
+    expect(view.queryByRole('link', { name: 'Add passkey' })).toBeNull();
+    expect(view.getByRole('button', { name: 'Remove passkey “Pixel 10 Pro”' })).toBeInTheDocument();
+  });
+
+  it('adds a passkey after name, password and code, then the browser', async () => {
+    const { create } = stubWebAuthn();
+    const added = { ...LAPTOP, id: 'k3', name: 'Work laptop' };
+    const view = withKeys([PIXEL], {
+      'POST auth/passkeys/options': [{ body: OPTIONS }],
+      'POST auth/passkeys': [{ body: { passkeys: [PIXEL, added], id: 'k3' } }],
+    });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add passkey' }));
+    expect(view.getByText(/^Confirm with your password and a code from your authenticator app\./)).toBeInTheDocument();
+    await input(view, 'Name', 'Work laptop');
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'One-time code', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Create passkey' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Work laptop” added'));
+    expect(create).toHaveBeenCalledOnce();
+    expect(view.getByText('Only on one device · Added just now')).toBeInTheDocument();
+    expect(view.queryByLabelText('Name')).toBeNull();
+  });
+
+  it('puts the focus back on "Add passkey" when the form is cancelled', async () => {
+    stubWebAuthn();
+    const view = withKeys([PIXEL]);
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add passkey' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add passkey' })).toHaveFocus());
+  });
+
+  it('removes a passkey after the password in its tile', async () => {
+    stubWebAuthn();
+    const view = withKeys([PIXEL], { 'DELETE auth/passkeys/k1': [{ body: { passkeys: [] } }] }, NO_MFA);
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Remove passkey “Pixel 10 Pro”' }));
+    expect(
+      view.getByText('Confirm with your password. You can no longer sign in with this passkey afterwards.'),
+    ).toBeInTheDocument();
+    await input(view, 'Current password', 'Secret-123');
+    await fireEvent.click(view.getByRole('button', { name: 'Remove' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Pixel 10 Pro” removed'));
+    expect(view.queryByText('Pixel 10 Pro')).toBeNull();
   });
 });

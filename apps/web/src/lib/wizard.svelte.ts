@@ -5,7 +5,9 @@
  * state and logic; `SetupFlow` (`#lib/setup.svelte.ts`) and `InviteFlow`
  * (`#lib/invite.svelte.ts`) add their first two steps, their requests and
  * their answers. The step components of `#lib/components/setup/` show either
- * flow; the texts that differ come from the flow's `copy`.
+ * flow; the texts that differ come from the flow's `copy`. The sign-in's
+ * required setup (`#lib/mfa-setup.svelte.ts`) uses steps 4 and 5 alone, in
+ * its own count of three (`total`, `shown`).
  *
  * Session of this browser tab (`TabSession`): what was typed that may stay
  * (names, address); passwords, keys and recovery codes live in memory only.
@@ -193,6 +195,8 @@ export class TabSession<K extends string> {
 /** Key of the authenticator app, for what it was requested for (the setup: the email; the invitation: its link). */
 export interface TotpKey {
   owner: string;
+  /** The key's id on the server, where its check needs it (the sign-in's required setup). */
+  id?: string | undefined;
   /** Base32, for manual entry. */
   secret: string;
   /** `otpauth://` URI for the QR code. */
@@ -303,7 +307,7 @@ export abstract class WizardFlow {
    * Requests a new key (secret and otpauth URI) for `owner`, what `keyFor()` was when it was asked for: a request that
    * waited behind an earlier one is sent for the key it will be stored under, even if the field changed meanwhile.
    */
-  protected abstract fetchKey(owner: string): Promise<{ secret: string; uri: string }>;
+  protected abstract fetchKey(owner: string): Promise<{ secret: string; uri: string; id?: string }>;
   /** Checks a code from the app under the app's name; answers the recovery codes (and the invitation the key's name). */
   protected abstract verifyKey(code: string, name: string): Promise<{ recovery_codes: string[]; key?: string }>;
   /** Answers every request of the flow can get; everything else `other` (by default a toast). */
@@ -339,7 +343,22 @@ export abstract class WizardFlow {
   pwReady = $derived(this.pwOk && !!this.pw2 && this.pw2 === this.pw);
 
   /** The step has "Back" (locked while a request is running). */
-  canBack = $derived(this.step > 1);
+  canBack = $derived(this.hasBack(this.step));
+
+  /** Number of steps the bars and the overview count. */
+  get total(): number {
+    return STEPS;
+  }
+
+  /** A step's number in the bars and the overview. */
+  shown(step: Step): number {
+    return step;
+  }
+
+  /** Whether `step` has "Back": every step after the first. */
+  protected hasBack(step: Step): boolean {
+    return step > 1;
+  }
 
   // ---- Inputs ----
 
@@ -456,7 +475,7 @@ export abstract class WizardFlow {
     try {
       const res = await sent;
       if (req !== this.keyReq || !res) return;
-      this.key = { owner, secret: res.secret, uri: res.uri };
+      this.key = { owner, secret: res.secret, uri: res.uri, id: res.id };
       this.keyState = 'idle';
       if (this.step === 4) this.hooks.refocus?.(!normalizeName(this.app) ? 'app' : this.otpOff ? 'heading' : 'otp');
     } catch (error) {

@@ -3,10 +3,12 @@
 // with password and code → pairing the example app from Administration › Apps
 // → its tile on the home page opens it through the gateway with the identity
 // → SSE and WebSocket through the browser → a user without access gets the
-// 403 page → switching the example off (503 page) and on again → every page
-// state in desktop and mobile, light and dark → sign-out closes the streams
-// and clears the site data. axe checks every page state. The tests build on
-// each other (serial) and share the run's hub.
+// 403 page → the organization requires multi-factor, an account without an
+// app sets one up at sign-in → switching the example off (503 page) and on
+// again → every page state in desktop and mobile, light and dark → adding and
+// removing a passkey with Chromium's virtual authenticator → sign-out closes
+// the streams and clears the site data. axe checks every page state. The tests
+// build on each other (serial) and share the run's hub.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { env } from '../env.ts';
 import {
@@ -539,6 +541,70 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   member.state = await context.storageState();
 });
 
+test('the organization requires multi-factor: an account without an app sets one up at sign-in', async ({
+  browser,
+}) => {
+  // The administrator resets the member's second factor and requires multi-factor for everyone.
+  const adminPage = await newPage(
+    await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
+  );
+  await adminPage.goto('/admin/organization');
+  await state(adminPage, 'Organization');
+  const reset = await adminPage.evaluate(async (email) => {
+    const headers = { 'X-Requested-With': 'fetch' };
+    const list = (await (await fetch('/api/v1/users', { headers })).json()) as {
+      users: { id: string; email: string }[];
+    };
+    const id = list.users.find((u) => u.email === email)?.id ?? '';
+    return (await fetch(`/api/v1/users/${id}/reset-mfa`, { method: 'POST', headers })).status;
+  }, member.email);
+  expect(reset).toBe(200);
+  const required = adminPage.getByRole('radiogroup', { name: 'Multi-factor authentication' });
+  await required.getByRole('radio', { name: 'Everyone' }).click();
+  await expect(adminPage.getByText('Changes saved')).toBeVisible();
+  await expect(required.getByRole('radio', { name: 'Everyone' })).toHaveAttribute('aria-checked', 'true');
+  await expectAccessible(adminPage, 'organization security');
+
+  // The member signs in: after the password the app is set up (step 2 of 3), then the recovery codes.
+  const context = await newContext(browser, { view: 'mobile', theme: 'dark' });
+  const page = await newPage(context);
+  await page.goto('/login');
+  await page.locator('#si-login').fill(member.email);
+  await button(page, 'Continue').click();
+  await page.locator('#si-pw').fill(member.password);
+  await button(page, 'Sign in').click();
+
+  await state(page, MFA, 'required authenticator app');
+  // Counted after the password: step 2 of three (the phone shows the short intro).
+  await expect(page.getByRole('img', { name: 'Step 2 of 3' })).toBeVisible();
+  const key = (await page.locator('.key-value').innerText()).replace(/\s/g, '');
+  expect(key).toMatch(/^[A-Z2-7]{16,}$/);
+  await page.locator('#su-app').fill('Sam tablet');
+  await page.locator('#su-otp').fill(totp(key));
+
+  await state(page, 'Recovery codes', 'required recovery codes');
+  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);
+  await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }).click();
+  await button(page, 'Continue').click();
+  await expect(page).toHaveURL(`${env.url}/`);
+  await state(page, 'Hello, Sam', 'home page after the required setup');
+
+  // Settings › Security says so, and the only app can't be removed.
+  await page.goto('/settings/security');
+  await expect(page.getByText('Required by your administrator')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'The last app can’t be removed: multi-factor is required' }),
+  ).toHaveAttribute('aria-disabled', 'true');
+  await expectAccessible(page, 'security with multi-factor required');
+  member.state = await context.storageState();
+
+  // Back to nobody for the tests that follow.
+  await required.getByRole('radio', { name: 'Nobody' }).click();
+  await expect(required.getByRole('radio', { name: 'Nobody' })).toHaveAttribute('aria-checked', 'true');
+  await expect(adminPage.getByText('Changes saved')).toBeVisible();
+});
+
 test('switching the example off answers 503, on again it is back', async ({ browser }) => {
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
@@ -708,6 +774,56 @@ for (const look of LOOKS) {
     await state(denied, 'No access to this app', `403 ${look.view} ${look.theme}`);
   });
 }
+
+test('passkeys in Settings › Security with a virtual authenticator', async ({ browser }) => {
+  // Two codes of the authenticator app, each may wait for its time step.
+  test.setTimeout(150_000);
+  const app = need(admin.app, 'authenticator app');
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const page = await newPage(context);
+  // Chromium's virtual authenticator answers WebAuthn like a platform authenticator with user verification.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable', { enableUI: false });
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+
+  await page.goto('/settings/security');
+  await state(page, 'Security', 'security without passkeys');
+  await page.getByRole('link', { name: 'Add passkey' }).click();
+  await page.locator('#st-f-pkname').fill('Work laptop');
+  await page.locator('#st-f-pkpw').fill(admin.password);
+  await page.locator('#st-f-pkcode').fill(await app.next());
+  await expectAccessible(page, 'add passkey');
+  await button(page, 'Create passkey').click();
+  await expect(page.getByText('Only on one device · Added just now')).toBeVisible();
+  await expect(page.getByText('Work laptop', { exact: true })).toBeVisible();
+  await expectAccessible(page, 'security with a passkey');
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+  expect(credentials).toHaveLength(1);
+  expect(credentials[0]?.isResidentCredential).toBe(true);
+
+  // Still there after a reload: stored on the server, with the date it was added.
+  await page.reload();
+  await expect(page.getByText(/^Only on one device · added on /)).toBeVisible();
+
+  await button(page, 'Remove passkey “Work laptop”').click();
+  await page.locator('#st-f-pkrmpw').fill(admin.password);
+  await page.locator('#st-f-pkrmcode').fill(await app.next());
+  await expectAccessible(page, 'remove passkey');
+  await button(page, 'Remove').click();
+  await expect(page.getByText('Work laptop', { exact: true })).toBeHidden();
+  await expect(
+    page.getByText('Sign in without a password from now on – faster, and safe from phishing.'),
+  ).toBeVisible();
+});
 
 test('sign-out closes the streams and clears the site data', async ({ browser }) => {
   const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
