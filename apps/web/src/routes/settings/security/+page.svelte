@@ -4,11 +4,13 @@
   card per part, each value a tile inside it – the password (its form opens
   in the tile), multi-factor (one tile per authenticator app; removing asks
   for password and code inside the tile; the last tile adds one, its setup
-  opens in its place), the recovery codes (ten slots; new codes are confirmed
+  opens in its place), the passkeys (one tile each; removing asks for password
+  and code inside the tile; the last tile adds one: name, password and code,
+  then the browser asks), the recovery codes (ten slots; new codes are confirmed
   in the tile and then shown there once), the signed-in devices (sign out one,
   or all others after the confirmation) and the recent activity from the log.
   `?change=password` opens the password's form (the log's help). Flows in
-  `#lib/security.svelte.ts`.
+  `#lib/security.svelte.ts` and `#lib/passkeys.svelte.ts`.
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -33,9 +35,11 @@
   } from '@roedy/ui';
   import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
   import { loginHref } from '#lib/next.ts';
+  import { dayNumber } from '#lib/audit-time.ts';
   import { logTime, shown } from '#lib/own-log.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { PW_RULES } from '#lib/password.ts';
+  import { ADD_ID, CREATE_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
   import { MAX_APP_NAME, SecurityPage, securityDate } from '#lib/security.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -44,6 +48,7 @@
     new SecurityPage({
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
       reauth: () => void goto(loginHref('/settings/security', true)),
+      focus: (id) => focusSoon(id),
     });
   let s = $state.raw(newPage());
   /** Account whose data the page shows. */
@@ -107,6 +112,14 @@
     const n = days(a.last_used_at);
     return n < 1 ? m.prof_app_used0() : n === 1 ? m.prof_app_used1() : m.prof_app_usedn({ n });
   };
+  const pk = $derived(s.passkeys);
+  const pkUsed = (p: Passkey) => {
+    if (!p.last_used_at) return m.pk_unused();
+    // Calendar days in the chosen time zone: "Used today" and "yesterday" are dates.
+    const time = { tz: prefs.values.time_zone, lang: prefs.lang };
+    const n = Math.max(0, dayNumber(now, time) - dayNumber(Date.parse(p.last_used_at), time));
+    return n < 1 ? m.pk_used0() : n === 1 ? m.pk_used1() : m.pk_usedn({ n });
+  };
   const codeApps = $derived(s.devices.map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
 
   const rules = $derived(PW_RULES.map((r) => ({ label: r.label(), ok: r.test(s.pwNew) })));
@@ -148,6 +161,7 @@
       { key: 'guard', col: 'L', card: guard },
       { key: 'password', col: 'R', card: password },
       { key: 'mfa', col: 'L', card: mfa },
+      { key: 'pk', col: 'L', card: passkeys },
       { key: 'codes', col: 'R', card: codes },
       { key: 'dev', col: 'R', card: devices },
       { key: 'act', col: 'L', card: activity },
@@ -600,6 +614,219 @@
             e.preventDefault();
             void s.addApp();
             focusSoon('st-f-addname');
+          },
+        }}
+        {isMobile}
+      />
+    {/if}
+  </SettingsCard>
+{/snippet}
+
+{#snippet passkeys()}
+  {@const have = pk.list.length > 0}
+  <SettingsCard
+    id="pk"
+    title={m.pk_title()}
+    desc={m.pk_desc()}
+    tile={{ icon: 'ti-lock-check', bg: 'var(--rose)', fg: 'var(--rose-ink)' }}
+    pad="tiles"
+    {isMobile}
+  >
+    {#each pk.list as p, i (p.id)}
+      {@const rm = pk.rm === p.id}
+      {@const fresh = pk.fresh.has(p.id)}
+      <SettingsRow
+        id="pk-{p.id}"
+        variant="tok"
+        first={i === 0}
+        label={p.name}
+        desc={fresh
+          ? `${passkeyWhere(p)} · ${m.sec_app_new()}`
+          : m.pk_meta({ where: passkeyWhere(p), added: date(p.created_at) })}
+        desc2={fresh ? undefined : pkUsed(p)}
+        tile={{ icon: 'ti-fingerprint' }}
+        editorOpen={rm}
+        {isMobile}
+      >
+        {#snippet controls()}
+          {#if !rm}
+            <SettingsButton
+              id="st-b-pk-{p.id}"
+              label={m.pk_rm({ name: p.name })}
+              tone="tokd"
+              icon="ti-trash"
+              iconOnly
+              {isMobile}
+              onclick={() => {
+                pk.askRemove(p.id);
+                focusSoon('st-f-pkrmpw');
+              }}
+            />
+          {/if}
+        {/snippet}
+        {#snippet editor()}
+          <p class="note">{mfaOn ? m.pk_rm_note() : m.pk_rm_note_nomfa()}</p>
+          <div class="grid" class:one={isMobile}>
+            <SettingsField
+              id="st-f-pkrmpw"
+              label={m.sec_cur_pw()}
+              type="password"
+              autocomplete="current-password"
+              value={pk.rmPw}
+              oninput={(v: string) => pk.setRmPw(v)}
+              error={pk.rmErr.pw}
+              span
+              onenter={() => void pk.remove()}
+              {isMobile}
+            />
+            {#if mfaOn}
+              {@render codeFields(
+                'st-f-pkrmcode',
+                pk.rmCode,
+                (v) => pk.setRmCode(v),
+                pk.rmErr.code,
+                () => void pk.remove(),
+              )}
+            {/if}
+          </div>
+          <div class="btns">
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                pk.cancelRemove();
+                focusSoon(`st-b-pk-${p.id}`);
+              }}
+            />
+            <SettingsButton
+              label={m.sec_remove()}
+              tone="danger"
+              icon="ti-trash"
+              busy={pk.rmBusy}
+              busyLabel={m.sec_removing()}
+              {isMobile}
+              onclick={() => void pk.remove()}
+            />
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {/each}
+    {#if pk.open}
+      <SettingsRow
+        id="pkadd"
+        variant="tok"
+        last
+        first={!have}
+        label={m.pk_new()}
+        tile={{ icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
+        {isMobile}
+      >
+        {#snippet editor()}
+          <p class="note">{mfaOn ? m.pk_note() : m.pk_note_nomfa()}</p>
+          <div class="grid" class:one={isMobile}>
+            <SettingsField
+              id="st-f-pkname"
+              label={m.sec_add_name()}
+              placeholder={m.pk_name_ph()}
+              value={pk.name}
+              oninput={(v: string) => pk.setName(v)}
+              maxlength={MAX_APP_NAME}
+              error={pk.err.name}
+              span
+              onenter={() => void pk.add()}
+              {isMobile}
+            />
+            <SettingsField
+              id="st-f-pkpw"
+              label={m.sec_cur_pw()}
+              type="password"
+              autocomplete="current-password"
+              value={pk.pw}
+              oninput={(v: string) => pk.setPw(v)}
+              error={pk.err.pw}
+              span
+              onenter={() => void pk.add()}
+              {isMobile}
+            />
+            {#if mfaOn}
+              {@render codeFields(
+                'st-f-pkcode',
+                pk.code,
+                (v) => pk.setCode(v),
+                pk.err.code,
+                () => void pk.add(),
+              )}
+            {/if}
+          </div>
+          {#if pk.msg}<span class="msg" role="alert"><Icon name="ti-x" />{pk.msg}</span>{/if}
+          <div class="btns">
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                pk.cancelAdd();
+                focusSoon(ADD_ID);
+              }}
+            />
+            <SettingsButton
+              id={CREATE_ID}
+              label={m.pk_create()}
+              tone="primary"
+              icon="ti-lock-check"
+              busy={pk.busy}
+              busyLabel={m.pk_waiting()}
+              {isMobile}
+              onclick={() => void pk.add()}
+            />
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {:else if !pk.supported}
+      <SettingsRow
+        id="pkaddn"
+        variant={have ? 'add' : 'tok'}
+        last
+        first={!have}
+        label={m.pk_add()}
+        size={15}
+        desc={m.pk_unsupported()}
+        tile={{
+          icon: 'ti-plus',
+          bg: have ? 'transparent' : 'var(--sunken)',
+          fg: 'var(--mfg)',
+          shadow: have ? 'inset 0 0 0 1.5px var(--bdhi)' : 'none',
+          rotate: 0,
+        }}
+        {isMobile}
+      />
+    {:else}
+      <SettingsRow
+        id="pkaddn"
+        variant={have ? 'add' : 'tok'}
+        last
+        first={!have}
+        label={m.pk_add()}
+        size={15}
+        desc={have ? m.pk_add_desc() : m.pk_none_desc()}
+        tile={have
+          ? {
+              icon: 'ti-plus',
+              bg: 'transparent',
+              fg: 'var(--deep)',
+              shadow: 'inset 0 0 0 1.5px var(--bdhi)',
+              rotate: 0,
+            }
+          : { icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
+        nav={{
+          id: ADD_ID,
+          href: '#',
+          label: m.pk_add(),
+          onclick: (e: MouseEvent) => {
+            e.preventDefault();
+            pk.openAdd();
+            focusSoon('st-f-pkname');
           },
         }}
         {isMobile}

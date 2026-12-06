@@ -4,7 +4,8 @@
 // → its tile on the home page opens it through the gateway with the identity
 // → SSE and WebSocket through the browser → a user without access gets the
 // 403 page → switching the example off (503 page) and on again → every page
-// state in desktop and mobile, light and dark → sign-out closes the streams
+// state in desktop and mobile, light and dark → adding and removing a passkey
+// with Chromium's virtual authenticator → sign-out closes the streams
 // and clears the site data. axe checks every page state. The tests build on
 // each other (serial) and share the run's hub.
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -704,6 +705,56 @@ for (const look of LOOKS) {
     await state(denied, 'No access to this app', `403 ${look.view} ${look.theme}`);
   });
 }
+
+test('passkeys in Settings › Security with a virtual authenticator', async ({ browser }) => {
+  // Two codes of the authenticator app, each may wait for its time step.
+  test.setTimeout(150_000);
+  const app = need(admin.app, 'authenticator app');
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const page = await newPage(context);
+  // Chromium's virtual authenticator answers WebAuthn like a platform authenticator with user verification.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable', { enableUI: false });
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+
+  await page.goto('/settings/security');
+  await state(page, 'Security', 'security without passkeys');
+  await page.getByRole('link', { name: 'Add passkey' }).click();
+  await page.locator('#st-f-pkname').fill('Work laptop');
+  await page.locator('#st-f-pkpw').fill(admin.password);
+  await page.locator('#st-f-pkcode').fill(await app.next());
+  await expectAccessible(page, 'add passkey');
+  await button(page, 'Create passkey').click();
+  await expect(page.getByText('Only on one device · Added just now')).toBeVisible();
+  await expect(page.getByText('Work laptop', { exact: true })).toBeVisible();
+  await expectAccessible(page, 'security with a passkey');
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+  expect(credentials).toHaveLength(1);
+  expect(credentials[0]?.isResidentCredential).toBe(true);
+
+  // Still there after a reload: stored on the server, with the date it was added.
+  await page.reload();
+  await expect(page.getByText(/^Only on one device · added on /)).toBeVisible();
+
+  await button(page, 'Remove passkey “Work laptop”').click();
+  await page.locator('#st-f-pkrmpw').fill(admin.password);
+  await page.locator('#st-f-pkrmcode').fill(await app.next());
+  await expectAccessible(page, 'remove passkey');
+  await button(page, 'Remove').click();
+  await expect(page.getByText('Work laptop', { exact: true })).toBeHidden();
+  await expect(
+    page.getByText('Sign in without a password from now on – faster, and safe from phishing.'),
+  ).toBeVisible();
+});
 
 test('sign-out closes the streams and clears the site data', async ({ browser }) => {
   const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
