@@ -4,10 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CHECK_MS,
   clearCodesPending,
+  codesMark,
   codesPending,
+  confirmCodes,
   END_REQUEST_MS,
   endUnconfirmedSetup,
   markCodesPending,
+  restoreCodesPending,
   whileChecking,
 } from '#lib/codes-pending.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
@@ -180,5 +183,26 @@ describe('codes pending', () => {
     await check;
     expect(marked).toHaveBeenCalledOnce();
     expect(localStorage.getItem(KEY)).toMatch(/^checking:/);
+  });
+
+  it('clears the mark on Continue only after a check in another tab has put back what it found', async () => {
+    fakeLocks();
+    markCodesPending();
+    // Another tab's check holds the lock; its code is refused and it puts back the mark it found.
+    const answer = Promise.withResolvers<undefined>();
+    const check = whileChecking(async () => {
+      const before = codesMark();
+      const own = markCodesPending('checking');
+      await answer.promise;
+      restoreCodesPending(own, before);
+    });
+    // Continue in this tab meanwhile: it waits for the check.
+    let confirmed = false;
+    const confirm = confirmCodes().then(() => (confirmed = true));
+    await Promise.resolve();
+    expect(confirmed).toBe(false);
+    answer.resolve(undefined);
+    await Promise.all([check, confirm]);
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 });

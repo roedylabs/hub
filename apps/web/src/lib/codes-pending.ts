@@ -105,7 +105,18 @@ export function restoreCodesPending(own: string, mark: string | null): void {
   }
 }
 
-/** Continue opened the hub, or the session ended: nothing left to end. */
+/**
+ * Signed in for good (Continue after the codes, or another sign-in): the mark goes, under the check's lock, so a
+ * check running in another tab cannot put back the mark it found (`restoreCodesPending`) after this clear.
+ */
+export function confirmCodes(): Promise<void> {
+  return whileChecking(() => {
+    clearCodesPending();
+    return Promise.resolve();
+  });
+}
+
+/** The session ended, or a check created none: nothing left to end. */
 export function clearCodesPending(): void {
   try {
     localStorage.removeItem(KEY);

@@ -15,7 +15,7 @@ import { session } from '#lib/state/session.svelte.ts';
 import { forgetRecent } from '#lib/search.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
-import { clearCodesPending } from '#lib/codes-pending.ts';
+import { confirmCodes } from '#lib/codes-pending.ts';
 
 /**
  * After a new session (sign-in, invitation accepted, setup): first the settings (the account's theme), then the
@@ -41,8 +41,9 @@ export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
     return 'failed';
   }
   if (!session.authed) return 'out';
-  // Signed in for good (also Continue after the required setup's recovery codes): no session left to end.
-  clearCodesPending();
+  // Signed in for good (also Continue after the required setup's recovery codes): no session left to end. Waits for
+  // a check running in another tab (at most its timeout).
+  await confirmCodes();
   session.announce();
   if (session.user) push.resume(session.user.id).catch(() => {});
   return 'in';
