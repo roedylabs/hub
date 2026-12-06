@@ -55,7 +55,12 @@ afterEach(() => {
 });
 
 /** The layout at `path` with the public configuration and, if given, a session. */
-function renderAt(path: string, signedIn: boolean | 'admin', config: Partial<PublicConfig> = {}) {
+function renderAt(
+  path: string,
+  signedIn: boolean | 'admin',
+  config: Partial<PublicConfig> = {},
+  extra: Parameters<typeof mockApi>[0] = {},
+) {
   page.url = new URL(`http://localhost${path}`);
   const signed =
     signedIn === 'admin'
@@ -66,6 +71,7 @@ function renderAt(path: string, signedIn: boolean | 'admin', config: Partial<Pub
     'GET session': [signedIn ? { body: signed } : { status: 401, body: { error: 'unauthorized' } }],
     'GET notices': [{ body: { maintenance: null, banner: null } }],
     'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark', accent: 'sage' } } }],
+    ...extra,
   });
   vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
   return { view: render(Layout, { children: content }), ...api };
@@ -78,6 +84,28 @@ describe('root layout', () => {
     expect(view.queryByText('Page content')).toBeNull();
     // Without an administrator nobody can be signed in.
     expect(calls.map((c) => c.path)).toEqual(['public/config']);
+  });
+
+  it('ends a required setup left with its recovery codes unconfirmed before the session loads', async () => {
+    localStorage.setItem('roedy.hub.mfa.pending', '1');
+    const { calls } = renderAt('/', false, {}, { 'POST auth/logout': [{ status: 204 }] });
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(calls.map((c) => `${c.method} ${c.path}`).slice(0, 3)).toEqual([
+      'POST auth/logout',
+      'GET public/config',
+      'GET session',
+    ]);
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBeNull();
+  });
+
+  it('does not open the hub with that session when the sign-out fails', async () => {
+    localStorage.setItem('roedy.hub.mfa.pending', '1');
+    const { calls } = renderAt('/', true, {}, { 'POST auth/logout': [{ status: 500, body: { error: 'internal' } }] });
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(session.authed).toBe(false);
+    expect(calls.some((c) => c.path === 'session')).toBe(false);
+    // The mark stays for the next start.
+    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBe('1');
   });
 
   it('sends guests from the home page to the sign-in, without `next` for `/`', async () => {

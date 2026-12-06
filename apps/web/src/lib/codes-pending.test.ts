@@ -14,7 +14,7 @@ afterEach(() => {
 describe('codes pending', () => {
   it('without a mark the start sends nothing', async () => {
     const { calls } = mockApi({});
-    await endUnconfirmedSetup();
+    expect(await endUnconfirmedSetup()).toBe(false);
     expect(calls).toEqual([]);
   });
 
@@ -24,19 +24,26 @@ describe('codes pending', () => {
     const { calls } = mockApi({
       'POST auth/logout': [{ status: 204 }, { status: 401, body: { error: 'unauthorized' } }],
     });
-    await endUnconfirmedSetup();
+    expect(await endUnconfirmedSetup()).toBe(false);
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST auth/logout']);
     expect(localStorage.getItem(KEY)).toBeNull();
 
     markCodesPending();
-    await endUnconfirmedSetup();
+    expect(await endUnconfirmedSetup()).toBe(false);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('keeps the mark for the next start when the sign-out gets no answer', async () => {
+  it('keeps the mark and says so when the sign-out gets no answer or fails', async () => {
     markCodesPending();
-    mockApi({ 'POST auth/logout': [() => Promise.reject(new TypeError('Failed to fetch'))] });
-    await endUnconfirmedSetup();
+    mockApi({
+      'POST auth/logout': [
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        { status: 500, body: { error: 'internal' } },
+      ],
+    });
+    expect(await endUnconfirmedSetup()).toBe(true);
+    expect(localStorage.getItem(KEY)).toBe('1');
+    expect(await endUnconfirmedSetup()).toBe(true);
     expect(localStorage.getItem(KEY)).toBe('1');
     clearCodesPending();
     expect(localStorage.getItem(KEY)).toBeNull();

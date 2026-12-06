@@ -120,8 +120,9 @@
    * unconfirmed ends its session (`#lib/codes-pending.ts`).
    */
   async function start(): Promise<void> {
-    await endUnconfirmedSetup();
-    await session.load();
+    // The sign-out failed: a session that may still exist does not open the hub (signing in again clears the mark).
+    const unconfirmed = await endUnconfirmedSetup();
+    await session.load(undefined, unconfirmed);
     if (session.authed) await prefs.load().catch(() => {});
     if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
   }

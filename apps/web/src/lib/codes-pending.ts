@@ -2,7 +2,8 @@
  * The sign-in's required setup showed the recovery codes, but Continue has not been chosen yet
  * (`#lib/mfa-setup.svelte.ts`): the session the app's check created must not open the hub. A mark in `localStorage`
  * (`roedy.hub.mfa.pending`) outlives a reload and a closed tab; the next start of the web app ends that session
- * first (`endUnconfirmedSetup`), and the sign-in begins again with the password and the app.
+ * first (`endUnconfirmedSetup`), and the sign-in begins again with the password and the app. Without a storage
+ * (blocked by the browser) only leaving the page in the app ends it.
  */
 import { api, isApiError } from '@roedy/ui';
 
@@ -28,18 +29,20 @@ export function clearCodesPending(): void {
 
 /**
  * At the start of the web app, before the session loads: a setup left with its codes unconfirmed ends its session.
- * Without an answer the mark stays for the next start.
+ * `true` if that session may still exist (the sign-out got no answer or failed): the mark stays for the next start,
+ * and this start does not open the hub with it.
  */
-export async function endUnconfirmedSetup(): Promise<void> {
+export async function endUnconfirmedSetup(): Promise<boolean> {
   try {
-    if (localStorage.getItem(KEY) === null) return;
+    if (localStorage.getItem(KEY) === null) return false;
   } catch {
-    return;
+    return false;
   }
   try {
     await api('POST', 'auth/logout');
   } catch (error) {
-    if (!isApiError(error, 401)) return;
+    if (!isApiError(error, 401)) return true;
   }
   clearCodesPending();
+  return false;
 }

@@ -11,6 +11,7 @@ import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRAND0, ErrorView, Header, ui } from '@roedy/ui';
+import { clearCodesPending } from '#lib/codes-pending.ts';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
@@ -50,6 +51,8 @@ const CONFIG: PublicConfig = {
 const INVITE = inviteInfo();
 
 afterEach(() => {
+  // The required setup's recovery codes leave a mark that would sign out at the next start of the layout.
+  clearCodesPending();
   setPhone(false);
   vi.unstubAllGlobals();
   vi.useRealTimers();
