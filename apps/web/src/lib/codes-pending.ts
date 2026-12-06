@@ -13,9 +13,9 @@
  * The start's sign-out and the check also take turns (Web Locks API, lock `roedy.hub.mfa.check`): the sign-out's
  * answer clears the origin's storage (`Clear-Site-Data`), the mark too, and must not land while a check runs. A start
  * that finds the check running leaves it and shows the sign-in; a check waits for a sign-out under way. A lock ends
- * with its tab. Without the API (older browsers, a page without a secure context) the start watches the mark while it
- * signs out (`storage` events of the other tabs): a check that began meanwhile gets its mark back once the answer has
- * cleared the storage, and the start shows the sign-in.
+ * with its tab. Every browser the hub supports has the API, and the required setup only runs in a secure context
+ * (its intermediate step's cookie `__Host-roedy_hub_mfa` needs one, the API and `Clear-Site-Data` too). Without it
+ * (the tests) the start signs out directly and only the fresh mark guards a check.
  */
 import { api, isApiError } from '@roedy/ui';
 
@@ -105,39 +105,13 @@ export async function endUnconfirmedSetup(): Promise<boolean> {
 
 async function endSession(): Promise<boolean> {
   if (checking()) return true;
-  // Another tab's check beginning during the sign-out, and its mark's last value (`null`: dropped by that tab).
-  let began = false;
-  let last: string | null = null;
-  const watch = (event: StorageEvent) => {
-    if (event.key !== KEY) return;
-    if (event.newValue?.startsWith(CHECKING)) began = true;
-    last = event.newValue;
-  };
-  addEventListener('storage', watch);
-  let ended = true;
   try {
     await api('POST', 'auth/logout', undefined, { signal: AbortSignal.timeout(END_REQUEST_MS) });
   } catch (error) {
-    ended = isApiError(error, 401);
-  } finally {
-    removeEventListener('storage', watch);
+    if (!isApiError(error, 401)) return true;
   }
-  if (began) {
-    // The sign-out's answer may have cleared the storage, that check's mark too: it comes back.
-    if (last !== null && read() === null) restore(last);
-    return true;
-  }
-  if (!ended) return true;
   // A check that started meanwhile in another tab keeps its mark.
   if (checking()) return true;
   clearCodesPending();
   return false;
-}
-
-function restore(mark: string): void {
-  try {
-    localStorage.setItem(KEY, mark);
-  } catch {
-    // Without storage only leaving the page in the app signs out.
-  }
 }
