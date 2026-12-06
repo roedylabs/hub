@@ -6,7 +6,9 @@
   "I’ve saved the codes in a safe place": Continue is never greyed out; with
   the box unticked it shows the error under it, shakes and moves the focus
   there. The step sends nothing; codes and box live in the wizard's memory
-  only and become valid with "Finish setup".
+  only and become valid with "Finish setup". In the sign-in's required
+  setup they are valid already; Continue opens the hub ("Signing in …" until
+  it shows).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepCodes.svelte`).
 -->
@@ -39,7 +41,7 @@
   {mob}
   contentKey={flow.savedErr ? 'err' : ''}
   {hidden}
-  primary={{ label: m.setup_next(), icon: 'ti-arrow-right' }}
+  primary={{ label: m.setup_next(), icon: 'ti-arrow-right', busy: flow.loading, busyLabel: flow.copy.finishing() }}
   onsubmit={() => flow.submitCodes()}
   reg={targets.reg}
 >

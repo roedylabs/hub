@@ -20,7 +20,7 @@ function hooks() {
     unlocked: vi.fn<(field: Field) => void>(),
     navigate: vi.fn<(to: 'login' | 'forgot') => void>(),
     home: vi.fn(),
-    signedIn: vi.fn(() => Promise.resolve(true)),
+    signedIn: vi.fn((): Promise<boolean | 'out'> => Promise.resolve(true)),
     signOut: vi.fn(),
     passwordReset: vi.fn(),
     offline: vi.fn(),
@@ -304,6 +304,65 @@ describe('step password', () => {
     expect(flow.pw).toBe('');
     expect(flow.loading).toBe(false);
     expect(h.focus).toHaveBeenLastCalledWith('otp');
+  });
+});
+
+describe('required setup of an authenticator app', () => {
+  /** Flow in the setup (after `totp_setup_required`). */
+  async function atSetup(h = hooks()) {
+    mockApi({ 'POST auth/login': [{ body: { status: 'totp_setup_required' } }] });
+    const { flow } = filled(h);
+    await flow.submit();
+    return { flow, h };
+  }
+
+  it('sets an app up after the password when the organization requires one, the password dropped', async () => {
+    const { flow, h } = await atSetup();
+    expect(flow.view).toBe('setup');
+    expect(flow.pw).toBe('');
+    expect(flow.loading).toBe(false);
+    // The setup focuses its own step.
+    expect(h.focus).not.toHaveBeenCalledWith('otp');
+    expect(h.signedIn).not.toHaveBeenCalled();
+  });
+
+  it('"Back" returns to the password with the address kept', async () => {
+    const { flow, h } = await atSetup();
+    flow.leaveSetup();
+    expect([flow.view, flow.ident, flow.pw, flow.expired]).toEqual(['login', 'max@example.net', '', false]);
+    expect(h.focus).toHaveBeenLastCalledWith('pw');
+  });
+
+  it('an intermediate step that ran out needs the password again with "Sign-in expired"', async () => {
+    const { flow } = await atSetup();
+    flow.setupExpired();
+    expect(flow.view).toBe('login');
+    expect(flow.pwMsg).toBe('Sign-in expired – enter your password again.');
+    // Only from the setup.
+    flow.editPw('x');
+    flow.setupExpired();
+    expect(flow.expired).toBe(false);
+  });
+
+  it('loads the account once the setup signed in; a route that came in meanwhile applies if it does not load', async () => {
+    const { flow, h } = await atSetup();
+    expect(await flow.setupSignedIn()).toBe(true);
+    expect(h.signedIn).toHaveBeenCalledOnce();
+
+    let done: (ok: boolean) => void = () => {};
+    h.signedIn.mockImplementationOnce(() => new Promise<boolean>((resolve) => (done = resolve)));
+    const run = flow.setupSignedIn();
+    flow.route({ kind: 'forgot' });
+    expect(flow.view).toBe('setup');
+    done(false);
+    expect(await run).toBe(false);
+    expect(flow.view).toBe('forgot');
+  });
+
+  it('tells the setup when the session ended before the account loaded', async () => {
+    const { flow, h } = await atSetup();
+    h.signedIn.mockResolvedValueOnce('out');
+    expect(await flow.setupSignedIn()).toBe('out');
   });
 });
 
