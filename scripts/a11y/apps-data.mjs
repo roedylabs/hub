@@ -10,14 +10,32 @@ const SHAPES = {
 
 const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
 const iconUrl = (slug) => `/api/v1/apps/${slug}/icon.svg?v=0123456789abcdef`;
+const entryIconUrl = (slug, id) => `/api/v1/apps/${slug}/entries/${id}/icon.svg?v=0123456789abcdef`;
+/** Entries of the paired app Mail in the administration: its inbox and its calendar. */
+const MAIL_ENTRIES = [
+  ['inbox', 'Inbox', 'Email for the team', 'mail'],
+  ['calendar', 'Calendar', 'Events and meeting rooms', 'calendar'],
+];
 
-/** Answers for the icons. */
-export const ICONS = Object.fromEntries(
-  Object.entries(SHAPES).map(([slug, shape]) => [
+/** Answers for the icons, the app Mail's entries' included. */
+export const ICONS = Object.fromEntries([
+  ...Object.entries(SHAPES).map(([slug, shape]) => [
     `GET apps/${slug}/icon.svg`,
     { raw: icon(shape), contentType: 'image/svg+xml' },
   ]),
-);
+  ...MAIL_ENTRIES.map(([id, , , shape]) => [
+    `GET apps/mail/entries/${id}/icon.svg`,
+    { raw: icon(SHAPES[shape]), contentType: 'image/svg+xml' },
+  ]),
+]);
+
+/** An app of `GET apps` shown as itself: one entry made of the app. */
+const asItself = (app) => ({
+  ...app,
+  entries: [
+    { id: null, name: app.name, description: app.description, url: app.url, icon: app.icon, search: app.search },
+  ],
+});
 
 /** Tiles of the home page. */
 export const HOME_APPS = [
@@ -48,7 +66,7 @@ export const HOME_APPS = [
     status: 'offline',
     search: false,
   },
-];
+].map(asItself);
 
 const events = { pending: 0, attempts: 0, failing_since: null, retry_at: null, last_error: null, given_up: false };
 const roles = (what) => [
@@ -73,6 +91,7 @@ const paired = (slug, name, description, over = {}) => ({
   home: '/',
   url: `/${slug}/`,
   icon: iconUrl(slug),
+  entries: [],
   roles: roles(description),
   access_default: 'all',
   enabled: true,
@@ -90,9 +109,19 @@ const paired = (slug, name, description, over = {}) => ({
   ...over,
 });
 
-/** Apps of the administration: two paired (one offline with failing events) and one pending. */
+/** Apps of the administration: two paired (one with entries, one offline with failing events) and one pending. */
 export const ADMIN_APPS = [
-  paired('mail', 'Mail', 'Email for the team'),
+  paired('mail', 'Mail', 'Email for the team', {
+    entries: MAIL_ENTRIES.map(([id, name, description]) => ({
+      id,
+      name: { en: name, de: name },
+      description: { en: description, de: description },
+      home: `/${id}/`,
+      url: `/mail/${id}/`,
+      icon: entryIconUrl('mail', id),
+      search: id === 'inbox',
+    })),
+  }),
   paired('notes', 'Notes', 'Shared notes', {
     position: 1,
     access_default: 'selected',
@@ -112,6 +141,7 @@ export const ADMIN_APPS = [
     home: null,
     url: null,
     icon: null,
+    entries: null,
     roles: null,
     health: null,
     health_at: null,

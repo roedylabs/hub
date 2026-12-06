@@ -78,6 +78,7 @@
   // Defines `<roedy-notification-bell>`, the bell the apps get from the frame.
   import '../frame/bell.ts';
   import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
+  import { shownEntries } from '#lib/apps.ts';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
   import { langChoices } from '#lib/language.ts';
@@ -421,12 +422,13 @@
     adminHref: resolve(FIRST_PAGE.admin),
     settingsHref: resolve(FIRST_PAGE.account),
     appsOpen: ui.menu === 'apps',
-    apps: myApps.apps.map((a) => ({
-      slug: a.slug,
-      name: a.name,
-      url: a.url,
-      icon: a.icon,
-      offline: a.status === 'offline',
+    apps: shownEntries(myApps.apps).map((e) => ({
+      key: e.key,
+      slug: e.slug,
+      name: e.name,
+      url: e.url,
+      icon: e.icon,
+      offline: e.status === 'offline',
     })),
   });
 

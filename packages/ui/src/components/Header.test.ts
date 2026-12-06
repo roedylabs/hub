@@ -120,8 +120,15 @@ describe('header', () => {
     const toggleApps = vi.fn();
     const goHome = vi.fn();
     const apps = [
-      { slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false },
-      { slug: 'cal', name: 'Calendar', url: '/cal/', icon: '/api/v1/apps/cal/icon.svg', offline: true },
+      { key: 'mail', slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false },
+      {
+        key: 'webmail/calendar',
+        slug: 'webmail',
+        name: 'Calendar',
+        url: '/webmail/calendar/',
+        icon: '/api/v1/apps/webmail/entries/calendar/icon.svg',
+        offline: true,
+      },
     ];
     const { getByRole, getAllByRole, rerender } = render(Header, { ...values({ apps }), toggleApps, goHome });
     const button = getByRole('button', { name: 'Apps' });
@@ -134,6 +141,7 @@ describe('header', () => {
     expect(items.map((i) => i.textContent?.trim())).toEqual(['Example Org', 'Mail', 'Calendar']);
     expect(items[0]).toHaveAttribute('aria-current', 'true');
     expect(items[1]).toHaveAttribute('href', '/mail/');
+    expect(items[2]).toHaveAttribute('href', '/webmail/calendar/');
     expect(items[2]).toHaveAccessibleDescription('Offline');
     expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toContainElement(items[0]!);
     expect(items[0]).toHaveFocus();
@@ -154,7 +162,9 @@ describe('header', () => {
   });
 
   it('leaves the hub’s item to the browser without goHome', async () => {
-    const apps = [{ slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false }];
+    const apps = [
+      { key: 'mail', slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false },
+    ];
     const { getAllByRole } = render(Header, {
       ...values({ apps, appsOpen: true }),
       homeHref: '/',

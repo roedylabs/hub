@@ -1,8 +1,9 @@
 /**
- * Apps of the administration for tests (`GET admin/apps`): a paired app with
- * two roles, a pending one and a paired one that is offline. Not a test file.
+ * Apps for tests: of the administration (`GET admin/apps`) a paired app with
+ * two roles, a pending one, a paired one that is offline, one with entries;
+ * of the user (`GET apps`) an app as itself or with entries. Not a test file.
  */
-import type { AdminApp } from '#lib/apps.ts';
+import type { AdminApp, AdminEntry, HomeApp, HomeEntry } from '#lib/apps.ts';
 
 const NO_EVENTS = {
   pending: 0,
@@ -29,6 +30,7 @@ export function pairedApp(over: Partial<AdminApp> = {}): AdminApp {
     home: '/',
     url: `/${slug}/`,
     icon: `/api/v1/apps/${slug}/icon.svg?v=0123456789abcdef`,
+    entries: [],
     roles: [
       {
         id: 'user',
@@ -74,6 +76,7 @@ export function pendingApp(expires = '2026-10-26T12:10:00Z', over: Partial<Admin
     home: null,
     url: null,
     icon: null,
+    entries: null,
     roles: null,
     access_default: 'all',
     position: 1,
@@ -112,6 +115,88 @@ export function disabledApp(over: Partial<AdminApp> = {}): AdminApp {
     events: { ...NO_EVENTS, pending: 2, attempts: 1, failing_since: '2026-10-26T10:30:00Z' },
     ...over,
   });
+}
+
+/** An entry of an app's manifest (`/<slug>/<id>/`) in the administration. */
+export function adminEntry(slug: string, id: string, name: string, over: Partial<AdminEntry> = {}): AdminEntry {
+  return {
+    id,
+    name: { en: name, de: name },
+    description: { en: `${name} for the team`, de: `${name} für das Team` },
+    home: `/${id}/`,
+    url: `/${slug}/${id}/`,
+    icon: `/api/v1/apps/${slug}/entries/${id}/icon.svg?v=0123456789abcdef`,
+    search: true,
+    ...over,
+  };
+}
+
+/** A paired app ("Webmail", `/webmail/`) with the entries Mail, Calendar (searchable) and Contacts. */
+export function entriesApp(over: Partial<AdminApp> = {}): AdminApp {
+  return pairedApp({
+    slug: 'webmail',
+    name: { en: 'Webmail', de: 'Webmail' },
+    description: { en: 'Mail, calendar and contacts', de: 'Mail, Kalender und Kontakte' },
+    manifest_id: 'roedy.webmail',
+    entries: [
+      adminEntry('webmail', 'mail', 'Mail'),
+      adminEntry('webmail', 'calendar', 'Calendar', { name: { en: 'Calendar', de: 'Kalender' } }),
+      adminEntry('webmail', 'contacts', 'Contacts', { name: { en: 'Contacts', de: 'Kontakte' }, search: false }),
+    ],
+    position: 3,
+    ...over,
+  });
+}
+
+/**
+ * An app of `GET apps` shown as itself (one entry with `id` `null` made of the app): "Mail" at `/mail/` unless
+ * `over` says otherwise; its entry follows the app's name, description, address, icon and `search`.
+ */
+export function homeApp(over: Partial<Omit<HomeApp, 'entries'>> = {}): HomeApp {
+  const app = {
+    slug: 'mail',
+    name: 'Mail',
+    description: 'Email for the team',
+    url: '/mail/',
+    icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
+    status: 'online' as const,
+    search: false,
+    ...over,
+  };
+  const { name, description, url, icon, search } = app;
+  return { ...app, entries: [{ id: null, name, description, url, icon, search }] };
+}
+
+/** An entry of `GET apps` (`/<slug>/<id>/`). */
+export function homeEntry(slug: string, id: string, name: string, over: Partial<HomeEntry> = {}): HomeEntry {
+  return {
+    id,
+    name,
+    description: `${name} for the team`,
+    url: `/${slug}/${id}/`,
+    icon: `/api/v1/apps/${slug}/entries/${id}/icon.svg?v=0123456789abcdef`,
+    search: true,
+    ...over,
+  };
+}
+
+/** An app of `GET apps` with entries ("Webmail": Mail, Calendar, Contacts; the last one not searchable). */
+export function homeEntriesApp(over: Partial<HomeApp> = {}): HomeApp {
+  return {
+    slug: 'webmail',
+    name: 'Webmail',
+    description: 'Mail, calendar and contacts',
+    url: '/webmail/',
+    icon: '/api/v1/apps/webmail/icon.svg?v=0123456789abcdef',
+    status: 'online',
+    search: false,
+    entries: [
+      homeEntry('webmail', 'mail', 'Mail'),
+      homeEntry('webmail', 'calendar', 'Calendar'),
+      homeEntry('webmail', 'contacts', 'Contacts', { search: false }),
+    ],
+    ...over,
+  };
 }
 
 /** A pairing code as `POST admin/apps` returns it. */
