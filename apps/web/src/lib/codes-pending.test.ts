@@ -181,4 +181,47 @@ describe('codes pending', () => {
     expect(marked).toHaveBeenCalledOnce();
     expect(localStorage.getItem(KEY)).toMatch(/^checking:/);
   });
+
+  it('without Web Locks gives a check that began during the sign-out its mark back after the storage was cleared', async () => {
+    markCodesPending();
+    const reply = Promise.withResolvers<{ status: number }>();
+    mockApi({
+      'POST auth/logout': [
+        async () => {
+          const answer = await reply.promise;
+          // `Clear-Site-Data: "cache", "storage"` of the sign-out.
+          localStorage.clear();
+          return answer;
+        },
+      ],
+    });
+    const ended = endUnconfirmedSetup();
+    // Another tab's check begins while the sign-out is on its way (its write reaches this tab as a `storage` event).
+    const mark = `checking:${Date.now()}`;
+    dispatchEvent(new StorageEvent('storage', { key: KEY, oldValue: 'shown', newValue: mark }));
+    reply.resolve({ status: 204 });
+    expect(await ended).toBe(true);
+    expect(localStorage.getItem(KEY)).toBe(mark);
+  });
+
+  it('without Web Locks restores nothing when that check dropped its mark itself (a refused code)', async () => {
+    markCodesPending();
+    const reply = Promise.withResolvers<{ status: number }>();
+    mockApi({
+      'POST auth/logout': [
+        async () => {
+          const answer = await reply.promise;
+          localStorage.clear();
+          return answer;
+        },
+      ],
+    });
+    const ended = endUnconfirmedSetup();
+    dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: `checking:${Date.now()}` }));
+    dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: null }));
+    reply.resolve({ status: 204 });
+    // That tab's check is over without a session; this start shows the sign-in all the same.
+    expect(await ended).toBe(true);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
 });
