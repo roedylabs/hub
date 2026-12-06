@@ -1202,7 +1202,8 @@ async fn setup_verify(
 }
 
 /// The kept answer of the setup step when this is the same request again
-/// (`auth::challenge::Challenges::replay`), while its recovery codes are
+/// (`auth::challenge::Challenges::replay`), while its session still exists
+/// (not signed out, revoked, locked or trimmed) and its recovery codes are
 /// still the account's (not replaced or used since). `None`: the usual way.
 async fn replayed(
     state: &AppState,
@@ -1215,9 +1216,14 @@ async fn replayed(
     let Some(replay) = state.challenges.replay(headers, session_id, proof).await else {
         return Ok(None);
     };
-    let (user_id, codes) = (replay.user.id.clone(), replay.codes.clone());
+    let (user_id, session_id, codes) = (
+        replay.user.id.clone(),
+        replay.user.session_id.clone(),
+        replay.codes.clone(),
+    );
     let current = db::call(&state.db, move |conn| {
-        recovery::is_current(conn, &user_id, &codes)
+        Ok(sessions::is_valid(conn, &user_id, &session_id)?
+            && recovery::is_current(conn, &user_id, &codes)?)
     })
     .await?;
     if !current {

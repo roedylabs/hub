@@ -23,8 +23,8 @@
 //! gets the same answer for [`REPLAY_TTL`] ([`Challenges::replay`]); one that
 //! arrives while the first is still being checked waits for it. Nothing new
 //! is created: the codes and the session's cookie are kept in memory only
-//! for this, never logged, and dropped with the user's steps
-//! ([`Challenges::discard_user`]).
+//! for this, never logged, and dropped when they expire (a timer, not the
+//! next sign-in) or with the user's steps ([`Challenges::discard_user`]).
 //!
 //! After a restart the intermediate states are gone – the password then
 //! has to be entered again.
@@ -34,13 +34,13 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::{Duration, Instant},
 };
 
 use axum::http::{HeaderMap, HeaderValue};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::watch;
+use tokio::{runtime::Handle, sync::watch};
 
 use super::session::{self, AuthUser, Token};
 
@@ -209,6 +209,7 @@ impl Challenges {
             entry: Some((challenge, expires)),
             discards,
             running: Some(running),
+            runtime: Handle::try_current().ok(),
         })
     }
 
@@ -262,6 +263,11 @@ impl Challenges {
         inner.discards += 1;
         let discards = inner.discards;
         inner.discarded.insert(user_id.to_owned(), (discards, now));
+    }
+
+    /// Drops the kept answers that have expired.
+    fn forget_expired(&self, now: Instant) {
+        self.lock().done.retain(|_, (_, expires)| *expires > now);
     }
 
     fn lock(&self) -> MutexGuard<'_, Entries> {
@@ -325,6 +331,9 @@ pub struct Claim {
     discards: u64,
     /// Goes on to the [`Ticket`] with `consume`.
     running: Option<Running>,
+    /// Where the [`Ticket`] sets the timer of a kept answer: the request's
+    /// runtime, as the answer is kept on the database thread.
+    runtime: Option<Handle>,
 }
 
 impl Claim {
@@ -343,6 +352,7 @@ impl Claim {
             discards: self.discards,
             expires,
             _running: self.running.take(),
+            runtime: self.runtime.take(),
         };
         (challenge, ticket)
     }
@@ -368,6 +378,7 @@ pub struct Ticket {
     discards: u64,
     expires: Instant,
     _running: Option<Running>,
+    runtime: Option<Handle>,
 }
 
 impl Ticket {
@@ -390,7 +401,9 @@ impl Ticket {
 
     /// Keeps the answer of the completed setup step for [`REPLAY_TTL`]
     /// (on the database thread right after the session's commit, like
-    /// discarding) – unless the user's steps were discarded meanwhile.
+    /// discarding) – unless the user's steps were discarded meanwhile. A
+    /// timer drops it when it expires, so the codes do not stay in memory
+    /// until the next sign-in.
     pub fn keep(&self, replay: Replay) {
         self.keep_at(replay, Instant::now());
     }
@@ -401,7 +414,18 @@ impl Ticket {
             return;
         }
         inner.done.retain(|_, (_, expires)| *expires > now);
-        inner.done.insert(self.hash, (replay, now + REPLAY_TTL));
+        let expires = now + REPLAY_TTL;
+        inner.done.insert(self.hash, (replay, expires));
+        drop(inner);
+        if let Some(runtime) = &self.runtime {
+            let store: Weak<Challenges> = Arc::downgrade(&self.store);
+            runtime.spawn(async move {
+                tokio::time::sleep_until(expires.into()).await;
+                if let Some(store) = store.upgrade() {
+                    store.forget_expired(Instant::now());
+                }
+            });
+        }
     }
 }
 
@@ -665,6 +689,20 @@ mod tests {
         assert!(inner.kept(None, Some("s1"), now + REPLAY_TTL / 2).is_some());
         assert!(inner.kept(Some(&hash2), None, now + REPLAY_TTL).is_none());
         assert!(inner.kept(None, Some("s1"), now + REPLAY_TTL).is_none());
+    }
+
+    /// An expired answer goes without another sign-in.
+    #[tokio::test]
+    async fn kept_answers_are_dropped_when_they_expire() {
+        let store = Arc::new(Challenges::default());
+        let headers = request_with(&store.start(setup()).unwrap());
+        let (_, ticket) = store.claim(&headers).unwrap().consume();
+        // Kept almost the whole time ago: it expires in a moment.
+        let past = Instant::now() - REPLAY_TTL + Duration::from_millis(20);
+        ticket.keep_at(kept("s1"), past);
+        assert_eq!(store.lock().done.len(), 1);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(store.lock().done.is_empty());
     }
 
     #[test]

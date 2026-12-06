@@ -9,7 +9,7 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use common::{PASSWORD, code, env, wrong_code};
+use common::{Env, PASSWORD, code, env, wrong_code};
 use roedy_hub_server::{
     app::router,
     auth::{
@@ -782,10 +782,9 @@ async fn a_lost_setup_answer_is_sent_again() {
     assert_eq!(again.error(), "login_expired", "{}", again.body);
 }
 
-/// Removing the app drops the kept answer with the user's steps.
-#[tokio::test]
-async fn a_removed_app_ends_the_kept_setup_answer() {
-    let env = env().await;
+/// A completed setup step whose answer is kept: the step's cookie, the
+/// verify body, the session's cookie, the app's id and its secret.
+async fn kept_setup(env: &Env) -> (String, Option<serde_json::Value>, String, String, Vec<u8>) {
     env.add_user("max@example.com", Role::User).await;
     db::call(&env.state.db, |c| policy::store(c, MfaRequired::All))
         .await
@@ -814,6 +813,14 @@ async fn a_removed_app_ends_the_kept_setup_answer() {
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let session = reply.cookie(session::COOKIE).unwrap();
+    (step, body, session, device, secret)
+}
+
+/// Removing the app drops the kept answer with the user's steps.
+#[tokio::test]
+async fn a_removed_app_ends_the_kept_setup_answer() {
+    let env = env().await;
+    let (step, body, session, device, secret) = kept_setup(&env).await;
     db::call(&env.state.db, |c| policy::store(c, MfaRequired::None))
         .await
         .unwrap();
@@ -826,6 +833,23 @@ async fn a_removed_app_ends_the_kept_setup_answer() {
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let cookies = [(challenge::COOKIE, step.as_str())];
+    let reply = env
+        .request(Method::POST, "/auth/totp/setup/verify", body, &cookies)
+        .await;
+    assert_eq!(reply.error(), "login_expired", "{}", reply.body);
+}
+
+/// A session that ended (signed out, revoked) is not handed out again.
+#[tokio::test]
+async fn an_ended_session_ends_the_kept_setup_answer() {
+    let env = env().await;
+    let (step, body, session, _, _) = kept_setup(&env).await;
+    let reply = env
+        .as_user(&session, Method::POST, "/auth/logout", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    let cookies = [(challenge::COOKIE, step.as_str())];
     let reply = env
         .request(Method::POST, "/auth/totp/setup/verify", body, &cookies)
         .await;
