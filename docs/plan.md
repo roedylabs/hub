@@ -1429,7 +1429,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        unchanged. Tests build a small MaxMind DB from the documentation
        ranges (`geoip/test_db.rs`) and download from a fake; nothing goes
        out. docs/ops.md › Places from GeoIP.
-12. [ ] **Passkeys** – a sign-in of its own besides password and
+12. [x] **Passkeys** – a sign-in of its own besides password and
     authenticator app (decided on 2026-12-05: optional, never instead of
     them; design in the canvas "Roedy Hub", boards Sign-in and Settings ›
     Security). One PR each:
@@ -1477,9 +1477,26 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        sign-in too; in the web app, as only the hub talks WebAuthn. Own log:
        passkey added, removed, sign-in with a passkey, passkey refused.
        End-to-end test with Chromium's virtual authenticator.
-    3. [ ] **Sign-in** – "Sign in with a passkey" and the browser's autofill
+    3. [x] **Sign-in** – "Sign in with a passkey" and the browser's autofill
        (conditional mediation) on the sign-in page and the fresh sign-in;
        end-to-end tests with a virtual authenticator.
+       Done: the email step keeps a conditional request running while it
+       shows (`autocomplete="username webauthn"`, only where
+       `isConditionalMediationAvailable()`; renewed 30 s before its challenge
+       expires), and offers "Sign in with a passkey" under "or", which ends
+       that request first and opens the browser's dialog; the password step
+       (the fresh sign-in too) offers "Use a passkey instead". Escape or
+       closing the dialog says nothing and puts the focus back on the button;
+       an unknown or refused passkey says so under it, pointing to the
+       address and password (on the password step: the password); 429 locks
+       the button with its time, maintenance and other answers as after the
+       password; every attempt asks for fresh options. The server's answer
+       takes the same path as the password's (`LoginFlow.answered`), with
+       "Stay signed in". Hidden without WebAuthn. End-to-end: the autofill
+       (Chromium's virtual authenticator picks the passkey at once), the
+       fresh sign-in keeping the session, the button in a browser without
+       autofill, a removed passkey refused; the relying party is checked not
+       to be an IP address.
 13. [ ] **Several entries per app** – one PR each (decision of 2026-12-05,
     § 9.1):
     1. [x] **Contract and server** – `entries` in the manifest
