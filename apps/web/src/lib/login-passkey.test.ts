@@ -374,6 +374,64 @@ describe('“Use a passkey instead” on the password step', () => {
     expect(flow.view).toBe('login');
   });
 
+  it('keeps “Stay signed in” fixed while the passkey signs in (the request already carries it)', async () => {
+    stubSignIn();
+    let answer: (a: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options()],
+      'POST auth/passkey': [() => new Promise((resolve) => (answer = resolve))],
+    });
+    const flow = atPassword();
+    const run = flow.signInWithPasskey();
+    await settle();
+    expect(flow.pk).toBe('sign');
+    flow.toggleRemember();
+    expect(flow.remember).toBe(true);
+    answer({ body: { status: 'ok', user: USER } });
+    await run;
+    expect(sent(calls)).toEqual([{ credential: ASSERTION, remember: true }]);
+  });
+
+  it('sends “Stay signed in” on the email step, which does not show the box, even if it was cleared before “Change”', async () => {
+    stubSignIn();
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options()],
+      'POST auth/passkey': [{ body: { status: 'ok', user: USER } }],
+    });
+    const flow = atPassword();
+    flow.toggleRemember();
+    flow.toEmail();
+    await flow.signInWithPasskey();
+    expect(sent(calls)).toEqual([{ credential: ASSERTION, remember: true }]);
+  });
+
+  it('frees the button when the route changes while the passkey signs in; the late session is signed out', async () => {
+    stubSignIn();
+    const h = hooks();
+    let answer: (a: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options(), options()],
+      'POST auth/passkey': [() => new Promise((resolve) => (answer = resolve)), { body: { status: 'ok', user: USER } }],
+    });
+    const flow = atPassword(h);
+    const run = flow.signInWithPasskey();
+    await settle();
+    expect(flow.pk).toBe('sign');
+    // To `/login/forgot` and back in the browser (the address field there starts empty, so back on the email step).
+    flow.route({ kind: 'forgot' });
+    expect(flow.view).toBe('forgot');
+    expect(flow.busy).toBe(false);
+    flow.route({ kind: 'login' });
+    expect(flow.view).toBe('email');
+    answer({ body: { status: 'ok', user: USER } });
+    await run;
+    expect(h.signOut).toHaveBeenCalledOnce();
+    expect(h.signedIn).not.toHaveBeenCalled();
+    await flow.signInWithPasskey();
+    expect(sent(calls)).toHaveLength(2);
+    expect(h.signedIn).toHaveBeenCalledOnce();
+  });
+
   it('points to the password, not the address, when the passkey is unknown or fails', async () => {
     stubSignIn();
     mockApi({

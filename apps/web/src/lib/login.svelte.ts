@@ -435,7 +435,7 @@ export class LoginFlow {
 
   /** "Stay signed in"; fixed while the sign-in runs (the request already carries the choice). */
   toggleRemember(): void {
-    if (this.loading) return;
+    if (this.loading || this.pk === 'sign') return;
     this.remember = !this.remember;
   }
 
@@ -862,8 +862,7 @@ export class LoginFlow {
     this.req++;
     this.locks.stop();
     this.autofill(false);
-    this.pkCtl?.abort();
-    this.pkCtl = null;
+    this.pkReset();
   }
 
   // ---- Internal ----
@@ -912,6 +911,14 @@ export class LoginFlow {
     this.hooks.focus?.('otp');
   }
 
+  /** A route change starts a new step: a passkey attempt still running no longer answers here, the button is free. */
+  private pkReset(): void {
+    this.pkCtl?.abort();
+    this.pkCtl = null;
+    this.pk = 'idle';
+    this.pkNote = null;
+  }
+
   /** A passkey attempt begins (`wait` for the dialog, `sign` from the autofill list): earlier messages go. */
   private pkStart(state: 'wait' | 'sign'): void {
     this.pk = state;
@@ -933,12 +940,16 @@ export class LoginFlow {
     return res.publicKey;
   }
 
-  /** The passkey the browser gave goes to the server (`POST auth/passkey`) with "Stay signed in". */
+  /**
+   * The passkey the browser gave goes to the server (`POST auth/passkey`) with "Stay signed in": the box's value on
+   * the password step, the default `true` on the email step, which does not show the box.
+   */
   private async sendPasskey(credential: CredentialJSON): Promise<void> {
     this.pkStart('sign');
     const req = ++this.req;
+    const remember = this.view === 'email' ? true : this.remember;
     try {
-      const res = await api<LoginAnswer>('POST', 'auth/passkey', { credential, remember: this.remember });
+      const res = await api<LoginAnswer>('POST', 'auth/passkey', { credential, remember });
       if (req !== this.req) {
         // Step left meanwhile: do not leave a created session behind.
         if (res.status === 'ok') this.hooks.signOut?.();
@@ -1105,6 +1116,7 @@ export class LoginFlow {
     this.req++;
     // A sign-in left running on another route no longer answers here (its session is signed out on arrival).
     this.loading = false;
+    this.pkReset();
     this.clearCodes();
     this.fgLoading = false;
     this.fgErr = null;
@@ -1135,6 +1147,7 @@ export class LoginFlow {
     this.expired = false;
     this.pwNote = null;
     this.loading = false;
+    this.pkReset();
     this.hooks.focus?.('fg');
   }
 
@@ -1142,6 +1155,7 @@ export class LoginFlow {
     this.req++;
     this.handoff = false;
     this.loading = false;
+    this.pkReset();
     this.token = token;
     this.npEmail = '';
     this.view = 'newpw';
