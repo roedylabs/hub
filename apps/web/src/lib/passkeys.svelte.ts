@@ -286,9 +286,11 @@ export class Passkeys {
     return this.#listSeq;
   }
 
-  /** The list from the page's load, unless the passkeys read or set a newer one after `mark`. */
+  /** The list from the page's load, unless the passkeys read or set a newer one after `mark`; older reads then yield. */
   loaded(list: Passkey[], mark: number): void {
-    if (mark === this.#listSeq) this.list = list;
+    if (mark !== this.#listSeq) return;
+    this.#listSeq++;
+    this.list = list;
   }
 
   /** Reads the list again (`GET auth/passkeys`), apart from the page's other reads. */
