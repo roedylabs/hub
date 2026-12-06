@@ -20,9 +20,10 @@
  * Request sequencing as for the apps (`#lib/security.svelte.ts`): answers to a
  * form closed or opened again in the meantime only update the list. An add
  * or removal whose request overlapped another one (a form closed while its
- * request runs, then another change) loads the page again instead of setting
- * the list: the server may have handled them in either order, so its list may
- * miss the other change.
+ * request runs, then another change) reads the list again instead of setting
+ * it from its answer: the server may have handled them in either order, so
+ * its list may miss the other change. That read is the passkeys' own, apart
+ * from the page's other reads, and a list set after it started wins.
  */
 import { SvelteSet } from 'svelte/reactivity';
 import { api, fieldsOf, isApiError, ui } from '@roedy/ui';
@@ -66,7 +67,7 @@ export interface PasskeyHost {
   codeAppName(): string;
   /** A change confirmed by the server: loads started before it are discarded, the activity reloads. */
   changed(): void;
-  /** Loads the page again (multi-factor switched on elsewhere, a passkey already removed). */
+  /** Loads the page again (multi-factor switched on elsewhere). */
   reload(): void;
   /** Error toast, a lost session or a fresh sign-in. */
   unexpected(error: unknown): void;
@@ -113,6 +114,8 @@ export class Passkeys {
   /** The adds and removals in flight: one that overlapped another does not set the list from its answer. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing renders it
   readonly #inFlight = new Set<{ overlapped: boolean }>();
+  /** Counts the list's own reads and the lists set from an answer: a read overtaken by a newer list does not apply. */
+  #listSeq = 0;
   /** Ends the browser's dialog when the form closes or the page is left. */
   #abort: AbortController | null = null;
   /**
@@ -267,8 +270,25 @@ export class Passkeys {
   /** The list after a change confirmed by the server; after overlapping changes the page loads again. */
   #applyList(res: PasskeyList, overlapped: boolean): void {
     this.#host.changed();
-    if (overlapped) this.#host.reload();
-    else this.list = res.passkeys;
+    if (overlapped) {
+      void this.#reloadList();
+    } else {
+      this.#listSeq++;
+      this.list = res.passkeys;
+    }
+  }
+
+  /** Reads the list again (`GET auth/passkeys`), apart from the page's other reads. */
+  async #reloadList(): Promise<void> {
+    const seq = ++this.#listSeq;
+    try {
+      const res = await api<PasskeyList>('GET', 'auth/passkeys');
+      if (seq !== this.#listSeq || this.#disposed) return;
+      this.list = res.passkeys;
+    } catch (error) {
+      if (seq !== this.#listSeq || this.#disposed) return;
+      this.#host.unexpected(error);
+    }
   }
 
   #addFailed(error: unknown, mfa: boolean, appName: string): void {
@@ -387,7 +407,7 @@ export class Passkeys {
       if (isApiError(error, 404)) {
         // Already removed (another tab): load the list again.
         this.cancelRemove();
-        this.#host.reload();
+        void this.#reloadList();
         return;
       }
       this.#host.unexpected(error);

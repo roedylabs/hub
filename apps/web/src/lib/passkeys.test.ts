@@ -407,6 +407,63 @@ describe('Removing', () => {
     await Promise.all([a, b]);
     await vi.waitFor(() => expect(gets()).toBe(3));
     await vi.waitFor(() => expect(pk.list).toEqual([]));
+    // Only the passkeys are read again, apart from the page's other reads.
+    expect(calls.filter((c) => c.path === 'auth/me')).toHaveLength(1);
+  });
+
+  it('keeps a list set after its own read started', async () => {
+    const answers: (() => void)[] = [];
+    const later = (passkeys: Passkey[]) => () =>
+      new Promise<{ body: PasskeyList }>((resolve) => answers.push(() => resolve({ body: { passkeys } })));
+    const { pk } = await loaded(
+      {
+        'DELETE auth/passkeys/k1': [later([LAPTOP])],
+        'DELETE auth/passkeys/k2': [later([PIXEL])],
+        'DELETE auth/passkeys/k3': [{ body: { passkeys: [] } }],
+        // The read after the overlapping removals answers late, with what was there before the third removal.
+        'GET auth/passkeys': [
+          { body: { passkeys: [PIXEL, LAPTOP, key('k3')] } },
+          later([key('k3')]),
+          later([key('k3')]),
+        ],
+      },
+      NO_MFA,
+      [PIXEL, LAPTOP, key('k3')],
+    );
+    for (const id of ['k1', 'k2']) {
+      pk.cancelRemove();
+      pk.askRemove(id);
+      pk.setRmPw('Secret-123');
+      void pk.remove();
+    }
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]?.();
+    answers[1]?.();
+    await vi.waitFor(() => expect(answers).toHaveLength(4));
+    // Both reads still run; a removal that overlapped none sets the list meanwhile.
+    pk.askRemove('k3');
+    pk.setRmPw('Secret-123');
+    await pk.remove();
+    expect(pk.list).toEqual([]);
+    answers[2]?.();
+    answers[3]?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pk.list).toEqual([]);
+  });
+
+  it('says so when reading the list again fails', async () => {
+    const { pk } = await loaded(
+      {
+        'DELETE auth/passkeys/k1': [{ status: 404, body: { error: 'not_found' } }],
+        'GET auth/passkeys': [{ body: { passkeys: [PIXEL] } }, { status: 500, body: { error: 'internal' } }],
+      },
+      NO_MFA,
+    );
+    pk.askRemove('k1');
+    pk.setRmPw('Secret-123');
+    await pk.remove();
+    await vi.waitFor(() => expect(ui.toast?.error).toBe(true));
+    expect(pk.list).toEqual([PIXEL]);
   });
 
   it('sets the list from the answer of a change that overlapped none', async () => {
