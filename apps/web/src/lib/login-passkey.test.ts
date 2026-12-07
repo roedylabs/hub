@@ -129,6 +129,22 @@ describe('autofill in the email field', () => {
     flow.dispose();
   });
 
+  it('counts the challenge’s time from the request, so slow options do not delay the renewal', async () => {
+    vi.useFakeTimers();
+    stubSignIn();
+    const slow = () => new Promise<{ body: unknown }>((resolve) => setTimeout(() => resolve(options()), 10_000));
+    const { calls } = mockApi({ 'POST auth/passkey/options': [slow, options()] });
+    const flow = new LoginFlow(hooks());
+    flow.autofill(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // 30 s before the five minutes, counted from the request: 260 s after the slow answer.
+    await vi.advanceTimersByTimeAsync(300_000 - AUTOFILL_RENEW_MS - 10_000 - 1);
+    expect(optionsAsked(calls)).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(optionsAsked(calls)).toBe(2);
+    flow.dispose();
+  });
+
   it('stays off without a word when the options do not come', async () => {
     const browser = stubSignIn();
     const h = hooks();
@@ -359,6 +375,43 @@ describe('“Sign in with a passkey”', () => {
     flow.editPw('Safe-enough1');
     await flow.submit();
     expect(calls.filter((c) => c.path === 'auth/login')).toHaveLength(1);
+  });
+
+  it('sends the password of an address typed but not sent before another account’s passkey whose account did not load', async () => {
+    stubSignIn();
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce(false);
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options()],
+      'POST auth/passkey': [{ body: { status: 'ok', user: USER } }],
+      'POST auth/login': [{ body: { status: 'ok', user: { ...USER, email: 'erika@example.net' } } }],
+    });
+    const flow = new LoginFlow(h);
+    flow.editIdent('erika@example.net');
+    // The passkey is Max's: his session, but his account does not load.
+    await flow.signInWithPasskey();
+    flow.submitEmail();
+    flow.editPw('Safe-enough1');
+    await flow.submit();
+    expect(calls.filter((c) => c.path === 'auth/login')).toHaveLength(1);
+  });
+
+  it('loads the passkey’s account again for its own address, in any case, without the password', async () => {
+    stubSignIn();
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce(false);
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options()],
+      'POST auth/passkey': [{ body: { status: 'ok', user: USER } }],
+    });
+    const flow = new LoginFlow(h);
+    await flow.signInWithPasskey();
+    flow.editIdent('Max@Example.net');
+    flow.submitEmail();
+    flow.editPw('Safe-enough1');
+    await flow.submit();
+    expect(calls.filter((c) => c.path === 'auth/login')).toHaveLength(0);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
   });
 
   it('asks for a fresh passkey if the session has ended before the account loaded', async () => {

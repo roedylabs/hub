@@ -43,6 +43,10 @@ export type LoginRoute = { kind: 'login' } | { kind: 'forgot' } | { kind: 'newpw
 /** The fields of the screens, and the passkey's button (`pk`, on the email and the password step). */
 export type Field = 'id' | 'pw' | 'otp' | 'bc' | 'fg' | 'np' | 'np2' | 'pk';
 
+/** Two spellings of one address: the server compares them like `COLLATE NOCASE` (ASCII letters only). */
+const foldAscii = (s: string) => s.trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
+const sameAddress = (a: string, b: string) => foldAscii(a) === foldAscii(b);
+
 /** Steps of `/login/forgot` (`FG_VIEWS`) and from the link in the mail (`LINK_VIEWS`). */
 const FG_VIEWS: readonly View[] = ['forgot', 'sent'];
 const LINK_VIEWS: readonly View[] = ['newpw', 'pwdone', 'linkbad'];
@@ -216,6 +220,8 @@ export class LoginFlow {
    * instead of sending the password or the (already used) code once more.
    */
   private handoff = false;
+  /** The address of the account `handoff` belongs to: only "Sign in" for that address loads it again. */
+  private handoffAs = '';
   /** The step the required setup started from (the password, or a passkey on either step): "Back" returns there. */
   private setupFrom: 'email' | 'login' = 'login';
   /** Running request; a step change invalidates its response. */
@@ -411,8 +417,6 @@ export class LoginFlow {
   // ---- Step email ----
 
   editIdent(value: string): void {
-    // Another address no longer loads the session of the earlier one (`handoff`): it signs in afresh.
-    if (value !== this.ident) this.handoff = false;
     this.ident = value;
     this.idErr = null;
     this.pkNote = null;
@@ -465,12 +469,15 @@ export class LoginFlow {
 
   async submit(): Promise<void> {
     if (this.loading || this.pwLocked || this.pk !== 'idle') return;
-    if (this.handoff) {
+    if (this.handoff && sameAddress(this.ident, this.handoffAs)) {
       this.loading = true;
       this.pwNote = null;
       await this.finish();
       return;
     }
+    // A session of another account (a passkey picked for it, the address changed since) is not loaded for this one:
+    // its password signs in afresh.
+    this.handoff = false;
     this.pwErr = !this.pw ? 'required' : tooLong(this.pw) ? 'too_long' : null;
     this.expired = false;
     this.pwNote = null;
@@ -610,13 +617,15 @@ export class LoginFlow {
     const req = ++this.req;
     const path = kind === 'otp' ? 'auth/totp' : 'auth/recovery';
     try {
-      await api<{ status: 'ok'; user: SignedInUser }>('POST', path, { code: kind === 'otp' ? this.otp : this.bc });
+      const res = await api<{ status: 'ok'; user: SignedInUser }>('POST', path, {
+        code: kind === 'otp' ? this.otp : this.bc,
+      });
       if (req !== this.req) {
         // Step left meanwhile: do not leave a created session behind.
         this.hooks.signOut?.();
         return;
       }
-      await this.finish();
+      await this.finish(res.user);
     } catch (error) {
       if (req !== this.req) return;
       this.codeLoading = false;
@@ -928,12 +937,13 @@ export class LoginFlow {
   /**
    * Signed in: the step stays busy ("Signing in …", "Checking …") while account and settings load and the page
    * leaves for the home page or `next`. If that fails, the step is usable again with "Something went wrong".
+   * `user` is the account the server signed in (absent when its load is tried again).
    */
-  private async finish(): Promise<void> {
+  private async finish(user?: SignedInUser): Promise<void> {
     this.signingIn = true;
     this.handoff = false;
+    if (user) this.handoffAs = user.email;
     this.routeWhileSigningIn = null;
-    const ident = this.ident;
     const ok = (await this.hooks.signedIn?.()) ?? true;
     if (ok === true) return;
     const byPasskey = this.pk !== 'idle';
@@ -942,9 +952,8 @@ export class LoginFlow {
     this.codeLoading = false;
     this.pk = 'idle';
     // The session exists: trying again loads the account, it sends nothing again. A session that has already ended
-    // (`out`) is not tried again: the next attempt signs in afresh (a passkey with a new challenge), as after an
-    // address changed meanwhile (another account).
-    this.handoff = ok === false && this.ident === ident;
+    // (`out`) is not tried again: the next attempt signs in afresh (a passkey with a new challenge).
+    this.handoff = ok === false;
     if (byPasskey) this.pkNote = { kind: 'server' };
     else if (this.view === 'login') this.pwNote = { kind: 'server' };
     else this.codeNote = { kind: 'server' };
@@ -960,7 +969,7 @@ export class LoginFlow {
    */
   private async answered(res: LoginAnswer): Promise<void> {
     if (res.status === 'ok') {
-      await this.finish();
+      await this.finish(res.user);
       return;
     }
     this.loading = false;
@@ -1076,9 +1085,13 @@ export class LoginFlow {
       this.autofillCtl = null;
     };
     let options: PublicKeyCredentialRequestOptionsJSON;
+    // The challenge's five minutes start on the server, before its answer arrives: measured from the request, the
+    // renewal is never late.
+    let asked: number;
     try {
       if (!(await autofillSupported())) return end();
       if (!mine()) return;
+      asked = Date.now();
       options = await this.pkOptions(ctl.signal);
     } catch {
       return end();
@@ -1091,7 +1104,7 @@ export class LoginFlow {
         this.stopAutofill();
         void this.startAutofill();
       },
-      Math.max(AUTOFILL_RENEW_MS, (options.timeout ?? 300_000) - AUTOFILL_RENEW_MS),
+      Math.max(AUTOFILL_RENEW_MS, (options.timeout ?? 300_000) - AUTOFILL_RENEW_MS - (Date.now() - asked)),
     );
     const since = Date.now();
     let credential: CredentialJSON;
