@@ -317,6 +317,27 @@ describe('“Sign in with a passkey”', () => {
     expect(sent(calls)).toHaveLength(1);
   });
 
+  it('signs in afresh with another address after a passkey whose account did not load', async () => {
+    stubSignIn();
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce(false);
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options()],
+      'POST auth/passkey': [{ body: { status: 'ok', user: USER } }],
+      'POST auth/login': [{ body: { status: 'ok', user: USER } }],
+    });
+    const flow = new LoginFlow(h);
+    await flow.signInWithPasskey();
+    expect(flow.pkNoteText).toBe('Something went wrong. Please try again.');
+    // Another account: its password is sent, the passkey's session is not just loaded again.
+    flow.editIdent('erika@example.net');
+    flow.submitEmail();
+    flow.editPw('Safe-enough1');
+    await flow.submit();
+    expect(calls.filter((c) => c.path === 'auth/login')).toHaveLength(1);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
   it('asks for a fresh passkey if the session has ended before the account loaded', async () => {
     const browser = stubSignIn();
     const h = hooks();
@@ -394,10 +415,12 @@ describe('the setup the organization requires, after a passkey', () => {
       'POST auth/passkey': [{ body: { status: 'totp_setup_required' } }, { body: { status: 'totp_setup_required' } }],
     });
     const flow = new LoginFlow(hooks());
+    // A valid address typed but not sent with “Continue”: still the email step.
+    flow.editIdent('max@example.net');
     await flow.signInWithPasskey();
     flow.leaveSetup();
     expect(flow.view).toBe('email');
-    flow.editIdent('max@example.net');
+    expect(flow.ident).toBe('max@example.net');
     flow.submitEmail();
     await flow.signInWithPasskey();
     expect(flow.view).toBe('setup');

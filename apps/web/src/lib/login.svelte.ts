@@ -216,6 +216,8 @@ export class LoginFlow {
    * instead of sending the password or the (already used) code once more.
    */
   private handoff = false;
+  /** The step the required setup started from (the password, or a passkey on either step): "Back" returns there. */
+  private setupFrom: 'email' | 'login' = 'login';
   /** Running request; a step change invalidates its response. */
   private req = 0;
   /** The email step shows: its autofill request should run. */
@@ -409,6 +411,8 @@ export class LoginFlow {
   // ---- Step email ----
 
   editIdent(value: string): void {
+    // Another address no longer loads the session of the earlier one (`handoff`): it signs in afresh.
+    if (value !== this.ident) this.handoff = false;
     this.ident = value;
     this.idErr = null;
     this.pkNote = null;
@@ -642,21 +646,32 @@ export class LoginFlow {
   // ---- Required setup of an authenticator app ----
 
   /**
-   * "Back" on the setup's app step: the password step, address kept, password empty (after a passkey from an empty
-   * email field, the email step).
+   * "Back" on the setup's app step: the step it started from, address kept, password empty (the password step, or
+   * the email step after a passkey there).
    */
   leaveSetup(): void {
     if (this.view !== 'setup') return;
     this.req++;
-    this.toStart();
+    this.fromSetup();
   }
 
-  /** The setup's intermediate step ran out: the password again with "Sign-in expired" (or the email step, as above). */
+  /** The setup's intermediate step ran out: back as above, on the password step with "Sign-in expired". */
   setupExpired(): void {
     if (this.view !== 'setup') return;
     this.req++;
+    this.fromSetup();
     // The note belongs to the password step only.
-    this.expired = this.toStart() === 'login';
+    this.expired = this.setupFrom === 'login';
+  }
+
+  private fromSetup(): void {
+    if (this.setupFrom === 'login') {
+      this.toPassword();
+      return;
+    }
+    this.view = 'email';
+    this.pw = '';
+    this.hooks.focus?.('id');
   }
 
   /**
@@ -950,6 +965,7 @@ export class LoginFlow {
     this.pk = 'idle';
     if (res.status === 'totp_setup_required') {
       // The organization requires an app the account doesn't have yet: it is set up first (the step focuses).
+      this.setupFrom = this.view === 'email' ? 'email' : 'login';
       this.view = 'setup';
       this.pw = '';
       return;
@@ -1173,19 +1189,14 @@ export class LoginFlow {
     this.fgSrv = false;
     this.clearNp();
     this.npLoading = false;
-    this.toStart();
-  }
-
-  /** With an address the password step, otherwise the address; returns the step opened. */
-  private toStart(): 'login' | 'email' {
+    // With an address the password step, otherwise the address.
     if (isEmail(this.ident.trim())) {
       this.toPassword();
-      return 'login';
+    } else {
+      this.view = 'email';
+      this.pw = '';
+      this.hooks.focus?.('id');
     }
-    this.view = 'email';
-    this.pw = '';
-    this.hooks.focus?.('id');
-    return 'email';
   }
 
   /** `/login/forgot` directly (`openFgDirect`): field empty. */
