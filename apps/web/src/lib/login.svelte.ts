@@ -1097,15 +1097,21 @@ export class LoginFlow {
       return end();
     }
     if (!mine()) return;
+    // Renewed 30 s before the challenge expires (halfway for a short one). Options that came too late for that are
+    // not offered: a fresh request at once (it took long itself, so this does not spin).
+    const timeout = options.timeout ?? 300_000;
+    const renewIn = timeout - Math.min(AUTOFILL_RENEW_MS, timeout / 2) - (Date.now() - asked);
+    if (renewIn <= 0) {
+      end();
+      void this.startAutofill();
+      return;
+    }
     clearTimeout(this.autofillTimer);
-    this.autofillTimer = setTimeout(
-      () => {
-        if (!mine()) return;
-        this.stopAutofill();
-        void this.startAutofill();
-      },
-      Math.max(AUTOFILL_RENEW_MS, (options.timeout ?? 300_000) - AUTOFILL_RENEW_MS - (Date.now() - asked)),
-    );
+    this.autofillTimer = setTimeout(() => {
+      if (!mine()) return;
+      this.stopAutofill();
+      void this.startAutofill();
+    }, renewIn);
     const since = Date.now();
     let credential: CredentialJSON;
     try {
