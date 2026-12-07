@@ -91,7 +91,7 @@ use super::{
 };
 use crate::{
     app::AppState,
-    auth::{AdminUser, AuthUser, CurrentUser, recovery, session, session::Token, totp},
+    auth::{AdminUser, AnySession, AuthUser, CurrentUser, recovery, session, session::Token, totp},
     client_ip::ClientIp,
     db::{
         self,
@@ -997,7 +997,7 @@ async fn accept(
     State(state): State<AppState>,
     ip: ClientIp,
     headers: HeaderMap,
-    previous: Option<CurrentUser>,
+    AnySession(previous): AnySession,
     Path(token): Path<String>,
     JsonBody(body): JsonBody<AcceptBody>,
 ) -> Result<Response, ApiError> {

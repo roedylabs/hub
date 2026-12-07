@@ -297,8 +297,10 @@ Every forwarded request with a valid hub session carries exactly one
 `X-Roedy-Identity` header: a JWT (RFC 7519) in compact JWS serialization,
 signed with Ed25519.
 
-Requests without a session, with an expired or revoked session, or from a
-locked user carry **no** identity header. The hub never forwards a request of
+Requests without a session, with an expired or revoked session, with a
+session whose sign-in is not complete yet (see `codes_unconfirmed` in
+[`GET /api/v1/session`](#get-apiv1session)), or from a locked user carry
+**no** identity header. The hub never forwards a request of
 a signed-in user who has no access to the app ([§ 11](#11-access-and-roles));
 it answers 403 itself.
 
@@ -602,7 +604,18 @@ Only the endpoints listed here are part of the contract; other paths under
 
 ### `GET /api/v1/session`
 
-`200` while signed in, otherwise `401 {"error": "unauthorized"}`.
+`200` while signed in, otherwise `401 {"error": "unauthorized"}`. A session
+whose sign-in is not complete yet answers `401 {"error":
+"codes_unconfirmed"}`: the organization requires multi-factor
+authentication, the sign-in has just set up the account's authenticator app
+and shown its recovery codes, and the user has not confirmed yet that they
+kept them. Until then the session opens nothing – every endpoint that needs
+a signed-in user answers the same `401`, the app gets requests without
+identity ([§ 4.1](#41-the-header)) – and the hub's own sign-in page finishes
+or ends it (within 30 minutes). Signing out
+([§ 5.3](#53-signing-out)), a new sign-in and the hub's confirmation of the
+codes stay available; public endpoints answer as for a guest. Apps treat it like `unauthorized`: signed out, sign in at
+the hub.
 
 ```json
 {

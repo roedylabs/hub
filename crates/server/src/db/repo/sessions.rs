@@ -28,6 +28,10 @@ pub const MAX_USER_AGENT: usize = 512;
 /// At most this many sessions per user (a new one ends the least recently
 /// used ones beyond that, see [`trim`]).
 pub const MAX_PER_USER: u32 = 20;
+/// How long a session whose recovery codes are unconfirmed ([`restrict`])
+/// lasts: it is not extended, and Continue after the codes must come within
+/// this time (then [`confirm_codes`] makes it a full session).
+pub const CODES_WINDOW: &str = "+30 minutes";
 
 fn idle_modifier() -> String {
     format!("+{} seconds", IDLE.as_secs())
@@ -75,7 +79,7 @@ pub fn authenticate(
         .query_row(
             "SELECT s.id, s.last_seen_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2), \
                     u.id, u.email, u.display_name, u.role, s.persistent, \
-                    CAST(strftime('%s', s.auth_time) AS INTEGER) \
+                    CAST(strftime('%s', s.auth_time) AS INTEGER), s.codes_pending \
              FROM sessions s JOIN users u ON u.id = s.user_id \
              WHERE s.token_hash = ?1 \
                AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
@@ -86,6 +90,7 @@ pub fn authenticate(
                 Ok((
                     row.get::<_, bool>(1)?,
                     row.get::<_, bool>(6)?,
+                    row.get::<_, Option<String>>(8)?,
                     AuthUser {
                         session_id: row.get(0)?,
                         id: row.get(2)?,
@@ -98,10 +103,12 @@ pub fn authenticate(
             },
         )
         .optional()?;
-    let Some((stale, persistent, user)) = found else {
+    let Some((stale, persistent, codes_pending, user)) = found else {
         return Ok(None);
     };
+    // A session with unconfirmed recovery codes is not extended.
     let touched = stale
+        && codes_pending.is_none()
         && touch(conn, &user)
             .inspect_err(|error| tracing::warn!(%error, "session not extended"))
             .is_ok();
@@ -109,6 +116,7 @@ pub fn authenticate(
         user,
         touched,
         persistent,
+        codes_pending,
     }))
 }
 
@@ -117,6 +125,9 @@ pub struct Authenticated {
     pub touched: bool,
     /// "Stay signed in": the renewed cookie keeps its kind.
     pub persistent: bool,
+    /// The authenticator app whose recovery codes the session waits to have
+    /// confirmed ([`restrict`]); `None`: a full session.
+    pub codes_pending: Option<String>,
 }
 
 /// Session and user together, so that not just one of them takes effect.
@@ -138,21 +149,65 @@ fn touch(conn: &Connection, user: &AuthUser) -> rusqlite::Result<()> {
 /// A fresh sign-in in an existing session (`/login?reauth=1`): sets
 /// `auth_time` to now and returns it in Unix seconds; `None` if the session
 /// of the user no longer exists. The session keeps its ID, so the apps keep
-/// what they bound to it.
+/// what they bound to it. It is a full session afterwards, also one whose
+/// recovery codes were unconfirmed ([`restrict`] again for a sign-in that
+/// shows new ones).
 pub fn reauthenticate(
     conn: &Connection,
     user_id: &str,
     session_id: &str,
 ) -> rusqlite::Result<Option<i64>> {
     conn.query_row(
-        "UPDATE sessions SET auth_time = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+        "UPDATE sessions SET auth_time = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
+                             codes_pending = NULL, \
+                             expires_at = max(expires_at, \
+                                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?3)) \
          WHERE id = ?1 AND user_id = ?2 \
            AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
          RETURNING CAST(strftime('%s', auth_time) AS INTEGER)",
-        (session_id, user_id),
+        (session_id, user_id, idle_modifier()),
         |row| row.get(0),
     )
     .optional()
+}
+
+/// The sign-in's required setup answered the recovery codes of the
+/// authenticator app `device_id`: until the user confirms them
+/// ([`confirm_codes`]) the session opens nothing else (`auth::extract`, the
+/// gateway) and ends after [`CODES_WINDOW`] without being extended.
+pub fn restrict(conn: &Connection, session_id: &str, device_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE sessions SET codes_pending = ?2, \
+                             expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?3) \
+         WHERE id = ?1",
+        (session_id, device_id, CODES_WINDOW),
+    )?;
+    Ok(())
+}
+
+/// Continue after the recovery codes of the app `device_id`: the session
+/// becomes a full one (and lasts as one). Bound to the setup that showed
+/// them: `false` if the session waits for another app's codes, has ended, or
+/// the app is not the user's. A full session of the user who owns the app
+/// counts as confirmed already (the same request again after a lost answer).
+pub fn confirm_codes(
+    conn: &Connection,
+    user_id: &str,
+    session_id: &str,
+    device_id: &str,
+) -> rusqlite::Result<bool> {
+    let changed = conn.execute(
+        "UPDATE sessions SET codes_pending = NULL, \
+                             last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), \
+                             expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?4) \
+         WHERE id = ?1 AND user_id = ?2 \
+           AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+           AND (codes_pending IS NULL OR codes_pending = ?3) \
+           AND EXISTS (SELECT 1 FROM totp_devices \
+                       WHERE id = ?3 AND user_id = ?2 AND confirmed_at IS NOT NULL)",
+        (session_id, user_id, device_id, idle_modifier()),
+    )?;
+    Ok(changed == 1)
 }
 
 /// At most `max` bytes, cut at a character boundary.
@@ -213,8 +268,9 @@ pub fn is_valid(conn: &Connection, user_id: &str, session_id: &str) -> rusqlite:
     )
 }
 
-/// The sessions among `ids` that are still valid: not expired, their user
-/// active (as [`authenticate`] checks).
+/// The sessions among `ids` that still open the apps: not expired, their
+/// user active (as [`authenticate`] checks), not waiting for their recovery
+/// codes ([`restrict`]; the gateway forwards those without identity).
 pub fn valid_among(
     conn: &Connection,
     ids: &[String],
@@ -224,7 +280,8 @@ pub fn valid_among(
         "SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.id IN (SELECT value FROM json_each(?1)) \
            AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
-           AND u.status = 'active'",
+           AND u.status = 'active' \
+           AND s.codes_pending IS NULL",
     )?
     .query_map([ids], |row| row.get(0))?
     .collect()
@@ -383,6 +440,37 @@ mod tests {
             &id,
         );
         assert!(authenticate(&conn, &hash).unwrap().is_none());
+    }
+
+    #[test]
+    fn restricted_sessions_wait_for_their_codes() {
+        let conn = conn();
+        let user = add(&conn, "max@example.com", Role::User);
+        let (hash, id) = token_hash(&conn, &user);
+        let ids = [id.clone()];
+        restrict(&conn, &id, "app").unwrap();
+        let found = authenticate(&conn, &hash).unwrap().unwrap();
+        assert_eq!(found.codes_pending.as_deref(), Some("app"));
+        assert!(valid_among(&conn, &ids).unwrap().is_empty());
+        assert!(is_valid(&conn, &user, &id).unwrap(), "it still exists");
+        // Another app's codes, or an app that is not the user's: no.
+        assert!(!confirm_codes(&conn, &user, &id, "other").unwrap());
+        set(
+            &conn,
+            "INSERT INTO totp_devices (id, user_id, name, secret_enc, confirmed_at) \
+             SELECT 'app', id, 'Phone', x'00', '2026-01-01T00:00:00.000Z' FROM users \
+             WHERE id = ?1",
+            &user,
+        );
+        assert!(confirm_codes(&conn, &user, &id, "app").unwrap());
+        assert!(
+            authenticate(&conn, &hash)
+                .unwrap()
+                .unwrap()
+                .codes_pending
+                .is_none()
+        );
+        assert_eq!(valid_among(&conn, &ids).unwrap().len(), 1);
     }
 
     #[test]

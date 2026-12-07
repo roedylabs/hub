@@ -3,7 +3,6 @@
 // codes box) are tested with the setup (`#lib/setup.test.ts`); the screens in `#lib/components/LoginPage.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupFrame } from '#lib/components/setup/frame.ts';
-import { clearCodesPending } from '#lib/codes-pending.ts';
 import { MfaSetupFlow, SESSION_PREFIX, type MfaSetupHooks } from '#lib/mfa-setup.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 
@@ -14,15 +13,12 @@ const USER = { id: '01J', email: 'max@example.net', display_name: 'Max Example',
 
 const setup = 'POST auth/totp/setup';
 const verify = 'POST auth/totp/setup/verify';
+const confirm = 'POST auth/totp/setup/confirm';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
-  localStorage.clear();
 });
-
-/** Mark of recovery codes shown and not yet confirmed (`#lib/codes-pending.ts`). */
-const pending = () => localStorage.getItem('roedy.hub.mfa.pending');
 
 function hooks() {
   return {
@@ -48,9 +44,15 @@ async function started(routes: Parameters<typeof mockApi>[0] = {}, h = hooks()) 
   return { flow, h, ...api };
 }
 
-/** The recovery codes' step. */
-async function atCodes(h = hooks()) {
-  const ctx = await started({ [verify]: [{ body: { status: 'ok', user: USER, recovery_codes: CODES } }] }, h);
+/** The recovery codes' step; `confirmed`: the answers of the confirmation (Continue). */
+async function atCodes(
+  h = hooks(),
+  confirmed: Parameters<typeof mockApi>[0][string] = [{ status: 204 }, { status: 204 }],
+) {
+  const ctx = await started(
+    { [verify]: [{ body: { status: 'ok', user: USER, recovery_codes: CODES } }], [confirm]: confirmed },
+    h,
+  );
   ctx.flow.edit('app', 'iPhone');
   ctx.flow.editOtp('123456');
   await vi.waitFor(() => expect(ctx.flow.step).toBe(5));
@@ -84,8 +86,6 @@ describe('MfaSetupFlow', () => {
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([setup, verify]);
     expect(calls[1]?.body).toEqual({ id: 'k1', name: 'iPhone', code: '123456' });
     expect(h.signOut).not.toHaveBeenCalled();
-    // Until Continue, a reload or a new tab signs out first.
-    expect(pending()).toMatch(/^shown:\d+$/);
     expect(flow.codes).toEqual(CODES);
     expect(h.entered).toHaveBeenLastCalledWith(5, 'heading');
     // The app's name stays in this tab.
@@ -111,63 +111,6 @@ describe('MfaSetupFlow', () => {
     expect(new MfaSetupFlow(hooks(), 'max@example.net').email).toBe('max@example.net');
   });
 
-  it('marks the codes as unconfirmed before the check; a refused code drops the mark, no answer keeps it', async () => {
-    const reply = Promise.withResolvers<{ status: number; body: unknown }>();
-    const { flow } = await started({
-      [verify]: [() => reply.promise, () => Promise.reject(new TypeError('Failed to fetch'))],
-    });
-    flow.edit('app', 'iPhone');
-    flow.editOtp('111111');
-    // The cookie may come with an answer that breaks off: marked while the check runs.
-    await vi.waitFor(() => expect(flow.loading).toBe(true));
-    expect(pending()).toMatch(/^checking:\d+$/);
-    reply.resolve({ status: 422, body: { error: 'invalid_code', remaining: 4 } });
-    await vi.waitFor(() => expect(flow.otpErr).toBe('invalid'));
-    expect(pending()).toBeNull();
-
-    flow.editOtp('222222');
-    await vi.waitFor(() => expect(flow.loading).toBe(false));
-    // The check is over and its session may exist: marked anew, also if another tab cleared the storage meanwhile.
-    expect(pending()).toMatch(/^shown:\d+$/);
-  });
-
-  it('leaves another tab’s unconfirmed codes marked when its own code is refused', async () => {
-    const { flow } = await started({ [verify]: [{ status: 422, body: { error: 'login_expired' } }] });
-    // Another tab's check took the shared intermediate step first and shows its codes.
-    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
-    flow.edit('app', 'iPhone');
-    flow.editOtp('123456');
-    await vi.waitFor(() => expect(flow.loading).toBe(false));
-    expect(pending()).toBe('shown');
-  });
-
-  it('does not bring back a mark that Continue in another tab cleared meanwhile', async () => {
-    const reply = Promise.withResolvers<{ status: number; body: unknown }>();
-    const { flow } = await started({ [verify]: [() => reply.promise] });
-    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
-    flow.edit('app', 'iPhone');
-    flow.editOtp('123456');
-    await vi.waitFor(() => expect(flow.loading).toBe(true));
-    // The other tab chooses Continue: its codes are confirmed and the mark goes.
-    clearCodesPending();
-    reply.resolve({ status: 422, body: { error: 'login_expired' } });
-    await vi.waitFor(() => expect(flow.loading).toBe(false));
-    expect(pending()).toBeNull();
-  });
-
-  it('marks the codes as shown once the session is there, also after the mark was dropped meanwhile', async () => {
-    const reply = Promise.withResolvers<{ body: unknown }>();
-    const { flow } = await started({ [verify]: [() => reply.promise] });
-    flow.edit('app', 'iPhone');
-    flow.editOtp('123456');
-    await vi.waitFor(() => expect(flow.loading).toBe(true));
-    // A check longer than its mark is fresh: another tab starting now finds no session yet and drops it.
-    clearCodesPending();
-    reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
-    await vi.waitFor(() => expect(flow.step).toBe(5));
-    expect(pending()).toMatch(/^shown:\d+$/);
-  });
-
   it('signs out again when the app is confirmed after the sign-in was left', async () => {
     const reply = Promise.withResolvers<{ body: unknown }>();
     const { flow, h } = await started({ [verify]: [() => reply.promise] });
@@ -177,8 +120,6 @@ describe('MfaSetupFlow', () => {
     flow.dispose();
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
     await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
-    // The mark stays until the sign-out is sure: the next start ends the session or finds none.
-    expect(pending()).toMatch(/^shown:\d+$/);
     expect(flow.step).toBe(4);
     expect(flow.codes).toEqual([]);
   });
@@ -207,7 +148,6 @@ describe('MfaSetupFlow', () => {
     expect(h.expired).toHaveBeenCalledOnce();
     expect(h.error).not.toHaveBeenCalled();
     expect([flow.loading, flow.codes]).toEqual([false, []]);
-    expect(pending()).toBeNull();
     // Leaving now signs nothing out: the session is gone already.
     flow.dispose();
     expect(h.signOut).not.toHaveBeenCalled();
@@ -297,7 +237,7 @@ describe('MfaSetupFlow', () => {
     flow.submitCodes();
     expect(flow.loading).toBe(true);
     expect(flow.copy.finishing()).toBe('Signing in …');
-    expect(h.signedIn).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(h.signedIn).toHaveBeenCalledOnce());
     done(true);
     await vi.waitFor(() => expect(sessionStorage.getItem(`${SESSION_PREFIX}app`)).toBeNull());
   });
@@ -313,5 +253,66 @@ describe('MfaSetupFlow', () => {
     expect(h.error).toHaveBeenCalledWith('Something went wrong. Please try again.');
     flow.submitCodes();
     await vi.waitFor(() => expect(h.signedIn).toHaveBeenCalledTimes(2));
+  });
+
+  it('confirms the codes for the app the step set up before the account loads', async () => {
+    const h = hooks();
+    const { flow, calls } = await atCodes(h);
+    flow.toggleSaved();
+    await flow.finish();
+    expect(calls.filter((c) => c.path === 'auth/totp/setup/confirm').map((c) => c.body)).toEqual([{ id: 'k1' }]);
+    expect(h.signedIn).toHaveBeenCalledOnce();
+  });
+
+  it('goes back to the password when the session no longer waits for these codes', async () => {
+    for (const answer of [
+      { status: 422, body: { error: 'login_expired' } },
+      { status: 401, body: { error: 'unauthorized' } },
+    ]) {
+      const h = hooks();
+      const { flow } = await atCodes(h, [answer]);
+      flow.toggleSaved();
+      await flow.finish();
+      expect(h.expired).toHaveBeenCalledOnce();
+      expect(h.signedIn).not.toHaveBeenCalled();
+      expect([flow.loading, flow.codes]).toEqual([false, []]);
+    }
+  });
+
+  it('shows "No connection" when the confirmation gets no answer and stays on the codes', async () => {
+    const h = hooks();
+    const { flow } = await atCodes(h, [() => Promise.reject(new TypeError('Failed to fetch')), { status: 204 }]);
+    flow.toggleSaved();
+    await flow.finish();
+    expect(h.offline).toHaveBeenCalledOnce();
+    expect(h.error).not.toHaveBeenCalled();
+    expect([flow.loading, flow.step]).toEqual([false, 5]);
+    await flow.finish();
+    expect(h.signedIn).toHaveBeenCalledOnce();
+  });
+
+  it('does not load the account when the sign-in was left while the confirmation ran; it signs out', async () => {
+    const h = hooks();
+    const reply = Promise.withResolvers<{ status: number }>();
+    const { flow } = await atCodes(h, [() => reply.promise]);
+    flow.toggleSaved();
+    const finishing = flow.finish();
+    // "Forgot password?" meanwhile: the sign-in leaves this step, which ends the flow.
+    flow.dispose();
+    expect(h.signOut).not.toHaveBeenCalled();
+    reply.resolve({ status: 204 });
+    await finishing;
+    expect(h.signedIn).not.toHaveBeenCalled();
+    expect(h.signOut).toHaveBeenCalledOnce();
+  });
+
+  it('stays on the codes with the error toast when the confirmation fails', async () => {
+    const h = hooks();
+    const { flow } = await atCodes(h, [{ status: 500, body: { error: 'internal' } }]);
+    flow.toggleSaved();
+    await flow.finish();
+    expect(h.error).toHaveBeenCalledWith('Something went wrong. Please try again.');
+    expect(h.signedIn).not.toHaveBeenCalled();
+    expect(flow.step).toBe(5);
   });
 });

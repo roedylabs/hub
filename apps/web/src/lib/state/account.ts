@@ -15,7 +15,6 @@ import { session } from '#lib/state/session.svelte.ts';
 import { forgetRecent } from '#lib/search.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
-import { confirmCodes } from '#lib/codes-pending.ts';
 
 /**
  * After a new session (sign-in, invitation accepted, setup): first the settings (the account's theme), then the
@@ -30,7 +29,6 @@ export async function loadSignedIn(): Promise<boolean> {
  * meantime), `failed` the account did not load (no answer, server error), so trying again may help.
  */
 export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
-  const since = Date.now();
   try {
     await prefs.load();
   } catch {
@@ -41,11 +39,6 @@ export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
   } catch {
     return 'failed';
   }
-  if (!session.authed) return 'out';
-  // Signed in for good (also Continue after the required setup's recovery codes): no session left to end. Waits for
-  // a check running in another tab (at most its timeout).
-  await confirmCodes(since);
-  // The session may have ended while waiting (another tab signed out).
   if (!session.authed) return 'out';
   session.announce();
   if (session.user) push.resume(session.user.id).catch(() => {});

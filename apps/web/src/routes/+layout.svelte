@@ -108,7 +108,6 @@
   import { guest } from '#lib/state/guest.svelte.ts';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { hubSearch } from '#lib/state/search.svelte.ts';
-  import { codesPending, endUnconfirmedSetup } from '#lib/codes-pending.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -117,14 +116,11 @@
 
   /**
    * Session, then the account's settings (theme, language); without them the defaults apply. A browser with push
-   * registers again for this session (`push.resume`). Before it, a required setup left with its recovery codes
-   * unconfirmed ends its session (`#lib/codes-pending.ts`).
+   * registers again for this session (`push.resume`). A session whose recovery codes the required setup showed and
+   * Continue has not confirmed counts as signed out (the server answers 401 `codes_unconfirmed`).
    */
   async function start(): Promise<void> {
-    // The sign-out failed, or another tab shows its recovery codes meanwhile: that session does not open the hub here
-    // (signing in again clears the mark).
-    const unconfirmed = await endUnconfirmedSetup();
-    await session.load(undefined, () => unconfirmed || codesPending());
+    await session.load();
     if (session.authed) await prefs.load().catch(() => {});
     if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
   }

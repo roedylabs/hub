@@ -107,7 +107,14 @@ CREATE TABLE sessions (
     -- Last full sign-in (password and second factor) in this session: at
     -- sign-in and on re-authentication (`/login?reauth=1`). The apps receive
     -- it as the `auth_time` claim (docs/app-contract.md › Identity).
-    auth_time    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    auth_time    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- The sign-in's required setup showed the recovery codes of this
+    -- authenticator app (`totp_devices.id`, no foreign key: the session stays
+    -- restricted even if the app goes) and the user has not confirmed them
+    -- yet: the session opens nothing but `GET session` (401
+    -- `codes_unconfirmed`), sign-out and the confirmation, and it expires
+    -- without being extended (`sessions::CODES_WINDOW`). NULL: a full session.
+    codes_pending TEXT
 ) STRICT;
 
 CREATE INDEX sessions_user ON sessions (user_id);

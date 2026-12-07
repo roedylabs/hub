@@ -758,6 +758,7 @@ describe('page required setup', () => {
   it('adds the app, shows the recovery codes without Back and opens the hub', async () => {
     const view = await atSetup({
       'POST auth/totp/setup/verify': [{ body: { status: 'ok', user: ME, recovery_codes: CODES } }],
+      'POST auth/totp/setup/confirm': [{ status: 204 }],
       'GET settings': [{ body: { version: 1, settings: RESET0 } }],
       'GET session': [{ body: SESSION }],
     });
@@ -773,8 +774,6 @@ describe('page required setup', () => {
     expect(view.getByRole('img', { name: 'Step 3 of 3' })).toBeInTheDocument();
     expect(view.getByText(CODES[0]!)).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Back' })).toBeNull();
-    // Until Continue, a reload or a new tab signs out first.
-    expect(localStorage.getItem('roedy.hub.mfa.pending')).toMatch(/^shown:\d+$/);
 
     await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
     expect(await view.findByText('Confirm that you’ve saved the codes.')).toBeInTheDocument();
@@ -783,7 +782,10 @@ describe('page required setup', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
     await vi.waitFor(() => expect(session.user?.id).toBe('01J'));
     expect(view.getByRole('button', { name: 'Signing in …' })).toHaveAttribute('aria-busy', 'true');
-    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBeNull();
+    // Continue confirmed the codes for the app the step set up, before the account loaded.
+    const paths = view.calls.map((c) => `${c.method} ${c.path}`);
+    expect(paths.indexOf('POST auth/totp/setup/confirm')).toBeLessThan(paths.lastIndexOf('GET session'));
+    expect(view.calls.find((c) => c.path === 'auth/totp/setup/confirm')?.body).toEqual({ id: 'k1' });
   });
 
   it('returns to the password with "Sign-in expired" when the intermediate step ran out', async () => {
