@@ -268,8 +268,9 @@ pub fn is_valid(conn: &Connection, user_id: &str, session_id: &str) -> rusqlite:
     )
 }
 
-/// The sessions among `ids` that are still valid: not expired, their user
-/// active (as [`authenticate`] checks).
+/// The sessions among `ids` that still open the apps: not expired, their
+/// user active (as [`authenticate`] checks), not waiting for their recovery
+/// codes ([`restrict`]; the gateway forwards those without identity).
 pub fn valid_among(
     conn: &Connection,
     ids: &[String],
@@ -279,7 +280,8 @@ pub fn valid_among(
         "SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.id IN (SELECT value FROM json_each(?1)) \
            AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
-           AND u.status = 'active'",
+           AND u.status = 'active' \
+           AND s.codes_pending IS NULL",
     )?
     .query_map([ids], |row| row.get(0))?
     .collect()
@@ -438,6 +440,37 @@ mod tests {
             &id,
         );
         assert!(authenticate(&conn, &hash).unwrap().is_none());
+    }
+
+    #[test]
+    fn restricted_sessions_wait_for_their_codes() {
+        let conn = conn();
+        let user = add(&conn, "max@example.com", Role::User);
+        let (hash, id) = token_hash(&conn, &user);
+        let ids = [id.clone()];
+        restrict(&conn, &id, "app").unwrap();
+        let found = authenticate(&conn, &hash).unwrap().unwrap();
+        assert_eq!(found.codes_pending.as_deref(), Some("app"));
+        assert!(valid_among(&conn, &ids).unwrap().is_empty());
+        assert!(is_valid(&conn, &user, &id).unwrap(), "it still exists");
+        // Another app's codes, or an app that is not the user's: no.
+        assert!(!confirm_codes(&conn, &user, &id, "other").unwrap());
+        set(
+            &conn,
+            "INSERT INTO totp_devices (id, user_id, name, secret_enc, confirmed_at) \
+             SELECT 'app', id, 'Phone', x'00', '2026-01-01T00:00:00.000Z' FROM users \
+             WHERE id = ?1",
+            &user,
+        );
+        assert!(confirm_codes(&conn, &user, &id, "app").unwrap());
+        assert!(
+            authenticate(&conn, &hash)
+                .unwrap()
+                .unwrap()
+                .codes_pending
+                .is_none()
+        );
+        assert_eq!(valid_among(&conn, &ids).unwrap().len(), 1);
     }
 
     #[test]
