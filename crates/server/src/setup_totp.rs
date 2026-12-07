@@ -135,12 +135,16 @@ pub enum Confirm {
 
 /// Marks the enrollment `id` as confirmed with a code of time step `step`
 /// under the app's `name` (in the caller's transaction). Like the devices'
-/// `last_step`, every time step counts only once. A later confirmation of the
-/// same enrollment renames the app.
+/// `last_step`, every time step counts only once; the same confirmation
+/// again (same time step and name, its answer got lost) is `Done` without a
+/// change. A later confirmation of the same enrollment renames the app.
 pub fn confirm(conn: &Connection, id: &str, step: u64, name: &str) -> anyhow::Result<Confirm> {
     let Some(mut pending) = get(conn)?.filter(|pending| pending.id == id) else {
         return Ok(Confirm::Gone);
     };
+    if pending.step == Some(step) && pending.name.as_deref() == Some(name) {
+        return Ok(Confirm::Done);
+    }
     if pending.step.is_some_and(|last| step <= last) {
         return Ok(Confirm::Used);
     }
@@ -264,6 +268,12 @@ mod tests {
             );
         }
         assert_eq!(get(&conn).unwrap().unwrap().name.as_deref(), Some("iPhone"));
+        // The same confirmation again (its answer got lost): no change.
+        assert_eq!(
+            confirm(&conn, &pending.id, 100, "iPhone").unwrap(),
+            Confirm::Done
+        );
+        assert_eq!(get(&conn).unwrap().unwrap().step, Some(100));
         // A later confirmation renames the app.
         assert_eq!(
             confirm(&conn, &pending.id, 101, "Pixel").unwrap(),

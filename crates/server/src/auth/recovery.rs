@@ -94,6 +94,16 @@ pub fn store(conn: &Connection, user_id: &str, codes: &[String]) -> anyhow::Resu
     Ok(())
 }
 
+/// Whether `codes` are still exactly the user's set, all unused (an answer
+/// of the sign-in's setup step is sent again only then).
+pub fn is_current(conn: &Connection, user_id: &str, codes: &[String]) -> anyhow::Result<bool> {
+    let hashes: Vec<[u8; 32]> = codes
+        .iter()
+        .map(|code| hash(user_id, &code.replace('-', "")))
+        .collect();
+    Ok(recovery_codes::is_set(conn, user_id, &hashes)?)
+}
+
 /// Creates a new set and replaces the previous one (in the caller's
 /// transaction). The codes exist only in this return value (shown
 /// "once").
