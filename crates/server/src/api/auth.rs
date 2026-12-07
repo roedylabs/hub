@@ -28,7 +28,11 @@
 //!   (`{id, name?, code}`) adds the app, creates the recovery codes and
 //!   signs in – the response carries them once (`recovery_codes`). A wrong
 //!   code counts like one of the second step; without the key 422
-//!   `totp_required`; an invalid name 422 with its field error.
+//!   `totp_required`; an invalid name 422 with its field error. If that
+//!   response got lost, the same request again (same `id` and `code`, with
+//!   the step's cookie or the new session's) gets the same answer for five
+//!   minutes, while the codes are still the account's: no new codes, no new
+//!   session (`auth::challenge`, [`Replay`]).
 //! - `POST auth/logout` ends the session (docs/app-contract.md › Signing
 //!   out).
 //!
@@ -72,7 +76,7 @@ use crate::{
     app::AppState,
     auth::{
         AuthUser, CurrentUser,
-        challenge::{self, Challenge, Claim, Ticket},
+        challenge::{self, Challenge, Claim, Replay, Ticket},
         device::Device,
         policy,
         recovery::{self, Redeem},
@@ -580,6 +584,20 @@ async fn sign_in(
             ticket.as_ref(),
             worker.instance.maintenance_on(),
         )?;
+        // The setup step's answer, for the same request again if it gets
+        // lost; right after the commit, before the ticket lets a waiting
+        // repeat look.
+        if let (Started::Done(user, cookie, Some(codes)), Some(ticket), Method::Setup(setup)) =
+            (&started, &ticket, &method)
+        {
+            let proof = challenge::proof(&setup.device_id, &setup.code);
+            ticket.keep(Replay::new(
+                user.clone(),
+                cookie.clone(),
+                codes.clone(),
+                proof,
+            ));
+        }
         // Right after the commit, even if the request is gone by now.
         outbox.send(&worker);
         // The intermediate step comes into being in the same job as the
@@ -1159,7 +1177,8 @@ struct SetupBody {
 /// The setup step's confirmation: the code from the new app adds it and
 /// signs in, with the recovery codes in the response. The code is checked
 /// against the key first and counts like one of the second step; adding the
-/// app happens with the session ([`start_session`]).
+/// app happens with the session ([`start_session`]). The same request again
+/// after a lost answer gets that answer once more ([`replayed`]).
 async fn setup_verify(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -1171,6 +1190,9 @@ async fn setup_verify(
     let name = super::mfa::check_name(&mut errors, body.name.as_deref());
     if !errors.is_empty() {
         return Err(errors.into_error());
+    }
+    if let Some(response) = replayed(&state, &headers, previous.as_ref(), &body).await? {
+        return Ok(response);
     }
     let claimed = claim(&state, &headers, true).await?;
     let code = totp::compact(&body.code);
@@ -1209,6 +1231,42 @@ async fn setup_verify(
             Err(wrong_code(&state, ip, &claimed.1.id))
         }
     }
+}
+
+/// The kept answer of the setup step when this is the same request again
+/// (`auth::challenge::Challenges::replay`), while its session still exists
+/// (not signed out, revoked, locked or trimmed) and its recovery codes are
+/// still the account's (not replaced or used since). `None`: the usual way.
+async fn replayed(
+    state: &AppState,
+    headers: &HeaderMap,
+    previous: Option<&CurrentUser>,
+    body: &SetupBody,
+) -> Result<Option<Response>, ApiError> {
+    let proof = challenge::proof(&body.id, &totp::compact(&body.code));
+    let session_id = previous.map(|CurrentUser(user)| user.session_id.as_str());
+    let Some(replay) = state.challenges.replay(headers, session_id, proof).await else {
+        return Ok(None);
+    };
+    let (user_id, session_id, codes) = (
+        replay.user.id.clone(),
+        replay.user.session_id.clone(),
+        replay.codes.clone(),
+    );
+    let current = db::call(&state.db, move |conn| {
+        Ok(sessions::is_valid(conn, &user_id, &session_id)?
+            && recovery::is_current(conn, &user_id, &codes)?)
+    })
+    .await?;
+    if !current {
+        return Ok(None);
+    }
+    tracing::info!(user = %replay.user.id, "setup answer sent again");
+    Ok(Some(signed_in(
+        &replay.user,
+        Some(replay.codes),
+        replay.cookie.into_iter().chain([challenge::clear_cookie()]),
+    )))
 }
 
 /// `Clear-Site-Data` of the sign-out: cache and storage of the whole origin,

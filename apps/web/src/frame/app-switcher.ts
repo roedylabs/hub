@@ -8,8 +8,8 @@
  * <roedy-app-switcher></roedy-app-switcher>
  * ```
  *
- * A button with the apps the signed-in user can open (`GET /api/v1/apps`),
- * the current one marked, and the links into the hub (home page, account,
+ * A button with the apps the signed-in user can open (`GET /api/v1/apps`) –
+ * of an app with entries, its entries in its place – the current one marked, and the links into the hub (home page, account,
  * administration for administrators; `GET /api/v1/session`). Plain DOM in a
  * shadow root without dependencies, with a constructed style sheet and no
  * inline script or style, so that it works under an app's strict CSP
@@ -22,7 +22,8 @@
  * focus to the button, Tab or a click outside closes it.
  *
  * Attributes: `current` (slug of the current app, default: first segment of
- * the path), `theme` (`light`, `dark`; default: the system's), `lang`
+ * the path; of an app with entries the entry whose address is the longest
+ * start of the page's path is marked, else its first), `theme` (`light`, `dark`; default: the system's), `lang`
  * (default: the closest `lang` in the page, then the browser's language),
  * `align` (`end` (default) or `start`: which edge of the button the menu
  * lines up with). Property `open`, methods `close()` and `refresh()`, event
@@ -49,6 +50,18 @@ export interface HubApp {
   url: string;
   icon: string;
   status: string;
+  /** What the menu shows in the app's place, never empty: its entries, or one made of the app itself (`id` `null`). */
+  entries: HubEntry[];
+}
+
+/** An entry of an app (`entries` of `GET /api/v1/apps`). */
+export interface HubEntry {
+  /** `null`: the app itself. */
+  id: string | null;
+  name: string;
+  description: string;
+  url: string;
+  icon: string;
 }
 
 /** The hub's links of `GET /api/v1/session` (`hub`). */
@@ -81,25 +94,71 @@ function localPath(value: unknown): string | null {
     : null;
 }
 
-/** The apps of a `GET /api/v1/apps` body; entries without the needed fields are left out. */
+/** Name, description, address and icon of an app or an entry; `null` without the needed fields. */
+function parseShown(item: Record<string, unknown> | null): Omit<HubEntry, 'id'> | null {
+  const url = localPath(item?.url);
+  const iconUrl = localPath(item?.icon);
+  if (typeof item?.name !== 'string' || !url || !iconUrl) return null;
+  return {
+    name: item.name,
+    description: typeof item.description === 'string' ? item.description : '',
+    url,
+    icon: iconUrl,
+  };
+}
+
+/**
+ * The apps of a `GET /api/v1/apps` body; apps and entries without the needed fields are left out, and an app
+ * without (valid) entries is shown as itself.
+ */
 export function parseApps(body: unknown): HubApp[] | null {
   const list = (body as { apps?: unknown } | null)?.apps;
   if (!Array.isArray(list)) return null;
-  return list.flatMap((entry: Record<string, unknown> | null) => {
-    const url = localPath(entry?.url);
-    const iconUrl = localPath(entry?.icon);
-    if (typeof entry?.slug !== 'string' || typeof entry.name !== 'string' || !url || !iconUrl) return [];
+  return list.flatMap((item: Record<string, unknown> | null) => {
+    const shown = parseShown(item);
+    if (typeof item?.slug !== 'string' || !shown) return [];
+    const raw: unknown[] = Array.isArray(item.entries) ? item.entries : [];
+    const entries = raw.flatMap((e) => {
+      const entry = e as Record<string, unknown> | null;
+      const parsed = parseShown(entry);
+      return parsed ? [{ id: typeof entry?.id === 'string' ? entry.id : null, ...parsed }] : [];
+    });
     return [
       {
-        slug: entry.slug,
-        name: entry.name,
-        description: typeof entry.description === 'string' ? entry.description : '',
-        url,
-        icon: iconUrl,
-        status: typeof entry.status === 'string' ? entry.status : 'online',
+        slug: item.slug,
+        ...shown,
+        status: typeof item.status === 'string' ? item.status : 'online',
+        entries: entries.length ? entries : [{ id: null, ...shown }],
       },
     ];
   });
+}
+
+/**
+ * The path of `url` as the browser serializes it (`location.pathname`: percent-encoded, without query or fragment),
+ * so that an entry at `/work/café/` matches the page `/work/caf%C3%A9/`.
+ */
+function pathOf(url: string): string {
+  try {
+    return new URL(url, 'http://hub.invalid').pathname;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The entry marked as current of the current app (contract § 5.5): the one whose address is the longest start of
+ * `path` (the address without its final `/` counts too), else the first. Both are compared as serialized paths.
+ */
+export function currentEntry(entries: readonly HubEntry[], path: string): HubEntry | undefined {
+  const page = pathOf(path);
+  let best: { entry: HubEntry; length: number } | undefined;
+  for (const entry of entries) {
+    const start = pathOf(entry.url);
+    const covers = page.startsWith(start) || `${page}/` === start;
+    if (covers && (!best || start.length > best.length)) best = { entry, length: start.length };
+  }
+  return best?.entry ?? entries[0];
 }
 
 /** The hub's links of a `GET /api/v1/session` body, with the defaults for what is missing. */
@@ -363,7 +422,14 @@ export class RoedyAppSwitcher extends HTMLElement {
       apps.className = 'apps';
       apps.setAttribute('role', 'none');
       const current = this.#current();
-      view.apps.forEach((app, index) => apps.append(this.#appItem(app, index, app.slug === current, t)));
+      const path = this.ownerDocument.location.pathname;
+      let index = 0;
+      for (const app of view.apps) {
+        const marked = app.slug === current ? currentEntry(app.entries, path) : undefined;
+        for (const entry of app.entries) {
+          apps.append(this.#appItem(app, entry, index++, entry === marked, t));
+        }
+      }
       const sep = doc.createElement('div');
       sep.className = 'sep';
       sep.setAttribute('role', 'separator');
@@ -394,26 +460,27 @@ export class RoedyAppSwitcher extends HTMLElement {
     }
   }
 
-  #appItem(app: HubApp, index: number, current: boolean, t: Messages): HTMLAnchorElement {
+  /** An item of the menu: an app shown as itself, or one of its entries; the status is the app's. */
+  #appItem(app: HubApp, entry: HubEntry, index: number, current: boolean, t: Messages): HTMLAnchorElement {
     const doc = this.ownerDocument;
     const item = doc.createElement('a');
     item.className = 'app';
-    item.href = app.url;
+    item.href = entry.url;
     item.setAttribute('role', 'menuitem');
     item.tabIndex = -1;
-    item.dataset.key = `app:${app.slug}`;
-    item.dataset.label = app.name;
+    item.dataset.key = entry.id === null ? `app:${app.slug}` : `app:${app.slug}/${entry.id}`;
+    item.dataset.label = entry.name;
     item.setAttribute('aria-labelledby', `name-${index}`);
     const described: string[] = [];
     if (current) item.setAttribute('aria-current', 'page');
     // The grid has no room for the description: a tooltip, and the item's description for screen readers.
-    if (app.description) item.title = app.description;
+    if (entry.description) item.title = entry.description;
 
     const tile = doc.createElement('span');
     tile.className = 'tile';
     tile.setAttribute('aria-hidden', 'true');
     const img = doc.createElement('img');
-    img.src = app.icon;
+    img.src = entry.icon;
     img.alt = '';
     img.width = 40;
     img.height = 40;
@@ -425,7 +492,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     const name = doc.createElement('span');
     name.className = 'name';
     name.id = `name-${index}`;
-    name.textContent = app.name;
+    name.textContent = entry.name;
     text.append(name);
     if (app.status === 'offline') {
       item.classList.add('offline');

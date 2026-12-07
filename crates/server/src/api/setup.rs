@@ -12,7 +12,8 @@
 //! - `POST setup/totp/verify` (`{code, name}`): confirms the pending
 //!   enrollment with a code from the app under the app's name and answers the
 //!   recovery codes (the same ones on every confirmation of the same
-//!   enrollment; a later one renames the app).
+//!   enrollment; a later one renames the app). The same code with the same
+//!   name again answers the same, so a lost answer can be fetched again.
 //! - `POST setup/complete`: needs a confirmed enrollment for the same
 //!   address; creates the administrator with their appearance settings,
 //!   authenticator app (under the confirmed name) and recovery codes in one

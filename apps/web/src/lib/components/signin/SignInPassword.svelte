@@ -9,13 +9,16 @@
   checked on its own), the lock with its time (the field and "Sign in"
   locked, the hero tile rose), maintenance or "Something went wrong". A
   fresh sign-in (`reauth=1`) starts here with the signed-in account and its
-  own intro.
+  own intro. Under the buttons "Use a passkey instead" signs in with a
+  passkey alone (`SignInPasskey`); on a fresh sign-in a passkey of the same
+  account confirms it.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInPassword.svelte`),
   split from the address.
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import SignInPasskey from '#lib/components/signin/SignInPasskey.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { capsLockAt } from '#lib/components/auth/caps.svelte.ts';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
@@ -132,6 +135,9 @@
     {#if note}
       <MessageBox id="si-form-msg" top="-4px" role="alert" text={note} sr={locked ? m.login_locked_sr() : undefined} />
     {/if}
+  {/snippet}
+  {#snippet alt()}
+    <SignInPasskey {flow} {targets} look="link" />
   {/snippet}
 </SignInShell>
 

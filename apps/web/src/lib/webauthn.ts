@@ -1,7 +1,7 @@
 /**
  * Passkeys in the browser (WebAuthn Level 3) for the hub's pages: adding one
- * under Settings › Security now, signing in with one on the sign-in page
- * later. Only the hub talks WebAuthn – the apps never see a passkey – so this
+ * under Settings › Security, signing in with one on the sign-in page (the
+ * button, and the browser's autofill under the email field). Only the hub talks WebAuthn – the apps never see a passkey – so this
  * lives in the web app, not in `@roedy/ui`.
  *
  * The server sends the options as JSON (`PublicKeyCredentialCreationOptionsJSON`,
@@ -167,6 +167,45 @@ export async function createPasskey(
   try {
     credential = await navigator.credentials.create({
       publicKey: creationOptions(options),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    throw new PasskeyError(passkeyFailure(error));
+  }
+  if (!credential) throw new PasskeyError('cancelled');
+  return credentialJSON(credential as PublicKeyCredential);
+}
+
+/**
+ * The browser offers passkeys in a field's autofill list (`autocomplete="… webauthn"`, conditional mediation);
+ * `false` where it cannot say.
+ */
+export async function autofillSupported(): Promise<boolean> {
+  if (!passkeysSupported()) return false;
+  const pkc = window.PublicKeyCredential as Partial<typeof PublicKeyCredential>;
+  if (typeof pkc.isConditionalMediationAvailable !== 'function') return false;
+  try {
+    return await pkc.isConditionalMediationAvailable();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks the browser for a passkey of this site with the server's options and
+ * answers it as JSON for `POST auth/passkey`: in its own dialog, or with
+ * `autofill` in the email field's autofill list (conditional mediation, open
+ * until the user picks one or `signal` aborts). Throws a `PasskeyError`.
+ */
+export async function getPasskey(
+  options: PublicKeyCredentialRequestOptionsJSON,
+  { autofill = false, signal }: { autofill?: boolean; signal?: AbortSignal } = {},
+): Promise<CredentialJSON> {
+  let credential: Credential | null;
+  try {
+    credential = await navigator.credentials.get({
+      publicKey: requestOptions(options),
+      ...(autofill ? { mediation: 'conditional' as CredentialMediationRequirement } : {}),
       ...(signal ? { signal } : {}),
     });
   } catch (error) {

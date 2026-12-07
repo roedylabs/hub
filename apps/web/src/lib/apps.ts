@@ -10,7 +10,7 @@ import { ago, type IconName } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
-/** Tile of the home page (`GET apps`). */
+/** An app the user can open (`GET apps`). */
 export interface HomeApp {
   slug: string;
   name: string;
@@ -20,8 +20,47 @@ export interface HomeApp {
   /** Versioned address of the icon, for an `<img>`. */
   icon: string;
   status: 'online' | 'offline';
-  /** The app answers the search across apps (`GET search/<slug>`). */
+  /** The app answers the search across apps without an entry (`GET search/<slug>`). */
   search: boolean;
+  /**
+   * What the home page, the apps menu and the search show in the app's place, in the manifest's order, never
+   * empty: the manifest's entries, or one entry with `id` `null` made of the app itself.
+   */
+  entries: HomeEntry[];
+}
+
+/** An entry of an app (`entries` of `GET apps`). */
+export interface HomeEntry {
+  /** `null`: the app itself (its manifest names no entries). */
+  id: string | null;
+  name: string;
+  description: string;
+  /** `/<slug><home>` with the entry's `home`. */
+  url: string;
+  /** Versioned address of the entry's icon. */
+  icon: string;
+  /** The entry answers the search across apps (`GET search/<slug>`, with `entry=<id>` unless `id` is `null`). */
+  search: boolean;
+}
+
+/** An entry as the home page, the apps menu and the search show it: an app of its own, with its app's status. */
+export interface ShownEntry extends HomeEntry {
+  /** Unique among the entries: the app's slug, with `/<id>` for an entry of the manifest. */
+  key: string;
+  slug: string;
+  status: HomeApp['status'];
+}
+
+/** The entries of `apps` in their order, each with its app's slug and status (an offline app: all its entries). */
+export function shownEntries(apps: readonly HomeApp[]): ShownEntry[] {
+  return apps.flatMap((app) =>
+    app.entries.map((entry) => ({
+      ...entry,
+      key: entry.id === null ? app.slug : `${app.slug}/${entry.id}`,
+      slug: app.slug,
+      status: app.status,
+    })),
+  );
 }
 
 /** Texts of a manifest by language (`en` and `de` always). */
@@ -48,6 +87,20 @@ export interface AppEvents {
   given_up: boolean;
 }
 
+/** Entry of an app's manifest in the administration (`entries` of `admin/apps`). */
+export interface AdminEntry {
+  id: string;
+  name: Texts;
+  description: Texts;
+  /** Start path relative to the app's prefix. */
+  home: string;
+  /** `/<slug><home>`. */
+  url: string;
+  /** Versioned address of the entry's icon. */
+  icon: string;
+  search: boolean;
+}
+
 /** App of the administration (`GET admin/apps`); manifest fields are `null` while it waits for pairing. */
 export interface AdminApp {
   id: string;
@@ -62,6 +115,8 @@ export interface AdminApp {
   home: string | null;
   url: string | null;
   icon: string | null;
+  /** The manifest's entries: empty without them (the app is shown as itself). */
+  entries: AdminEntry[] | null;
   roles: AppRoleDef[] | null;
   access_default: AccessDefault;
   /** `false` while an administrator has switched the app off (`disabled_at` since when). */

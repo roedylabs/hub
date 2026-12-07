@@ -221,10 +221,13 @@ Organization › Security: nobody, administrators or everyone; `auth::policy`,
 `admin/org/security`) and without an authenticator app continues after the
 password with two steps in the setup's card – the app (`auth/totp/setup`,
 `auth/totp/setup/verify`) and its recovery codes – before the hub opens
-(canvas "Required: authenticator app", "Required: recovery codes"); it can't
-remove its last app (409 `mfa_required`), and `auth/me` says
-`mfa_required`. A passkey does not count for it: such an account signing in
-with one gets the same two steps.
+(canvas "Required: authenticator app", "Required: recovery codes"). A
+confirmation whose answer got lost is sent once more and gets the same
+recovery codes and session again for five minutes (`auth::challenge`; the
+setup's and invitation's confirmations likewise answer the same code again).
+Such an account can't remove its last app (409 `mfa_required`), and `auth/me`
+says `mfa_required`. A passkey does not count for it: such an account signing
+in with one gets the same two steps.
 The password reset follows the canvas page "Password reset" on the sign-in's
 frame (reset password with the address only; check your inbox with a preview
 of the real reset mail, "Resend" counting down; set a new password with the
@@ -1433,7 +1436,7 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        unchanged. Tests build a small MaxMind DB from the documentation
        ranges (`geoip/test_db.rs`) and download from a fake; nothing goes
        out. docs/ops.md › Places from GeoIP.
-12. [ ] **Passkeys** – a sign-in of its own besides password and
+12. [x] **Passkeys** – a sign-in of its own besides password and
     authenticator app (decided on 2026-12-05: optional, never instead of
     them; design in the canvas "Roedy Hub", boards Sign-in and Settings ›
     Security). One PR each:
@@ -1481,10 +1484,27 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        sign-in too; in the web app, as only the hub talks WebAuthn. Own log:
        passkey added, removed, sign-in with a passkey, passkey refused.
        End-to-end test with Chromium's virtual authenticator.
-    3. [ ] **Sign-in** – "Sign in with a passkey" and the browser's autofill
+    3. [x] **Sign-in** – "Sign in with a passkey" and the browser's autofill
        (conditional mediation) on the sign-in page and the fresh sign-in;
        end-to-end tests with a virtual authenticator.
-13. [ ] **Several entries per app** – one PR each (decision of 2026-12-05,
+       Done: the email step keeps a conditional request running while it
+       shows (`autocomplete="username webauthn"`, only where
+       `isConditionalMediationAvailable()`; renewed 30 s before its challenge
+       expires), and offers "Sign in with a passkey" under "or", which ends
+       that request first and opens the browser's dialog; the password step
+       (the fresh sign-in too) offers "Use a passkey instead". Escape or
+       closing the dialog says nothing and puts the focus back on the button;
+       an unknown or refused passkey says so under it, pointing to the
+       address and password (on the password step: the password); 429 locks
+       the button with its time, maintenance and other answers as after the
+       password; every attempt asks for fresh options. The server's answer
+       takes the same path as the password's (`LoginFlow.answered`), with
+       "Stay signed in". Hidden without WebAuthn. End-to-end: the autofill
+       (Chromium's virtual authenticator picks the passkey at once), the
+       fresh sign-in keeping the session, the button in a browser without
+       autofill, a removed passkey refused; the relying party is checked not
+       to be an IP address.
+13. [x] **Several entries per app** – one PR each (decision of 2026-12-05,
     § 9.1):
     1. [x] **Contract and server** – `entries` in the manifest
        (`roedy_hub_contract::Entry`, `Manifest::shown`), its rules and
@@ -1497,8 +1517,12 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        the example app pairs with two entries under
        `ROEDY_EXAMPLE_ENTRIES=on`. No change of the schema: the manifest is
        stored as JSON.
-    2. [ ] **Web** – the home page, the app switcher of the frame and the
-       search show the entries in their apps' place (tiles, marked current
-       entry, one search group per entry); Administration › Apps lists the
-       entries on the app's page. Design in the canvas "Roedy Hub" (home
-       page, Administration › Apps).
+    2. [x] **Web** – the home page, the apps menu, the app switcher of the
+       frame, the search and the apps under Settings › Profile show the
+       entries in their apps' place (tiles, marked current entry, one search
+       request, group and scope per searching entry, offline with their app);
+       Administration › Apps keeps one row per app, and the app's page lists
+       the entries (section "Entries" after "Status": icon, name,
+       description, "Search", start path; left out without entries and while
+       pending). Design in the canvas "Roedy Hub" (home page,
+       Administration › Apps).

@@ -10,30 +10,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeApp } from '#lib/apps.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { violations } from '@roedy/ui/testing';
+import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes, type Role } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 const APPS: HomeApp[] = [
-  {
-    slug: 'mail',
-    name: 'Mail',
-    description: 'Email for the team',
-    url: '/mail/',
-    icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
-    status: 'online',
-    search: false,
-  },
-  {
+  homeApp(),
+  homeApp({
     slug: 'notes',
     name: 'Notes',
     description: 'Shared notes',
     url: '/notes/',
     icon: '/api/v1/apps/notes/icon.svg?v=0123456789abcdef',
     status: 'offline',
-    search: false,
-  },
+  }),
+  homeEntriesApp({ status: 'offline' }),
 ];
 
 afterEach(() => {

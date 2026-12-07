@@ -2,7 +2,8 @@
   The apps menu of the header (desktop): "Apps" over a grid of three columns,
   Roedy Hub first (its logo, marked as the current app: `aria-current="true"`,
   not "page", since the menu shows on every page of the hub), then the apps
-  the user can open, each with its icon and name; an offline app is pale. The
+  the user can open – of an app with entries its entries in its place – each
+  with its icon and name; an offline app is pale. The
   hub's item runs `goHome`, an app's opens its address in this tab.
 
   Menu pattern (WAI-ARIA APG): the first item takes the focus when the menu
@@ -94,7 +95,7 @@
       <span class="tile hub-tile" aria-hidden="true"><Logo {logo} /></span>
       <span class="name">{appName}</span>
     </a>
-    {#each apps as app (app.slug)}
+    {#each apps as app (app.key)}
       <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path, outside the hub's routes -->
       <a
         class="item"

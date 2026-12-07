@@ -3,18 +3,11 @@ import type { AdminApp, HomeApp } from '#lib/apps.ts';
 import { HomePage, homeValues } from '#lib/home.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
+import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 
-const MAIL: HomeApp = {
-  slug: 'mail',
-  name: 'Mail',
-  description: 'Email for the team',
-  url: '/mail/',
-  icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
-  status: 'online',
-  search: false,
-};
-const NOTES: HomeApp = { ...MAIL, slug: 'notes', name: 'Notes', description: 'Shared notes', url: '/notes/' };
+const MAIL: HomeApp = homeApp();
+const NOTES: HomeApp = homeApp({ slug: 'notes', name: 'Notes', description: 'Shared notes', url: '/notes/' });
 
 const admin = (slug: string, state: 'pending' | 'paired', name?: string) =>
   ({ slug, state, name: name ? { en: name, de: name } : null }) as unknown as AdminApp;
@@ -48,6 +41,18 @@ describe('home page', () => {
     expect(v()).toMatchObject({ empty: false, pendingHint: null, emptyAction: null });
     // A user never asks the administration.
     expect(calls.map((c) => c.path)).toEqual(['apps']);
+  });
+
+  it('shows an app with entries as one tile per entry in its place, all offline with their app', async () => {
+    signIn('user');
+    const webmail = homeEntriesApp({ status: 'offline' });
+    const { v } = await started({ 'GET apps': [{ body: { apps: [MAIL, webmail, NOTES] } }] });
+    expect(v().tiles.map((t) => [t.key, t.name, t.desc, t.url, t.icon, t.offline])).toEqual([
+      ['mail', 'Mail', 'Email for the team', '/mail/', MAIL.icon, false],
+      ...webmail.entries.map((e) => [`webmail/${e.id}`, e.name, e.description, e.url, e.icon, true]),
+      ['notes', 'Notes', 'Shared notes', '/notes/', NOTES.icon, false],
+    ]);
+    expect(v().tiles.every((t) => t.name !== 'Webmail')).toBe(true);
   });
 
   it('tells a user without apps to ask for access', async () => {

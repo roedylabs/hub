@@ -4,8 +4,15 @@
   never says whether an account exists (every address goes on to the
   password, a wrong combination is reported there). An empty or malformed
   address shows a plain sentence under the field.
+
+  A passkey signs in without the address: the field offers this site's
+  passkeys in the browser's autofill list (`autocomplete="username webauthn"`,
+  the flow keeps a conditional request running while this step shows), and
+  "Sign in with a passkey" opens the browser's dialog (`SignInPasskey`).
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import SignInPasskey from '#lib/components/signin/SignInPasskey.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
@@ -15,6 +22,12 @@
   import { session } from '#lib/state/session.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: LoginFlow; targets: SignInTargets; hidden?: boolean } = $props();
+
+  // The autofill request runs while this step shows (the field must exist when it starts).
+  onMount(() => {
+    flow.autofill(true);
+    return () => flow.autofill(false);
+  });
 </script>
 
 <SignInShell
@@ -37,7 +50,7 @@
           {@attach targets.reg('id')}
           type="email"
           name="email"
-          autocomplete="username"
+          autocomplete="username webauthn"
           autocapitalize="none"
           spellcheck="false"
           inputmode="email"
@@ -51,6 +64,9 @@
       </div>
       {#if flow.idMsg}<MessageBox id="si-login-err" role="alert" text={flow.idMsg} />{/if}
     </div>
+  {/snippet}
+  {#snippet alt(mobile: boolean)}
+    <SignInPasskey {flow} {targets} look="pill" {mobile} />
   {/snippet}
 </SignInShell>
 

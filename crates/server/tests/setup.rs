@@ -53,11 +53,12 @@ impl Setup {
     }
 
     async fn verify(&self, code: &str) -> Reply {
-        self.post(
-            "/setup/totp/verify",
-            json!({ "code": code, "name": "iPhone" }),
-        )
-        .await
+        self.verify_named(code, "iPhone").await
+    }
+
+    async fn verify_named(&self, code: &str, name: &str) -> Reply {
+        self.post("/setup/totp/verify", json!({ "code": code, "name": name }))
+            .await
     }
 
     /// The administrator's authenticator app, set up and confirmed: secret and
@@ -203,7 +204,12 @@ async fn verification_confirms_each_time_step_once_and_answers_the_codes() {
     assert_eq!(first.status, StatusCode::OK, "{}", first.body);
     let codes = first.json()["recovery_codes"].as_array().unwrap().clone();
     assert_eq!(codes.len(), 10);
-    assert_eq!(s.verify(&current).await.error(), "code_used");
+    // The same request again (its answer got lost): the same codes.
+    let repeat = s.verify(&current).await;
+    assert_eq!(repeat.status, StatusCode::OK, "{}", repeat.body);
+    assert_eq!(repeat.json()["recovery_codes"].as_array().unwrap(), &codes);
+    // The same time step under another name is not a repeat.
+    assert_eq!(s.verify_named(&current, "Pixel").await.error(), "code_used");
     // The next step confirms again, with the same codes.
     let again = s.verify(&code(&secret, 1)).await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.body);

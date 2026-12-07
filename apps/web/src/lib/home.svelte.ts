@@ -1,7 +1,8 @@
 /**
  * Home page against `GET apps` (docs/app-contract.md › Browser API): the
- * signed-in user's apps as tiles in the administrator's order, with the
- * offline state of each, and the empty state without any.
+ * signed-in user's apps as tiles in the administrator's order – of an app
+ * with entries, one tile per entry in its place – with the offline state of
+ * each (an offline app: all its entries), and the empty state without any.
  *
  * Apps that wait for pairing are never among them, not even for
  * administrators; for them the page also loads `GET admin/apps` and points
@@ -20,7 +21,7 @@
  * Design: canvas "Startseite".
  */
 import { api, loadFailText, Loading, NetworkError } from '@roedy/ui';
-import { appName, type AdminApp, type HomeApp } from '#lib/apps.ts';
+import { appName, shownEntries, type AdminApp, type HomeApp } from '#lib/apps.ts';
 import { normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
@@ -113,8 +114,10 @@ export class HomePage {
   }
 }
 
-/** Tile of an app. */
+/** Tile of an app, or of an entry of one. */
 export interface Tile {
+  /** Unique among the tiles (`ShownEntry.key`). */
+  key: string;
   slug: string;
   name: string;
   desc: string;
@@ -153,13 +156,14 @@ export function homeValues(p: HomePage, ctx: HomeContext): HomeValues {
   return {
     greeting: first ? m.home_hello({ name: first }) : m.home_hello_anon(),
     lead: m.home_lead({ org: session.appName }),
-    tiles: p.apps.map((a) => ({
-      slug: a.slug,
-      name: a.name,
-      desc: a.description,
-      url: a.url,
-      icon: a.icon,
-      offline: a.status === 'offline',
+    tiles: shownEntries(p.apps).map((e) => ({
+      key: e.key,
+      slug: e.slug,
+      name: e.name,
+      desc: e.description,
+      url: e.url,
+      icon: e.icon,
+      offline: e.status === 'offline',
     })),
     empty,
     emptyTitle: noApps ? m.home_empty_admin_title() : m.home_empty_title(),

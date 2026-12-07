@@ -28,6 +28,7 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { shownEntries } from '#lib/apps.ts';
   import AppIcon from '#lib/components/AppIcon.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { AVATAR_COLORS, ProfilePage, daysSince, type AvatarColor } from '#lib/profile.svelte.ts';
@@ -606,7 +607,7 @@
       {#snippet extra()}
         {#if myApps.apps.length}
           <ul class="apps" aria-label={m.prof_apps()}>
-            {#each myApps.apps as a (a.slug)}
+            {#each shownEntries(myApps.apps) as a (a.key)}
               <li><AppIcon src={a.icon} size={26} />{a.name}</li>
             {/each}
           </ul>

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unstubWebAuthn } from '#lib/test/webauthn.ts';
 import {
+  autofillSupported,
   createPasskey,
+  getPasskey,
   creationOptions,
   credentialJSON,
   fromBase64url,
@@ -170,6 +172,65 @@ describe('Creating a passkey', () => {
     Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } });
     for (const failure of ['cancelled', 'exists', 'cancelled']) {
       const error: unknown = await createPasskey(CREATION).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(PasskeyError);
+      expect((error as PasskeyError).failure).toBe(failure);
+    }
+  });
+});
+
+describe('Signing in with a passkey', () => {
+  const REQUEST: PublicKeyCredentialRequestOptionsJSON = {
+    challenge: 'AAEC',
+    rpId: 'hub.example.com',
+    timeout: 300_000,
+    userVerification: 'required',
+    allowCredentials: [],
+  };
+
+  it('knows whether the browser offers passkeys in the autofill list', async () => {
+    await expect(autofillSupported()).resolves.toBe(false);
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create() {}, get() {} } });
+    vi.stubGlobal('PublicKeyCredential', class {});
+    await expect(autofillSupported()).resolves.toBe(false);
+    for (const [answer, supported] of [
+      [() => Promise.resolve(true), true],
+      [() => Promise.resolve(false), false],
+      [() => Promise.reject(new Error('odd')), false],
+    ] as const) {
+      vi.stubGlobal(
+        'PublicKeyCredential',
+        class {
+          static isConditionalMediationAvailable = answer;
+        },
+      );
+      await expect(autofillSupported()).resolves.toBe(supported);
+    }
+  });
+
+  it('asks in the dialog, or in the autofill list with conditional mediation, and answers the JSON', async () => {
+    const json = { id: 'cred' };
+    const get = vi.fn(() => Promise.resolve({ toJSON: () => json }));
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get } });
+    const signal = new AbortController().signal;
+    await expect(getPasskey(REQUEST, { signal })).resolves.toBe(json);
+    await expect(getPasskey(REQUEST, { autofill: true })).resolves.toBe(json);
+    const [modal, autofill] = get.mock.calls as unknown as [CredentialRequestOptions][];
+    expect(modal?.[0].mediation).toBeUndefined();
+    expect(modal?.[0].signal).toBe(signal);
+    expect(modal?.[0].publicKey?.userVerification).toBe('required');
+    expect(bytes(modal?.[0].publicKey?.challenge as ArrayBuffer)).toEqual([0, 1, 2]);
+    expect(autofill?.[0].mediation).toBe('conditional');
+  });
+
+  it('throws a PasskeyError when the browser refuses or answers nothing', async () => {
+    const get = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('', 'AbortError'))
+      .mockRejectedValueOnce(new DOMException('', 'SecurityError'))
+      .mockResolvedValueOnce(null);
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get } });
+    for (const failure of ['cancelled', 'failed', 'cancelled']) {
+      const error: unknown = await getPasskey(REQUEST).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(PasskeyError);
       expect((error as PasskeyError).failure).toBe(failure);
     }
