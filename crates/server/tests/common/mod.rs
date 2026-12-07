@@ -109,6 +109,19 @@ impl Env {
         secret
     }
 
+    /// ID of the user's confirmed authenticator app `name`.
+    pub async fn device_id(&self, user_id: &str, name: &str) -> String {
+        let (user_id, name) = (user_id.to_owned(), name.to_owned());
+        self.sql(move |c| {
+            c.query_row(
+                "SELECT id FROM totp_devices WHERE user_id = ?1 AND name = ?2",
+                (&user_id, &name),
+                |r| r.get(0),
+            )
+        })
+        .await
+    }
+
     /// Stores a sending account on the JMAP server `url` with the fake's
     /// credentials (`fake_stalwart::MAIL_USER`, `MAIL_PASSWORD`).
     pub async fn configure_mail(&self, url: &str, user: &str, password: &str) {
@@ -301,15 +314,27 @@ impl Env {
         .await
     }
 
-    /// Sign-in with password and code from an authenticator app.
+    /// Sign-in with password and code from the account's first (oldest)
+    /// authenticator app.
     pub async fn login_with_code(&self, login: &str, code: &str) -> Reply {
+        self.login_with_code_from(login, None, code).await
+    }
+
+    /// Sign-in with password and code from the authenticator app `app` (its
+    /// name; `None`: the first one the code step offers).
+    pub async fn login_with_code_from(&self, login: &str, app: Option<&str>, code: &str) -> Reply {
         let first = self.login(login, PASSWORD).await;
         assert_eq!(first.json()["status"], "totp_required", "{}", first.body);
+        let devices = first.json()["devices"].as_array().cloned().unwrap();
+        let device = devices
+            .iter()
+            .find(|d| app.is_none_or(|name| d["name"] == name))
+            .unwrap_or_else(|| panic!("no app {app:?} in {}", first.body));
         let mfa = first.cookie(challenge::COOKIE).unwrap();
         self.request(
             Method::POST,
             "/auth/totp",
-            Some(json!({ "code": code })),
+            Some(json!({ "code": code, "code_app": device["id"] })),
             &[(challenge::COOKIE, &mfa)],
         )
         .await

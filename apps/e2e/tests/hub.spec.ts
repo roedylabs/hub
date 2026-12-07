@@ -134,6 +134,10 @@ test('sign-in with password and authenticator app', async ({ browser }) => {
   await button(page, 'Sign in').click();
 
   await state(page, 'Verification code', 'sign-in code');
+  // The only app as a fixed value; confirmed in the setup, so used today.
+  const from = page.getByRole('group', { name: 'Authenticator app' });
+  await expect(from).toContainText('Test phone');
+  await expect(from).toContainText('Last used today');
   await page.locator('#si-otp').fill(await app.next());
   await button(page, 'Verify').click();
   // Back where the sign-in started.

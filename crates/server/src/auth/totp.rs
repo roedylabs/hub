@@ -109,20 +109,11 @@ pub fn matching_step(secret: &[u8], code: &str, now: u64) -> anyhow::Result<Opti
         .find(|&step| totp.check(code, step * STEP) == Some(step)))
 }
 
-/// Checks `code` against all confirmed devices of the user and accepts it
-/// on the first match (sets `last_step` and `last_used_at`).
-pub fn check(
-    conn: &Connection,
-    secrets: &SecretKey,
-    user_id: &str,
-    code: &str,
-    now: u64,
-) -> anyhow::Result<Check> {
-    check_app(conn, secrets, user_id, None, code, now)
-}
-
-/// Like [`check`], against one app only when `app` names it (the forms of
-/// the settings ask which app the code comes from).
+/// Checks `code` against the user's confirmed devices – against `app` only
+/// when it names one (the sign-in always does, the forms of the settings
+/// when they know the apps) – and accepts it on the first match (sets
+/// `last_step` and `last_used_at`). An `app` that is not one of the user's
+/// confirmed devices matches nothing: [`Check::Invalid`].
 pub fn check_app(
     conn: &Connection,
     secrets: &SecretKey,

@@ -208,10 +208,14 @@ messages under the fields; a tinted side panel with the step overview in two
 columns). The sign-in follows the canvas page "Sign-in" (three steps: the
 email address only, checked in the browser; the password with the account,
 "Stay signed in" and "Forgot password?"; the code from the authenticator app
-or a recovery code; one narrow card with a tilted card behind it, language and
-theme in the card; plain messages with the attempts left (`remaining` of
-`auth/login`, `auth/totp`, `auth/recovery`), no "Hello" screen – the step
-stays busy until the target page shows; `reauth=1` starts at the password).
+– which of the account's apps it comes from above it, a menu for several apps
+with the one chosen last in the tab or else used last preselected (`devices`
+of `totp_required`), checked against that app only (`code_app` of
+`auth/totp`), a wrong code naming it – or a recovery code; one narrow card
+with a tilted card behind it, language and theme in the card; plain messages
+with the attempts left (`remaining` of `auth/login`, `auth/totp`,
+`auth/recovery`), no "Hello" screen – the step stays busy until the target
+page shows; `reauth=1` starts at the password).
 An account the organization requires multi-factor for (Administration ›
 Organization › Security: nobody, administrators or everyone; `auth::policy`,
 `admin/org/security`) and without an authenticator app continues after the

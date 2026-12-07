@@ -4,9 +4,13 @@
 //!   email address. Without an authenticator app, signed in right away
 //!   (`status: ok` with the session cookie), otherwise `status:
 //!   totp_required` with the intermediate step in the cookie
-//!   `__Host-roedy_hub_mfa` (`auth::challenge`, five minutes).
-//! - `POST auth/totp` (`{code}`, code from an authenticator app) and
-//!   `POST auth/recovery` (`{code}`, recovery code) complete the sign-in.
+//!   `__Host-roedy_hub_mfa` (`auth::challenge`, five minutes) and the
+//!   account's apps to choose from (`devices`: `id`, `name`, `last_used_at`
+//!   – the last accepted code, else the confirmation –, oldest first).
+//! - `POST auth/totp` (`{code, code_app}`: the code and the ID of the app it
+//!   comes from, checked against that app only; an unknown or another
+//!   account's ID is a wrong code) and `POST auth/recovery` (`{code}`,
+//!   recovery code) complete the sign-in.
 //! - `POST auth/passkey/options` and `POST auth/passkey` (`{credential,
 //!   remember?}`): sign-in with a passkey (`auth::webauthn`), which counts
 //!   as a full sign-in with two factors (possession and fingerprint, face or
@@ -399,7 +403,9 @@ fn start_session(
     let mut details = method.details();
     let mut codes = None;
     match method {
-        Method::Password if mfa => return Ok(Started::Code),
+        Method::Password if mfa => {
+            return Ok(Started::Code(totp_devices::choices(&tx, user_id)?));
+        }
         Method::Password if policy::required_for(&tx, profile.role)? => {
             return Ok(Started::Setup);
         }
@@ -530,8 +536,9 @@ enum Started {
     /// renewed and keeps its cookie) and the recovery codes of an app added
     /// by the setup step.
     Done(AuthUser, Option<HeaderValue>, Option<Vec<String>>),
-    /// The account has an authenticator app: continue with the intermediate step.
-    Code,
+    /// The account has an authenticator app: continue with the intermediate
+    /// step, which offers its apps.
+    Code(Vec<totp_devices::Choice>),
     /// The organization requires an app the account lacks: continue with
     /// the setup step.
     Setup,
@@ -598,7 +605,7 @@ async fn sign_in(
         // before it (then no step) or after it (then its discard ends the
         // step) – never in between.
         let code = match &started {
-            Started::Code | Started::Setup => Some(worker.challenges.start(Challenge {
+            Started::Code(_) | Started::Setup => Some(worker.challenges.start(Challenge {
                 user_id: user_id.clone(),
                 remember: persistent,
                 password_changed_at: checked_at.clone(),
@@ -622,11 +629,11 @@ async fn sign_in(
             }
             Ok(SignedIn::Done(user, cookie, codes))
         }
-        (Started::Code, Some(cookie)) => Ok(SignedIn::Code(cookie)),
+        (Started::Code(devices), Some(cookie)) => Ok(SignedIn::Code(cookie, devices)),
         (Started::Setup, Some(cookie)) => Ok(SignedIn::Setup(cookie)),
         (Started::InvalidCode, _) => Err(invalid_code()),
         (Started::NoKey, _) => Err(totp_required()),
-        (Started::Code | Started::Setup, None) | (Started::Expired, _) => Err(login_expired()),
+        (Started::Code(_) | Started::Setup, None) | (Started::Expired, _) => Err(login_expired()),
         (Started::Locked, _) => Err(rejected("invalid_credentials")),
         (Started::Maintenance, _) => {
             Err(state.instance.maintenance().error(jiff::Timestamp::now()))
@@ -639,8 +646,9 @@ enum SignedIn {
     /// With the cookie of a new session (`None`: renewed) and the recovery
     /// codes of an app the setup step added.
     Done(AuthUser, Option<HeaderValue>, Option<Vec<String>>),
-    /// The second factor is due; the cookie of the intermediate step.
-    Code(HeaderValue),
+    /// The second factor is due; the cookie of the intermediate step and the
+    /// apps to choose from.
+    Code(HeaderValue, Vec<totp_devices::Choice>),
     /// An app has to be set up first; the cookie of the setup step.
     Setup(HeaderValue),
 }
@@ -770,16 +778,29 @@ async fn login(
             error
         }
     })?;
-    let (cookie, status) = match signed {
+    let (cookie, body) = match signed {
         SignedIn::Done(user, cookie, codes) => return Ok(signed_in(&user, codes, cookie)),
-        SignedIn::Code(cookie) => (cookie, "totp_required"),
-        SignedIn::Setup(cookie) => (cookie, "totp_setup_required"),
+        SignedIn::Code(cookie, devices) => (
+            cookie,
+            json!({ "status": "totp_required", "devices": devices_json(&devices) }),
+        ),
+        SignedIn::Setup(cookie) => (cookie, json!({ "status": "totp_setup_required" })),
     };
-    Ok((
-        [(header::SET_COOKIE, cookie)],
-        Json(json!({ "status": status })),
-    )
-        .into_response())
+    Ok(([(header::SET_COOKIE, cookie)], Json(body)).into_response())
+}
+
+/// The apps of `totp_required`.
+fn devices_json(devices: &[totp_devices::Choice]) -> Value {
+    devices
+        .iter()
+        .map(|device| {
+            json!({
+                "id": device.id,
+                "name": device.name,
+                "last_used_at": device.last_used_at,
+            })
+        })
+        .collect()
 }
 
 /// "Sign in with a passkey", first step: a challenge for any passkey of
@@ -898,7 +919,7 @@ async fn passkey_step(
     match signed {
         SignedIn::Done(user, cookie, codes) => Ok(signed_in(&user, codes, cookie)),
         // A passkey needs no code.
-        SignedIn::Code(_) => Err(super::passkeys::passkey_invalid()),
+        SignedIn::Code(..) => Err(super::passkeys::passkey_invalid()),
         // The organization requires an authenticator app, and the account
         // has none yet: set it up as after the password.
         SignedIn::Setup(cookie) => Ok((
@@ -1007,13 +1028,23 @@ struct CodeBody {
     code: String,
 }
 
-/// Second step with a code from an authenticator app.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TotpBody {
+    code: String,
+    /// The app the code comes from (an ID of `totp_required`'s `devices`).
+    code_app: String,
+}
+
+/// Second step with a code from an authenticator app: checked against the
+/// chosen app only, so a guess never meets several secrets at once. An
+/// unknown or another account's app is a wrong code like any other.
 async fn totp_step(
     State(state): State<AppState>,
     ip: ClientIp,
     headers: HeaderMap,
     previous: Option<CurrentUser>,
-    JsonBody(body): JsonBody<CodeBody>,
+    JsonBody(body): JsonBody<TotpBody>,
 ) -> Result<Response, ApiError> {
     let claimed = claim(&state, &headers, false).await?;
     let code = totp::compact(&body.code);
@@ -1027,8 +1058,9 @@ async fn totp_step(
         .limiter
         .reserve(&LOGIN_CODE, Key::User(user_id.clone()))?;
     let secrets = state.secrets.clone();
+    let app = body.code_app;
     let check = db::call(&state.db, move |conn| {
-        totp::check(conn, &secrets, &user_id, &code, totp::now())
+        totp::check_app(conn, &secrets, &user_id, Some(&app), &code, totp::now())
     })
     .await?;
     match check {
@@ -1478,7 +1510,7 @@ mod tests {
         let at = checked_at(&conn, &id);
         assert!(matches!(
             start(&mut conn, &id, &at, None, &Method::Password),
-            Started::Code
+            Started::Code(devices) if devices.len() == 1 && devices[0].name == "Phone"
         ));
         assert_eq!(count(&conn, "sessions"), 0);
         // Completed with a code, the app of course applies.

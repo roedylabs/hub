@@ -14,6 +14,17 @@ pub struct Device {
     pub last_used_at: Option<String>,
 }
 
+/// Confirmed device as the sign-in's code step offers it: which app the code
+/// comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub id: String,
+    pub name: String,
+    /// When a code from the app was last accepted: a sign-in or check, else
+    /// the code that confirmed it.
+    pub last_used_at: String,
+}
+
 /// Encrypted secret of a confirmed device.
 pub struct Sealed {
     pub id: String,
@@ -72,6 +83,24 @@ pub fn list(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<Device>> {
             name: row.get(1)?,
             created_at: row.get(2)?,
             last_used_at: row.get(3)?,
+        })
+    })?
+    .collect()
+}
+
+/// Confirmed devices for the sign-in's code step, oldest first. An app not
+/// used since its confirmation counts as used then: its confirmation took a
+/// code from it.
+pub fn choices(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<Choice>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, COALESCE(last_used_at, confirmed_at) FROM totp_devices \
+         WHERE user_id = ?1 AND confirmed_at IS NOT NULL ORDER BY created_at, rowid",
+    )?;
+    stmt.query_map([user_id], |row| {
+        Ok(Choice {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            last_used_at: row.get(2)?,
         })
     })?
     .collect()
@@ -231,6 +260,49 @@ mod tests {
         assert!(!accept(&conn, "a", 11).unwrap());
         let device = &list(&conn, &user).unwrap()[0];
         assert!(device.last_used_at.is_some());
+    }
+
+    #[test]
+    fn choices_name_the_last_use_or_the_confirmation() {
+        let conn = conn();
+        let max = add(&conn, "max@example.com", Role::User);
+        let eva = add(&conn, "eva@example.com", Role::User);
+        for (id, user, name) in [
+            ("a", &max, "Phone"),
+            ("b", &max, "Tablet"),
+            ("e", &eva, "Eva"),
+        ] {
+            insert_pending(&conn, id, user, b"x").unwrap();
+            confirm(&conn, id, name, 10).unwrap();
+        }
+        insert_pending(&conn, "p", &max, b"y").unwrap();
+        conn.execute(
+            "UPDATE totp_devices SET confirmed_at = '2026-01-02T03:04:05.000Z' WHERE id = 'a'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE totp_devices SET last_used_at = '2026-11-30T08:00:00.000Z' WHERE id = 'b'",
+            [],
+        )
+        .unwrap();
+        let choices = choices(&conn, &max).unwrap();
+        // Confirmed apps of the user only, oldest first.
+        assert_eq!(
+            choices,
+            [
+                Choice {
+                    id: "a".into(),
+                    name: "Phone".into(),
+                    last_used_at: "2026-01-02T03:04:05.000Z".into(),
+                },
+                Choice {
+                    id: "b".into(),
+                    name: "Tablet".into(),
+                    last_used_at: "2026-11-30T08:00:00.000Z".into(),
+                },
+            ]
+        );
     }
 
     #[test]

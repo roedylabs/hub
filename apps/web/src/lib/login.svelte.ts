@@ -31,6 +31,7 @@ import { PW_RULES, meetsPolicy, tooLong, type PasswordRuleId } from '#lib/passwo
 import { m } from '#lib/paraglide/messages.js';
 import { session } from '#lib/state/session.svelte.ts';
 import { autofillSupported, getPasskey, PasskeyError, passkeysSupported, type CredentialJSON } from '#lib/webauthn.ts';
+import { TabSession } from '#lib/wizard.svelte.ts';
 
 /** Lifetime of the intermediate step for the second factor. */
 export const STEP_MS = 5 * 60_000;
@@ -95,8 +96,18 @@ export interface LoginHooks {
 /** Locks of the buttons and the countdown of "Resend". */
 type LockKind = 'pw' | 'code' | 'np' | 'fg' | 'resend' | 'pk';
 
+/** An authenticator app of the account as the code step offers it (`devices` of `totp_required`). */
+export interface SignInApp {
+  id: string;
+  name: string;
+  /** When a code from it was last accepted (or the one that confirmed it). */
+  last_used_at: string;
+}
+
 type LoginAnswer =
-  { status: 'ok'; user: SignedInUser } | { status: 'totp_required' } | { status: 'totp_setup_required' };
+  | { status: 'ok'; user: SignedInUser }
+  | { status: 'totp_required'; devices?: SignInApp[] }
+  | { status: 'totp_setup_required' };
 
 /** Message under the password step's row "Stay signed in": wrong (attempts left), server error, maintenance. */
 export type PwNote = { kind: 'wrong'; left: number } | { kind: 'server' } | { kind: 'maintenance' };
@@ -120,6 +131,27 @@ export function formatRecovery(input: string): string {
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 8);
   return raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
+}
+
+const DAY_MS = 86_400_000;
+
+/** The calendar day in this browser's time zone as a number (the account's time zone is unknown before the sign-in). */
+function localDay(t: number): number {
+  const d = new Date(t);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS;
+}
+
+/** When an app was last used, under its name: today, yesterday, or how many days ago (calendar days). */
+export function appUsedText(at: string, now = Date.now()): string {
+  const days = Math.max(0, localDay(now) - localDay(Date.parse(at)));
+  return days < 1 ? m.login_app_used0() : days === 1 ? m.login_app_used1() : m.login_app_usedn({ n: days });
+}
+
+/** The app used last; on a tie the older one (the server lists them oldest first). */
+function usedLast(apps: readonly SignInApp[]): SignInApp | null {
+  let last: SignInApp | null = null;
+  for (const app of apps) if (!last || Date.parse(app.last_used_at) > Date.parse(last.last_used_at)) last = app;
+  return last;
 }
 
 /** Time of a lock in the sentence ("30 s", "15 min"): seconds under a minute, otherwise whole minutes. */
@@ -159,6 +191,10 @@ export class LoginFlow {
   pwLockTotal = $state(0);
 
   // Steps code and recovery code
+  /** The account's authenticator apps (`totp_required`), oldest first. */
+  apps = $state<SignInApp[]>([]);
+  /** The app chosen in this tab (kept in `sessionStorage`); it counts only while it is one of `apps`. */
+  private chosenApp = $state<string | null>(null);
   otp = $state('');
   bc = $state('');
   codeLoading = $state(false);
@@ -236,9 +272,12 @@ export class LoginFlow {
   private pkCtl: AbortController | null = null;
 
   readonly hooks: LoginHooks;
+  /** This tab's choice of the authenticator app (`roedy.hub.login.app`). */
+  private readonly tab = new TabSession<'app'>('roedy.hub.login.');
 
   constructor(hooks: LoginHooks = {}) {
     this.hooks = hooks;
+    this.chosenApp = this.tab.read('app');
   }
 
   // ---- Derived values ----
@@ -278,6 +317,11 @@ export class LoginFlow {
     return note.left === 1 ? m.login_wrong_one() : m.login_wrong({ n: note.left });
   });
 
+  /** The app the code comes from: the one chosen in this tab, otherwise the one used last. */
+  app = $derived(this.apps.find((a) => a.id === this.chosenApp) ?? usedLast(this.apps));
+  /** Several apps: a menu to choose from. */
+  manyApps = $derived(this.apps.length > 1);
+
   pkLocked = $derived(this.pkLeft > 0);
   /**
    * Under the passkey's button: the lock with its time (it ticks; screen readers hear `login_locked_sr`), otherwise
@@ -310,7 +354,11 @@ export class LoginFlow {
     const note = this.codeNote;
     if (!note) return '';
     if (note.kind === 'server') return m.login_server_error();
-    if (note.kind === 'used') return m.login_code_used();
+    // A code from the app names the app it was checked against.
+    const name = this.view === 'otp' ? this.app?.name : undefined;
+    if (note.kind === 'used') return name ? m.login_code_used_app({ name }) : m.login_code_used();
+    if (name)
+      return note.left === 1 ? m.login_code_bad_one_app({ name }) : m.login_code_bad_app({ name, n: note.left });
     return note.left === 1 ? m.login_code_bad_one() : m.login_code_bad({ n: note.left });
   });
   /** What screen readers hear of a code lock (the visible sentence ticks). */
@@ -616,10 +664,10 @@ export class LoginFlow {
     this.codeNote = null;
     const req = ++this.req;
     const path = kind === 'otp' ? 'auth/totp' : 'auth/recovery';
+    // The code is checked against the chosen app only.
+    const body = kind === 'otp' ? { code: this.otp, code_app: this.app?.id ?? '' } : { code: this.bc };
     try {
-      const res = await api<{ status: 'ok'; user: SignedInUser }>('POST', path, {
-        code: kind === 'otp' ? this.otp : this.bc,
-      });
+      const res = await api<{ status: 'ok'; user: SignedInUser }>('POST', path, body);
       if (req !== this.req) {
         // Step left meanwhile: do not leave a created session behind.
         this.hooks.signOut?.();
@@ -631,6 +679,18 @@ export class LoginFlow {
       this.codeLoading = false;
       this.codeFailed(kind, error);
     }
+  }
+
+  /**
+   * Another app in the menu (the chosen one too): the code typed so far is cleared, and with it the last answer. Kept
+   * for this tab, so that the next sign-in here offers it again.
+   */
+  pickApp(id: string): void {
+    if (this.busy || this.codeLocked || !this.apps.some((a) => a.id === id)) return;
+    this.chosenApp = id;
+    this.tab.write('app', id);
+    this.otp = '';
+    this.codeNote = null;
   }
 
   /** "Use a recovery code" and "Use the code from your app". */
@@ -981,6 +1041,7 @@ export class LoginFlow {
       this.pw = '';
       return;
     }
+    this.apps = res.devices ?? [];
     this.view = 'otp';
     this.pw = '';
     this.clearCodes();

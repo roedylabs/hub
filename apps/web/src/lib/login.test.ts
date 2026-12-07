@@ -1,15 +1,22 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/login.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
-import { LoginFlow, formatOtp, formatRecovery, lockTime, type Field } from '#lib/login.svelte.ts';
+import { LoginFlow, appUsedText, formatOtp, formatRecovery, lockTime, type Field } from '#lib/login.svelte.ts';
 
 const USER = { id: '01J', email: 'max@example.net', display_name: 'Max Example', role: 'user' };
 const TOKEN = 'a'.repeat(64);
+
+/** The account's authenticator apps as `totp_required` lists them: the tablet was used last. */
+const APPS = [
+  { id: 'd1', name: 'Phone', last_used_at: '2026-11-01T08:00:00.000Z' },
+  { id: 'd2', name: 'Tablet', last_used_at: '2026-12-05T08:00:00.000Z' },
+];
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  sessionStorage.clear();
 });
 
 function hooks() {
@@ -36,9 +43,9 @@ function filled(h = hooks()) {
   return { flow, h };
 }
 
-/** Flow in the code step (after `totp_required`). */
-async function atCode(h = hooks()) {
-  mockApi({ 'POST auth/login': [{ body: { status: 'totp_required' } }] });
+/** Flow in the code step (after `totp_required` with `apps`, by default the phone alone). */
+async function atCode(h = hooks(), apps = APPS.slice(0, 1)) {
+  mockApi({ 'POST auth/login': [{ body: { status: 'totp_required', devices: apps } }] });
   const { flow } = filled(h);
   await flow.submit();
   return { flow, h };
@@ -50,6 +57,22 @@ describe('helpers', () => {
     expect(formatRecovery('abcd')).toBe('ABCD');
     expect(formatRecovery('abcd efgh x')).toBe('ABCD-EFGH');
     expect(formatRecovery('ab-c')).toBe('ABC');
+  });
+
+  it('says when an app was last used in calendar days of the browser time zone', () => {
+    // The tests run in Europe/Berlin (UTC+1 in December).
+    const now = Date.parse('2026-12-06T12:00:00.000Z');
+    expect(appUsedText('2026-12-06T07:00:00.000Z', now)).toBe('Last used today');
+    expect(appUsedText('2026-12-05T11:00:00.000Z', now)).toBe('Last used yesterday');
+    expect(appUsedText('2026-11-02T12:00:00.000Z', now)).toBe('Last used 34 days ago');
+    // A clock running behind the server's: today, never a negative count.
+    expect(appUsedText('2026-12-06T12:05:00.000Z', now)).toBe('Last used today');
+    // Shortly after midnight: 23:30 the evening before is yesterday, 23:00 two evenings before two days ago.
+    const night = Date.parse('2026-12-06T00:00:00.000Z');
+    expect(appUsedText('2026-12-05T22:30:00.000Z', night)).toBe('Last used yesterday');
+    expect(appUsedText('2026-12-04T22:00:00.000Z', night)).toBe('Last used 2 days ago');
+    // Late in the evening: 01:30 the same day is still today.
+    expect(appUsedText('2026-12-06T00:30:00.000Z', Date.parse('2026-12-06T22:00:00.000Z'))).toBe('Last used today');
   });
 
   it('names a lock in seconds under a minute, otherwise in whole minutes', () => {
@@ -414,12 +437,12 @@ describe('steps code and recovery code', () => {
     expect(flow.codeReady).toBe(true);
     expect(calls).toHaveLength(0);
     await flow.submitCode();
-    expect(calls[0]!.body).toEqual({ code: '123456' });
+    expect(calls[0]!.body).toEqual({ code: '123456', code_app: 'd1' });
     expect(h.signedIn).toHaveBeenCalledOnce();
     expect(flow.codeLoading).toBe(true);
   });
 
-  it('names the attempts left on a wrong code and a used code by itself', async () => {
+  it('names the attempts left on a wrong code and a used code by itself, with the app', async () => {
     const { flow, h } = await atCode();
     mockApi({
       'POST auth/totp': [
@@ -430,12 +453,73 @@ describe('steps code and recovery code', () => {
     flow.editOtp('111111');
     await flow.submitCode();
     expect(flow.otp).toBe('');
-    expect(flow.codeNoteText).toBe('Invalid code – 3 attempts left.');
+    expect(flow.codeNoteText).toBe('Invalid code from “Phone” – 3 attempts left.');
     expect(h.fail).toHaveBeenLastCalledWith('otp');
     flow.editOtp('222222');
     expect(flow.codeNoteText).toBe('');
     await flow.submitCode();
-    expect(flow.codeNoteText).toBe('Code already used – wait for the next one in your app.');
+    expect(flow.codeNoteText).toBe('Code already used – wait for the next one in “Phone”.');
+  });
+
+  it('names the last attempt with the app', async () => {
+    const { flow } = await atCode();
+    mockApi({ 'POST auth/totp': [{ status: 422, body: { error: 'invalid_code', remaining: 1 } }] });
+    flow.editOtp('111111');
+    await flow.submitCode();
+    expect(flow.codeNoteText).toBe('Invalid code from “Phone” – 1 attempt left.');
+  });
+
+  it('offers the apps, preselects the one used last and sends the code for the chosen one', async () => {
+    const { flow } = await atCode(hooks(), APPS);
+    expect(flow.apps).toEqual(APPS);
+    expect(flow.manyApps).toBe(true);
+    expect(flow.app?.id).toBe('d2');
+    flow.editOtp('123');
+    // Another app clears the code (and an answer for the other app).
+    flow.pickApp('d1');
+    expect(flow.app?.id).toBe('d1');
+    expect(flow.otp).toBe('');
+    flow.editOtp('123456');
+    const { calls } = mockApi({ 'POST auth/totp': [{ status: 422, body: { error: 'invalid_code', remaining: 4 } }] });
+    await flow.submitCode();
+    expect(calls[0]!.body).toEqual({ code: '123456', code_app: 'd1' });
+    expect(flow.codeNoteText).toBe('Invalid code from “Phone” – 4 attempts left.');
+    flow.pickApp('d2');
+    expect(flow.codeNoteText).toBe('');
+  });
+
+  it('keeps the chosen app for the tab, as long as the account has it', async () => {
+    const first = await atCode(hooks(), APPS);
+    first.flow.pickApp('d1');
+    expect(sessionStorage.getItem('roedy.hub.login.app')).toBe('d1');
+    // The next sign-in in this tab offers it again.
+    const again = await atCode(hooks(), APPS);
+    expect(again.flow.app?.id).toBe('d1');
+    // Another account's apps: the one used last.
+    const other = await atCode(hooks(), [
+      { id: 'e1', name: 'Work phone', last_used_at: '2026-10-01T08:00:00.000Z' },
+      { id: 'e2', name: 'Watch', last_used_at: '2026-10-01T08:00:00.000Z' },
+    ]);
+    expect(other.flow.app?.id).toBe('e1');
+  });
+
+  it('takes no other app while a code is checked, while locked or one it does not offer', async () => {
+    vi.useFakeTimers();
+    const { flow } = await atCode(hooks(), APPS);
+    flow.pickApp('gone');
+    expect(flow.app?.id).toBe('d2');
+    let answer: (a: { status: number; body: unknown }) => void = () => {};
+    mockApi({ 'POST auth/totp': [() => new Promise((resolve) => (answer = resolve))] });
+    flow.editOtp('111111');
+    const run = flow.submitCode();
+    flow.pickApp('d1');
+    expect(flow.app?.id).toBe('d2');
+    answer({ status: 429, body: { error: 'rate_limited', retry_after: 60 } });
+    await run;
+    expect(flow.codeLocked).toBe(true);
+    flow.pickApp('d1');
+    expect(flow.app?.id).toBe('d2');
+    flow.dispose();
   });
 
   it('loads the account again after a code was accepted, without sending the code again', async () => {
@@ -451,7 +535,7 @@ describe('steps code and recovery code', () => {
     expect(h.signedIn).toHaveBeenCalledTimes(2);
   });
 
-  it('names the attempts left for a used recovery code', async () => {
+  it('names the attempts left for a used recovery code, without an app', async () => {
     const { flow } = await atCode();
     flow.switchCode();
     mockApi({ 'POST auth/recovery': [{ status: 422, body: { error: 'code_used', remaining: 3 } }] });
