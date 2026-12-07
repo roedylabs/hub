@@ -145,6 +145,25 @@ describe('autofill in the email field', () => {
     flow.dispose();
   });
 
+  it('is not delayed by the system clock going back while the options come', async () => {
+    vi.useFakeTimers();
+    stubSignIn();
+    const slow = () =>
+      new Promise<{ body: unknown }>((resolve) =>
+        setTimeout(() => {
+          vi.setSystemTime(Date.now() - 60_000);
+          resolve(options());
+        }, 10_000),
+      );
+    const { calls } = mockApi({ 'POST auth/passkey/options': [slow, options()] });
+    const flow = new LoginFlow(hooks());
+    flow.autofill(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(300_000 - AUTOFILL_RENEW_MS - 10_000);
+    expect(optionsAsked(calls)).toBe(2);
+    flow.dispose();
+  });
+
   it('does not offer options that arrive too close to their expiry, it asks for fresh ones at once', async () => {
     vi.useFakeTimers();
     const browser = stubSignIn();

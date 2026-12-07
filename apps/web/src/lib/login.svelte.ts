@@ -1085,13 +1085,13 @@ export class LoginFlow {
       this.autofillCtl = null;
     };
     let options: PublicKeyCredentialRequestOptionsJSON;
-    // The challenge's five minutes start on the server, before its answer arrives: measured from the request, the
-    // renewal is never late.
+    // The challenge's five minutes start on the server, before its answer arrives: measured from the request (on the
+    // monotonic clock, so a changed system time cannot stretch it), the renewal is never late.
     let asked: number;
     try {
       if (!(await autofillSupported())) return end();
       if (!mine()) return;
-      asked = Date.now();
+      asked = performance.now();
       options = await this.pkOptions(ctl.signal);
     } catch {
       return end();
@@ -1100,7 +1100,7 @@ export class LoginFlow {
     // Renewed 30 s before the challenge expires (halfway for a short one). Options that came too late for that are
     // not offered: a fresh request at once (it took long itself, so this does not spin).
     const timeout = options.timeout ?? 300_000;
-    const renewIn = timeout - Math.min(AUTOFILL_RENEW_MS, timeout / 2) - (Date.now() - asked);
+    const renewIn = timeout - Math.min(AUTOFILL_RENEW_MS, timeout / 2) - (performance.now() - asked);
     if (renewIn <= 0) {
       end();
       void this.startAutofill();
@@ -1112,7 +1112,7 @@ export class LoginFlow {
       this.stopAutofill();
       void this.startAutofill();
     }, renewIn);
-    const since = Date.now();
+    const since = performance.now();
     let credential: CredentialJSON;
     try {
       credential = await getPasskey(options, { autofill: true, signal: ctl.signal });
@@ -1121,7 +1121,7 @@ export class LoginFlow {
       if (!mine()) return;
       end();
       const again = error instanceof PasskeyError && error.failure === 'cancelled';
-      if (again && Date.now() - since >= AUTOFILL_MIN_MS) void this.startAutofill();
+      if (again && performance.now() - since >= AUTOFILL_MIN_MS) void this.startAutofill();
       return;
     }
     if (!mine()) return;
