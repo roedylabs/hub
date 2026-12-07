@@ -291,6 +291,21 @@ describe('MfaSetupFlow', () => {
     expect(h.signedIn).toHaveBeenCalledOnce();
   });
 
+  it('does not load the account when the sign-in was left while the confirmation ran; it signs out', async () => {
+    const h = hooks();
+    const reply = Promise.withResolvers<{ status: number }>();
+    const { flow } = await atCodes(h, [() => reply.promise]);
+    flow.toggleSaved();
+    const finishing = flow.finish();
+    // "Forgot password?" meanwhile: the sign-in leaves this step, which ends the flow.
+    flow.dispose();
+    expect(h.signOut).not.toHaveBeenCalled();
+    reply.resolve({ status: 204 });
+    await finishing;
+    expect(h.signedIn).not.toHaveBeenCalled();
+    expect(h.signOut).toHaveBeenCalledOnce();
+  });
+
   it('stays on the codes with the error toast when the confirmation fails', async () => {
     const h = hooks();
     const { flow } = await atCodes(h, [{ status: 500, body: { error: 'internal' } }]);

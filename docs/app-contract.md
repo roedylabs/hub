@@ -609,10 +609,12 @@ whose sign-in is not complete yet answers `401 {"error":
 "codes_unconfirmed"}`: the organization requires multi-factor
 authentication, the sign-in has just set up the account's authenticator app
 and shown its recovery codes, and the user has not confirmed yet that they
-kept them. Until then the session opens nothing – every other endpoint
-answers the same `401`, the app gets requests without identity
-([§ 4.1](#41-the-header)) – and the hub's own sign-in page finishes or ends it
-(within 30 minutes). Apps treat it like `unauthorized`: signed out, sign in at
+kept them. Until then the session opens nothing – every endpoint that needs
+a signed-in user answers the same `401`, the app gets requests without
+identity ([§ 4.1](#41-the-header)) – and the hub's own sign-in page finishes
+or ends it (within 30 minutes). Signing out
+([§ 5.3](#53-signing-out)), a new sign-in and the hub's confirmation of the
+codes stay available; public endpoints answer as for a guest. Apps treat it like `unauthorized`: signed out, sign in at
 the hub.
 
 ```json

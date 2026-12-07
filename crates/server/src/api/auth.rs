@@ -623,6 +623,16 @@ async fn sign_in(
         }
         // Right after the commit, even if the request is gone by now.
         outbox.send(&worker);
+        // Likewise: a new session replaced the browser's earlier one, and a
+        // renewed one that waits for its recovery codes opens nothing until
+        // then (its streams close, the gateway reads it anew).
+        if let Started::Done(user, _, codes) = &started
+            && let Some(previous) = previous_sid
+                .as_deref()
+                .filter(|sid| *sid != user.session_id || codes.is_some())
+        {
+            worker.end_session(previous);
+        }
         // The intermediate step comes into being in the same job as the
         // checks of account and second factor: a lock, removal or reset runs
         // before it (then no step) or after it (then its discard ends the
@@ -646,14 +656,6 @@ async fn sign_in(
     match started {
         (Started::Done(user, cookie, codes), _) => {
             tracing::info!(user = %user.id, "signed in");
-            // A new session replaced the browser's earlier one; a renewed one
-            // that waits for its recovery codes opens nothing until then (its
-            // streams close, the gateway reads it anew).
-            if let Some(previous) =
-                previous_sid.filter(|sid| *sid != user.session_id || codes.is_some())
-            {
-                state.end_session(&previous);
-            }
             Ok(SignedIn::Done(user, cookie, codes))
         }
         (Started::Code(devices), Some(cookie)) => Ok(SignedIn::Code(cookie, devices)),

@@ -217,7 +217,9 @@ export class MfaSetupFlow extends WizardFlow {
     this.loading = true;
     this.#opening = true;
     const confirmed = await this.#confirm();
-    const ok = confirmed === true ? ((await this.hooks.signedIn?.()) ?? true) : confirmed;
+    // Left meanwhile (another view of the sign-in, such as "Forgot password?", or another route): the account does not
+    // load and the hub does not open; the session goes below.
+    const ok = confirmed !== true ? confirmed : this.gone ? false : ((await this.hooks.signedIn?.()) ?? true);
     if (ok === true) {
       SESSION.clear();
       return;
