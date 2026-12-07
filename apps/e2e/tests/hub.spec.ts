@@ -5,11 +5,13 @@
 // → SSE and WebSocket through the browser → a user without access gets the
 // 403 page → the organization requires multi-factor, an account without an
 // app sets one up at sign-in → switching the example off (503 page) and on
-// again → every page state in desktop and mobile, light and dark → adding and
-// removing a passkey with Chromium's virtual authenticator → sign-out closes
-// the streams and clears the site data. axe checks every page state. The tests
-// build on each other (serial) and share the run's hub.
-import { expect, test, type Locator, type Page } from '@playwright/test';
+// again → every page state in desktop and mobile, light and dark → adding a
+// passkey with Chromium's virtual authenticator, signing in with it (button,
+// fresh sign-in, autofill) and removing it → sign-out closes the streams and
+// clears the site data. axe checks every page state. The tests build on each
+// other (serial) and share the run's hub.
+import { isIP } from 'node:net';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { env } from '../env.ts';
 import {
   Authenticator,
@@ -771,13 +773,37 @@ for (const look of LOOKS) {
   });
 }
 
-test('passkeys in Settings › Security with a virtual authenticator', async ({ browser }) => {
-  // Two codes of the authenticator app, each may wait for its time step.
-  test.setTimeout(150_000);
-  const app = need(admin.app, 'authenticator app');
-  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
-  const page = await newPage(context);
-  // Chromium's virtual authenticator answers WebAuthn like a platform authenticator with user verification.
+/** A passkey as Chromium's virtual authenticator holds it (`WebAuthn.Credential`). */
+interface VirtualPasskey {
+  credentialId: string;
+  isResidentCredential: boolean;
+  rpId?: string;
+  privateKey: string;
+  userHandle?: string;
+  signCount: number;
+}
+
+/** The administrator's passkey as the virtual authenticator holds it (with its counter, which only rises). */
+let adminPasskey: VirtualPasskey | undefined;
+
+/**
+ * Chromium's virtual authenticator for `page`: it answers WebAuthn like a platform authenticator with user
+ * verification, holding `credential` if given; `credentials()` reads its passkeys back (the counter rose). It also
+ * answers the email field's autofill request (conditional mediation) at once with the passkey it holds, as if the
+ * user picked it, unless `autofill` is false: then the page sees a browser without autofill for passkeys.
+ */
+async function authenticator(
+  context: BrowserContext,
+  page: Page,
+  { credential, autofill = true }: { credential?: VirtualPasskey; autofill?: boolean } = {},
+) {
+  if (!autofill) {
+    await page.addInitScript(() => {
+      Object.defineProperty(PublicKeyCredential, 'isConditionalMediationAvailable', {
+        value: () => Promise.resolve(false),
+      });
+    });
+  }
   const cdp = await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable', { enableUI: false });
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -790,6 +816,21 @@ test('passkeys in Settings › Security with a virtual authenticator', async ({ 
       automaticPresenceSimulation: true,
     },
   });
+  if (credential) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return {
+    async credentials(): Promise<VirtualPasskey[]> {
+      return (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
+    },
+  };
+}
+
+test('adding a passkey in Settings › Security with a virtual authenticator', async ({ browser }) => {
+  // The passkey's relying party is the host of ROEDY_PUBLIC_URL: WebAuthn refuses an IP address there.
+  expect(isIP(new URL(env.url).hostname.replace(/^\[|\]$/g, '')), 'RP ID of the e2e hub').toBe(0);
+  const app = need(admin.app, 'authenticator app');
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const page = await newPage(context);
+  const device = await authenticator(context, page);
 
   await page.goto('/settings/security');
   await state(page, 'Security', 'security without passkeys');
@@ -802,14 +843,63 @@ test('passkeys in Settings › Security with a virtual authenticator', async ({ 
   await expect(page.getByText('Only on one device · Added just now')).toBeVisible();
   await expect(page.getByText('Work laptop', { exact: true })).toBeVisible();
   await expectAccessible(page, 'security with a passkey');
-  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+  const credentials = await device.credentials();
   expect(credentials).toHaveLength(1);
   expect(credentials[0]?.isResidentCredential).toBe(true);
+  adminPasskey = credentials[0];
 
   // Still there after a reload: stored on the server, with the date it was added.
   await page.reload();
   await expect(page.getByText(/^Only on one device · added on /)).toBeVisible();
+});
 
+test('signing in with the passkey: autofill, a fresh sign-in and the button', async ({ browser }) => {
+  // Signed out: a browser that holds the administrator's passkey and no session.
+  const context = await newContext(browser, { view: 'mobile', theme: 'dark' });
+  const page = await newPage(context);
+  const device = await authenticator(context, page, { credential: need(adminPasskey, 'passkey') });
+  // The email field offers the passkey in its autofill list; picked, the passkey alone signs in: no address, no
+  // password, no code (the account has an authenticator app). Back where the sign-in started.
+  const signedIn = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/passkey'));
+  await page.goto('/admin/apps');
+  expect((await signedIn).status()).toBe(200);
+  await expect(page).toHaveURL(`${env.url}/admin/apps`);
+  await state(page, 'Apps', 'apps after the passkey from the autofill list');
+
+  // A fresh sign-in (reauth=1) of the same account confirms it with the passkey and keeps the session.
+  const cookie = async () => (await context.cookies()).find((c) => c.name === '__Host-roedy_hub_session')?.value;
+  const session = await cookie();
+  await page.goto('/login?reauth=1&next=%2Fsettings%2Fsecurity');
+  await state(page, 'Enter your password', 'fresh sign-in with a passkey');
+  await page.getByRole('button', { name: 'Use a passkey instead' }).click();
+  await expect(page).toHaveURL(`${env.url}/settings/security`);
+  await state(page, 'Security', 'security after a fresh sign-in');
+  expect(await cookie()).toBe(session);
+  await expect(page.getByText('Work laptop', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Used today/)).toBeVisible();
+
+  // A browser without autofill for passkeys: the button under “or”.
+  const other = await newContext(browser, { view: 'desktop', theme: 'light' });
+  const signIn = await newPage(other);
+  const second = await authenticator(other, signIn, {
+    credential: need((await device.credentials())[0], 'passkey after the sign-in'),
+    autofill: false,
+  });
+  await signIn.goto('/login');
+  await state(signIn, 'Welcome back', 'sign-in with the passkey button');
+  await expect(signIn.locator('#si-login')).toHaveAttribute('autocomplete', 'username webauthn');
+  await signIn.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(signIn).toHaveURL(`${env.url}/`);
+  await state(signIn, 'Hello, Alex', 'home after the passkey button');
+  adminPasskey = (await second.credentials())[0];
+});
+
+test('removing the passkey in Settings › Security; it no longer signs in', async ({ browser }) => {
+  const app = need(admin.app, 'authenticator app');
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const page = await newPage(context);
+  await page.goto('/settings/security');
+  await state(page, 'Security', 'security with a used passkey');
   await button(page, 'Remove passkey “Work laptop”').click();
   await page.locator('#st-f-pkrmpw').fill(admin.password);
   await page.locator('#st-f-pkrmcode').fill(await app.next());
@@ -819,6 +909,19 @@ test('passkeys in Settings › Security with a virtual authenticator', async ({ 
   await expect(
     page.getByText('Sign in without a password from now on – faster, and safe from phishing.'),
   ).toBeVisible();
+
+  // The browser still holds it, the hub no longer knows it: the sentence points to address and password.
+  const signedOut = await newContext(browser, { view: 'desktop', theme: 'light' });
+  const signIn = await newPage(signedOut);
+  await authenticator(signedOut, signIn, { credential: need(adminPasskey, 'passkey'), autofill: false });
+  await signIn.goto('/login');
+  await state(signIn, 'Welcome back', 'sign-in before the unknown passkey');
+  await signIn.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(signIn.locator('#si-pk-msg')).toHaveText(
+    'This passkey isn’t known to Roedy Hub. Sign in with your email address and password.',
+  );
+  await expect(signIn).toHaveURL(/\/login$/);
+  await expectAccessible(signIn, 'unknown passkey');
 });
 
 test('sign-out closes the streams and clears the site data', async ({ browser }) => {

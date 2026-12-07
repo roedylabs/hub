@@ -21,6 +21,7 @@ import { violations } from '@roedy/ui/testing';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { setPhone } from '#lib/test/signed-in.ts';
+import { stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 import ConfirmEmail from './routes/confirm-email/+page.svelte';
 import Invite from './routes/invite/[token]/+page.svelte';
 import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
@@ -54,7 +55,7 @@ afterEach(() => {
   // The required setup's recovery codes leave a mark that would sign out at the next start of the layout.
   clearCodesPending();
   setPhone(false);
-  vi.unstubAllGlobals();
+  unstubWebAuthn();
   vi.useRealTimers();
   nav.goto.mockClear();
   session.config = null;
@@ -240,6 +241,29 @@ async function signIn(
   return view;
 }
 
+/**
+ * The sign-in with a passkey: the email step with "or" and the button, or (`step` password) the password step with
+ * "Use a passkey instead"; with `answer` the server's answer to the passkey under the button.
+ */
+async function passkey(step: 'email' | 'password', answer?: { status: number; body: unknown }) {
+  stubSignIn({ autofill: false });
+  mockApi({
+    'POST auth/passkey/options': [{ body: { publicKey: { challenge: 'AAEC', userVerification: 'required' } } }],
+    'POST auth/passkey': [answer ?? { status: 422, body: { error: 'passkey_unknown' } }],
+  });
+  const view = login({ kind: 'login' });
+  if (step === 'password') {
+    await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'max@example.com' } });
+    await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+    await view.findByLabelText('Password');
+  }
+  if (!answer) return view;
+  const name = step === 'email' ? 'Sign in with a passkey' : 'Use a passkey instead';
+  await fireEvent.click(view.getByRole('button', { name }));
+  await vi.waitFor(() => expect(view.container.querySelector('#si-pk-msg')).not.toBeNull());
+  return view;
+}
+
 async function confirmEmail(state: string) {
   mockApi({ 'POST auth/email/check': [{ body: { state, email: 'new@example.com', own_session: false } }] });
   page.params = { token: 'tok' };
@@ -392,6 +416,14 @@ const CASES: Case[] = [
     'sign-in: password, locked',
     () => signIn('password', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }),
   ],
+  ['sign-in: passkey', () => passkey('email')],
+  ['sign-in: passkey, unknown', () => passkey('email', { status: 422, body: { error: 'passkey_unknown' } })],
+  [
+    'sign-in: passkey, locked',
+    () => passkey('email', { status: 429, body: { error: 'rate_limited', retry_after: 20 } }),
+  ],
+  ['sign-in: password with a passkey', () => passkey('password')],
+  ['sign-in: password, passkey failed', () => passkey('password', { status: 422, body: { error: 'passkey_invalid' } })],
   ['sign-in: code', () => signIn('otp')],
   [
     'sign-in: code, invalid',

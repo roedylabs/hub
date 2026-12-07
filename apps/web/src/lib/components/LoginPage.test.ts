@@ -11,6 +11,7 @@ import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { BRAND0, ui } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
+import { ASSERTION, stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 
 const CONFIG: PublicConfig = {
   name: 'Roedy Hub',
@@ -41,7 +42,7 @@ const TOKEN = 'c'.repeat(64);
 afterEach(() => {
   nav.goto.mockClear();
   page.url = new URL('http://localhost/login');
-  vi.unstubAllGlobals();
+  unstubWebAuthn();
   vi.useRealTimers();
   session.config = null;
   session.user = null;
@@ -99,7 +100,7 @@ describe('page sign-in, email', () => {
     expect(view.getByText('Sign in to Roedy Hub with your account.')).toBeInTheDocument();
     const field = view.getByLabelText('Email address');
     expect(field).toHaveAttribute('type', 'email');
-    expect(field).toHaveAttribute('autocomplete', 'username');
+    expect(field).toHaveAttribute('autocomplete', 'username webauthn');
     expect(field).toHaveAttribute('inputmode', 'email');
     expect(field).toHaveAttribute('placeholder', 'name@example.com');
     expect(view.getByRole('button', { name: 'Continue' })).toHaveAttribute('type', 'submit');
@@ -145,6 +146,106 @@ describe('page sign-in, email', () => {
     expect(prefs.values.mode).toBe('dark');
     expect(view.getByRole('button', { name: 'Light theme' })).toBeInTheDocument();
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('page sign-in, passkey', () => {
+  const OPTIONS = { publicKey: { challenge: 'AAEC', timeout: 300_000, userVerification: 'required' } };
+
+  it('hides the passkey where the browser has no WebAuthn', async () => {
+    const view = show();
+    expect(view.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    expect(view.queryByText('or')).toBeNull();
+    await toPassword(view);
+    expect(view.queryByRole('button', { name: 'Use a passkey instead' })).toBeNull();
+  });
+
+  it('offers “or” and the passkey under “Continue” (on mobile in the card), the autofill running', async () => {
+    const browser = stubSignIn();
+    mockApi({ 'POST auth/passkey/options': [{ body: OPTIONS }, { body: OPTIONS }] });
+    const view = show();
+    const button = view.getByRole('button', { name: 'Sign in with a passkey' });
+    expect(button).toHaveAttribute('type', 'button');
+    expect(view.getByText('or').closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(button.closest('form')).not.toBeNull();
+    await vi.waitFor(() => expect(browser.autofillOpen()).toBe(true));
+    // The password step ends it.
+    await toPassword(view);
+    expect(browser.autofillOpen()).toBe(false);
+    view.unmount();
+    await onPhone(async () => {
+      const phone = show();
+      const pill = await phone.findByRole('button', { name: 'Sign in with a passkey' });
+      expect(pill.closest('.bottom')).toBeNull();
+      expect(phone.getByRole('button', { name: 'Continue' }).closest('.bottom')).not.toBeNull();
+    });
+  });
+
+  it('waits for the browser’s dialog, then signs in and leaves', async () => {
+    let answer: (credential: unknown) => void = () => {};
+    stubSignIn({ autofill: false, answers: [() => new Promise((resolve) => (answer = resolve))] });
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [{ body: OPTIONS }],
+      'POST auth/passkey': [{ body: { status: 'ok', user: ME } }],
+      'GET settings': [{ body: { version: 1, settings: { ...RESET0, lang: 'en' } } }],
+      'GET session': [{ body: SESSION }],
+    });
+    const view = show();
+    await fireEvent.click(view.getByRole('button', { name: 'Sign in with a passkey' }));
+    const waiting = await view.findByRole('button', { name: 'Waiting for your passkey …' });
+    expect(waiting).toHaveAttribute('aria-busy', 'true');
+    answer({ toJSON: () => ASSERTION });
+    await vi.waitFor(() => expect(session.user?.id).toBe('01J'));
+    expect(view.getByRole('button', { name: 'Signing in …' })).toHaveAttribute('aria-busy', 'true');
+    expect(calls.find((c) => c.path === 'auth/passkey')?.body).toEqual({ credential: ASSERTION, remember: true });
+  });
+
+  it('cancels the wait with Escape without a word, the focus back on the button', async () => {
+    stubSignIn({ autofill: false, answers: [() => new Promise(() => {})] });
+    mockApi({ 'POST auth/passkey/options': [{ body: OPTIONS }] });
+    const view = show();
+    await fireEvent.click(view.getByRole('button', { name: 'Sign in with a passkey' }));
+    await view.findByRole('button', { name: 'Waiting for your passkey …' });
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    const button = await view.findByRole('button', { name: 'Sign in with a passkey' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(button));
+    expect(view.container.querySelector('#si-pk-msg')).toBeNull();
+  });
+
+  it('names an unknown passkey under the button, pointing to email address and password', async () => {
+    stubSignIn({ autofill: false });
+    mockApi({
+      'POST auth/passkey/options': [{ body: OPTIONS }],
+      'POST auth/passkey': [{ status: 422, body: { error: 'passkey_unknown' } }],
+    });
+    const view = show();
+    const button = view.getByRole('button', { name: 'Sign in with a passkey' });
+    await fireEvent.click(button);
+    const msg = await shown(view, '#si-pk-msg');
+    expect(msg).toHaveAttribute('role', 'alert');
+    expect(msg).toHaveTextContent(
+      'This passkey isn’t known to Roedy Hub. Sign in with your email address and password.',
+    );
+    expect(view.getByRole('button', { name: 'Sign in with a passkey' })).toHaveAttribute(
+      'aria-describedby',
+      'si-pk-msg',
+    );
+  });
+
+  it('offers “Use a passkey instead” on the password step, its sentence pointing to the password', async () => {
+    stubSignIn({ autofill: false });
+    mockApi({
+      'POST auth/passkey/options': [{ body: OPTIONS }],
+      'POST auth/passkey': [{ status: 422, body: { error: 'passkey_invalid' } }],
+    });
+    const view = show();
+    await toPassword(view);
+    expect(view.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    expect(view.queryByText('or')).toBeNull();
+    await fireEvent.click(view.getByRole('button', { name: 'Use a passkey instead' }));
+    expect(await shown(view, '#si-pk-msg')).toHaveTextContent(
+      'Signing in with the passkey didn’t work. Try again, or sign in with your password.',
+    );
   });
 });
 

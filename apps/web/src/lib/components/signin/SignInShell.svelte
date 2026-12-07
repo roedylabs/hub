@@ -9,6 +9,9 @@
   with the brand, or "Back" on the later steps, the card as a scrolling
   panel and the primary button in a bottom bar.
 
+  Under the primary button (mobile: under the fields) the email and password
+  steps offer a passkey as another way in (`alt`).
+
   Each step is one `<form>`: Enter anywhere on it (fields, heading, empty
   space) does what the primary button does; links and buttons keep their own
   Enter. A greyed-out primary button keeps the accent as a soft tint and is
@@ -73,6 +76,8 @@
     head?: Snippet<[mobile: boolean]> | undefined;
     /** The step's fields and messages (a result screen: its content under the intro). */
     fields?: Snippet<[mobile: boolean]> | undefined;
+    /** Another way in under the primary button, inside the form (the passkey of the email and password steps). */
+    alt?: Snippet<[mobile: boolean]> | undefined;
     /** Space above the form when `head` already took the section gap (default: the section gap). */
     formTop?: string | undefined;
     /** Gap between the form's parts (default 16 px). */
@@ -100,6 +105,7 @@
     reg,
     head,
     fields,
+    alt,
     formTop,
     formGap = '16px',
     actionsTop,
@@ -241,6 +247,7 @@
             {@render primaryBtn(false)}
           </div>
         {/if}
+        {@render alt?.(look.mobile)}
       </form>
     {:else}
       {@render fields?.(look.mobile)}
