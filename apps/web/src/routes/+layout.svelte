@@ -387,6 +387,11 @@
       void settingsFrame.load();
     });
   });
+  // A new pause: its text from the current day (e.g. "tomorrow" across midnight).
+  $effect(() => {
+    void prefs.values.pause_until;
+    untrack(() => (frameNow = Date.now()));
+  });
   const pauseEnd = $derived(settingsArea ? pausedUntil(prefs.values.pause_until, frameNow) : null);
   $effect(() => {
     if (pauseEnd === null) return;

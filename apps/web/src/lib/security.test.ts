@@ -676,6 +676,20 @@ describe('Recovery codes', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it('has the sidebar load its hints again also when the page was left before the answer', async () => {
+    let answer: (body: MfaOverview) => void = () => {};
+    const pending = new Promise<{ body: MfaOverview }>((resolve) => (answer = (body) => resolve({ body })));
+    const { p } = await opened({ 'POST auth/recovery-codes': [() => pending] });
+    const reload = vi.spyOn(settingsFrame, 'load').mockResolvedValue();
+    onTestFinished(() => reload.mockRestore());
+    const going = p.regenerate();
+    p.dispose();
+    answer(NEW_SET);
+    await going;
+    expect(reload).toHaveBeenCalledOnce();
+    expect(p.codes).toBeNull();
+  });
+
   it('locks "Generate" after too many wrong codes and keeps the inputs', async () => {
     const { p, calls } = await opened({
       'POST auth/recovery-codes': [{ status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
