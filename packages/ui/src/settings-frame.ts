@@ -30,6 +30,10 @@ export interface SettingsNavRow {
   current: boolean;
   /** The phone's list: what is set right now. */
   sub?: string;
+  /** The sidebar: what needs a look, under the label (e.g. "Paused until 08:00"). */
+  hint?: string;
+  /** The hint needs attention: in the error colour with a mark, in the sidebar and the phone's list. */
+  warn?: boolean;
   onclick?: (event: MouseEvent) => void;
 }
 

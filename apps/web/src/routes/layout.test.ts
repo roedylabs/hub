@@ -359,10 +359,16 @@ describe('root layout', () => {
 const heading = createRawSnippet(() => ({ render: () => '<h1>Page heading</h1>' }));
 
 /** The layout signed in as `role` at `path` (an account or administration page), once the page shows. */
-async function shellAt(path: string, role: 'admin' | 'user' = 'admin', phone = false) {
+async function shellAt(
+  path: string,
+  role: 'admin' | 'user' = 'admin',
+  phone = false,
+  more: Parameters<typeof mockApi>[0] = {},
+) {
   setPhone(phone);
   page.url = new URL(`http://localhost${path}`);
   const api = mockApi({
+    ...more,
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role }) }],
     'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
@@ -403,6 +409,19 @@ describe('shell of settings and administration (desktop)', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Example Org' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
     await vi.waitFor(() => expect(document.title).toBe('Security · Settings · Example Org'));
+  });
+
+  it('shows on the sidebar what needs a look', async () => {
+    const { view } = await shellAt('/settings/profile', 'user', false, {
+      'GET auth/me': Array.from({ length: 3 }, () => ({
+        body: { mfa_enabled: false, mfa_required: true, recovery_unused: null },
+      })),
+    });
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    expect(await within(side).findByRole('link', { name: 'Security Second step required' })).toHaveAttribute(
+      'href',
+      '/settings/security',
+    );
   });
 
   it.each([

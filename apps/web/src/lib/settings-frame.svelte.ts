@@ -1,8 +1,10 @@
 /**
  * What the settings frame (canvas "Settings › Account") shows beyond the
  * page: the sidebar's and the phone's list of settings with what is set
- * right now (`sub`, the phone only). Multi-factor comes from the server when
- * the settings open (`load`); the rest from the session and the settings.
+ * right now (`sub`, the phone only) and what needs a look (`hint`, the
+ * sidebar; with `warn` also the phone's list). Multi-factor comes from the
+ * server when the settings open (`load`); the rest from the session and the
+ * settings.
  */
 import { api, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
 import { accentLabel, modeLabel } from '#lib/appearance.ts';
@@ -13,29 +15,44 @@ import { panelGroups, pageOf } from '#lib/settings-nav.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
 import { zoneLabel } from '#lib/timezone.ts';
 
+/** What `auth/me` says about multi-factor. */
+interface MeMfa {
+  mfa_enabled: boolean;
+  mfa_required: boolean;
+  recovery_unused: number | null;
+}
+
 /** Multi-factor, loaded when the settings open. */
 export class SettingsFrameData {
   /** An authenticator app is set up; `null` until known. */
   mfa = $state<boolean | null>(null);
+  /** The organization requires a second step of this account. */
+  mfaRequired = $state(false);
+  /** Unused recovery codes; `null` without any or until known. */
+  recoveryUnused = $state<number | null>(null);
   #seq = 0;
 
-  /** Loads it; a failure leaves the line out (the page itself reports its errors). */
+  /** Loads it; a failure leaves the line and the hint out (the page itself reports its errors). */
   async load(): Promise<void> {
     const seq = ++this.#seq;
-    let mfa: boolean | null = null;
+    let me: MeMfa | null = null;
     try {
-      mfa = (await api<{ mfa_enabled: boolean }>('GET', 'auth/me')).mfa_enabled;
+      me = await api<MeMfa>('GET', 'auth/me');
     } catch {
       // The line stays empty.
     }
     if (seq !== this.#seq) return;
-    this.mfa = mfa;
+    this.mfa = me?.mfa_enabled ?? null;
+    this.mfaRequired = me?.mfa_required ?? false;
+    this.recoveryUnused = me?.recovery_unused ?? null;
   }
 
   /** Signed out or another account: nothing of the previous one stays. */
   reset(): void {
     this.#seq++;
     this.mfa = null;
+    this.mfaRequired = false;
+    this.recoveryUnused = null;
   }
 }
 
@@ -52,18 +69,66 @@ export interface SubInput {
   now: number;
 }
 
+export interface HintInput {
+  values: Settings;
+  mfa: boolean | null;
+  /** The organization requires a second step of this account. */
+  mfaRequired: boolean;
+  /** Unused recovery codes; `null` without any. */
+  recoveryUnused: number | null;
+  now: number;
+}
+
+/** What needs a look, per setting, and which of it needs attention. */
+export interface SettingsHints {
+  hints: Record<string, string>;
+  warns: Record<string, boolean>;
+}
+
+/** From how many unused recovery codes on Security warns. */
+export const CODES_LOW = 2;
+
+/** "Paused until …" while a pause runs; otherwise empty. */
+function pausedText(values: Settings, now: number): string {
+  const pause = values.pause_until ? Date.parse(values.pause_until) : NaN;
+  return pause > now ? m.settings_sub_paused({ t: pauseText(pause, now, values.time_zone) }) : '';
+}
+
+function codesText(n: number): string {
+  if (n === 0) return m.settings_hint_codes_none();
+  if (n === 1) return m.settings_hint_codes_one();
+  return m.settings_hint_codes({ n });
+}
+
+/**
+ * What needs a look (canvas "Settings › Account", sidebar): Security in the error colour with a mark when the
+ * organization requires a second step and none is set up, or {@link CODES_LOW} or fewer recovery codes are left;
+ * Notifications quietly while paused or with the bell off.
+ */
+export function settingsHints(input: HintInput): SettingsHints {
+  const mfaMissing = input.mfaRequired && input.mfa === false;
+  const codesLow = input.mfa === true && input.recoveryUnused !== null && input.recoveryUnused <= CODES_LOW;
+  const security = mfaMissing ? m.settings_hint_mfa_required() : codesLow ? codesText(input.recoveryUnused ?? 0) : '';
+  const paused = pausedText(input.values, input.now);
+  return {
+    hints: {
+      security,
+      notifications: paused || (!input.values.bell ? m.settings_sub_bell_off() : ''),
+    },
+    warns: { security: mfaMissing || codesLow },
+  };
+}
+
 /** What is set right now, per setting (the phone's list). */
 export function settingsSubs(input: SubInput): Record<string, string> {
   const v = input.values;
-  const pause = v.pause_until ? Date.parse(v.pause_until) : NaN;
   const notifications =
-    pause > input.now
-      ? m.settings_sub_paused({ t: pauseText(pause, input.now, v.time_zone) })
-      : !v.bell
-        ? m.settings_sub_bell_off()
-        : v.quiet_hours
-          ? `${m.settings_sub_bell_on()} · ${m.settings_sub_quiet()}`
-          : m.settings_sub_bell_on();
+    pausedText(v, input.now) ||
+    (!v.bell
+      ? m.settings_sub_bell_off()
+      : v.quiet_hours
+        ? `${m.settings_sub_bell_on()} · ${m.settings_sub_quiet()}`
+        : m.settings_sub_bell_on());
   const accent =
     v.accent && !v.accent.startsWith('#') ? accentLabel(v.accent as Parameters<typeof accentLabel>[0]) : '';
   return {
@@ -83,6 +148,8 @@ export function settingsGroups(input: {
   /** The phone's list: no row is current. */
   list: boolean;
   subs: Record<string, string>;
+  /** What needs a look; a warning also takes the place of the phone's line. */
+  hints?: SettingsHints | undefined;
   href: (route: string) => string;
   open: (route: string) => void;
 }): SettingsNavGroup[] {
@@ -95,7 +162,9 @@ export function settingsGroups(input: {
       icon: p.icon,
       href: input.href(p.route),
       current: current?.route === p.route,
-      sub: input.subs[p.id] ?? '',
+      sub: (input.hints?.warns[p.id] && input.hints.hints[p.id]) || (input.subs[p.id] ?? ''),
+      hint: input.hints?.hints[p.id] ?? '',
+      warn: !!input.hints?.warns[p.id] && !!input.hints.hints[p.id],
       onclick: (event: MouseEvent) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
         event.preventDefault();

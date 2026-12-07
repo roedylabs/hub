@@ -2,8 +2,8 @@
   The phone's list of settings (canvas "Settings › Account"): on top the
   account card (avatar, name, address; opens the profile), then the groups as
   grouped lists – each setting with its symbol, its name and what is set right
-  now – and at the bottom the hub's version. The heading is for screen
-  readers; the bar above says "Settings".
+  now (a mark when it needs attention) – and at the bottom the hub's version.
+  The heading is for screen readers; the bar above says "Settings".
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -54,6 +54,7 @@
               <span class="lbl">{row.label}</span>
               {#if row.sub}<span class="sub">{row.sub}</span>{/if}
             </span>
+            {#if row.warn}<span class="mark" aria-hidden="true"><Icon name="ti-alert-circle" /></span>{/if}
             <span class="go" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
           </a>
         {/each}
@@ -227,6 +228,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .mark {
+    display: grid;
+    flex-shrink: 0;
+    color: var(--errfg);
+    font-size: 19px;
   }
 
   .go {

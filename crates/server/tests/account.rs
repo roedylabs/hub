@@ -21,6 +21,7 @@ async fn me_shows_the_account() {
     assert_eq!(me["id"], id);
     assert_eq!(me["role"], "admin");
     assert_eq!(me["mfa_enabled"], false);
+    assert_eq!(me["recovery_unused"], Value::Null);
     assert_eq!(me["sole_admin"], true);
     assert!(me["password_changed_at"].as_str().unwrap().ends_with('Z'));
     assert_eq!(
@@ -210,6 +211,18 @@ async fn adding_and_removing_authenticator_apps() {
     let device = body["devices"][0]["id"].as_str().unwrap().to_owned();
     let me = env.as_user(&token, Method::GET, "/auth/me", None).await;
     assert_eq!(me.json()["mfa_enabled"], true);
+    assert_eq!(me.json()["recovery_unused"], 10);
+    // Used codes no longer count (the sidebar warns when few are left).
+    env.sql(|c| {
+        c.execute(
+            "UPDATE recovery_codes SET used_at = '2026-01-01T00:00:00.000Z' \
+             WHERE id IN (SELECT id FROM recovery_codes LIMIT 8)",
+            [],
+        )
+    })
+    .await;
+    let me = env.as_user(&token, Method::GET, "/auth/me", None).await;
+    assert_eq!(me.json()["recovery_unused"], 2);
 
     // A second app: no new recovery codes; the default name is numbered.
     let enroll = env
@@ -268,6 +281,8 @@ async fn adding_and_removing_authenticator_apps() {
     let reply = remove(&second_id, code(&second, 0)).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.json(), json!({ "devices": [], "recovery": null }));
+    let me = env.as_user(&token, Method::GET, "/auth/me", None).await;
+    assert_eq!(me.json()["recovery_unused"], Value::Null);
     let reply = env
         .as_user(
             &token,

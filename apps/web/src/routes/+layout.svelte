@@ -99,7 +99,7 @@
     type PanelPage,
     type SettingsNavValues,
   } from '#lib/settings-nav.ts';
-  import { settingsFrame, settingsGroups, settingsSubs } from '#lib/settings-frame.svelte.ts';
+  import { settingsFrame, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
   // Registers what happens when the session ends in another tab or from outside.
   import '#lib/state/account.ts';
   import { push } from '#lib/push.svelte.ts';
@@ -393,11 +393,23 @@
         })
       : {},
   );
+  const hints = $derived(
+    settingsArea
+      ? settingsHints({
+          values: prefs.values,
+          mfa: settingsFrame.mfa,
+          mfaRequired: settingsFrame.mfaRequired,
+          recoveryUnused: settingsFrame.recoveryUnused,
+          now: Date.now(),
+        })
+      : undefined,
+  );
   const groups = $derived(
     settingsGroups({
       path,
       list: panelList,
       subs,
+      hints,
       href: (route) => resolve(route as '/settings/profile'),
       open: (route) => go(resolve(route as '/settings/profile')),
     }),
