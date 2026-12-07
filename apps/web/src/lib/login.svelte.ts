@@ -135,9 +135,15 @@ export function formatRecovery(input: string): string {
 
 const DAY_MS = 86_400_000;
 
-/** When an app was last used, under its name: today, yesterday, or how many days ago (whole days since). */
+/** The calendar day in this browser's time zone as a number (the account's time zone is unknown before the sign-in). */
+function localDay(t: number): number {
+  const d = new Date(t);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS;
+}
+
+/** When an app was last used, under its name: today, yesterday, or how many days ago (calendar days). */
 export function appUsedText(at: string, now = Date.now()): string {
-  const days = Math.max(0, Math.floor((now - Date.parse(at)) / DAY_MS));
+  const days = Math.max(0, localDay(now) - localDay(Date.parse(at)));
   return days < 1 ? m.login_app_used0() : days === 1 ? m.login_app_used1() : m.login_app_usedn({ n: days });
 }
 

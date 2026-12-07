@@ -59,13 +59,20 @@ describe('helpers', () => {
     expect(formatRecovery('ab-c')).toBe('ABC');
   });
 
-  it('says when an app was last used in whole days', () => {
+  it('says when an app was last used in calendar days of the browser time zone', () => {
+    // The tests run in Europe/Berlin (UTC+1 in December).
     const now = Date.parse('2026-12-06T12:00:00.000Z');
     expect(appUsedText('2026-12-06T07:00:00.000Z', now)).toBe('Last used today');
     expect(appUsedText('2026-12-05T11:00:00.000Z', now)).toBe('Last used yesterday');
     expect(appUsedText('2026-11-02T12:00:00.000Z', now)).toBe('Last used 34 days ago');
     // A clock running behind the server's: today, never a negative count.
     expect(appUsedText('2026-12-06T12:05:00.000Z', now)).toBe('Last used today');
+    // Shortly after midnight: 23:30 the evening before is yesterday, 23:00 two evenings before two days ago.
+    const night = Date.parse('2026-12-06T00:00:00.000Z');
+    expect(appUsedText('2026-12-05T22:30:00.000Z', night)).toBe('Last used yesterday');
+    expect(appUsedText('2026-12-04T22:00:00.000Z', night)).toBe('Last used 2 days ago');
+    // Late in the evening: 01:30 the same day is still today.
+    expect(appUsedText('2026-12-06T00:30:00.000Z', Date.parse('2026-12-06T22:00:00.000Z'))).toBe('Last used today');
   });
 
   it('names a lock in seconds under a minute, otherwise in whole minutes', () => {

@@ -329,7 +329,10 @@ async fn the_code_counts_for_the_chosen_app_only() {
         .await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
 
-    let reply = step(devices[1]["id"].clone(), code(&tablet, 0)).await;
+    // The code the tablet signs in with, kept: a new one after a 30-second
+    // boundary would be valid again.
+    let tablet_code = code(&tablet, 0);
+    let reply = step(devices[1]["id"].clone(), tablet_code.clone()).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let used: String = env
         .sql(|c| {
@@ -348,7 +351,7 @@ async fn the_code_counts_for_the_chosen_app_only() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     // The tablet's code is used up, named as such for the tablet.
     let reply = env
-        .login_with_code_from("max@example.com", Some("Tablet"), &code(&tablet, 0))
+        .login_with_code_from("max@example.com", Some("Tablet"), &tablet_code)
         .await;
     assert_eq!(reply.error(), "code_used", "{}", reply.body);
 }
