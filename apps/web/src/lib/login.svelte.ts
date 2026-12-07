@@ -3,9 +3,14 @@
  * The sign-in has three steps: the email address (checked here only, the
  * server never says whether an account exists), the password with "Stay
  * signed in", then the code of the authenticator app or a recovery code.
+ * A passkey signs in on its own instead, without password and code: from
+ * the email field's autofill list, the button "Sign in with a passkey" on
+ * the email step or "Use a passkey instead" on the password step; its answer
+ * goes the same way as the password's.
  * An account the organization requires multi-factor for that has no
  * authenticator app sets one up instead (`setup`, the steps of
- * `#lib/mfa-setup.svelte.ts`) before the hub opens.
+ * `#lib/mfa-setup.svelte.ts`) before the hub opens, after the password as
+ * after a passkey.
  * Wrong input names the attempts left (`remaining` of the server), the last
  * one locks with a countdown. After the sign-in the step stays busy until the
  * home page (or `next`) shows. "Reset password" with "Email sent" and "Set a
@@ -24,6 +29,9 @@ import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
 import { PW_RULES, meetsPolicy, tooLong, type PasswordRuleId } from '#lib/password.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { session } from '#lib/state/session.svelte.ts';
+import { autofillSupported, getPasskey, PasskeyError, passkeysSupported, type CredentialJSON } from '#lib/webauthn.ts';
+import { TabSession } from '#lib/wizard.svelte.ts';
 
 /** Lifetime of the intermediate step for the second factor. */
 export const STEP_MS = 5 * 60_000;
@@ -33,7 +41,12 @@ export const RESEND_S = 30;
 export type View = 'email' | 'login' | 'otp' | 'backup' | 'setup' | 'forgot' | 'sent' | 'newpw' | 'pwdone' | 'linkbad';
 /** Route of the page: `/login`, `/login/forgot` or `/login/reset/[token]`. */
 export type LoginRoute = { kind: 'login' } | { kind: 'forgot' } | { kind: 'newpw'; token: string };
-export type Field = 'id' | 'pw' | 'otp' | 'bc' | 'fg' | 'np' | 'np2';
+/** The fields of the screens, and the passkey's button (`pk`, on the email and the password step). */
+export type Field = 'id' | 'pw' | 'otp' | 'bc' | 'fg' | 'np' | 'np2' | 'pk';
+
+/** Two spellings of one address: the server compares them like `COLLATE NOCASE` (ASCII letters only). */
+const foldAscii = (s: string) => s.trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
+const sameAddress = (a: string, b: string) => foldAscii(a) === foldAscii(b);
 
 /** Steps of `/login/forgot` (`FG_VIEWS`) and from the link in the mail (`LINK_VIEWS`). */
 const FG_VIEWS: readonly View[] = ['forgot', 'sent'];
@@ -81,13 +94,28 @@ export interface LoginHooks {
 }
 
 /** Locks of the buttons and the countdown of "Resend". */
-type LockKind = 'pw' | 'code' | 'np' | 'fg' | 'resend';
+type LockKind = 'pw' | 'code' | 'np' | 'fg' | 'resend' | 'pk';
+
+/** An authenticator app of the account as the code step offers it (`devices` of `totp_required`). */
+export interface SignInApp {
+  id: string;
+  name: string;
+  /** When a code from it was last accepted (or the one that confirmed it). */
+  last_used_at: string;
+}
 
 type LoginAnswer =
-  { status: 'ok'; user: SignedInUser } | { status: 'totp_required' } | { status: 'totp_setup_required' };
+  | { status: 'ok'; user: SignedInUser }
+  | { status: 'totp_required'; devices?: SignInApp[] }
+  | { status: 'totp_setup_required' };
 
 /** Message under the password step's row "Stay signed in": wrong (attempts left), server error, maintenance. */
 export type PwNote = { kind: 'wrong'; left: number } | { kind: 'server' } | { kind: 'maintenance' };
+/**
+ * Message under the passkey's button: the passkey is not known here, it did not sign in (failed check, expired
+ * challenge, suspended account), server error, maintenance.
+ */
+export type PkNote = { kind: 'unknown' } | { kind: 'fail' } | { kind: 'server' } | { kind: 'maintenance' };
 /** Message under the code boxes: wrong (attempts left), already used, server error. */
 export type CodeNote = { kind: 'bad'; left: number } | { kind: 'used' } | { kind: 'server' };
 
@@ -105,11 +133,37 @@ export function formatRecovery(input: string): string {
   return raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
 }
 
+const DAY_MS = 86_400_000;
+
+/** The calendar day in this browser's time zone as a number (the account's time zone is unknown before the sign-in). */
+function localDay(t: number): number {
+  const d = new Date(t);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS;
+}
+
+/** When an app was last used, under its name: today, yesterday, or how many days ago (calendar days). */
+export function appUsedText(at: string, now = Date.now()): string {
+  const days = Math.max(0, localDay(now) - localDay(Date.parse(at)));
+  return days < 1 ? m.login_app_used0() : days === 1 ? m.login_app_used1() : m.login_app_usedn({ n: days });
+}
+
+/** The app used last; on a tie the older one (the server lists them oldest first). */
+function usedLast(apps: readonly SignInApp[]): SignInApp | null {
+  let last: SignInApp | null = null;
+  for (const app of apps) if (!last || Date.parse(app.last_used_at) > Date.parse(last.last_used_at)) last = app;
+  return last;
+}
+
 /** Time of a lock in the sentence ("30 s", "15 min"): seconds under a minute, otherwise whole minutes. */
 export function lockTime(seconds: number): string {
   const s = Math.max(1, Math.ceil(seconds));
   return s < 60 ? `${s}\u00a0s` : `${Math.ceil(s / 60)}\u00a0min`;
 }
+
+/** The autofill request is renewed this long before its challenge expires (the server's `timeout`, five minutes). */
+export const AUTOFILL_RENEW_MS = 30_000;
+/** An autofill request the browser ended sooner than this is not started again (no loop of requests). */
+const AUTOFILL_MIN_MS = 2_000;
 
 /** `remaining` of a 422 answer, or `null`. */
 function remainingOf(error: unknown): number | null {
@@ -137,6 +191,10 @@ export class LoginFlow {
   pwLockTotal = $state(0);
 
   // Steps code and recovery code
+  /** The account's authenticator apps (`totp_required`), oldest first. */
+  apps = $state<SignInApp[]>([]);
+  /** The app chosen in this tab (kept in `sessionStorage`); it counts only while it is one of `apps`. */
+  private chosenApp = $state<string | null>(null);
   otp = $state('');
   bc = $state('');
   codeLoading = $state(false);
@@ -145,6 +203,15 @@ export class LoginFlow {
   stepAt = $state(0);
   /** Length of the running code lock in seconds (shared by both kinds of code). */
   codeLockTotal = $state(0);
+
+  // Passkey (email and password step)
+  /** The browser's dialog is open (`wait`), or the server checks the passkey (`sign`). */
+  pk = $state<'idle' | 'wait' | 'sign'>('idle');
+  pkNote = $state<PkNote | null>(null);
+  /** Length of the running passkey lock in seconds. */
+  pkLockTotal = $state(0);
+  /** The browser has WebAuthn: the button shows. */
+  readonly pkSupported: boolean = passkeysSupported();
 
   // Reset password and email sent
   fgErr = $state<'required' | 'invalid' | null>(null);
@@ -189,13 +256,28 @@ export class LoginFlow {
    * instead of sending the password or the (already used) code once more.
    */
   private handoff = false;
+  /** The address of the account `handoff` belongs to: only "Sign in" for that address loads it again. */
+  private handoffAs = '';
+  /** The step the required setup started from (the password, or a passkey on either step): "Back" returns there. */
+  private setupFrom: 'email' | 'login' = 'login';
   /** Running request; a step change invalidates its response. */
   private req = 0;
+  /** The email step shows: its autofill request should run. */
+  private autofillWanted = false;
+  /** The running autofill request (conditional mediation); aborting it ends it without a word. */
+  private autofillCtl: AbortController | null = null;
+  /** Renews the autofill request before its challenge expires. */
+  private autofillTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The open dialog's request; "Escape" aborts it. */
+  private pkCtl: AbortController | null = null;
 
   readonly hooks: LoginHooks;
+  /** This tab's choice of the authenticator app (`roedy.hub.login.app`). */
+  private readonly tab = new TabSession<'app'>('roedy.hub.login.');
 
   constructor(hooks: LoginHooks = {}) {
     this.hooks = hooks;
+    this.chosenApp = this.tab.read('app');
   }
 
   // ---- Derived values ----
@@ -204,6 +286,7 @@ export class LoginFlow {
   private codeLeft = $derived(this.locks.left('code'));
   private npLeft = $derived(this.locks.left('np'));
   private fgLeft = $derived(this.locks.left('fg'));
+  private pkLeft = $derived(this.locks.left('pk'));
   private coolLeft = $derived(this.locks.left('resend'));
 
   /** Under the email field. */
@@ -234,6 +317,29 @@ export class LoginFlow {
     return note.left === 1 ? m.login_wrong_one() : m.login_wrong({ n: note.left });
   });
 
+  /** The app the code comes from: the one chosen in this tab, otherwise the one used last. */
+  app = $derived(this.apps.find((a) => a.id === this.chosenApp) ?? usedLast(this.apps));
+  /** Several apps: a menu to choose from. */
+  manyApps = $derived(this.apps.length > 1);
+
+  pkLocked = $derived(this.pkLeft > 0);
+  /**
+   * Under the passkey's button: the lock with its time (it ticks; screen readers hear `login_locked_sr`), otherwise
+   * the answer of the last attempt. Unknown and failed point to the other way in: email address and password on the
+   * email step, the password on the password step.
+   */
+  pkNoteText = $derived.by(() => {
+    if (this.pkLeft) return m.setup_locked_in({ time: lockTime(this.pkLeft) });
+    const note = this.pkNote;
+    if (!note) return '';
+    const app = session.appName;
+    const pw = this.view === 'login';
+    if (note.kind === 'unknown') return pw ? m.login_pk_unknown_pw({ app }) : m.login_pk_unknown({ app });
+    if (note.kind === 'fail') return pw ? m.login_pk_fail_pw() : m.login_pk_fail();
+    if (note.kind === 'maintenance') return m.login_maintenance();
+    return m.login_server_error();
+  });
+
   codeLocked = $derived(this.codeLeft > 0);
   /** The lock lasts longer than the intermediate step: the password is needed again afterwards. */
   private codeAfter = $derived(
@@ -248,7 +354,11 @@ export class LoginFlow {
     const note = this.codeNote;
     if (!note) return '';
     if (note.kind === 'server') return m.login_server_error();
-    if (note.kind === 'used') return m.login_code_used();
+    // A code from the app names the app it was checked against.
+    const name = this.view === 'otp' ? this.app?.name : undefined;
+    if (note.kind === 'used') return name ? m.login_code_used_app({ name }) : m.login_code_used();
+    if (name)
+      return note.left === 1 ? m.login_code_bad_one_app({ name }) : m.login_code_bad_app({ name, n: note.left });
     return note.left === 1 ? m.login_code_bad_one() : m.login_code_bad({ n: note.left });
   });
   /** What screen readers hear of a code lock (the visible sentence ticks). */
@@ -319,7 +429,7 @@ export class LoginFlow {
    * A request is running: changes to another step wait for the
    * response (otherwise it would change something on the server that the page no longer shows).
    */
-  busy = $derived(this.loading || this.codeLoading || this.fgLoading || this.npLoading);
+  busy = $derived(this.loading || this.codeLoading || this.fgLoading || this.npLoading || this.pk !== 'idle');
 
   /** Address the link went to: "Check your inbox" names it and "Resend" sends it again (the field may change meanwhile). */
   sentTo = $state('');
@@ -357,10 +467,13 @@ export class LoginFlow {
   editIdent(value: string): void {
     this.ident = value;
     this.idErr = null;
+    this.pkNote = null;
   }
 
   /** "Continue": the address is only checked here; every address goes on to the password. */
   submitEmail(): void {
+    if (this.busy) return;
+    this.pkNote = null;
     const id = this.ident.trim();
     // The server takes at most 254 bytes (umlauts count double).
     const fits = new TextEncoder().encode(id).length <= 254;
@@ -384,7 +497,7 @@ export class LoginFlow {
 
   /** "Stay signed in"; fixed while the sign-in runs (the request already carries the choice). */
   toggleRemember(): void {
-    if (this.loading) return;
+    if (this.loading || this.pk === 'sign') return;
     this.remember = !this.remember;
   }
 
@@ -398,20 +511,25 @@ export class LoginFlow {
     this.pwErr = null;
     this.expired = false;
     this.pwNote = null;
+    this.pkNote = null;
     this.hooks.focus?.('id');
   }
 
   async submit(): Promise<void> {
-    if (this.loading || this.pwLocked) return;
-    if (this.handoff) {
+    if (this.loading || this.pwLocked || this.pk !== 'idle') return;
+    if (this.handoff && sameAddress(this.ident, this.handoffAs)) {
       this.loading = true;
       this.pwNote = null;
       await this.finish();
       return;
     }
+    // A session of another account (a passkey picked for it, the address changed since) is not loaded for this one:
+    // its password signs in afresh.
+    this.handoff = false;
     this.pwErr = !this.pw ? 'required' : tooLong(this.pw) ? 'too_long' : null;
     this.expired = false;
     this.pwNote = null;
+    this.pkNote = null;
     if (this.pwErr) {
       this.hooks.fail?.('pw');
       return;
@@ -429,22 +547,7 @@ export class LoginFlow {
         if (res.status === 'ok') this.hooks.signOut?.();
         return;
       }
-      if (res.status === 'ok') {
-        await this.finish();
-        return;
-      }
-      this.loading = false;
-      if (res.status === 'totp_setup_required') {
-        // The organization requires an app the account doesn't have yet: it is set up first (the step focuses).
-        this.view = 'setup';
-        this.pw = '';
-        return;
-      }
-      this.view = 'otp';
-      this.pw = '';
-      this.clearCodes();
-      this.stepAt = Date.now();
-      this.hooks.focus?.('otp');
+      await this.answered(res);
     } catch (error) {
       if (req !== this.req) return;
       this.loading = false;
@@ -470,6 +573,65 @@ export class LoginFlow {
         this.hooks.fail?.();
       }
     }
+  }
+
+  // ---- Passkey ----
+
+  /**
+   * The email step shows (`autofill`): the browser offers this site's passkeys in the email field's autofill list
+   * (conditional mediation, where it can), renewed before its challenge expires; picking one signs in. `false` when
+   * the step goes: the request ends without a word.
+   */
+  autofill(on: boolean): void {
+    this.autofillWanted = on;
+    if (on) void this.startAutofill();
+    else this.stopAutofill();
+  }
+
+  /**
+   * "Sign in with a passkey" and "Use a passkey instead": the browser's dialog for any passkey of this site (the
+   * autofill request ends first), then `POST auth/passkey`. Cancelled in the dialog nothing is said and the focus
+   * goes back to the button; every attempt gets fresh options (a challenge is used once).
+   */
+  async signInWithPasskey(): Promise<void> {
+    if (this.busy || this.pkLocked || !this.pkSupported) return;
+    if (this.handoff) {
+      this.pk = 'sign';
+      this.pkNote = null;
+      await this.finish();
+      return;
+    }
+    this.stopAutofill();
+    this.pkStart('wait');
+    const req = ++this.req;
+    const ctl = new AbortController();
+    this.pkCtl = ctl;
+    let credential: CredentialJSON;
+    try {
+      const options = await this.pkOptions(ctl.signal);
+      if (req !== this.req) return;
+      credential = await getPasskey(options, { signal: ctl.signal });
+    } catch (error) {
+      if (req !== this.req) return;
+      this.pkCtl = null;
+      this.pk = 'idle';
+      this.pkFailed(error);
+      return;
+    }
+    if (req !== this.req) return;
+    this.pkCtl = null;
+    await this.sendPasskey(credential);
+  }
+
+  /** "Escape" while the browser's dialog is about to open or open: it ends without a word, the focus on the button. */
+  cancelPasskey(): void {
+    if (this.pk !== 'wait') return;
+    this.req++;
+    this.pkCtl?.abort();
+    this.pkCtl = null;
+    this.pk = 'idle';
+    this.hooks.focus?.('pk');
+    void this.startAutofill();
   }
 
   // ---- Steps code and recovery code ----
@@ -502,19 +664,33 @@ export class LoginFlow {
     this.codeNote = null;
     const req = ++this.req;
     const path = kind === 'otp' ? 'auth/totp' : 'auth/recovery';
+    // The code is checked against the chosen app only.
+    const body = kind === 'otp' ? { code: this.otp, code_app: this.app?.id ?? '' } : { code: this.bc };
     try {
-      await api<{ status: 'ok'; user: SignedInUser }>('POST', path, { code: kind === 'otp' ? this.otp : this.bc });
+      const res = await api<{ status: 'ok'; user: SignedInUser }>('POST', path, body);
       if (req !== this.req) {
         // Step left meanwhile: do not leave a created session behind.
         this.hooks.signOut?.();
         return;
       }
-      await this.finish();
+      await this.finish(res.user);
     } catch (error) {
       if (req !== this.req) return;
       this.codeLoading = false;
       this.codeFailed(kind, error);
     }
+  }
+
+  /**
+   * Another app in the menu (the chosen one too): the code typed so far is cleared, and with it the last answer. Kept
+   * for this tab, so that the next sign-in here offers it again.
+   */
+  pickApp(id: string): void {
+    if (this.busy || this.codeLocked || !this.apps.some((a) => a.id === id)) return;
+    this.chosenApp = id;
+    this.tab.write('app', id);
+    this.otp = '';
+    this.codeNote = null;
   }
 
   /** "Use a recovery code" and "Use the code from your app". */
@@ -538,19 +714,33 @@ export class LoginFlow {
 
   // ---- Required setup of an authenticator app ----
 
-  /** "Back" on the setup's app step: the password step, address kept, password empty. */
+  /**
+   * "Back" on the setup's app step: the step it started from, address kept, password empty (the password step, or
+   * the email step after a passkey there).
+   */
   leaveSetup(): void {
     if (this.view !== 'setup') return;
     this.req++;
-    this.toPassword();
+    this.fromSetup();
   }
 
-  /** The setup's intermediate step ran out: the password again with "Sign-in expired". */
+  /** The setup's intermediate step ran out: back as above, on the password step with "Sign-in expired". */
   setupExpired(): void {
     if (this.view !== 'setup') return;
     this.req++;
-    this.toPassword();
-    this.expired = true;
+    this.fromSetup();
+    // The note belongs to the password step only.
+    this.expired = this.setupFrom === 'login';
+  }
+
+  private fromSetup(): void {
+    if (this.setupFrom === 'login') {
+      this.toPassword();
+      return;
+    }
+    this.view = 'email';
+    this.pw = '';
+    this.hooks.focus?.('id');
   }
 
   /**
@@ -798,6 +988,8 @@ export class LoginFlow {
   dispose(): void {
     this.req++;
     this.locks.stop();
+    this.autofill(false);
+    this.pkReset();
   }
 
   // ---- Internal ----
@@ -805,24 +997,210 @@ export class LoginFlow {
   /**
    * Signed in: the step stays busy ("Signing in …", "Checking …") while account and settings load and the page
    * leaves for the home page or `next`. If that fails, the step is usable again with "Something went wrong".
+   * `user` is the account the server signed in (absent when its load is tried again).
    */
-  private async finish(): Promise<void> {
+  private async finish(user?: SignedInUser): Promise<void> {
     this.signingIn = true;
     this.handoff = false;
+    if (user) this.handoffAs = user.email;
     this.routeWhileSigningIn = null;
     const ok = (await this.hooks.signedIn?.()) ?? true;
     if (ok === true) return;
+    const byPasskey = this.pk !== 'idle';
     this.signingIn = false;
     this.loading = false;
     this.codeLoading = false;
-    // The session exists: trying again loads the account, it sends nothing again.
-    this.handoff = true;
-    if (this.view === 'login') this.pwNote = { kind: 'server' };
+    this.pk = 'idle';
+    // The session exists: trying again loads the account, it sends nothing again. A session that has already ended
+    // (`out`) is not tried again: the next attempt signs in afresh (a passkey with a new challenge).
+    this.handoff = ok === false;
+    if (byPasskey) this.pkNote = { kind: 'server' };
+    else if (this.view === 'login') this.pwNote = { kind: 'server' };
     else this.codeNote = { kind: 'server' };
     const to = this.routeWhileSigningIn;
     this.routeWhileSigningIn = null;
     if (to) this.route(to);
     else this.hooks.fail?.();
+  }
+
+  /**
+   * The answer of a sign-in with the password or a passkey: signed in (`finish`), the required setup of an
+   * authenticator app, or on to the code of the app (never after a passkey). Both ways in take the same path here.
+   */
+  private async answered(res: LoginAnswer): Promise<void> {
+    if (res.status === 'ok') {
+      await this.finish(res.user);
+      return;
+    }
+    this.loading = false;
+    this.pk = 'idle';
+    if (res.status === 'totp_setup_required') {
+      // The organization requires an app the account doesn't have yet: it is set up first (the step focuses).
+      this.setupFrom = this.view === 'email' ? 'email' : 'login';
+      this.view = 'setup';
+      this.pw = '';
+      return;
+    }
+    this.apps = res.devices ?? [];
+    this.view = 'otp';
+    this.pw = '';
+    this.clearCodes();
+    this.stepAt = Date.now();
+    this.hooks.focus?.('otp');
+  }
+
+  /** A route change starts a new step: a passkey attempt still running no longer answers here, the button is free. */
+  private pkReset(): void {
+    this.pkCtl?.abort();
+    this.pkCtl = null;
+    this.pk = 'idle';
+    this.pkNote = null;
+  }
+
+  /** A passkey attempt begins (`wait` for the dialog, `sign` from the autofill list): earlier messages go. */
+  private pkStart(state: 'wait' | 'sign'): void {
+    this.pk = state;
+    this.pkNote = null;
+    this.idErr = null;
+    this.pwErr = null;
+    this.pwNote = null;
+    this.expired = false;
+  }
+
+  /** A fresh challenge (`POST auth/passkey/options`): the options for `navigator.credentials.get()`. */
+  private async pkOptions(signal?: AbortSignal): Promise<PublicKeyCredentialRequestOptionsJSON> {
+    const res = await api<{ publicKey: PublicKeyCredentialRequestOptionsJSON }>(
+      'POST',
+      'auth/passkey/options',
+      undefined,
+      signal ? { signal } : {},
+    );
+    return res.publicKey;
+  }
+
+  /**
+   * The passkey the browser gave goes to the server (`POST auth/passkey`) with "Stay signed in": the box's value on
+   * the password step, the default `true` on the email step, which does not show the box.
+   */
+  private async sendPasskey(credential: CredentialJSON): Promise<void> {
+    this.pkStart('sign');
+    const req = ++this.req;
+    const remember = this.view === 'email' ? true : this.remember;
+    try {
+      const res = await api<LoginAnswer>('POST', 'auth/passkey', { credential, remember });
+      if (req !== this.req) {
+        // Step left meanwhile: do not leave a created session behind.
+        if (res.status === 'ok') this.hooks.signOut?.();
+        return;
+      }
+      await this.answered(res);
+    } catch (error) {
+      if (req !== this.req) return;
+      this.pk = 'idle';
+      this.pkFailed(error);
+    }
+  }
+
+  /**
+   * A passkey attempt that did not sign in: cancelled in the browser without a word (the focus on the button), an
+   * unknown or rejected passkey with its sentence under the button, 429 locks the button, maintenance and other
+   * answers like the password's. The autofill request starts again with a fresh challenge.
+   */
+  private pkFailed(error: unknown): void {
+    if (error instanceof PasskeyError && error.failure === 'cancelled') {
+      this.hooks.focus?.('pk');
+    } else if (error instanceof PasskeyError || isApiError(error, 422, 'passkey_invalid')) {
+      this.pkNote = { kind: 'fail' };
+      this.hooks.fail?.('pk');
+    } else if (isApiError(error, 422, 'passkey_unknown')) {
+      this.pkNote = { kind: 'unknown' };
+      this.hooks.fail?.('pk');
+    } else if (isApiError(error, 429)) {
+      this.pkLockTotal = retryAfter(error);
+      this.locks.start('pk', this.pkLockTotal);
+      this.hooks.fail?.();
+    } else if (error instanceof NetworkError && this.hooks.offline) {
+      this.hooks.offline();
+    } else {
+      // Maintenance mode: only administrators sign in.
+      this.pkNote = isApiError(error, 503, 'maintenance') ? { kind: 'maintenance' } : { kind: 'server' };
+      this.hooks.fail?.();
+    }
+    void this.startAutofill();
+  }
+
+  /**
+   * Starts the autofill request if the email step wants one and nothing else runs. Anything that goes wrong on the
+   * way leaves it off without a word (the button still works); a request the browser ends by itself starts again
+   * unless it ended at once.
+   */
+  private async startAutofill(): Promise<void> {
+    if (!this.autofillWanted || this.autofillCtl || this.view !== 'email' || this.pk !== 'idle' || this.pkLocked)
+      return;
+    const ctl = new AbortController();
+    this.autofillCtl = ctl;
+    const mine = () => this.autofillCtl === ctl;
+    const end = () => {
+      if (!mine()) return;
+      clearTimeout(this.autofillTimer);
+      this.autofillCtl = null;
+    };
+    let options: PublicKeyCredentialRequestOptionsJSON;
+    // The challenge's five minutes start on the server, before its answer arrives, so the wait counts from the request:
+    // the longer of the monotonic clock (a system time set back cannot shorten it) and the wall clock (it keeps running
+    // while the device sleeps, where the monotonic one may not). A device asleep after that can still miss the
+    // renewal; a pick over expired options then fails and the request starts again.
+    let asked: number;
+    let askedAt: number;
+    try {
+      if (!(await autofillSupported())) return end();
+      if (!mine()) return;
+      asked = performance.now();
+      askedAt = Date.now();
+      options = await this.pkOptions(ctl.signal);
+    } catch {
+      return end();
+    }
+    if (!mine()) return;
+    // Renewed 30 s before the challenge expires (halfway for a short one). Options that came too late for that are
+    // not offered: a fresh request at once (it took long itself, so this does not spin).
+    const timeout = options.timeout ?? 300_000;
+    const waited = Math.max(performance.now() - asked, Date.now() - askedAt);
+    const renewIn = timeout - Math.min(AUTOFILL_RENEW_MS, timeout / 2) - waited;
+    if (renewIn <= 0) {
+      end();
+      void this.startAutofill();
+      return;
+    }
+    clearTimeout(this.autofillTimer);
+    this.autofillTimer = setTimeout(() => {
+      if (!mine()) return;
+      this.stopAutofill();
+      void this.startAutofill();
+    }, renewIn);
+    const since = performance.now();
+    let credential: CredentialJSON;
+    try {
+      credential = await getPasskey(options, { autofill: true, signal: ctl.signal });
+    } catch (error) {
+      // Aborted here (the dialog, a renewal, the step left): nothing more to do.
+      if (!mine()) return;
+      end();
+      const again = error instanceof PasskeyError && error.failure === 'cancelled';
+      if (again && performance.now() - since >= AUTOFILL_MIN_MS) void this.startAutofill();
+      return;
+    }
+    if (!mine()) return;
+    end();
+    await this.sendPasskey(credential);
+  }
+
+  /** Ends the autofill request without a word. */
+  private stopAutofill(): void {
+    clearTimeout(this.autofillTimer);
+    const ctl = this.autofillCtl;
+    this.autofillCtl = null;
+    ctl?.abort();
   }
 
   /** Answers of the code steps: 429 locks both kinds, `code_used` does not count, an expired step needs the password. */
@@ -891,6 +1269,7 @@ export class LoginFlow {
     this.req++;
     // A sign-in left running on another route no longer answers here (its session is signed out on arrival).
     this.loading = false;
+    this.pkReset();
     this.clearCodes();
     this.fgLoading = false;
     this.fgErr = null;
@@ -921,6 +1300,7 @@ export class LoginFlow {
     this.expired = false;
     this.pwNote = null;
     this.loading = false;
+    this.pkReset();
     this.hooks.focus?.('fg');
   }
 
@@ -928,6 +1308,7 @@ export class LoginFlow {
     this.req++;
     this.handoff = false;
     this.loading = false;
+    this.pkReset();
     this.token = token;
     this.npEmail = '';
     this.view = 'newpw';
@@ -994,6 +1375,7 @@ export class LoginFlow {
   private freed(kind: LockKind): void {
     if (kind === 'resend') this.rsLimit = false;
     else if (kind === 'pw' && this.view === 'login') this.hooks.unlocked?.('pw');
+    else if (kind === 'pk') void this.startAutofill();
     else if (kind === 'code' && this.view === 'otp') this.hooks.unlocked?.('otp');
     else if (kind === 'code' && this.view === 'backup') this.hooks.unlocked?.('bc');
   }

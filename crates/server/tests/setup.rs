@@ -401,7 +401,7 @@ async fn completion_creates_and_signs_in_the_administrator() {
         .request(
             Method::POST,
             "/auth/totp",
-            Some(json!({ "code": used })),
+            Some(json!({ "code": used, "code_app": first.json()["devices"][0]["id"] })),
             &[(challenge::COOKIE, &mfa)],
         )
         .await;

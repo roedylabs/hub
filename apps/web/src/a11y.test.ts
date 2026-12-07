@@ -20,6 +20,7 @@ import { violations } from '@roedy/ui/testing';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { setPhone } from '#lib/test/signed-in.ts';
+import { stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 import ConfirmEmail from './routes/confirm-email/+page.svelte';
 import Invite from './routes/invite/[token]/+page.svelte';
 import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
@@ -51,7 +52,7 @@ const INVITE = inviteInfo();
 
 afterEach(() => {
   setPhone(false);
-  vi.unstubAllGlobals();
+  unstubWebAuthn();
   vi.useRealTimers();
   nav.goto.mockClear();
   session.config = null;
@@ -200,14 +201,22 @@ async function signInSetup(step: 'app' | 'app-wrong' | 'codes') {
   return view;
 }
 
-/** The sign-in up to `step`: the password with the answer `answer`, or the code step (`otp`, `bc`) with `codeAnswer`. */
+/** The account's authenticator apps (`devices` of `totp_required`). */
+const PHONE = { id: 'd1', name: 'Phone', last_used_at: '2026-11-01T08:00:00.000Z' };
+const TABLET = { id: 'd2', name: 'Tablet', last_used_at: '2026-12-05T08:00:00.000Z' };
+
+/**
+ * The sign-in up to `step`: the password with the answer `answer`, or the code step (`otp`, `bc`) with `codeAnswer`
+ * and the account's `devices` (the phone alone).
+ */
 async function signIn(
   step: 'email-error' | 'password' | 'otp' | 'bc',
   answer?: { status: number; body: unknown },
   codeAnswer?: { status: number; body: unknown },
+  devices = [PHONE],
 ) {
   mockApi({
-    'POST auth/login': [answer ?? { body: { status: 'totp_required' } }],
+    'POST auth/login': [answer ?? { body: { status: 'totp_required', devices } }],
     'POST auth/totp': [codeAnswer ?? { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
     'POST auth/recovery': [codeAnswer ?? { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
   });
@@ -234,6 +243,29 @@ async function signIn(
   await fireEvent.input(field, { target: { value: step === 'bc' ? 'ABCD-EFGH' : '123456' } });
   await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
   await vi.waitFor(() => expect(view.container.querySelector('#si-otp-err')).not.toBeNull());
+  return view;
+}
+
+/**
+ * The sign-in with a passkey: the email step with "or" and the button, or (`step` password) the password step with
+ * "Use a passkey instead"; with `answer` the server's answer to the passkey under the button.
+ */
+async function passkey(step: 'email' | 'password', answer?: { status: number; body: unknown }) {
+  stubSignIn({ autofill: false });
+  mockApi({
+    'POST auth/passkey/options': [{ body: { publicKey: { challenge: 'AAEC', userVerification: 'required' } } }],
+    'POST auth/passkey': [answer ?? { status: 422, body: { error: 'passkey_unknown' } }],
+  });
+  const view = login({ kind: 'login' });
+  if (step === 'password') {
+    await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'max@example.com' } });
+    await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+    await view.findByLabelText('Password');
+  }
+  if (!answer) return view;
+  const name = step === 'email' ? 'Sign in with a passkey' : 'Use a passkey instead';
+  await fireEvent.click(view.getByRole('button', { name }));
+  await vi.waitFor(() => expect(view.container.querySelector('#si-pk-msg')).not.toBeNull());
   return view;
 }
 
@@ -389,7 +421,29 @@ const CASES: Case[] = [
     'sign-in: password, locked',
     () => signIn('password', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }),
   ],
+  ['sign-in: passkey', () => passkey('email')],
+  ['sign-in: passkey, unknown', () => passkey('email', { status: 422, body: { error: 'passkey_unknown' } })],
+  [
+    'sign-in: passkey, locked',
+    () => passkey('email', { status: 429, body: { error: 'rate_limited', retry_after: 20 } }),
+  ],
+  ['sign-in: password with a passkey', () => passkey('password')],
+  ['sign-in: password, passkey failed', () => passkey('password', { status: 422, body: { error: 'passkey_invalid' } })],
   ['sign-in: code', () => signIn('otp')],
+  ['sign-in: code, several apps', () => signIn('otp', undefined, undefined, [PHONE, TABLET])],
+  [
+    'sign-in: code, choosing the app',
+    async () => {
+      const view = await signIn('otp', undefined, undefined, [PHONE, TABLET]);
+      await fireEvent.click(view.getByRole('button', { name: /^Authenticator app/ }));
+      await view.findByRole('listbox');
+      return view;
+    },
+  ],
+  [
+    'sign-in: code, several apps, invalid',
+    () => signIn('otp', undefined, { status: 422, body: { error: 'invalid_code', remaining: 4 } }, [PHONE, TABLET]),
+  ],
   [
     'sign-in: code, invalid',
     () => signIn('otp', undefined, { status: 422, body: { error: 'invalid_code', remaining: 4 } }),
