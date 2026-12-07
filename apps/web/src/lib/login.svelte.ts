@@ -925,8 +925,9 @@ export class LoginFlow {
     this.loading = false;
     this.codeLoading = false;
     this.pk = 'idle';
-    // The session exists: trying again loads the account, it sends nothing again.
-    this.handoff = true;
+    // The session exists: trying again loads the account, it sends nothing again. A session that has already ended
+    // (`out`) is not tried again: the next attempt signs in afresh (a passkey with a new challenge).
+    this.handoff = ok === false;
     if (byPasskey) this.pkNote = { kind: 'server' };
     else if (this.view === 'login') this.pwNote = { kind: 'server' };
     else this.codeNote = { kind: 'server' };

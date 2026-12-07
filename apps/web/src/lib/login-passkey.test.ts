@@ -28,7 +28,7 @@ function hooks() {
   return {
     fail: vi.fn<(field?: Field) => void>(),
     focus: vi.fn<(field: Field) => void>(),
-    signedIn: vi.fn(() => Promise.resolve(true)),
+    signedIn: vi.fn((): Promise<boolean | 'out'> => Promise.resolve(true)),
     signOut: vi.fn(),
     offline: vi.fn(),
   };
@@ -317,6 +317,25 @@ describe('“Sign in with a passkey”', () => {
     expect(sent(calls)).toHaveLength(1);
   });
 
+  it('asks for a fresh passkey if the session has ended before the account loaded', async () => {
+    const browser = stubSignIn();
+    const h = hooks();
+    h.signedIn.mockResolvedValueOnce('out');
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options(), options()],
+      'POST auth/passkey': [{ body: { status: 'ok', user: USER } }, { body: { status: 'ok', user: USER } }],
+    });
+    const flow = new LoginFlow(h);
+    await flow.signInWithPasskey();
+    expect(flow.pk).toBe('idle');
+    expect(flow.pkNoteText).toBe('Something went wrong. Please try again.');
+    await flow.signInWithPasskey();
+    expect(browser.get).toHaveBeenCalledTimes(2);
+    expect(optionsAsked(calls)).toBe(2);
+    expect(sent(calls)).toHaveLength(2);
+    expect(h.signedIn).toHaveBeenCalledTimes(2);
+  });
+
   it('signs out a session that arrives after the step was left', async () => {
     stubSignIn();
     const h = hooks();
@@ -366,6 +385,25 @@ describe('the setup the organization requires, after a passkey', () => {
     flow.setupExpired();
     expect(flow.view).toBe('login');
     expect(flow.expired).toBe(true);
+  });
+
+  it('“Back” on the setup returns to the step the passkey came from, without “Sign-in expired”', async () => {
+    stubSignIn();
+    mockApi({
+      'POST auth/passkey/options': [options(), options()],
+      'POST auth/passkey': [{ body: { status: 'totp_setup_required' } }, { body: { status: 'totp_setup_required' } }],
+    });
+    const flow = new LoginFlow(hooks());
+    await flow.signInWithPasskey();
+    flow.leaveSetup();
+    expect(flow.view).toBe('email');
+    flow.editIdent('max@example.net');
+    flow.submitEmail();
+    await flow.signInWithPasskey();
+    expect(flow.view).toBe('setup');
+    flow.leaveSetup();
+    expect(flow.view).toBe('login');
+    expect(flow.expired).toBe(false);
   });
 });
 
