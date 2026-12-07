@@ -1,6 +1,6 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
@@ -368,11 +368,11 @@ async function shellAt(
   setPhone(phone);
   page.url = new URL(`http://localhost${path}`);
   const api = mockApi({
-    ...more,
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role }) }],
     'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
     'PUT settings': [{ body: { version: 2, settings: { lang: 'en', mode: 'dark', accent: null } } }],
+    ...more,
   });
   vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
   const view = render(Layout, { children: heading });
@@ -422,6 +422,21 @@ describe('shell of settings and administration (desktop)', () => {
       'href',
       '/settings/security',
     );
+  });
+
+  it('drops the sidebar’s pause hint when the pause ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const until = new Date(Date.now() + 60_000).toISOString();
+    const { view } = await shellAt('/settings/profile', 'user', false, {
+      'GET settings': [
+        { body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null, pause_until: until } } },
+      ],
+    });
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    expect(await within(side).findByRole('link', { name: /^Notifications Paused until / })).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await within(side).findByRole('link', { name: 'Notifications' })).toBeInTheDocument();
   });
 
   it.each([

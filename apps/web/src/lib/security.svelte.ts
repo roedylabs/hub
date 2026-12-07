@@ -44,6 +44,7 @@ import { qrSymbol, type QrSymbol } from '#lib/qr.ts';
 import type { LogEntry, LogResponse } from '#lib/own-log.svelte.ts';
 import { Passkeys, type PasskeyList } from '#lib/passkeys.svelte.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
+import { settingsFrame } from '#lib/settings-frame.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 export type ListStatus = 'loading' | 'ready' | 'failed';
@@ -802,11 +803,12 @@ export class SecurityPage {
 
   // ---- internal ----
 
-  /** Apps and codes after a change confirmed by the server. */
+  /** Apps and codes after a change confirmed by the server; the sidebar's hints follow from the server. */
   #applyMfa(res: MfaOverview): void {
     this.#changes++;
     this.devices = res.devices;
     this.recovery = res.recovery;
+    void settingsFrame.load();
   }
 
   /** Multi-factor is off: the codes are dropped; changing the password no longer needs a code. */
