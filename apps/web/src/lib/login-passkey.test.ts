@@ -338,6 +338,29 @@ describe('“Sign in with a passkey”', () => {
     expect(h.signedIn).toHaveBeenCalledTimes(2);
   });
 
+  it('signs in afresh with an address changed while the account was loading', async () => {
+    stubSignIn();
+    const h = hooks();
+    let loaded: (ok: boolean) => void = () => {};
+    h.signedIn.mockReturnValueOnce(new Promise((resolve) => (loaded = resolve)));
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [options()],
+      'POST auth/passkey': [{ body: { status: 'ok', user: USER } }],
+      'POST auth/login': [{ body: { status: 'ok', user: USER } }],
+    });
+    const flow = new LoginFlow(h);
+    const run = flow.signInWithPasskey();
+    await settle();
+    expect(h.signedIn).toHaveBeenCalledOnce();
+    flow.editIdent('erika@example.net');
+    loaded(false);
+    await run;
+    flow.submitEmail();
+    flow.editPw('Safe-enough1');
+    await flow.submit();
+    expect(calls.filter((c) => c.path === 'auth/login')).toHaveLength(1);
+  });
+
   it('asks for a fresh passkey if the session has ended before the account loaded', async () => {
     const browser = stubSignIn();
     const h = hooks();

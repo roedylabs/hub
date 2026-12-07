@@ -933,6 +933,7 @@ export class LoginFlow {
     this.signingIn = true;
     this.handoff = false;
     this.routeWhileSigningIn = null;
+    const ident = this.ident;
     const ok = (await this.hooks.signedIn?.()) ?? true;
     if (ok === true) return;
     const byPasskey = this.pk !== 'idle';
@@ -941,8 +942,9 @@ export class LoginFlow {
     this.codeLoading = false;
     this.pk = 'idle';
     // The session exists: trying again loads the account, it sends nothing again. A session that has already ended
-    // (`out`) is not tried again: the next attempt signs in afresh (a passkey with a new challenge).
-    this.handoff = ok === false;
+    // (`out`) is not tried again: the next attempt signs in afresh (a passkey with a new challenge), as after an
+    // address changed meanwhile (another account).
+    this.handoff = ok === false && this.ident === ident;
     if (byPasskey) this.pkNote = { kind: 'server' };
     else if (this.view === 'login') this.pwNote = { kind: 'server' };
     else this.codeNote = { kind: 'server' };
