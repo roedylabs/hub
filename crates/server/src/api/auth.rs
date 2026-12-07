@@ -29,6 +29,16 @@
 //!   the step's cookie or the new session's) gets the same answer for five
 //!   minutes, while the codes are still the account's: no new codes, no new
 //!   session (`auth::challenge`, [`Replay`]).
+//! - That session stays restricted until the user confirms the codes
+//!   (Continue): `POST auth/totp/setup/confirm` (`{id}`, the app's `id` from
+//!   the setup) → 204, a full session from then on. Until then it opens
+//!   nothing but this, sign-out and a new sign-in (`auth::extract`; `GET
+//!   session` and every other endpoint answer 401 `codes_unconfirmed`, the
+//!   gateway forwards without identity) and ends after 30 minutes
+//!   (`sessions::CODES_WINDOW`). Bound to the setup that showed the codes: a
+//!   session waiting for another app's codes (another tab's sign-in in this
+//!   browser) or one that has ended gets 422 `login_expired`, without a
+//!   session 401. The same request again after a lost answer gets 204.
 //! - `POST auth/logout` ends the session (docs/app-contract.md › Signing
 //!   out).
 //!
@@ -71,7 +81,7 @@ use super::{ApiError, FieldErrors, JsonBody};
 use crate::{
     app::AppState,
     auth::{
-        AuthUser, CurrentUser,
+        AnySession, AuthUser, CurrentUser,
         challenge::{self, Challenge, Claim, Replay, Ticket},
         device::Device,
         policy,
@@ -145,6 +155,7 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/passkey", post(passkey_step))
         .route("/auth/totp/setup", post(setup_key))
         .route("/auth/totp/setup/verify", post(setup_verify))
+        .route("/auth/totp/setup/confirm", post(setup_confirm))
         .route("/auth/logout", post(logout))
 }
 
@@ -361,7 +372,10 @@ impl Method {
 /// setup step adds its app here, with the recovery codes, the notice and
 /// `auth.totp_add`, in the session's transaction: never an app without a
 /// session, nor the reverse. The session carries the current profile, not
-/// the one from the check.
+/// the one from the check. Until the user confirms these codes
+/// ([`setup_confirm`]) the session stays restricted (`sessions::restrict`):
+/// a new one as well as a renewed one, which a sign-in without codes makes
+/// a full session again.
 ///
 /// The device is remembered (`known_devices`); an unknown one adds "New
 /// sign-in" to `outbox`, a recovery code "Recovery code used" instead.
@@ -398,6 +412,8 @@ fn start_session(
     let mfa = totp_devices::has_confirmed(&tx, user_id)?;
     let mut details = method.details();
     let mut codes = None;
+    // The app whose recovery codes the session waits to have confirmed.
+    let mut pending = None;
     match method {
         Method::Password if mfa => return Ok(Started::Code),
         Method::Password if policy::required_for(&tx, profile.role)? => {
@@ -442,6 +458,7 @@ fn start_session(
                 Confirm::NotFound => return Ok(Started::NoKey),
             };
             codes = Some(recovery::replace(&tx, user_id)?);
+            pending = Some(setup.device_id.as_str());
             let event = Security::TotpAdded {
                 name: &name,
                 first: true,
@@ -467,6 +484,9 @@ fn start_session(
         None => None,
     };
     if let Some((session_id, auth_time)) = renewed {
+        if let Some(device_id) = pending {
+            sessions::restrict(&tx, &session_id, device_id)?;
+        }
         let user = AuthUser::new(profile, session_id, auth_time);
         notice(&tx, outbox, &user, origin, method)?;
         audit_log::insert(
@@ -484,6 +504,9 @@ fn start_session(
         sessions::delete(&tx, &previous.id, &previous.session_id, Reason::Logout)?;
     }
     let started = session::start(&tx, user_id, &client, persistent)?;
+    if let Some(device_id) = pending {
+        sessions::restrict(&tx, &started.id, device_id)?;
+    }
     let user = AuthUser::new(profile, started.id.clone(), started.auth_time);
     notice(&tx, outbox, &user, origin, method)?;
     audit_log::insert(
@@ -616,8 +639,12 @@ async fn sign_in(
     match started {
         (Started::Done(user, cookie, codes), _) => {
             tracing::info!(user = %user.id, "signed in");
-            // A new session replaced the browser's earlier one.
-            if let Some(previous) = previous_sid.filter(|sid| *sid != user.session_id) {
+            // A new session replaced the browser's earlier one; a renewed one
+            // that waits for its recovery codes opens nothing until then (its
+            // streams close, the gateway reads it anew).
+            if let Some(previous) =
+                previous_sid.filter(|sid| *sid != user.session_id || codes.is_some())
+            {
                 state.end_session(&previous);
             }
             Ok(SignedIn::Done(user, cookie, codes))
@@ -681,7 +708,7 @@ async fn login(
     State(state): State<AppState>,
     ip: ClientIp,
     headers: HeaderMap,
-    previous: Option<CurrentUser>,
+    AnySession(previous): AnySession,
     JsonBody(body): JsonBody<LoginBody>,
 ) -> Result<Response, ApiError> {
     let mut errors = FieldErrors::default();
@@ -822,7 +849,7 @@ async fn passkey_step(
     State(state): State<AppState>,
     ip: ClientIp,
     headers: HeaderMap,
-    previous: Option<CurrentUser>,
+    AnySession(previous): AnySession,
     JsonBody(body): JsonBody<PasskeyBody>,
 ) -> Result<Response, ApiError> {
     let ip_attempt = state.limiter.reserve(&LOGIN_IP, Key::Ip(ip.network()))?;
@@ -1012,7 +1039,7 @@ async fn totp_step(
     State(state): State<AppState>,
     ip: ClientIp,
     headers: HeaderMap,
-    previous: Option<CurrentUser>,
+    AnySession(previous): AnySession,
     JsonBody(body): JsonBody<CodeBody>,
 ) -> Result<Response, ApiError> {
     let claimed = claim(&state, &headers, false).await?;
@@ -1056,7 +1083,7 @@ async fn recovery_step(
     State(state): State<AppState>,
     ip: ClientIp,
     headers: HeaderMap,
-    previous: Option<CurrentUser>,
+    AnySession(previous): AnySession,
     JsonBody(body): JsonBody<CodeBody>,
 ) -> Result<Response, ApiError> {
     let claimed = claim(&state, &headers, false).await?;
@@ -1151,7 +1178,7 @@ async fn setup_verify(
     State(state): State<AppState>,
     ip: ClientIp,
     headers: HeaderMap,
-    previous: Option<CurrentUser>,
+    AnySession(previous): AnySession,
     JsonBody(body): JsonBody<SetupBody>,
 ) -> Result<Response, ApiError> {
     let mut errors = FieldErrors::default();
@@ -1237,6 +1264,42 @@ async fn replayed(
     )))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfirmBody {
+    /// The app's `id` from the setup whose recovery codes were shown.
+    id: String,
+}
+
+/// Continue after the setup step's recovery codes: the session the step
+/// started becomes a full one (`sessions::confirm_codes`), and its kept
+/// answer goes – the codes are no longer needed in memory.
+async fn setup_confirm(
+    State(state): State<AppState>,
+    AnySession(user): AnySession,
+    JsonBody(body): JsonBody<ConfirmBody>,
+) -> Result<StatusCode, ApiError> {
+    let Some(CurrentUser(user)) = user else {
+        return Err(ApiError::Unauthorized);
+    };
+    let (user_id, session_id) = (user.id.clone(), user.session_id.clone());
+    let confirmed = db::call(&state.db, move |conn| {
+        Ok(sessions::confirm_codes(
+            conn,
+            &user_id,
+            &session_id,
+            &body.id,
+        )?)
+    })
+    .await?;
+    if !confirmed {
+        return Err(login_expired());
+    }
+    state.challenges.forget_session(&user.session_id);
+    tracing::info!(user = %user.id, "recovery codes confirmed");
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// `Clear-Site-Data` of the sign-out: cache and storage of the whole origin,
 /// the apps' too (docs/app-contract.md › Signing out). Not `cookies`: the
 /// session cookie is cleared on its own, and apps keep their cookies.
@@ -1247,7 +1310,7 @@ const CLEAR_SITE_DATA: &str = "\"cache\", \"storage\"";
 async fn logout(
     State(state): State<AppState>,
     ip: ClientIp,
-    user: Option<CurrentUser>,
+    AnySession(user): AnySession,
 ) -> Result<Response, ApiError> {
     if let Some(CurrentUser(user)) = user {
         let sid = user.session_id.clone();

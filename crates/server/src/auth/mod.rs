@@ -13,5 +13,5 @@ pub mod session;
 pub mod totp;
 pub mod webauthn;
 
-pub use extract::{AdminUser, CurrentUser};
+pub use extract::{AdminUser, AnySession, CurrentUser};
 pub use session::AuthUser;

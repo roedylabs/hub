@@ -221,6 +221,10 @@ password with two steps in the setup's card – the app (`auth/totp/setup`,
 confirmation whose answer got lost is sent once more and gets the same
 recovery codes and session again for five minutes (`auth::challenge`; the
 setup's and invitation's confirmations likewise answer the same code again).
+Until Continue confirms the codes (`auth/totp/setup/confirm`, bound to the
+app the step set up) the session opens nothing but sign-out (`GET session`
+401 `codes_unconfirmed`, the gateway forwards without identity) and ends
+after 30 minutes; a reload shows the sign-in, without any browser storage.
 Such an account can't remove its last app (409 `mfa_required`), and `auth/me`
 says `mfa_required`. A passkey does not count for it: such an account signing
 in with one gets the same two steps.

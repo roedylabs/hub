@@ -87,74 +87,17 @@ describe('root layout', () => {
     expect(calls.map((c) => c.path)).toEqual(['public/config']);
   });
 
-  it('ends a required setup left with its recovery codes unconfirmed before the session loads', async () => {
-    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
-    const { calls } = renderAt('/', false, {}, { 'POST auth/logout': [{ status: 204 }] });
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
-    expect(calls.map((c) => `${c.method} ${c.path}`).slice(0, 3)).toEqual([
-      'POST auth/logout',
-      'GET public/config',
-      'GET session',
-    ]);
-    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBeNull();
-  });
-
-  it('does not open the hub with that session when the sign-out fails', async () => {
-    localStorage.setItem('roedy.hub.mfa.pending', 'shown');
-    const { calls } = renderAt('/', true, {}, { 'POST auth/logout': [{ status: 500, body: { error: 'internal' } }] });
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
-    expect(session.authed).toBe(false);
-    expect(calls.some((c) => c.path === 'session')).toBe(false);
-    // The mark stays for the next start.
-    expect(localStorage.getItem('roedy.hub.mfa.pending')).toBe('shown');
-  });
-
-  it('leaves another tab’s running check alone and does not open the hub with its session', async () => {
-    localStorage.setItem('roedy.hub.mfa.pending', `checking:${Date.now()}`);
-    const { calls } = renderAt('/', true);
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
-    expect(session.authed).toBe(false);
-    // No sign-out: the session that check may create belongs to the other tab.
-    expect(calls.some((c) => c.path === 'auth/logout')).toBe(false);
-    expect(localStorage.getItem('roedy.hub.mfa.pending')).toMatch(/^checking:/);
-  });
-
-  it('does not open the hub when another tab shows its recovery codes while this one loads', async () => {
+  it('treats a session whose recovery codes are unconfirmed as signed out, without browser storage', async () => {
     const { calls } = renderAt(
       '/',
-      true,
+      false,
       {},
-      {
-        // Another tab confirms its app while this one waits for the configuration: its codes are now shown there.
-        'GET public/config': [
-          () => {
-            localStorage.setItem('roedy.hub.mfa.pending', 'shown');
-            return { body: CONFIG };
-          },
-        ],
-      },
+      { 'GET session': [{ status: 401, body: { error: 'codes_unconfirmed' } }] },
     );
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
     expect(session.authed).toBe(false);
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET public/config']);
-  });
-
-  it('does not take over the session either when the codes appear while it answers', async () => {
-    renderAt(
-      '/',
-      true,
-      {},
-      {
-        'GET session': [
-          () => {
-            localStorage.setItem('roedy.hub.mfa.pending', 'shown');
-            return { body: SESSION };
-          },
-        ],
-      },
-    );
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
-    expect(session.authed).toBe(false);
+    // The server ends that session itself; signing out here would end another tab's required setup.
+    expect(calls.some((c) => c.path === 'auth/logout')).toBe(false);
   });
 
   it('sends guests from the home page to the sign-in, without `next` for `/`', async () => {

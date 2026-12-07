@@ -24,7 +24,10 @@
 //! arrives while the first is still being checked waits for it. Nothing new
 //! is created: the codes and the session's cookie are kept in memory only
 //! for this, never logged, and dropped when they expire (a timer, not the
-//! next sign-in) or with the user's steps ([`Challenges::discard_user`]).
+//! next sign-in), with the user's steps ([`Challenges::discard_user`]) or
+//! once the codes are confirmed ([`Challenges::forget_session`]). The
+//! session the answer carries stays restricted until then
+//! (`sessions::restrict`), the repeat changes nothing about that.
 //!
 //! After a restart the intermediate states are gone – the password then
 //! has to be entered again.
@@ -263,6 +266,14 @@ impl Challenges {
         inner.discards += 1;
         let discards = inner.discards;
         inner.discarded.insert(user_id.to_owned(), (discards, now));
+    }
+
+    /// Drops the kept answer of the setup step that started this session:
+    /// its recovery codes were confirmed, nobody asks for them again.
+    pub fn forget_session(&self, session_id: &str) {
+        self.lock()
+            .done
+            .retain(|_, (replay, _)| replay.user.session_id != session_id);
     }
 
     /// Drops the kept answers that have expired.

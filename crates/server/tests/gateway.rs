@@ -1096,6 +1096,37 @@ async fn open_stream(hub: &Hub, session: &str) -> Incoming {
     body
 }
 
+/// A session whose recovery codes are unconfirmed (the sign-in's required
+/// setup showed them, Continue has not come yet) reaches the app without
+/// identity and keeps its cookie; once confirmed, the next request carries
+/// the identity (nothing kept in the cache).
+#[tokio::test]
+async fn a_session_with_unconfirmed_codes_has_no_identity() {
+    let hub = hub().await;
+    let max = hub.user_id("max@example.com").await;
+    let pending = |value: Option<&'static str>| {
+        let max = max.clone();
+        hub.env.sql(move |c| {
+            c.execute(
+                "UPDATE sessions SET codes_pending = ?2 WHERE user_id = ?1",
+                (&max, value),
+            )
+        })
+    };
+    pending(Some("app")).await;
+    let response = hub.get("/example/whoami", Some(&hub.max)).await;
+    assert!(all(response.headers(), "set-cookie").is_empty());
+    let (status, _, body) = json_of(response).await;
+    assert_eq!(
+        (status, &body["reason"]),
+        (StatusCode::UNAUTHORIZED, &json!("missing"))
+    );
+    pending(None).await;
+    let (status, _, body) = hub.json("/example/whoami", Some(&hub.max)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["sub"], max.as_str(), "{body}");
+}
+
 #[tokio::test]
 async fn ending_a_session_closes_its_streams() {
     let hub = hub().await;

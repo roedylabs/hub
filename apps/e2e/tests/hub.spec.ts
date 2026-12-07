@@ -564,23 +564,54 @@ test('the organization requires multi-factor: an account without an app sets one
   // The member signs in: after the password the app is set up (step 2 of 3), then the recovery codes.
   const context = await newContext(browser, { view: 'mobile', theme: 'dark' });
   const page = await newPage(context);
-  await page.goto('/login');
-  await page.locator('#si-login').fill(member.email);
-  await button(page, 'Continue').click();
-  await page.locator('#si-pw').fill(member.password);
-  await button(page, 'Sign in').click();
+  const setUp = async (first: boolean) => {
+    await page.goto('/login');
+    await page.locator('#si-login').fill(member.email);
+    await button(page, 'Continue').click();
+    await page.locator('#si-pw').fill(member.password);
+    await button(page, 'Sign in').click();
 
-  await state(page, MFA, 'required authenticator app');
-  // Counted after the password: step 2 of three (the phone shows the short intro).
-  await expect(page.getByRole('img', { name: 'Step 2 of 3' })).toBeVisible();
-  const key = (await page.locator('.key-value').innerText()).replace(/\s/g, '');
-  expect(key).toMatch(/^[A-Z2-7]{16,}$/);
-  await page.locator('#su-app').fill('Sam tablet');
-  await page.locator('#su-otp').fill(totp(key));
+    // The accessibility checks once.
+    const heading = (name: string | RegExp, what: string) =>
+      first ? state(page, name, what) : expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await heading(MFA, 'required authenticator app');
+    // Counted after the password: step 2 of three (the phone shows the short intro).
+    await expect(page.getByRole('img', { name: 'Step 2 of 3' })).toBeVisible();
+    const key = (await page.locator('.key-value').innerText()).replace(/\s/g, '');
+    expect(key).toMatch(/^[A-Z2-7]{16,}$/);
+    await page.locator('#su-app').fill('Sam tablet');
+    await page.locator('#su-otp').fill(totp(key));
 
-  await state(page, 'Recovery codes', 'required recovery codes');
-  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);
-  await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+    await heading('Recovery codes', 'required recovery codes');
+    await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);
+    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  };
+  await setUp(true);
+
+  // Until Continue the session opens nothing, whatever the browser keeps: no storage involved, a reload shows the
+  // sign-in and the API answers `codes_unconfirmed`.
+  await page.evaluate(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  await page.reload();
+  await expect(page.locator('#si-login')).toBeVisible();
+  const unconfirmed = await page.evaluate(async () => {
+    const reply = await fetch('/api/v1/session', { headers: { 'X-Requested-With': 'fetch' } });
+    return [reply.status, ((await reply.json()) as { error: string }).error];
+  });
+  expect(unconfirmed).toEqual([401, 'codes_unconfirmed']);
+  // Set up anew (the administrator resets the second factor once more); this time Continue confirms the codes.
+  const again = await adminPage.evaluate(async (email) => {
+    const headers = { 'X-Requested-With': 'fetch' };
+    const list = (await (await fetch('/api/v1/users', { headers })).json()) as {
+      users: { id: string; email: string }[];
+    };
+    const id = list.users.find((u) => u.email === email)?.id ?? '';
+    return (await fetch(`/api/v1/users/${id}/reset-mfa`, { method: 'POST', headers })).status;
+  }, member.email);
+  expect(again).toBe(200);
+  await setUp(false);
   await page.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }).click();
   await button(page, 'Continue').click();
   await expect(page).toHaveURL(`${env.url}/`);

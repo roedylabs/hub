@@ -637,6 +637,20 @@ async fn a_required_app_is_set_up_at_sign_in() {
     assert!(reply.cookie(session::COOKIE).is_some());
     assert!(reply.clears(challenge::COOKIE));
     let session = reply.cookie(session::COOKIE).unwrap();
+    // Nothing opens until the codes are confirmed.
+    let devices = env
+        .as_user(&session, Method::GET, "/auth/totp/devices", None)
+        .await;
+    assert_eq!(devices.error(), "codes_unconfirmed");
+    let confirm = env
+        .as_user(
+            &session,
+            Method::POST,
+            "/auth/totp/setup/confirm",
+            Some(json!({ "id": device })),
+        )
+        .await;
+    assert_eq!(confirm.status, StatusCode::NO_CONTENT, "{}", confirm.body);
     let devices = env
         .as_user(&session, Method::GET, "/auth/totp/devices", None)
         .await;
@@ -756,6 +770,10 @@ async fn a_lost_setup_answer_is_sent_again() {
     // No new session, codes, notice or audit entry.
     assert_eq!(env.count("sessions").await, sessions);
     assert_eq!(env.audit_actions().await, actions);
+    // The repeat hands out the same restricted session.
+    let me = env.as_user(&session, Method::GET, "/session", None).await;
+    assert_eq!(me.error(), "codes_unconfirmed");
+    confirm(&env, &session, &device).await;
     let devices = env
         .as_user(&session, Method::GET, "/auth/totp/devices", None)
         .await;
@@ -780,6 +798,268 @@ async fn a_lost_setup_answer_is_sent_again() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let again = verify(vec![(challenge::COOKIE, step.clone())], confirmed.clone()).await;
     assert_eq!(again.error(), "login_expired", "{}", again.body);
+}
+
+/// Continue after the setup step's recovery codes (`auth/totp/setup/confirm`).
+async fn confirm(env: &Env, session: &str, device: &str) {
+    let reply = env
+        .as_user(
+            session,
+            Method::POST,
+            "/auth/totp/setup/confirm",
+            Some(json!({ "id": device })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+}
+
+/// Confirming the codes drops the kept answer: they are not handed out again.
+#[tokio::test]
+async fn confirmed_codes_end_the_kept_setup_answer() {
+    let env = env().await;
+    let (step, body, session, device, _) = kept_setup(&env).await;
+    confirm(&env, &session, &device).await;
+    let cookies = [(session::COOKIE, session.as_str())];
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp/setup/verify",
+            body.clone(),
+            &cookies,
+        )
+        .await;
+    assert_eq!(reply.error(), "login_expired", "{}", reply.body);
+    let cookies = [(challenge::COOKIE, step.as_str())];
+    let reply = env
+        .request(Method::POST, "/auth/totp/setup/verify", body, &cookies)
+        .await;
+    assert_eq!(reply.error(), "login_expired", "{}", reply.body);
+}
+
+/// Minutes until the only session expires.
+async fn lifetime(env: &Env) -> i64 {
+    env.sql(|c| {
+        c.query_row(
+            "SELECT CAST((julianday(expires_at) - julianday('now')) * 1440 AS INTEGER) \
+             FROM sessions",
+            [],
+            |r| r.get(0),
+        )
+    })
+    .await
+}
+
+/// The session of the sign-in's required setup opens nothing but `GET
+/// session` (which says why), sign-out and the confirmation until the user
+/// confirms the recovery codes – with no help from the browser. It is not
+/// extended and ends after 30 minutes; the confirmation makes it a full
+/// session.
+#[tokio::test]
+async fn the_setup_session_waits_for_its_recovery_codes() {
+    let env = env().await;
+    let (_, _, session, device, _) = kept_setup(&env).await;
+    assert!((28..=30).contains(&lifetime(&env).await));
+    for (method, path) in [
+        (Method::GET, "/session"),
+        (Method::GET, "/auth/me"),
+        (Method::GET, "/auth/totp/devices"),
+        (Method::GET, "/settings"),
+        (Method::GET, "/apps"),
+        (Method::GET, "/auth/sessions"),
+    ] {
+        let reply = env.as_user(&session, method, path, None).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNAUTHORIZED,
+            "{path}: {}",
+            reply.body
+        );
+        assert_eq!(reply.error(), "codes_unconfirmed", "{path}");
+        // The session stays, its cookie too.
+        assert!(reply.set_cookies().is_empty(), "{path}");
+    }
+    // Public endpoints see a guest.
+    let reply = env
+        .as_user(&session, Method::GET, "/public/config", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // Bound to the setup that showed the codes.
+    let wrong = env
+        .as_user(
+            &session,
+            Method::POST,
+            "/auth/totp/setup/confirm",
+            Some(json!({ "id": "01JDX0000000000000000000" })),
+        )
+        .await;
+    assert_eq!(wrong.error(), "login_expired", "{}", wrong.body);
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp/setup/confirm",
+            Some(json!({ "id": device })),
+            &[],
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    confirm(&env, &session, &device).await;
+    // The same request again after a lost answer.
+    confirm(&env, &session, &device).await;
+    let me = env.as_user(&session, Method::GET, "/session", None).await;
+    assert_eq!(me.status, StatusCode::OK, "{}", me.body);
+    assert!(lifetime(&env).await > 29 * 24 * 60);
+}
+
+/// Sign-out ends a session whose codes are unconfirmed.
+#[tokio::test]
+async fn a_session_with_unconfirmed_codes_signs_out() {
+    let env = env().await;
+    let (_, _, session, device, _) = kept_setup(&env).await;
+    let reply = env
+        .as_user(&session, Method::POST, "/auth/logout", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    assert!(reply.clears(session::COOKIE));
+    assert_eq!(env.count("sessions").await, 0);
+    let reply = env
+        .as_user(
+            &session,
+            Method::POST,
+            "/auth/totp/setup/confirm",
+            Some(json!({ "id": device })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
+}
+
+/// Two required setups of different accounts in the same browser (one
+/// cookie jar): the second ends the first one's session, and the first
+/// one's Continue cannot confirm the second one's codes.
+#[tokio::test]
+async fn concurrent_setups_in_one_browser_do_not_mix() {
+    let env = env().await;
+    env.add_user("eva@example.com", Role::User).await;
+    let (_, _, first, first_device, _) = kept_setup(&env).await;
+    let step = env
+        .login("eva@example.com", PASSWORD)
+        .await
+        .cookie(challenge::COOKIE)
+        .unwrap();
+    let cookies = [
+        (challenge::COOKIE, step.as_str()),
+        (session::COOKIE, first.as_str()),
+    ];
+    let key = env
+        .request(Method::POST, "/auth/totp/setup", None, &cookies)
+        .await;
+    let device = key.json()["id"].as_str().unwrap().to_owned();
+    let secret = totp_rs::Secret::try_from_base32(key.json()["secret"].as_str().unwrap())
+        .unwrap()
+        .to_vec();
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp/setup/verify",
+            Some(json!({ "id": device, "code": code(&secret, 0) })),
+            &cookies,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let second = reply.cookie(session::COOKIE).unwrap();
+    // The new sign-in replaced the restricted session.
+    assert_eq!(env.count("sessions").await, 1);
+    let reply = env
+        .as_user(
+            &second,
+            Method::POST,
+            "/auth/totp/setup/confirm",
+            Some(json!({ "id": first_device })),
+        )
+        .await;
+    assert_eq!(reply.error(), "login_expired", "{}", reply.body);
+    let me = env.as_user(&second, Method::GET, "/session", None).await;
+    assert_eq!(me.error(), "codes_unconfirmed");
+    confirm(&env, &second, &device).await;
+    let me = env.as_user(&second, Method::GET, "/session", None).await;
+    assert_eq!(me.json()["user"]["email"], "eva@example.com");
+}
+
+/// A fresh sign-in of an account whose session is full renews it; when the
+/// required setup comes with it, the session waits for the codes like a new
+/// one, and a later sign-in with the app makes it full again.
+#[tokio::test]
+async fn a_renewed_session_waits_for_new_codes_too() {
+    let env = env().await;
+    env.add_user("max@example.com", Role::User).await;
+    let session = env.session_for("max@example.com").await;
+    db::call(&env.state.db, |c| policy::store(c, MfaRequired::All))
+        .await
+        .unwrap();
+    let cookies = |step: &str| -> Vec<(&'static str, String)> {
+        vec![
+            (session::COOKIE, session.clone()),
+            (challenge::COOKIE, step.to_owned()),
+        ]
+    };
+    let login = env
+        .request(
+            Method::POST,
+            "/auth/login",
+            Some(json!({ "login": "max@example.com", "password": PASSWORD })),
+            &[(session::COOKIE, session.as_str())],
+        )
+        .await;
+    let step = login.cookie(challenge::COOKIE).unwrap();
+    let jar = cookies(&step);
+    let jar: Vec<(&str, &str)> = jar.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let key = env
+        .request(Method::POST, "/auth/totp/setup", None, &jar)
+        .await;
+    let device = key.json()["id"].as_str().unwrap().to_owned();
+    let secret = totp_rs::Secret::try_from_base32(key.json()["secret"].as_str().unwrap())
+        .unwrap()
+        .to_vec();
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp/setup/verify",
+            Some(json!({ "id": device, "code": code(&secret, 0) })),
+            &jar,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(
+        reply.cookie(session::COOKIE).is_none(),
+        "the session renewed"
+    );
+    let me = env.as_user(&session, Method::GET, "/session", None).await;
+    assert_eq!(me.error(), "codes_unconfirmed");
+
+    // Signing in with the app instead: a full session again.
+    let login = env
+        .request(
+            Method::POST,
+            "/auth/login",
+            Some(json!({ "login": "max@example.com", "password": PASSWORD })),
+            &[(session::COOKIE, session.as_str())],
+        )
+        .await;
+    assert_eq!(login.json()["status"], "totp_required", "{}", login.body);
+    let step = login.cookie(challenge::COOKIE).unwrap();
+    let jar = cookies(&step);
+    let jar: Vec<(&str, &str)> = jar.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let reply = env
+        .request(
+            Method::POST,
+            "/auth/totp",
+            Some(json!({ "code": code(&secret, 1) })),
+            &jar,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let me = env.as_user(&session, Method::GET, "/session", None).await;
+    assert_eq!(me.status, StatusCode::OK, "{}", me.body);
 }
 
 /// A completed setup step whose answer is kept: the step's cookie, the
@@ -816,20 +1096,29 @@ async fn kept_setup(env: &Env) -> (String, Option<serde_json::Value>, String, St
     (step, body, session, device, secret)
 }
 
-/// Removing the app drops the kept answer with the user's steps.
+/// Removing the app (here an administrator's reset) drops the kept answer
+/// with the user's steps.
 #[tokio::test]
 async fn a_removed_app_ends_the_kept_setup_answer() {
     let env = env().await;
-    let (step, body, session, device, secret) = kept_setup(&env).await;
-    db::call(&env.state.db, |c| policy::store(c, MfaRequired::None))
-        .await
-        .unwrap();
+    env.add_user("anna@example.com", Role::Admin).await;
+    let admin = env.session_for("anna@example.com").await;
+    let (step, body, _, _, _) = kept_setup(&env).await;
+    let max = env
+        .sql(|c| {
+            c.query_row(
+                "SELECT id FROM users WHERE email = 'max@example.com'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+        })
+        .await;
     let reply = env
         .as_user(
-            &session,
-            Method::DELETE,
-            &format!("/auth/totp/devices/{device}"),
-            Some(json!({ "password": PASSWORD, "code": code(&secret, 1) })),
+            &admin,
+            Method::POST,
+            &format!("/users/{max}/reset-mfa"),
+            None,
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);

@@ -7,11 +7,21 @@
 //! (else 401 or 403); `Option<CurrentUser>` for endpoints that work with and
 //! without sign-in.
 //!
+//! A session whose recovery codes are unconfirmed (the sign-in's required
+//! setup showed them, Continue has not come yet; `sessions::restrict`) is no
+//! signed-in user: it goes into the extensions as [`Unconfirmed`], so
+//! [`CurrentUser`] answers 401 `codes_unconfirmed` and `Option<CurrentUser>`
+//! sees a guest. Only [`AnySession`] takes it: a new sign-in replaces it,
+//! sign-out ends it, and `auth/totp/setup/confirm` makes it a full session.
+//! It is not extended, so its cookie is not renewed either.
+//!
 //! Taken over from Roedy Mail (`crates/server/src/auth/extract.rs`).
+
+use std::convert::Infallible;
 
 use axum::{
     extract::{FromRequestParts, OptionalFromRequestParts, Request, State},
-    http::{header, request::Parts},
+    http::{StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse as _, Response},
 };
@@ -39,7 +49,11 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
                 if found.touched {
                     renew = Some((token, found.persistent));
                 }
-                request.extensions_mut().insert(found.user);
+                if found.codes_pending.is_some() {
+                    request.extensions_mut().insert(Unconfirmed(found.user));
+                } else {
+                    request.extensions_mut().insert(found.user);
+                }
             }
             // Unknown, expired, revoked or user locked.
             None => clear = true,
@@ -61,6 +75,18 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
     response
 }
 
+/// The user of a session whose recovery codes are unconfirmed (see the
+/// module).
+#[derive(Debug, Clone)]
+pub struct Unconfirmed(pub AuthUser);
+
+/// 401 `codes_unconfirmed`: the session waits for its recovery codes to be
+/// confirmed and opens nothing else (docs/app-contract.md › `GET
+/// /api/v1/session`).
+pub fn codes_unconfirmed() -> ApiError {
+    ApiError::rejected(StatusCode::UNAUTHORIZED, "codes_unconfirmed")
+}
+
 /// Signed-in, active user.
 #[derive(Debug, Clone)]
 pub struct CurrentUser(pub AuthUser);
@@ -69,12 +95,33 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        parts
-            .extensions
-            .get::<AuthUser>()
-            .cloned()
-            .map(Self)
-            .ok_or(ApiError::Unauthorized)
+        if let Some(user) = parts.extensions.get::<AuthUser>() {
+            return Ok(Self(user.clone()));
+        }
+        if parts.extensions.get::<Unconfirmed>().is_some() {
+            return Err(codes_unconfirmed());
+        }
+        Err(ApiError::Unauthorized)
+    }
+}
+
+/// The browser's session, full or with unconfirmed recovery codes; `None`
+/// without one. For what a session with unconfirmed codes may still do:
+/// sign in anew (it replaces the session), sign out, confirm the codes.
+#[derive(Debug, Clone)]
+pub struct AnySession(pub Option<CurrentUser>);
+
+impl<S: Send + Sync> FromRequestParts<S> for AnySession {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let user = parts.extensions.get::<AuthUser>().cloned().or_else(|| {
+            parts
+                .extensions
+                .get::<Unconfirmed>()
+                .map(|Unconfirmed(user)| user.clone())
+        });
+        Ok(Self(user.map(CurrentUser)))
     }
 }
 

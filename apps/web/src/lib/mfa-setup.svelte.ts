@@ -15,8 +15,15 @@
  *   password changed or the account locked meanwhile) does so too, with
  *   "Sign-in expired".
  * - the recovery codes, without "Back" (the app is set up and the session
- *   exists): with the box ticked, Continue loads the account and opens the
- *   hub or `next` ("Signing in …" until it shows).
+ *   exists, restricted by the server until the codes are confirmed): with the
+ *   box ticked, Continue confirms them (`POST auth/totp/setup/confirm` with
+ *   the app's `id`), loads the account and opens the hub or `next`
+ *   ("Signing in …" until it shows).
+ *
+ * Until Continue the session opens nothing (`GET session` answers 401
+ * `codes_unconfirmed`), so a reload or a new tab shows the sign-in without
+ * help from the browser's storage; the server ends the session after 30
+ * minutes, the next sign-in in this browser replaces it.
  *
  * Session of this browser tab (`roedy.hub.mfa.*`): the app's name typed; the
  * key, the code and the recovery codes live in memory only.
@@ -24,15 +31,8 @@
  * Design: the "Roedy Hub" design canvas, page "Sign-in", artboards
  * "Required: authenticator app" and "Required: recovery codes".
  */
-import { api, ApiError, failText, isApiError } from '@roedy/ui';
+import { api, failText, isApiError } from '@roedy/ui';
 import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
-import {
-  clearCodesPending,
-  codesMark,
-  markCodesPending,
-  restoreCodesPending,
-  whileChecking,
-} from '#lib/codes-pending.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
@@ -46,7 +46,7 @@ import {
   type WizardHooks,
 } from '#lib/wizard.svelte.ts';
 
-/** Longest wait for the answer of `totp/setup` and `totp/setup/verify` (as the invitation's steps). */
+/** Longest wait for the answers of `totp/setup`, `totp/setup/verify` and `totp/setup/confirm` (as invitations). */
 export const SETUP_REQUEST_MS = 15_000;
 
 /** Steps the bars and the overview count: the password (done), the app, the recovery codes. */
@@ -121,6 +121,8 @@ export class MfaSetupFlow extends WizardFlow {
 
   /** Continue is opening the hub: leaving the page now is the way in, not a way around the codes. */
   #opening = false;
+  /** The app whose recovery codes are shown: Continue confirms them for it. */
+  #device = '';
 
   /** `account`: the sign-in's address or name, the account line of the recovery codes' download. */
   constructor(hooks: MfaSetupHooks = {}, account = '') {
@@ -174,39 +176,19 @@ export class MfaSetupFlow extends WizardFlow {
   }
 
   /**
-   * Adds the app and signs in: the session exists from here on, the recovery codes come with it. Answered after the
-   * sign-in was left (another view of the page, the page itself): signed out again, nothing created stays behind.
-   *
-   * The mark of unconfirmed codes (`#lib/codes-pending.ts`) comes before the request: the session cookie may arrive
-   * with an answer that breaks off, or the page reloads meanwhile, and until Continue the next start signs out first.
-   * An answer refusing the code created no session and puts back the mark from before (another tab's codes stay
-   * unconfirmed), usually none. While the check runs the mark says so (`checking`), and a start in another tab leaves
-   * it (it waits for that start's sign-out under way, `whileChecking`); the session's answer turns it into `shown`, and
-   * so does no answer: the outcome is open, its session may exist (the next start signs out, or finds none), and
-   * another tab's sign-out may have cleared the storage meanwhile.
+   * Adds the app and signs in: the session exists from here on, restricted until Continue confirms the recovery codes
+   * that come with it. Answered after the sign-in was left (another view of the page, the page itself): signed out
+   * again, nothing created stays behind.
    */
   protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
-    const res = await whileChecking(async () => {
-      // Another tab's codes may be shown and unconfirmed already: a refused code here leaves their mark.
-      const before = codesMark();
-      const own = markCodesPending('checking');
-      let answer: { recovery_codes: string[] };
-      try {
-        answer = await api<{ recovery_codes: string[] }>(
-          'POST',
-          'auth/totp/setup/verify',
-          { id: this.keyNow?.id ?? '', name, code },
-          { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
-        );
-      } catch (error) {
-        if (error instanceof ApiError) restoreCodesPending(own, before);
-        else markCodesPending('shown');
-        throw error;
-      }
-      // The session is there: the next start signs out until Continue (also after the sign-out below, if it fails).
-      markCodesPending('shown');
-      return answer;
-    });
+    const id = this.keyNow?.id ?? '';
+    const res = await api<{ recovery_codes: string[] }>(
+      'POST',
+      'auth/totp/setup/verify',
+      { id, name, code },
+      { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
+    );
+    this.#device = id;
     if (this.gone) this.hooks.signOut?.();
     return res;
   }
@@ -225,15 +207,17 @@ export class MfaSetupFlow extends WizardFlow {
   }
 
   /**
-   * Loads the account and opens the hub ("Signing in …" stays until it shows). If the account does not load, the step
-   * stays with the error toast; Continue tries again. If the session has ended meanwhile, the password again with
-   * "Sign-in expired" (the codes went with it).
+   * Confirms the recovery codes, then loads the account and opens the hub ("Signing in …" stays until it shows). If
+   * the confirmation gets no answer, "No connection"; if it or the account fails otherwise, the step stays with the
+   * error toast; Continue tries again (confirming twice is fine). If the session has ended meanwhile or waits for
+   * another sign-in's codes (another tab of this browser signed in since), the password again with "Sign-in expired".
    */
   override async finish(): Promise<void> {
     if (this.step !== 5 || this.loading || !this.codes.length) return;
     this.loading = true;
     this.#opening = true;
-    const ok = (await this.hooks.signedIn?.()) ?? true;
+    const confirmed = await this.#confirm();
+    const ok = confirmed === true ? ((await this.hooks.signedIn?.()) ?? true) : confirmed;
     if (ok === true) {
       SESSION.clear();
       return;
@@ -241,24 +225,45 @@ export class MfaSetupFlow extends WizardFlow {
     this.#opening = false;
     if (this.gone) {
       // Left meanwhile (another route) without the hub opening: the session goes too.
-      if (ok === false) this.hooks.signOut?.();
+      if (ok !== 'out') this.hooks.signOut?.();
       return;
     }
     this.loading = false;
     if (ok === 'out') {
       this.codes = [];
       SESSION.clear();
-      clearCodesPending();
       this.hooks.expired?.();
       return;
     }
+    if (ok === 'offline') return;
     this.hooks.error?.(m.login_server_error());
     this.hooks.fail?.();
   }
 
   /**
-   * Leaving the page. With the recovery codes shown and Continue not chosen, the session the app's check created ends:
-   * the hub opens only after the codes. (A reload or a closed tab: the next start ends it, `#lib/codes-pending.ts`.)
+   * `POST auth/totp/setup/confirm` for the app whose codes are shown: `true` once the session is a full one, `out` if
+   * it ended or belongs to another sign-in now, `offline` without an answer ("No connection" shows), `false` otherwise.
+   */
+  async #confirm(): Promise<true | 'out' | 'offline' | false> {
+    try {
+      await api(
+        'POST',
+        'auth/totp/setup/confirm',
+        { id: this.#device },
+        {
+          signal: AbortSignal.timeout(SETUP_REQUEST_MS),
+        },
+      );
+      return true;
+    } catch (error) {
+      if (isApiError(error, 401) || isApiError(error, 422, 'login_expired')) return 'out';
+      return this.offline(error) ? 'offline' : false;
+    }
+  }
+
+  /**
+   * Leaving the page. With the recovery codes shown and Continue not chosen, the session the app's check created ends
+   * (it would open nothing anyway; a reload or a closed tab leaves it to the server, which ends it after 30 minutes).
    */
   override dispose(): void {
     if (!this.gone && this.step === 5 && this.codes.length > 0 && !this.#opening) this.hooks.signOut?.();

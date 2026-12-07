@@ -340,7 +340,10 @@ impl Session {
 
 /// Reads the session from its cookie, through the cache. As the API's
 /// `auth::extract::resolve`: an unknown, expired or revoked session or a
-/// locked user clears the cookie, an extended session renews it.
+/// locked user clears the cookie, an extended session renews it. A session
+/// whose recovery codes are unconfirmed (`sessions::restrict`) reaches the
+/// apps without identity, like none, and keeps its cookie; it is not cached,
+/// so its confirmation applies with the next request.
 async fn session(state: &AppState, headers: &HeaderMap) -> Result<Session, GatewayError> {
     let none = |cookie| Session {
         signed: None,
@@ -377,6 +380,9 @@ async fn session(state: &AppState, headers: &HeaderMap) -> Result<Session, Gatew
     let Some((found, locale, roles)) = found else {
         return Ok(none(Some(session::clear_cookie())));
     };
+    if found.codes_pending.is_some() {
+        return Ok(none(None));
+    }
     let signed = Arc::new(Signed {
         user: found.user,
         locale,
