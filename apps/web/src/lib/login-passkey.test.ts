@@ -164,6 +164,27 @@ describe('autofill in the email field', () => {
     flow.dispose();
   });
 
+  it('counts a sleep of the device while the options come (the wall clock jumps ahead)', async () => {
+    vi.useFakeTimers();
+    const browser = stubSignIn();
+    const slept = () =>
+      new Promise<{ body: unknown }>((resolve) =>
+        setTimeout(() => {
+          // Four minutes and 50 s asleep: the monotonic clock saw 10 s, the wall clock all of it.
+          vi.setSystemTime(Date.now() + 280_000);
+          resolve(options());
+        }, 10_000),
+      );
+    const { calls } = mockApi({ 'POST auth/passkey/options': [slept, options()] });
+    const flow = new LoginFlow(hooks());
+    flow.autofill(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // Too late for a renewal in time: not offered, fresh options at once.
+    expect(optionsAsked(calls)).toBe(2);
+    expect(browser.get).toHaveBeenCalledOnce();
+    flow.dispose();
+  });
+
   it('does not offer options that arrive too close to their expiry, it asks for fresh ones at once', async () => {
     vi.useFakeTimers();
     const browser = stubSignIn();

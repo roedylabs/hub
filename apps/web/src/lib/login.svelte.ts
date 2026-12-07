@@ -1085,13 +1085,17 @@ export class LoginFlow {
       this.autofillCtl = null;
     };
     let options: PublicKeyCredentialRequestOptionsJSON;
-    // The challenge's five minutes start on the server, before its answer arrives: measured from the request (on the
-    // monotonic clock, so a changed system time cannot stretch it), the renewal is never late.
+    // The challenge's five minutes start on the server, before its answer arrives, so the wait counts from the request:
+    // the longer of the monotonic clock (a system time set back cannot shorten it) and the wall clock (it keeps running
+    // while the device sleeps, where the monotonic one may not). A device asleep after that can still miss the
+    // renewal; a pick over expired options then fails and the request starts again.
     let asked: number;
+    let askedAt: number;
     try {
       if (!(await autofillSupported())) return end();
       if (!mine()) return;
       asked = performance.now();
+      askedAt = Date.now();
       options = await this.pkOptions(ctl.signal);
     } catch {
       return end();
@@ -1100,7 +1104,8 @@ export class LoginFlow {
     // Renewed 30 s before the challenge expires (halfway for a short one). Options that came too late for that are
     // not offered: a fresh request at once (it took long itself, so this does not spin).
     const timeout = options.timeout ?? 300_000;
-    const renewIn = timeout - Math.min(AUTOFILL_RENEW_MS, timeout / 2) - (performance.now() - asked);
+    const waited = Math.max(performance.now() - asked, Date.now() - askedAt);
+    const renewIn = timeout - Math.min(AUTOFILL_RENEW_MS, timeout / 2) - waited;
     if (renewIn <= 0) {
       end();
       void this.startAutofill();
