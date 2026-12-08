@@ -1,11 +1,23 @@
 /**
- * Roedy design tokens: colours, accents, fonts, sizes and motion as
- * TypeScript constants and CSS custom properties. `tokens.css` is generated
- * from them (`pnpm --filter @roedy/tokens build`).
+ * Roedy design tokens: colours, accents, fonts, sizes, radii, layers and
+ * motion as TypeScript constants and CSS custom properties. `tokens.css` is
+ * generated from them (`pnpm --filter @roedy/tokens build`).
  */
 
 export type ModeName = 'light' | 'dark';
 export type CssVars = Readonly<Record<`--${string}`, string>>;
+
+/**
+ * Shadows under what sits on `--ink`, the same in light and dark: the ink
+ * buttons (a dialog's main button, the error page), the softer one of a
+ * sidebar's main button, the tooltip's bubble and the toast's pill.
+ */
+export const INK_SHADOWS = {
+  '--sh-ink': '0 10px 24px -10px rgba(43,34,28,0.5)',
+  '--sh-ink-soft': '0 10px 24px -12px rgba(43,34,28,0.55)',
+  '--sh-tip': '0 10px 24px -10px rgba(43,34,28,0.55)',
+  '--sh-toast': '0 20px 40px -12px rgba(43,34,28,0.5)',
+} as const satisfies CssVars;
 
 /** Colour modes. */
 export const MODES = {
@@ -30,6 +42,8 @@ export const MODES = {
     '--okfg': '#3a7a41',
     /** The "online" dot on the avatar, always with a ring; fixed, never the status on its own. */
     '--online': '#5fbf73',
+    /** Border of a field in error: 3.3:1 on --surface. */
+    '--err': '#d9677e',
     /** Error text (sign-out, messages under fields): 6.6:1 on --surface. */
     '--errfg': '#a3344a',
     /** Soft error ground (tiles, banners, the danger button's soft tone): the rose over the surface. */
@@ -41,6 +55,7 @@ export const MODES = {
     '--sh2': '0 2px 4px rgba(60,35,10,0.04), 0 24px 56px -16px rgba(60,35,10,0.2)',
     '--sh3': '0 2px 6px rgba(60,35,10,0.06), 0 40px 90px -24px rgba(60,35,10,0.38)',
     '--sh-edge': 'inset 0 -3px 0 rgba(0,0,0,0.08)',
+    ...INK_SHADOWS,
   },
   dark: {
     '--cnv': '#181411',
@@ -62,6 +77,7 @@ export const MODES = {
     '--star': '#e3a93a',
     '--okfg': '#94c48d',
     '--online': '#5fbf73',
+    '--err': '#e08a9c',
     '--errfg': '#f5abb9',
     '--errsoft': 'color-mix(in oklab, #f097ad 18%, #221d19)',
     '--knob': '#ffffff',
@@ -70,6 +86,7 @@ export const MODES = {
     '--sh2': '0 2px 4px rgba(0,0,0,0.25), 0 24px 56px -16px rgba(0,0,0,0.55)',
     '--sh3': '0 2px 6px rgba(0,0,0,0.3), 0 40px 90px -24px rgba(0,0,0,0.7)',
     '--sh-edge': 'inset 0 -3px 0 rgba(0,0,0,0.08)',
+    ...INK_SHADOWS,
   },
 } as const satisfies Record<ModeName, CssVars>;
 
@@ -162,6 +179,77 @@ export const DEFAULT_DENSITY: DensityName = 'normal';
 /** Width in px below which the mobile variant applies (`MOBILE_BP`), and the narrow desktop view begins (`NARROW`). */
 export const MOBILE_BP = 640;
 export const NARROW = 1000;
+
+/**
+ * Sizes of the frame: a control's height (pill fields, select triggers,
+ * action buttons, the header's round button) and the large one of the guest
+ * pages, the header on the desktop and every top bar on the phone, the
+ * sidebar open and collapsed to a rail, the main card's distance to the
+ * window and the sidebar, and the widest a settings page's content gets.
+ */
+export const SIZES = {
+  '--control-h': '44px',
+  '--control-h-l': '56px',
+  '--header-h': '76px',
+  '--header-h-mobile': '60px',
+  '--sidebar-w': '270px',
+  '--rail-w': '82px',
+  '--shell-gap': '16px',
+  '--panel-max': '780px',
+} as const satisfies CssVars;
+
+/**
+ * Corner radii, named after what they round: nearly every control (`pill`),
+ * the main card and dialogs (`shell`), sheets and the account menu (`sheet`),
+ * a settings box (`box`), dropdown menus (`pop`), list rows as cards and a
+ * select's listbox (`row`), large fields (`field`), navigation rows (`item`),
+ * a menu's entries (`option`), icon tiles (`tile`), the checkbox (`check`)
+ * and the app plate, a third of its edge (`plate`).
+ */
+export const RADII = {
+  '--radius-pill': '9999px',
+  '--radius-shell': '32px',
+  '--radius-sheet': '30px',
+  '--radius-box': '26px',
+  '--radius-pop': '24px',
+  '--radius-row': '22px',
+  '--radius-field': '18px',
+  '--radius-item': '16px',
+  '--radius-option': '14px',
+  '--radius-tile': '12px',
+  '--radius-check': '8px',
+  '--radius-plate': '33.333%',
+} as const satisfies CssVars;
+
+/**
+ * Easings: springy (tiles tilting, the lift on hover, a switch's knob),
+ * popovers and dialogs, sheets from below, and changes of the layout (the
+ * sidebar's width, a tab indicator).
+ */
+export const EASINGS = {
+  '--ease-spring': 'cubic-bezier(0.3, 1.5, 0.5, 1)',
+  '--ease-pop': 'cubic-bezier(0.2, 1.2, 0.3, 1)',
+  '--ease-sheet': 'cubic-bezier(0.2, 1.1, 0.3, 1)',
+  '--ease-layout': 'cubic-bezier(0.3, 0.7, 0.2, 1)',
+} as const satisfies CssVars;
+
+/**
+ * Layers (`z-index`), from the bottom up: the desktop header, popovers and
+ * menus, the sync pill, the scrim of sheets and the command palette, a sheet
+ * (a second one above it: 92 and 93), the toast, a dialog with its scrim, the
+ * splash screen and the tooltip.
+ */
+export const LAYERS = {
+  '--z-header': '40',
+  '--z-pop': '60',
+  '--z-sync': '70',
+  '--z-scrim': '90',
+  '--z-sheet': '91',
+  '--z-toast': '95',
+  '--z-dialog': '98',
+  '--z-splash': '150',
+  '--z-tip': '200',
+} as const satisfies CssVars;
 
 /** Fonts: Nunito Sans (variable, axes opsz and wght) and Young Serif; code and tokens in the system's monospace font. */
 export const FONT_SANS = "'Nunito Sans Variable', 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', sans-serif";

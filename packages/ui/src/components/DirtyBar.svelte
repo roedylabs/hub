@@ -103,7 +103,7 @@
     border-radius: 9999px;
     background: var(--ink);
     color: var(--inkfg);
-    box-shadow: 0 20px 40px -12px rgba(43, 34, 28, 0.5);
+    box-shadow: var(--sh-toast);
     animation: snDlg 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
