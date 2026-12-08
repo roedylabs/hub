@@ -144,6 +144,10 @@ impl<'a> Details<'a> {
         self.0?.get(key)?.as_u64()
     }
 
+    fn flag(self, key: &str) -> Option<bool> {
+        self.0?.get(key)?.as_bool()
+    }
+
     /// Size in bytes like "1.2 MB".
     fn size(self, key: &str, lang: Language) -> Option<String> {
         self.number(key).map(|bytes| format::size(bytes, lang))
@@ -284,6 +288,15 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
             ),
         ),
         "users.mfa_reset" => with("ti-shield-off", "name", &p.text("name")?),
+        // Sent by the hub's mail, or answered to the administrator to pass on.
+        "users.password_link" => {
+            let (icon, variant) = if p.flag("sent")? {
+                ("ti-send", "sent")
+            } else {
+                ("ti-link", "created")
+            };
+            Line::new(icon, act(Some(variant), &[("name", &p.text("name")?)]))
+        }
         // Apps
         "apps.create" => with("ti-apps", "slug", &p.text("slug")?),
         "apps.pairing_code" => with("ti-key", "slug", &p.text("slug")?),
@@ -458,7 +471,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 78] = {
+    const ACTIONS: [(&str, Category); 79] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -496,6 +509,7 @@ mod tests {
             ("users.delete_self", Users),
             ("users.role", Users),
             ("users.mfa_reset", Users),
+            ("users.password_link", Users),
             ("apps.create", Apps),
             ("apps.pairing_code", Apps),
             ("apps.pair", Apps),
@@ -553,7 +567,7 @@ mod tests {
             "access_default": "all", "app_role": "user",
             "domain": "hub.example.com", "error": "the CA answered 429 (rateLimited)",
             "size": 1_288_490, "at": "2026-11-27T03:00:00Z",
-            "from": "none", "to": "admins",
+            "from": "none", "to": "admins", "sent": true,
         })
     }
 
@@ -567,7 +581,7 @@ mod tests {
             "access_default": "selected", "app_role": "editor",
             "domain": "app.example.com", "error": "connection refused",
             "size": 512, "at": "2026-11-28T18:30:00Z",
-            "from": "admins", "to": "none",
+            "from": "admins", "to": "none", "sent": false,
         })
     }
 
@@ -668,6 +682,18 @@ mod tests {
                 Users,
                 name,
                 " reset multi-factor authentication for Mia Example",
+            ),
+            (
+                "users.password_link",
+                Users,
+                json!({ "name": "Mia Example", "sent": true }),
+                " sent Mia Example a password link",
+            ),
+            (
+                "users.password_link",
+                Users,
+                json!({ "name": "Mia Example", "sent": false }),
+                " created a password link for Mia Example",
             ),
             (
                 "system_mail.update",

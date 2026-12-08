@@ -353,6 +353,7 @@ pub const DONE_TO_ACTIONS: &[&str] = &[
     "users.lock",
     "users.unlock",
     "users.mfa_reset",
+    "users.password_link",
 ];
 
 /// An entry of the user's own log.

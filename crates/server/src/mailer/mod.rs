@@ -80,7 +80,7 @@ pub struct Mail {
 /// invitation, set a password, confirm an address): their copy in "Sent"
 /// would stay valid in the sending account's mailbox, and whoever reads it would
 /// get ahead of the person.
-const WITH_TOKEN: [&str; 3] = ["invite", "reset", "email_confirm"];
+const WITH_TOKEN: [&str; 4] = ["invite", "reset", "password_link", "email_confirm"];
 
 impl Mail {
     /// Whether the mail contains such a link; it then never stays in

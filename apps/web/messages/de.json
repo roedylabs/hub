@@ -1332,6 +1332,7 @@
   "log_ev_admin_lock": "Ein Administrator hat Ihr Konto gesperrt",
   "log_ev_admin_unlock": "Ein Administrator hat Ihr Konto entsperrt",
   "log_ev_admin_mfa_reset": "Ein Administrator hat Ihre Authenticator-Apps zurückgesetzt",
+  "log_ev_admin_password_link": "Ein Administrator hat einen Passwort-Link für Sie erstellt",
   "log_fail_password": "Falsches Passwort",
   "log_fail_totp": "Falscher Code",
   "log_fail_recovery": "Falscher Wiederherstellungscode",

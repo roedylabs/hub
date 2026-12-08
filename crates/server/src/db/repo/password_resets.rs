@@ -84,6 +84,16 @@ pub fn discard(conn: &Connection, user_id: &str) -> rusqlite::Result<usize> {
     )
 }
 
+/// Discards the unused link `id` (from [`insert`]): its mail did not go out,
+/// so nobody has it.
+pub fn discard_one(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "DELETE FROM password_resets WHERE id = ?1 AND used_at IS NULL",
+        [id],
+    )?;
+    Ok(n > 0)
+}
+
 /// Deletes expired links (job `session_cleanup`).
 pub fn delete_expired(conn: &Connection) -> rusqlite::Result<usize> {
     conn.execute(
@@ -141,6 +151,22 @@ mod tests {
         assert_eq!(lookup(&conn, &[2; 32]).unwrap(), Lookup::Spent);
         assert_eq!(redeem(&conn, &[2; 32]).unwrap(), None);
         assert_eq!(discard(&conn, &id).unwrap(), 1);
+    }
+
+    #[test]
+    fn one_link_is_discarded_unless_it_was_used() {
+        let conn = conn();
+        let id = add(&conn, "max@example.com", Role::User);
+        let link = insert(&conn, &id, &[1; 32]).unwrap();
+        assert!(discard_one(&conn, &link).unwrap());
+        assert!(!discard_one(&conn, &link).unwrap());
+        assert_eq!(lookup(&conn, &[1; 32]).unwrap(), Lookup::Unknown);
+
+        // A used one stays, so that it counts as spent and not as a guess.
+        let link = insert(&conn, &id, &[2; 32]).unwrap();
+        assert_eq!(redeem(&conn, &[2; 32]).unwrap(), Some(id));
+        assert!(!discard_one(&conn, &link).unwrap());
+        assert_eq!(lookup(&conn, &[2; 32]).unwrap(), Lookup::Spent);
     }
 
     #[test]

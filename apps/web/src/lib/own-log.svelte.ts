@@ -174,6 +174,8 @@ function titleOf(e: LogEntry): { icon: IconName; title: string } {
       return { icon: 'ti-lock-open', title: m.log_ev_admin_unlock() };
     case 'users.mfa_reset':
       return { icon: 'ti-shield-off', title: m.log_ev_admin_mfa_reset() };
+    case 'users.password_link':
+      return { icon: 'ti-key', title: m.log_ev_admin_password_link() };
     default:
       return { icon: 'ti-circle-dashed', title: e.action };
   }

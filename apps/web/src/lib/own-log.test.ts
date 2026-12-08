@@ -42,4 +42,20 @@ describe('Own log', () => {
       'Passkey not accepted · Firefox on Linux',
     );
   });
+
+  it('shows an administrator’s password link, sent or passed on, without naming anyone', () => {
+    for (const sent of [true, false]) {
+      const link: LogEntry = {
+        ...entry('users.password_link', { name: 'Max Example', email: 'max@example.com', sent }),
+        cat: 'sec',
+        device: null,
+        by_admin: true,
+      };
+      expect(shown(link)).toEqual({
+        icon: 'ti-key',
+        title: 'An administrator created a password link for you',
+        detail: 'By an administrator',
+      });
+    }
+  });
 });

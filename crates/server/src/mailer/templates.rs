@@ -406,6 +406,46 @@ impl Reset<'_> {
     }
 }
 
+/// Password link by an administrator (`password_link`, Administration ›
+/// Users): the link of [`Reset`], with who sent it.
+#[derive(Debug, Clone, Copy)]
+pub struct PasswordLink<'a> {
+    /// Address of the account.
+    pub to: &'a str,
+    /// Display name; the greeting uses the first name.
+    pub name: &'a str,
+    /// Display name of the administrator; without it "Your
+    /// administrator".
+    pub by: Option<&'a str>,
+    pub token: &'a str,
+}
+
+/// Values of `password_link`.
+struct PasswordLinkView {
+    first: Option<String>,
+    by: String,
+    link: String,
+}
+
+impl PasswordLink<'_> {
+    pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
+        let (lang, app) = (ctx.lang(), &ctx.brand.app);
+        let subject = tf(lang, "mail.password_link.subject", &[("app", &app)]);
+        let f = Frame::new(ctx, &subject, self.to);
+        let v = PasswordLinkView {
+            first: first_name(self.name),
+            by: self
+                .by
+                .map(full_name)
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| your_administrator(lang).into()),
+            link: ctx.link(&format!("/login/reset/{}", self.token)),
+        };
+        let pair = password_link::pair(lang, &f, &v)?;
+        Ok(assemble("password_link", self.to, subject, pair))
+    }
+}
+
 /// Confirm new email address (`email_confirm`): to the new address, link
 /// valid for 24 hours.
 #[derive(Debug, Clone, Copy)]
@@ -448,7 +488,7 @@ impl Place<'_> {
     }
 }
 
-/// Who acts when no name is known (invitation, multi-factor
+/// Who acts when no name is known (invitation, password link, multi-factor
 /// reset).
 fn your_administrator(lang: Language) -> &'static str {
     t(lang, "mail.your_administrator")
@@ -972,6 +1012,12 @@ templates! {
         v: &'a InviteView
     }
     reset("en/reset.html", "en/reset.txt", "de/reset.html", "de/reset.txt") { v: &'a LinkView }
+    password_link(
+        "en/password_link.html", "en/password_link.txt",
+        "de/password_link.html", "de/password_link.txt"
+    ) {
+        v: &'a PasswordLinkView
+    }
     email_confirm(
         "en/email_confirm.html", "en/email_confirm.txt",
         "de/email_confirm.html", "de/email_confirm.txt"
@@ -1061,7 +1107,8 @@ pub(super) mod tests {
     };
 
     /// Snapshots under `src/mailer/snapshots`, rendered in English: `*.txt`
-    /// and `*.light.html`/`*.dark.html` per sample of [`mails`]. Regenerate
+    /// and `*.light.html`/`*.dark.html` per sample of [`mails`] (in German
+    /// only `password_link.de.txt`). Regenerate
     /// them with `ROEDY_UPDATE_SNAPSHOTS=1 cargo test -p roedy-hub-server mailer`
     /// and review the diff.
     fn snapshot(name: &str, actual: &str) {
@@ -1303,6 +1350,17 @@ pub(super) mod tests {
                     to: "max@example.net",
                     name: "Max Example",
                     token: "Zm4pT1",
+                }
+                .render(ctx)
+                .unwrap(),
+            ),
+            (
+                "password_link",
+                PasswordLink {
+                    to: "max@example.net",
+                    name: "Max Example",
+                    by: Some("Example, Anna"),
+                    token: "Hq7mV3",
                 }
                 .render(ctx)
                 .unwrap(),
@@ -1600,6 +1658,22 @@ pub(super) mod tests {
         }
     }
 
+    /// The password link in German as well (`password_link.de.txt`): its
+    /// wording was agreed in both languages (`docs/plan.md` § 10.3,
+    /// question 9).
+    #[test]
+    fn password_link_in_german() {
+        let brand = brand();
+        with_context_in(&brand, Theme::Light, Language::German, |ctx| {
+            let (_, mail) = mails(ctx)
+                .into_iter()
+                .find(|(name, _)| *name == "password_link")
+                .unwrap();
+            assert_eq!(mail.subject, "Neues Passwort für Roedy Hub festlegen");
+            snapshot("password_link.de.txt", &mail.text);
+        });
+    }
+
     /// Recipients elsewhere with other formats (`settings::Stored::format`):
     /// the sign-in notice ("Today" with a time) and the invitation (a date
     /// and time days ahead), as `<sample>@<zone>.txt`.
@@ -1680,6 +1754,7 @@ pub(super) mod tests {
             let expected = [
                 ("invite", "jonas@example.com", "Invitation to Roedy Hub"),
                 ("reset", net, "Reset your Roedy Hub password"),
+                ("password_link", net, "Set a new password for Roedy Hub"),
                 (
                     "email_confirm",
                     "max.example@example.com",
@@ -1735,6 +1810,22 @@ pub(super) mod tests {
                 .map(|(t, to, s)| (t, to.to_owned(), s.to_owned()))
                 .collect();
             assert_eq!(subjects, expected);
+        });
+    }
+
+    /// A mail whose link unlocks something on its own never stays in the
+    /// sending account's "Sent" ([`Mail::has_token`]): the list there names
+    /// every template with such a link, and no other.
+    #[test]
+    fn mails_with_a_token_link_are_marked() {
+        let brand = brand();
+        with_context(&brand, Theme::Light, |ctx| {
+            for (name, mail) in mails(ctx) {
+                let token = ["/invite/", "/login/reset/", "/confirm-email?token="]
+                    .iter()
+                    .any(|path| mail.text.contains(path));
+                assert_eq!(mail.has_token(), token, "{name}");
+            }
         });
     }
 
