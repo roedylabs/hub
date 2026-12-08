@@ -1641,9 +1641,9 @@ points of security in what the canvas does draw (21–23) were decided on
 | 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | The settings' words. | 15.1 |
 | 19 | Do `SettingsNav` and `ConfirmDialog` stay exported by `@roedy/ui` once the hub no longer uses them? | Yes, until the new Mail has moved to the settings' frame. | 20.1 |
 | 20 | Home: "Needs your attention", "What's new", "At a glance" and the "Add app" tile are switched off on the canvas. | They stay out; "At a glance" would need a contract addition and becomes an open point of § 7. | 19.1 |
-| 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** as drawn, but the address counts as unconfirmed – Profile asks to confirm it once system mail is set up. Until it is confirmed only that confirmation goes to it; every other mail (notices, notifications, reset links, the administrator's password link) goes to the earlier address. | 14.4 |
+| 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** not as drawn. The new address is kept as unconfirmed and Profile shows it so; once system mail is set up Profile offers to confirm it by mail, the only mail that goes to it. Until then the account's address stays the last confirmed one – for signing in, "Forgot password", every mail (notices, notifications, reset links, the administrator's password link) and the `email` the apps get. | 14.4 |
 | 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | **Decided on 2026-12-08:** the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
-| 23 | Security: a restore from a backup would bring back the access tokens revoked since the backup – the restore ends every session and keeps an invitation only if it still exists, but would not know the tokens. | **Decided on 2026-12-08:** a token of the backup stays only if it still exists, as with invitations; one created since the backup goes with the restore. | 16.5 |
+| 23 | Security: a restore from a backup would bring back the access tokens revoked since the backup – the restore ends every session but the restoring administrator's and keeps an invitation only if it still exists, but would not know the tokens. | **Decided on 2026-12-08:** a token of the backup stays only if it still exists, as with invitations; one created since the backup goes with the restore. | 16.5 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -1702,29 +1702,32 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
     4. [ ] **Without system email** – the states the canvas draws for a hub
        without system mail, server and web. Server: `GET public/config` says
        whether system mail is set up, `GET auth/me` says it to every account
-       (to administrators only today), and a new address applies at once
-       after the password (and the code) instead of failing with
-       `mail_failed`. Nobody has shown that the address is theirs then, so
-       it counts as unconfirmed (question 21): the account carries that
-       mark and keeps the earlier address, which stays taken, and once
-       system mail is set up Profile asks to confirm the new one with the
-       usual mail. Until it is confirmed that mail is the only one that
-       goes to it; every other mail – security notices, notification mails,
-       reset links and the administrator's password link (15.2) – goes to
-       the earlier address, so a person who forgot the password gets back
-       in through it. Web: Password
-       reset – "Password reset by email isn't set up. Ask your administrator
-       for a reset link.", "Send link" disabled (`passwort-vergessen`,
-       "Without system email"); the answer of an expired invitation
-       (`einladung-abgelaufen`, same state); Settings › Profile – the
-       address changes at once and shows as not confirmed (`konto-profil`);
-       Settings › Notifications – the email channel says so, its test is
-       disabled (`konto-benachrichtigungen`).
-       *Tests:* the handlers' – among them that an unconfirmed address gets
-       the confirmation only, and that notices, notification mails and both
-       kinds of reset link go to the earlier one –, and a page test and
-       scenario state for each of the four. *Files:* about 22–28; server
-       and web as two PRs if it grows.
+       (to administrators only today), and a new address no longer fails
+       with `mail_failed`: after the password (and the code) the hub keeps
+       it as an unconfirmed change (`email_changes`, without a link and
+       without its 24 hours; a further change replaces it). The canvas
+       applies it at once; nobody has shown that the address is theirs
+       then, so it does not become the account's address yet (question 21):
+       `users.email` stays the last confirmed address – for signing in,
+       "Forgot password", every mail (security notices, notification mails,
+       reset links, the administrator's password link of 15.2) and the
+       `email` claim of the apps, which the contract calls confirmed. Once
+       system mail is set up Profile offers to confirm the new address with
+       the usual mail, the only one that goes to it, and it applies when
+       the link is opened. Web: Password reset – "Password reset by email
+       isn't set up. Ask your administrator for a reset link.", "Send link"
+       disabled (`passwort-vergessen`, "Without system email"); the answer
+       of an expired invitation (`einladung-abgelaufen`, same state);
+       Settings › Profile – the new address shows as not confirmed beside
+       the current one, with what that means (`konto-profil`; the canvas
+       shows it applied); Settings › Notifications – the email channel says
+       so, its test is disabled (`konto-benachrichtigungen`).
+       *Tests:* the handlers' – among them that an unconfirmed address
+       changes neither the sign-in, "Forgot password", the mails' address
+       nor the apps' claim, a second change, and the confirmation once
+       system mail is set up –, and a page test and scenario state for each
+       of the four. *Files:* about 20–25; server and web as two PRs if it
+       grows.
        *Needs:* 15.3 (the text sends people to their administrator, who
        needs the password link in the administration by then).
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
@@ -1769,11 +1772,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        account and not the own one: a reset link from the existing
        `password_resets` (60 minutes, once, replacing an earlier one; using
        it ends every session of the account). With system mail the hub sends
-       it and answers that it did (from 14.4 on to the earlier address while
-       a new one is unconfirmed); without, it answers the link once. Audit
-       entry (area Users) and its line in the person's own log, a rate limit
-       like the other routes that send mail, the mail's text per question 9.
-       No change of the schema.
+       it to the account's address and answers that it did; without, it
+       answers the link once. Audit entry (area Users) and its line in the
+       person's own log, a rate limit like the other routes that send mail,
+       the mail's text per question 9. No change of the schema.
        *Tests:* the handler's (role, own account, suspended, invited, with
        and without system mail, limit), the mail's snapshot.
        *Files:* about 6–10.
