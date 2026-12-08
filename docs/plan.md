@@ -1986,11 +1986,11 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        last used); list, create and revoke under `auth/tokens`; creating
        asks for the current password and, of an account with an
        authenticator app, the code as well (question 22; as when a passkey
-       is added) and answers the token once (`rh_pat_…`); a request with `Authorization: Bearer` counts as the
-       account within the reach question 2 decides; the tokens of a
-       suspended or removed account stop; audit entries and the own log's
-       lines for created and revoked; rate limits. The contract only if
-       question 2 says so.
+       is added) and answers the token once (`rh_pat_…`); a request with
+       `Authorization: Bearer` counts as the account within the reach
+       question 2 decides; the tokens of a suspended or removed account
+       stop; audit entries and the own log's lines for created and revoked;
+       rate limits. The contract only if question 2 says so.
        *Tests:* the handlers', expiry, revoking, a suspended account, the
        reach, creating with and without an authenticator app.
        *Files:* about 10–15.
