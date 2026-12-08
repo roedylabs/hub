@@ -1614,9 +1614,10 @@ boards – or move them into `scenarios` – instead of writing a second set.
 
 ### 10.3 Open questions
 
-What the canvas does not decide, and two points of security in what it does
-(21, 22). Each has a proposal; the session of the item named asks before it
-builds that part and records the answer here.
+What the canvas does not decide. Each has a proposal; the session of the item
+named asks before it builds that part and records the answer here. Two
+points of security in what the canvas does draw (21, 22) were decided on
+2026-12-08 and are part of their items.
 
 | # | Question | Proposal | Item |
 |---|---|---|---|
@@ -1640,8 +1641,8 @@ builds that part and records the answer here.
 | 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | The settings' words. | 15.1 |
 | 19 | Do `SettingsNav` and `ConfirmDialog` stay exported by `@roedy/ui` once the hub no longer uses them? | Yes, until the new Mail has moved to the settings' frame. | 20.1 |
 | 20 | Home: "Needs your attention", "What's new", "At a glance" and the "Add app" tile are switched off on the canvas. | They stay out; "At a glance" would need a contract addition and becomes an open point of § 7. | 19.1 |
-| 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | The maintainer decides. Suggested: as drawn, but the address counts as unconfirmed – Profile asks to confirm it once system mail is set up, and no reset link goes to it before. | 14.4 |
-| 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | The maintainer decides. Suggested: ask for the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
+| 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** as drawn, but the address counts as unconfirmed – Profile asks to confirm it once system mail is set up, and no reset link goes to it before. | 14.4 |
+| 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | **Decided on 2026-12-08:** the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -1702,15 +1703,17 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        whether system mail is set up, `GET auth/me` says it to every account
        (to administrators only today), and a new address applies at once
        after the password (and the code) instead of failing with
-       `mail_failed` – nobody has shown that the address is theirs then, so
-       question 21 is answered before this part is built. Web: Password
+       `mail_failed`. Nobody has shown that the address is theirs then, so
+       it counts as unconfirmed (question 21): the account carries that
+       mark, no reset link goes to such an address, and once system mail is
+       set up Profile asks to confirm it with the usual mail. Web: Password
        reset – "Password reset by email isn't set up. Ask your administrator
        for a reset link.", "Send link" disabled (`passwort-vergessen`,
-       "Without system email"); the answer of
-       an expired invitation (`einladung-abgelaufen`, same state); Settings ›
-       Profile – the address changes at once (`konto-profil`); Settings ›
-       Notifications – the email channel says so, its test is disabled
-       (`konto-benachrichtigungen`).
+       "Without system email"); the answer of an expired invitation
+       (`einladung-abgelaufen`, same state); Settings › Profile – the
+       address changes at once and shows as not confirmed (`konto-profil`);
+       Settings › Notifications – the email channel says so, its test is
+       disabled (`konto-benachrichtigungen`).
        *Tests:* the handlers', and a page test and scenario state for each of
        the four. *Files:* about 20–25; server and web as two PRs if it grows.
        *Needs:* 15.3 (the text sends people to their administrator, who
@@ -1981,22 +1984,24 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
     5. [ ] **Access tokens** (server) – a table for them in `0001_init.sql`
        (account, name, the token's hash, created, expiry after 90 days,
        last used); list, create and revoke under `auth/tokens`; creating
-       asks for the current password – and, per question 22, the code of
-       an account with an authenticator app – and answers the token once
-       (`rh_pat_…`); a request with `Authorization: Bearer` counts as the
+       asks for the current password and, of an account with an
+       authenticator app, the code as well (question 22; as when a passkey
+       is added) and answers the token once (`rh_pat_…`); a request with `Authorization: Bearer` counts as the
        account within the reach question 2 decides; the tokens of a
        suspended or removed account stop; audit entries and the own log's
        lines for created and revoked; rate limits. The contract only if
        question 2 says so.
        *Tests:* the handlers', expiry, revoking, a suspended account, the
-       reach. *Files:* about 10–15.
+       reach, creating with and without an authenticator app.
+       *Files:* about 10–15.
     6. [ ] **Access tokens** (web) – Settings › Security, the last card on
        the right (`konto-sicherheit`: "New access token"): a tile per token
        (name, created, expires, last used; Revoke confirms inside the tile),
-       the tile that adds one (name and current password; the code per
-       question 22), the new token shown once with Copy; the Log names the
-       new events. 22 new texts. The passkey states get the scenarios they
-       lack.
+       the tile that adds one (name, current password and – with an
+       authenticator app – the code, question 22; one field more than
+       drawn), the new token shown once with Copy; the Log names the new
+       events. 22 new texts and the code field's. The passkey states get
+       the scenarios they lack.
        *Files:* about 7–10. *Needs:* 16.5, 14.3.
     7. [ ] **Download your data** (server) – an export per account: request,
        its state (none, being prepared, ready until), cancel, download,
