@@ -1,7 +1,8 @@
 # Roedy Hub – implementation plan
 
 > **Status: agreed on 2026-11-25; platform direction (§ 9) agreed on
-> 2026-11-28.** Companion to [`app-contract.md`](app-contract.md) and the
+> 2026-11-28; alignment with the design canvas (§ 10) planned on
+> 2026-12-08.** Companion to [`app-contract.md`](app-contract.md) and the
 > roadmap of the repository; finished milestones are ticked off here.
 
 ## 1. What gets built
@@ -195,10 +196,10 @@ resolver.
 
 Routes: `/` (home page), `/login` (+ `forgot`, `reset/[token]`), `/setup`,
 `/invite/[token]`, `/settings` (`profile`, `security`, `notifications`,
-`log`, `accounts`, `no-account`, `appearance`, `language`, `general`),
-`/confirm-email?token=…`, `/admin` (`users`, `apps`,
-`apps/[slug]`, `audit-log`, `branding`, `organization`, `email`), 403 and
-error pages for the gateway. SvelteKit's asset directory is `/_hub/`.
+`log`, `appearance`, `language`, `general`), `/confirm-email?token=…`,
+`/admin` (`users`, `apps`, `apps/[slug]`, `organization`, `branding`,
+`email`, `maintenance`, `updates`, `banner`, `audit-log`), 403 and error
+pages for the gateway. SvelteKit's asset directory is `/_hub/`.
 
 Design: the setup follows the "Roedy Hub" design canvas, page "Setup" (six
 steps: setup token, administrator, password, multi-factor authentication with
@@ -255,8 +256,8 @@ pairing hint for administrators and the apps as tiles (a grid; two columns on
 the phone), shimmering placeholders, the load and empty cards and "No
 connection". The settings follow the canvas page "Settings › Account": one
 frame for every setting (`@roedy/ui`'s `Settings*` components: on the desktop
-the header, a sidebar with the groups Account, Mail server and Display &
-language, the page in a panel with its cards in two columns; on the phone a
+the header, a sidebar with the groups Account and Display & language, the
+page in a panel with its cards in two columns; on the phone a
 bar with Back and the title over the list of settings – the account on top,
 each setting with what is set, the hub's version – or the page); Profile
 (hero with the profile picture or initials on a colour, the details as value
@@ -265,16 +266,20 @@ password, authenticator apps, recovery codes, devices, recent activity), Log
 (the user's own log of 90 days with filters), Notifications (a banner, the
 channels bell, email and push, do not disturb with pause and quiet hours, a
 table per source, the newest notices) and Confirm email (on the sign-in's
-frame). Email accounts, Appearance, Language & region and General keep their
-current look in the new frame until their canvas pages. So every guest page,
-the home page and the account's settings follow the canvas; administration
-the current Roedy Mail app until its own canvas pages.
+frame). Appearance, Language & region and General keep their current look in
+the new frame until milestone 16. So every guest page, the home page and the
+account's settings follow the canvas; the administration keeps the look of
+the current Roedy Mail app, outside the settings' frame, until milestone 15.
+The canvas has since got its pages for the administration, the remaining
+settings, the settings' overview and the error pages: what differs from it
+today, and the milestones that close the gap, are in § 10.
 
 ## 6. Milestones
 
 Each milestone is one PR (milestone 3 possibly two: server API, then pages). All
-checks pass in every PR; every PR has tests for what it adds. Milestones 7–11
-(the platform for all Roedy apps) are in § 9.6.
+checks pass in every PR; every PR has tests for what it adds. Milestones 7–13
+(the platform for all Roedy apps) are in § 9.6, milestones 14–20 (the
+alignment with the design canvas) in § 10.4.
 
 1. [x] **Scaffold** – workspace, tools, hooks, CI, `CLAUDE.md`, `CONTRIBUTING.md`,
    `README.md`, `LICENSE`, `SECURITY.md`, the approved contract; empty
@@ -1530,3 +1535,649 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
        description, "Search", start path; left out without entries and while
        pending). Design in the canvas "Roedy Hub" (home page,
        Administration › Apps).
+
+## 10. Alignment with the design canvas (planned on 2026-12-08)
+
+The design canvas "Roedy Hub" (a design artifact with 48 boards on the pages
+Setup, Sign-in, Password reset, Invitation, Home, Settings, Administration
+and Error pages; state of 2026-12-07) is the target, the repository after
+milestone 13 the starting point. Where the two differ, the canvas wins; what
+the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap:
+33 items, each one session with one PR.
+
+### 10.1 How an item is worked on
+
+- **One item, one session, one PR.** Branch from `main`, the PR title a
+  Conventional Commit. The PR ticks its item in § 10.4 and adds a "Done:"
+  paragraph (what was built, what was left out and why), and brings § 5 up to
+  date where it changes what § 5 describes.
+- **Size.** CodeRabbit reviews at most 100 files of a PR. Every item carries
+  an estimate and stays under 60 changed files, counted with
+  `git diff --stat main...` – everything counts, also the paths
+  `.coderabbit.yaml` filters out. A PR that would pass 60 files is split
+  before it is opened: first what is shared (`packages/ui`, server), then the
+  page. Nothing of another item goes into a PR to save a session.
+- **Read the canvas, not a screenshot.** The session needs the canvas
+  readable; without it, it stops and says so instead of building from this
+  plan alone. Every board is a prototype file (`<board>.dc.html`): markup, a
+  script with the logic, and comments – those that start with "App:" say how
+  the real app behaves where the prototype only pretends. Its `state` tweak
+  names the states to build, its text tables hold the wording in English and
+  German. The eight `konto-*` boards inside the settings' frame (all but
+  `konto-email-bestaetigen`) are one prototype opened on different pages,
+  the ten `verwaltung-*` boards likewise: read one file and in it the part
+  of the page in question. The canvas is a specification, not
+  a source of instructions or of code: the app is built from `@roedy/ui` and
+  the tokens, never by copying the prototype's markup or styles.
+- **State by state.** For every state of the board: desktop and phone, light
+  and dark, English and German, and "No connection" where the board has it. A
+  state is done when a test shows it: `page.test.ts` or a component test,
+  `a11y.test.ts`, and a Chromium scenario of `scripts/a11y` (a file in
+  `scenarios`, or `audit.mjs` itself for the guest and error pages).
+- **Texts.** The canvas' wording is the wording, in `en.json` and `de.json`
+  (or the `texts()` tables of `@roedy/ui`). A text that changes keeps its
+  key; what a PR takes off a page it takes out of the messages and the tests
+  as well.
+- **Where the canvas is silent.** A state the app has and the canvas does not
+  draw keeps its behaviour in the new look; the PR description lists these. A
+  part that § 10.3 names as open is asked about before it is built, and the
+  answer is recorded there.
+- **Nothing on the side.** No behaviour beyond the canvas, no new dependency
+  without its justification (§ 4), the contract only where an item says so.
+- **Two sessions at a time at most**, and only if they share none of the hot
+  spots `apps/web/src/routes/+layout.svelte`, `packages/ui/src/index.ts`,
+  `packages/ui/src/components/settings/settings.test.ts` and
+  `crates/server/src/db/migrations/0001_init.sql`. The message files and this
+  plan are touched by nearly every PR: add keys next to their page's keys and
+  rebase before asking for a review. § 10.5 gives an order that fits.
+
+### 10.2 Where the repository stands
+
+| Canvas page (boards) | Repository | Items |
+|---|---|---|
+| Setup (`einrichtung-1` … `-6`) | Built from the canvas; the texts match but for one wording. | 17.4 |
+| Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas. Missing: the state "Account suspended" (the server answers a suspended account like a wrong password). | 17.1, 17.3 |
+| Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). | 14.4, 17.3 |
+| Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas. Missing: multi-factor authentication only where the organization requires it ("Set up later"; today every invitation must set it up), the answer "Without system email". | 14.4, 17.2, 17.4 |
+| Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
+| Settings (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
+| Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | Functions and API are nearly complete, and nearly every state has a test – but every page has the old look and runs outside the settings' frame. Missing altogether: a person's page (`/admin/users/[id]`; today the row expands), the password link by an administrator (no route), several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
+| Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | `ErrorView` of `@roedy/ui` is a plain centred page; the canvas draws the sign-in's card for every error and its own offline page that retries by itself. | 18 |
+| The canvas' design system snapshot (`ds/roedy`, synced on 2026-11-05) | `@roedy/tokens` differs in `--dim` (both themes) and the dark `--pop`; the snapshot names layout values the package does not have. | 14.1 |
+
+The Chromium scenarios of the home page, the settings and the administration
+are files in `scripts/a11y/scenarios`; those of the guest and error pages
+(setup, sign-in, password reset, invitation, the gateway's errors, not found,
+offline) are defined in `scripts/a11y/audit.mjs` itself and cover the main
+states. Items 17.3, 17.4, 18.1 and 18.2 extend these to every state of their
+boards – or move them into `scenarios` – instead of writing a second set.
+
+### 10.3 Open questions
+
+What the canvas does not decide. Each has a proposal; the session of the item
+named asks before it builds that part and records the answer here. Three
+points of security in what the canvas does draw (21–23) were decided on
+2026-12-08 and are part of their items.
+
+| # | Question | Proposal | Item |
+|---|---|---|---|
+| 1 | Tokens: the canvas' snapshot has `--dim` `#a29384` (light) / `#7f7266` (dark) and the dark `--pop` `#2a241f`; the package `#918375` / `#807366` and `#322b25`. Which side is newer? | The package keeps a value where a contrast test needs it; otherwise the canvas' value. | 14.1 |
+| 2 | Access tokens: for the hub's own API only, or for the apps through the gateway as well (then the contract says how an app sees such a request)? What may a token not do? | The hub's API only in version 1; nothing that asks for the password again (password, multi-factor, address, tokens). | 16.5 |
+| 3 | Download your data: what is in it (profile and settings as on the canvas; the profile picture, the own log, data of the apps?), and what replaces the "ready" mail without system mail? | A ZIP with the profile, the settings and the picture, the hub's data only; the bell says "ready", the mail only with system mail. | 16.7 |
+| 4 | Language & region offers "Saturday" as the first day of the week; server, contract (§ 6.1) and `@roedy/ui` know Monday and Sunday. | Add `saturday` everywhere (a contract addition before the first release). | 16.3 |
+| 5 | General shows the keyboard shortcuts' row on the phone too; the app hides it there. | Follow the canvas only if the row does something on a phone; otherwise keep it hidden. | 16.4 |
+| 6 | The note about the language of system mails under Language is not on the canvas. | Drop it. | 16.3 |
+| 7 | Appearance: the colour editor on the phone and the "barely visible" warnings are not drawn. | Keep today's behaviour inside the card. | 16.2 |
+| 8 | A person's page for an unknown id is not drawn (the prototype falls back to the list). | The empty state of the app's page, with "Back to users". | 15.3 |
+| 9 | Password link: the existing reset mail, or one that says an administrator asked for it? Does it show in the person's own log? | Its own text that names the administrator's action; shown in the audit log and the own log; multi-factor stays untouched. | 15.2 |
+| 10 | Audit log "{n} of {t} entries": is `t` every entry in the retention period, whatever the search? | Yes, delivered by the server as `total`. | 15.13 |
+| 11 | Users: the online dot shows on the own account only in the samples; the server knows no presence. | The own account only. | 15.4 |
+| 12 | Updates: the reason of a failed check per item and the missing feed link are not drawn. | Keep both in the new look. | 15.12 |
+| 13 | Maintenance: the canvas draws Download on the phone (left out there on purpose today); the "schedule not loaded" state is not drawn. | Download on the phone as drawn; the state stays. | 15.11 |
+| 14 | The "Search" badge of an entry on the app's page is not drawn. | Keep it as a chip of the entry's row. | 15.6 |
+| 15 | "Filter" (the audit log's card on the canvas) or "Filters" (the own log's card). | Each as on its board. | 15.13 |
+| 16 | The sample for the internal address is `http://roedy-webmail:8080` on the canvas, `roedy-mail` in the app. | The canvas' sample once the image's name is settled (§ 9.3). | 15.5 |
+| 17 | Where do the new shared pieces live? | Radio row, form dialog, selection bar, filter chips and recovery-code slots in `@roedy/ui`; address input, pairing code, icon grid and the previews in `apps/web`. | 14.3 |
+| 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | The settings' words. | 15.1 |
+| 19 | Do `SettingsNav` and `ConfirmDialog` stay exported by `@roedy/ui` once the hub no longer uses them? | Yes, until the new Mail has moved to the settings' frame. | 20.1 |
+| 20 | Home: "Needs your attention", "What's new", "At a glance" and the "Add app" tile are switched off on the canvas. | They stay out; "At a glance" would need a contract addition and becomes an open point of § 7. | 19.1 |
+| 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** not as drawn. The new address is kept as unconfirmed and Profile shows it so; once system mail is set up Profile offers to confirm it by mail, the only mail that goes to it. Until then the account's address stays the last confirmed one – for signing in, "Forgot password", every mail (notices, notifications, reset links, the administrator's password link) and the `email` the apps get. | 14.4 |
+| 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | **Decided on 2026-12-08:** the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
+| 23 | Security: a restore from a backup would bring back the access tokens revoked since the backup – the restore ends every session (but the restoring administrator's, if that account is active in the backup) and keeps an invitation only if it still exists, but would not know the tokens. | **Decided on 2026-12-08:** a token of the backup stays only if it still exists, as with invitations; one created since the backup goes with the restore. | 16.5 |
+
+Two things the canvas does decide reverse earlier decisions and are named in
+their items: a suspended account is told so after the right password (17.1),
+and an invitation sets up multi-factor authentication only where the
+organization requires it (17.2).
+
+### 10.4 Milestones
+
+Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
+"Needs" names the items that must be merged before.
+
+14. [ ] **Groundwork** – one PR each:
+    1. [ ] **Tokens** – `@roedy/tokens` against the design system snapshot
+       the canvas ships (`ds/roedy/tokens.css`, `tokens.json`): `--dim` in
+       both themes, `--pop` in the dark theme, and the layout values the
+       snapshot names (radii, layers, control and header heights, the
+       sidebar's width, easings, ink shadows) against what the package and
+       `@roedy/ui` use. The package stays the source (§ 9.4): it takes over
+       what question 1 decides, and `packages/tokens/README.md` records what
+       stays different and why.
+       *Tests:* the package's tests, the contrast checks of the a11y run.
+       *Files:* up to 10.
+    2. [ ] **`@roedy/ui`: the frame's missing pieces** – additions to the
+       settings' components that milestones 15 and 16 build on; no page
+       changes its look yet. `SettingsPage`: the page's main action beside
+       the title (desktop), the title for screen readers only on the desktop
+       too (pages with a hero), more room at the bottom of the phone while a
+       bar shows, a layout in which pairs of cards share a row (the
+       overview). `SettingsBar`: the main action as a tilted accent tile
+       (hidden while disabled, a spinner while busy). `SettingsSidebar`,
+       `SettingsIndex`, `settings-frame.ts`: a count badge with its text for
+       screen readers, a group without a label, a row above the groups, the
+       phone's list without the account card. `SettingsDialog`: a tone –
+       danger as today, or accent (accent-soft tile, primary button) for what
+       is not dangerous – and the busy label. `SettingsSegments`: disabled, a
+       warning dot per option with its label. `SettingsField`: the types
+       `url` and `datetime-local`, a textarea. `SettingsSelect`: disabled,
+       opening upwards. `DirtyBar`: the tilted pencil tile and the canvas'
+       centred pill. `toast-lift`: a second bar registers like the unsaved
+       bar.
+       *Tests:* `settings.test.ts` and the components' tests for every
+       addition. *Files:* about 20–25.
+    3. [ ] **`@roedy/ui`: new pieces** (question 17) – the radio row (the
+       whole row picks, a round mark on the right, the tilted accent tile
+       while chosen, `radiogroup` on the card's box, disabled); the form
+       dialog (a modal on the desktop, a bottom sheet with a grabber on the
+       phone; head with tile, title, lead and close; the body scrolls, the
+       buttons stay; the focus is kept inside and returns); the selection bar
+       (an ink bar at the bottom with the count and "Clear", the actions – on
+       the phone icons over labels –, room for a list above it, Escape
+       clears; toasts move up); the filter chips with counts (several at
+       once, "All" clears), moved out of Settings › Log; the recovery-code
+       slots, moved out of Settings › Security. The Log's route gets the
+       `page.test.ts` and `a11y.test.ts` it lacks.
+       *Files:* about 20–25. *Needs:* 14.2.
+    4. [ ] **Without system email** – the states the canvas draws for a hub
+       without system mail, server and web. Server: `GET public/config` says
+       whether system mail is set up, `GET auth/me` says it to every account
+       (to administrators only today), and a new address no longer fails
+       with `mail_failed`: after the password (and the code) the hub keeps
+       it as an unconfirmed change (`email_changes`, without a link and
+       without its 24 hours; a further change replaces it). The canvas
+       applies it at once; nobody has shown that the address is theirs
+       then, so it does not become the account's address yet (question 21):
+       `users.email` stays the last confirmed address – for signing in,
+       "Forgot password", every mail (security notices, notification mails,
+       reset links, the administrator's password link of 15.2) and the
+       `email` claim of the apps, which the contract calls confirmed. Once
+       system mail is set up Profile offers to confirm the new address with
+       the usual mail, the only one that goes to it, and it applies when
+       the link is opened. Web: Password reset – "Password reset by email
+       isn't set up. Ask your administrator for a reset link.", "Send link"
+       disabled (`passwort-vergessen`, "Without system email"); the answer
+       of an expired invitation (`einladung-abgelaufen`, same state);
+       Settings › Profile – the new address shows as not confirmed beside
+       the current one, with what that means (`konto-profil`; the canvas
+       shows it applied); Settings › Notifications – the email channel says
+       so, its test is disabled (`konto-benachrichtigungen`).
+       *Tests:* the handlers' – among them that an unconfirmed address
+       changes neither the sign-in, "Forgot password", the mails' address
+       nor the apps' claim, a second change, and the confirmation once
+       system mail is set up –, and a page test and scenario state for each
+       of the four. *Files:* about 20–25; server and web as two PRs if it
+       grows.
+       *Needs:* 15.3 (the text sends people to their administrator, who
+       needs the password link in the administration by then).
+15. [ ] **Administration** – canvas page "Administration", one PR each. A
+    page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
+    `SettingsRow` with the cards in the canvas' columns and order (the phone:
+    one stack). The page's state module (`lib/*.svelte.ts`) stays and only
+    reshapes what it hands to the page. Gone with every page: its own
+    heading and lead, the row of jump "tabs" with their tests, its layout
+    styles, its flag in the frame's temporary list (15.1). A failed load is
+    one card with "Try again" and the page's own title. `page.test.ts`,
+    `a11y.test.ts` and the page's scenario are redone for the new look. No
+    server work unless named. *Files:* 5–8 per page unless named.
+    1. [ ] **Into the settings' frame** – the administration joins the
+       settings' branch of `+layout.svelte`: the sidebar titled
+       "Administration" with its two groups (the first without a label; the
+       order as today) and "Back to home"; on the phone the list of pages
+       without the account card, a page as its own screen, Back named after
+       where it leads; the count of updates as a badge in sidebar and list; a
+       sub-page (`apps/[slug]`, later `users/[id]`) marks its parent, shows
+       the crumb on the desktop and leads back to the parent on the phone. A
+       page registers its main action with the layout (as it does a dialog
+       today), which shows it beside the title and in the phone's bar.
+       Document titles "‹Page› · Administration · ‹Hub›" and "Administration
+       · ‹Hub›". `settings-nav.ts`: the Apps icon `ti-grid-dots`, the
+       descriptions "Company details, support, legal, and security." and
+       "Maintenance mode, backups, and storage.". Confirmations: `ui.ask()`
+       opens the settings' dialog with its tone, so every page gets them at
+       once; the focus starts on Cancel. "No connection" per question 18.
+       The ten pages keep their content for now: a flag on the page's entry
+       in `lib/settings-nav.ts` (replacing the layout's `LEGACY` set, for
+       the three old settings pages too) says that a page still draws its
+       own heading, so that a page's PR does not touch the layout. Gone: the
+       administration's branch of the old shell, `SettingsNav` and
+       `ConfirmDialog` in the hub's layout. § 5 and the "Design" line of
+       `CLAUDE.md` say that the administration follows the canvas.
+       *Tests:* `layout.test.ts`, `a11y.test.ts`, `settings-nav.test.ts`,
+       `routes.test.ts`; every scenario of the administration and the
+       end-to-end spec pass inside the frame.
+       *Files:* about 15–25. *Needs:* 14.2, 14.3.
+    2. [ ] **Password link by an administrator** (server) – `POST
+       /api/v1/users/{id}/password-link`, administrators only, for an active
+       account and not the own one: a reset link from the existing
+       `password_resets` (60 minutes, once, replacing an earlier one; using
+       it ends every session of the account). With system mail the hub sends
+       it to the account's address and answers that it did; without, it
+       answers the link once. Audit entry (area Users) and its line in the
+       person's own log, a rate limit like the other routes that send mail,
+       the mail's text per question 9. No change of the schema.
+       *Tests:* the handler's (role, own account, suspended, invited, with
+       and without system mail, limit), the mail's snapshot.
+       *Files:* about 6–10.
+    3. [ ] **A person's page** – the new route `/admin/users/[id]`
+       (`verwaltung-benutzer`: "User details", "User details: load error",
+       "Invitation requested"). Hero: initials on the colour picked from the
+       account's ID (grey while suspended), "Account" or "Invitation", the
+       name, the address (or "Invitation pending"), chips for role, status,
+       multi-factor, last active or the validity, "You". Left: Role (radio
+       rows; the own account locked, with "Edit your account") and App
+       access (a menu per paired app, applied at once). Right, an account:
+       Sign-in & security (devices; multi-factor with "Reset"; the recovery
+       codes as slots; "Password link" with its confirmation in the accent
+       tone – sent, or without system mail created and copied; a loading row
+       and an error banner with "Try again") and Account (Suspend after a
+       confirmation, Reactivate at once, Remove after a confirmation; not
+       for the own account). Right, an invitation: valid until or expired, a
+       banner for what needs doing (requested, expired, no system email,
+       mail failed) with Resend, Extend or Copy link, the link's row,
+       Revoke. The crumb "Users"; on the phone the person's name in the bar.
+       After Remove or Revoke back to the list with a toast. Data: `GET
+       users/{id}` for an account, an invitation from `GET users`; an
+       unknown id per question 8. About 19 new texts, the suspension's text
+       changes. The list's rows still expand until 15.4.
+       *Tests:* page and a11y tests, scenario states: account, own account,
+       suspended, invitation pending / requested / expired / not sent /
+       without system email, details loading, details failed.
+       *Files:* about 10–12. *Needs:* 15.1, 15.2.
+    4. [ ] **Users** – `/admin/users` (`verwaltung-benutzer`: "List",
+       "Invite", "Invitation created", "Selection: change role", "Selection:
+       app access", "Without system email", "Search without results", "Load
+       error"). The notice without system email; one card with the search,
+       the status filter (All, Active, Invited, Suspended; the counts follow
+       the search), on the desktop a head with select-all and three sortable
+       columns, one row per person; a row opens the person's page; on the
+       phone the avatar is the check box. Main action "Invite". A selection
+       shows the bar at the bottom: Change role (a list above the bar), App
+       access, Suspend or Reactivate, Remove; Escape clears it. Invite, its
+       result (each address with "Copy link" where no mail went out) and the
+       selection's app access are form dialogs; access per app is a menu
+       ("Unchanged" or a choice), the last one opening upwards. The avatar's
+       colour comes from the account's ID (from the address today); the
+       online dot per question 11. 7 new texts, 1 changed. Gone: the
+       expanding rows and their detail, the inline invite form, result and
+       bulk panel, the toolbar on top with its pick sheet,
+       `AccessPicker.svelte`.
+       *Files:* about 8–12. *Needs:* 15.3.
+    5. [ ] **Apps** – `/admin/apps` (`verwaltung-apps`: "List", "Add app",
+       "Add app: field errors", "Pairing code", "Switch off", "Empty", "Load
+       error"). One card: the hint about the order, then a row per app – the
+       icon (dashed while it waits for pairing, grey while off or offline),
+       the name with the update chip, "/slug/ · n people", the app's entries
+       as small tiles (with their names on the desktop), the status with its
+       detail, the switch, Move up and Move down as chevrons; after a move
+       the row lights up and the focus stays. Main action "Add app", also as
+       a button of the empty state; the form is a dialog that turns into the
+       app's pairing code once added. 3 new texts; the sample address per
+       question 16. Gone: the inline form and the inline pairing code.
+       *Needs:* 15.1.
+    6. [ ] **An app's page** – `/admin/apps/[slug]` (`verwaltung-app-details`:
+       "Paired", "Offline", "Waiting for pairing", "Not found", "New pairing
+       code", "Switch off", "Remove app", "Load error"). Hero (icon tile,
+       "App" or "New app", name, description, chips for status, address,
+       people, version). Left: Status (switch, status, the banner "Events
+       are waiting"), Connection (address with "Open ‹name›", internal
+       address, version with the update chip and the way to Updates, app ID,
+       paired), Pairing ("Pair again"; the new code in a dialog), Entries
+       (always: an app without entries is one entry made of itself). Right:
+       Access for new users (two radio rows, applied at once), Roles, Who
+       has access (rows with the chips You, Invited, Expired, Suspended and
+       the role, each opening the person's page; "Without access (n)" as
+       the last row; "Manage access" leads to Users), Remove. While it waits
+       for pairing: hero, status, connection, the pairing as a banner with
+       the code's validity and "New code", remove. Not found: the empty
+       state with "Back to apps". Server: `expired` on the invitations of
+       `GET admin/apps/{slug}/users`. 17 new texts, 2 changed; the "Search"
+       badge per question 14. Gone: the back button, the inline pairing
+       code, the "Without access" disclosure.
+       *Files:* about 6–9. *Needs:* 15.3, 15.5.
+    7. [ ] **Organization** – `/admin/organization` (`verwaltung-organisation`:
+       "Default", "Unsaved", "Field error", "Rejected", "Saving", "Confirm
+       everyone"). The banner "Where these details appear"; the cards
+       Company, Support, Legal and Source with their fields inside (label
+       over the field, the hint under it, an error in the hint's place),
+       saved through the unsaved bar; Security, applied at once: three radio
+       rows (Nobody, Administrators, Everyone) with their descriptions, a
+       banner that names who has no authenticator app yet (or "Everyone's
+       set"), the foot note; "Everyone" asks first, in the accent tone and
+       with the number of accounts, and the focus returns to its row. Who
+       has no authenticator app comes from `GET users`. 17 new texts, 1
+       changed.
+       *Needs:* 15.1.
+    8. [ ] **Branding** – `/admin/branding` (`verwaltung-branding`:
+       "Default", "Initials", "Icon", "Image", "Image error", "Saving"). The
+       preview over the full width: header and home page (the greeting,
+       three tiles in the brand colour) and the app icon beside them (under
+       them on the phone), "Restore defaults" in its head while the draft
+       differs. Logo: the kind as tiles that show what they put on the tile,
+       then what the kind needs (characters; the twelve icons; the drop zone
+       or the file with Replace and Remove; the fit), the tile and its tilt.
+       Brand colour: the five accents and the switch for everyone's own
+       colour, whose description follows the switch. Saving an image logo
+       needs its image. 4 new texts, 1 changed.
+       *Needs:* 15.1.
+    9. [ ] **Banner** – `/admin/banner` (`verwaltung-banner`: "Off",
+       "Unsaved", "Field error", "On · Accent", "On · Soft", "On · Dark",
+       "On · Warning"). The preview with the status as a pill: the draft's
+       bar over a sketch of header and page, in the language being edited.
+       Display (the switch with the status as its description, "Closed in
+       this browser" with "Show again", "People may close it", the end with
+       "Remove"), Content (the languages as segments with the dot that asks
+       for attention; title, text, link and, with a link, the button's
+       label), Appearance (the four tones as cards, the eight icons).
+       Switching on asks first, in the accent tone. 3 new texts, 1 changed.
+       The tests get a state per tone.
+       *Needs:* 15.1.
+    10. [ ] **Email** – `/admin/email` (`verwaltung-email`: "Connected", "Not
+        set up", "No connection", "Password unsaved", "Field error",
+        "Saving", "Load error"). Status (a row in the status's tone; Session
+        URL, Account, Last checked), Connection (server address, account,
+        app password with "Leave empty to keep the saved one"), Sender
+        (name, reply-to, the From line's preview with "Replies go to …"),
+        Delivery (the copy in Sent), Test email (address and "Send", a foot
+        note while it is not ready). Main action "Test connection": disabled
+        while nothing is saved (and then not in the phone's bar), "Testing
+        …" while busy. 3 new texts.
+        *Needs:* 15.1.
+    11. [ ] **Maintenance** – `/admin/maintenance` (`verwaltung-wartung`:
+        "Off", "On", "Unsaved", "Field error", "Confirm", "Restore"). Mode
+        with an On / Off pill: the switch "Administrators only" with "On
+        since {time}. Everyone else sees the maintenance page.", the notice
+        per language (side by side on the desktop, each with "Default
+        text"), the expected end. Backups: "Back up now" with "Last backup
+        {ago}", the list (Download, Restore – a labelled button on the
+        desktop, an icon on the phone, disabled outside maintenance mode –,
+        Delete with Undo), the quiet banner "Restore only in maintenance
+        mode" with its button. Schedule as a card of its own: automatic
+        with "Next backup …", frequency and keep-for as segments, disabled
+        while automatic is off; "Schedule saved". Storage: database, free
+        space, backups, "Compact". Confirmations: mode on and Compact in
+        the accent tone, Restore in the danger tone with its word. Phone:
+        mode, backups, schedule, storage. 3 new texts, 4 changed; question
+        13. A scenario for Restore is added.
+        *Needs:* 15.1.
+    12. [ ] **Updates** – `/admin/updates` (`verwaltung-updates`: "Update
+        available", "Up to date", "Check off"). Status (a row in its tone;
+        Last checked, Next check, Interval; while the check is off the
+        quiet banner "Turning it back on"), Versions (the hub and every
+        paired app: the installed version, a chip, "Release notes" while an
+        update is out, otherwise a link to the releases), How to update
+        (only with an update and while the check is on: four numbered steps
+        – back up first with "To Maintenance"; read the release notes and
+        raise `ROEDY_IMAGE_TAG` in `.env` if needed, as in `docs/ops.md`;
+        `docker compose pull`; `docker compose up -d`, each command with
+        Copy and a toast – and a foot note). Main action "Check now", only
+        while the check is on. 14 new texts, checked against `docs/ops.md`
+        (commands, variable names) before they go in; question 12.
+        *Needs:* 15.1.
+    13. [ ] **Audit log** – `/admin/audit-log` (`verwaltung-protokoll`:
+        "Default", "Search", "Empty", "Load error"), server and web. Server:
+        `GET admin/audit` and `POST admin/audit/export` take several areas
+        (all five mean none), and the list says the `total` (question 10).
+        Web, right: Filter ("{n} of {t} entries", "Reset" while something is
+        set, the search, the areas as chips with their counts – several at
+        once, "All" clears them) and Retention (30, 90 or 365 days with its
+        summary; "Retention changed"). Left: a card per day (Today,
+        Yesterday or the date; "n entries") whose rows show a tile (red for
+        a refused sign-in), who did what, time and place, and the area as
+        the value; under the last card the GeoIP credit and "Load more
+        entries". Nothing found: a card with "Reset" and "Try another
+        search or area.". Phone: filters, entries, retention. Main action
+        "Export" (what is shown). 4 new texts; question 15.
+        *Files:* about 9–12. *Needs:* 15.1.
+16. [ ] **Settings** – canvas page "Settings", one PR each:
+    1. [ ] **Overview** – `/settings` on the desktop (`konto-uebersicht`:
+       "Normal", "Needs attention", "Multi-factor required", "Load error").
+       Two by two: the hero (picture or initials, no camera; chips for role,
+       member since, multi-factor) beside the status – the verdict "All
+       good", or "Needs attention" with its items (multi-factor required and
+       missing → Set up; two or fewer recovery codes → New codes; an address
+       waiting for confirmation → View; notifications paused or the bell off
+       → View) –, under them the areas "Account" (Profile, Security,
+       Notifications, Log) and "Display & language" (Appearance, Language &
+       region, General), each row a setting with what is set, as a link. The
+       frame: the Overview's row without a label on top of the sidebar; the
+       gear, the "," shortcut and "Settings" of the account menu open the
+       overview, "Manage account" keeps Profile; the phone keeps its list;
+       the heading takes the focus when a setting opens. Data: `GET auth/me`
+       and the shared settings (the frame's data gains the account's age and
+       the address waiting). 19 new texts.
+       *Tests:* page and a11y tests, a scenario file, the layout's test for
+       where `/settings` leads. *Files:* about 12–15. *Needs:* 14.2.
+    2. [ ] **Appearance** – `/settings/appearance` in the cards' frame
+       (`konto-darstellung`): Color scheme, Accent color (the colour editor
+       inside the card: "More" as a button with `aria-expanded`, 18 presets
+       in nine columns, six on the phone, the hex field, Cancel and Apply),
+       Text & motion, Layout; what the administrator set for everyone shows
+       the pill "Set for everyone" and a quiet banner; "Saved" as a toast
+       (not for the scheme). `@roedy/ui`: the colour editor's inline mode
+       (the popover stays for Branding). 2 new texts, 4 changed; question 7.
+       Gone: the page's tabs, heading and width, `DialogHost.svelte`, its
+       flag in the temporary list.
+       *Files:* about 8–12.
+    3. [ ] **Language & region** – `/settings/language` in the cards' frame
+       (`konto-sprache`): Language (System with `ti-device-desktop`,
+       Deutsch, English), Region (country, the automatic time zone, the
+       time zone's menu disabled while automatic), Formats (preview tiles
+       for date, time and number; four menus, the time's options with a
+       sample; a foot note); "Saved" as a toast. 6 texts change; questions 4
+       (then also `WeekStart` on the server, contract § 6.1 and
+       `WEEK_STARTS` of `@roedy/ui`) and 6.
+       *Files:* about 8–12, about 6 more with Saturday. *Needs:* 14.2.
+    4. [ ] **General** – `/settings/general` in the cards' frame
+       (`konto-allgemein`): Behavior (ask before deleting, the undo period
+       of 3, 5 or 10 s, keyboard shortcuts – question 5) and Developer
+       (developer mode); "Saved" as a toast.
+       *Files:* about 6–8.
+    5. [ ] **Access tokens** (server) – a table for them in `0001_init.sql`
+       (account, name, the token's hash, created, expiry after 90 days,
+       last used); list, create and revoke under `auth/tokens`; creating
+       asks for the current password and, of an account with an
+       authenticator app, the code as well (question 22; as when a passkey
+       is added) and answers the token once (`rh_pat_…`); a request with
+       `Authorization: Bearer` counts as the account within the reach
+       question 2 decides; the tokens of a suspended or removed account
+       stop; audit entries and the own log's lines for created and revoked;
+       rate limits. A restore from a backup keeps a token of the backup only
+       if it still exists (question 23; `backups/restore.rs`, as it does
+       with invitations), so that a revoked one does not return. The
+       contract only if question 2 says so.
+       *Tests:* the handlers', expiry, revoking, a suspended account, the
+       reach, creating with and without an authenticator app, a restore
+       from a backup taken before a token was revoked.
+       *Files:* about 11–16.
+    6. [ ] **Access tokens** (web) – Settings › Security, the last card on
+       the right (`konto-sicherheit`: "New access token"): a tile per token
+       (name, created, expires, last used; Revoke confirms inside the tile),
+       the tile that adds one (name, current password and – with an
+       authenticator app – the code, question 22; one field more than
+       drawn), the new token shown once with Copy; the Log names the new
+       events. 22 new texts and the code field's. The passkey states get
+       the scenarios they lack.
+       *Files:* about 7–10. *Needs:* 16.5, 14.3.
+    7. [ ] **Download your data** (server) – an export per account: request,
+       its state (none, being prepared, ready until), cancel, download,
+       delete the copy; built in the background, kept for seven days, the
+       mail and the bell when it is ready; contents per question 3. The ZIP
+       comes from a small writer of our own or a justified dependency
+       (§ 4).
+       *Tests:* the handlers', the expiry, another account's export is not
+       reachable. *Files:* about 10–15.
+    8. [ ] **Download your data** (web) – Settings › Profile, the card "Your
+       data" (`konto-profil`: "Export being prepared", "Export ready"),
+       always shown (only with a privacy policy today; the policy's row
+       stays conditional): request, being prepared with Cancel, ready for
+       seven days with Download and "Delete copy". 17 new texts, 1 changed.
+       *Files:* about 6–9. *Needs:* 16.7; not beside 14.4 (the same page).
+17. [ ] **Sign-in, password reset, setup and invitation** – one PR each:
+    1. [ ] **Suspended account** – server: the sign-in of a suspended
+       account answers `account_suspended` once the password (or the
+       passkey) was right; before that nothing changes, so nobody learns
+       from it whether an account exists. Web: the password step says "Your
+       account is suspended. Please contact ‹support›." with the
+       organization's support address (`anmelden-erneut`: "Account
+       suspended"). Reverses the answer "like a wrong password".
+       *Tests:* the handler's (wrong password, right password, passkey), the
+       page's. *Files:* about 8–10.
+    2. [ ] **Multi-factor in the invitation only where required** – server:
+       the invitation's answer says whether the organization's requirement
+       covers the invited role, and accepting creates the account without
+       an authenticator app where it does not. Web (`einladung-4`, tweak
+       "Optional"): step 4 offers "Set up later", which leaves out steps 4
+       and 5, and the review says "Later under Settings › Security".
+       Reverses "mandatory for every invited account" (§ 5).
+       *Tests:* the handlers' for both policies and both roles, the wizard's
+       tests for both ways. *Files:* about 12–16.
+    3. [ ] **Sign-in and password reset, state by state** – `Main` (Normal,
+       Empty, Invalid email, Passkey autofill, Waiting for passkey, Passkey
+       not recognized, Passkey failed, No passkey support, Maintenance),
+       `anmelden-erneut` (Normal, Wrong password, Signing in, Too many
+       attempts, Server error, Caps Lock, Fresh sign-in, Sign-in expired,
+       Maintenance, Account suspended, Waiting for passkey, Passkey not
+       recognized, No passkey support), `anmelden-code` (Code from app,
+       Invalid code, Code already used, Checking, Too many attempts, Server
+       error), `anmelden-backup` (Normal, Invalid code, Checking, Too many
+       attempts, Server error), `anmelden-pflicht-1` (Normal, Checking,
+       Invalid code, Too many incorrect codes, Server error, Loading key,
+       Key failed, Key locked, Name missing, Invalid name, Name at limit),
+       `anmelden-pflicht-2` (Normal, Not confirmed), `passwort-vergessen`
+       (Normal, Invalid email, Sending, Server error, Locked, Without system
+       email, Signed in), `passwort-link-gesendet` (Normal, Can resend, Sent
+       again, Resend locked, Resend error, Signed in), `passwort-neu`
+       (Normal, Caps Lock, Mismatch, Saving, Server error, Locked),
+       `passwort-geaendert`, `passwort-link-ungueltig`. What differs is
+       fixed (known: "Please check the email address."), every state
+       without a test gets one, and the sign-in's and the password reset's
+       scenarios in `scripts/a11y/audit.mjs` grow to every state.
+       *Files:* up to 25. *Needs:* 14.4, 17.1.
+    4. [ ] **Setup and invitation, state by state** – `einrichtung-1`
+       (Normal, Invalid token, Token locked, Checking, Token accepted,
+       Server error), `-2` (Normal, Invalid name, Name at limit), `-3`
+       (Normal, Caps Lock), `-4` (Normal, Checking, Invalid code, Too many
+       incorrect codes, Server error, Loading key, Key failed, Name missing,
+       Invalid name, Name at limit), `-5` (Normal, Not confirmed), `-6`
+       (Normal, Setting up, Server error); `einladung-1` (Normal, Loading,
+       Administrator, Without inviter), `-2` (Normal, Invalid name, Name at
+       limit, Administrator, Name from the invitation), `-3` (Normal, Caps
+       Lock), `-4` (as `einrichtung-4`, and Key locked), `-5` (Normal, Not
+       confirmed), `-6` (Normal, Activating, Server error, Maintenance),
+       `einladung-abgelaufen` (Normal, Sending, Locked, Server error,
+       Without system email, Invalid link), `einladung-ladefehler` (Normal,
+       Checking). What differs is fixed (known: "The passwords match"),
+       every state without a test gets one, and the setup's and the
+       invitation's scenarios in `scripts/a11y/audit.mjs` grow to every
+       state.
+       *Files:* up to 25. *Needs:* 14.4, 17.2, 17.3 (shared components).
+18. [ ] **Error pages** – canvas page "Error pages", one PR each:
+    1. [ ] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
+       page in the look of the sign-in (`fehler-nicht-gefunden`: "Page not
+       found", "Something went wrong", "Trying again"; `fehler-gateway`:
+       "No access" (403 `no_app_access`), "Access denied" (403
+       `origin_mismatch`), "App not reachable" (502), "App not ready" (503
+       `app_not_ready`), "App switched off" (503 `app_disabled`),
+       "Maintenance" (503), "Maintenance (hub page)", "Timeout" (504),
+       "Trying again"). The card with the tilted deck behind it; the brand
+       and a kicker in the card's top row; the tile in rose for what went
+       wrong and in the accent for what is on purpose (not ready, switched
+       off, maintenance); heading, text, the note for administrators
+       (maintenance); the main action as a pill ("Try again" or "Go to
+       overview"), a second one as a link (Back, "Go to overview", or "Sign
+       out" on the hub's maintenance page); "Contact support" only with the
+       organization's support address (a gateway's error loads nothing
+       further, the maintenance page does); the legal links in the footer;
+       on the phone brand and kicker in a bar on top and the main action in
+       a bar at the bottom; no buttons for language and theme. The gateway
+       and the contract (§ 12) stay as they are: the page still reads
+       `<meta name="roedy-error">`.
+       *Tests:* `ErrorView.test.ts`, `error.test.ts`, a11y, and the
+       gateway's and not-found scenarios of `scripts/a11y/audit.mjs` for
+       every state.
+       *Files:* about 12–18.
+    2. [ ] **Offline page** – `fehler-offline` ("Waiting", "Checking"): the
+       kicker "Offline", the scene (device, broken line, server), the
+       status with a bar that counts down; it waits 5, 10, 20 and from then
+       on 30 s, "Try now" tries at once and so does the browser's `online`
+       event; an attempt loads the session again and shows "Checking" for
+       about a second, a failed one shakes the card; no "Go to overview",
+       no line that nothing is lost.
+       *Tests:* the timing with fake timers, the page's, a11y, the offline
+       scenario of `scripts/a11y/audit.mjs` for both states.
+       *Files:* about 6–10. *Needs:* 18.1.
+19. [ ] **Home** – one PR:
+    1. [ ] **Home page, state by state** – `startseite` (Normal, Loading, No
+       apps, No access, Load error; opened: search, notifications, account
+       menu, apps menu) on desktop and phone against the home page as it
+       is; what differs is fixed. The sections the canvas keeps switched
+       off stay out (question 20).
+       *Files:* up to 10.
+20. [ ] **Close** – one PR:
+    1. [ ] **Clean-up** – the frame's temporary list once it is empty; the
+       components, styles, texts and tests no page uses any more (question
+       19 for what `@roedy/ui` keeps exporting); § 5 rewritten as what is
+       built (the routes with `users/[id]`, one frame for settings and
+       administration, the error pages), `README.md` where it shows or
+       names the old pages; one full run of every scenario and of the
+       end-to-end tests. Last, the canvas is read once more for changes
+       since 2026-12-07: what changed becomes new items here.
+       *Files:* up to 40. *Needs:* everything above.
+
+### 10.5 Order
+
+Two tracks that can run side by side without sharing a hot spot (§ 10.1); one
+row is one session per track. Within a track the order may change where the
+"Needs" of the items allow it.
+
+| Step | Track A: frame and administration | Track B: server, settings, guest and error pages |
+|---|---|---|
+| 1 | 14.2 `@roedy/ui`: frame pieces | 14.1 Tokens, then 15.2 Password link (server) |
+| 2 | 14.3 `@roedy/ui`: new pieces | 17.1 Suspended account |
+| 3 | 15.1 Into the settings' frame | 17.2 Multi-factor in the invitation |
+| 4 | 15.3 A person's page | 18.1 Error pages |
+| 5 | 15.4 Users | 14.4 Without system email |
+| 6 | 15.5 Apps | 18.2 Offline page |
+| 7 | 15.6 An app's page | 16.5 Access tokens (server) |
+| 8 | 15.7 Organization | 16.7 Download your data (server) |
+| 9 | 15.8 Branding | 16.1 Overview |
+| 10 | 15.9 Banner | 16.2 Appearance |
+| 11 | 15.10 Email | 16.3 Language & region |
+| 12 | 15.11 Maintenance | 16.4 General |
+| 13 | 15.12 Updates | 16.6 Access tokens (web) |
+| 14 | 15.13 Audit log | 16.8 Download your data (web) |
+| 15 | 19.1 Home page | 17.3 Sign-in and password reset |
+| 16 | – | 17.4 Setup and invitation |
+| 17 | 20.1 Clean-up | – |
+
+The two layout changes of track B (16.1, and 18.1 where the hub's
+maintenance page sits in the layout) start only after 15.1 is merged, and
+14.4 only after 15.3; the table respects both.
+
+### 10.6 Not part of the alignment
+
+- The home page's sections the canvas keeps switched off (question 20).
+- Presence of other accounts (question 11).
+- The apps' own pages: the canvas shows the hub only.
+- The open points of § 7; none of them is on the canvas.
