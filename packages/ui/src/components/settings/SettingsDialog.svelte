@@ -1,13 +1,17 @@
 <!--
-  Confirmation of the settings (canvas "Settings › Account", `dlgVals()`): a
-  modal alert dialog for what can't be undone or signs devices out – on the
-  phone a sheet from the bottom with its grab handle. A red tile with the
-  symbol, the question in the serif, what happens, and Cancel beside the red
-  action (phone: the action on top). Deleting asks to type a word first
-  (`word`); the focus starts in that field, otherwise on Cancel. Escape and the
-  backdrop cancel; the focus returns to the button that opened it
-  (`focustrap`). The page renders it through `ui.pageDialog` (`bare`), above
-  the header.
+  Confirmation of the settings (canvas "Settings › Account" and
+  "Administration", `dlgVals()`): a modal alert dialog for what can't be
+  undone or signs devices out – on the phone a sheet from the bottom with its
+  grab handle. A red tile with the symbol, the question in the serif, what
+  happens, and Cancel beside the red action (phone: the action on top). What
+  is not dangerous (turning the banner on, a password link) asks in the accent
+  instead (`tone="accent"`): the tile in the accent's soft tone, the action
+  the primary button. Deleting asks to type a word first (`word`); the focus
+  starts in that field, otherwise on Cancel. While the action runs it shows
+  the spinner and `busyLabel` – "One moment …" unless the page names what
+  happens. Escape and the backdrop cancel; the focus returns to the button
+  that opened it (`focustrap`). The page renders it through `ui.pageDialog`
+  (`bare`), above the header.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -15,10 +19,11 @@
   import { focustrap } from '../../actions/focustrap.ts';
   import { texts } from '../../i18n.ts';
   import type { IconName } from '../../icons.ts';
+  import type { SettingsDialogTone } from '../../settings-frame.ts';
 
   const t = texts({
-    en: { cancel: 'Cancel' },
-    de: { cancel: 'Abbrechen' },
+    en: { cancel: 'Cancel', working: 'One moment …' },
+    de: { cancel: 'Abbrechen', working: 'Einen Moment …' },
   });
 
   interface Props {
@@ -27,7 +32,10 @@
     text: string;
     /** The action's label. */
     ok: string;
+    /** Danger (default), or the accent for what is not dangerous. */
+    tone?: SettingsDialogTone | undefined;
     busy?: boolean | undefined;
+    /** The action's text while it runs; "One moment …" without it. */
     busyLabel?: string | undefined;
     /** A word to type before the action becomes available, with the field's label. */
     word?: { word: string; label: string } | null | undefined;
@@ -36,7 +44,19 @@
     isMobile: boolean;
   }
 
-  let { icon, title, text, ok, busy = false, busyLabel, word = null, onconfirm, oncancel, isMobile }: Props = $props();
+  let {
+    icon,
+    title,
+    text,
+    ok,
+    tone = 'danger',
+    busy = false,
+    busyLabel,
+    word = null,
+    onconfirm,
+    oncancel,
+    isMobile,
+  }: Props = $props();
 
   let typed = $state('');
   let field = $state<HTMLInputElement | undefined>();
@@ -60,7 +80,7 @@
   }
 </script>
 
-<div class="layer" class:mob={isMobile}>
+<div class="layer" class:mob={isMobile} class:accent={tone === 'accent'}>
   <button type="button" class="scrim" data-scrim tabindex="-1" aria-hidden="true" onclick={() => !busy && oncancel()}
   ></button>
   <div
@@ -110,13 +130,13 @@
       {#if !isMobile}{@render cancel()}{/if}
       <SettingsButton
         label={ok}
-        tone="danger"
+        tone={tone === 'accent' ? 'primary' : 'danger'}
         {icon}
         grow={!isMobile}
         height={isMobile ? 52 : 48}
         disabled={!ready}
         {busy}
-        {busyLabel}
+        busyLabel={busyLabel ?? t.working()}
         {isMobile}
         onclick={onconfirm}
       />
@@ -193,6 +213,11 @@
     box-shadow: var(--sh1);
   }
 
+  .accent .tile {
+    background: var(--accsoft);
+    color: var(--deep);
+  }
+
   h2 {
     margin: 18px 0 0;
     font-family: var(--font-serif);
@@ -244,6 +269,11 @@
     border-color: var(--errfg);
     background-color: var(--surface);
     box-shadow: 0 0 0 4px var(--errsoft);
+  }
+
+  .accent input:focus {
+    border-color: var(--deep);
+    box-shadow: 0 0 0 4px var(--accsoft);
   }
 
   .btns {

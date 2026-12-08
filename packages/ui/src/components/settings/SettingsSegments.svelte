@@ -2,7 +2,12 @@
   Segments of a settings row (canvas "Settings › Account", `seg()`): a pill
   of choices on the sunken ground, the chosen one on the surface with the
   accent's ring. A radio group named by the row's label; arrow keys move and
-  choose (`radiogroup`). On the phone it may fill the row (`wide`).
+  choose (`radiogroup`). On the phone it may fill the row (`wide`). Disabled
+  (`disabled`: the setting it belongs to is off) every option is
+  `aria-disabled`, takes no click and no arrow key, and the group has no tab
+  stop. An option that needs a look (`warn`: a language of the banner with a
+  gap) carries a red dot after its label and is named with `warnLabel`
+  ("German, needs attention").
 -->
 <script lang="ts">
   import { radiogroup } from '../../actions/radiogroup.ts';
@@ -10,6 +15,8 @@
   interface Option {
     value: string;
     label: string;
+    /** Needs a look: a red dot after the label, named by `warnLabel`. */
+    warn?: boolean | undefined;
   }
 
   interface Props {
@@ -17,13 +24,16 @@
     options: Option[];
     value: string;
     wide?: boolean | undefined;
+    disabled?: boolean | undefined;
+    /** What an option's dot means, read after its label ("needs attention"). */
+    warnLabel?: string | undefined;
     onchange: (value: string) => void;
   }
 
-  let { labelledby, options, value, wide = false, onchange }: Props = $props();
+  let { labelledby, options, value, wide = false, disabled = false, warnLabel, onchange }: Props = $props();
 </script>
 
-<div class="seg" class:wide role="radiogroup" aria-labelledby={labelledby} use:radiogroup>
+<div class="seg" class:wide class:off={disabled} role="radiogroup" aria-labelledby={labelledby} use:radiogroup>
   {#each options as o (o.value)}
     <button
       type="button"
@@ -31,12 +41,14 @@
       class:on={o.value === value}
       role="radio"
       aria-checked={o.value === value}
-      tabindex={o.value === value ? 0 : -1}
+      aria-disabled={disabled ? 'true' : undefined}
+      aria-label={o.warn && warnLabel ? `${o.label}, ${warnLabel}` : undefined}
+      tabindex={o.value === value && !disabled ? 0 : -1}
       onclick={() => {
-        if (o.value !== value) onchange(o.value);
+        if (!disabled && o.value !== value) onchange(o.value);
       }}
     >
-      {o.label}
+      {o.label}{#if o.warn}<span class="dot" aria-hidden="true"></span>{/if}
     </button>
   {/each}
 </div>
@@ -84,8 +96,20 @@
       var(--sh1);
   }
 
+  .off .opt {
+    cursor: default;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background: var(--errfg);
+  }
+
   @media (hover: hover) {
-    .opt:not(.on):hover {
+    .seg:not(.off) .opt:not(.on):hover {
       color: var(--fg);
     }
   }

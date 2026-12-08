@@ -7,7 +7,8 @@
   itself with `label` (`aria-label` and the tooltip). Busy, it shows the
   spinner and `busyLabel`; busy or greyed out it is `aria-disabled` and
   ignores clicks, but keeps the focus. With `href` it is a link (the app
-  opens it itself through `onclick`).
+  opens it itself through `onclick`). A page's main action beside its title
+  (`main`) is 48 px high with larger text and icon.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -33,6 +34,8 @@
     grow?: boolean | undefined;
     /** Height in px when it differs from the default (dialog: 48, mobile 52). */
     height?: number | undefined;
+    /** The page's main action beside its title: 48 px high, larger text and icon. */
+    main?: boolean | undefined;
     onclick?: ((event: MouseEvent) => void) | undefined;
   }
 
@@ -49,12 +52,13 @@
     isMobile = false,
     grow = false,
     height,
+    main = false,
     onclick,
   }: Props = $props();
 
   const shown = $derived(busy && busyLabel ? busyLabel : label);
   const glyph = $derived<IconName | null>(busy ? 'ti-loader-2' : icon);
-  const h = $derived(height ?? (iconOnly ? 40 : isMobile ? 46 : 42));
+  const h = $derived(height ?? (main ? 48 : iconOnly ? 40 : isMobile ? 46 : 42));
   const off = $derived(disabled || busy);
 
   function click(event: MouseEvent) {
@@ -79,6 +83,7 @@
     class:mob={isMobile}
     class:io={iconOnly}
     class:grow
+    class:main
     class:off={disabled}
     class:busy
     style:height="{h}px"
@@ -99,6 +104,7 @@
     class:mob={isMobile}
     class:io={iconOnly}
     class:grow
+    class:main
     class:off={disabled}
     class:busy
     style:height="{h}px"
@@ -146,6 +152,15 @@
 
   .grow {
     flex: 1 1 0;
+  }
+
+  .main {
+    padding: 0 22px;
+    font-size: 15px;
+  }
+
+  .main .ico {
+    font-size: 19px;
   }
 
   .ico {

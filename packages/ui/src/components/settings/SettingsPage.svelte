@@ -1,45 +1,113 @@
 <!--
-  A settings page in the panel (canvas "Settings › Account"): on the desktop
-  centred up to 1520 px – an optional way back to the parent (crumb), the
-  heading (h1, focused when the page opens from the sidebar) and its lead –
-  then the cards in two equal columns: each column a stack, so a short card
-  never leaves a hole beside a tall one; full-width cards before or after
-  them (`settingsStacks`). On the phone one stack in the page's order, the
-  heading for screen readers only (the bar above names the page).
+  A settings page in the panel (canvas "Settings › Account" and
+  "Administration"): on the desktop centred up to 1520 px – an optional way
+  back to the parent (crumb), the heading (h1, focused when the page opens
+  from the sidebar) and its lead, beside them the page's main action
+  (`action`; the phone shows it in its bar, `SettingsBar`) – then the cards in
+  two equal columns: each column a stack, so a short card never leaves a hole
+  beside a tall one; full-width cards before or after them (`settingsStacks`).
+  The overview lays its cards out in pairs instead (`layout="pairs"`): two to
+  a row, so the cards of a pair start on one line. On the phone one stack in
+  the page's order, the heading for screen readers only (the bar above names
+  the page).
+
+  A page whose first card is a hero that carries the name (a person, an app)
+  keeps its heading for screen readers on the desktop too (`titleHidden`); the
+  cards then follow the crumb directly. While a bar lies over the page's
+  bottom (`bar`: "Unsaved changes" or a selection) the phone leaves more room
+  under the cards, and the page fills the panel, so that a bar placed after it
+  sits at the panel's bottom edge on a short page as well.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
-  import { settingsStacks, type SettingsCardSlot } from '../../settings-frame.ts';
+  import SettingsButton from './SettingsButton.svelte';
+  import {
+    settingsPairs,
+    settingsStacks,
+    type SettingsAction,
+    type SettingsBottomBar,
+    type SettingsCardSlot,
+    type SettingsLayout,
+  } from '../../settings-frame.ts';
 
   interface Props {
     title: string;
-    lead: string;
+    /** What the page is for, under the title; a page with a hero has none. */
+    lead?: string | undefined;
     cards: SettingsCardSlot[];
     crumb?: ({ label: string; href: string; onclick?: (event: MouseEvent) => void } | null) | undefined;
     /** The heading takes the focus (opened from the sidebar). */
     focusTitle?: boolean | undefined;
     busy?: boolean | undefined;
+    /** The page's main action, beside the title on the desktop. */
+    action?: SettingsAction | null | undefined;
+    /** The heading is for screen readers on the desktop too: the page's hero carries the name. */
+    titleHidden?: boolean | undefined;
+    /** A bar lies over the page's bottom: more room under the cards on the phone. */
+    bar?: SettingsBottomBar | null | undefined;
+    /** The desktop's layout of the cards: two columns of stacks (default) or pairs. */
+    layout?: SettingsLayout | undefined;
     isMobile: boolean;
   }
 
-  let { title, lead, cards, crumb = null, focusTitle = false, busy = false, isMobile }: Props = $props();
+  let {
+    title,
+    lead = '',
+    cards,
+    crumb = null,
+    focusTitle = false,
+    busy = false,
+    action = null,
+    titleHidden = false,
+    bar = null,
+    layout = 'columns',
+    isMobile,
+  }: Props = $props();
 
   let h1 = $state<HTMLElement | undefined>();
   $effect(() => {
     if (focusTitle && h1 && !isMobile) h1.focus({ preventScroll: true });
   });
 
-  const stacks = $derived(isMobile ? [{ span: '1 / -1', cards }] : settingsStacks(cards));
+  const stacks = $derived(
+    isMobile ? [{ span: '1 / -1', cards }] : layout === 'pairs' ? settingsPairs(cards) : settingsStacks(cards),
+  );
 </script>
 
-<div class="page" class:mob={isMobile} aria-busy={busy ? 'true' : 'false'}>
+<div
+  class="page"
+  class:mob={isMobile}
+  class:hero={titleHidden && !isMobile}
+  class:bar={!!bar}
+  class:sel={bar === 'selection'}
+  aria-busy={busy ? 'true' : 'false'}
+>
   {#if crumb && !isMobile}
     <a class="crumb" href={crumb.href} onclick={crumb.onclick}>
       <Icon name="ti-arrow-left" /><span>{crumb.label}</span>
     </a>
   {/if}
-  <h1 bind:this={h1} tabindex="-1" class:sr-only={isMobile}>{title}</h1>
-  <p class="lead">{lead}</p>
+  <div class="head">
+    <div class="titles">
+      <h1 bind:this={h1} tabindex="-1" class:sr-only={isMobile || titleHidden}>{title}</h1>
+      {#if lead}<p class="lead">{lead}</p>{/if}
+    </div>
+    {#if action && !isMobile}
+      <div class="acts">
+        <SettingsButton
+          main
+          id={action.id}
+          label={action.label}
+          icon={action.icon}
+          tone={action.tone ?? 'primary'}
+          disabled={action.disabled}
+          busy={action.busy}
+          busyLabel={action.busyLabel}
+          onclick={action.onclick}
+        />
+      </div>
+    {/if}
+  </div>
   <div class="grid">
     {#each stacks as stack, i (i)}
       <div class="stack" style:grid-column={stack.span}>
@@ -64,6 +132,21 @@
     padding: 2px 14px 56px;
   }
 
+  /* A bar lies over the bottom: the page fills the panel (the bar after it sits at the panel's edge) … */
+  .page.bar {
+    box-sizing: border-box;
+    min-height: 100%;
+  }
+
+  /* … and the phone leaves the bar's height free under the last card. */
+  .page.mob.bar {
+    padding-bottom: 110px;
+  }
+
+  .page.mob.sel {
+    padding-bottom: 150px;
+  }
+
   .crumb {
     align-self: flex-start;
     margin: 0 0 16px -14px;
@@ -86,6 +169,28 @@
 
   .crumb :global(svg) {
     font-size: 17px;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .titles {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .acts {
+    flex-shrink: 0;
+    align-self: flex-start;
+    margin-top: 2px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   h1 {
@@ -117,6 +222,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px;
     align-items: start;
+  }
+
+  /* The hero carries the name: the cards follow the crumb directly. */
+  .hero .grid {
+    margin-top: 4px;
   }
 
   .mob .grid {

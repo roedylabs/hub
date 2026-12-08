@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BAR_STUCK_MAX, liftOf, TOAST_GAP, toastLift, unsavedBar } from './toast-lift.svelte.ts';
+import { BAR_STUCK_MAX, bottomBar, liftOf, TOAST_GAP, toastLift, unsavedBar } from './toast-lift.svelte.ts';
 
 /** Bar with a fixed rectangle in window coordinates (jsdom computes no layout). */
 function bar(top: number | (() => number), height: number): HTMLElement {
@@ -27,6 +27,15 @@ describe('liftOf', () => {
     expect(liftOf({ top: 844 - 8 - 36 - 12 - 58, bottom: 844 - 56, height: 58 }, 844)).toBe(126);
     // A bar 16 px above the edge of the mobile panel.
     expect(liftOf({ top: 844 - 8 - 36 - 16 - 58, bottom: 844 - 60, height: 58 }, 844)).toBe(130);
+  });
+
+  it('places the toast above the bars of the settings’ frame as the canvas draws it', () => {
+    // The unsaved pill: 56 px high, 12 px above the panel's edge, the panel 16 px above the window's (desktop).
+    expect(liftOf({ top: 900 - 28 - 56, bottom: 900 - 28, height: 56 }, 900)).toBe(96);
+    // The phone: 60 px high, 12 px above the edge.
+    expect(liftOf({ top: 844 - 12 - 60, bottom: 844 - 12, height: 60 }, 844)).toBe(84);
+    // The bar of a selection on the phone: icons over labels, 128 px high, 20 px above the edge.
+    expect(liftOf({ top: 844 - 20 - 128, bottom: 844 - 20, height: 128 }, 844)).toBe(160);
   });
 
   it('rounds to whole pixels', () => {
@@ -85,6 +94,27 @@ describe('toastLift', () => {
     window.dispatchEvent(new Event('resize'));
     await vi.waitFor(() => expect(toastLift.bottom).toBe(172));
     offLow();
+    expect(toastLift.bottom).toBeNull();
+  });
+
+  it('takes a second bar like the unsaved bar: the toast sits above the higher one and comes down when it goes', () => {
+    vi.stubGlobal('innerHeight', 844);
+    const off = (cleanup: void | (() => void)) => {
+      if (typeof cleanup === 'function') cleanup();
+    };
+    // Phone: the unsaved pill and, above it in height, the bar of a selection.
+    const unsaved = unsavedBar(bar(844 - 12 - 60, 60));
+    expect(toastLift.bottom).toBe(84);
+    const selection = bottomBar(bar(844 - 20 - 128, 128));
+    expect(toastLift.bottom).toBe(160);
+    off(selection);
+    expect(toastLift.bottom).toBe(84);
+
+    // The other way round: the selection's bar stays when the unsaved bar goes.
+    const again = bottomBar(bar(844 - 20 - 128, 128));
+    off(unsaved);
+    expect(toastLift.bottom).toBe(160);
+    off(again);
     expect(toastLift.bottom).toBeNull();
   });
 
