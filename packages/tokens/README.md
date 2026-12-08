@@ -1,7 +1,7 @@
 # @roedy/tokens
 
-Design tokens of the Roedy apps (colours, accents, fonts, sizes, motion) as
-TypeScript constants and CSS custom properties. This package is their source:
+Design tokens of the Roedy apps (colours, accents, fonts, sizes, radii, layers,
+motion) as TypeScript constants and CSS custom properties. This package is their source:
 the hub's web app and `@roedy/ui` use it from the workspace, the apps (Mail,
 Calendar, Contacts …) as a published package (`docs/plan.md` § 9.4). Change the
 tokens here, never in an app.
@@ -25,6 +25,70 @@ import { ACCENTS, DEFAULT_ACCENT, MODES } from '@roedy/tokens';
 Published with every hub release under the hub's version (`0.x` until the
 first release), as JavaScript with type declarations and the style sheet
 (CONTRIBUTING.md › Packages and crates).
+
+## Layout
+
+Besides the colours of a mode, `tokens.css` sets these on `:root`, the same in
+every mode, density and font size:
+
+| Constant | Custom properties | For |
+|---|---|---|
+| `SIZES` | `--control-h` (44 px), `--control-h-l` (56 px), `--header-h` (76 px), `--header-h-mobile` (60 px), `--sidebar-w` (270 px), `--rail-w` (82 px), `--shell-gap` (16 px), `--panel-max` (780 px) | Controls, the header, the sidebar, the main card |
+| `RADII` | `--radius-pill`, `--radius-shell` (32 px), `-sheet` (30), `-box` (26), `-pop` (24), `-row` (22), `-field` (18), `-item` (16), `-option` (14), `-tile` (12), `-check` (8), `-plate` (a third of the edge) | Corners, named after what they round |
+| `EASINGS` | `--ease-spring`, `--ease-pop`, `--ease-sheet`, `--ease-layout` | Transitions, together with `--dur` |
+| `LAYERS` | `--z-header` (40), `--z-pop` (60), `--z-sync` (70), `--z-scrim` (90), `--z-sheet` (91), `--z-toast` (95), `--z-dialog` (98), `--z-splash` (150), `--z-tip` (200) | `z-index`, from the bottom up |
+
+The shadows under what sits on `--ink` (`INK_SHADOWS`: `--sh-ink`,
+`--sh-ink-soft`, `--sh-tip`, `--sh-toast`) are set per mode like every shadow,
+with the same value in both.
+
+Use a token where a component would write the number:
+`border-radius: var(--radius-box)`, `z-index: var(--z-dialog)`,
+`transition: transform var(--dur) var(--ease-spring)`.
+
+## The design canvas' snapshot
+
+The design canvas "Roedy Hub" carries a snapshot of the design system
+(`ds/roedy/tokens.css` and `tokens.json`). This package is the source
+(`docs/plan.md` § 9.4): the snapshot follows it, not the other way round.
+Where the two differed in a value, the package kept its own because a contrast
+needs it, and the snapshot was changed to it (§ 10.3, question 1):
+
+- **`--dim`** `#918375` (light) and `#807366` (dark) reach 3:1 on every
+  surface – 3.0:1 on the light `--sunken` and on the dark `--pop` – for
+  chevrons, separators and what is disabled; not for text to be read. The lighter
+  `#a29384` and `#7f7266` of the snapshot's older style sheet stayed under it,
+  and the placeholder in the setup's preview card (a quarter of `--dim` in
+  `--mfg`) would have missed 4.5:1.
+- **The dark `--pop`** `#322b25` sets popovers, menus and dialogs apart from
+  the cards on `--surface2` (`#2a241f`, which the older style sheet had for
+  both).
+- **The light `--deep`** mixes 52 % of the accent, not 55 %: only so Sage
+  reaches 4.5:1 on `--accsoft`.
+
+What stays different, and why:
+
+- **English names:** `--apricot`, `--sage`, `--lavender`, `--sky`, `--honey`
+  where the snapshot has `--aprikose`, `--salbei`, `--lavendel`, `--himmel`,
+  `--honig`. The repository is English throughout.
+- **`data-mode`, not `data-theme`,** and a third value: `system` follows
+  `prefers-color-scheme`.
+- **One `--rowh`,** switched by `data-density`; no `--rowh-kompakt` and
+  `--rowh-komfortabel`. A page only needs the height of the density in use;
+  `DENSITY` has all three.
+- **The breakpoints are constants only** (`MOBILE_BP`, `NARROW`), not
+  `--mobile-bp` and `--narrow`: a media query cannot read a custom property,
+  and the apps switch by script.
+- **Colours derived from the accent stay formulas:** `--accsoft`, `--deep`,
+  `--toastacc` and `--errsoft` are `color-mix()` over the accent in use. The
+  snapshot gives the colours they yield for Apricot.
+- **`--star` and `--okfg`** are tokens here and not in the snapshot: the
+  canvas' boards set `--okfg` themselves, to the same values, and `--star` is
+  the flag of Mail's lists.
+- **No type classes and no `@font-face`:** the snapshot's `.page-title`,
+  `.row-label` … describe the type for the canvas; the components of
+  `@roedy/ui` set their own, and each app bundles the fonts that
+  `--font-sans` and `--font-serif` name.
 
 **Origin:** taken over from `packages/tokens` of Roedy Mail standalone
 (`roedylabs/mail`, archived as `mail-standalone`) at commit `d5bdf14` (v0.5.0),

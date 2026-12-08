@@ -7,10 +7,32 @@ import {
   DEFAULT_ACCENT,
   DEFAULT_MODE,
   derivedAccentVars,
+  EASINGS,
   FONT_MONO,
+  INK_SHADOWS,
+  LAYERS,
   MODES,
+  RADII,
   renderTokensCss,
+  SIZES,
 } from './index.ts';
+
+/** The custom properties that the hub's web app and `@roedy/ui` read with `var(…)`, by the pattern of their names. */
+function usedVars(names: string): Set<string> {
+  const used = new Set<string>();
+  for (const dir of ['../../../apps/web/src', '../../ui/src']) {
+    const root = fileURLToPath(new URL(dir, import.meta.url));
+    for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.(svelte|ts|css)$/.test(file)) continue;
+      for (const [, name] of readFileSync(join(root, file), 'utf8').matchAll(
+        new RegExp(`var\\((--(?:${names}))\\s*[,)]`, 'g'),
+      )) {
+        used.add(name!);
+      }
+    }
+  }
+  return used;
+}
 
 describe('tokens.css', () => {
   it('matches the TypeScript constants (otherwise: pnpm --filter @roedy/tokens build)', () => {
@@ -86,20 +108,70 @@ describe('shadow tokens', () => {
   });
 
   it('defines every --sh* token that the hub and @roedy/ui use (an undefined one invalidates the whole box-shadow)', () => {
-    const used = new Set<string>();
-    for (const dir of ['../../../apps/web/src', '../../ui/src']) {
-      const root = fileURLToPath(new URL(dir, import.meta.url));
-      for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
-        if (!/\.(svelte|ts|css)$/.test(file)) continue;
-        for (const [, name] of readFileSync(join(root, file), 'utf8').matchAll(/var\((--sh(?:\d|-[\w-]+))\s*[,)]/g)) {
-          used.add(name!);
-        }
-      }
-    }
+    const used = usedVars('sh(?:\\d|-[\\w-]+)');
     expect(used.size).toBeGreaterThan(0);
     for (const name of used) {
       expect(MODES.light, name).toHaveProperty([name]);
       expect(MODES.dark, name).toHaveProperty([name]);
+    }
+  });
+
+  it('defines the shadows under what sits on --ink the same in both modes', () => {
+    const css = renderTokensCss();
+    for (const [name, value] of Object.entries(INK_SHADOWS)) {
+      expect(MODES.light, name).toHaveProperty([name], value);
+      expect(MODES.dark, name).toHaveProperty([name], value);
+      // default mode, explicit other mode and the system-mode media query
+      expect(css.split(`${name}: ${value};`), name).toHaveLength(4);
+    }
+  });
+});
+
+describe('layout tokens', () => {
+  const LAYOUT = { ...SIZES, ...RADII, ...EASINGS, ...LAYERS };
+  const px = (value: string) => Number(value.replace(/px$/, ''));
+
+  it('defines sizes, radii, easings and layers once, whatever the mode, the density and the animations', () => {
+    const css = renderTokensCss();
+    const root = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
+    for (const [name, value] of Object.entries(LAYOUT)) {
+      expect(root, name).toContain(`  ${name}: ${value};`);
+      expect(css.split(`${name}:`), name).toHaveLength(2);
+    }
+  });
+
+  it('stacks the layers as the frame needs them, with room for a second sheet under the toast', () => {
+    const order = ['header', 'pop', 'sync', 'scrim', 'sheet', 'toast', 'dialog', 'splash', 'tip'];
+    expect(Object.keys(LAYERS)).toEqual(order.map((name) => `--z-${name}`));
+    const z = Object.values(LAYERS).map(Number);
+    expect(z).toEqual([...z].sort((a, b) => a - b));
+    expect(new Set(z).size).toBe(z.length);
+    // A sheet over a sheet takes the two layers above (its scrim and itself).
+    expect(Number(LAYERS['--z-toast'])).toBeGreaterThan(Number(LAYERS['--z-sheet']) + 2);
+  });
+
+  it('orders the radii from the main card down to the checkbox', () => {
+    const { '--radius-pill': pill, '--radius-plate': plate, ...sized } = RADII;
+    const radii = Object.values(sized).map(px);
+    expect(radii).toEqual([...radii].sort((a, b) => b - a));
+    // A pill stays round at every height of a control.
+    expect(px(pill)).toBeGreaterThan(px(SIZES['--control-h-l']));
+    // A third of the plate's edge: 48 px gives 16, 96 px gives 32.
+    expect(plate).toBe('33.333%');
+  });
+
+  it('keeps the phone’s bars lower than the desktop header and the rail narrower than the sidebar', () => {
+    expect(px(SIZES['--header-h-mobile'])).toBeLessThan(px(SIZES['--header-h']));
+    expect(px(SIZES['--rail-w'])).toBeLessThan(px(SIZES['--sidebar-w']));
+    expect(px(SIZES['--control-h'])).toBeLessThan(px(SIZES['--control-h-l']));
+    // Touch targets: at least 44 px (WCAG 2.5.5).
+    expect(px(SIZES['--control-h'])).toBeGreaterThanOrEqual(44);
+  });
+
+  it('defines every layout token that the hub and @roedy/ui use (an undefined one invalidates its declaration)', () => {
+    const sizes = Object.keys(SIZES).map((name) => name.slice(2));
+    for (const name of usedVars(['radius-[\\w-]+', 'ease-[\\w-]+', 'z-[\\w-]+', ...sizes].join('|'))) {
+      expect(LAYOUT, name).toHaveProperty([name]);
     }
   });
 });
@@ -124,6 +196,11 @@ describe('success text', () => {
   it('defines the error text per mode, as the guest pages have it', () => {
     expect(MODES.light['--errfg']).toBe('#a3344a');
     expect(MODES.dark['--errfg']).toBe('#f5abb9');
+  });
+
+  it('defines the border of a field in error per mode', () => {
+    expect(MODES.light['--err']).toBe('#d9677e');
+    expect(MODES.dark['--err']).toBe('#e08a9c');
   });
 
   it('defines --okfg per mode: a dark green in light, sage in dark (4.5:1 on the surfaces)', () => {

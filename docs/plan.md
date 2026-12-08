@@ -1621,7 +1621,7 @@ points of security in what the canvas does draw (21–23) were decided on
 
 | # | Question | Proposal | Item |
 |---|---|---|---|
-| 1 | Tokens: the canvas' snapshot has `--dim` `#a29384` (light) / `#7f7266` (dark) and the dark `--pop` `#2a241f`; the package `#918375` / `#807366` and `#322b25`. Which side is newer? | The package keeps a value where a contrast test needs it; otherwise the canvas' value. | 14.1 |
+| 1 | Tokens: the canvas' snapshot has `--dim` `#a29384` (light) / `#7f7266` (dark) and the dark `--pop` `#2a241f`; the package `#918375` / `#807366` and `#322b25`. Which side is newer? | **Answered on 2026-12-08:** the package's, and it keeps all three. The snapshot contradicted itself: its `tokens.json` already had the package's values with their reason (3:1 on every surface), only its `tokens.css` – the file the boards load – the older ones. The canvas' `tokens.css` was changed to the package's values, and so was the light `--deep` in both files (52 % of the accent, as the boards compute it, not 55 %). (The proposal was: the package keeps a value where a contrast test needs it; otherwise the canvas' value.) | 14.1 |
 | 2 | Access tokens: for the hub's own API only, or for the apps through the gateway as well (then the contract says how an app sees such a request)? What may a token not do? | The hub's API only in version 1; nothing that asks for the password again (password, multi-factor, address, tokens). | 16.5 |
 | 3 | Download your data: what is in it (profile and settings as on the canvas; the profile picture, the own log, data of the apps?), and what replaces the "ready" mail without system mail? | A ZIP with the profile, the settings and the picture, the hub's data only; the bell says "ready", the mail only with system mail. | 16.7 |
 | 4 | Language & region offers "Saturday" as the first day of the week; server, contract (§ 6.1) and `@roedy/ui` know Monday and Sunday. | Add `saturday` everywhere (a contract addition before the first release). | 16.3 |
@@ -1656,7 +1656,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
 "Needs" names the items that must be merged before.
 
 14. [ ] **Groundwork** – one PR each:
-    1. [ ] **Tokens** – `@roedy/tokens` against the design system snapshot
+    1. [x] **Tokens** – `@roedy/tokens` against the design system snapshot
        the canvas ships (`ds/roedy/tokens.css`, `tokens.json`): `--dim` in
        both themes, `--pop` in the dark theme, and the layout values the
        snapshot names (radii, layers, control and header heights, the
@@ -1666,6 +1666,24 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        stays different and why.
        *Tests:* the package's tests, the contrast checks of the a11y run.
        *Files:* up to 10.
+       Done: question 1 kept the package's `--dim` and dark `--pop`, and the
+       canvas' `tokens.css` was changed to them (with the light `--deep`, 52 %
+       of the accent). New in the package, with the snapshot's names and
+       values – which are the numbers `@roedy/ui` and the web app write
+       today: `--err` per mode (so far only `errorTones()` of `@roedy/ui`
+       set it, on the guest pages; the colour editor's invalid field gets its
+       border with it), the shadows `--sh-ink`, `--sh-ink-soft`, `--sh-tip`
+       and `--sh-toast` (`INK_SHADOWS`), and on `:root` `SIZES`
+       (`--control-h`, `--control-h-l`, `--header-h`, `--header-h-mobile`,
+       `--sidebar-w`, `--rail-w`, `--shell-gap`, `--panel-max`), `RADII`
+       (`--radius-*`), `EASINGS` (`--ease-*`) and `LAYERS` (`--z-*`). Tests:
+       `--dim` at 3:1 on every surface in both modes (`color.test.ts` of
+       `@roedy/ui`), the layers' order, and every layout token a component
+       reads is defined. Left out: no component switches from its number to
+       a token here – the item that touches a component does that – and the
+       README lists what stays different from the snapshot (English names,
+       `data-mode`, one `--rowh`, the breakpoints as constants, the derived
+       accent colours as formulas, no type classes).
     2. [ ] **`@roedy/ui`: the frame's missing pieces** – additions to the
        settings' components that milestones 15 and 16 build on; no page
        changes its look yet. `SettingsPage`: the page's main action beside

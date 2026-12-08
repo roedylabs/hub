@@ -438,6 +438,30 @@ describe('--deep on the light terminal card (--surface2)', () => {
   });
 });
 
+describe('--dim (chevrons, separators, what is disabled) at 3:1 on every surface', () => {
+  /** Non-text contrast (WCAG 1.4.11). No colour for text to be read: `--dim` stays under 4.5:1. */
+  const NON_TEXT = 3;
+  const SURFACES = ['--cnv', '--surface', '--surface2', '--sunken', '--pop'] as const;
+
+  for (const mode of ['light', 'dark'] as const) {
+    it(`reaches 3:1 on ${SURFACES.join(', ')} in ${mode} mode`, () => {
+      const tokens = MODES[mode];
+      for (const name of SURFACES) {
+        expect(exact.contrast(exact.hex(tokens['--dim']), exact.hex(tokens[name])), name).toBeGreaterThanOrEqual(
+          NON_TEXT,
+        );
+      }
+    });
+  }
+
+  it('needs these values: the ones an older style sheet of the design system had miss 3:1', () => {
+    // docs/plan.md § 10.3, question 1: light on --sunken, dark on the --pop that stands out from --surface2.
+    expect(exact.contrast(exact.hex('#a29384'), exact.hex(MODES.light['--sunken']))).toBeLessThan(NON_TEXT);
+    expect(exact.contrast(exact.hex('#7f7266'), exact.hex(MODES.dark['--pop']))).toBeLessThan(NON_TEXT);
+    expect(MODES.dark['--pop']).not.toBe(MODES.dark['--surface2']);
+  });
+});
+
 describe('flag star (--star) at 3:1 on its surfaces', () => {
   /** Non-text contrast of a state icon (WCAG 1.4.11). */
   const ICON_CONTRAST = 3;
