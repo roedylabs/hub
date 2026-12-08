@@ -61,6 +61,15 @@ async function state(page: Page, heading: string | RegExp, what = String(heading
   await expectAccessible(page, what);
 }
 
+/**
+ * The form that has just opened has moved the focus to `field`, which the page does a moment later (a timer of 40 ms).
+ * The test fills the form only then, as a person would: `fill()` focuses its field and then inserts the text, and the
+ * page's focus arriving in between would take that text along to `field`.
+ */
+async function focused(field: Locator): Promise<void> {
+  await expect(field).toBeFocused();
+}
+
 /** The heading of the authenticator app step (with its soft hyphen). */
 const MFA = /^Multi-factor authen­?tication$/;
 
@@ -156,6 +165,7 @@ test('pairing the example app from Administration › Apps', async ({ browser })
 
   const form = page.getByRole('form', { name: 'Add app' });
   await expect(form).toBeVisible();
+  await focused(form.getByLabel('Address', { exact: true }));
   await expectAccessible(page, 'add app');
   await form.getByLabel('Address', { exact: true }).fill('example');
   await form.getByLabel('Internal address').fill(env.exampleInternal);
@@ -478,6 +488,7 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   await adminPage.goto('/admin/users');
   await state(adminPage, 'Users');
   await button(adminPage, 'Invite').click();
+  await focused(adminPage.getByLabel('Email addresses'));
   await adminPage.getByLabel('Email addresses').fill(member.email);
   await adminPage.getByLabel('Email addresses').press('Enter');
   await adminPage.getByLabel('Name', { exact: true }).fill(member.name);
@@ -870,6 +881,7 @@ test('adding a passkey in Settings › Security with a virtual authenticator', a
   await page.goto('/settings/security');
   await state(page, 'Security', 'security without passkeys');
   await page.getByRole('link', { name: 'Add passkey' }).click();
+  await focused(page.locator('#st-f-pkname'));
   await page.locator('#st-f-pkname').fill('Work laptop');
   await page.locator('#st-f-pkpw').fill(admin.password);
   await page.locator('#st-f-pkcode').fill(await app.next());
@@ -936,6 +948,7 @@ test('removing the passkey in Settings › Security; it no longer signs in', asy
   await page.goto('/settings/security');
   await state(page, 'Security', 'security with a used passkey');
   await button(page, 'Remove passkey “Work laptop”').click();
+  await focused(page.locator('#st-f-pkrmpw'));
   await page.locator('#st-f-pkrmpw').fill(admin.password);
   await page.locator('#st-f-pkrmcode').fill(await app.next());
   await expectAccessible(page, 'remove passkey');
