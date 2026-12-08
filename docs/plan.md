@@ -1629,7 +1629,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 6 | The note about the language of system mails under Language is not on the canvas. | Drop it. | 16.3 |
 | 7 | Appearance: the colour editor on the phone and the "barely visible" warnings are not drawn. | Keep today's behaviour inside the card. | 16.2 |
 | 8 | A person's page for an unknown id is not drawn (the prototype falls back to the list). | The empty state of the app's page, with "Back to users". | 15.3 |
-| 9 | Password link: the existing reset mail, or one that says an administrator asked for it? Does it show in the person's own log? | Its own text that names the administrator's action; shown in the audit log and the own log; multi-factor stays untouched. | 15.2 |
+| 9 | Password link: the existing reset mail, or one that says an administrator asked for it? Does it show in the person's own log? | **Answered on 2026-12-08:** its own mail (`password_link`) that names the administrator by display name, as "Multi-factor reset" does – "Anna Example sent you a link to set a new password for your … account", without a name "Your administrator" – and says that the new password signs the person out on every device. It shows in the audit log (area Users: "sent … a password link", or "created a password link for …" where the administrator got the link to pass on) and in the person's own log, there with one wording for both cases and without the administrator's name: "An administrator created a password link for you". Multi-factor stays untouched. (The proposal was: its own text that names the administrator's action; shown in the audit log and the own log; multi-factor stays untouched.) | 15.2 |
 | 10 | Audit log "{n} of {t} entries": is `t` every entry in the retention period, whatever the search? | Yes, delivered by the server as `total`. | 15.13 |
 | 11 | Users: the online dot shows on the own account only in the samples; the server knows no presence. | The own account only. | 15.4 |
 | 12 | Updates: the reason of a failed check per item and the missing feed link are not drawn. | Keep both in the new look. | 15.12 |
@@ -1821,7 +1821,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `routes.test.ts`; every scenario of the administration and the
        end-to-end spec pass inside the frame.
        *Files:* about 15–25. *Needs:* 14.2, 14.3.
-    2. [ ] **Password link by an administrator** (server) – `POST
+    2. [x] **Password link by an administrator** (server) – `POST
        /api/v1/users/{id}/password-link`, administrators only, for an active
        account and not the own one: a reset link from the existing
        `password_resets` (60 minutes, once, replacing an earlier one; using
@@ -1833,6 +1833,34 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        *Tests:* the handler's (role, own account, suspended, invited, with
        and without system mail, limit), the mail's snapshot.
        *Files:* about 6–10.
+       Done: the route takes no body and answers `{sent: true, email}` once
+       the mail went out – the link is in no answer then – or, without
+       system mail, `{sent: false, url}`: the link, in that one answer.
+       Refused: the own account (422 `own_account`), a suspended one (409
+       `user_locked`), an invitation or an unknown ID (404). At most 20
+       links per administrator at once, then one every three minutes; a
+       refused request does not count. The mail `password_link` (en and de,
+       with its snapshots) and both logs follow question 9; like the other
+       mails with a link that unlocks something, no copy of it stays in the
+       sending account's "Sent". The audit entry `users.password_link`
+       carries `sent` and never the link: it is written in the link's
+       transaction where the administrator gets the link, and once the mail
+       went out otherwise – with the name alone if the administrator was
+       deleted while it was on its way (`audit_log::insert_late`). A mail
+       that does not go out answers 502 `mail_failed`, like the other routes
+       that wait for their mail, and discards the link, so that none stays
+       valid that nobody has; the canvas draws no such state, the page of
+       15.3 shows it as an error.
+       The texts of the person's own log live in the web app:
+       `own-log.svelte.ts` and the messages got the one line, the only web
+       change here. Tests: `tests/password_link.rs` (role, own account,
+       suspended, invited, with and without system mail, the recipient's
+       language, a mail that fails, the limit; an earlier link stops
+       working, the link works once, ends the account's sessions and leaves
+       multi-factor authentication alone; no answer, audit entry, own log or
+       log line carries a mailed link, and no copy stays in "Sent"), the
+       audit texts, the mail's samples (the text in German as a snapshot
+       too) and `own-log.test.ts`. Left out: everything of the page (15.3).
     3. [ ] **A person's page** – the new route `/admin/users/[id]`
        (`verwaltung-benutzer`: "User details", "User details: load error",
        "Invitation requested"). Hero: initials on the colour picked from the

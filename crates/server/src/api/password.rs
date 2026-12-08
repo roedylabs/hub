@@ -16,6 +16,9 @@
 //!   new password and, with multi-factor, a code; a sign-in lockout after
 //!   wrong passwords is lifted.
 //!
+//! An administrator's "Password link" (`POST users/:id/password-link`,
+//! `api::users`) creates the same kind of link; it is checked and used here.
+//!
 //! Taken over from Roedy Mail (`crates/server/src/api/password.rs`).
 
 use std::time::Duration;

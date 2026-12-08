@@ -7,6 +7,20 @@
 //! - `PATCH users/:id` (`{role}`), `POST users/:id/lock|unlock`,
 //!   `POST users/:id/reset-mfa`, `DELETE users/:id`: not for the own account
 //!   (422 `own_account`); invitations via `invites/:id`.
+//! - `POST users/:id/password-link` (no body): a link with which the person
+//!   sets a new password – the one of "Forgot password" (`password_resets`:
+//!   60 minutes, once, in place of an earlier one; using it ends every
+//!   session of the account and leaves multi-factor authentication as it
+//!   is). Only for an active account that is not the own one: the own 422
+//!   `own_account`, a locked one 409 `user_locked`, an invitation or an
+//!   unknown ID 404. With system mail the hub sends the link to the
+//!   account's address (mail `password_link`, naming the administrator) and
+//!   answers `{sent: true, email}` – the link is in no answer then; if the
+//!   mail does not go out, 502 `mail_failed` and the link is discarded.
+//!   Without system mail it answers `{sent: false, url}`: the link, this
+//!   once, for the administrator to pass on. Audit entry
+//!   `users.password_link` with `sent` (never the link), also in the
+//!   person's own log. At most [`PASSWORD_LINK`] per administrator.
 //! - `PUT users/:id/apps/:slug` (`{app_role?}`): access to a paired app with
 //!   that role (without one: the app's default role), or the new role;
 //!   `DELETE users/:id/apps/:slug`: no access. Also for the own account and
@@ -40,7 +54,10 @@
 //! Taken over from Roedy Mail (`crates/server/src/api/users.rs`) without the
 //! notifications for the administrators and the mail accounts.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use axum::{
     Json, Router,
@@ -55,12 +72,12 @@ use serde_json::{Value, json};
 use super::{
     ApiError, FieldErrors, JsonBody,
     apps::{access_changed, app_pending, role_in, set_access},
-    invites::{self, Actor, admin_change_then, invite_rows},
+    invites::{self, Actor, admin_change, admin_change_then, invite_rows},
     mfa::mfa_disabled,
 };
 use crate::{
     app::AppState,
-    auth::{AdminUser, AuthUser},
+    auth::{AdminUser, AuthUser, session::Token},
     client_ip::ClientIp,
     db::{
         self,
@@ -69,15 +86,22 @@ use crate::{
             apps::{self as app_repo, App, Status},
             audit_log,
             events::Reason,
-            invitations, passkeys, recovery_codes, sessions, totp_devices,
+            invitations, passkeys, password_resets, recovery_codes, sessions, totp_devices,
             users::{self, Listed, Profile, Role},
         },
     },
+    mailer::{delivery::Delivery, templates::PasswordLink},
     notices::{self, Outbox, Security},
+    rate_limit::{Key, Policy},
+    settings,
 };
 
 /// At most this many IDs per bulk action.
 const MAX_BULK: usize = 500;
+/// Password links per administrator: 20 at once, then one every three
+/// minutes – a hijacked session should not be able to write to every account
+/// through the system mail, or to collect links without it.
+const PASSWORD_LINK: Policy = Policy::rate("users.password_link", 20, Duration::from_secs(60 * 60));
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -87,6 +111,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users/{id}/lock", post(lock))
         .route("/users/{id}/unlock", post(unlock))
         .route("/users/{id}/reset-mfa", post(reset_mfa))
+        .route("/users/{id}/password-link", post(password_link))
         .route(
             "/users/{id}/apps/{slug}",
             axum::routing::put(grant).delete(revoke),
@@ -96,6 +121,12 @@ pub fn routes() -> Router<AppState> {
 /// 422 `own_account`: the own account is changed under Account.
 fn own_account() -> ApiError {
     ApiError::rejected(StatusCode::UNPROCESSABLE_ENTITY, "own_account")
+}
+
+/// 409 `user_locked`: a locked account gets no password link (none would
+/// work, `password_resets::lookup`).
+fn user_locked() -> ApiError {
+    ApiError::rejected(StatusCode::CONFLICT, "user_locked")
 }
 
 /// 409 `last_admin`: the change would leave no active administrator.
@@ -410,6 +441,121 @@ async fn reset_mfa(
     )
     .await?;
     Ok(Json(json!({ "user": row })))
+}
+
+/// "Password link": see the module's description. The link is created with
+/// [`invites::admin_change`], so only while the administrator still holds the
+/// role; the audit entry is written when the link leaves the hub – with the
+/// answer in the link's transaction, with a mail once it went out.
+async fn password_link(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    ip: ClientIp,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if id == admin.id {
+        return Err(own_account());
+    }
+    let delivery = Delivery::prepare(&state).await?.ok();
+    // Creating, sending and recording in a separate task that also runs to
+    // completion when the client aborts – otherwise a link could go out
+    // without its audit entry.
+    let worker = state.clone();
+    tokio::spawn(async move { send_password_link(&worker, admin, ip, id, delivery).await })
+        .await
+        .map_err(|error| anyhow::anyhow!("password link aborted: {error}"))?
+}
+
+/// The link's audit entry: who got it and whether the hub sent it (`sent`)
+/// or answered it to the administrator – never the link or its token.
+fn password_link_entry(actor: &Actor<'_>, user: &Profile, sent: bool) -> audit_log::Entry {
+    let mut details = names(user);
+    details["sent"] = json!(sent);
+    actor.entry("users.password_link", &user.id, details)
+}
+
+async fn send_password_link(
+    state: &AppState,
+    admin: AuthUser,
+    ip: ClientIp,
+    id: String,
+    delivery: Option<Delivery>,
+) -> Result<Json<Value>, ApiError> {
+    // Counts once a link exists; a request that is refused costs nothing.
+    let attempt = state
+        .limiter
+        .reserve(&PASSWORD_LINK, Key::User(admin.id.clone()))?;
+    let token = Token::generate()?;
+    let hash = token.hash();
+    let mailed = delivery.is_some();
+    let (user, format, link) = admin_change(state, admin.clone(), ip, move |tx, actor| {
+        let Some(found) = users::credentials_by_id(tx, &id)? else {
+            return Ok(Err(ApiError::NotFound));
+        };
+        if !found.active {
+            return Ok(Err(user_locked()));
+        }
+        let user = found.user;
+        let format = settings::format_of(tx, &user.id)?;
+        let link = password_resets::insert(tx, &user.id, &hash)?;
+        if !mailed {
+            audit_log::insert(tx, &password_link_entry(actor, &user, false))?;
+        }
+        Ok(Ok((user, format, link)))
+    })
+    .await?;
+    attempt.count();
+
+    let Some(delivery) = delivery else {
+        let url = format!(
+            "{}/login/reset/{}",
+            state.public_url.origin().ascii_serialization(),
+            token.as_str()
+        );
+        return Ok(Json(json!({ "sent": false, "url": url })));
+    };
+    let sent = delivery
+        .send(state, &format, |ctx| {
+            PasswordLink {
+                to: &user.email,
+                name: &user.display_name,
+                by: Some(&admin.display_name),
+                token: token.as_str(),
+            }
+            .render(ctx)
+        })
+        .await;
+    // 502 `mail_failed` (the mailer has written the cause to the log), or
+    // 500 if the mail could not even be rendered.
+    let failed = match sent {
+        Ok(Ok(())) => None,
+        Ok(Err(error)) => Some(ApiError::from(error)),
+        Err(error) => Some(ApiError::from(error)),
+    };
+    if let Some(error) = failed {
+        // Nobody has the link: it does not stay valid unseen.
+        db::call(&state.db, move |conn| {
+            Ok(password_resets::discard_one(conn, &link)?)
+        })
+        .await?;
+        return Err(error);
+    }
+    // The mail went out and is recorded, even if the administrator has been
+    // locked, lost the role or been deleted in the meantime – then with the
+    // name alone (`audit_log::insert_late`).
+    let email = user.email.clone();
+    db::call(&state.db, move |conn| {
+        let actor = Actor {
+            admin: &admin,
+            ip: ip.0,
+        };
+        Ok(audit_log::insert_late(
+            conn,
+            &password_link_entry(&actor, &user, true),
+        )?)
+    })
+    .await?;
+    Ok(Json(json!({ "sent": true, "email": email })))
 }
 
 #[derive(Deserialize)]

@@ -13,8 +13,8 @@
 //! never got into the account in that time.
 //!
 //! What an administrator did to the account (role, lock, unlock, reset of
-//! the second factor) shows with `by_admin` and without the administrator's
-//! name, address, device or place.
+//! the second factor, a password link) shows with `by_admin` and without the
+//! administrator's name, address, device or place.
 
 use std::collections::HashSet;
 
@@ -174,6 +174,7 @@ mod tests {
         assert_eq!(category("auth.login_failed"), "in");
         assert_eq!(category("auth.totp_add"), "sec");
         assert_eq!(category("users.mfa_reset"), "sec");
+        assert_eq!(category("users.password_link"), "sec");
         assert_eq!(category("auth.email_change_confirm"), "prof");
         assert_eq!(category("settings.change"), "set");
     }

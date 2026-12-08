@@ -63,6 +63,7 @@ async fn administration_needs_an_administrator() {
         (Method::POST, id("/users/{id}/lock"), None),
         (Method::POST, id("/users/{id}/unlock"), None),
         (Method::POST, id("/users/{id}/reset-mfa"), None),
+        (Method::POST, id("/users/{id}/password-link"), None),
         (Method::DELETE, id("/users/{id}"), None),
         (
             Method::POST,
@@ -219,6 +220,7 @@ async fn the_own_account_is_not_changed_here() {
         (Method::PATCH, own.clone(), Some(json!({ "role": "user" }))),
         (Method::POST, format!("{own}/lock"), None),
         (Method::POST, format!("{own}/reset-mfa"), None),
+        (Method::POST, format!("{own}/password-link"), None),
         (Method::DELETE, own.clone(), None),
     ] {
         let reply = t.admin(method.clone(), &path, body).await;

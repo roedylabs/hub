@@ -1332,6 +1332,7 @@
   "log_ev_admin_lock": "An administrator locked your account",
   "log_ev_admin_unlock": "An administrator unlocked your account",
   "log_ev_admin_mfa_reset": "An administrator reset your authenticator apps",
+  "log_ev_admin_password_link": "An administrator created a password link for you",
   "log_fail_password": "Wrong password",
   "log_fail_totp": "Wrong code",
   "log_fail_recovery": "Wrong recovery code",
