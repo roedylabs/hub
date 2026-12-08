@@ -5,9 +5,11 @@
   not grow). The chosen option takes the focus; arrows, Home and End move,
   Enter or a click picks, Escape closes back to the button, Tab closes.
   Disabled (`disabled`) the button is paled and `aria-disabled`: it keeps the
-  focus but opens nothing.
+  focus but opens nothing; an open list closes, and the focus returns from it
+  to the button.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../Icon.svelte';
 
   interface Option {
@@ -51,9 +53,14 @@
     return [...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
   }
 
-  // Disabled while its list is open (the setting was switched off elsewhere): the list goes.
+  // Disabled while its list is open (the setting was switched off elsewhere): the list goes. The focus goes
+  // back to the button if it sits in the list – it would fall to the page with it; elsewhere it stays.
   $effect(() => {
-    if (disabled) open = false;
+    if (!disabled) return;
+    untrack(() => {
+      if (open && list?.contains(document.activeElement)) button?.focus();
+      open = false;
+    });
   });
 
   function toggle() {

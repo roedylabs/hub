@@ -103,6 +103,27 @@ describe('SettingsSelect', () => {
     expect(view.queryByRole('listbox')).toBeNull();
   });
 
+  it('returns the focus from a list that closes as the menu is disabled, and leaves it elsewhere', async () => {
+    const view = pick();
+    const button = view.getByRole('button');
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getAllByRole('option')[0]));
+    await view.rerender({ disabled: true });
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(button);
+
+    await view.rerender({ disabled: false });
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getAllByRole('option')[0]));
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    await view.rerender({ disabled: true });
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
   it('opens its list above the button with `up`', async () => {
     const view = pick({ up: true });
     expect(view.container.querySelector('.pick')).toHaveClass('up');
@@ -562,12 +583,22 @@ describe('SettingsSegments', () => {
   });
 
   it('marks an option that needs a look with a dot and names it with the warning', () => {
-    const view = segments({ warnLabel: 'needs attention' });
-    const german = view.getByRole('radio', { name: 'German, needs attention' });
+    const view = segments({ warnLabel: 'text missing' });
+    const german = view.getByRole('radio', { name: 'German, text missing' });
     expect(german.querySelector('.dot')).toHaveAttribute('aria-hidden', 'true');
     const english = view.getByRole('radio', { name: 'English' });
     expect(english.querySelector('.dot')).toBeNull();
     expect(english).not.toHaveAttribute('aria-label');
+  });
+
+  it('names the dot itself where the page gives it no label, so it is never silent', () => {
+    const view = segments();
+    expect(view.getByRole('radio', { name: 'German, needs attention' }).querySelector('.dot')).not.toBeNull();
+    expect(view.getByRole('radio', { name: 'English' })).not.toHaveAttribute('aria-label');
+    view.unmount();
+
+    connectSettings({ lang: () => 'de' });
+    expect(segments().getByRole('radio', { name: 'German, braucht Aufmerksamkeit' })).toBeInTheDocument();
   });
 });
 

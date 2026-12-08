@@ -7,10 +7,17 @@
   `aria-disabled`, takes no click and no arrow key, and the group has no tab
   stop. An option that needs a look (`warn`: a language of the banner with a
   gap) carries a red dot after its label and is named with `warnLabel`
-  ("German, needs attention").
+  ("German, text missing") – without one with the package's "needs
+  attention", so the dot is never silent.
 -->
 <script lang="ts">
   import { radiogroup } from '../../actions/radiogroup.ts';
+  import { texts } from '../../i18n.ts';
+
+  const t = texts({
+    en: { warn: 'needs attention' },
+    de: { warn: 'braucht Aufmerksamkeit' },
+  });
 
   interface Option {
     value: string;
@@ -25,7 +32,7 @@
     value: string;
     wide?: boolean | undefined;
     disabled?: boolean | undefined;
-    /** What an option's dot means, read after its label ("needs attention"). */
+    /** What an option's dot means, read after its label; without it the dot reads as "needs attention". */
     warnLabel?: string | undefined;
     onchange: (value: string) => void;
   }
@@ -42,7 +49,7 @@
       role="radio"
       aria-checked={o.value === value}
       aria-disabled={disabled ? 'true' : undefined}
-      aria-label={o.warn && warnLabel ? `${o.label}, ${warnLabel}` : undefined}
+      aria-label={o.warn ? `${o.label}, ${warnLabel || t.warn()}` : undefined}
       tabindex={o.value === value && !disabled ? 0 : -1}
       onclick={() => {
         if (!disabled && o.value !== value) onchange(o.value);

@@ -1724,14 +1724,16 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `accent`), and the busy label falls back to "One moment …".
        `SettingsSegments`: `disabled` (no option takes the focus or a click)
        and `warn` per option, named by the group's `warnLabel` after the
-       option's label. `SettingsField`: `url`, `datetime-local` and
-       `multiline` (a textarea of three rows, its height adjustable; Enter
-       breaks the line, `onenter` stays with the single line).
-       `SettingsSelect`: `disabled`, `up`. `DirtyBar`: `pill` – the pencil
-       tile, the bar as wide as its content and centred 12 px above the lower
-       edge of what scrolls (a dock without height, so the component knows
-       nothing of the sidebar's width; it is rendered right after the page),
-       on the phone across the width, without the words. `toast-lift`:
+       option's label (without one by the package's "needs attention").
+       `SettingsField`: `url`, `datetime-local` and `multiline` (a textarea
+       of three rows, its height adjustable; Enter breaks the line,
+       `onenter` stays with the single line). `SettingsSelect`: `disabled`
+       (a list open then closes, the focus back on the button) and `up`.
+       `DirtyBar`: `pill` – the pencil tile, the bar as wide as its content
+       and centred 12 px above the lower edge of what scrolls (a dock
+       without height, so the component knows nothing of the sidebar's
+       width; it is rendered right after the page), on the phone across the
+       width, without the words. `toast-lift`:
        `bottomBar`, the attachment for any bar at the bottom (`unsavedBar`
        is the same one); the toast clears the highest of them. The bar's
        shadow is `--sh-toast` now (item 14.1, the same value). Left out:
