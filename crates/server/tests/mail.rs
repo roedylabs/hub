@@ -921,7 +921,7 @@ async fn invitations_without_system_mail_are_only_created_and_can_be_revoked() {
 /// answer is the invitation as sent, so that nobody sends the mail again.
 #[tokio::test]
 async fn a_resent_invitation_is_recorded_even_if_its_administrator_is_deleted_meanwhile() {
-    let env = env().await;
+    let (env, fake) = with_mail().await;
     let anna = env.add_user("anna@example.com", Role::Admin).await;
     env.add_user("eva@example.com", Role::Admin).await;
     let renamed = anna.clone();
@@ -934,9 +934,15 @@ async fn a_resent_invitation_is_recorded_even_if_its_administrator_is_deleted_me
     .await;
     let admin = env.session_for("anna@example.com").await;
     let eva = env.session_for("eva@example.com").await;
+    // The notices of the two sign-ins go out in the background: they are out
+    // before mails are held back, so that the one that waits below is the
+    // mail of "Resend" and nothing else.
+    mail(&fake, "anna@example.com", NEW_SIGN_IN).await;
+    mail(&fake, "eva@example.com", NEW_SIGN_IN).await;
 
-    // Created without a system mail ("Not sent"), so that the only mail is
+    // The first mail does not go out ("Not sent"): what is recorded below is
     // the one of "Resend".
+    fake.reject_mail_to(Some("jonas@example.com"));
     let reply = env
         .as_user(
             &admin,
@@ -951,9 +957,9 @@ async fn a_resent_invitation_is_recorded_even_if_its_administrator_is_deleted_me
         .as_str()
         .unwrap()
         .to_owned();
-    let fake = Server::start().await;
-    env.configure_mail(&fake.url, MAIL_USER, MAIL_PASSWORD)
-        .await;
+    let list = env.as_user(&admin, Method::GET, "/invites", None).await;
+    assert_eq!(list.json()["invites"][0]["mail_sent_at"], Value::Null);
+    fake.reject_mail_to(None);
 
     fake.hold_mail();
     let resend = format!("/invites/{id}/resend");
