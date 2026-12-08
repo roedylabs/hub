@@ -1,10 +1,12 @@
 <!--
-  The settings' sidebar on the desktop (canvas "Settings › Account"): "Back to
-  home" (the round arrow on the surface, as at the top of the
-  administration's sidebar), "Settings" in the serif, then the groups – each
-  a label in the serif and its settings as rows with a tile. The open setting
-  sits on the surface with its tile in the accent, tilted (`aria-current`);
-  hovering another tilts its tile.
+  The settings' sidebar on the desktop (canvas "Settings › Account"):
+  "Settings" in the serif, then the groups – each a label in the serif and its
+  settings as rows with a tile. The open setting sits on the surface with its
+  tile in the accent, tilted (`aria-current`); hovering another tilts its
+  tile. A row's hint (what needs a look, e.g. "Paused until 08:00") sits
+  under its label, in the error colour with a mark when it needs attention.
+  At the bottom "Back to home" as a real button: the secondary pill over the
+  bar's width with the arrow before the label; lifts on hover, presses in.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -22,10 +24,6 @@
 </script>
 
 <nav class="nav no-scrollbar" aria-label={label}>
-  <a class="back" href={homeHref} onclick={goHome}>
-    <span class="bico" aria-hidden="true"><Icon name="ti-arrow-left" /></span>
-    <span class="blbl">{backLabel}</span>
-  </a>
   <span class="title">{label}</span>
   {#each groups as group, gi (group.label)}
     <span class="glabel" class:first={gi === 0}>{group.label}</span>
@@ -39,11 +37,20 @@
           onclick={row.onclick}
         >
           <span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>
-          <span class="lbl">{row.label}</span>
+          <span class="text">
+            <span class="lbl">{row.label}</span>
+            {#if row.hint}<span class="hint" class:warn={row.warn}>{row.hint}</span>{/if}
+          </span>
+          {#if row.hint && row.warn}<span class="mark" aria-hidden="true"><Icon name="ti-alert-circle" /></span>{/if}
         </a>
       {/each}
     </div>
   {/each}
+  <span class="gap" aria-hidden="true"></span>
+  <a class="back" href={homeHref} onclick={goHome}>
+    <span class="bico" aria-hidden="true"><Icon name="ti-arrow-left" /></span>
+    <span class="blbl">{backLabel}</span>
+  </a>
 </nav>
 
 <style>
@@ -56,38 +63,45 @@
     overflow-y: auto;
   }
 
+  .gap {
+    flex: 0 0 16px;
+  }
+
   .back {
-    height: 50px;
+    height: 48px;
     flex-shrink: 0;
+    margin-top: auto;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 0 16px 0 8px;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 20px;
     border-radius: 9999px;
+    background: var(--surface);
+    box-shadow: var(--sh1);
     color: var(--fg);
-    font-size: 15px;
-    font-weight: 700;
+    font-size: 14.5px;
+    font-weight: 800;
     white-space: nowrap;
     overflow: hidden;
-    transition: background-color 220ms;
+    transition:
+      transform 220ms,
+      background-color 300ms;
   }
 
   .back:hover {
-    background: var(--hov);
     text-decoration: none;
+    transform: translateY(-2px);
+  }
+
+  .back:active {
+    transform: scale(0.98);
   }
 
   .bico {
-    width: 34px;
-    height: 34px;
+    display: inline-flex;
     flex-shrink: 0;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    background: var(--surface);
-    box-shadow: var(--sh1);
     font-size: 18px;
-    transition: background-color 300ms;
   }
 
   .blbl {
@@ -184,11 +198,38 @@
     transform: scale(0.985);
   }
 
-  .lbl {
+  .text {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .lbl {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .hint {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--mfg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hint.warn {
+    color: var(--errfg);
+  }
+
+  .mark {
+    display: grid;
+    flex-shrink: 0;
+    color: var(--errfg);
+    font-size: 19px;
   }
 </style>

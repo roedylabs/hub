@@ -1,6 +1,6 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
@@ -302,7 +302,12 @@ describe('root layout', () => {
 const heading = createRawSnippet(() => ({ render: () => '<h1>Page heading</h1>' }));
 
 /** The layout signed in as `role` at `path` (an account or administration page), once the page shows. */
-async function shellAt(path: string, role: 'admin' | 'user' = 'admin', phone = false) {
+async function shellAt(
+  path: string,
+  role: 'admin' | 'user' = 'admin',
+  phone = false,
+  more: Parameters<typeof mockApi>[0] = {},
+) {
   setPhone(phone);
   page.url = new URL(`http://localhost${path}`);
   const api = mockApi({
@@ -310,6 +315,7 @@ async function shellAt(path: string, role: 'admin' | 'user' = 'admin', phone = f
     'GET session': [{ body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role }) }],
     'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
     'PUT settings': [{ body: { version: 2, settings: { lang: 'en', mode: 'dark', accent: null } } }],
+    ...more,
   });
   vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
   const view = render(Layout, { children: heading });
@@ -346,6 +352,34 @@ describe('shell of settings and administration (desktop)', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Example Org' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
     await vi.waitFor(() => expect(document.title).toBe('Security · Settings · Example Org'));
+  });
+
+  it('shows on the sidebar what needs a look', async () => {
+    const { view } = await shellAt('/settings/profile', 'user', false, {
+      'GET auth/me': Array.from({ length: 3 }, () => ({
+        body: { mfa_enabled: false, mfa_required: true, recovery_unused: null },
+      })),
+    });
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    expect(await within(side).findByRole('link', { name: 'Security Second step required' })).toHaveAttribute(
+      'href',
+      '/settings/security',
+    );
+  });
+
+  it('drops the sidebar’s pause hint when the pause ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const until = new Date(Date.now() + 60_000).toISOString();
+    const { view } = await shellAt('/settings/profile', 'user', false, {
+      'GET settings': [
+        { body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null, pause_until: until } } },
+      ],
+    });
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    expect(await within(side).findByRole('link', { name: /^Notifications Paused until / })).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await within(side).findByRole('link', { name: 'Notifications' })).toBeInTheDocument();
   });
 
   it.each([

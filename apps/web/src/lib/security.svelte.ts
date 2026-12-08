@@ -44,6 +44,7 @@ import { qrSymbol, type QrSymbol } from '#lib/qr.ts';
 import type { LogEntry, LogResponse } from '#lib/own-log.svelte.ts';
 import { Passkeys, type PasskeyList } from '#lib/passkeys.svelte.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
+import { settingsFrame } from '#lib/settings-frame.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 export type ListStatus = 'loading' | 'ready' | 'failed';
@@ -511,12 +512,14 @@ export class SecurityPage {
     const seq = this.#enrollSeq;
     this.tBusy = true;
     try {
+      const user = session.user?.id;
       const res = await api<MfaOverview>('POST', 'auth/totp/devices/confirm', {
         id: enrollment.id,
         ...(name ? { name } : {}),
         password: this.tPw,
         code: this.tCode,
       });
+      this.#hintsChanged(user);
       if (this.#disposed) return;
       this.#applyMfa(res);
       const added = res.devices.find((d) => d.id === enrollment.id)?.name ?? name;
@@ -563,11 +566,13 @@ export class SecurityPage {
     this.tBusy = true;
     const appName = this.#codeAppName();
     try {
+      const user = session.user?.id;
       const res = await api<MfaOverview>('DELETE', `auth/totp/devices/${encodeURIComponent(id)}`, {
         password: this.tPw,
         code: this.tCode,
         ...this.#codeAppBody(),
       });
+      this.#hintsChanged(user);
       if (this.#disposed) return;
       this.#applyMfa(res);
       if (seq === this.#enrollSeq) this.cancelTotp();
@@ -655,11 +660,13 @@ export class SecurityPage {
     this.rcBusy = true;
     const appName = this.#codeAppName();
     try {
+      const user = session.user?.id;
       const res = await api<MfaOverview>('POST', 'auth/recovery-codes', {
         password: this.rcPw,
         code: this.rcCode,
         ...this.#codeAppBody(),
       });
+      this.#hintsChanged(user);
       if (this.#disposed) return;
       // Multi-factor was switched off in the meantime (another tab, or the last app removed here): the set was
       // generated before, its codes no longer work and the overview shown is newer.
@@ -807,6 +814,14 @@ export class SecurityPage {
     this.#changes++;
     this.devices = res.devices;
     this.recovery = res.recovery;
+  }
+
+  /**
+   * After a change of apps or codes the server confirmed: the settings' sidebar loads its hints again – also when
+   * this page was left in the meantime, as long as the same account is signed in.
+   */
+  #hintsChanged(user: string | undefined): void {
+    if (user && session.user?.id === user) void settingsFrame.load();
   }
 
   /** Multi-factor is off: the codes are dropped; changing the password no longer needs a code. */

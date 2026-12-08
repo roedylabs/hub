@@ -99,7 +99,8 @@
     type PanelPage,
     type SettingsNavValues,
   } from '#lib/settings-nav.ts';
-  import { settingsFrame, settingsGroups, settingsSubs } from '#lib/settings-frame.svelte.ts';
+  import { pausedUntil } from '#lib/notifications-page.svelte.ts';
+  import { settingsFrame, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
   // Registers what happens when the session ends in another tab or from outside.
   import '#lib/state/account.ts';
   import { push } from '#lib/push.svelte.ts';
@@ -370,11 +371,28 @@
     void session.user?.id;
     untrack(() => settingsFrame.reset());
   });
+  /** Now, for the lists' pause: fresh on every page and when a pause ends (as on the notifications page). */
+  let frameNow = $state(Date.now());
   // Multi-factor for the lists, fresh on every page of the settings and for another account.
   $effect(() => {
     void path;
     void session.user?.id;
-    if (settingsArea) untrack(() => void settingsFrame.load());
+    if (!settingsArea) return;
+    untrack(() => {
+      frameNow = Date.now();
+      void settingsFrame.load();
+    });
+  });
+  // A new pause: its text from the current day (e.g. "tomorrow" across midnight).
+  $effect(() => {
+    void prefs.values.pause_until;
+    untrack(() => (frameNow = Date.now()));
+  });
+  const pauseEnd = $derived(settingsArea ? pausedUntil(prefs.values.pause_until, frameNow) : null);
+  $effect(() => {
+    if (pauseEnd === null) return;
+    const timer = setTimeout(() => (frameNow = Date.now()), Math.min(pauseEnd - Date.now() + 50, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
   });
   const avatar = $derived(avatarColors(session.avatar.color, ui.dark));
   const subs = $derived(
@@ -385,15 +403,27 @@
           values: prefs.values,
           lang: prefs.lang,
           mfa: settingsFrame.mfa,
-          now: Date.now(),
+          now: frameNow,
         })
       : {},
+  );
+  const hints = $derived(
+    settingsArea
+      ? settingsHints({
+          values: prefs.values,
+          mfa: settingsFrame.mfa,
+          mfaRequired: settingsFrame.mfaRequired,
+          recoveryUnused: settingsFrame.recoveryUnused,
+          now: frameNow,
+        })
+      : undefined,
   );
   const groups = $derived(
     settingsGroups({
       path,
       list: panelList,
       subs,
+      hints,
       href: (route) => resolve(route as '/settings/profile'),
       open: (route) => go(resolve(route as '/settings/profile')),
     }),

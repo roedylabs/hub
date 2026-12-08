@@ -1,10 +1,11 @@
 // The settings' building blocks: keyboard and state details the pages rely on.
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import SettingsButton from './SettingsButton.svelte';
 import SettingsCode from './SettingsCode.svelte';
 import SettingsDialog from './SettingsDialog.svelte';
 import SettingsSelect from './SettingsSelect.svelte';
+import SettingsSidebar from './SettingsSidebar.svelte';
 
 describe('SettingsSelect', () => {
   it('goes from the list itself to the last option with ArrowUp and to the first with ArrowDown', async () => {
@@ -87,5 +88,50 @@ describe('SettingsCode', () => {
     await fireEvent.input(field, { target: { value: '12a' } });
     expect(oninput).toHaveBeenLastCalledWith('12');
     expect(field.value).toBe('12');
+  });
+});
+
+describe('SettingsSidebar', () => {
+  const row = (id: string, label: string, extra = {}) => ({
+    id,
+    label,
+    icon: 'ti-lock' as const,
+    href: `/settings/${id}`,
+    current: false,
+    ...extra,
+  });
+
+  it('reads a row’s hint with its label, marks a warning and ends with "Back to home"', async () => {
+    const goHome = vi.fn((event: MouseEvent) => event.preventDefault());
+    const view = render(SettingsSidebar, {
+      label: 'Settings',
+      backLabel: 'Back to home',
+      homeHref: '/',
+      goHome,
+      groups: [
+        {
+          label: 'Account',
+          rows: [
+            row('profile', 'Profile', { current: true }),
+            row('security', 'Security', { hint: 'Second step required', warn: true }),
+            row('notifications', 'Notifications', { hint: 'Bell off' }),
+          ],
+        },
+      ],
+    });
+    const nav = view.getByRole('navigation', { name: 'Settings' });
+    expect(within(nav).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page');
+    const security = within(nav).getByRole('link', { name: 'Security Second step required' });
+    expect(security.querySelector('.hint.warn')).not.toBeNull();
+    expect(security.querySelector('.mark')).toHaveAttribute('aria-hidden', 'true');
+    const notifications = within(nav).getByRole('link', { name: 'Notifications Bell off' });
+    expect(notifications.querySelector('.hint.warn')).toBeNull();
+    expect(notifications.querySelector('.mark')).toBeNull();
+    const links = within(nav).getAllByRole('link');
+    const back = links.at(-1)!;
+    expect(back).toHaveAccessibleName('Back to home');
+    expect(back).toHaveAttribute('href', '/');
+    await fireEvent.click(back);
+    expect(goHome).toHaveBeenCalledOnce();
   });
 });

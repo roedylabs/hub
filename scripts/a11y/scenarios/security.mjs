@@ -91,13 +91,20 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
       },
     ],
   };
+  const me = (mfa, required = false) => ({
+    password_changed_at: day(34),
+    mfa_enabled: mfa.devices.length > 0,
+    mfa_required: required,
+    recovery_unused: mfa.recovery?.unused ?? null,
+  });
   const api = (mfa, routes = {}, sessions = SESSIONS) =>
     mock({
       signedIn: true,
       routes: {
         'GET auth/totp/devices': { body: mfa },
         'GET auth/sessions': { body: { sessions } },
-        'GET auth/me': { body: { password_changed_at: day(34) } },
+        'GET auth/me': { body: me(mfa) },
+        'GET auth/passkeys': { body: { passkeys: [] } },
         'GET auth/log': { body: LOG },
         ...routes,
       },
@@ -134,6 +141,12 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
     { id: 'security', path, opts: api(MFA), prepare: loaded },
     { id: 'security without app', path, opts: api(NO_MFA), prepare: loaded },
     { id: 'security codes running low', path, opts: api(LOW), prepare: loaded },
+    {
+      id: 'security multi-factor required',
+      path,
+      opts: api(NO_MFA, { 'GET auth/me': { body: me(NO_MFA, true) } }),
+      prepare: loaded,
+    },
     {
       id: 'security password changed',
       path,

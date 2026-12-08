@@ -3,6 +3,7 @@ import { ui } from '@roedy/ui';
 import type { LogEntry } from '#lib/own-log.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
+import { settingsFrame } from '#lib/settings-frame.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { SecurityPage, securityDate, type ListedSession, type MfaOverview } from '#lib/security.svelte.ts';
 
@@ -664,6 +665,28 @@ describe('Recovery codes', () => {
     expect(ui.toast?.text).toBe('New recovery codes generated');
     expect([p.codes, p.recovery, p.rcForm, p.rcPw, p.codesNow]).toEqual([CODES, FRESH, false, '', true]);
     p.doneCodes();
+    expect(p.codes).toBeNull();
+  });
+
+  it('has the settings sidebar load its hints again after new codes', async () => {
+    const { p } = await opened({ 'POST auth/recovery-codes': [{ body: NEW_SET }] });
+    const reload = vi.spyOn(settingsFrame, 'load').mockResolvedValue();
+    onTestFinished(() => reload.mockRestore());
+    await p.regenerate();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('has the sidebar load its hints again also when the page was left before the answer', async () => {
+    let answer: (body: MfaOverview) => void = () => {};
+    const pending = new Promise<{ body: MfaOverview }>((resolve) => (answer = (body) => resolve({ body })));
+    const { p } = await opened({ 'POST auth/recovery-codes': [() => pending] });
+    const reload = vi.spyOn(settingsFrame, 'load').mockResolvedValue();
+    onTestFinished(() => reload.mockRestore());
+    const going = p.regenerate();
+    p.dispose();
+    answer(NEW_SET);
+    await going;
+    expect(reload).toHaveBeenCalledOnce();
     expect(p.codes).toBeNull();
   });
 

@@ -43,7 +43,7 @@ use crate::{
             audit_log::{self, Category, Entry},
             email_changes,
             events::Reason,
-            sessions, totp_devices,
+            recovery_codes, sessions, totp_devices,
             users::{self, Since},
         },
     },
@@ -372,7 +372,9 @@ pub async fn mfa_enabled(state: &AppState, user: &AuthUser) -> Result<bool, ApiE
 /// replaced) and `sole_admin` – the only active administrator, who cannot
 /// delete their account (`DELETE auth/me` would answer 409 `last_admin`);
 /// always `false` for users. `mfa_required`: the organization requires
-/// multi-factor authentication for this account (`auth::policy`). For administrators also
+/// multi-factor authentication for this account (`auth::policy`).
+/// `recovery_unused`: how many recovery codes are still unused, `null`
+/// without any (no authenticator app). For administrators also
 /// `system_mail_configured` (a sending account is stored).
 async fn me(
     State(state): State<AppState>,
@@ -390,6 +392,7 @@ async fn me(
         let id = &user.id;
         let mfa = totp_devices::has_confirmed(&tx, id)?;
         let mfa_required = policy::required_for(&tx, credentials.user.role)?;
+        let recovery_unused = recovery_codes::summary(&tx, id)?.map(|codes| codes.unused);
         let open = email_changes::open(&tx, id)?;
         let system_mail = admin.then(|| system_mail::is_configured(&tx)).transpose()?;
         let sole_admin = admin && users::sole_admin(&tx, id)?;
@@ -404,6 +407,7 @@ async fn me(
             credentials.password_changed_at,
             mfa,
             mfa_required,
+            recovery_unused,
             open,
             system_mail,
             sole_admin,
@@ -412,12 +416,23 @@ async fn me(
         )))
     })
     .await?;
-    let (user, changed_at, mfa, mfa_required, open, system_mail, sole_admin, avatar, created_at) =
-        snapshot.ok_or(ApiError::Unauthorized)?;
+    let (
+        user,
+        changed_at,
+        mfa,
+        mfa_required,
+        recovery_unused,
+        open,
+        system_mail,
+        sole_admin,
+        avatar,
+        created_at,
+    ) = snapshot.ok_or(ApiError::Unauthorized)?;
     let mut body = user_json(&user);
     body["avatar"] = super::avatar::avatar_json(&user.id, &avatar);
     body["mfa_enabled"] = mfa.into();
     body["mfa_required"] = mfa_required.into();
+    body["recovery_unused"] = recovery_unused.into();
     body["password_changed_at"] = changed_at.into();
     body["email_change"] = open.as_ref().map_or(Value::Null, open_json);
     body["sole_admin"] = sole_admin.into();
