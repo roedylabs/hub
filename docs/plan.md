@@ -1572,7 +1572,8 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 - **State by state.** For every state of the board: desktop and phone, light
   and dark, English and German, and "No connection" where the board has it. A
   state is done when a test shows it: `page.test.ts` or a component test,
-  `a11y.test.ts`, and a Chromium scenario in `scripts/a11y/scenarios`.
+  `a11y.test.ts`, and a Chromium scenario of `scripts/a11y` (a file in
+  `scenarios`, or `audit.mjs` itself for the guest and error pages).
 - **Texts.** The canvas' wording is the wording, in `en.json` and `de.json`
   (or the `texts()` tables of `@roedy/ui`). A text that changes keeps its
   key; what a PR takes off a page it takes out of the messages and the tests
@@ -1604,14 +1605,18 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 | Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | `ErrorView` of `@roedy/ui` is a plain centred page; the canvas draws the sign-in's card for every error and its own offline page that retries by itself. | 18 |
 | The canvas' design system snapshot (`ds/roedy`, synced on 2026-11-05) | `@roedy/tokens` differs in `--dim` (both themes) and the dark `--pop`; the snapshot names layout values the package does not have. | 14.1 |
 
-No Chromium scenarios exist for the guest pages and the error pages
-(`scripts/a11y/scenarios` covers the home page, the settings and the
-administration); items 17.3, 17.4 and 18.1 add them.
+The Chromium scenarios of the home page, the settings and the administration
+are files in `scripts/a11y/scenarios`; those of the guest and error pages
+(setup, sign-in, password reset, invitation, the gateway's errors, not found,
+offline) are defined in `scripts/a11y/audit.mjs` itself and cover the main
+states. Items 17.3, 17.4, 18.1 and 18.2 extend these to every state of their
+boards – or move them into `scenarios` – instead of writing a second set.
 
 ### 10.3 Open questions
 
-What the canvas does not decide. Each has a proposal; the session of the item
-named asks before it builds that part and records the answer here.
+What the canvas does not decide, and two points of security in what it does
+(21, 22). Each has a proposal; the session of the item named asks before it
+builds that part and records the answer here.
 
 | # | Question | Proposal | Item |
 |---|---|---|---|
@@ -1635,6 +1640,8 @@ named asks before it builds that part and records the answer here.
 | 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | The settings' words. | 15.1 |
 | 19 | Do `SettingsNav` and `ConfirmDialog` stay exported by `@roedy/ui` once the hub no longer uses them? | Yes, until the new Mail has moved to the settings' frame. | 20.1 |
 | 20 | Home: "Needs your attention", "What's new", "At a glance" and the "Add app" tile are switched off on the canvas. | They stay out; "At a glance" would need a contract addition and becomes an open point of § 7. | 19.1 |
+| 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | The maintainer decides. Suggested: as drawn, but the address counts as unconfirmed – Profile asks to confirm it once system mail is set up, and no reset link goes to it before. | 14.4 |
+| 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | The maintainer decides. Suggested: ask for the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -1695,15 +1702,19 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        whether system mail is set up, `GET auth/me` says it to every account
        (to administrators only today), and a new address applies at once
        after the password (and the code) instead of failing with
-       `mail_failed`. Web: Password reset – "Password reset by email isn't
-       set up. Ask your administrator for a reset link.", "Send link"
-       disabled (`passwort-vergessen`, "Without system email"); the answer of
+       `mail_failed` – nobody has shown that the address is theirs then, so
+       question 21 is answered before this part is built. Web: Password
+       reset – "Password reset by email isn't set up. Ask your administrator
+       for a reset link.", "Send link" disabled (`passwort-vergessen`,
+       "Without system email"); the answer of
        an expired invitation (`einladung-abgelaufen`, same state); Settings ›
        Profile – the address changes at once (`konto-profil`); Settings ›
        Notifications – the email channel says so, its test is disabled
        (`konto-benachrichtigungen`).
        *Tests:* the handlers', and a page test and scenario state for each of
        the four. *Files:* about 20–25; server and web as two PRs if it grows.
+       *Needs:* 15.3 (the text sends people to their administrator, who
+       needs the password link in the administration by then).
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
     page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
     `SettingsRow` with the cards in the canvas' columns and order (the phone:
@@ -1901,8 +1912,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
         paired app: the installed version, a chip, "Release notes" while an
         update is out, otherwise a link to the releases), How to update
         (only with an update and while the check is on: four numbered steps
-        – back up first with "To Maintenance", read the release notes,
-        `docker compose pull`, `docker compose up -d`, each command with
+        – back up first with "To Maintenance"; read the release notes and
+        raise `ROEDY_IMAGE_TAG` in `.env` if needed, as in `docs/ops.md`;
+        `docker compose pull`; `docker compose up -d`, each command with
         Copy and a toast – and a foot note). Main action "Check now", only
         while the check is on. 14 new texts, checked against `docs/ops.md`
         (commands, variable names) before they go in; question 12.
@@ -1969,7 +1981,8 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
     5. [ ] **Access tokens** (server) – a table for them in `0001_init.sql`
        (account, name, the token's hash, created, expiry after 90 days,
        last used); list, create and revoke under `auth/tokens`; creating
-       asks for the current password (no code) and answers the token once
+       asks for the current password – and, per question 22, the code of
+       an account with an authenticator app – and answers the token once
        (`rh_pat_…`); a request with `Authorization: Bearer` counts as the
        account within the reach question 2 decides; the tokens of a
        suspended or removed account stop; audit entries and the own log's
@@ -1980,9 +1993,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
     6. [ ] **Access tokens** (web) – Settings › Security, the last card on
        the right (`konto-sicherheit`: "New access token"): a tile per token
        (name, created, expires, last used; Revoke confirms inside the tile),
-       the tile that adds one (name and current password), the new token
-       shown once with Copy; the Log names the new events. 22 new texts. The
-       passkey states get the scenarios they lack.
+       the tile that adds one (name and current password; the code per
+       question 22), the new token shown once with Copy; the Log names the
+       new events. 22 new texts. The passkey states get the scenarios they
+       lack.
        *Files:* about 7–10. *Needs:* 16.5, 14.3.
     7. [ ] **Download your data** (server) – an export per account: request,
        its state (none, being prepared, ready until), cancel, download,
@@ -2036,7 +2050,8 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        (Normal, Caps Lock, Mismatch, Saving, Server error, Locked),
        `passwort-geaendert`, `passwort-link-ungueltig`. What differs is
        fixed (known: "Please check the email address."), every state
-       without a test gets one, and the two areas get their scenario files.
+       without a test gets one, and the sign-in's and the password reset's
+       scenarios in `scripts/a11y/audit.mjs` grow to every state.
        *Files:* up to 25. *Needs:* 14.4, 17.1.
     4. [ ] **Setup and invitation, state by state** – `einrichtung-1`
        (Normal, Invalid token, Token locked, Checking, Token accepted,
@@ -2052,8 +2067,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `einladung-abgelaufen` (Normal, Sending, Locked, Server error,
        Without system email, Invalid link), `einladung-ladefehler` (Normal,
        Checking). What differs is fixed (known: "The passwords match"),
-       every state without a test gets one, and the two areas get their
-       scenario files.
+       every state without a test gets one, and the setup's and the
+       invitation's scenarios in `scripts/a11y/audit.mjs` grow to every
+       state.
        *Files:* up to 25. *Needs:* 14.4, 17.2, 17.3 (shared components).
 18. [ ] **Error pages** – canvas page "Error pages", one PR each:
     1. [ ] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
@@ -2076,7 +2092,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        a bar at the bottom; no buttons for language and theme. The gateway
        and the contract (§ 12) stay as they are: the page still reads
        `<meta name="roedy-error">`.
-       *Tests:* `ErrorView.test.ts`, `error.test.ts`, a11y, a scenario file.
+       *Tests:* `ErrorView.test.ts`, `error.test.ts`, a11y, and the
+       gateway's and not-found scenarios of `scripts/a11y/audit.mjs` for
+       every state.
        *Files:* about 12–18.
     2. [ ] **Offline page** – `fehler-offline` ("Waiting", "Checking"): the
        kicker "Offline", the scene (device, broken line, server), the
@@ -2085,8 +2103,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        event; an attempt loads the session again and shows "Checking" for
        about a second, a failed one shakes the card; no "Go to overview",
        no line that nothing is lost.
-       *Tests:* the timing with fake timers, the page's, a11y, scenario
-       states. *Files:* about 6–10. *Needs:* 18.1.
+       *Tests:* the timing with fake timers, the page's, a11y, the offline
+       scenario of `scripts/a11y/audit.mjs` for both states.
+       *Files:* about 6–10. *Needs:* 18.1.
 19. [ ] **Home** – one PR:
     1. [ ] **Home page, state by state** – `startseite` (Normal, Loading, No
        apps, No access, Load error; opened: search, notifications, account
@@ -2115,9 +2134,9 @@ row is one session per track. Within a track the order may change where the
 |---|---|---|
 | 1 | 14.2 `@roedy/ui`: frame pieces | 14.1 Tokens, then 15.2 Password link (server) |
 | 2 | 14.3 `@roedy/ui`: new pieces | 17.1 Suspended account |
-| 3 | 15.1 Into the settings' frame | 14.4 Without system email |
-| 4 | 15.3 A person's page | 17.2 Multi-factor in the invitation |
-| 5 | 15.4 Users | 18.1 Error pages |
+| 3 | 15.1 Into the settings' frame | 17.2 Multi-factor in the invitation |
+| 4 | 15.3 A person's page | 18.1 Error pages |
+| 5 | 15.4 Users | 14.4 Without system email |
 | 6 | 15.5 Apps | 18.2 Offline page |
 | 7 | 15.6 An app's page | 16.5 Access tokens (server) |
 | 8 | 15.7 Organization | 16.7 Download your data (server) |
@@ -2132,8 +2151,8 @@ row is one session per track. Within a track the order may change where the
 | 17 | 20.1 Clean-up | – |
 
 The two layout changes of track B (16.1, and 18.1 where the hub's
-maintenance page sits in the layout) start only after 15.1 is merged, which
-the table respects.
+maintenance page sits in the layout) start only after 15.1 is merged, and
+14.4 only after 15.3; the table respects both.
 
 ### 10.6 Not part of the alignment
 
