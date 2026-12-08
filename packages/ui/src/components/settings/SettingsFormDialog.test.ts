@@ -1,0 +1,226 @@
+// The form dialog of the settings: a modal on the desktop, a sheet on the phone; head and buttons around a form.
+import { fireEvent, render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connectSettings } from '../../settings.svelte.ts';
+import { violations } from '../../testing/axe.ts';
+import SettingsFormDialog from './SettingsFormDialog.svelte';
+
+afterEach(() => connectSettings({}));
+
+const form = createRawSnippet(() => ({
+  render: () => '<div><label for="fm-name">Name</label><input id="fm-name" type="text" /></div>',
+}));
+
+const invite = (extra = {}) =>
+  render(SettingsFormDialog, {
+    icon: 'ti-user-plus',
+    title: 'Invite people',
+    text: 'They get an email with a link to set up their account.',
+    ok: 'Send invitations',
+    okIcon: 'ti-send',
+    onconfirm: vi.fn(),
+    oncancel: vi.fn(),
+    isMobile: false,
+    children: form,
+    ...extra,
+  });
+
+describe('SettingsFormDialog', () => {
+  it('is a modal dialog named by its title and described by its lead, with the form inside', () => {
+    const view = invite();
+    const dialog = view.getByRole('dialog', { name: 'Invite people' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAccessibleDescription('They get an email with a link to set up their account.');
+    expect(view.getByRole('heading', { level: 2, name: 'Invite people' })).toBeInTheDocument();
+    expect(view.getByLabelText('Name')).toBeInTheDocument();
+    expect(view.container.querySelector('.body .form')).toContainElement(view.getByLabelText('Name'));
+  });
+
+  it('has Close and Cancel before the action on the desktop, and no grab handle', () => {
+    const view = invite();
+    expect(view.container.querySelector('.layer')).not.toHaveClass('mob');
+    expect(view.container.querySelector('.grab')).toBeNull();
+    expect(view.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    const buttons = [...view.container.querySelectorAll('.foot button')].map((b) => b.textContent.trim());
+    expect(buttons).toEqual(['Cancel', 'Send invitations']);
+    expect(view.getByRole('button', { name: 'Send invitations' })).toHaveClass('primary');
+  });
+
+  it('is a sheet with a grab handle on the phone: no Close, the action above Cancel', () => {
+    const view = invite({ isMobile: true });
+    expect(view.container.querySelector('.layer')).toHaveClass('mob');
+    expect(view.container.querySelector('.grab')).toBeInTheDocument();
+    expect(view.queryByRole('button', { name: 'Close' })).toBeNull();
+    const buttons = [...view.container.querySelectorAll('.foot button')].map((b) => b.textContent.trim());
+    expect(buttons).toEqual(['Send invitations', 'Cancel']);
+  });
+
+  it('leaves the action alone for a result', () => {
+    const view = invite({ single: true, ok: 'Done', okIcon: 'ti-check' });
+    expect(view.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(view.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+  });
+
+  it('starts with the focus on Cancel, on the only button, or on the field the page names', async () => {
+    const view = invite();
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'Cancel' })));
+    view.unmount();
+
+    const result = invite({ single: true, ok: 'Done' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(result.getByRole('button', { name: 'Done' })));
+    result.unmount();
+
+    const named = invite({ focus: 'fm-name' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(named.getByLabelText('Name')));
+  });
+
+  it('keeps the focus inside and returns it to what opened the dialog', async () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const view = invite();
+    const cancel = view.getByRole('button', { name: 'Cancel' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
+
+    const ok = view.getByRole('button', { name: 'Send invitations' });
+    ok.focus();
+    await fireEvent.keyDown(ok, { key: 'Tab' });
+    expect(document.activeElement).toBe(view.getByRole('button', { name: 'Close' }));
+    await fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(ok);
+
+    view.unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('closes with Close, Cancel, Escape and the backdrop', async () => {
+    const oncancel = vi.fn();
+    const view = invite({ oncancel });
+    await fireEvent.click(view.getByRole('button', { name: 'Close' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.keyDown(view.getByLabelText('Name'), { key: 'Escape' });
+    await fireEvent.click(view.container.querySelector('.scrim')!);
+    expect(oncancel).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps Escape to itself', async () => {
+    const outer = vi.fn();
+    const view = invite();
+    document.body.addEventListener('keydown', outer);
+    await fireEvent.keyDown(view.getByRole('dialog'), { key: 'Escape' });
+    expect(outer).not.toHaveBeenCalled();
+    await fireEvent.keyDown(view.getByRole('dialog'), { key: 'Enter' });
+    expect(outer).toHaveBeenCalledOnce();
+    document.body.removeEventListener('keydown', outer);
+  });
+
+  it('sends with the action, not while it waits', async () => {
+    const onconfirm = vi.fn();
+    const view = invite({ onconfirm, disabled: true });
+    const ok = view.getByRole('button', { name: 'Send invitations' });
+    expect(ok).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(ok);
+    expect(onconfirm).not.toHaveBeenCalled();
+
+    await view.rerender({ disabled: false });
+    expect(ok).not.toHaveAttribute('aria-disabled');
+    await fireEvent.click(ok);
+    expect(onconfirm).toHaveBeenCalledOnce();
+  });
+
+  it('shows what runs and can still be closed meanwhile', async () => {
+    const onconfirm = vi.fn();
+    const oncancel = vi.fn();
+    const view = invite({ busy: true, busyLabel: 'Sending …', onconfirm, oncancel });
+    const ok = view.getByRole('button', { name: 'Sending …' });
+    expect(ok).toHaveAttribute('aria-busy', 'true');
+    await fireEvent.click(ok);
+    expect(onconfirm).not.toHaveBeenCalled();
+
+    const cancel = view.getByRole('button', { name: 'Cancel' });
+    expect(cancel).not.toHaveAttribute('aria-disabled');
+    await fireEvent.click(cancel);
+    await fireEvent.keyDown(view.getByRole('dialog'), { key: 'Escape' });
+    await fireEvent.click(view.getByRole('button', { name: 'Close' }));
+    await fireEvent.click(view.container.querySelector('.scrim')!);
+    expect(oncancel).toHaveBeenCalledTimes(4);
+  });
+
+  it('says "One moment …" while the action runs unless the page names it, and speaks German', () => {
+    const view = invite({ busy: true });
+    expect(view.getByRole('button', { name: 'One moment …' })).toBeInTheDocument();
+    view.unmount();
+
+    connectSettings({ lang: () => 'de' });
+    const german = invite({ busy: true });
+    expect(german.getByRole('button', { name: 'Einen Moment …' })).toBeInTheDocument();
+    expect(german.getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
+    expect(german.getByRole('button', { name: 'Schließen' })).toBeInTheDocument();
+  });
+
+  it('draws the tile in the accent unless the page gives its colours', async () => {
+    const view = invite();
+    const tile = view.container.querySelector<HTMLElement>('.tile')!;
+    expect(tile).toHaveAttribute('aria-hidden', 'true');
+    expect(tile.style.background).toBe('');
+    await view.rerender({ tile: { bg: 'var(--honey)', fg: 'var(--honey-ink)' } });
+    expect(tile.style.background).toBe('var(--honey)');
+    expect(tile.style.color).toBe('var(--honey-ink)');
+  });
+
+  it('writes the buttons in 15 px, 46 px high on the desktop and 52 px on the phone', async () => {
+    const view = invite();
+    const ok = view.getByRole('button', { name: 'Send invitations' });
+    expect(ok.style.fontSize).toBe('15px');
+    expect(ok.style.height).toBe('46px');
+    await view.rerender({ isMobile: true });
+    expect(view.getByRole('button', { name: 'Send invitations' }).style.height).toBe('52px');
+    expect(view.getByRole('button', { name: 'Cancel' }).style.height).toBe('52px');
+  });
+
+  it('lets the body scroll only when the form does not fit (the phone always can)', async () => {
+    const sizes = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        #run: () => void;
+        constructor(run: () => void) {
+          this.#run = run;
+        }
+        observe(el: Element) {
+          sizes.set(el, this.#run);
+        }
+        disconnect() {
+          sizes.clear();
+        }
+      },
+    );
+    try {
+      const view = invite();
+      const body = view.container.querySelector<HTMLElement>('.body')!;
+      const inner = view.container.querySelector<HTMLElement>('.form')!;
+      expect(body).not.toHaveClass('tight');
+      expect(sizes.has(body) && sizes.has(inner)).toBe(true);
+
+      Object.defineProperty(inner, 'offsetHeight', { value: 900, configurable: true });
+      Object.defineProperty(body, 'clientHeight', { value: 400, configurable: true });
+      sizes.get(body)!();
+      await vi.waitFor(() => expect(body).toHaveClass('tight'));
+
+      Object.defineProperty(body, 'clientHeight', { value: 1000, configurable: true });
+      sizes.get(body)!();
+      await vi.waitFor(() => expect(body).not.toHaveClass('tight'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  for (const isMobile of [false, true]) {
+    it(`has no axe violations (${isMobile ? 'phone' : 'desktop'})`, async () => {
+      expect(await violations(invite({ isMobile }))).toEqual([]);
+      expect(await violations(invite({ isMobile, single: true, ok: 'Done', busy: true }))).toEqual([]);
+    });
+  }
+});

@@ -75,6 +75,49 @@ export type SettingsBottomBar = 'unsaved' | 'selection';
 /** Tone of a confirmation (`SettingsDialog`): danger, or the accent for what is not dangerous. */
 export type SettingsDialogTone = 'danger' | 'accent';
 
+/**
+ * A row as one option of its card's radio group (`SettingsRow` in a `SettingsCard` with `radio`; canvas
+ * "Administration", a person's role): the whole row picks it, a round mark at its end shows the choice.
+ */
+export interface SettingsRadio {
+  checked: boolean;
+  /** Locked (the own role): it cannot be picked and does not light up; the other options are dimmed. */
+  disabled?: boolean;
+  /** ID of the option, for moving the focus back to it (after a confirmation it opened). */
+  id?: string;
+  /** Picking asks first (a confirmation): the arrow keys only move the focus to it. */
+  opensDialog?: boolean;
+  /** Picked while not chosen and not locked. */
+  onpick: () => void;
+}
+
+/** A filter chip with its count (`SettingsFilterChips`). */
+export interface SettingsFilterChip<T extends string = string> {
+  value: T;
+  label: string;
+  icon: IconName;
+  /** How many entries it holds. */
+  count: number;
+  /** The count for screen readers ("3 entries"); it follows the label. */
+  countLabel: string;
+}
+
+/** Colour of the unused recovery codes' slots (`SettingsCodeSlots`): the sky of Settings › Security, or the accent. */
+export type SettingsSlotsTone = 'sky' | 'accent';
+
+/** What can be done with a selection (`SettingsSelectionBar`). */
+export interface SettingsSelectionAction {
+  icon: IconName;
+  label: string;
+  /** The phone's shorter label under the icon; the full one stays in the button's name. */
+  short?: string;
+  id?: string;
+  /** What the action opens above the bar (`above`), with whether it is open. */
+  popup?: 'listbox' | 'menu';
+  expanded?: boolean;
+  onclick: (event: MouseEvent) => void;
+}
+
 /** Column of a card on the desktop: left, right, or the whole width (top or bottom). */
 export type SettingsColumn = 'L' | 'R' | 'full';
 

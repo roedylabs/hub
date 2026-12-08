@@ -1371,7 +1371,6 @@
   "log_none_text": "Zu diesen Filtern gibt es in den letzten 90 Tagen nichts.",
   "log_n1": "1 Eintrag",
   "log_nn": "{n} Einträge",
-  "log_chip_label": "{label}, {count}",
   "log_help_title": "Kommt Ihnen etwas fremd vor?",
   "log_help_desc": "So sichern Sie Ihr Konto in wenigen Schritten.",
   "log_help_pw": "Passwort ändern",

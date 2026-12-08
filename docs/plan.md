@@ -1637,7 +1637,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 14 | The "Search" badge of an entry on the app's page is not drawn. | Keep it as a chip of the entry's row. | 15.6 |
 | 15 | "Filter" (the audit log's card on the canvas) or "Filters" (the own log's card). | Each as on its board. | 15.13 |
 | 16 | The sample for the internal address is `http://roedy-webmail:8080` on the canvas, `roedy-mail` in the app. | The canvas' sample once the image's name is settled (§ 9.3). | 15.5 |
-| 17 | Where do the new shared pieces live? | Radio row, form dialog, selection bar, filter chips and recovery-code slots in `@roedy/ui`; address input, pairing code, icon grid and the previews in `apps/web`. | 14.3 |
+| 17 | Where do the new shared pieces live? | **Answered on 2026-12-08:** as proposed – radio row, form dialog, selection bar, filter chips and recovery-code slots in `@roedy/ui`; address input, pairing code, icon grid and the previews in `apps/web`. | 14.3 |
 | 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | The settings' words. | 15.1 |
 | 19 | Do `SettingsNav` and `ConfirmDialog` stay exported by `@roedy/ui` once the hub no longer uses them? | Yes, until the new Mail has moved to the settings' frame. | 20.1 |
 | 20 | Home: "Needs your attention", "What's new", "At a glance" and the "Add app" tile are switched off on the canvas. | They stay out; "At a glance" would need a contract addition and becomes an open point of § 7. | 19.1 |
@@ -1740,7 +1740,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        nothing of the item. Not here, as outside the item: a row dimmed
        while its segments are disabled (`SettingsRow`) comes with the page
        that draws it.
-    3. [ ] **`@roedy/ui`: new pieces** (question 17) – the radio row (the
+    3. [x] **`@roedy/ui`: new pieces** (question 17) – the radio row (the
        whole row picks, a round mark on the right, the tilted accent tile
        while chosen, `radiogroup` on the card's box, disabled); the form
        dialog (a modal on the desktop, a bottom sheet with a grabber on the
@@ -1753,6 +1753,45 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        slots, moved out of Settings › Security. The Log's route gets the
        `page.test.ts` and `a11y.test.ts` it lacks.
        *Files:* about 20–25. *Needs:* 14.2.
+       Done: question 17 put the five pieces into `@roedy/ui` as proposed.
+       The radio row is `SettingsRow` with `radio` (`SettingsRadio`: checked,
+       disabled, an id, `opensDialog`, `onpick`) in a `SettingsCard` with
+       `radio`, whose box becomes the radio group named by the card's title:
+       one tab stop, the arrow keys move and pick – or only move
+       (`{ select: false }`) where a pick does more than set a value; a
+       locked option neither picks nor lights up, and the ones not chosen
+       are dimmed. `SettingsFormDialog`: the modal of 600 px on the desktop
+       with Close, the sheet with its grabber on the phone; the tile (the
+       accent, or the page's colours), title and lead; the form as its
+       children in a body that scrolls on the phone and, on the desktop,
+       only when the form does not fit – as long as it fits it stays open at
+       its edges, so a menu can reach over them; Cancel before the action
+       (the phone: the action on top), or the action alone (`single`);
+       `focus` names the field that takes the focus, and `focustrap` keeps
+       and returns it. As on the canvas, Close, Cancel, Escape and the
+       backdrop close it while the action runs too (asked on 2026-12-08;
+       `SettingsDialog` waits). Its buttons are 15 px (`SettingsButton`'s
+       new `fontSize`). `SettingsSelectionBar`: a toolbar in the ink with
+       the count as a status and "Clear selection", the actions
+       (`SettingsSelectionAction`: icon, label, the phone's shorter label
+       under the icon – the button's name keeps the full one and always
+       holds what the button shows, "Apps: App access" –, what it opens and
+       whether that is open), `above` for a list over the bar, Escape in
+       the bar clears unless such a list is open; it docks like `DirtyBar`'s
+       pill and registers with `bottomBar`, so toasts move up. `SettingsFilterChips` (check boxes named
+       "‹label›, ‹count›", "All" first) and `SettingsCodeSlots` (the sky of
+       Security, or the accent of a person's page; red below three) moved
+       out of Settings › Log and Settings › Security, which look and behave
+       as before; `log_chip_label` left the messages. The Log got its
+       `page.test.ts` and `a11y.test.ts`. What is new uses the tokens for
+       layers, radii, shadows and easings where one exists. Left out:
+       nothing of the item. Not here, as other items' parts: the forms'
+       content and the list of roles above the bar (15.4), and the users'
+       status filter – one of four, a radio group of slightly larger chips,
+       not these filter chips (15.4). Without a token, so written as
+       numbers: the layer of a bar over a page (45, between header and
+       popovers, as `DirtyBar`), the phone bar's radius of 28 px, the
+       tiles' 18 and 11 px.
     4. [ ] **Without system email** – the states the canvas draws for a hub
        without system mail, server and web. Server: `GET public/config` says
        whether system mail is set up, `GET auth/me` says it to every account

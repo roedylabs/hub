@@ -4,13 +4,16 @@ import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import { settingsPairs, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
+import { violations } from '../../testing/axe.ts';
 import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
+import SettingsCard from './SettingsCard.svelte';
 import SettingsCode from './SettingsCode.svelte';
 import SettingsDialog from './SettingsDialog.svelte';
 import SettingsField from './SettingsField.svelte';
 import SettingsIndex from './SettingsIndex.svelte';
 import SettingsPage from './SettingsPage.svelte';
+import SettingsRow from './SettingsRow.svelte';
 import SettingsSegments from './SettingsSegments.svelte';
 import SettingsSelect from './SettingsSelect.svelte';
 import SettingsSidebar from './SettingsSidebar.svelte';
@@ -223,6 +226,16 @@ describe('SettingsButton', () => {
     const usual = render(SettingsButton, { label: 'Invite' }).getByRole('button', { name: 'Invite' });
     expect(usual).not.toHaveClass('main');
     expect(usual).toHaveInlineStyle({ height: '42px' });
+  });
+
+  it('writes its text in the size it is given, a link too, and in its own otherwise', () => {
+    const view = render(SettingsButton, { label: 'Send', fontSize: 15 });
+    expect(view.getByRole('button', { name: 'Send' }).style.fontSize).toBe('15px');
+    view.unmount();
+    const link = render(SettingsButton, { label: 'Open', href: '/x', fontSize: 15 });
+    expect(link.getByRole('link', { name: 'Open' }).style.fontSize).toBe('15px');
+    link.unmount();
+    expect(render(SettingsButton, { label: 'Send' }).getByRole('button', { name: 'Send' }).style.fontSize).toBe('');
   });
 });
 
@@ -674,5 +687,177 @@ describe('SettingsField', () => {
   it('takes the focus as a text area too', () => {
     const view = field({ label: 'Notice', multiline: true, focus: true });
     expect(document.activeElement).toBe(view.getByLabelText('Notice'));
+  });
+});
+
+describe('SettingsRow as a radio option', () => {
+  const role = (radio: Record<string, unknown> | null, extra = {}) =>
+    render(SettingsRow, {
+      id: 'role-admin',
+      label: 'Administrator',
+      desc: 'Manages people, apps and the organization.',
+      tile: { icon: 'ti-crown' },
+      isMobile: false,
+      radio: radio && { checked: false, onpick: vi.fn(), ...radio },
+      ...extra,
+    });
+  const tile = (view: ReturnType<typeof role>) => view.container.querySelector<HTMLElement>('.tile')!;
+
+  it('is a plain row without `radio`', () => {
+    const view = role(null);
+    expect(view.queryByRole('radio')).toBeNull();
+    expect(view.container.querySelector('.mark')).toBeNull();
+    expect(view.container.querySelector('.row')).not.toHaveClass('radio');
+    expect(view.container.querySelector('.row')).not.toHaveClass('nav');
+  });
+
+  it('is one radio over the whole row, named by the label and described by the description', () => {
+    const view = role({ id: 'role-r-admin' });
+    const radio = view.getByRole('radio', { name: 'Administrator' });
+    expect(radio).toHaveClass('hit');
+    expect(radio).toHaveAttribute('id', 'role-r-admin');
+    expect(radio).toHaveAccessibleDescription('Manages people, apps and the organization.');
+    expect(radio).not.toBeChecked();
+    expect(radio).not.toHaveAttribute('aria-disabled');
+    expect(radio).not.toHaveAttribute('data-opens-dialog');
+    expect(view.container.querySelector('.row')).toHaveClass('radio', 'nav');
+  });
+
+  it('names no description where the row has none', () => {
+    const view = role({}, { desc: undefined });
+    expect(view.getByRole('radio', { name: 'Administrator' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('shows the choice with the mark at its end and the tilted accent tile', async () => {
+    const view = role({});
+    const mark = view.container.querySelector('.main > .mark')!;
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(mark).not.toHaveClass('on');
+    expect(tile(view).style.background).toBe('var(--surface)');
+    expect(tile(view).style.transform).toBe('rotate(0deg)');
+
+    await view.rerender({ radio: { checked: true, onpick: vi.fn() } });
+    expect(view.getByRole('radio')).toBeChecked();
+    expect(mark).toHaveClass('on');
+    expect(tile(view).style.background).toBe('var(--acc)');
+    expect(tile(view).style.color).toBe('var(--accink)');
+    expect(tile(view).style.boxShadow).toBe('var(--sh-edge)');
+    expect(tile(view).style.transform).toBe('rotate(-6deg)');
+  });
+
+  it('keeps a tile colour the page sets', () => {
+    const view = role({ checked: true }, { tile: { icon: 'ti-crown', bg: 'var(--honey)', rotate: 0 } });
+    expect(tile(view).style.background).toBe('var(--honey)');
+    expect(tile(view).style.transform).toBe('rotate(0deg)');
+  });
+
+  it('picks with a click anywhere on the row, but not what is chosen already', async () => {
+    const onpick = vi.fn();
+    const view = role({ onpick });
+    await fireEvent.click(view.getByRole('radio'));
+    expect(onpick).toHaveBeenCalledOnce();
+    await view.rerender({ radio: { checked: true, onpick } });
+    await fireEvent.click(view.getByRole('radio'));
+    expect(onpick).toHaveBeenCalledOnce();
+  });
+
+  it('is locked while disabled: no pick, no hover, and dimmed unless it is the choice', async () => {
+    const onpick = vi.fn();
+    const view = role({ disabled: true, onpick });
+    const row = view.container.querySelector('.row')!;
+    const radio = view.getByRole('radio');
+    expect(radio).toHaveAttribute('aria-disabled', 'true');
+    expect(radio).not.toBeDisabled();
+    expect(row).toHaveClass('locked', 'dim');
+    await fireEvent.click(radio);
+    expect(onpick).not.toHaveBeenCalled();
+
+    await view.rerender({ radio: { checked: true, disabled: true, onpick } });
+    expect(row).toHaveClass('locked');
+    expect(row).not.toHaveClass('dim');
+  });
+
+  it('marks an option that asks first', () => {
+    const view = role({ opensDialog: true });
+    expect(view.getByRole('radio')).toHaveAttribute('data-opens-dialog');
+  });
+});
+
+describe('SettingsCard as a radio group', () => {
+  const option = (id: string, label: string, checked: boolean, extra = '') =>
+    `<button type="button" role="radio" id="${id}" aria-checked="${checked}" aria-label="${label}"${extra}></button>`;
+  const rows = (...options: string[]) => createRawSnippet(() => ({ render: () => `<div>${options.join('')}</div>` }));
+  const card = (children: ReturnType<typeof rows>, extra = {}) =>
+    render(SettingsCard, {
+      id: 'urole',
+      title: 'Role',
+      desc: 'What this person may do.',
+      isMobile: false,
+      children,
+      ...extra,
+    });
+  const two = () => rows(option('r-admin', 'Administrator', false), option('r-user', 'User', true));
+
+  it('is a plain box without `radio`', () => {
+    const view = card(two());
+    expect(view.queryByRole('radiogroup')).toBeNull();
+    expect(view.container.querySelector('.box')).not.toHaveAttribute('aria-labelledby');
+    expect(view.getByRole('radio', { name: 'User' })).not.toHaveAttribute('tabindex');
+  });
+
+  it('makes its box a radio group named by the title, with one tab stop on the choice', async () => {
+    const view = card(two(), { radio: true });
+    const group = view.getByRole('radiogroup', { name: 'Role' });
+    expect(group).toHaveClass('box');
+    expect(view.getByRole('radio', { name: 'User' })).toHaveAttribute('tabindex', '0');
+    expect(view.getByRole('radio', { name: 'Administrator' })).toHaveAttribute('tabindex', '-1');
+    expect(await violations(view)).toEqual([]);
+  });
+
+  it('moves and picks with the arrow keys, wrapping at the ends', async () => {
+    const view = card(two(), { radio: true });
+    const admin = view.getByRole('radio', { name: 'Administrator' });
+    const user = view.getByRole('radio', { name: 'User' });
+    const picked = vi.fn();
+    admin.addEventListener('click', picked);
+    user.focus();
+    await fireEvent.keyDown(user, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(admin);
+    expect(picked).toHaveBeenCalledOnce();
+    await fireEvent.keyDown(admin, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(user);
+  });
+
+  it('only moves the focus where the page says a pick does more', async () => {
+    const view = card(two(), { radio: { select: false } });
+    const admin = view.getByRole('radio', { name: 'Administrator' });
+    const user = view.getByRole('radio', { name: 'User' });
+    const picked = vi.fn();
+    admin.addEventListener('click', picked);
+    user.focus();
+    await fireEvent.keyDown(user, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(admin);
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it('leaves locked options out of the keyboard: a locked group has no tab stop', () => {
+    const locked = ' aria-disabled="true"';
+    const view = card(rows(option('r-admin', 'Administrator', true, locked), option('r-user', 'User', false, locked)), {
+      radio: true,
+    });
+    expect(view.getByRole('radio', { name: 'Administrator' })).toHaveAttribute('tabindex', '-1');
+    expect(view.getByRole('radio', { name: 'User' })).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('stops listening when it is a plain box again', async () => {
+    const view = card(two(), { radio: true });
+    const admin = view.getByRole('radio', { name: 'Administrator' });
+    const user = view.getByRole('radio', { name: 'User' });
+    await view.rerender({ radio: false });
+    expect(view.queryByRole('radiogroup')).toBeNull();
+    user.focus();
+    await fireEvent.keyDown(user, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(user);
+    expect(admin).not.toBe(document.activeElement);
   });
 });

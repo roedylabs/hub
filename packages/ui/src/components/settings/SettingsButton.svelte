@@ -8,7 +8,8 @@
   spinner and `busyLabel`; busy or greyed out it is `aria-disabled` and
   ignores clicks, but keeps the focus. With `href` it is a link (the app
   opens it itself through `onclick`). A page's main action beside its title
-  (`main`) is 48 px high with larger text and icon.
+  (`main`) is 48 px high with larger text and icon; `fontSize` sets the text
+  size alone (a form dialog's buttons).
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -36,6 +37,8 @@
     height?: number | undefined;
     /** The page's main action beside its title: 48 px high, larger text and icon. */
     main?: boolean | undefined;
+    /** Text size in px when it differs from the default (a form dialog's buttons: 15). */
+    fontSize?: number | undefined;
     onclick?: ((event: MouseEvent) => void) | undefined;
   }
 
@@ -53,6 +56,7 @@
     grow = false,
     height,
     main = false,
+    fontSize,
     onclick,
   }: Props = $props();
 
@@ -88,6 +92,7 @@
     class:busy
     style:height="{h}px"
     style:width={iconOnly ? `${h}px` : undefined}
+    style:font-size={fontSize ? `${fontSize}px` : undefined}
     aria-disabled={off ? 'true' : undefined}
     aria-busy={busy ? 'true' : undefined}
     aria-label={iconOnly ? label : undefined}
@@ -109,6 +114,7 @@
     class:busy
     style:height="{h}px"
     style:width={iconOnly ? `${h}px` : undefined}
+    style:font-size={fontSize ? `${fontSize}px` : undefined}
     aria-disabled={off ? 'true' : undefined}
     aria-busy={busy ? 'true' : undefined}
     aria-label={iconOnly ? label : undefined}
