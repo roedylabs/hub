@@ -1,10 +1,16 @@
 <!--
-  The phone's bar of the settings (canvas "Settings › Account", as Mail's
-  sub-screens): Back and the screen's title. On the list of settings Back
-  leads home (a link), on a setting back to the list or to its parent.
+  The phone's bar of the settings (canvas "Settings › Account" and
+  "Administration", as Mail's sub-screens): Back, the screen's title and the
+  page's main action. On the list of settings Back leads home (a link), on a
+  setting back to the list or to its parent. The main action (`action`, e.g.
+  "Invite" on Users) is a tilted tile in the accent, named by its label
+  (`aria-label` and the tooltip): hidden while the action is disabled; busy,
+  it shows the spinner, is named by the busy label and ignores taps.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
+  import { tooltip } from '../../actions/tooltip.ts';
+  import type { SettingsAction } from '../../settings-frame.ts';
 
   interface Props {
     title: string;
@@ -12,9 +18,17 @@
     /** A link (home) or a button (back to the list). */
     backHref?: string | null | undefined;
     onback: (event: MouseEvent) => void;
+    /** The page's main action, at the bar's end. */
+    action?: SettingsAction | null | undefined;
   }
 
-  let { title, backLabel, backHref = null, onback }: Props = $props();
+  let { title, backLabel, backHref = null, onback, action = null }: Props = $props();
+
+  const actLabel = $derived(action?.busy && action.busyLabel ? action.busyLabel : (action?.label ?? ''));
+
+  function act(event: MouseEvent) {
+    if (!action?.busy) action?.onclick(event);
+  }
 </script>
 
 <header class="bar">
@@ -24,6 +38,21 @@
     <button type="button" class="back" aria-label={backLabel} onclick={onback}><Icon name="ti-arrow-left" /></button>
   {/if}
   <span class="title">{title}</span>
+  {#if action && !action.disabled}
+    <button
+      type="button"
+      id={action.id}
+      class="act"
+      class:busy={action.busy}
+      aria-label={actLabel}
+      aria-busy={action.busy ? 'true' : undefined}
+      aria-disabled={action.busy ? 'true' : undefined}
+      use:tooltip={actLabel}
+      onclick={act}
+    >
+      <span class="ico" class:spin={action.busy}><Icon name={action.busy ? 'ti-loader-2' : action.icon} /></span>
+    </button>
+  {/if}
 </header>
 
 <style>
@@ -62,5 +91,40 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .act {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 15px;
+    display: grid;
+    place-items: center;
+    background: var(--acc);
+    color: var(--accink);
+    font-size: 21px;
+    transform: rotate(-6deg);
+    box-shadow:
+      inset 0 -3px 0 rgba(0, 0, 0, 0.08),
+      var(--sh1);
+    transition:
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
+      background-color 300ms;
+  }
+
+  .act:not(.busy):active {
+    transform: rotate(-6deg) scale(0.98);
+  }
+
+  .act.busy {
+    cursor: default;
+  }
+
+  .ico {
+    display: grid;
+  }
+
+  .spin {
+    animation: var(--spin);
   }
 </style>

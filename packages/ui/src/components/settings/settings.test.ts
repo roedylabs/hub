@@ -1,11 +1,40 @@
 // The settings' building blocks: keyboard and state details the pages rely on.
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { createRawSnippet } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connectSettings } from '../../settings.svelte.ts';
+import { settingsPairs, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
+import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
 import SettingsCode from './SettingsCode.svelte';
 import SettingsDialog from './SettingsDialog.svelte';
+import SettingsField from './SettingsField.svelte';
+import SettingsIndex from './SettingsIndex.svelte';
+import SettingsPage from './SettingsPage.svelte';
+import SettingsSegments from './SettingsSegments.svelte';
 import SettingsSelect from './SettingsSelect.svelte';
 import SettingsSidebar from './SettingsSidebar.svelte';
+
+afterEach(() => connectSettings({}));
+
+/** A row of the sidebar and of the phone's list. */
+const navRow = (id: string, label: string, extra = {}) => ({
+  id,
+  label,
+  icon: 'ti-lock' as const,
+  href: `/settings/${id}`,
+  current: false,
+  ...extra,
+});
+
+/** A page's main action as the page hands it to the frame. */
+const invite = (extra: Partial<SettingsAction> = {}): SettingsAction => ({
+  label: 'Invite',
+  icon: 'ti-user-plus',
+  id: 'ad-invite',
+  onclick: vi.fn(),
+  ...extra,
+});
 
 describe('SettingsSelect', () => {
   it('goes from the list itself to the last option with ArrowUp and to the first with ArrowDown', async () => {
@@ -33,6 +62,77 @@ describe('SettingsSelect', () => {
     await fireEvent.keyDown(options[0]!, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(options[2]);
   });
+
+  const pick = (extra = {}) =>
+    render(SettingsSelect, {
+      id: 'pick',
+      labelledby: 'pick-l',
+      value: 'a',
+      isMobile: false,
+      onchange: vi.fn(),
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ],
+      ...extra,
+    });
+
+  it('opens under its button and is not disabled unless asked', async () => {
+    const view = pick();
+    const button = view.getByRole('button');
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(view.container.querySelector('.pick')).not.toHaveClass('up');
+    await fireEvent.click(button);
+    expect(view.getByRole('listbox')).toBeInTheDocument();
+  });
+
+  it('opens nothing while disabled, keeps the focus and closes an open list', async () => {
+    const view = pick({ disabled: true });
+    const button = view.getByRole('button');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveClass('off');
+    expect(button).not.toBeDisabled();
+    await fireEvent.click(button);
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    await view.rerender({ disabled: false });
+    await fireEvent.click(button);
+    expect(view.getByRole('listbox')).toBeInTheDocument();
+    await view.rerender({ disabled: true });
+    expect(view.queryByRole('listbox')).toBeNull();
+  });
+
+  it('returns the focus from a list that closes as the menu is disabled, and leaves it elsewhere', async () => {
+    const view = pick();
+    const button = view.getByRole('button');
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getAllByRole('option')[0]));
+    await view.rerender({ disabled: true });
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(button);
+
+    await view.rerender({ disabled: false });
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getAllByRole('option')[0]));
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    await view.rerender({ disabled: true });
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
+  it('opens its list above the button with `up`', async () => {
+    const view = pick({ up: true });
+    expect(view.container.querySelector('.pick')).toHaveClass('up');
+    await fireEvent.click(view.getByRole('button'));
+    const options = view.getAllByRole('option');
+    await vi.waitFor(() => expect(document.activeElement).toBe(options[0]));
+    await fireEvent.keyDown(options[0]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(options[1]);
+  });
 });
 
 describe('SettingsDialog', () => {
@@ -53,6 +153,54 @@ describe('SettingsDialog', () => {
     await fireEvent.click(cancel);
     expect(oncancel).not.toHaveBeenCalled();
   });
+
+  const dialog = (extra = {}) =>
+    render(SettingsDialog, {
+      icon: 'ti-speakerphone',
+      title: 'Turn the banner on?',
+      text: 'Everyone sees it at the top of every page.',
+      ok: 'Turn on',
+      onconfirm: vi.fn(),
+      oncancel: vi.fn(),
+      isMobile: false,
+      ...extra,
+    });
+
+  it('asks in the danger tone unless told otherwise', () => {
+    const view = dialog();
+    expect(view.container.querySelector('.layer')).not.toHaveClass('accent');
+    expect(view.getByRole('button', { name: 'Turn on' })).toHaveClass('danger');
+  });
+
+  it('asks in the accent for what is not dangerous: the soft tile and the primary button', async () => {
+    const onconfirm = vi.fn();
+    const view = dialog({ tone: 'accent', onconfirm });
+    expect(view.getByRole('alertdialog', { name: 'Turn the banner on?' })).toBeInTheDocument();
+    expect(view.container.querySelector('.layer')).toHaveClass('accent');
+    const ok = view.getByRole('button', { name: 'Turn on' });
+    expect(ok).toHaveClass('primary');
+    expect(ok).not.toHaveClass('danger');
+    await fireEvent.click(ok);
+    expect(onconfirm).toHaveBeenCalledOnce();
+  });
+
+  it('says "One moment …" while the action runs, in English and German, unless the page names what happens', () => {
+    const view = dialog({ busy: true });
+    const ok = view.getByRole('button', { name: 'One moment …' });
+    expect(ok).toHaveAttribute('aria-busy', 'true');
+    expect(view.queryByRole('button', { name: 'Turn on' })).toBeNull();
+    view.unmount();
+
+    connectSettings({ lang: () => 'de' });
+    const german = dialog({ busy: true });
+    expect(german.getByRole('button', { name: 'Einen Moment …' })).toHaveAttribute('aria-busy', 'true');
+    expect(german.getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
+    german.unmount();
+    connectSettings({});
+
+    const named = dialog({ busy: true, busyLabel: 'Signing out …' });
+    expect(named.getByRole('button', { name: 'Signing out …' })).toBeInTheDocument();
+  });
 });
 
 describe('SettingsButton', () => {
@@ -64,6 +212,17 @@ describe('SettingsButton', () => {
     const link = busy.getByRole('link', { name: 'Open' });
     expect(link).toHaveAttribute('aria-disabled', 'true');
     expect(link).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('is 48 px high as a page’s main action and keeps its usual height otherwise', () => {
+    const view = render(SettingsButton, { label: 'Invite', main: true });
+    const main = view.getByRole('button', { name: 'Invite' });
+    expect(main).toHaveClass('main');
+    expect(main).toHaveInlineStyle({ height: '48px' });
+    view.unmount();
+    const usual = render(SettingsButton, { label: 'Invite' }).getByRole('button', { name: 'Invite' });
+    expect(usual).not.toHaveClass('main');
+    expect(usual).toHaveInlineStyle({ height: '42px' });
   });
 });
 
@@ -92,14 +251,7 @@ describe('SettingsCode', () => {
 });
 
 describe('SettingsSidebar', () => {
-  const row = (id: string, label: string, extra = {}) => ({
-    id,
-    label,
-    icon: 'ti-lock' as const,
-    href: `/settings/${id}`,
-    current: false,
-    ...extra,
-  });
+  const row = navRow;
 
   it('reads a row’s hint with its label, marks a warning and ends with "Back to home"', async () => {
     const goHome = vi.fn((event: MouseEvent) => event.preventDefault());
@@ -133,5 +285,394 @@ describe('SettingsSidebar', () => {
     expect(back).toHaveAttribute('href', '/');
     await fireEvent.click(back);
     expect(goHome).toHaveBeenCalledOnce();
+  });
+
+  const sidebar = (extra = {}) =>
+    render(SettingsSidebar, {
+      label: 'Administration',
+      backLabel: 'Back to home',
+      homeHref: '/',
+      groups: [
+        { rows: [row('users', 'Users', { current: true }), row('apps', 'Apps')] },
+        {
+          label: 'System',
+          rows: [row('updates', 'Updates', { badge: { count: 2, label: '2 updates available' } })],
+        },
+      ],
+      ...extra,
+    });
+
+  it('shows a count as a badge and reads it as what it counts', () => {
+    const view = sidebar();
+    const updates = view.getByRole('link', { name: 'Updates 2 updates available' });
+    const badge = updates.querySelector('.badge')!;
+    expect(badge).toHaveTextContent(/^2$/);
+    expect(badge).toHaveAttribute('aria-hidden', 'true');
+    expect(view.getByRole('link', { name: 'Apps' }).querySelector('.badge')).toBeNull();
+  });
+
+  it('starts a group without a label right under the title and labels the next one as usual', () => {
+    const view = sidebar();
+    const labels = [...view.container.querySelectorAll('.glabel')];
+    expect(labels.map((l) => l.textContent?.trim())).toEqual(['System']);
+    expect(labels[0]).not.toHaveClass('first');
+    expect(labels[0]).not.toHaveClass('after');
+    expect(view.container.querySelector('.title')!.nextElementSibling).toHaveClass('rows');
+    expect(view.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('puts the rows above the groups first and the first group’s label closer under them', () => {
+    const view = sidebar({
+      label: 'Settings',
+      top: [row('overview', 'Overview', { current: true })],
+      groups: [
+        { label: 'Account', rows: [row('profile', 'Profile')] },
+        { label: 'Display & language', rows: [row('appearance', 'Appearance')] },
+      ],
+    });
+    const nav = view.getByRole('navigation', { name: 'Settings' });
+    const names = within(nav)
+      .getAllByRole('link')
+      .map((l) => l.textContent?.trim());
+    expect(names).toEqual(['Overview', 'Profile', 'Appearance', 'Back to home']);
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    const [account, display] = [...view.container.querySelectorAll('.glabel')];
+    expect(account).toHaveClass('after');
+    expect(account).not.toHaveClass('first');
+    expect(display).not.toHaveClass('after');
+  });
+
+  it('keeps the first label’s place without rows above the groups', () => {
+    const view = sidebar({ groups: [{ label: 'Account', rows: [row('profile', 'Profile')] }] });
+    const label = view.container.querySelector('.glabel')!;
+    expect(label).toHaveClass('first');
+    expect(label).not.toHaveClass('after');
+  });
+});
+
+describe('SettingsIndex', () => {
+  const account = {
+    name: 'Ada Example',
+    email: 'ada@example.com',
+    initials: 'AE',
+    bg: 'var(--acc)',
+    fg: 'var(--accink)',
+    href: '/settings/profile',
+  };
+  const groups = [
+    { rows: [navRow('users', 'Users', { sub: 'People and invitations' })] },
+    {
+      label: 'System',
+      rows: [
+        navRow('updates', 'Updates', {
+          sub: 'New versions of the hub and the apps',
+          badge: { count: 1, label: '1 update available' },
+        }),
+      ],
+    },
+  ];
+
+  it('opens with the account card where the list has one', () => {
+    const view = render(SettingsIndex, { label: 'Settings', account, groups, version: 'Roedy Hub 1.0.0' });
+    expect(view.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    const links = view.getAllByRole('link');
+    expect(links[0]).toHaveAccessibleName('Ada Example ada@example.com');
+    expect(links[0]).toHaveAttribute('href', '/settings/profile');
+    expect(view.getByText('Roedy Hub 1.0.0')).toBeInTheDocument();
+  });
+
+  it('lists the groups without the account card: the administration’s pages', () => {
+    const view = render(SettingsIndex, { label: 'Administration', groups });
+    expect(view.container.querySelector('.acct')).toBeNull();
+    const links = view.getAllByRole('link');
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAccessibleName('Users People and invitations');
+  });
+
+  it('keeps a group without a label as a box of its own and reads a badge as what it counts', () => {
+    const view = render(SettingsIndex, { label: 'Administration', groups });
+    const boxes = [...view.container.querySelectorAll('.group')];
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toHaveClass('plain');
+    expect(boxes[0]!.querySelector('.glabel')).toBeNull();
+    expect(boxes[1]).not.toHaveClass('plain');
+    expect(boxes[1]!.querySelector('.glabel')).toHaveTextContent('System');
+    const updates = view.getByRole('link', {
+      name: 'Updates New versions of the hub and the apps 1 update available',
+    });
+    expect(updates.querySelector('.badge')).toHaveTextContent(/^1$/);
+    expect(updates.querySelector('.badge')).toHaveAttribute('aria-hidden', 'true');
+  });
+});
+
+describe('SettingsBar', () => {
+  const bar = (action: SettingsAction | null) =>
+    render(SettingsBar, { title: 'Users', backLabel: 'Back: Administration', onback: vi.fn(), action });
+
+  it('shows Back and the title only without a main action', () => {
+    const view = bar(null);
+    expect(view.getAllByRole('button')).toHaveLength(1);
+    expect(view.getByRole('button', { name: 'Back: Administration' })).toBeInTheDocument();
+    expect(view.getByText('Users')).toBeInTheDocument();
+  });
+
+  it('shows the page’s main action as a tile named by its label', async () => {
+    const action = invite();
+    const view = bar(action);
+    const tile = view.getByRole('button', { name: 'Invite' });
+    expect(tile).toHaveClass('act');
+    expect(tile).toHaveAttribute('id', 'ad-invite');
+    expect(tile).not.toHaveAttribute('aria-busy');
+    expect(tile.querySelector('.spin')).toBeNull();
+    await fireEvent.click(tile);
+    expect(action.onclick).toHaveBeenCalledOnce();
+  });
+
+  it('hides the tile while the action is disabled', () => {
+    const view = bar(invite({ disabled: true }));
+    expect(view.queryByRole('button', { name: 'Invite' })).toBeNull();
+    expect(view.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('shows the spinner while the action runs, names it by the busy label and ignores taps', async () => {
+    const action = invite({ label: 'Check now', icon: 'ti-refresh', busy: true, busyLabel: 'Checking …' });
+    const view = bar(action);
+    const tile = view.getByRole('button', { name: 'Checking …' });
+    expect(tile).toHaveAttribute('aria-busy', 'true');
+    expect(tile).toHaveAttribute('aria-disabled', 'true');
+    expect(tile.querySelector('.spin')).not.toBeNull();
+    await fireEvent.click(tile);
+    expect(action.onclick).not.toHaveBeenCalled();
+  });
+});
+
+describe('SettingsPage', () => {
+  const card = createRawSnippet<[string]>((name) => ({ render: () => `<section data-card="${name()}"></section>` }));
+  const slot = (key: string, col: SettingsCardSlot['col']): SettingsCardSlot => ({ key, col, card, arg: key });
+  const cards = [slot('a', 'full'), slot('b', 'L'), slot('c', 'R'), slot('d', 'L')];
+  const page = (extra = {}) =>
+    render(SettingsPage, { title: 'Users', lead: 'People and invitations.', cards, isMobile: false, ...extra });
+  const spans = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>('.stack')].map((stack) => [
+      stack.style.gridColumn,
+      [...stack.querySelectorAll('[data-card]')].map((c) => c.getAttribute('data-card')).join(''),
+    ]);
+
+  it('shows title and lead and the cards in two columns of stacks, as before', () => {
+    const view = page();
+    const h1 = view.getByRole('heading', { level: 1, name: 'Users' });
+    expect(h1).not.toHaveClass('sr-only');
+    expect(view.getByText('People and invitations.')).toHaveClass('lead');
+    expect(view.queryByRole('button')).toBeNull();
+    const root = view.container.querySelector('.page')!;
+    expect(root).not.toHaveClass('bar');
+    expect(root).not.toHaveClass('hero');
+    expect(spans(view.container)).toEqual([
+      ['1 / -1', 'a'],
+      ['1', 'bd'],
+      ['2', 'c'],
+    ]);
+  });
+
+  it('shows the page’s main action beside the title on the desktop, in the accent or quiet', async () => {
+    const action = invite();
+    const view = page({ action });
+    const button = view.getByRole('button', { name: 'Invite' });
+    expect(button).toHaveAttribute('id', 'ad-invite');
+    expect(button).toHaveClass('main');
+    expect(button).toHaveClass('primary');
+    expect(button.closest('.head')).not.toBeNull();
+    await fireEvent.click(button);
+    expect(action.onclick).toHaveBeenCalledOnce();
+
+    await view.rerender({ action: invite({ label: 'Check now', tone: 'quiet', busy: true, busyLabel: 'Checking …' }) });
+    const busy = view.getByRole('button', { name: 'Checking …' });
+    expect(busy).toHaveClass('quiet');
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+
+    await view.rerender({ action: invite({ label: 'Test connection', disabled: true }) });
+    expect(view.getByRole('button', { name: 'Test connection' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('leaves the main action to the bar on the phone', () => {
+    const view = page({ action: invite(), isMobile: true });
+    expect(view.queryByRole('button', { name: 'Invite' })).toBeNull();
+    expect(view.getByRole('heading', { level: 1, name: 'Users' })).toHaveClass('sr-only');
+  });
+
+  it('keeps the title for screen readers on the desktop too when the hero carries the name', () => {
+    const view = page({ title: 'Ada Example', lead: undefined, titleHidden: true, focusTitle: true });
+    const h1 = view.getByRole('heading', { level: 1, name: 'Ada Example' });
+    expect(h1).toHaveClass('sr-only');
+    expect(document.activeElement).toBe(h1);
+    expect(view.container.querySelector('.lead')).toBeNull();
+    expect(view.container.querySelector('.page')).toHaveClass('hero');
+  });
+
+  it('leaves room under the cards while a bar lies over the bottom', async () => {
+    const view = page({ isMobile: true, bar: 'unsaved' });
+    const root = view.container.querySelector('.page')!;
+    expect(root).toHaveClass('mob', 'bar');
+    expect(root).not.toHaveClass('sel');
+    await view.rerender({ bar: 'selection' });
+    expect(root).toHaveClass('mob', 'bar', 'sel');
+    await view.rerender({ bar: null });
+    expect(root).not.toHaveClass('bar');
+    expect(root).not.toHaveClass('sel');
+  });
+
+  it('lays the cards out in pairs that share a row: the overview', async () => {
+    const view = page({ layout: 'pairs' });
+    expect(spans(view.container)).toEqual([
+      ['1', 'a'],
+      ['2', 'b'],
+      ['1', 'c'],
+      ['2', 'd'],
+    ]);
+    // The phone keeps one stack in the page's order.
+    await view.rerender({ isMobile: true });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+  });
+
+  it('gives every card of a pair layout its own cell, left and right in turn', () => {
+    expect(settingsPairs(cards).map((cell) => [cell.span, cell.cards.map((c) => c.key)])).toEqual([
+      ['1', ['a']],
+      ['2', ['b']],
+      ['1', ['c']],
+      ['2', ['d']],
+    ]);
+    expect(settingsPairs([])).toEqual([]);
+  });
+});
+
+describe('SettingsSegments', () => {
+  const options = [
+    { value: 'en', label: 'English' },
+    { value: 'de', label: 'German', warn: true },
+  ];
+  const segments = (extra = {}) => {
+    const onchange = vi.fn();
+    const view = render(SettingsSegments, { labelledby: 'seg-l', options, value: 'en', onchange, ...extra });
+    return { ...view, onchange };
+  };
+
+  it('picks an option by click and by arrow key', async () => {
+    const view = segments();
+    const [english, german] = view.getAllByRole('radio');
+    expect(english).toHaveAttribute('aria-checked', 'true');
+    expect(english).not.toHaveAttribute('aria-disabled');
+    expect(english).toHaveAttribute('tabindex', '0');
+    await fireEvent.click(german!);
+    expect(view.onchange).toHaveBeenCalledWith('de');
+    english!.focus();
+    await fireEvent.keyDown(english!, { key: 'ArrowRight' });
+    expect(view.onchange).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes no click, no arrow key and no tab stop while disabled', async () => {
+    const view = segments({ disabled: true });
+    const [english, german] = view.getAllByRole('radio');
+    for (const option of [english!, german!]) {
+      expect(option).toHaveAttribute('aria-disabled', 'true');
+      expect(option).toHaveAttribute('tabindex', '-1');
+    }
+    expect(english).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(german!);
+    await fireEvent.keyDown(english!, { key: 'ArrowRight' });
+    expect(view.onchange).not.toHaveBeenCalled();
+  });
+
+  it('marks an option that needs a look with a dot and names it with the warning', () => {
+    const view = segments({ warnLabel: 'text missing' });
+    const german = view.getByRole('radio', { name: 'German, text missing' });
+    expect(german.querySelector('.dot')).toHaveAttribute('aria-hidden', 'true');
+    const english = view.getByRole('radio', { name: 'English' });
+    expect(english.querySelector('.dot')).toBeNull();
+    expect(english).not.toHaveAttribute('aria-label');
+  });
+
+  it('names the dot itself where the page gives it no label, so it is never silent', () => {
+    const view = segments();
+    expect(view.getByRole('radio', { name: 'German, needs attention' }).querySelector('.dot')).not.toBeNull();
+    expect(view.getByRole('radio', { name: 'English' })).not.toHaveAttribute('aria-label');
+    view.unmount();
+
+    connectSettings({ lang: () => 'de' });
+    expect(segments().getByRole('radio', { name: 'German, braucht Aufmerksamkeit' })).toBeInTheDocument();
+  });
+});
+
+describe('SettingsField', () => {
+  const field = (extra = {}) => {
+    const oninput = vi.fn();
+    const onenter = vi.fn();
+    const view = render(SettingsField, {
+      id: 'f',
+      label: 'Link',
+      value: '',
+      oninput,
+      onenter,
+      isMobile: false,
+      ...extra,
+    });
+    return { ...view, oninput, onenter };
+  };
+
+  it('takes an address with the URL keyboard', async () => {
+    const view = field({ type: 'url', inputmode: 'url', placeholder: 'https://' });
+    const input = view.getByLabelText('Link') as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input).toHaveAttribute('type', 'url');
+    expect(input).toHaveAttribute('inputmode', 'url');
+    expect(input).toHaveAttribute('placeholder', 'https://');
+    await fireEvent.input(input, { target: { value: 'https://example.com' } });
+    expect(view.oninput).toHaveBeenLastCalledWith('https://example.com');
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(view.onenter).toHaveBeenCalledOnce();
+  });
+
+  it('takes a date with its time', async () => {
+    const view = field({
+      label: 'Ends',
+      type: 'datetime-local',
+      value: '2026-12-24T18:00',
+      hint: 'In your time zone.',
+    });
+    const input = view.getByLabelText('Ends') as HTMLInputElement;
+    expect(input).toHaveAttribute('type', 'datetime-local');
+    expect(input.value).toBe('2026-12-24T18:00');
+    expect(input).toHaveAccessibleDescription('In your time zone.');
+    await fireEvent.input(input, { target: { value: '2026-12-31T23:59' } });
+    expect(view.oninput).toHaveBeenLastCalledWith('2026-12-31T23:59');
+  });
+
+  it('is a text area for a longer text: Enter starts a new line, hint and error describe it', async () => {
+    const view = field({
+      label: 'Notice',
+      multiline: true,
+      value: 'Back soon.',
+      placeholder: 'We are updating the hub.',
+      maxlength: 500,
+      error: 'Up to 500 characters.',
+    });
+    const area = view.getByLabelText('Notice') as HTMLTextAreaElement;
+    expect(area.tagName).toBe('TEXTAREA');
+    expect(area).toHaveAttribute('rows', '3');
+    expect(area.value).toBe('Back soon.');
+    expect(area).toHaveAttribute('placeholder', 'We are updating the hub.');
+    expect(area).toHaveAttribute('maxlength', '500');
+    expect(area).toHaveAttribute('aria-invalid', 'true');
+    expect(area).toHaveAccessibleDescription('Up to 500 characters.');
+    expect(view.getByRole('alert')).toHaveTextContent('Up to 500 characters.');
+    await fireEvent.input(area, { target: { value: 'Back soon.\nThanks.' } });
+    expect(view.oninput).toHaveBeenLastCalledWith('Back soon.\nThanks.');
+    await fireEvent.keyDown(area, { key: 'Enter' });
+    expect(view.onenter).not.toHaveBeenCalled();
+    expect(view.queryByRole('button')).toBeNull();
+  });
+
+  it('takes the focus as a text area too', () => {
+    const view = field({ label: 'Notice', multiline: true, focus: true });
+    expect(document.activeElement).toBe(view.getByLabelText('Notice'));
   });
 });

@@ -12,7 +12,16 @@
   nothing, and "Discard" shows no hover background. Without `saving` the
   attributes are absent.
 
-  Taken over from Roedy Mail (`apps/web/src/lib/components/DirtyBar.svelte`).
+  `pill` is the bar of the settings' frame (canvas "Administration", Unsaved
+  changes): a pill in the ink as wide as its content, centred 12 px above the
+  panel's bottom edge – a tilted pencil tile in the accent, the text, "Discard"
+  as a soft pill and "Save". It lies over the page instead of taking room in
+  it: place it right after the page (`SettingsPage` with `bar="unsaved"`
+  leaves the room and fills the panel). On the phone over the whole width
+  without tile and text, the two buttons side by side.
+
+  Taken over from Roedy Mail (`apps/web/src/lib/components/DirtyBar.svelte`);
+  `pill` is the hub's.
 -->
 <script lang="ts">
   import { unsavedBar } from '../toast-lift.svelte.ts';
@@ -42,9 +51,11 @@
     isMobile?: boolean;
     /** Saving in progress; without a value the page has no loading state. */
     saving?: boolean;
+    /** The settings' frame: a centred pill over the page's bottom, with the pencil tile. */
+    pill?: boolean;
   }
 
-  let { text, onDiscard, onSave, isMobile = false, saving }: Props = $props();
+  let { text, onDiscard, onSave, isMobile = false, saving, pill = false }: Props = $props();
 
   // `aria-disabled` does not block by itself: catch clicks during `saving` here.
   function discard() {
@@ -56,15 +67,28 @@
   }
 </script>
 
-<div role="region" aria-label={t.unsaved()} class="dirty" class:mobile={isMobile} {@attach unsavedBar}>
-  {#if !isMobile}<span class="dirty-text">{text ?? t.unsaved()}</span>{/if}
-  <button type="button" class="dirty-discard" aria-disabled={saving} onclick={discard}>{t.discard()}</button>
-  <button type="button" class="dirty-save" aria-busy={saving} aria-disabled={saving} onclick={save}>
-    {#if saving}<span class="spin"><Icon name="ti-loader-2" /></span>{isMobile
-        ? t.save()
-        : t.saving()}{:else}{t.save()}{/if}
-  </button>
-</div>
+{#snippet bar()}
+  <div role="region" aria-label={t.unsaved()} class="dirty" class:pill class:mobile={isMobile} {@attach unsavedBar}>
+    {#if !isMobile}
+      <span class="dirty-text">
+        {#if pill}<span class="dirty-tile" aria-hidden="true"><Icon name="ti-pencil" /></span>{/if}
+        <span class="dirty-words">{text ?? t.unsaved()}</span>
+      </span>
+    {/if}
+    <button type="button" class="dirty-discard" aria-disabled={saving} onclick={discard}>{t.discard()}</button>
+    <button type="button" class="dirty-save" aria-busy={saving} aria-disabled={saving} onclick={save}>
+      {#if saving}<span class="spin"><Icon name="ti-loader-2" /></span>{isMobile
+          ? t.save()
+          : t.saving()}{:else}{t.save()}{/if}
+    </button>
+  </div>
+{/snippet}
+
+{#if pill}
+  <div class="dock" class:mobile={isMobile}>{@render bar()}</div>
+{:else}
+  {@render bar()}
+{/if}
 
 <style>
   .dirty {
@@ -79,7 +103,7 @@
     border-radius: 9999px;
     background: var(--ink);
     color: var(--inkfg);
-    box-shadow: 0 20px 40px -12px rgba(43, 34, 28, 0.5);
+    box-shadow: var(--sh-toast);
     animation: snDlg 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
@@ -161,5 +185,161 @@
     display: grid;
     font-size: 16px;
     animation: var(--spin, none);
+  }
+
+  /*
+   * The pill of the settings' frame. Its dock has no height and sticks 12 px above the bottom edge of what scrolls
+   * (the panel): the pill hangs above that line, over the page's bottom, and takes no room in the page.
+   */
+  .dock {
+    position: sticky;
+    bottom: 12px;
+    z-index: 45;
+    height: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0 22px;
+    pointer-events: none;
+  }
+
+  .dock.mobile {
+    padding: 0 10px;
+  }
+
+  .dirty.pill {
+    position: static;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-top: 0;
+    padding: 6px 6px 6px 8px;
+    pointer-events: auto;
+    animation: suBar 280ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .dirty.pill.mobile {
+    flex: 1 1 auto;
+    padding: 6px;
+    animation: suSheet 300ms cubic-bezier(0.2, 1.1, 0.3, 1);
+  }
+
+  .pill .dirty-text {
+    flex: 1 1 auto;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding-right: 8px;
+    font-weight: 800;
+    overflow: visible;
+  }
+
+  .dirty-tile {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: var(--acc);
+    color: var(--accink);
+    font-size: 17px;
+    transform: rotate(-6deg);
+  }
+
+  .dirty-words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pill .dirty-discard,
+  .pill .dirty-save {
+    flex: 0 0 auto;
+    min-width: 0;
+    height: 44px;
+    font-size: 14.5px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .pill .dirty-discard {
+    padding: 0 18px;
+    background: color-mix(in oklab, var(--inkfg) 9%, transparent);
+    transition:
+      background-color 200ms,
+      opacity 200ms;
+  }
+
+  .pill .dirty-save {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 20px;
+    box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.08);
+    transition:
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
+      box-shadow 220ms;
+  }
+
+  .pill.mobile .dirty-discard,
+  .pill.mobile .dirty-save {
+    flex: 1 1 0;
+    height: 48px;
+  }
+
+  .pill.mobile .dirty-discard {
+    padding: 0 18px;
+    background: color-mix(in oklab, var(--inkfg) 9%, transparent);
+  }
+
+  .pill.mobile .dirty-save {
+    padding: 0 20px;
+  }
+
+  .pill .dirty-discard[aria-disabled='true'] {
+    opacity: 0.55;
+  }
+
+  .pill .spin {
+    font-size: 17px;
+  }
+
+  @media (hover: hover) {
+    .pill .dirty-discard:not([aria-disabled='true']):hover {
+      background: color-mix(in oklab, var(--inkfg) 16%, transparent);
+    }
+
+    .pill .dirty-save:not([aria-disabled='true']):hover {
+      transform: translateY(-2px);
+      box-shadow:
+        inset 0 -3px 0 rgba(0, 0, 0, 0.08),
+        var(--sh2);
+    }
+  }
+
+  .pill :is(.dirty-discard, .dirty-save):not([aria-disabled='true']):active {
+    transform: scale(0.98);
+  }
+
+  @keyframes suBar {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes suSheet {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
   }
 </style>

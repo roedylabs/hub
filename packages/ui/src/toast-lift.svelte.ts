@@ -12,6 +12,11 @@
  * window. It is measured again on size changes of bar, page and window, on
  * scrolling (the bar is `sticky`) and at the end of its fade-in.
  *
+ * Any other bar over the bottom of a page registers the same way
+ * (`{@attach bottomBar}`: the bar of a selection, canvas "Administration" ›
+ * Users). While two show, the toast sits above the higher one; when one
+ * goes, it comes down to the other.
+ *
  * Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.svelte.ts`).
  */
 import type { Attachment } from 'svelte/attachments';
@@ -107,5 +112,8 @@ class ToastLift {
 
 export const toastLift = new ToastLift();
 
+/** On a bar over the bottom of a page that toasts sit above: `{@attach bottomBar}`. */
+export const bottomBar: Attachment<HTMLElement> = (bar) => toastLift.add(bar);
+
 /** On the bar "Unsaved changes": `{@attach unsavedBar}`. */
-export const unsavedBar: Attachment<HTMLElement> = (bar) => toastLift.add(bar);
+export const unsavedBar: Attachment<HTMLElement> = bottomBar;

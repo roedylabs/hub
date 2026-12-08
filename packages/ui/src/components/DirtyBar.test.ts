@@ -93,4 +93,72 @@ describe('DirtyBar', () => {
     unmount();
     expect(remove).toHaveBeenCalledOnce();
   });
+
+  it('is the sticky bar without tile and dock unless it is the frame’s pill', () => {
+    const { bar, container } = setup();
+    expect(bar).not.toHaveClass('pill');
+    expect(container.querySelector('.dock')).toBeNull();
+    expect(bar.querySelector('.dirty-tile')).toBeNull();
+  });
+});
+
+describe('DirtyBar as the pill of the settings’ frame', () => {
+  it('shows the tilted pencil tile before the text, "Discard" and "Save" in a dock over the page', async () => {
+    const { bar, container, discard, save, onDiscard, onSave } = setup({ pill: true });
+    expect(bar).toHaveClass('dirty', 'pill');
+    expect(bar).not.toHaveClass('mobile');
+    expect(bar.parentElement).toBe(container.querySelector('.dock'));
+    const tile = bar.querySelector('.dirty-tile')!;
+    expect(tile).toHaveAttribute('aria-hidden', 'true');
+    expect(tile.querySelector('svg')).not.toBeNull();
+    expect(tile.nextElementSibling).toHaveTextContent('Unsaved changes');
+    expect(bar.querySelector('.dirty-text')).toHaveTextContent(/^Unsaved changes$/);
+    expect(save).toHaveTextContent(/^Save$/);
+    await fireEvent.click(discard);
+    expect(onDiscard).toHaveBeenCalledOnce();
+    await fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it('shows a different text beside the tile, the region name stays', () => {
+    const { bar } = setup({ pill: true, text: 'Unsaved changes to the active banner' });
+    expect(bar).toHaveAccessibleName('Unsaved changes');
+    expect(bar.querySelector('.dirty-words')).toHaveTextContent('Unsaved changes to the active banner');
+  });
+
+  it('shows the two buttons only on the phone, over the dock’s width', () => {
+    const { bar, container } = setup({ pill: true, isMobile: true });
+    expect(bar).toHaveClass('pill', 'mobile');
+    expect(container.querySelector('.dock')).toHaveClass('mobile');
+    expect(bar.querySelector('.dirty-text')).toBeNull();
+    expect(bar.querySelector('.dirty-tile')).toBeNull();
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Discard', 'Save']);
+  });
+
+  it('shows the spinner and "Saving …" while saving and triggers nothing; the phone keeps "Save"', async () => {
+    const { discard, save, onDiscard, onSave, unmount } = setup({ pill: true, saving: true });
+    expect(save).toHaveAttribute('aria-busy', 'true');
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(discard).toHaveAttribute('aria-disabled', 'true');
+    expect(save.querySelector('.spin')).not.toBeNull();
+    expect(save).toHaveTextContent('Saving …');
+    await fireEvent.click(discard);
+    await fireEvent.click(save);
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    unmount();
+
+    const phone = setup({ pill: true, isMobile: true, saving: true });
+    expect(phone.save.querySelector('.spin')).not.toBeNull();
+    expect(phone.save).toHaveTextContent(/^Save$/);
+  });
+
+  it('registers the pill itself, not its dock, for the toast offset', () => {
+    const remove = vi.fn();
+    const add = vi.spyOn(toastLift, 'add').mockReturnValue(remove);
+    const { bar, unmount } = setup({ pill: true });
+    expect(add).toHaveBeenCalledExactlyOnceWith(bar);
+    unmount();
+    expect(remove).toHaveBeenCalledOnce();
+  });
 });

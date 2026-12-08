@@ -1,9 +1,12 @@
 <!--
-  The phone's list of settings (canvas "Settings › Account"): on top the
-  account card (avatar, name, address; opens the profile), then the groups as
+  The phone's list of settings (canvas "Settings › Account" and
+  "Administration"): on top the account card (avatar, name, address; opens
+  the profile; the administration's list has none), then the groups as
   grouped lists – each setting with its symbol, its name and what is set right
-  now (a mark when it needs attention) – and at the bottom the hub's version.
-  The heading is for screen readers; the bar above says "Settings".
+  now (a count as a badge, read as what it counts; a mark when it needs
+  attention) – and at the bottom the hub's version. A group may come without
+  a label (the administration's first). The heading is for screen readers;
+  the bar above says "Settings".
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -23,29 +26,32 @@
 
   interface Props {
     label: string;
-    account: Account;
+    /** The account card on top; without it the list starts with the groups. */
+    account?: Account | null | undefined;
     groups: SettingsNavGroup[];
     version?: string | undefined;
   }
 
-  let { label, account, groups, version }: Props = $props();
+  let { label, account = null, groups, version }: Props = $props();
 </script>
 
 <div class="index">
   <h1 class="sr-only">{label}</h1>
-  <a class="acct" href={account.href} onclick={account.onclick}>
-    <span class="av" aria-hidden="true" style:background={account.bg} style:color={account.fg}>
-      {#if account.photo}<img src={account.photo} alt="" />{:else}<span>{account.initials}</span>{/if}
-    </span>
-    <span class="who">
-      <span class="name">{account.name}</span>
-      <span class="mail">{account.email}</span>
-    </span>
-    <span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
-  </a>
-  {#each groups as group (group.label)}
-    <div class="group">
-      <span class="glabel">{group.label}</span>
+  {#if account}
+    <a class="acct" href={account.href} onclick={account.onclick}>
+      <span class="av" aria-hidden="true" style:background={account.bg} style:color={account.fg}>
+        {#if account.photo}<img src={account.photo} alt="" />{:else}<span>{account.initials}</span>{/if}
+      </span>
+      <span class="who">
+        <span class="name">{account.name}</span>
+        <span class="mail">{account.email}</span>
+      </span>
+      <span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
+    </a>
+  {/if}
+  {#each groups as group, gi (gi)}
+    <div class="group" class:plain={!group.label}>
+      {#if group.label}<span class="glabel">{group.label}</span>{/if}
       <div class="box">
         {#each group.rows as row (row.id)}
           <a class="row" href={row.href} onclick={row.onclick}>
@@ -54,6 +60,11 @@
               <span class="lbl">{row.label}</span>
               {#if row.sub}<span class="sub">{row.sub}</span>{/if}
             </span>
+            {#if row.badge}
+              <span class="badge" aria-hidden="true">{row.badge.count}</span><span class="sr-only">
+                {row.badge.label}
+              </span>
+            {/if}
             {#if row.warn}<span class="mark" aria-hidden="true"><Icon name="ti-alert-circle" /></span>{/if}
             <span class="go" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
           </a>
@@ -153,6 +164,11 @@
     flex-direction: column;
   }
 
+  /* Without a label the box keeps the label's gap above it. */
+  .group.plain {
+    padding-top: 10px;
+  }
+
   .glabel {
     margin: 0;
     padding: 0 10px 10px;
@@ -235,6 +251,20 @@
     flex-shrink: 0;
     color: var(--errfg);
     font-size: 19px;
+  }
+
+  .badge {
+    min-width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    padding: 0 7px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    background: var(--accsoft);
+    color: var(--deep);
+    font-size: 11.5px;
+    font-weight: 800;
   }
 
   .go {

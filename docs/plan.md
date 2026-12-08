@@ -1684,7 +1684,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        README lists what stays different from the snapshot (English names,
        `data-mode`, one `--rowh`, the breakpoints as constants, the derived
        accent colours as formulas, no type classes).
-    2. [ ] **`@roedy/ui`: the frame's missing pieces** – additions to the
+    2. [x] **`@roedy/ui`: the frame's missing pieces** – additions to the
        settings' components that milestones 15 and 16 build on; no page
        changes its look yet. `SettingsPage`: the page's main action beside
        the title (desktop), the title for screen readers only on the desktop
@@ -1704,6 +1704,42 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        bar.
        *Tests:* `settings.test.ts` and the components' tests for every
        addition. *Files:* about 20–25.
+       Done: every addition is a new prop that defaults to today's
+       behaviour; no page of `apps/web` uses one yet. `SettingsPage`:
+       `action` (a `SettingsAction`: label, icon, tone `primary` or `quiet`,
+       disabled, busy with its label – on the desktop a 48 px button beside
+       the title, `SettingsButton`'s new `main`; the caller hands the same
+       action to `SettingsBar` for the phone), `titleHidden` (the title for
+       screen readers only on the desktop too; the lead is optional now),
+       `bar` (`unsaved` or `selection`: 110 or 150 px of room at the bottom
+       of the phone, and the page fills its panel, so a bar sits at the
+       panel's lower edge on a short page too) and `layout="pairs"`
+       (`settingsPairs`: two cards share a row). `SettingsBar`: `action` as
+       the tilted accent tile of 44 px – not rendered while disabled; busy,
+       it shows the turning loader, carries the busy label as its name and
+       ignores clicks. `SettingsNavRow.badge` (the count and the text screen
+       readers get in its place), `SettingsNavGroup.label` optional,
+       `SettingsSidebar`'s `top` (rows above the groups), `SettingsIndex`
+       without `account`. `SettingsDialog`: `tone` (`danger` as before,
+       `accent`), and the busy label falls back to "One moment …".
+       `SettingsSegments`: `disabled` (no option takes the focus or a click)
+       and `warn` per option, named by the group's `warnLabel` after the
+       option's label (without one by the package's "needs attention").
+       `SettingsField`: `url`, `datetime-local` and `multiline` (a textarea
+       of three rows, its height adjustable; Enter breaks the line,
+       `onenter` stays with the single line). `SettingsSelect`: `disabled`
+       (a list open then closes, the focus back on the button) and `up`.
+       `DirtyBar`: `pill` – the pencil tile, the bar as wide as its content
+       and centred 12 px above the lower edge of what scrolls (a dock
+       without height, so the component knows nothing of the sidebar's
+       width; it is rendered right after the page), on the phone across the
+       width, without the words. `toast-lift`:
+       `bottomBar`, the attachment for any bar at the bottom (`unsavedBar`
+       is the same one); the toast clears the highest of them. The bar's
+       shadow is `--sh-toast` now (item 14.1, the same value). Left out:
+       nothing of the item. Not here, as outside the item: a row dimmed
+       while its segments are disabled (`SettingsRow`) comes with the page
+       that draws it.
     3. [ ] **`@roedy/ui`: new pieces** (question 17) – the radio row (the
        whole row picks, a round mark on the right, the tilted accent tile
        while chosen, `radiogroup` on the card's box, disabled); the form

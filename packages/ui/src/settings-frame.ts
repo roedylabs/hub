@@ -1,8 +1,9 @@
 /**
- * Types of the settings frame (canvas "Settings › Account"): the sidebar and
- * the phone's list of settings, the page with its cards in two columns, and
- * the building blocks of a card (`components/settings/`). The hub's settings
- * use them, and so can an app's own settings pages in the same frame.
+ * Types of the settings frame (canvas "Settings › Account" and
+ * "Administration"): the sidebar and the phone's list of settings, the page
+ * with its cards in two columns and its main action, and the building blocks
+ * of a card (`components/settings/`). The hub's settings use them, and so can
+ * an app's own settings pages in the same frame.
  */
 import type { Snippet } from 'svelte';
 import type { IconName } from './icons.ts';
@@ -34,16 +35,54 @@ export interface SettingsNavRow {
   hint?: string;
   /** The hint needs attention: in the error colour with a mark, in the sidebar and the phone's list. */
   warn?: boolean;
+  /** A count at the row's end (updates available), in the sidebar and the phone's list. */
+  badge?: SettingsNavBadge;
   onclick?: (event: MouseEvent) => void;
 }
 
-export interface SettingsNavGroup {
+/** A row's count badge: the number as shown and what it counts, for screen readers ("2 updates available"). */
+export interface SettingsNavBadge {
+  count: number;
   label: string;
+}
+
+/** A group of settings; without a label its rows follow what is above them directly (the administration's first group). */
+export interface SettingsNavGroup {
+  label?: string;
   rows: SettingsNavRow[];
 }
 
+/**
+ * A page's main action (canvas "Administration", Users: "Invite"): a button beside the title on the desktop
+ * (`SettingsPage`), a tilted accent tile in the phone's bar (`SettingsBar`, hidden while disabled).
+ */
+export interface SettingsAction {
+  label: string;
+  icon: IconName;
+  id?: string;
+  /** The desktop's button: the accent (default), or quiet for an action the page is not there for ("Check now"). */
+  tone?: 'primary' | 'quiet';
+  disabled?: boolean;
+  busy?: boolean;
+  /** Text while busy (e.g. "Checking …"); without it the label stays. */
+  busyLabel?: string;
+  onclick: (event: MouseEvent) => void;
+}
+
+/** A bar over the bottom of a page: "Unsaved changes" (`DirtyBar`) or the bar of a selection. */
+export type SettingsBottomBar = 'unsaved' | 'selection';
+
+/** Tone of a confirmation (`SettingsDialog`): danger, or the accent for what is not dangerous. */
+export type SettingsDialogTone = 'danger' | 'accent';
+
 /** Column of a card on the desktop: left, right, or the whole width (top or bottom). */
 export type SettingsColumn = 'L' | 'R' | 'full';
+
+/**
+ * How the desktop lays out a page's cards: two columns of stacks (`settingsStacks`), or pairs – every card its own
+ * cell, two to a row, so the cards of a pair start on one line (the overview).
+ */
+export type SettingsLayout = 'columns' | 'pairs';
 
 /**
  * A card of a settings page with its column; the phone shows the cards in this order. `card` is rendered with
@@ -79,6 +118,11 @@ export function settingsStacks(cards: SettingsCardSlot[]): { span: string; cards
     { span: '2', cards: right },
     { span: '1 / -1', cards: bottom },
   ].filter((stack) => stack.cards.length > 0);
+}
+
+/** The cells of the desktop's pairs (`SettingsLayout`): the cards in the page's order, left and right in turn. */
+export function settingsPairs(cards: SettingsCardSlot[]): { span: string; cards: SettingsCardSlot[] }[] {
+  return cards.map((card, i) => ({ span: i % 2 ? '2' : '1', cards: [card] }));
 }
 
 /** An authenticator app the code of a second step can come from (`SettingsCode`). */

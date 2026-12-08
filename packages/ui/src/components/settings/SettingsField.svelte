@@ -4,6 +4,10 @@
   input, and under it a hint, the password rules or the error – plain red
   text after a red X, announced as an alert. A password field has the eye
   that shows and hides it. Enter runs `onenter` (the editor's main button).
+  Besides text, email, password and search it takes an address (`url`) and a
+  date with its time (`datetime-local`, the browser's own picker). A longer
+  text is a text area (`multiline`: three lines, taller by dragging); there
+  Enter starts a new line.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -32,9 +36,11 @@
     label: string;
     value: string;
     oninput: (value: string) => void;
-    type?: 'text' | 'email' | 'password' | 'search' | undefined;
+    type?: 'text' | 'email' | 'password' | 'search' | 'url' | 'datetime-local' | undefined;
+    /** A text area instead of the input; `type`, `autocomplete`, `inputmode`, `mono` and `onenter` do not apply. */
+    multiline?: boolean | undefined;
     autocomplete?: HTMLInputElement['autocomplete'] | undefined;
-    inputmode?: 'text' | 'email' | 'numeric' | 'search' | null | undefined;
+    inputmode?: 'text' | 'email' | 'numeric' | 'search' | 'url' | null | undefined;
     placeholder?: string | undefined;
     maxlength?: number | undefined;
     mono?: boolean | undefined;
@@ -56,6 +62,7 @@
     value,
     oninput,
     type = 'text',
+    multiline = false,
     autocomplete = 'off',
     inputmode = null,
     placeholder = '',
@@ -72,8 +79,8 @@
   }: Props = $props();
 
   let shown = $state(false);
-  let input = $state<HTMLInputElement | undefined>();
-  const password = $derived(type === 'password');
+  let input = $state<HTMLInputElement | HTMLTextAreaElement | undefined>();
+  const password = $derived(type === 'password' && !multiline);
   const described = $derived(
     [error ? `${id}-e` : null, hint ? `${id}-h` : null, rules?.length ? `${id}-r` : null].filter(Boolean).join(' ') ||
       undefined,
@@ -99,25 +106,39 @@
     {#if link}<a class="link" href={link.href} onclick={link.onclick}>{link.label}</a>{/if}
   </div>
   <div class="wrap">
-    <input
-      bind:this={input}
-      {id}
-      type={password && shown ? 'text' : type}
-      {value}
-      oninput={(e) => oninput(e.currentTarget.value)}
-      onkeydown={keydown}
-      {autocomplete}
-      {inputmode}
-      autocapitalize="none"
-      spellcheck="false"
-      {placeholder}
-      {maxlength}
-      aria-invalid={error ? 'true' : undefined}
-      aria-describedby={described}
-      class:mono
-      class:pw={password}
-      class:err={!!error}
-    />
+    {#if multiline}
+      <textarea
+        bind:this={input}
+        {id}
+        rows="3"
+        {value}
+        oninput={(e) => oninput(e.currentTarget.value)}
+        {placeholder}
+        {maxlength}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={described}
+        class:err={!!error}></textarea>
+    {:else}
+      <input
+        bind:this={input}
+        {id}
+        type={password && shown ? 'text' : type}
+        {value}
+        oninput={(e) => oninput(e.currentTarget.value)}
+        onkeydown={keydown}
+        {autocomplete}
+        {inputmode}
+        autocapitalize="none"
+        spellcheck="false"
+        {placeholder}
+        {maxlength}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={described}
+        class:mono
+        class:pw={password}
+        class:err={!!error}
+      />
+    {/if}
     {#if password}
       <button
         type="button"
@@ -182,7 +203,8 @@
     align-items: center;
   }
 
-  input {
+  input,
+  textarea {
     width: 100%;
     height: 50px;
     border-radius: 16px;
@@ -197,7 +219,17 @@
       background-color 220ms;
   }
 
-  .mob input {
+  textarea {
+    height: auto;
+    min-height: 104px;
+    resize: vertical;
+    padding: 13px 16px;
+    line-height: 1.5;
+    font-family: inherit;
+    color: inherit;
+  }
+
+  .mob :is(input, textarea) {
     background: var(--surface2);
   }
 
@@ -210,11 +242,11 @@
     letter-spacing: 0.12em;
   }
 
-  input.err {
+  :is(input, textarea).err {
     border-color: var(--errfg);
   }
 
-  input:focus {
+  :is(input, textarea):focus {
     border-color: var(--deep);
     background-color: var(--surface);
     box-shadow: 0 0 0 4px var(--accsoft);

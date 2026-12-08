@@ -1,10 +1,15 @@
 <!--
   A menu of a settings row (canvas "Settings › Account", `pick()`): a pill
   with the chosen value and the selector icon; its list opens under it
-  (listbox). The chosen option takes the focus; arrows, Home and End move,
+  (listbox) – or above it (`up`: the last menu of a dialog, which then does
+  not grow). The chosen option takes the focus; arrows, Home and End move,
   Enter or a click picks, Escape closes back to the button, Tab closes.
+  Disabled (`disabled`) the button is paled and `aria-disabled`: it keeps the
+  focus but opens nothing; an open list closes, and the focus returns from it
+  to the button.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../Icon.svelte';
 
   interface Option {
@@ -21,10 +26,23 @@
     value: string;
     isMobile: boolean;
     wide?: boolean | undefined;
+    disabled?: boolean | undefined;
+    /** The list opens above the button. */
+    up?: boolean | undefined;
     onchange: (value: string) => void;
   }
 
-  let { id, labelledby, options, value, isMobile, wide = false, onchange }: Props = $props();
+  let {
+    id,
+    labelledby,
+    options,
+    value,
+    isMobile,
+    wide = false,
+    disabled = false,
+    up = false,
+    onchange,
+  }: Props = $props();
 
   let open = $state(false);
   let button = $state<HTMLButtonElement | undefined>();
@@ -35,7 +53,18 @@
     return [...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
   }
 
+  // Disabled while its list is open (the setting was switched off elsewhere): the list goes. The focus goes
+  // back to the button if it sits in the list – it would fall to the page with it; elsewhere it stays.
+  $effect(() => {
+    if (!disabled) return;
+    untrack(() => {
+      if (open && list?.contains(document.activeElement)) button?.focus();
+      open = false;
+    });
+  });
+
   function toggle() {
+    if (disabled) return;
     open = !open;
     if (open)
       queueMicrotask(() => {
@@ -73,7 +102,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="pick" class:wide data-pop onkeydown={keydown}>
+<div class="pick" class:wide class:up data-pop onkeydown={keydown}>
   <button
     bind:this={button}
     id="{id}-b"
@@ -81,9 +110,11 @@
     class="btn"
     class:open
     class:mob={isMobile}
+    class:off={disabled}
     aria-haspopup="listbox"
     aria-expanded={open}
     aria-labelledby="{labelledby} {id}-v"
+    aria-disabled={disabled ? 'true' : undefined}
     onclick={toggle}
   >
     <span id="{id}-v" class="val">{current?.label}</span><span class="sel" aria-hidden="true">
@@ -154,8 +185,13 @@
       var(--sh1);
   }
 
+  .btn.off {
+    opacity: 0.5;
+    cursor: default;
+  }
+
   @media (hover: hover) {
-    .btn:hover {
+    .btn:not(.off):hover {
       background: var(--sunken);
     }
   }
@@ -200,6 +236,12 @@
   .wide .list {
     left: 0;
     right: auto;
+  }
+
+  .up .list {
+    top: auto;
+    bottom: calc(100% + 8px);
+    transform-origin: bottom right;
   }
 
   .opt {

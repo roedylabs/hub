@@ -1,49 +1,69 @@
 <!--
-  The settings' sidebar on the desktop (canvas "Settings › Account"):
-  "Settings" in the serif, then the groups – each a label in the serif and its
-  settings as rows with a tile. The open setting sits on the surface with its
-  tile in the accent, tilted (`aria-current`); hovering another tilts its
-  tile. A row's hint (what needs a look, e.g. "Paused until 08:00") sits
-  under its label, in the error colour with a mark when it needs attention.
-  At the bottom "Back to home" as a real button: the secondary pill over the
-  bar's width with the arrow before the label; lifts on hover, presses in.
+  The settings' sidebar on the desktop (canvas "Settings › Account" and
+  "Administration"): the title in the serif, then the groups – each a label in
+  the serif and its settings as rows with a tile. The open setting sits on the
+  surface with its tile in the accent, tilted (`aria-current`); hovering
+  another tilts its tile. A row's hint (what needs a look, e.g. "Paused until
+  08:00") sits under its label, in the error colour with a mark when it needs
+  attention; a count (updates available) is a badge at the row's end, read as
+  what it counts. Rows above the groups (`top`: the overview) follow the
+  title directly, and so does a first group without a label (the
+  administration's). At the bottom "Back to home" as a real button: the
+  secondary pill over the bar's width with the arrow before the label; lifts
+  on hover, presses in.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
-  import type { SettingsNavGroup } from '../../settings-frame.ts';
+  import type { SettingsNavGroup, SettingsNavRow } from '../../settings-frame.ts';
 
   interface Props {
     label: string;
     backLabel: string;
     homeHref: string;
     goHome?: ((event: MouseEvent) => void) | undefined;
+    /** Rows above the groups (the overview). */
+    top?: SettingsNavRow[] | undefined;
     groups: SettingsNavGroup[];
   }
 
-  let { label, backLabel, homeHref, goHome, groups }: Props = $props();
+  let { label, backLabel, homeHref, goHome, top = [], groups }: Props = $props();
 </script>
+
+{#snippet item(row: SettingsNavRow)}
+  <a
+    class="item"
+    class:on={row.current}
+    href={row.href}
+    aria-current={row.current ? 'page' : undefined}
+    onclick={row.onclick}
+  >
+    <span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>
+    <span class="text">
+      <span class="lbl">{row.label}</span>
+      {#if row.hint}<span class="hint" class:warn={row.warn}>{row.hint}</span>{/if}
+    </span>
+    {#if row.badge}
+      <span class="badge" aria-hidden="true">{row.badge.count}</span><span class="sr-only">{row.badge.label}</span>
+    {/if}
+    {#if row.hint && row.warn}<span class="mark" aria-hidden="true"><Icon name="ti-alert-circle" /></span>{/if}
+  </a>
+{/snippet}
 
 <nav class="nav no-scrollbar" aria-label={label}>
   <span class="title">{label}</span>
-  {#each groups as group, gi (group.label)}
-    <span class="glabel" class:first={gi === 0}>{group.label}</span>
+  {#if top.length}
     <div class="rows">
-      {#each group.rows as row (row.id)}
-        <a
-          class="item"
-          class:on={row.current}
-          href={row.href}
-          aria-current={row.current ? 'page' : undefined}
-          onclick={row.onclick}
-        >
-          <span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>
-          <span class="text">
-            <span class="lbl">{row.label}</span>
-            {#if row.hint}<span class="hint" class:warn={row.warn}>{row.hint}</span>{/if}
-          </span>
-          {#if row.hint && row.warn}<span class="mark" aria-hidden="true"><Icon name="ti-alert-circle" /></span>{/if}
-        </a>
-      {/each}
+      {#each top as row (row.id)}{@render item(row)}{/each}
+    </div>
+  {/if}
+  {#each groups as group, gi (gi)}
+    {#if group.label}
+      <span class="glabel" class:first={gi === 0 && !top.length} class:after={gi === 0 && top.length > 0}>
+        {group.label}
+      </span>
+    {/if}
+    <div class="rows">
+      {#each group.rows as row (row.id)}{@render item(row)}{/each}
     </div>
   {/each}
   <span class="gap" aria-hidden="true"></span>
@@ -126,6 +146,11 @@
 
   .glabel.first {
     padding-top: 4px;
+  }
+
+  /* The first group under the rows above the groups */
+  .glabel.after {
+    padding-top: 16px;
   }
 
   .rows {
@@ -231,5 +256,19 @@
     flex-shrink: 0;
     color: var(--errfg);
     font-size: 19px;
+  }
+
+  .badge {
+    min-width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    padding: 0 7px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    background: var(--accsoft);
+    color: var(--deep);
+    font-size: 11.5px;
+    font-weight: 800;
   }
 </style>
