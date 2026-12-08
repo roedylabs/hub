@@ -23,7 +23,10 @@ use axum::{
     routing::{get, post},
 };
 use serde_json::{Value, json};
-use tokio::{net::TcpListener, sync::oneshot};
+use tokio::{
+    net::TcpListener,
+    sync::{oneshot, watch},
+};
 
 /// Sending account with its app password (tests only).
 pub const MAIL_USER: &str = "noreply@example.com";
@@ -36,6 +39,15 @@ struct Fake {
     base: String,
     started: Instant,
     mail: Arc<Mutex<MailState>>,
+    hold: Arc<watch::Sender<Hold>>,
+}
+
+/// Mails held back on their way out ([`Server::hold_mail`]).
+#[derive(Debug, Default, Clone, Copy)]
+struct Hold {
+    held: bool,
+    /// Requests with a mail that wait.
+    waiting: usize,
 }
 
 /// What happened in the account.
@@ -92,6 +104,7 @@ pub struct Call {
 pub struct Server {
     pub url: String,
     mail: Arc<Mutex<MailState>>,
+    hold: Arc<watch::Sender<Hold>>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
 }
 
@@ -100,10 +113,12 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let mail = Arc::new(Mutex::new(MailState::default()));
+        let hold = Arc::new(watch::channel(Hold::default()).0);
         let fake = Fake {
             base: url.clone(),
             started: Instant::now(),
             mail: mail.clone(),
+            hold: hold.clone(),
         };
         let app = Router::new()
             .route("/.well-known/jmap", get(well_known))
@@ -122,6 +137,7 @@ impl Server {
         Self {
             url,
             mail,
+            hold,
             stop: Mutex::new(Some(stop)),
         }
     }
@@ -148,6 +164,27 @@ impl Server {
     /// From now on rejects mails to `to` (`None`: send all again).
     pub fn reject_mail_to(&self, to: Option<&str>) {
         self.mail.lock().unwrap().reject_to = to.map(str::to_owned);
+    }
+
+    /// From now on a request that sends a mail waits, unanswered and before
+    /// anything of it applies, until [`Server::release_mail`]: for what
+    /// happens while a mail is on its way.
+    pub fn hold_mail(&self) {
+        self.hold.send_modify(|hold| hold.held = true);
+    }
+
+    /// Returns once a mail waits ([`Server::hold_mail`]).
+    pub async fn mail_waits(&self) {
+        self.hold
+            .subscribe()
+            .wait_for(|hold| hold.waiting > 0)
+            .await
+            .unwrap();
+    }
+
+    /// Lets the waiting mails go and holds none back any more.
+    pub fn release_mail(&self) {
+        self.hold.send_modify(|hold| hold.held = false);
     }
 }
 
@@ -209,6 +246,17 @@ async fn session(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     .into_response()
 }
 
+/// Waits as long as mails are held back ([`Server::hold_mail`]).
+async fn wait_while_held(hold: &watch::Sender<Hold>) {
+    let mut state = hold.subscribe();
+    if !state.borrow().held {
+        return;
+    }
+    hold.send_modify(|hold| hold.waiting += 1);
+    state.wait_for(|hold| !hold.held).await.ok();
+    hold.send_modify(|hold| hold.waiting -= 1);
+}
+
 /// Two identities of the test account.
 fn identities() -> Value {
     json!([
@@ -224,6 +272,9 @@ async fn api(State(fake): State<Fake>, headers: HeaderMap, Json(body): Json<Valu
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let calls = body["methodCalls"].as_array().cloned().unwrap_or_default();
+    if calls.iter().any(|call| call[0] == "EmailSubmission/set") {
+        wait_while_held(&fake.hold).await;
+    }
     let mut state = fake.mail.lock().unwrap();
     state.calls.push(Call {
         at: fake.started.elapsed(),

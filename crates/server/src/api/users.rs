@@ -541,14 +541,15 @@ async fn send_password_link(
         return Err(error);
     }
     // The mail went out and is recorded, even if the administrator has been
-    // locked or lost the role in the meantime.
+    // locked, lost the role or been deleted in the meantime – then with the
+    // name alone (`audit_log::insert_late`).
     let email = user.email.clone();
     db::call(&state.db, move |conn| {
         let actor = Actor {
             admin: &admin,
             ip: ip.0,
         };
-        Ok(audit_log::insert(
+        Ok(audit_log::insert_late(
             conn,
             &password_link_entry(&actor, &user, true),
         )?)

@@ -1809,10 +1809,12 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        sending account's "Sent". The audit entry `users.password_link`
        carries `sent` and never the link: it is written in the link's
        transaction where the administrator gets the link, and once the mail
-       went out otherwise. A mail that does not go out answers 502
-       `mail_failed`, like the other routes that wait for their mail, and
-       discards the link, so that none stays valid that nobody has; the
-       canvas draws no such state, the page of 15.3 shows it as an error.
+       went out otherwise – with the name alone if the administrator was
+       deleted while it was on its way (`audit_log::insert_late`). A mail
+       that does not go out answers 502 `mail_failed`, like the other routes
+       that wait for their mail, and discards the link, so that none stays
+       valid that nobody has; the canvas draws no such state, the page of
+       15.3 shows it as an error.
        The texts of the person's own log live in the web app:
        `own-log.svelte.ts` and the messages got the one line, the only web
        change here. Tests: `tests/password_link.rs` (role, own account,

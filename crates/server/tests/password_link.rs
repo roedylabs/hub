@@ -589,6 +589,70 @@ async fn a_mail_that_does_not_go_out_leaves_no_link() {
     assert_eq!(t.audit_details().await.len(), 1);
 }
 
+/// Another administrator deletes the one who sent the link while the mail is
+/// on its way: the person has the link, so it is recorded – with the name of
+/// the administrator, who is no longer there to point at – and the answer
+/// says that the mail went out, so that nobody sends a second one.
+#[tokio::test]
+async fn the_link_is_recorded_even_if_its_administrator_is_deleted_meanwhile() {
+    let (t, fake) = team_with_mail().await;
+    t.env.add_user("eva@example.com", Role::Admin).await;
+    let eva = t.env.session_for("eva@example.com").await;
+
+    fake.hold_mail();
+    let (reply, ()) = tokio::join!(t.link_for(&t.user_id), async {
+        fake.mail_waits().await;
+        let removed = t
+            .env
+            .as_user(
+                &eva,
+                Method::DELETE,
+                &format!("/users/{}", t.admin_id),
+                None,
+            )
+            .await;
+        assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+        fake.release_mail();
+    });
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({ "sent": true, "email": "max@example.com" })
+    );
+
+    // The link in the mail works.
+    let sent = mail(&fake, "max@example.com", SUBJECT).await;
+    let token = token_of(
+        MailState::text(&sent)
+            .lines()
+            .find(|line| line.contains("/login/reset/"))
+            .unwrap(),
+    );
+    assert_eq!(t.check(&token).await.json()["email"], "max@example.com");
+
+    let entries: Vec<(Option<String>, String, String)> = t
+        .env
+        .sql(|conn| {
+            conn.prepare(
+                "SELECT actor_id, actor_name, details FROM audit_log \
+                 WHERE action = 'users.password_link'",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect()
+        })
+        .await;
+    let [(actor_id, actor_name, details)] = entries.as_slice() else {
+        panic!("not one entry: {entries:?}");
+    };
+    assert_eq!(actor_id, &None, "the administrator is gone");
+    assert_eq!(actor_name, "Anna Example");
+    let details: Value = serde_json::from_str(details).unwrap();
+    assert_eq!(details["sent"], true);
+    // Max still reads it in the own log.
+    let (entry, _) = t.own_log_entry().await;
+    assert_eq!(entry["by_admin"], true);
+}
+
 /// 20 links per administrator at once; what is refused before a link exists
 /// does not count.
 #[tokio::test]

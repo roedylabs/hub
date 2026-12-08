@@ -180,10 +180,25 @@ fn cut_user_agent(user_agent: &str) -> String {
 }
 
 pub fn insert(conn: &Connection, entry: &Entry) -> rusqlite::Result<()> {
+    write(conn, entry, false)
+}
+
+/// Like [`insert`], for an entry that is written after its change was
+/// committed, such as once a mail went out: an actor who was deleted in the
+/// meantime keeps the name and loses the reference, as their earlier entries
+/// do (`ON DELETE SET NULL`), instead of the entry failing on it. One
+/// statement, so that no deletion falls between the look and the entry.
+pub fn insert_late(conn: &Connection, entry: &Entry) -> rusqlite::Result<()> {
+    write(conn, entry, true)
+}
+
+/// `late`: the actor may be gone ([`insert_late`]).
+fn write(conn: &Connection, entry: &Entry, late: bool) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO audit_log (category, action, actor_id, actor_name, target, ip, place, \
                                 user_agent, details) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, \
+         VALUES (?1, ?2, CASE WHEN ?11 THEN (SELECT id FROM users WHERE id = ?3) ELSE ?3 END, \
+                 ?4, ?5, ?6, ?7, \
                  coalesce(?8, (SELECT substr(user_agent, 1, 512) FROM sessions WHERE id = ?9)), ?10)",
         (
             entry.category.as_str(),
@@ -196,6 +211,7 @@ pub fn insert(conn: &Connection, entry: &Entry) -> rusqlite::Result<()> {
             &entry.user_agent,
             &entry.session_id,
             entry.details.as_ref().map(Value::to_string),
+            late,
         ),
     )?;
     Ok(())
@@ -519,6 +535,40 @@ mod tests {
         assert_eq!(first.2, "Max Example");
         assert_eq!(first.3, "198.51.100.7");
         assert_eq!(first.4, r#"{"fields":["display_name"]}"#);
+    }
+
+    #[test]
+    fn a_late_entry_keeps_the_name_of_an_actor_deleted_meanwhile() {
+        let conn = conn();
+        let id = add(&conn, "max@example.com", Role::User);
+        let profile = crate::db::repo::users::credentials_by_id(&conn, &id)
+            .unwrap()
+            .unwrap()
+            .user;
+        let entry = |action| Entry::new(Category::Users, action).actor_profile(&profile);
+        let actor = |action: &str| -> (Option<String>, Option<String>) {
+            conn.query_row(
+                "SELECT actor_id, actor_name FROM audit_log WHERE action = ?1",
+                [action],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+        let name = Some("Max Example".to_owned());
+
+        insert_late(&conn, &entry("test.there")).unwrap();
+        assert_eq!(actor("test.there"), (Some(id.clone()), name.clone()));
+
+        conn.execute("DELETE FROM users WHERE id = ?1", [&id])
+            .unwrap();
+        // The reference alone refuses the entry.
+        assert!(insert(&conn, &entry("test.strict")).is_err());
+        insert_late(&conn, &entry("test.gone")).unwrap();
+        assert_eq!(actor("test.gone"), (None, name));
+        let stored: i64 = conn
+            .query_row("SELECT count(*) FROM audit_log", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, 2, "the refused entry is not stored");
     }
 
     #[test]
