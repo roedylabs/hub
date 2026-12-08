@@ -6,16 +6,18 @@
   bottom edge; on the phone over the whole width, the actions as icons over
   their (shorter) labels – the full label stays the button's name, after the
   shorter one where it does not contain it ("Apps: App access"), so the name
-  always holds what is on the button. An action can open a list above the
-  bar (`above`: the roles); Escape in the bar clears the selection unless
-  such a list is open. Toasts move up while it shows (`bottomBar`).
+  always holds what is on the button. Where the pill does not fit the panel
+  (a narrow window, a tablet), the bar takes the phone's form there too and
+  becomes the pill again as soon as that fits. An action can open a list
+  above the bar (`above`: the roles); Escape in the bar clears the selection
+  unless such a list is open. Toasts move up while it shows (`bottomBar`).
 
   The page renders it while something is selected, right after its
   `SettingsPage` (with `bar="selection"`, which leaves the room): like the
   pill of `DirtyBar` it lies over the page instead of taking room in it.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
   import { texts } from '../../i18n.ts';
   import type { SettingsSelectionAction } from '../../settings-frame.ts';
@@ -46,6 +48,38 @@
 
   let { count, actions, onclear, above, isMobile }: Props = $props();
 
+  let dock = $state<HTMLElement>();
+  let row = $state<HTMLElement>();
+  /** The pill does not fit the panel (a narrow window, a tablet): the bar takes the phone's form. */
+  let tight = $state(false);
+  const compact = $derived(isMobile || tight);
+
+  /**
+   * Whether the pill fits, measured on the pill itself: its actions do not shrink, so they stick out of their row
+   * where the panel is too narrow. A bar in the phone's form becomes the pill for the measuring and is back before
+   * the next paint.
+   */
+  async function fit() {
+    if (isMobile) return;
+    tight = false;
+    await tick();
+    if (row) tight = row.scrollWidth > row.clientWidth + 1;
+  }
+
+  // The panel's width decides whether the pill fits …
+  $effect(() => {
+    if (isMobile || !dock || typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(() => void fit());
+    observer.observe(dock);
+    return () => observer.disconnect();
+  });
+
+  // … and what the pill holds.
+  $effect(() => {
+    void [t.count({ n: count }), t.clear(), ...actions.map((action) => action.label)];
+    void fit();
+  });
+
   /** The name of a button that shows the shorter label: the full one, led by the shorter one unless it holds it. */
   const nameOf = (action: SettingsSelectionAction, short: string) =>
     action.label.toLocaleLowerCase().includes(short.toLocaleLowerCase()) ? action.label : `${short}: ${action.label}`;
@@ -57,7 +91,7 @@
   }
 </script>
 
-<div class="dock" class:mob={isMobile}>
+<div class="dock" class:mob={isMobile} class:compact bind:this={dock}>
   <div class="bar" role="toolbar" tabindex="-1" aria-label={t.label()} onkeydown={keydown} {@attach bottomBar}>
     <div class="sum">
       <span class="count" role="status">
@@ -65,10 +99,10 @@
       </span>
       <button type="button" class="sb clear" onclick={onclear}>{t.clear()}</button>
     </div>
-    {#if !isMobile}<span class="rule" aria-hidden="true"></span>{/if}
-    <div class="acts">
+    {#if !compact}<span class="rule" aria-hidden="true"></span>{/if}
+    <div class="acts" bind:this={row}>
       {#each actions as action (action.id ?? action.label)}
-        {@const short = isMobile ? action.short : undefined}
+        {@const short = compact ? action.short || undefined : undefined}
         <button
           type="button"
           id={action.id}
@@ -124,13 +158,18 @@
     animation: suBar 280ms var(--ease-pop);
   }
 
-  .mob .bar {
+  /* The phone's form: on the phone, and on the desktop where the pill does not fit. */
+  .compact .bar {
     flex: 1 1 auto;
     flex-direction: column;
     align-items: stretch;
     gap: 4px;
     padding: 6px 6px 8px;
     border-radius: 28px;
+  }
+
+  /* By the device, not by the form: the form can change while the bar shows, and that must not start it again. */
+  .mob .bar {
     animation: suSheet 300ms var(--ease-sheet);
   }
 
@@ -208,7 +247,7 @@
     gap: 6px;
   }
 
-  .mob .acts {
+  .compact .acts {
     gap: 4px;
   }
 
@@ -241,7 +280,7 @@
     text-overflow: ellipsis;
   }
 
-  .mob .act {
+  .compact .act {
     flex: 1 1 auto;
     height: 58px;
     flex-direction: column;
@@ -267,7 +306,7 @@
     animation: suPop 240ms var(--ease-pop);
   }
 
-  .mob .above {
+  .compact .above {
     right: 0;
     width: auto;
     transform-origin: bottom center;

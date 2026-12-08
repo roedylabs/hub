@@ -1778,7 +1778,13 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        holds what the button shows, "Apps: App access" –, what it opens and
        whether that is open), `above` for a list over the bar, Escape in
        the bar clears unless such a list is open; it docks like `DirtyBar`'s
-       pill and registers with `bottomBar`, so toasts move up. `SettingsFilterChips` (check boxes named
+       pill and registers with `bottomBar`, so toasts move up. Where the pill
+       does not fit the desktop's panel (with four actions under about
+       1140 px: a narrow window, a tablet) the bar takes the phone's form
+       there too and becomes the pill again as soon as that fits (asked on
+       2026-12-09; the canvas draws no such width). A group that ends
+       (`radiogroup`'s `destroy`, a card that stops being one) gives every
+       option its tab stop back. `SettingsFilterChips` (check boxes named
        "‹label›, ‹count›", "All" first) and `SettingsCodeSlots` (the sky of
        Security, or the accent of a person's page; red below three) moved
        out of Settings › Log and Settings › Security, which look and behave

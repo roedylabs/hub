@@ -1,5 +1,5 @@
 // The bar of a selection: the count, Clear, the actions, a list above it, and toasts above the bar.
-import { fireEvent, render, within } from '@testing-library/svelte';
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
@@ -11,6 +11,7 @@ import SettingsSelectionBar from './SettingsSelectionBar.svelte';
 afterEach(() => {
   connectSettings({});
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const actions = (extra: Partial<SettingsSelectionAction> = {}): SettingsSelectionAction[] => [
@@ -35,6 +36,35 @@ const roles = createRawSnippet(() => ({
 
 const bar = (extra = {}) =>
   render(SettingsSelectionBar, { count: 3, actions: actions(), onclear: vi.fn(), isMobile: false, ...extra });
+
+/**
+ * A panel that leaves `room.width` px to the pill's actions, which need `room.need` px (jsdom lays nothing out).
+ * Returns what tells the bar that the panel's width changed.
+ */
+function panel(room: { width: number; need: number }): () => void {
+  const actions = (el: Element) => el.classList.contains('acts');
+  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+    return actions(this) ? room.need : 0;
+  });
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+    return actions(this) ? Math.min(room.need, room.width) : 0;
+  });
+  const resized: (() => void)[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resized.push(() => callback([], this));
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  return () => {
+    for (const notify of resized) notify();
+  };
+}
 
 describe('SettingsSelectionBar', () => {
   it('is a toolbar that says how many are selected, with Clear and the actions', () => {
@@ -119,7 +149,7 @@ describe('SettingsSelectionBar', () => {
 
   it('shows the icons over shorter labels on the phone and keeps the full name', () => {
     const view = bar({ isMobile: true });
-    expect(view.container.querySelector('.dock')).toHaveClass('mob');
+    expect(view.container.querySelector('.dock')).toHaveClass('mob', 'compact');
     expect(view.container.querySelector('.rule')).toBeNull();
     const role = view.getByRole('button', { name: 'Change role' });
     expect(role).toHaveTextContent('Role');
@@ -129,6 +159,73 @@ describe('SettingsSelectionBar', () => {
     expect(access).toHaveTextContent('Apps');
     // Without a shorter label the button keeps its own.
     expect(view.getByRole('button', { name: 'Suspend' })).not.toHaveAttribute('aria-label');
+  });
+
+  it('takes an empty shorter label for none', () => {
+    const view = bar({ isMobile: true, actions: actions({ short: '' }) });
+    const role = view.getByRole('button', { name: 'Change role' });
+    expect(role).toHaveTextContent('Change role');
+    expect(role).not.toHaveAttribute('aria-label');
+  });
+
+  it("takes the phone's form on the desktop while the pill does not fit the panel", async () => {
+    const room = { width: 150, need: 460 };
+    const resize = panel(room);
+    const view = bar();
+    const dock = view.container.querySelector('.dock');
+    await waitFor(() => expect(dock).toHaveClass('compact'));
+    // The phone's form, not the phone: the bar keeps the desktop's place and way in.
+    expect(dock).not.toHaveClass('mob');
+    expect(view.container.querySelector('.rule')).toBeNull();
+    expect(view.getByRole('button', { name: 'Change role' })).toHaveTextContent('Role');
+    expect(view.getByRole('button', { name: 'Apps: App access' })).toHaveTextContent('Apps');
+    expect(await violations(view)).toEqual([]);
+
+    // Still too narrow: it stays.
+    room.width = 300;
+    resize();
+    await waitFor(() => expect(view.container.querySelector('.rule')).toBeNull());
+    expect(dock).toHaveClass('compact');
+
+    // The panel got wider: the pill is back, with the full labels.
+    room.width = 600;
+    resize();
+    await waitFor(() => expect(dock).not.toHaveClass('compact'));
+    expect(view.container.querySelector('.rule')).toBeInTheDocument();
+    const access = view.getByRole('button', { name: 'App access' });
+    expect(access).toHaveTextContent('App access');
+    expect(access).not.toHaveAttribute('aria-label');
+  });
+
+  it('measures again when what the pill holds changes', async () => {
+    const room = { width: 500, need: 460 };
+    panel(room);
+    const view = bar();
+    const dock = view.container.querySelector('.dock');
+    await waitFor(() => expect(view.getByRole('status')).toHaveTextContent('3 selected'));
+    expect(dock).not.toHaveClass('compact');
+
+    // A longer count pushes the actions out of the panel …
+    room.need = 520;
+    await view.rerender({ count: 12 });
+    await waitFor(() => expect(dock).toHaveClass('compact'));
+
+    // … and fewer actions fit again.
+    room.need = 300;
+    await view.rerender({ actions: actions().slice(0, 2) });
+    await waitFor(() => expect(dock).not.toHaveClass('compact'));
+  });
+
+  it('keeps the focus on an action while the form changes', async () => {
+    const room = { width: 600, need: 460 };
+    const resize = panel(room);
+    const view = bar();
+    const lock = view.getByRole('button', { name: 'Suspend' });
+    lock.focus();
+    room.width = 150;
+    resize();
+    await waitFor(() => expect(view.container.querySelector('.dock')).toHaveClass('compact'));
+    expect(document.activeElement).toBe(lock);
   });
 
   it('registers as a bar toasts sit above, and leaves again', () => {

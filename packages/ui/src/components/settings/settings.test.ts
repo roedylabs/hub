@@ -849,12 +849,16 @@ describe('SettingsCard as a radio group', () => {
     expect(view.getByRole('radio', { name: 'User' })).toHaveAttribute('tabindex', '-1');
   });
 
-  it('stops listening when it is a plain box again', async () => {
+  it('stops listening and gives the tab stops back when it is a plain box again', async () => {
     const view = card(two(), { radio: true });
     const admin = view.getByRole('radio', { name: 'Administrator' });
     const user = view.getByRole('radio', { name: 'User' });
+    expect(admin).toHaveAttribute('tabindex', '-1');
     await view.rerender({ radio: false });
     expect(view.queryByRole('radiogroup')).toBeNull();
+    // Without the arrow keys every option is reached with Tab again.
+    expect(admin).not.toHaveAttribute('tabindex');
+    expect(user).not.toHaveAttribute('tabindex');
     user.focus();
     await fireEvent.keyDown(user, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(user);
