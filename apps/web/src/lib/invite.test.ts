@@ -348,6 +348,8 @@ describe('Step 4: set up later', () => {
       ['pw', 3, MASKED_PW, undefined],
       ['app', 4, 'Not set up', 'Later under Settings › Security'],
     ]);
+    // Where to add the app always shows whole; the organisation only at the roomier levels, on one line.
+    expect(flow.review.filter((r) => r.subAlways).map((r) => r.key)).toEqual(['app']);
     flow.back();
     expect(flow.step).toBe(4);
     // The key stays: the same QR code without a new request.

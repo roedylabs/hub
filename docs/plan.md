@@ -2336,18 +2336,24 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        an organization that requires the app between loading and "Activate
        account" – the page returns to step 4 with a new key and without "Set
        up later", without a message (as for a key replaced in another tab).
-       Nothing was asked: everything the boards draw is built as drawn.
+       Asked after the review (2026-12-09), both as proposed and drawn on
+       `einladung-6` since: "Later under Settings › Security" always shows
+       whole, the only place that says where to add the app. It shows at
+       every height level (like the other second lines it gave way at the
+       denser ones, on a phone under about 700 px) and wraps where it does
+       not fit one line (in German it ended in "…" on a phone); the
+       organization's line under the inviter stays as it was.
        Tests: the handlers' for every requirement and both roles (with and
        without a key, the session, the account's apps and codes, the audit
        log), a requirement or role changed after loading, maintenance and the
        next sign-in under the requirement; the flow's and the page's for both
-       ways, in English and German; `a11y.test.ts` (step 4 with "Set up
-       later", the review after it); two Chromium scenarios (`invitation step
-       4 optional`, `invitation step 6 set up later`). The end-to-end run's
-       member leaves the app for later, so the next test's account is really
-       one without an app (no reset of its second factor first); the way with
-       the app stays with the server's and the page's tests.
-       `docs/app-contract.md` is not affected.
+       ways, in English and German and in a low window; `a11y.test.ts` (step
+       4 with "Set up later", the review after it); two Chromium scenarios
+       (`invitation step 4 optional`, `invitation step 6 set up later`). The
+       end-to-end run's member leaves the app for later, so the next test's
+       account is really one without an app (no reset of its second factor
+       first); the way with the app stays with the server's and the page's
+       tests. `docs/app-contract.md` is not affected.
     3. [ ] **Sign-in and password reset, state by state** – `Main` (Normal,
        Empty, Invalid email, Passkey autofill, Waiting for passkey, Passkey
        not recognized, Passkey failed, No passkey support, Maintenance,

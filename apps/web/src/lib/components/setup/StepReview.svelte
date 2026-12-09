@@ -4,8 +4,8 @@
   shown, authenticator app, recovery codes; the invitation: who invited with
   the organisation in a quieter second line, name, email and the same last
   three – after "Set up later" the app "Not set up" with where to add it in
-  the second line, and no recovery codes), each with a tilted accent tile,
-  label and value (a long value
+  the second line, which shows at every height level and wraps, and no
+  recovery codes), each with a tilted accent tile, label and value (a long value
   wraps, nothing is cut off) and "Change" (a pencil button on narrow
   screens; none for what can't be changed here), then a note on what comes
   next. The last action ("Finish setup", "Activate account") is always ready
@@ -29,7 +29,7 @@
 
   let { flow, targets, hidden = false }: { flow: WizardFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
-  /** Per level: the note shows, row height and tile size in px, a row's second line shows. */
+  /** Per level: the note shows, row height and tile size in px, a row's second line shows (`subAlways`: at every level). */
   const x = (note: boolean, rowH: number, tile: number, sub: boolean) => ({ note, rowH, tile, sub });
   const DESK_X = [
     x(true, 62, 40, true),
@@ -105,7 +105,7 @@
               {#if row.key === 'email'}{#each parts(row.value) as part, i (i)}{part}<wbr
                   />{/each}{:else}{row.value}{/if}
             </span>
-            {#if row.sub && lv.sub}<span class="sub">{row.sub}</span>{/if}
+            {#if row.sub && (lv.sub || row.subAlways)}<span class="sub" class:wrap={row.subAlways}>{row.sub}</span>{/if}
           </div>
           <!-- After "Change" the user walks forward through the following steps again (no shortcut back here). -->
           {#if row.step !== null}
@@ -240,6 +240,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Where to add an app left for later: whole, on a second line where it does not fit one (German on a phone) */
+  .sub.wrap {
+    white-space: normal;
+    text-wrap: pretty;
   }
 
   .value.mono {
