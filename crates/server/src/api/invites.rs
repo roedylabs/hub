@@ -33,7 +33,10 @@
 //! Public with the token from the link (`invites/:token`; unknown tokens are
 //! 404 and count towards the per-IP limit like the other links from mails):
 //!
-//! - `GET`: address, name, role, inviter, expiry (`expired`).
+//! - `GET`: address, name, role, inviter, expiry (`expired`) and whether the
+//!   organization requires multi-factor authentication for the role as of
+//!   now (`mfa_required`; Administration › Organization › Security,
+//!   `auth::policy`). Without it the page offers "Set up later".
 //! - `POST …/totp`: a new key for the "Multi-factor" step (secret and ten
 //!   recovery codes, in place of an earlier key and its confirmation);
 //!   answers secret and otpauth URI.
@@ -46,14 +49,21 @@
 //!   attempt used), a wrong code 422 `invalid_code` with `remaining` (the
 //!   fifth within 15 minutes answers 429 and locks for 15 minutes), a time
 //!   step accepted already 422 `code_used`, no key 422 `totp_required`.
-//! - `POST …/accept` (`{name, password, key}`): needs the confirmed key that
-//!   `key` names (otherwise 422 `totp_required`: every account gets an
-//!   authenticator app, and the one whose recovery codes were saved – another
-//!   tab may have replaced the key since). In one
-//!   transaction the account, its first app (under the confirmed name), the
-//!   recovery codes and the session; the invitation is gone afterwards. 201
-//!   with the session cookie. In maintenance mode `503 maintenance` unless
-//!   the invitation is for an administrator.
+//! - `POST …/accept` (`{name, password, key?}`): with `key` it needs the
+//!   confirmed key that `key` names (otherwise 422 `totp_required`: the app
+//!   is the one whose recovery codes were saved – another tab may have
+//!   replaced the key since), also where the organization does not require
+//!   one. Without `key` the account gets no authenticator app ("Set up
+//!   later"), but only where the organization's requirement does not cover
+//!   the invitation's role, both as of the transaction (otherwise 422
+//!   `totp_required`: an administrator may have changed either since the
+//!   page loaded); the requirement then applies from its next sign-in
+//!   (`api::auth`, setup step). In one transaction the account, with a key
+//!   its first app (under the confirmed name) and the recovery codes, and
+//!   the session – a full one either way: there are no recovery codes left
+//!   to confirm (`sessions::restrict` is the sign-in's); the invitation is
+//!   gone afterwards. 201 with the session cookie. In maintenance mode `503
+//!   maintenance` unless the invitation is for an administrator.
 //! - `POST …/request`: "Request a new invitation" for an expired invitation
 //!   (otherwise 422 `invite_valid`); always 202. At most once per 24 hours
 //!   it is recorded (`requested_at` in the list, `users.invite_request` in
@@ -91,7 +101,10 @@ use super::{
 };
 use crate::{
     app::AppState,
-    auth::{AdminUser, AnySession, AuthUser, CurrentUser, recovery, session, session::Token, totp},
+    auth::{
+        AdminUser, AnySession, AuthUser, CurrentUser, policy, recovery, session, session::Token,
+        totp,
+    },
     client_ip::ClientIp,
     db::{
         self,
@@ -847,7 +860,9 @@ async fn find(state: &AppState, ip: ClientIp, token: &str) -> Result<([u8; 32], 
 }
 
 /// Invitation page: details for "Welcome" or "Invitation expired". Names in
-/// display form ("Max Example"). Like changing requests only with
+/// display form ("Max Example"); `mfa_required`: whether the organization
+/// requires multi-factor authentication for the role (otherwise the page
+/// offers "Set up later"). Like changing requests only with
 /// `X-Requested-With`: unknown tokens count towards the per-IP limit, and a
 /// foreign `<img>` should not be able to trigger them.
 async fn show(
@@ -859,6 +874,8 @@ async fn show(
     super::require_requested_with(&headers)?;
     let (_, found) = find(&state, ip, &token).await?;
     let invite = found.invitation;
+    let role = invite.role;
+    let mfa_required = db::call(&state.db, move |conn| policy::required_for(conn, role)).await?;
     Ok(Json(json!({
         "email": invite.email,
         "name": invite.name.as_deref().map(full_name),
@@ -866,6 +883,7 @@ async fn show(
         "inviter": invite.inviter.as_deref().map(full_name),
         "expires_at": invite.expires_at,
         "expired": invite.expired,
+        "mfa_required": mfa_required,
     })))
 }
 
@@ -980,8 +998,21 @@ fn key_name(sealed: &[u8]) -> String {
 struct AcceptBody {
     name: String,
     password: String,
-    /// The confirmed key whose recovery codes were saved (`totp/verify`).
-    key: String,
+    /// The confirmed key whose recovery codes were saved (`totp/verify`);
+    /// without one the account gets no authenticator app ("Set up later").
+    #[serde(default)]
+    key: Option<String>,
+}
+
+/// The confirmed key of [`accept`], ready to become the account's first
+/// authenticator app.
+struct FirstApp {
+    /// The key as the invitation stores it, to check it is still the same.
+    sealed: Vec<u8>,
+    device_id: String,
+    /// The secret sealed for the app.
+    device_secret: Vec<u8>,
+    codes: Vec<String>,
 }
 
 /// Result of the transaction in [`accept`].
@@ -992,9 +1023,10 @@ struct Accepted {
     told: Vec<String>,
 }
 
-/// "Activate account": name and password; the confirmed key becomes the
-/// account's first authenticator app with its recovery codes. Signed in
-/// afterwards.
+/// "Activate account": name and password; with a key the confirmed key
+/// becomes the account's first authenticator app with its recovery codes,
+/// without one ("Set up later", where the organization does not require it
+/// for the role) the account has none. Signed in afterwards.
 async fn accept(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -1019,20 +1051,40 @@ async fn accept(
     if !errors.is_empty() {
         return Err(errors.into_error());
     }
-    // Every account gets an authenticator app: the key confirmed in the
-    // "Multi-factor" step, the one whose recovery codes the page saved (not
-    // one another tab created and confirmed since).
-    let Some(key) = found
-        .totp
-        .filter(|key| key.step.is_some() && key_name(&key.sealed) == body.key)
-    else {
-        return Err(rejected("totp_required"));
+    // With a key: the one confirmed in the "Multi-factor" step whose recovery
+    // codes the page saved (not one another tab created and confirmed
+    // since). Without one only where the organization does not require an
+    // app for the role – checked here, before the password's hash, and again
+    // in the transaction.
+    let app = match &body.key {
+        Some(name) => {
+            let Some(key) = found
+                .totp
+                .filter(|key| key.step.is_some() && key_name(&key.sealed) == *name)
+            else {
+                return Err(rejected("totp_required"));
+            };
+            let opened = setup_totp::open(&state.secrets, TOTP_PURPOSE, &invite.id, &key.sealed)?;
+            let device_id = db::new_id()?;
+            let device_secret =
+                state
+                    .secrets
+                    .seal(totp::SECRET_PURPOSE, &device_id, &opened.secret)?;
+            Some(FirstApp {
+                sealed: key.sealed,
+                device_id,
+                device_secret,
+                codes: opened.codes,
+            })
+        }
+        None => {
+            let role = invite.role;
+            if db::call(&state.db, move |conn| policy::required_for(conn, role)).await? {
+                return Err(rejected("totp_required"));
+            }
+            None
+        }
     };
-    let opened = setup_totp::open(&state.secrets, TOTP_PURPOSE, &invite.id, &key.sealed)?;
-    let device_id = db::new_id()?;
-    let device_secret = state
-        .secrets
-        .seal(totp::SECRET_PURPOSE, &device_id, &opened.secret)?;
     let password_hash = state.hasher.hash(&body.password).await?;
     let origin = auth::origin(&state, &headers, ip);
     let previous = previous.map(|CurrentUser(user)| user);
@@ -1050,14 +1102,25 @@ async fn accept(
         if now.invitation.expired {
             return Ok(Err(expired()));
         }
-        let Some((step, app_name)) = now
-            .totp
-            .filter(|now| now.sealed == key.sealed)
-            .and_then(|now| Some((now.step?, now.name)))
-        else {
-            return Ok(Err(rejected("totp_required")));
+        let confirmed = match &app {
+            Some(app) => {
+                let Some(confirmed) = now
+                    .totp
+                    .filter(|now| now.sealed == app.sealed)
+                    .and_then(|now| Some((now.step?, now.name)))
+                else {
+                    return Ok(Err(rejected("totp_required")));
+                };
+                Some(confirmed)
+            }
+            None => None,
         };
         let invite = now.invitation;
+        // Without an app: the requirement as of now, for the role the account
+        // gets – an administrator may have changed either while the hash ran.
+        if app.is_none() && policy::required_for(&tx, invite.role)? {
+            return Ok(Err(rejected("totp_required")));
+        }
         // Again with the role the account gets: an administrator may have
         // changed it, or turned maintenance mode on, while the hash ran.
         if invite.role != Role::Admin && instance.maintenance_on() {
@@ -1076,13 +1139,22 @@ async fn accept(
             NewAccess::Invitation(&invite.id),
         )?;
         let granted = app_access::of_user(&tx, &user_id)?;
-        // The code from the key's confirmation is used up: it cannot also
-        // sign in. Confirmed without a name (not possible from the page): the
-        // default name.
-        let app_name =
-            app_name.unwrap_or_else(|| totp::default_name(&[], settings::Language::default()));
-        totp_devices::insert_confirmed(&tx, &device_id, &user_id, &app_name, &device_secret, step)?;
-        recovery::store(&tx, &user_id, &opened.codes)?;
+        if let Some((app, (step, app_name))) = app.as_ref().zip(confirmed) {
+            // The code from the key's confirmation is used up: it cannot also
+            // sign in. Confirmed without a name (not possible from the page):
+            // the default name.
+            let app_name =
+                app_name.unwrap_or_else(|| totp::default_name(&[], settings::Language::default()));
+            totp_devices::insert_confirmed(
+                &tx,
+                &app.device_id,
+                &user_id,
+                &app_name,
+                &app.device_secret,
+                step,
+            )?;
+            recovery::store(&tx, &user_id, &app.codes)?;
+        }
         invitations::delete(&tx, &invite.id)?;
         // Like a sign-in: an earlier session of the browser ends.
         if let Some(previous) = &previous {
@@ -1111,7 +1183,7 @@ async fn accept(
                     "role": user.role.as_str(),
                     "invitation": invite.id,
                     "invited_by": invite.invited_by,
-                    "mfa": true,
+                    "mfa": app.is_some(),
                     "apps": granted,
                 })),
         )?;

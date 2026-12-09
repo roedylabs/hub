@@ -14,7 +14,11 @@
   incomplete code or a missing name. Under the fields plain sentences: a
   missing or invalid name, a wrong code with the attempts left, the lock
   with its countdown, the server error. Key, code and recovery codes live in
-  the wizard's memory only.
+  the wizard's memory only. Where the flow offers it (the invitation, when
+  the organization does not require multi-factor authentication for the
+  role: `canSkipMfa`), "Set up later" under the code leads to the review
+  without steps 4 and 5; it is locked while a code is checked. The setup and
+  the sign-in's required setup never offer it.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepMfa.svelte`).
 -->
@@ -182,6 +186,21 @@
           <MessageBox id="su-otp-err" role="alert" text={m.invite_otp_short()} />
         {/if}
       </div>
+
+      {#if flow.canSkipMfa}
+        <!-- The app can be added later under Settings › Security; the review says so -->
+        <div class="later-row">
+          <button
+            type="button"
+            class="later"
+            aria-disabled={flow.loading ? 'true' : 'false'}
+            onclick={() => flow.skipMfa()}
+          >
+            <Icon name="ti-clock" />
+            <span>{m.invite_mfa_later()}</span>
+          </button>
+        </div>
+      {/if}
     </div>
   {/snippet}
 </AuthShell>
@@ -284,5 +303,41 @@
     box-shadow:
       0 0 0 5px var(--accsoft),
       var(--sh1);
+  }
+
+  .later-row {
+    display: flex;
+  }
+
+  /* A quiet text button in the accent's text colour, its touch target 44 px high */
+  .later {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin-left: -8px;
+    padding: 0 10px;
+    border-radius: 9999px;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--deep);
+    transition:
+      background-color 220ms,
+      color 220ms;
+  }
+
+  .later :global(svg) {
+    flex-shrink: 0;
+    font-size: 17px;
+  }
+
+  .later[aria-disabled='true'] {
+    pointer-events: none;
+    cursor: default;
+  }
+
+  :global([data-input='mouse']) .later:hover,
+  .later:active {
+    background: var(--hov);
   }
 </style>

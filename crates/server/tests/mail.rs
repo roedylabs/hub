@@ -657,7 +657,9 @@ async fn invitations_are_sent_and_accepted() {
     };
     let reply = accept(json!({ "name": "Jonas Example", "password": "short", "key": "" })).await;
     assert_eq!(reply.json()["fields"]["password"]["code"], "policy");
-    // Every account gets an authenticator app: not without the confirmed key.
+    // A key that is not the confirmed one: not with it, also where the
+    // organization requires no app (without a key: `admin.rs`).
+    assert_eq!(shown.json()["mfa_required"], false);
     let reply =
         accept(json!({ "name": "Jonas Example", "password": "Winter2026!", "key": "" })).await;
     assert_eq!(reply.error(), "totp_required");

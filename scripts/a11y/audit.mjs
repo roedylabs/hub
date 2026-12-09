@@ -110,6 +110,7 @@ const INVITE = {
   inviter: 'Alex Example',
   expires_at: '2026-12-03T10:00:00Z',
   expired: false,
+  mfa_required: true,
 };
 const PASSWORD = 'Example-Password-2026!';
 
@@ -381,8 +382,9 @@ async function pageScenarios() {
 
 /**
  * The invitation's states: its six steps (with placeholders while it loads, an administrator's and an orphaned
- * invitation, an invalid name, the key's lock, a wrong code, maintenance on "Activate account"), no connection, and
- * the pages beside the steps (expired with its request's answers, request sent, invalid, not loaded).
+ * invitation, an invalid name, the key's lock, a wrong code, the app the organization does not require with
+ * "Set up later" and the review without it, maintenance on "Activate account"), no connection, and the pages beside
+ * the steps (expired with its request's answers, request sent, invalid, not loaded).
  */
 function invitation() {
   const flow = {
@@ -424,6 +426,7 @@ function invitation() {
       await then(page);
     },
   });
+  const optional = { 'GET invites/x': { body: { ...INVITE, mfa_required: false } } };
   const expired = { 'GET invites/x': { body: { ...INVITE, expired: true } } };
   const request = (id, answer, wait) => ({
     id: `invitation ${id}`,
@@ -469,8 +472,13 @@ function invitation() {
         await page.locator('#su-code-alert').waitFor();
       },
     ),
+    step('step 4 optional', 4, optional),
     step('step 5 recovery codes', 5),
     step('step 6 review', 6),
+    step('step 6 set up later', 4, optional, async (page) => {
+      await button(page, 'Set up later');
+      await heading(page, 'All set?');
+    }),
     step(
       'step 6 maintenance',
       6,

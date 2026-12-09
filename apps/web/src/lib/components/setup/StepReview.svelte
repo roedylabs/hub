@@ -3,7 +3,9 @@
   steps (the setup: setup token, administrator, email, password – never
   shown, authenticator app, recovery codes; the invitation: who invited with
   the organisation in a quieter second line, name, email and the same last
-  three), each with a tilted accent tile, label and value (a long value
+  three – after "Set up later" the app "Not set up" with where to add it in
+  the second line, and no recovery codes), each with a tilted accent tile,
+  label and value (a long value
   wraps, nothing is cut off) and "Change" (a pencil button on narrow
   screens; none for what can't be changed here), then a note on what comes
   next. The last action ("Finish setup", "Activate account") is always ready
