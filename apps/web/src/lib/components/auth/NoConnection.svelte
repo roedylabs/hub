@@ -59,7 +59,8 @@
     const own = box;
     void tick().then(() => button?.focus({ preventScroll: true }));
     return () => {
-      if (before?.isConnected && !inert(before)) {
+      // `body` is no place to go back to: the focus had already left an opener that went inert.
+      if (before && before !== document.body && before.isConnected && !inert(before)) {
         before.focus({ preventScroll: true });
         return;
       }

@@ -685,6 +685,24 @@ describe('shell of settings and administration (desktop)', () => {
     expect(ui.confirm?.title).toBe('Suspend Jordan?');
   });
 
+  it('puts the focus into the confirmation after "No connection" also when the focus had been on the page’s body', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Administration' });
+    (document.activeElement as HTMLElement | null)?.blur();
+    ui.ask({ title: 'Suspend Jordan?', text: '', ok: 'Suspend', danger: true, run: () => {} });
+    const dialog = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    expect(document.activeElement).toBe(document.body);
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    // Past the dialog's own delayed focus, which leaves the focus on the message.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog', { name: 'No connection' })).toBeNull());
+    await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+  });
+
   it('draws the phone as this device in "No connection" on the phone', async () => {
     const { view } = await shellAt('/admin/users', 'admin', true);
     window.dispatchEvent(new Event('offline'));

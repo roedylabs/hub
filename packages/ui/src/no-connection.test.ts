@@ -83,6 +83,28 @@ describe('Reconnect', () => {
     expect(probe).toHaveBeenCalledOnce();
   });
 
+  it('lets an attempt of an earlier opening change nothing once the message opened again', async () => {
+    vi.useFakeTimers();
+    const pending: ((answered: boolean) => void)[] = [];
+    const probe = vi.fn(() => new Promise<boolean>((resolve) => pending.push(resolve)));
+    const net = new Reconnect({ probe });
+    net.show();
+    void net.attempt(true);
+    expect(net.busy).toBe(true);
+    // Closed (the administration left) and opened again while the first probe still runs.
+    net.close();
+    net.show();
+    void net.attempt(true);
+    expect([net.busy, probe.mock.calls.length]).toEqual([true, 2]);
+    // The first probe fails: the second attempt stays busy, its count and wait untouched.
+    pending[0]!(false);
+    await vi.advanceTimersByTimeAsync(NET_CHECK_MS);
+    expect([net.open, net.busy, net.tries]).toEqual([true, true, 0]);
+    pending[1]!(false);
+    await vi.advanceTimersByTimeAsync(NET_CHECK_MS);
+    expect([net.open, net.busy, net.tries, net.total]).toEqual([true, false, 1, 10]);
+  });
+
   it('ends a hanging attempt as no answer and goes on retrying', async () => {
     vi.useFakeTimers();
     let signal: AbortSignal | undefined;
