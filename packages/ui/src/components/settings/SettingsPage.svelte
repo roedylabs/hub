@@ -9,7 +9,9 @@
   The overview lays its cards out in pairs instead (`layout="pairs"`): two to
   a row, so the cards of a pair start on one line. On the phone one stack in
   the page's order, the heading for screen readers only (the bar above names
-  the page).
+  the page). On the narrow desktop (`isNarrow`, without it `ui.isNarrow`: a
+  window under NARROW px, the sidebar a rail) the desktop's page in one
+  column up to `--panel-max`, the overview's pairs too.
 
   A page whose first card is a hero that carries the name (a person, an app)
   keeps its heading for screen readers on the desktop too (`titleHidden`); the
@@ -29,6 +31,7 @@
     type SettingsCardSlot,
     type SettingsLayout,
   } from '../../settings-frame.ts';
+  import { ui } from '../../state/ui.svelte.ts';
 
   interface Props {
     title: string;
@@ -48,6 +51,8 @@
     /** The desktop's layout of the cards: two columns of stacks (default) or pairs. */
     layout?: SettingsLayout | undefined;
     isMobile: boolean;
+    /** The narrow desktop: one column. Without it `ui.isNarrow` (a window under `NARROW`). */
+    isNarrow?: boolean | undefined;
   }
 
   let {
@@ -62,7 +67,10 @@
     bar = null,
     layout = 'columns',
     isMobile,
+    isNarrow,
   }: Props = $props();
+
+  const narrow = $derived(!isMobile && (isNarrow ?? ui.isNarrow));
 
   let h1 = $state<HTMLElement | undefined>();
   $effect(() => {
@@ -70,13 +78,18 @@
   });
 
   const stacks = $derived(
-    isMobile ? [{ span: '1 / -1', cards }] : layout === 'pairs' ? settingsPairs(cards) : settingsStacks(cards),
+    isMobile || narrow
+      ? [{ span: '1 / -1', cards }]
+      : layout === 'pairs'
+        ? settingsPairs(cards)
+        : settingsStacks(cards),
   );
 </script>
 
 <div
   class="page"
   class:mob={isMobile}
+  class:narrow
   class:hero={titleHidden && !isMobile}
   class:bar={!!bar}
   class:sel={bar === 'selection'}
@@ -125,6 +138,12 @@
     padding: 40px 48px 120px;
     display: flex;
     flex-direction: column;
+  }
+
+  /* The narrow desktop: one column, up to the panel's width */
+  .page.narrow {
+    max-width: var(--panel-max);
+    padding: 32px 32px 120px;
   }
 
   .page.mob {
@@ -222,6 +241,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px;
     align-items: start;
+  }
+
+  .narrow .grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* The hero carries the name: the cards follow the crumb directly. */

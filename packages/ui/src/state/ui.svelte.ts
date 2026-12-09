@@ -83,6 +83,11 @@ export class Ui {
   /** Window height; without a window 0. */
   height = $derived(innerHeight.current ?? 0);
   isMobile = $derived(this.width < MOBILE_BP);
+  /**
+   * The narrow desktop: a window from `MOBILE_BP` to under `NARROW` px (a tablet in portrait, a small window). The
+   * settings' sidebar is the rail of its tiles there, a settings page one column (`SettingsSidebar`, `SettingsPage`).
+   */
+  isNarrow = $derived(!this.isMobile && this.width < NARROW);
   /** Dark mode of the operating system (`prefers-color-scheme`), for "System". */
   readonly systemDark = new MediaQuery('(prefers-color-scheme: dark)');
   /** Dark theme from the app's colour scheme (`connectSettings`) and the operating system. */

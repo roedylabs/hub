@@ -10,7 +10,7 @@ import { BRAND0, network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
-import { setPhone } from '#lib/test/signed-in.ts';
+import { setNarrow, setPhone } from '#lib/test/signed-in.ts';
 import Layout from './+layout.svelte';
 
 const nav = vi.hoisted(() => ({
@@ -915,6 +915,58 @@ describe('shell across the breakpoint', () => {
       expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
     },
   );
+});
+
+describe('shell of settings and administration (narrow desktop)', () => {
+  it('shrinks the sidebar to the rail beside the panel; its button lays it over the page until a page is chosen', async () => {
+    const { view } = await shellAt('/settings/security');
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    const toggle = await within(side).findByRole('button', { name: 'Expand sidebar' });
+    expect(side).toHaveClass('rail');
+    expect(within(side).getByRole('link', { name: 'Security' })).toHaveAttribute('aria-current', 'page');
+    // The page stays in its panel, in the one main.
+    expect(view.getAllByRole('main')).toHaveLength(1);
+    expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // The scrim lies over the frame's body, under the header.
+    const scrim = view.container.querySelector('.body > .scrim');
+    expect(scrim).not.toBeNull();
+    expect(view.getByRole('banner').contains(scrim)).toBe(false);
+    await fireEvent.click(within(side).getByRole('link', { name: 'Appearance' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/appearance');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    // Escape closes it, the focus back on its button.
+    await fireEvent.click(toggle);
+    const profile = within(side).getByRole('link', { name: 'Profile' });
+    profile.focus();
+    await fireEvent.keyDown(profile, { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveFocus();
+
+    // Wider than the narrow desktop: the whole sidebar in its place again.
+    await fireEvent.click(toggle);
+    setNarrow(false);
+    await vi.waitFor(() => expect(side).not.toHaveClass('rail'));
+    expect(side).not.toHaveClass('open');
+    expect(within(side).queryByRole('button', { name: /sidebar/ })).toBeNull();
+    expect(view.container.querySelector('.scrim')).toBeNull();
+  });
+
+  it('shows the administration as the rail with the count on the tile of "Updates"', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET admin/updates': [{ body: { available: 2 } }],
+    });
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    const updates = await within(side).findByRole('link', { name: 'Updates 2 updates available' });
+    expect(updates.querySelector('.badge')).toHaveTextContent('2');
+    expect(within(side).getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+  });
 });
 
 describe('"Back" of the shell', () => {

@@ -1,6 +1,7 @@
 // Accessibility audit and screenshots of the hub's pages: axe-core in a headless
 // Chromium against the Vite dev server, every page state on desktop 1440 × 900
-// and mobile 390 × 844, each in the light and the dark theme. The API is
+// and mobile 390 × 844 (or in the views a scenario names, such as the narrow
+// desktop 820 × 1180), each in the light and the dark theme. The API is
 // answered with made-up data (`mock` below); nothing reaches a server.
 //
 // Usage (starts the Vite dev server for the run):
@@ -40,7 +41,11 @@ fs.mkdirSync(PHOTOS, { recursive: true });
 const VIEWS = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
+  // The narrow desktop (under NARROW, 1000 px: a tablet in portrait), for the scenarios that name it.
+  narrow: { width: 820, height: 1180 },
 };
+/** The views a scenario runs in: those it names (`views`), otherwise the desktop and the phone. */
+const viewsOf = (scenario) => scenario.views ?? ['desktop', 'mobile'];
 const THEMES = ['light', 'dark'];
 
 // --- Made-up data (only against the mocked API) ---------------------------
@@ -760,7 +765,7 @@ if (!chosen.length) {
   process.exit(2);
 }
 const browser = await chromium.launch();
-const runs = chosen.flatMap((s) => Object.keys(VIEWS).flatMap((view) => THEMES.map((theme) => [s, view, theme])));
+const runs = chosen.flatMap((s) => viewsOf(s).flatMap((view) => THEMES.map((theme) => [s, view, theme])));
 const results = [];
 const queue = [...runs];
 await Promise.all(
@@ -785,7 +790,7 @@ const failed = results.filter((r) => r.violations.length || r.problems.length ||
 const md = [
   '# Accessibility audit of the hub',
   '',
-  `${results.length} states (${SCENARIOS.length} scenarios × desktop/mobile × light/dark), axe tags ${AXE_TAGS.join(', ')}.`,
+  `${results.length} states (${SCENARIOS.length} scenarios × desktop/mobile or their views × light/dark), axe tags ${AXE_TAGS.join(', ')}.`,
   '',
   failed.length ? `**${failed.length} with findings:**` : '**No findings.**',
   '',

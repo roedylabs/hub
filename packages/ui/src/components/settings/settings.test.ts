@@ -585,6 +585,23 @@ describe('SettingsPage', () => {
     expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
   });
 
+  it('stands in one column on the narrow desktop, the pairs too', async () => {
+    const view = page({ isNarrow: true });
+    const root = view.container.querySelector('.page')!;
+    expect(root).toHaveClass('narrow');
+    expect(root).not.toHaveClass('mob');
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await view.rerender({ layout: 'pairs' });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    // The desktop's head stays: the title beside the main action.
+    await view.rerender({ action: invite() });
+    expect(view.getByRole('button', { name: 'Invite' }).closest('.head')).not.toBeNull();
+    // The phone is not the narrow desktop.
+    await view.rerender({ isMobile: true });
+    expect(root).not.toHaveClass('narrow');
+    expect(root).toHaveClass('mob');
+  });
+
   it('gives every card of a pair layout its own cell, left and right in turn', () => {
     expect(settingsPairs(cards).map((cell) => [cell.span, cell.cards.map((c) => c.key)])).toEqual([
       ['1', ['a']],
