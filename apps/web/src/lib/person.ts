@@ -7,13 +7,14 @@
  * (suspend or reactivate, remove; not for the own one), for an invitation its validity, what needs doing (a banner
  * with its buttons), its link and "Revoke".
  */
-import { ago, avatarColors, ui, type IconName } from '@roedy/ui';
-import { accessOptions, appName, textIn, type AdminApp } from '#lib/apps.ts';
+import { ago, type IconName } from '@roedy/ui';
+import { appName, textIn, type AdminApp } from '#lib/apps.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { initialsOf, session } from '#lib/state/session.svelte.ts';
 import {
+  accessMenuOptions,
   atOf,
-  avatarOf,
+  avatarFor,
   dayMonth,
   displayName,
   expiryOf,
@@ -178,18 +179,11 @@ export function greyed(hex: string, amount = 0.9): string {
   return `#${matrix.map(channel).join('')}`;
 }
 
-/** The avatar: the own one as everywhere (photo or its colour), an invitation without a name quiet, else by ID. */
+/** The avatar as in the list (`avatarFor`), grey while suspended. */
 function avatar(u: ListedUser, isMe: boolean, name: string): PersonValues['avatar'] {
+  const { photo, bg, fg } = avatarFor(u, isMe);
   const initials = initialsOf(name);
-  if (isMe) {
-    const colors = avatarColors(session.avatar.color, ui.dark);
-    return { initials, photo: session.avatar.photo, bg: colors.bg, fg: colors.fg };
-  }
-  if (u.status === 'invited' && !u.name) return { initials, photo: null, bg: 'var(--sunken)', fg: 'var(--mfg)' };
-  const [bg, fg] = avatarOf(u.id);
-  return u.status === 'locked'
-    ? { initials, photo: null, bg: greyed(bg), fg: greyed(fg) }
-    : { initials, photo: null, bg, fg };
+  return u.status === 'locked' ? { initials, photo, bg: greyed(bg), fg: greyed(fg) } : { initials, photo, bg, fg };
 }
 
 /** "No access" and the app's roles, its default marked; `''` stands for no access. */
@@ -201,11 +195,7 @@ function accessMenu(p: UsersPage, u: ListedUser, app: AdminApp): PersonAccess {
     desc: textIn(app.description),
     icon: app.icon,
     value: current ?? '',
-    options: accessOptions(app, current).map((o) => ({
-      value: o.value ?? '',
-      label: o.isDefault ? `${o.label} ${m.access_default_mark()}` : o.label,
-      ...(o.desc ? { sub: o.desc } : {}),
-    })),
+    options: accessMenuOptions(app),
     pick: (value) => p.setAccess(u, app.slug, value === '' ? null : value),
   };
 }

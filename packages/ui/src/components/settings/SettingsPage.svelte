@@ -9,7 +9,8 @@
   The overview lays its cards out in pairs instead (`layout="pairs"`): two to
   a row, so the cards of a pair start on one line. On the phone one stack in
   the page's order, the heading for screen readers only (the bar above names
-  the page).
+  the page). The heading's ID, `st-h1`, may name a card that has no head of
+  its own (`SettingsCard` with `labelledby`: the users' list).
 
   A page whose first card is a hero that carries the name (a person, an app)
   keeps its heading for screen readers on the desktop too (`titleHidden`); the
@@ -89,7 +90,7 @@
   {/if}
   <div class="head">
     <div class="titles">
-      <h1 bind:this={h1} tabindex="-1" class:sr-only={isMobile || titleHidden}>{title}</h1>
+      <h1 bind:this={h1} id="st-h1" tabindex="-1" class:sr-only={isMobile || titleHidden}>{title}</h1>
       {#if lead}<p class="lead">{lead}</p>{/if}
     </div>
     {#if action && !isMobile}

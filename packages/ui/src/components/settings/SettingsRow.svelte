@@ -12,7 +12,9 @@
   person's role; the card: `SettingsCard` with `radio`): the whole row picks
   it, a round mark at its end shows the choice, and its tile turns to the
   tilted accent tile while chosen. A locked option does not light up, and
-  the ones not chosen are dimmed. On the phone, `stack` puts the controls
+  the ones not chosen are dimmed. An option may be a card of its own
+  (`radio.card`: the role in "Invite people"; the page lays the cards out).
+  On the phone, `stack` puts the controls
   under the text.
 -->
 <script lang="ts">
@@ -151,6 +153,8 @@
   class:wide={isMobile && stack === 'wide'}
   class:nav={!!nav || !!radio}
   class:radio={!!radio}
+  class:card={!!radio?.card}
+  class:on={chosen}
   class:locked={!!radio?.disabled}
   class:dim={!!radio?.disabled && !radio.checked}
 >
@@ -520,6 +524,59 @@
     flex-direction: column;
     gap: 16px;
     animation: suPop 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  /* A radio option as a card of its own (`radio.card`): the sunken surface, while chosen the accent's soft tone
+     with its ring */
+  .row.card {
+    border-radius: 20px;
+    background: var(--surface2);
+    box-shadow: none;
+    transition:
+      background-color 200ms,
+      box-shadow 200ms;
+  }
+
+  .row.card.on {
+    background: var(--accsoft);
+    box-shadow: inset 0 0 0 2px var(--acc);
+  }
+
+  .row.card:has(.hit:focus-visible) {
+    box-shadow: 0 0 0 3px var(--acc);
+  }
+
+  .row.card.on:has(.hit:focus-visible) {
+    box-shadow:
+      inset 0 0 0 2px var(--acc),
+      0 0 0 3px var(--acc);
+  }
+
+  @media (hover: hover) {
+    .row.card.on:hover {
+      background: var(--accsoft);
+    }
+  }
+
+  .row.card .main {
+    min-height: 0;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 14px 14px 12px;
+  }
+
+  .row.card .lead {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .row.card .desc {
+    font-size: 13px;
+  }
+
+  .row.card .mark {
+    width: 22px;
+    height: 22px;
   }
 
   @keyframes suPop {

@@ -7,7 +7,8 @@ import { session } from '#lib/state/session.svelte.ts';
 import { ui } from '@roedy/ui';
 import { offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
 import { signIn, TEST_USER } from '#lib/test/signed-in.ts';
-import { UsersPage, rowsValues, usersValues, type ListedUser } from './users.svelte.ts';
+import { personValues } from './person.ts';
+import { UsersPage, rowsValues, usersValues, type ListedUser, type UserRow } from './users.svelte.ts';
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 const before = (hours: number) => new Date(NOW - hours * 3600_000).toISOString();
@@ -47,8 +48,6 @@ const USERS: ListedUser[] = [
   invite('i2', 'paul.long@example.com', { mail_sent_at: null }),
 ];
 
-const ctx = { editMe: vi.fn(), setupMail: vi.fn() };
-
 type Reply = Parameters<typeof mockApi>[0][string][number];
 /** The same answer many times (lists load again after every action). */
 const always = (reply: Reply, n = 30): Reply[] => Array.from({ length: n }, () => reply);
@@ -77,8 +76,14 @@ afterEach(() => {
   ui.reset();
 });
 
-/** Loaded page with the test data; `GET users` answers with `server.users` (changeable by the test). */
-async function loaded(routes: Parameters<typeof mockApi>[0] = {}, users = USERS, mail = 'ok') {
+type Routes = Parameters<typeof mockApi>[0];
+
+/** The page's values with its rows at `now`. */
+const values = (p: UsersPage, now = NOW) => ({ ...usersValues(p), rows: rowsValues(p, now) });
+type Values = ReturnType<typeof values>;
+
+/** A page started by `begin` with the test data; `GET users` answers with `server.users` (changeable by the test). */
+async function started(begin: (p: UsersPage) => void, routes: Routes, users: ListedUser[], mail: string) {
   const server = { users };
   const api = mockApi({
     'GET users': always(() => ({ body: { users: server.users } })),
@@ -86,17 +91,32 @@ async function loaded(routes: Parameters<typeof mockApi>[0] = {}, users = USERS,
     ...routes,
   });
   const p = new UsersPage();
-  p.start();
+  begin(p);
   await vi.waitFor(() => expect(p.status).toBe('ready'));
   await tick();
-  return { p, v: () => usersValues(p, ctx, NOW), server, ...api };
+  return { p, v: () => values(p), server, ...api };
+}
+
+/** The list, loaded. */
+const loaded = (routes: Routes = {}, users = USERS, mail = 'ok') => started((p) => p.start(), routes, users, mail);
+
+/** A person's page (`show`), loaded; `leave` is its way back to the list. */
+async function opened(id: string, routes: Routes = {}, users = USERS, mail = 'ok') {
+  const leave = vi.fn();
+  return { ...(await started((p) => p.show(id, leave), routes, users, mail)), leave };
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-const row = (v: ReturnType<typeof usersValues>, name: string) => {
-  const found = v.uRows.find((r) => r.name === name);
+const row = (v: Values, name: string): UserRow => {
+  const found = v.rows.find((r) => r.name === name);
   if (!found) throw new Error(`no row ${name}`);
   return found;
+};
+/** The values of a person's page. */
+const person = (p: UsersPage, id: string, now = NOW) => {
+  const page = personValues(p, id, now);
+  if (page.state !== 'ready') throw new Error(`no person ${id}`);
+  return page.person;
 };
 const listed = (p: UsersPage, id: string) => p.rows.find((u) => u.id === id);
 const sent = (calls: Call[]) => calls.map((c) => `${c.method} ${c.path}`);
@@ -105,7 +125,7 @@ const loads = (calls: Call[]) => sent(calls).filter((c) => c === 'GET users').le
 describe('List', () => {
   it('loads users and invitations, sorted by name', async () => {
     const { v, calls } = await loaded();
-    expect(v().uRows.map((r) => r.name)).toEqual([
+    expect(v().rows.map((r) => r.name)).toEqual([
       'Alex Example',
       'Anna Baker',
       'Jane Smith',
@@ -113,116 +133,110 @@ describe('List', () => {
       'paul.long@example.com',
       'Sophie Hamilton',
     ]);
-    expect(v().uPills.map((o) => [o.label, o.n, o.on])).toEqual([
-      ['All', 6, true],
-      ['Active', 3, false],
-      ['Invited', 2, false],
-      ['Suspended', 1, false],
+    const { all, chips, value } = v().filter;
+    expect([all, ...chips].map((f) => [f.label, f.count, f.icon])).toEqual([
+      ['All', 6, 'ti-users'],
+      ['Active', 3, 'ti-circle-check'],
+      ['Invited', 2, 'ti-mail-forward'],
+      ['Suspended', 1, 'ti-lock'],
     ]);
-    expect(v()).toMatchObject({ uHasRows: true, uNoMail: false });
+    expect(chips.map((c) => c.value)).toEqual(['active', 'invited', 'locked']);
+    expect(value).toEqual([]);
+    expect(v()).toMatchObject({ hasRows: true, noMail: false, empty: null, selection: null });
     expect(sent(calls)).toEqual(['GET users', 'GET admin/system-mail', 'GET admin/apps']);
   });
 
-  it('shows the own account with "You", without selection and actions', async () => {
-    const { p, v } = await loaded({ [`GET users/${TEST_USER.id}`]: [{ body: { user: { sessions: [] } } }] });
-    const me = row(v(), 'Alex Example');
-    expect(me).toMatchObject({
+  it('shows the own account as "You", online, and not selectable', async () => {
+    const { p, v } = await loaded();
+    expect(row(v(), 'Alex Example')).toMatchObject({
       isMe: true,
       online: true,
       last: 'Now',
-      lastLong: 'Active now',
+      lastTone: 'ok',
       ckLabel: 'You can’t select your own account',
-      isActive: false,
-      notMe: false,
-      canMfaReset: false,
+      sel: false,
     });
+    // Only the own account is known to be online.
+    expect(
+      v()
+        .rows.filter((r) => r.online)
+        .map((r) => r.name),
+    ).toEqual(['Alex Example']);
     p.toggleSelect(TEST_USER.id);
     expect(p.selected).toEqual([]);
-    p.toggleOpen(TEST_USER.id);
-    expect(row(v(), 'Alex Example').roles.every((r) => r.dis)).toBe(true);
-    row(v(), 'Alex Example').editMe();
-    expect(ctx.editMe).toHaveBeenCalled();
   });
 
-  it('describes rows (time, status, multi-factor)', async () => {
+  it('describes rows: role, multi-factor, status and what follows it', async () => {
     const { v } = await loaded();
     expect(row(v(), 'Anna Baker')).toMatchObject({
       initials: 'AB',
       sub: 'anna.baker@example.com',
+      photo: null,
       role: 'Administrator',
       roleIcon: 'ti-crown',
       mfa: true,
-      canMfaReset: true,
+      state: 'active',
       st: 'Active',
       last: '2 hours ago',
-      lastLong: 'Last active 2 hours ago',
+      lastTone: 'quiet',
+      extra: '',
+      ckLabel: 'Select Anna Baker',
+      aria: 'Anna Baker, anna.baker@example.com, Administrator, Active',
     });
     expect(row(v(), 'Luke Walker').last).toBe('26 hours ago');
     expect(row(v(), 'Sophie Hamilton')).toMatchObject({
+      state: 'locked',
       st: 'Suspended',
-      isLockedSt: true,
-      isLocked: true,
       last: 'Last seen 5 days ago',
-      canMfaReset: false,
     });
+    expect(row(v(), 'Jane Smith')).toMatchObject({
+      state: 'invited',
+      st: 'Invited',
+      last: 'Invited 1 hour ago',
+      lastTone: 'quiet',
+      extra: '',
+    });
+    // Not sent: red under the status, and on the phone after role and status.
     expect(row(v(), 'paul.long@example.com')).toMatchObject({
       sub: 'Invitation pending',
       initials: 'P',
-      isInvited: true,
-      sendErr: true,
-      hasSendNote: true,
-      canResend: true,
+      bg: 'var(--sunken)',
+      fg: 'var(--mfg)',
       mfa: false,
-      removeLabel: 'Revoke invitation',
-      lastLong: 'Invited 1 hour ago',
-      sendNote: 'The invitation email couldn’t be sent. Copy the link and share it yourself, or resend the invitation.',
+      state: 'invited',
+      last: 'Not sent',
+      lastTone: 'err',
+      extra: 'Not sent',
     });
-    expect(row(v(), 'Jane Smith')).toMatchObject({ sendErr: false, hasSendNote: false, sendNote: '' });
   });
 
-  it('offers no "Resend" without system mail and explains the invitation', async () => {
-    const { v } = await loaded({}, USERS, 'none');
-    expect(v()).toMatchObject({ uNoMail: true, uHasMail: false });
-    expect(row(v(), 'paul.long@example.com')).toMatchObject({
-      canResend: false,
-      sendNote: 'Without system emails, no invitation is sent. Copy the link and share it yourself.',
+  it('shows the hint without system mail; a person’s page explains the invitation', async () => {
+    const { p, v } = await loaded({}, USERS, 'none');
+    expect(v().noMail).toBe(true);
+    expect(person(p, 'i2').invitation?.banner).toMatchObject({
+      text: 'Without system emails, no invitation is sent. Copy the link and share it yourself.',
+      buttons: [{ label: 'Copy link' }],
     });
-    v().uNoMailGo();
-    expect(ctx.setupMail).toHaveBeenCalled();
   });
 
   it('assumes a system mail if its state cannot be loaded', async () => {
     const { v } = await loaded({ 'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }] });
-    expect(v().uNoMail).toBe(false);
+    expect(v().noMail).toBe(false);
   });
 
   it('marks expired invitations and names the expiry date for valid ones', async () => {
     // `expired` of the API only applies on loading: `expires_at` is what counts.
     const old = invite('i3', 'eve.ross@example.com', { name: 'Eve Ross', expires_at: before(5), expired: false });
-    const { v } = await loaded({}, [...USERS, old]);
-    expect(row(v(), 'Eve Ross')).toMatchObject({
-      st: 'Expired',
+    const { p, v } = await loaded({}, [...USERS, old]);
+    expect(row(v(), 'Eve Ross')).toMatchObject({ state: 'expired', st: 'Expired', last: 'on 26 October' });
+    expect(person(p, 'i3').invitation).toMatchObject({
       expired: true,
-      requested: false,
-      last: 'on 26 October',
-      lastLong: 'Expired on 26 October',
-      canExtend: true,
-      canCopy: false,
-      canResend: true,
-      hasValid: false,
-      hasSendNote: true,
-      sendNote:
-        'This invitation has expired and the link no longer works. Resend it, or extend it and share the link yourself.',
+      valid: 'Expired on 26 October',
+      banner: {
+        text: 'This invitation has expired and the link no longer works. Resend it, or extend it and share the link yourself.',
+      },
     });
-    expect(row(v(), 'Jane Smith')).toMatchObject({
-      st: 'Invited',
-      expired: false,
-      canExtend: false,
-      canCopy: true,
-      hasValid: true,
-      validUntil: 'Valid until 2 November',
-    });
-    expect(row(v(), 'Anna Baker')).toMatchObject({ expired: false, canExtend: false, canCopy: false, hasValid: false });
+    expect(person(p, 'i1').invitation).toMatchObject({ expired: false, valid: 'Valid until 2 November', banner: null });
   });
 
   it('shows that the invitee asked for a new invitation (`requested_at`)', async () => {
@@ -231,13 +245,16 @@ describe('List', () => {
       expired: true,
       requested_at: before(3),
     });
-    const { v } = await loaded({}, [...USERS, asked]);
+    const { p, v } = await loaded({}, [...USERS, asked]);
     expect(row(v(), 'eve.ross@example.com')).toMatchObject({
-      requested: true,
+      state: 'expired',
       last: 'New invitation requested',
-      sendNote:
-        'The invitee asked for a new invitation 3 hours ago. Resend it, or extend it and share the link yourself.',
+      lastTone: 'deep',
+      extra: 'New invitation requested',
     });
+    expect(person(p, 'i3').invitation?.banner?.text).toBe(
+      'The invitee asked for a new invitation 3 hours ago. Resend it, or extend it and share the link yourself.',
+    );
   });
 
   it('explains requested and expired invitations without system mail without "Resend"', async () => {
@@ -247,47 +264,85 @@ describe('List', () => {
       requested_at: before(3),
     });
     const old = invite('i4', 'tim.ross@example.com', { expires_at: before(5), expired: true, mail_sent_at: null });
-    const { v } = await loaded({}, [...USERS, asked, old], 'none');
-    expect(row(v(), 'eve.ross@example.com').sendNote).toBe(
+    const { p } = await loaded({}, [...USERS, asked, old], 'none');
+    expect(person(p, 'i3').invitation?.banner?.text).toBe(
       'The invitee asked for a new invitation 3 hours ago. Extend it and share the link yourself.',
     );
-    expect(row(v(), 'tim.ross@example.com')).toMatchObject({
-      canExtend: true,
-      canResend: false,
-      sendNote: 'This invitation has expired and the link no longer works. Extend it and share the link yourself.',
+    expect(person(p, 'i4').invitation?.banner).toMatchObject({
+      text: 'This invitation has expired and the link no longer works. Extend it and share the link yourself.',
+      buttons: [{ label: 'Extend' }],
     });
   });
 
   it('searches, filters, sorts and resets locally', async () => {
     const { p, v, calls } = await loaded();
     p.setQuery('BAKER');
-    expect(v().uRows.map((r) => r.name)).toEqual(['Anna Baker']);
+    expect(v().rows.map((r) => r.name)).toEqual(['Anna Baker']);
     p.setQuery('long@');
-    expect(v().uRows.map((r) => r.name)).toEqual(['paul.long@example.com']);
-    expect(v().uPills.map((o) => o.n)).toEqual([1, 0, 1, 0]);
+    expect(v().rows.map((r) => r.name)).toEqual(['paul.long@example.com']);
+    // The counts follow the search.
+    const counts = () => [v().filter.all, ...v().filter.chips].map((f) => [f.count, f.countLabel]);
+    expect(counts()).toEqual([
+      [1, '1 person'],
+      [0, '0 people'],
+      [1, '1 person'],
+      [0, '0 people'],
+    ]);
     p.setQuery('xyz');
-    expect(v()).toMatchObject({ uEmpty: true, uHasRows: false, uEmptyText: 'No results for “xyz”', uCanReset: true });
-    v().uReset();
-    p.setFilter('invited');
-    expect(v().uRows.map((r) => r.name)).toEqual(['Jane Smith', 'paul.long@example.com']);
-    p.setFilter('locked');
-    p.setFilter('active');
-    expect(v().uEmptyText).toBe('No users in this view');
+    expect(v()).toMatchObject({
+      hasRows: false,
+      empty: {
+        query: true,
+        title: 'No results for “xyz”',
+        text: 'Check the spelling, or search for the email address.',
+        canReset: true,
+      },
+    });
+    v().empty?.reset();
+    expect(p.q).toBe('');
+    v().filter.onchange(['invited']);
+    expect(v().filter.value).toEqual(['invited']);
+    expect(p.filter).toBe('invited');
+    expect(v().rows.map((r) => r.name)).toEqual(['Jane Smith', 'paul.long@example.com']);
     p.resetFilter();
-    p.sortBy('status');
-    expect(v().uRows.map((r) => r.status)).toEqual(['active', 'active', 'active', 'invited', 'invited', 'locked']);
-    expect(v().uHdStatus).toMatchObject({ on: true, desc: false, aria: 'Sort by Status' });
-    p.sortBy('status');
-    expect(v().uHdStatus.desc).toBe(true);
-    expect(v().uRows[0]?.status).toBe('locked');
+    expect(v().heads.map((h) => [h.label, h.on, h.asc, h.aria])).toEqual([
+      ['Name', true, true, 'Sort by Name'],
+      ['Role', false, false, 'Sort by Role'],
+      ['Status', false, false, 'Sort by Status'],
+    ]);
+    v().heads[2]?.sort();
+    expect(v().rows.map((r) => r.state)).toEqual(['active', 'active', 'active', 'invited', 'invited', 'locked']);
+    expect(v().heads[2]).toMatchObject({ on: true, asc: true });
+    v().heads[2]?.sort();
+    expect(v().heads[2]?.asc).toBe(false);
+    expect(v().rows[0]?.state).toBe('locked');
     p.sortBy('role');
     expect(
       v()
-        .uRows.slice(0, 2)
+        .rows.slice(0, 2)
         .map((r) => r.role),
     ).toEqual(['Administrator', 'Administrator']);
     // Typing and sorting send nothing: the search works on the loaded list.
     expect(loads(calls)).toBe(1);
+  });
+
+  it('says when nobody has the status of the filter', async () => {
+    const { p, v } = await loaded(
+      {},
+      USERS.filter((u) => u.status !== 'locked'),
+    );
+    p.setFilter('locked');
+    expect(v()).toMatchObject({
+      hasRows: false,
+      empty: {
+        query: false,
+        title: 'No users in this view',
+        text: 'Nobody has this status right now.',
+        canReset: true,
+      },
+    });
+    v().empty?.reset();
+    expect(v()).toMatchObject({ hasRows: true, empty: null });
   });
 
   it('shows the card if the first load fails, with the reason', async () => {
@@ -300,10 +355,21 @@ describe('List', () => {
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('offline'))),
     );
+    // The card stays with its busy "Try again" until the response.
+    const retry = p.retryList();
+    expect(p).toMatchObject({ status: 'failed', retrying: true });
+    await retry;
+    expect(p).toMatchObject({ status: 'failed', retrying: false, failure: 'No connection. Please try again.' });
+  });
+
+  it('loads the page again on a person\'s "Try again" (the frame busy)', async () => {
+    mockApi({ 'GET users': [{ status: 500, body: { error: 'internal' } }, { body: { users: USERS } }] });
+    const p = new UsersPage();
+    await p.load();
     const retry = p.retry();
     expect(p.status).toBe('loading');
     await retry;
-    expect(p.failure).toBe('No connection. Please try again.');
+    expect(p.status).toBe('ready');
   });
 
   it('names the wait time if the first load is rate-limited', async () => {
@@ -355,16 +421,36 @@ describe('List', () => {
     expect(p.rows).toEqual([]);
     expect(p.status).toBe('loading');
     expect(p.hasMail).toBe(true);
+    // The connection returning loads nothing any more either.
+    p.reload();
+    expect(p.status).toBe('loading');
+  });
+
+  it('loads again when the connection returns, after a failure with the card\'s busy "Try again"', async () => {
+    const { calls } = mockApi({
+      'GET users': [{ status: 500, body: { error: 'internal' } }, { body: { users: USERS } }],
+      'GET admin/system-mail': always({ body: { status: 'none' } }, 2),
+    });
+    const p = new UsersPage();
+    await p.load();
+    expect(p.status).toBe('failed');
+    p.reload();
+    expect(p).toMatchObject({ status: 'failed', retrying: true });
+    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    expect(p.retrying).toBe(false);
+    expect(p.rows).toHaveLength(6);
+    await vi.waitFor(() => expect(p.hasMail).toBe(false));
+    expect(sent(calls)).toEqual(['GET users', 'GET users', 'GET admin/system-mail', 'GET admin/apps']);
   });
 });
 
-describe('Details', () => {
+describe('A person’s details', () => {
   const details = (sessions: { created_at: string; last_seen_at: string | null }[], codes = null as unknown) => ({
     body: { user: { ...USERS[1], sessions, recovery_codes: codes } },
   });
 
-  it('loads devices and recovery codes when a user opens, not for invitations', async () => {
-    const { p, v, calls } = await loaded({
+  it('loads devices and recovery codes on an account’s page, not for an invitation', async () => {
+    const { p } = await opened('u1', {
       'GET users/u1': [
         details(
           [
@@ -375,131 +461,123 @@ describe('Details', () => {
         ),
       ],
     });
-    p.toggleOpen('u1');
-    expect(row(v(), 'Anna Baker').details).toMatchObject({ loading: true, failed: false, devices: '' });
     await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
-    expect(row(v(), 'Anna Baker').details).toMatchObject({
+    expect(person(p, 'u1').security).toMatchObject({
       loading: false,
       devices: 'Signed in on 2 devices · last active 1 hour ago',
       codes: '8 of 10 recovery codes left',
     });
-    p.toggleOpen('i1');
-    expect(p.details).toBeNull();
-    expect(row(v(), 'Jane Smith').details).toBeNull();
-    expect(sent(calls)).not.toContain('GET users/i1');
+    const invitation = await opened('i1');
+    expect(invitation.p.details).toBeNull();
+    expect(sent(invitation.calls)).not.toContain('GET users/i1');
   });
 
   it('names a single device, none and missing codes', async () => {
-    const { p, v } = await loaded({
+    const { p } = await opened('u1', {
       'GET users/u1': [details([{ created_at: before(5), last_seen_at: before(5) }]), details([])],
     });
-    p.toggleOpen('u1');
     await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
-    expect(row(v(), 'Anna Baker').details).toMatchObject({
+    expect(person(p, 'u1').security).toMatchObject({
       devices: 'Signed in on 1 device · active 5 hours ago',
       codes: 'No recovery codes',
     });
     await p.loadDetails('u1');
-    expect(row(v(), 'Anna Baker').details?.devices).toBe('Not signed in on any device');
+    expect(person(p, 'u1').security?.devices).toBe('Not signed in on any device');
   });
 
-  it('ignores the details of a row closed or switched in the meantime', async () => {
-    const a = held();
-    const { p } = await loaded({ 'GET users/u1': [a.reply], 'GET users/u2': [details([])] });
-    p.toggleOpen('u1');
-    p.toggleOpen('u2');
-    await vi.waitFor(() => expect(p.details).toMatchObject({ id: 'u2', status: 'ready' }));
-    a.release(details([{ created_at: before(1), last_seen_at: before(1) }]));
+  it('takes only the latest details request', async () => {
+    const first = held();
+    const { p } = await opened('u1', { 'GET users/u1': [first.reply, details([])] });
+    await p.loadDetails('u1');
+    expect(p.details).toMatchObject({ id: 'u1', status: 'ready', data: { sessions: [] } });
+    first.release(details([{ created_at: before(1), last_seen_at: before(1) }]));
     await tick();
-    expect(p.details).toMatchObject({ id: 'u2', data: { sessions: [] } });
-    // Closed while loading: nothing comes back.
-    const b = held();
-    mockApi({ 'GET users/u1': [b.reply] });
-    p.toggleOpen('u1');
-    p.toggleOpen('u1');
-    b.release(details([]));
-    await tick();
-    expect(p.open).toBeNull();
-    expect(p.details).toBeNull();
+    expect(p.details).toMatchObject({ data: { sessions: [] } });
   });
 
   it('keeps the details while the list reloads', async () => {
     const slow = held();
-    const { p, server } = await loaded({ 'GET users/u1': [details([])] });
-    p.toggleOpen('u1');
+    const { p, server } = await opened('u1', { 'GET users/u1': [details([])] });
     await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
     mockApi({ 'GET users': [slow.reply] });
     const reload = p.load();
     slow.release({ body: { users: server.users } });
     await reload;
-    expect(p.open).toBe('u1');
     expect(p.details?.status).toBe('ready');
   });
 
-  it('closes the row and drops its details when a reload no longer has the user', async () => {
+  it('drops the details when a reload no longer has the person', async () => {
     const slow = held();
-    const { p, server } = await loaded({ 'GET users/u1': [slow.reply] });
-    p.toggleOpen('u1');
+    const { p, server } = await opened('u1', { 'GET users/u1': [slow.reply] });
     server.users = USERS.filter((u) => u.id !== 'u1');
     await p.load();
-    expect(p.open).toBeNull();
+    expect(p.details).toBeNull();
     slow.release(details([]));
     await tick();
     expect(p.details).toBeNull();
+    expect(personValues(p, 'u1', NOW).state).toBe('gone');
   });
 
   it('offers "Try again" if the details fail', async () => {
-    const { p, v } = await loaded({
+    const { p } = await opened('u1', {
       'GET users/u1': [{ status: 500, body: { error: 'internal' } }, details([])],
     });
-    p.toggleOpen('u1');
     await vi.waitFor(() => expect(p.details?.status).toBe('failed'));
-    expect(row(v(), 'Anna Baker').details).toMatchObject({ failed: true, loading: false });
-    row(v(), 'Anna Baker').details?.retry();
+    expect(person(p, 'u1').security).toMatchObject({ failed: true, loading: false });
+    person(p, 'u1').security?.retry();
     await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
   });
 
-  it('reloads the list if the user is gone (`not_found`)', async () => {
-    const { p, calls, server } = await loaded({ 'GET users/u1': [{ status: 404, body: { error: 'not_found' } }] });
+  it('reloads the list if the person is gone (`not_found`), without a toast', async () => {
+    const gone = held();
+    const { p, calls, server } = await opened('u1', { 'GET users/u1': [gone.reply] });
     server.users = USERS.filter((u) => u.id !== 'u1');
-    p.toggleOpen('u1');
-    await vi.waitFor(() => expect(p.open).toBeNull());
-    expect(ui.toast).toMatchObject({ text: 'This entry no longer exists. The list has been updated.', error: true });
-    expect(loads(calls)).toBe(2);
-    expect(listed(p, 'u1')).toBeUndefined();
+    gone.release({ status: 404, body: { error: 'not_found' } });
+    await vi.waitFor(() => expect(loads(calls)).toBe(2));
+    await vi.waitFor(() => expect(personValues(p, 'u1', NOW).state).toBe('gone'));
+    expect(p.details).toBeNull();
+    expect(ui.toast).toBeNull();
   });
 });
 
 describe('Selection', () => {
   it('selects all except the own account and shows matching actions', async () => {
     const { p, v } = await loaded();
-    expect(v().uAllCk).toMatchObject({ on: false, label: 'Select all', icon: 'ti-check', vis: 1 });
+    expect(v().all).toMatchObject({ on: false, icon: 'ti-check', disabled: false });
     p.toggleSelect('u2');
-    expect(v()).toMatchObject({ uSelOn: true, uSelOff: false, uSelText: '1 selected', uBulkCanLock: true });
-    expect(v().uAllCk).toMatchObject({ on: 'mixed', icon: 'ti-minus' });
-    expect(row(v(), 'Luke Walker')).toMatchObject({ sel: true, isSel: true, ckLabel: 'Deselect Luke Walker' });
-    v().uAllCk.onClick();
+    expect(v().selection).toMatchObject({ count: 1, canLock: true, canUnlock: false, canAccess: false });
+    expect(v().all).toMatchObject({ on: 'mixed', icon: 'ti-minus' });
+    expect(row(v(), 'Luke Walker')).toMatchObject({ sel: true, ckLabel: 'Deselect Luke Walker' });
+    v().all.toggle();
     expect(p.selected).not.toContain(TEST_USER.id);
-    expect(v().uAllCk).toMatchObject({ on: true, label: 'Clear selection' });
-    expect(v()).toMatchObject({ uBulkCanLock: true, uBulkCanUnlock: true });
-    v().uAllCk.onClick();
+    expect(v().all.on).toBe(true);
+    expect(v().selection).toMatchObject({ count: 5, canLock: true, canUnlock: true });
+    v().all.toggle();
+    expect(p.selected).toEqual([]);
+    expect(v().selection).toBeNull();
+    // Nobody to select: only the own account is in view.
+    p.setQuery('Alex');
+    expect(v().all).toMatchObject({ on: false, disabled: true });
+    v().all.toggle();
     expect(p.selected).toEqual([]);
   });
 
-  it('changes the role of the selection (`users/bulk`) and reloads', async () => {
+  it('changes the role of the selection from the list above its bar (`users/bulk`) and reloads', async () => {
     const { p, v, calls } = await loaded({ 'POST users/bulk': [{ body: { changed: ['u2', 'u3'] } }] });
     p.toggleSelect('u2');
     p.toggleSelect('u3');
     p.toggleSelect('u1');
-    expect(v().selBulkRole.title).toBe('Role for 3 people');
-    v().selBulkRole.toggle();
-    expect(ui.menu).toBe('pick');
-    expect(v().selBulkRole.opts.map((o) => [o.label, o.on])).toEqual([
+    const sel = () => v().selection;
+    expect(sel()?.rolesTitle).toBe('Role for 3 people');
+    sel()?.toggleRoles();
+    expect(sel()?.rolesOpen).toBe(true);
+    // The selected people's roles differ: none is chosen.
+    expect(sel()?.roles.map((r) => [r.label, r.on])).toEqual([
       ['Administrator', false],
       ['User', false],
     ]);
-    v().selBulkRole.opts[0]?.onClick();
-    expect(ui.menu).toBeNull();
+    sel()?.roles[0]?.pick();
+    expect(sel()?.rolesOpen).toBe(false);
     // Shown at once, sent at once.
     expect(listed(p, 'u2')?.role).toBe('admin');
     expect(calls.at(-1)).toMatchObject({
@@ -510,79 +588,92 @@ describe('Selection', () => {
     await vi.waitFor(() => expect(loads(calls)).toBe(2));
   });
 
-  it('operates the select list "Change role" with the keyboard', async () => {
-    const { p, v } = await loaded({ 'POST users/bulk': [{ body: { changed: ['u2'] } }] });
+  it('names one selected person and closes the list of roles with the search, the filter or the selection', async () => {
+    const { p, v, calls } = await loaded({ 'POST users/bulk': [{ body: { changed: ['u2'] } }] });
     p.toggleSelect('u2');
-    const key = (k: string) => v().selBulkRole.onKey({ key: k, preventDefault: () => {} });
-    key('ArrowDown');
-    expect(v().selBulkRole.open).toBe(true);
-    expect(v().selBulkRole.opts.map((o) => o.hi)).toEqual([false, true]);
-    key('ArrowDown');
-    expect(v().selBulkRole.opts[0]?.hi).toBe(true);
-    key('Tab');
-    expect(v().selBulkRole.open).toBe(false);
-    key('ArrowUp');
-    key('ArrowUp');
-    const space = { key: ' ', preventDefault: vi.fn() };
-    v().selBulkRole.onKey(space);
-    expect(space.preventDefault).toHaveBeenCalled();
-    expect(listed(p, 'u2')?.role).toBe('user');
-    v().selBulkRole.onKeyUp({ key: ' ', preventDefault: () => {} });
-    expect(listed(p, 'u2')?.role).toBe('admin');
-    expect(v().selBulkRole.open).toBe(false);
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('Role changed'));
+    const sel = () => v().selection;
+    expect(sel()?.rolesTitle).toBe('Role for Luke Walker');
+    expect(sel()?.roles.map((r) => r.on)).toEqual([false, true]);
+    sel()?.toggleRoles();
+    p.setQuery('Luke');
+    expect(sel()?.rolesOpen).toBe(false);
+    sel()?.toggleRoles();
+    p.setFilter('active');
+    expect(sel()?.rolesOpen).toBe(false);
+    sel()?.toggleRoles();
+    sel()?.toggleRoles();
+    expect(sel()?.rolesOpen).toBe(false);
+    // The role the selection has already: nothing to send.
+    sel()?.roles[1]?.pick();
+    expect(calls.filter((c) => c.path === 'users/bulk')).toEqual([]);
+    sel()?.toggleRoles();
+    p.toggleSelect('u2');
+    expect(p.rolesOpen).toBe(false);
+    expect(v().selection).toBeNull();
+    // Without a selection the list does not open.
+    p.toggleRoles();
+    expect(p.rolesOpen).toBe(false);
+    p.toggleSelect('u2');
+    sel()?.roles[0]?.pick();
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Role changed for Luke Walker'));
   });
 
-  it('locks after confirmation, unlocks and removes the selection', async () => {
+  it('suspends and removes the selection once the server answers, reactivates at once', async () => {
+    const lock = held();
     const { p, v, calls, server } = await loaded({
-      'POST users/bulk': [
-        { body: { changed: ['u1', 'u2'] } },
-        { body: { changed: ['u1'] } },
-        { body: { changed: ['u1', 'i2'] } },
-      ],
+      'POST users/bulk': [lock.reply, { body: { changed: ['u1'] } }, { body: { changed: ['u1', 'i2'] } }],
     });
     p.toggleSelect('u1');
     p.toggleSelect('u2');
-    v().uBulkLock();
+    v().selection?.lock();
     expect(ui.confirm).toMatchObject({
       title: 'Suspend 2 people?',
       text: 'The selected people will be signed out immediately and can’t sign in again until you reactivate their accounts.',
       ok: 'Suspend',
       danger: true,
     });
-    server.users = USERS.map((u) => (u.id === 'u1' || u.id === 'u2' ? { ...u, status: 'locked' as const } : u));
     ui.confirmOk();
-    expect(listed(p, 'u1')?.status).toBe('locked');
+    // The confirmation waits for the server; the rows change with its answer.
+    expect(ui.confirmBusy).toBe(true);
+    expect(listed(p, 'u1')?.status).toBe('active');
     expect(calls.at(-1)?.body).toEqual({ action: 'lock', ids: ['u1', 'u2'] });
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('2 people suspended'));
+    server.users = USERS.map((u) => (u.id === 'u1' || u.id === 'u2' ? { ...u, status: 'locked' as const } : u));
+    lock.release({ body: { changed: ['u1', 'u2'] } });
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    expect(listed(p, 'u1')?.status).toBe('locked');
+    expect(ui.toast?.text).toBe('2 people suspended');
     await vi.waitFor(() => expect(loads(calls)).toBe(2));
     p.selected = ['u1'];
-    v().uBulkUnlock();
+    v().selection?.unlock();
+    expect(listed(p, 'u1')?.status).toBe('active');
     expect(calls.at(-1)?.body).toEqual({ action: 'unlock', ids: ['u1'] });
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Anna Baker reactivated'));
     p.selected = ['u1', 'i2'];
-    v().uBulkRemove();
+    v().selection?.remove();
     expect(ui.confirm).toMatchObject({
       title: 'Remove 2 people?',
       text: 'The selected people will be signed out and lose access to Example Org immediately. Pending invitations are revoked.',
       ok: 'Remove',
     });
+    server.users = server.users.filter((u) => u.id !== 'u1' && u.id !== 'i2');
     ui.confirmOk();
-    expect(p.selected).toEqual([]);
+    expect(listed(p, 'u1')).toBeDefined();
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
     expect(listed(p, 'u1')).toBeUndefined();
-    expect(calls.at(-1)?.body).toEqual({ action: 'remove', ids: ['u1', 'i2'] });
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('2 people removed'));
+    expect(p.selected).toEqual([]);
+    expect(calls.filter((c) => c.path === 'users/bulk').at(-1)?.body).toEqual({ action: 'remove', ids: ['u1', 'i2'] });
+    expect(ui.toast?.text).toBe('2 people removed');
   });
 
-  it('brings back rows and selection with the error toast after a failed bulk removal', async () => {
+  it('keeps rows and selection with the error toast when removing the selection fails', async () => {
     const { p, v } = await loaded({ 'POST users/bulk': [{ status: 500, body: { error: 'internal' } }] });
     p.selected = ['u1', 'u2'];
-    v().uBulkRemove();
+    v().selection?.remove();
     ui.confirmOk();
-    expect(p.selected).toEqual([]);
     await vi.waitFor(() =>
       expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true }),
     );
+    expect(ui.confirm).toBeNull();
     expect([listed(p, 'u1')?.id, listed(p, 'u2')?.id]).toEqual(['u1', 'u2']);
     expect(p.selected).toEqual(['u1', 'u2']);
   });
@@ -590,7 +681,7 @@ describe('Selection', () => {
   it('says so when a bulk action changed nothing (e.g. only the last administrator)', async () => {
     const { p, v, calls } = await loaded({ 'POST users/bulk': [{ body: { changed: [] } }] });
     p.selected = ['u1'];
-    v().uBulkLock();
+    v().selection?.lock();
     ui.confirmOk();
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Nothing was changed.', error: true }));
     // The reload shows the server's state.
@@ -606,16 +697,16 @@ describe('Selection', () => {
     });
     const show = vi.spyOn(ui.toasts, 'show');
     p.selected = ['u1', 'u2'];
-    v().uBulkLock();
+    v().selection?.lock();
     ui.confirmOk();
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ error: true }));
     expect(loads(calls)).toBe(1);
-    // The server skipped Luke Walker: his row is back before the (failing) reload.
+    // The server skipped Luke Walker: his row stays as it was.
     expect(show).toHaveBeenCalledWith('Anna Baker suspended');
     expect([listed(p, 'u1')?.status, listed(p, 'u2')?.status]).toEqual(['locked', 'active']);
-    // A skipped removal comes back with its selection.
+    // A skipped removal stays, with its selection.
     p.selected = ['u2', 'i2'];
-    v().uBulkRemove();
+    v().selection?.remove();
     ui.confirmOk();
     await vi.waitFor(() => expect(loads(calls)).toBe(2));
     expect(show).toHaveBeenLastCalledWith('paul.long@example.com removed');
@@ -625,31 +716,10 @@ describe('Selection', () => {
     show.mockRestore();
   });
 
-  it('refreshes the open details only if a bulk status change changed that account', async () => {
-    const details = { body: { user: { ...USERS[2], sessions: [], recovery_codes: null } } };
-    const { p, v, calls } = await loaded({
-      'POST users/bulk': [{ body: { changed: ['u1'] } }, { body: { changed: ['u2'] } }],
-      'GET users/u2': always(details, 3),
-    });
-    const detailLoads = () => sent(calls).filter((c) => c === 'GET users/u2').length;
-    p.toggleOpen('u2');
-    await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
-    p.selected = ['u1', 'u2'];
-    v().uBulkLock();
-    ui.confirmOk();
-    await vi.waitFor(() => expect(loads(calls)).toBe(2));
-    await tick();
-    expect(detailLoads()).toBe(1);
-    p.selected = ['u2'];
-    v().uBulkLock();
-    ui.confirmOk();
-    await vi.waitFor(() => expect(detailLoads()).toBe(2));
-  });
-
   it('asks before revoking a single invitation and reports it as removed', async () => {
     const { p, v } = await loaded({ 'POST users/bulk': [{ body: { changed: ['i2'] } }] });
     p.toggleSelect('i2');
-    v().uBulkRemove();
+    v().selection?.remove();
     expect(ui.confirm).toMatchObject({
       title: 'Revoke invitation?',
       text: 'The link in the invitation to paul.long@example.com will stop working.',
@@ -663,60 +733,88 @@ describe('Selection', () => {
 describe('Inviting', () => {
   it('turns separators into chips, checks addresses and locks the name with several', async () => {
     const { p, v } = await loaded();
-    v().openInvite();
-    expect(v()).toMatchObject({
-      inviteOpen: true,
-      inviteClosed: false,
-      invPh: 'name@example.com',
-      invBtn: { dis: true },
+    p.toggleSelect('u2');
+    p.openInvite();
+    // Inviting keeps the selection.
+    expect(p.selected).toEqual(['u2']);
+    const f = () => v().invite;
+    expect(f()).toMatchObject({
+      off: false,
+      text: 'Invitees receive an email with a link to set up their account.',
+      placeholder: 'name@example.com',
+      hint: 'Separate addresses with commas, spaces, or Enter. Invitees receive an email with a link.',
+      hintMobile: 'Separate multiple addresses with commas.',
+      ok: 'Send invitation',
+      okIcon: 'ti-send',
+      disabled: true,
+      nameOff: false,
+      namePlaceholder: 'Last name, first name',
+      access: [],
+      err: '',
+      errs: [],
     });
-    v().onInvEmail('eve.ross@example.com');
-    expect(v()).toMatchObject({ invSendLabel: 'Send invitation', invSendShort: 'Send', invBtn: { dis: false } });
-    v().onInvEmail('eve.ross@example.com, Eve.Ross@example.com;anna.baker@example.com broken@ x');
-    expect(p.invite?.list).toEqual(['eve.ross@example.com', 'anna.baker@example.com', 'broken@']);
-    expect(v().invEmail).toBe('x');
-    expect(v().invChips.map((c) => [c.label, c.bad, c.tip])).toEqual([
-      ['eve.ross@example.com', false, undefined],
-      ['anna.baker@example.com', true, 'Already has an account'],
-      ['broken@', true, 'Not a valid email address'],
+    expect(f()?.roles.map((r) => [r.role, r.label, r.on])).toEqual([
+      ['admin', 'Administrator', false],
+      ['user', 'User', true],
     ]);
-    expect(v()).toMatchObject({
-      invErr: 'Check 2 addresses. Remove or fix the entries marked in red.',
-      hasInvErr: true,
-      invBtn: { dis: true },
-      invNameDis: true,
-      invNamePh: 'Only for a single address',
-      invPh: '',
+    f()?.onEmail('eve.ross@example.com');
+    expect(f()).toMatchObject({ ok: 'Send invitation', disabled: false });
+    f()?.onEmail('eve.ross@example.com, Eve.Ross@example.com;anna.baker@example.com broken@ x');
+    expect(p.invite?.list).toEqual(['eve.ross@example.com', 'anna.baker@example.com', 'broken@']);
+    expect(f()?.email).toBe('x');
+    expect(f()?.chips.map((c) => [c.email, c.bad, c.rmLabel])).toEqual([
+      ['eve.ross@example.com', false, 'Remove eve.ross@example.com'],
+      ['anna.baker@example.com', true, 'Remove anna.baker@example.com'],
+      ['broken@', true, 'Remove broken@'],
+    ]);
+    expect(f()).toMatchObject({
+      errs: ['anna.baker@example.com already belongs to an account.', '“broken@” isn’t a valid email address.'],
+      err: '',
+      disabled: true,
+      name: '',
+      nameOff: true,
+      namePlaceholder: 'Only for a single address',
+      placeholder: '',
     });
-    v().invChips[2]?.remove();
-    expect(v().invErr).toBe('anna.baker@example.com already belongs to an account.');
-    v().invChips[1]?.remove();
-    v().onInvEmail('broken');
-    v().onInvBlur();
-    expect(v().invErr).toBe('“broken” isn’t a valid email address.');
+    f()?.chips[2]?.remove();
+    expect(f()?.errs).toEqual(['anna.baker@example.com already belongs to an account.']);
+    f()?.chips[1]?.remove();
+    f()?.onEmail('broken');
+    f()?.blur();
+    expect(f()?.errs).toEqual(['“broken” isn’t a valid email address.']);
     const key = (k: string) => {
       const event = { key: k, preventDefault: vi.fn() };
-      v().invKey(event);
+      f()?.key(event);
       return event;
     };
     expect(key('Backspace').preventDefault).not.toHaveBeenCalled();
     expect(p.invite?.list).toEqual(['eve.ross@example.com']);
-    v().onInvEmail('tim.brown@example.com');
+    f()?.onEmail('tim.brown@example.com');
     expect(key('Enter').preventDefault).toHaveBeenCalled();
     expect(p.invite?.list).toEqual(['eve.ross@example.com', 'tim.brown@example.com']);
-    expect(v()).toMatchObject({ invSendLabel: 'Send 2 invitations', invSendShort: 'Send 2' });
-    key('Escape');
-    expect(v().inviteOpen).toBe(false);
+    expect(f()?.ok).toBe('Send 2 invitations');
+    f()?.roles[0]?.pick();
+    expect(p.invite?.role).toBe('admin');
+    f()?.cancel();
+    expect(v().invite).toBeNull();
   });
 
   it('says "create" instead of "send" without system mail', async () => {
     const { p, v } = await loaded({}, USERS, 'none');
     p.openInvite();
+    const hint = 'Separate addresses with commas, spaces, or Enter. You can then copy the invitation link.';
+    expect(v().invite).toMatchObject({
+      off: true,
+      text: 'No system email is set up: you share the link yourself afterwards.',
+      hint,
+      hintMobile: hint,
+      okIcon: 'ti-link',
+    });
     p.inviteInput('tim.brown@example.com eve.ross@example.com');
-    expect(v()).toMatchObject({ invSendLabel: 'Create 2 invitations', invSendShort: 'Create 2' });
+    expect(v().invite?.ok).toBe('Create 2 invitations');
     p.removeChip('tim.brown@example.com');
     p.inviteInput('');
-    expect(v()).toMatchObject({ invSendLabel: 'Create invitation', invSendShort: 'Create' });
+    expect(v().invite?.ok).toBe('Create invitation');
   });
 
   it('sends addresses, role and name and reports success', async () => {
@@ -736,7 +834,7 @@ describe('Inviting', () => {
       role: 'admin',
       name: 'Jane Smith',
     });
-    expect(v()).toMatchObject({ inviteOpen: false, invRes: { show: false } });
+    expect(v()).toMatchObject({ invite: null, result: null });
     expect(p.filter).toBe('all');
     expect(ui.toast).toMatchObject({ text: 'Invitation sent', error: false });
     expect(sent(calls).at(-1)).toBe('GET users');
@@ -767,22 +865,23 @@ describe('Inviting', () => {
     p.openInvite();
     p.inviteInput('eve@example.com nina@example.com');
     await p.sendInvites();
-    expect(v().invRes).toMatchObject({
-      show: true,
+    expect(v().invite).toBeNull();
+    expect(v().result).toMatchObject({
       off: false,
       icon: 'ti-alert-triangle',
       title: '1 invitation sent, 1 couldn’t be sent',
       text: 'The invitation to this address has been created. Copy the link and share it yourself, or resend the invitation later.',
     });
-    expect(v().invRes.rows.map((r) => r.email)).toEqual(['nina@example.com']);
+    expect(v().result?.rows.map((r) => [r.email, r.copied])).toEqual([['nina@example.com', false]]);
     expect(ui.toast).toBeNull();
-    v().invRes.rows[0]?.copy();
+    v().result?.rows[0]?.copy();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('https://hub.example.com/invite/abc'));
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('Invitation link copied'));
+    // The button says so: "Copied".
+    await vi.waitFor(() => expect(v().result?.rows[0]?.copied).toBe(true));
     // After a successful resend the row disappears from the result, and with it the result.
     server.users = [...USERS, invite('n1', 'eve@example.com'), { ...nina, mail_sent_at: before(0) }];
     await p.resend(listed(p, 'n2') as ListedUser);
-    expect(v().invRes.show).toBe(false);
+    expect(v().result).toBeNull();
   });
 
   it('shows "created" without system mail and takes over `system_mail`', async () => {
@@ -795,16 +894,15 @@ describe('Inviting', () => {
     p.openInvite();
     p.inviteInput('tim@example.com');
     await p.sendInvites();
-    expect(v().invRes).toMatchObject({
-      show: true,
+    expect(v().result).toMatchObject({
       off: true,
       icon: 'ti-mail-off',
       title: 'Invitation created',
       text: 'Without system emails, no invitation is sent. Copy the link and share it yourself.',
     });
-    expect(v().uNoMail).toBe(true);
-    v().invRes.close();
-    expect(v().invRes.show).toBe(false);
+    expect(v().noMail).toBe(true);
+    v().result?.close();
+    expect(v().result).toBeNull();
   });
 
   it('shows unsent invitations with "Copy link" even if the reload fails', async () => {
@@ -818,16 +916,16 @@ describe('Inviting', () => {
     p.openInvite();
     p.inviteInput('tim@example.com');
     await p.sendInvites();
-    expect(v().invRes).toMatchObject({ show: true, title: 'Invitation couldn’t be sent' });
-    expect(v().invRes.rows.map((r) => [r.id, r.email])).toEqual([['n1', 'tim@example.com']]);
+    expect(v().result).toMatchObject({ title: 'Invitation couldn’t be sent' });
+    expect(v().result?.rows.map((r) => [r.id, r.email])).toEqual([['n1', 'tim@example.com']]);
     // A list loaded since no longer has it (revoked in the meantime): the result ends.
     await p.load();
-    expect(v().invRes.show).toBe(false);
+    expect(v().result).toBeNull();
   });
 
   it('keeps `system_mail` of an invitation over an older mail state arriving later', async () => {
     const mail = held();
-    const { p, v, server } = await loaded({
+    const { p, server } = await loaded({
       'GET admin/system-mail': [mail.reply],
       'POST invites': [
         { status: 201, body: { invites: [{ id: 'n1', email: 'tim@example.com', sent: false }], system_mail: false } },
@@ -841,7 +939,7 @@ describe('Inviting', () => {
     mail.release({ body: { status: 'ok' } });
     await tick();
     expect(p.hasMail).toBe(false);
-    expect(row(v(), 'tim@example.com').canResend).toBe(false);
+    expect(person(p, 'n1').invitation?.banner?.buttons.map((b) => b.label)).toEqual(['Copy link']);
   });
 
   it('names several failed invitations', async () => {
@@ -867,7 +965,7 @@ describe('Inviting', () => {
     p.openInvite();
     p.inviteInput('a@example.com b@example.com');
     await p.sendInvites();
-    expect(v().invRes).toMatchObject({
+    expect(v().result).toMatchObject({
       title: '2 invitations couldn’t be sent',
       text: 'The invitations to these addresses have been created. Copy the links and share them yourself, or resend the invitations later.',
     });
@@ -885,26 +983,28 @@ describe('Inviting', () => {
     p.openInvite();
     p.inviteInput('eve@example.com new@example.com x@example.com');
     await p.sendInvites();
-    expect(v().inviteOpen).toBe(true);
-    expect(v().invChips.map((c) => c.tip)).toEqual([undefined, 'Already has an account', 'Not a valid email address']);
-    expect(v().invErr).toBe('Check 2 addresses. Remove or fix the entries marked in red.');
+    expect(v().invite?.chips.map((c) => c.bad)).toEqual([false, true, true]);
+    expect(v().invite).toMatchObject({
+      errs: ['new@example.com already belongs to an account.', '“x@example.com” isn’t a valid email address.'],
+      disabled: true,
+    });
     expect(ui.toast).toBeNull();
     // A new form forgets them.
     p.closeInvite();
     p.openInvite();
     p.inviteInput('new@example.com ');
-    expect(v().invChips[0]?.bad).toBe(false);
+    expect(v().invite?.chips[0]?.bad).toBe(false);
   });
 
   it('reports more than 50 addresses in the form and locks the button without sending', async () => {
     const { p, v, calls } = await loaded();
     p.openInvite();
     p.inviteInput(Array.from({ length: 51 }, (_, i) => `a${String(i)}@example.com`).join(' ') + ' ');
-    expect(v()).toMatchObject({ invErr: 'Up to 50 addresses at a time.', hasInvErr: true, invBtn: { dis: true } });
+    expect(v().invite).toMatchObject({ err: 'Up to 50 addresses at a time.', disabled: true });
     await p.sendInvites();
     expect(sent(calls)).not.toContain('POST invites');
     p.removeChip('a50@example.com');
-    expect(v()).toMatchObject({ invErr: '', invBtn: { dis: false } });
+    expect(v().invite).toMatchObject({ err: '', disabled: false });
   });
 
   it('reports `emails: too_many` of the server with an error toast without reloading', async () => {
@@ -915,7 +1015,7 @@ describe('Inviting', () => {
     p.inviteInput(Array.from({ length: 50 }, (_, i) => `a${String(i)}@example.com`).join(' '));
     await p.sendInvites();
     expect(ui.toast).toMatchObject({ text: 'Up to 50 addresses at a time.', error: true });
-    expect(v()).toMatchObject({ inviteOpen: true, invBusy: false });
+    expect(v().invite).toMatchObject({ busy: false });
     expect(loads(calls)).toBe(1);
   });
 
@@ -938,7 +1038,7 @@ describe('Inviting', () => {
       body: { invites: [{ id: 'n1', email: 'eve@example.com', sent: true }], system_mail: true },
     });
     await sending;
-    expect(v()).toMatchObject({ inviteOpen: true, invEmail: 'tim@example.com' });
+    expect(v().invite).toMatchObject({ email: 'tim@example.com' });
     expect(ui.toast?.text).toBe('Invitation sent');
     // If the old form fails, a toast reports it instead of marks in the new one.
     const second = p.sendInvites();
@@ -946,7 +1046,7 @@ describe('Inviting', () => {
     p.openInvite();
     await second;
     expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
-    expect(v().invChips).toEqual([]);
+    expect(v().invite?.chips).toEqual([]);
   });
 
   it('reports a lock (`rate_limited`) in the form with a running wait time', async () => {
@@ -958,17 +1058,13 @@ describe('Inviting', () => {
     p.openInvite();
     p.inviteInput('eve@example.com');
     await p.sendInvites();
-    expect(v()).toMatchObject({
-      invErr: 'Too many requests. Try again in 2 minutes.',
-      hasInvErr: true,
-      invBtn: { dis: true },
-    });
+    expect(v().invite).toMatchObject({ err: 'Too many requests. Try again in 2 minutes.', disabled: true });
     vi.advanceTimersByTime(30_000);
-    expect(v().invErr).toBe('Too many requests. Try again in 40 seconds.');
+    expect(v().invite?.err).toBe('Too many requests. Try again in 40 seconds.');
     await p.sendInvites();
     expect(sent(calls).filter((c) => c === 'POST invites')).toHaveLength(1);
     vi.advanceTimersByTime(40_000);
-    expect(v()).toMatchObject({ invErr: '', hasInvErr: false, invBtn: { dis: false } });
+    expect(v().invite).toMatchObject({ err: '', disabled: false });
     p.dispose();
   });
 
@@ -978,7 +1074,7 @@ describe('Inviting', () => {
     p.inviteInput('eve@example.com');
     await p.sendInvites();
     expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
-    expect(v()).toMatchObject({ inviteOpen: true, invBusy: false });
+    expect(v().invite).toMatchObject({ busy: false });
   });
 
   it('checks the name only with one address and shows the server’s name errors until it changes', async () => {
@@ -988,25 +1084,24 @@ describe('Inviting', () => {
     p.openInvite();
     p.inviteInput('eve@example.com');
     p.inviteName('E'.repeat(101));
-    expect(v()).toMatchObject({ invErr: 'The name is too long.', invBtn: { dis: true } });
+    expect(v().invite).toMatchObject({ err: 'The name is too long.', disabled: true });
     await p.sendInvites();
     expect(sent(calls)).not.toContain('POST invites');
     p.inviteName('Eve Ross');
     await p.sendInvites();
-    expect(v()).toMatchObject({ inviteOpen: true, invErr: 'The name contains invalid characters.' });
+    expect(v().invite).toMatchObject({ err: 'The name contains invalid characters.' });
     p.inviteName('Eve Rossi');
-    expect(v().invErr).toBe('');
+    expect(v().invite?.err).toBe('');
   });
 });
 
-describe('Actions per row', () => {
+describe('A person’s actions', () => {
   it('changes the role at once (`PATCH users/:id`, `invites/:id`)', async () => {
-    const { p, v, calls } = await loaded({
+    const { p, calls } = await loaded({
       'PATCH users/u2': [{ body: { user: { ...USERS[2], role: 'admin' } } }],
       'PATCH invites/i1': [{ body: { invite: { ...USERS[4], role: 'admin' } } }],
     });
-    p.toggleOpen('i1');
-    row(v(), 'Jane Smith').roles[0]?.onClick();
+    p.setRole(listed(p, 'i1') as ListedUser, 'admin');
     expect(listed(p, 'i1')?.role).toBe('admin');
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', path: 'invites/i1', body: { role: 'admin' } });
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Role changed'));
@@ -1140,7 +1235,7 @@ describe('Actions per row', () => {
       'GET users': [() => ({ body: { users: server.users } }), ...always({ status: 500, body: { error: 'internal' } })],
     });
     p.selected = ['u1', 'u2'];
-    v().uBulkLock();
+    v().selection?.lock();
     ui.confirmOk();
     // Another administrator locked Luke Walker meanwhile; a list loaded now says so.
     server.users = USERS.map((u) => (u.id === 'u2' ? { ...u, status: 'locked' as const } : u));
@@ -1151,7 +1246,7 @@ describe('Actions per row', () => {
     expect([listed(p, 'u1')?.status, listed(p, 'u2')?.status]).toEqual(['locked', 'locked']);
   });
 
-  it('brings back a skipped removal without a change of it rejected meanwhile', async () => {
+  it('removes only what the server removed, without a change rejected meanwhile', async () => {
     const role = held();
     const bulk = held();
     const { p, v } = await loaded();
@@ -1162,15 +1257,18 @@ describe('Actions per row', () => {
     });
     p.setRole(listed(p, 'u2') as ListedUser, 'admin');
     p.selected = ['u2', 'u3'];
-    v().uBulkRemove();
+    v().selection?.remove();
     ui.confirmOk();
-    expect(listed(p, 'u2')).toBeUndefined();
+    // Nothing goes before the server answers.
+    expect(listed(p, 'u2')).toBeDefined();
     role.release({ status: 429, body: { error: 'rate_limited', retry_after: 30 } });
     await vi.waitFor(() => expect(ui.toast?.text).toContain('30 seconds'));
+    expect(listed(p, 'u2')?.role).toBe('user');
     bulk.release({ body: { changed: ['u3'] } });
     await vi.waitFor(() => expect(loads(calls)).toBe(1));
     expect(listed(p, 'u3')).toBeUndefined();
     expect(listed(p, 'u2')?.role).toBe('user');
+    expect(p.selected).toEqual(['u2']);
   });
 
   it('names the last administrator (`last_admin`)', async () => {
@@ -1192,77 +1290,76 @@ describe('Actions per row', () => {
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'No connection. Please try again.', error: true }));
   });
 
-  it('locks after confirmation, unlocks and refreshes the open details', async () => {
-    const { p, calls } = await loaded({
+  it('suspends once the server answers, reactivates at once, and loads the details again', async () => {
+    const { p, calls, server } = await opened('u2', {
       'POST users/u2/lock': [{ body: { user: { ...USERS[2], status: 'locked' } } }],
       'POST users/u3/unlock': [{ status: 500, body: { error: 'internal' } }],
       'GET users/u2': always({ body: { user: { ...USERS[2], sessions: [], recovery_codes: null } } }, 3),
     });
-    p.toggleOpen('u2');
+    await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
     p.lock(listed(p, 'u2') as ListedUser);
     expect(ui.confirm).toMatchObject({
       title: 'Suspend Luke Walker?',
       text: 'Luke Walker will be signed out immediately and can’t sign in until you reactivate the account.',
       danger: true,
     });
+    server.users = USERS.map((u) => (u.id === 'u2' ? { ...u, status: 'locked' as const } : u));
     ui.confirmOk();
-    expect(listed(p, 'u2')?.status).toBe('locked');
+    expect(listed(p, 'u2')?.status).toBe('active');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Luke Walker suspended'));
+    expect(listed(p, 'u2')?.status).toBe('locked');
     await vi.waitFor(() => expect(sent(calls).filter((c) => c === 'GET users/u2')).toHaveLength(2));
     p.unlock(listed(p, 'u3') as ListedUser);
+    expect(listed(p, 'u3')?.status).toBe('active');
     await vi.waitFor(() =>
       expect(ui.toast).toMatchObject({ text: 'The account wasn’t reactivated. Please try again.', error: true }),
     );
     expect(listed(p, 'u3')?.status).toBe('locked');
   });
 
-  it('removes after confirmation and brings the row back on an error', async () => {
-    const { p, v, calls } = await loaded({
+  it('removes once the server answers and goes back to the list, or stays on an error', async () => {
+    const { p, leave, calls } = await opened('u2', {
       'DELETE users/u2': [{ status: 500, body: { error: 'internal' } }, { status: 204 }],
       'GET users/u2': always({ body: { user: { ...USERS[2], sessions: [], recovery_codes: null } } }, 3),
     });
-    p.toggleOpen('u2');
-    p.toggleSelect('u2');
-    row(v(), 'Luke Walker').remove();
+    p.remove(listed(p, 'u2') as ListedUser);
     expect(ui.confirm).toMatchObject({
       title: 'Remove Luke Walker?',
       text: 'Luke Walker will be signed out and lose access to Example Org immediately.',
+      icon: 'ti-user-minus',
       ok: 'Remove',
     });
     ui.confirmOk();
-    expect(listed(p, 'u2')).toBeUndefined();
-    expect(p.open).toBeNull();
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ error: true }));
     expect(listed(p, 'u2')).toBeDefined();
-    expect(p.open).toBe('u2');
-    expect(p.selected).toEqual(['u2']);
-    row(v(), 'Luke Walker').remove();
+    expect(leave).not.toHaveBeenCalled();
+    p.remove(listed(p, 'u2') as ListedUser);
     ui.confirmOk();
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Luke Walker removed'));
+    expect(leave).toHaveBeenCalled();
     expect(sent(calls).filter((c) => c === 'DELETE users/u2')).toHaveLength(2);
   });
 
   it('counts a removal of someone already gone (`not_found`) as done', async () => {
-    const { p, v } = await loaded({ 'DELETE invites/i1': [{ status: 404, body: { error: 'not_found' } }] });
-    row(v(), 'Jane Smith').remove();
-    expect(listed(p, 'i1')).toBeDefined();
-    expect(ui.confirm).toMatchObject({ title: 'Revoke invitation?', ok: 'Revoke' });
+    const { p, leave } = await opened('i1', { 'DELETE invites/i1': [{ status: 404, body: { error: 'not_found' } }] });
+    p.remove(listed(p, 'i1') as ListedUser);
+    expect(ui.confirm).toMatchObject({ title: 'Revoke invitation?', icon: 'ti-link-off', ok: 'Revoke' });
     ui.confirmOk();
-    expect(listed(p, 'i1')).toBeUndefined();
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Invitation revoked', error: false }));
+    expect(leave).toHaveBeenCalled();
   });
 
-  it('resets multi-factor after confirmation and names `mfa_disabled`', async () => {
-    const { p, calls } = await loaded({
+  it('resets multi-factor once the server answers and names `mfa_disabled`', async () => {
+    const { p, calls } = await opened('u1', {
       'POST users/u1/reset-mfa': [
         { body: { user: { ...USERS[1], mfa: false } } },
         { status: 409, body: { error: 'mfa_disabled' } },
       ],
+      'GET users/u1': always({ body: { user: { ...USERS[1], sessions: [], recovery_codes: null } } }, 4),
     });
     p.resetMfa(listed(p, 'u1') as ListedUser);
     expect(ui.confirm).toMatchObject({ title: 'Reset multi-factor for Anna Baker?', ok: 'Reset', danger: true });
     ui.confirmOk();
-    expect(listed(p, 'u1')?.mfa).toBe(false);
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Multi-factor reset for Anna Baker'));
     expect(sent(calls)).toContain('POST users/u1/reset-mfa');
     await vi.waitFor(() => expect(loads(calls)).toBe(2));
@@ -1273,39 +1370,35 @@ describe('Actions per row', () => {
     );
   });
 
-  it('resends an invitation and shows a failed mail (`mail_failed`) in the row', async () => {
-    const { p, v } = await loaded({
+  it('resends an invitation and shows a failed mail (`mail_failed`) on its page', async () => {
+    const { p } = await loaded({
       'POST invites/i2/resend': [
         { status: 502, body: { error: 'mail_failed' } },
         { body: { invite: { ...USERS[5], mail_sent_at: before(0) } } },
       ],
     });
-    p.toggleOpen('i2');
     await p.resend(listed(p, 'i2') as ListedUser);
-    expect(row(v(), 'paul.long@example.com')).toMatchObject({
-      hasSendNote: true,
-      canCopy: true,
-      sendNote: 'The invitation couldn’t be resent. Copy the link and share it yourself, or try again later.',
+    expect(person(p, 'i2').invitation?.banner).toMatchObject({
+      tone: 'err',
+      text: 'The invitation couldn’t be resent. Copy the link and share it yourself, or try again later.',
+      buttons: [{ label: 'Copy link' }, { label: 'Resend' }],
     });
     expect(ui.toast).toBeNull();
     await p.resend(listed(p, 'i2') as ListedUser);
     expect(ui.toast?.text).toBe('Invitation resent');
-    expect(row(v(), 'paul.long@example.com')).toMatchObject({ hasSendNote: false, sendErr: false });
+    expect(person(p, 'i2').invitation?.banner).toBeNull();
   });
 
   it('points to "Extend" instead of "Copy link" when resending an expired invitation fails', async () => {
     const old = invite('i3', 'eve.ross@example.com', { expires_at: before(5), expired: true });
-    const { p, v } = await loaded({ 'POST invites/i3/resend': [{ status: 502, body: { error: 'mail_failed' } }] }, [
+    const { p } = await loaded({ 'POST invites/i3/resend': [{ status: 502, body: { error: 'mail_failed' } }] }, [
       ...USERS,
       old,
     ]);
     await p.resend(listed(p, 'i3') as ListedUser);
-    expect(row(v(), 'eve.ross@example.com')).toMatchObject({
-      hasSendNote: true,
-      canCopy: false,
-      canExtend: true,
-      sendNote:
-        'The invitation couldn’t be resent, and its link no longer works. Extend it and share the link yourself, or try again later.',
+    expect(person(p, 'i3').invitation?.banner).toMatchObject({
+      text: 'The invitation couldn’t be resent, and its link no longer works. Extend it and share the link yourself, or try again later.',
+      buttons: [{ label: 'Extend' }, { label: 'Resend' }],
     });
   });
 
@@ -1338,14 +1431,17 @@ describe('Actions per row', () => {
     await p.extend(listed(p, 'i3') as ListedUser);
     expect(ui.toast?.text).toBe('Invitation extended until 2 November');
     expect(p.sendFail).toBeNull();
-    expect(row(v(), 'eve.ross@example.com')).toMatchObject({ expired: false, canCopy: true });
+    expect(row(v(), 'eve.ross@example.com').state).toBe('invited');
+    expect(person(p, 'i3').invitation).toMatchObject({ expired: false, banner: null });
   });
 
   it('shows an invitation as expired as soon as its time is up, without reloading', async () => {
     const soon = invite('i3', 'eve.ross@example.com', { expires_at: before(-1) });
     const { p } = await loaded({}, [...USERS, soon]);
-    const later = usersValues(p, ctx, NOW + 2 * 3600_000);
-    expect(row(later, 'eve.ross@example.com')).toMatchObject({ expired: true, canExtend: true });
+    expect(row(values(p), 'eve.ross@example.com').state).toBe('invited');
+    const later = NOW + 2 * 3600_000;
+    expect(row(values(p, later), 'eve.ross@example.com')).toMatchObject({ state: 'expired', st: 'Expired' });
+    expect(person(p, 'i3', later).invitation?.expired).toBe(true);
   });
 
   it('reports "Couldn’t copy" if the clipboard refuses', async () => {
@@ -1378,9 +1474,9 @@ describe('Actions per row', () => {
     expect(loads(calls)).toBe(1);
   });
 
-  it('rows derive without the form or the menu', async () => {
+  it('rows derive without the dialogs or the selection’s bar', async () => {
     const { p } = await loaded();
-    expect(rowsValues(p, ctx, NOW)).toHaveLength(6);
+    expect(rowsValues(p, NOW)).toHaveLength(6);
   });
 });
 
@@ -1397,26 +1493,30 @@ describe('App access', () => {
     return ready;
   }
 
-  it('offers "No access" or a role per paired app in the expanded row', async () => {
-    const { p, v } = await withAccess({ 'GET users/u2': [{ body: { user: { sessions: [] } } }] });
-    expect(row(v(), 'Luke Walker').access).toEqual([]);
-    p.toggleOpen('u2');
-    const access = row(v(), 'Luke Walker').access;
-    expect(access.map((a) => [a.name, a.label, a.options.filter((o) => o.on).map((o) => o.label)])).toEqual([
-      ['Mail', 'Access to Mail', ['User']],
-      ['Notes', 'Access to Notes', ['No access']],
+  it('offers "No access" or a role per paired app, the default marked', async () => {
+    const { p, v } = await withAccess();
+    p.openInvite();
+    expect(v().invite?.access.map((a) => [a.slug, a.name, a.value, a.muted, a.up])).toEqual([
+      ['mail', 'Mail', 'user', false, false],
+      ['notes', 'Notes', '', false, false],
     ]);
+    expect(v().invite?.access[0]?.options).toEqual([
+      { value: '', label: 'No access' },
+      { value: 'user', label: 'User (default)', sub: 'Reads and sends email' },
+      { value: 'admin', label: 'Administrator', sub: 'Also manages mail servers' },
+    ]);
+    // The last of more than two apps opens upwards.
+    p.apps = [pairedApp(), pairedApp({ slug: 'notes' }), pairedApp({ slug: 'tasks' })];
+    expect(v().invite?.access.map((a) => a.up)).toEqual([false, false, true]);
   });
 
   it('changes a user’s role and access at once, and keeps the choice over a list loaded meanwhile', async () => {
     const put = held();
-    const { p, v, calls, server } = await withAccess({
-      'GET users/u2': always({ body: { user: { sessions: [] } } }),
+    const { p, calls, server } = await withAccess({
       'PUT users/u2/apps/mail': [put.reply],
       'DELETE users/u2/apps/notes': [{ body: { user: withApps(USERS[2] as ListedUser, { mail: 'admin' }) } }],
     });
-    p.toggleOpen('u2');
-    row(v(), 'Luke Walker').access[0]?.pick('admin');
+    p.setAccess(listed(p, 'u2') as ListedUser, 'mail', 'admin');
     expect(listed(p, 'u2')?.apps).toEqual({ mail: 'admin' });
     // A list from before the response does not take it back.
     await p.load();
@@ -1428,11 +1528,11 @@ describe('App access', () => {
       body: { app_role: 'admin' },
     });
     // Nothing to do for the same value.
-    row(v(), 'Luke Walker').access[0]?.pick('admin');
+    p.setAccess(listed(p, 'u2') as ListedUser, 'mail', 'admin');
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
     server.users = ACCESS_USERS;
     p.setAccess(listed(p, 'u2') as ListedUser, 'notes', 'user');
-    row(v(), 'Luke Walker').access[1]?.pick(null);
+    p.setAccess(listed(p, 'u2') as ListedUser, 'notes', null);
     expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: 'users/u2/apps/notes' });
   });
 
@@ -1493,19 +1593,19 @@ describe('App access', () => {
       ],
     });
     p.openInvite();
-    expect(v().invApps.map((a) => [a.slug, a.options.find((o) => o.on)?.value])).toEqual([
+    expect(v().invite?.access.map((a) => [a.slug, a.value])).toEqual([
       ['mail', 'user'],
-      ['notes', null],
+      ['notes', ''],
     ]);
     p.inviteInput('tim@example.com ');
     await p.sendInvites();
     expect(calls.filter((c) => c.method === 'POST').at(-1)?.body).not.toHaveProperty('apps');
     // The first send failed on the role in Notes: shown at the app, sending locked until it changes.
-    expect(v().invApps[1]?.err).toBe('This role no longer exists in the app. Choose another one.');
-    expect(v().invErr).toBe('Please check the app access.');
-    v().invApps[1]?.pick('admin');
-    expect(v().invApps[1]?.err).toBe('');
-    v().invApps[0]?.pick(null);
+    expect(v().invite?.access[1]?.err).toBe('This role no longer exists in the app. Choose another one.');
+    expect(v().invite).toMatchObject({ err: 'Please check the app access.', disabled: true });
+    v().invite?.access[1]?.pick('admin');
+    expect(v().invite?.access[1]?.err).toBe('');
+    v().invite?.access[0]?.pick('');
     await p.sendInvites();
     expect(calls.filter((c) => c.method === 'POST').at(-1)?.body).toMatchObject({
       emails: ['tim@example.com'],
@@ -1519,33 +1619,50 @@ describe('App access', () => {
     });
     p.toggleSelect('u2');
     p.toggleSelect('u3');
-    expect(v().uCanBulkAccess).toBe(true);
-    v().uBulkAccessToggle();
-    const b = () => v().uBulkAccess;
+    expect(v().selection?.canAccess).toBe(true);
+    v().selection?.access();
+    const b = () => v().bulkAccess;
     expect(b()?.title).toBe('App access for 2 people');
-    expect(b()?.rows.map((r) => r.unchanged.on)).toEqual([true, true]);
+    // "Unchanged" first, muted while chosen.
+    expect(b()?.access.map((a) => [a.value, a.muted])).toEqual([
+      ['*', true],
+      ['*', true],
+    ]);
+    expect(b()?.access[0]?.options.map((o) => o.label)).toEqual([
+      'Unchanged',
+      'No access',
+      'User (default)',
+      'Administrator',
+    ]);
     expect(b()?.canApply).toBe(false);
-    b()?.rows[0]?.pick('admin');
-    b()?.rows[1]?.pick(null);
+    b()?.access[0]?.pick('admin');
+    b()?.access[1]?.pick('');
+    expect(b()?.access.map((a) => [a.value, a.muted])).toEqual([
+      ['admin', false],
+      ['', false],
+    ]);
     expect(b()?.canApply).toBe(true);
-    b()?.rows[1]?.unchanged.pick();
-    b()?.rows[1]?.pick(null);
+    b()?.access[1]?.pick('*');
+    expect(b()?.access[1]?.muted).toBe(true);
+    b()?.access[1]?.pick('');
     b()?.apply();
     await vi.waitFor(() => expect(ui.toast?.text).toBe('App access changed for 2 people'));
     expect(calls.filter((c) => c.path === 'users/bulk').map((c) => c.body)).toEqual([
       { action: 'access', ids: ['u2', 'u3'], slug: 'mail', access: true, app_role: 'admin' },
       { action: 'access', ids: ['u2', 'u3'], slug: 'notes', access: false },
     ]);
-    expect(v().uBulkAccessOpen).toBe(false);
+    expect(v().bulkAccess).toBeNull();
   });
 
   it('closes the bulk action with the selection and offers it only with paired apps', async () => {
     const { p, v } = await withAccess();
     p.toggleSelect('u2');
     p.openBulkAccess();
+    expect(v().bulkAccess).not.toBeNull();
     p.toggleSelect('u2');
     expect(p.bulkAccess).toBeNull();
+    p.toggleSelect('u2');
     p.apps = [pendingApp()];
-    expect(v().uCanBulkAccess).toBe(false);
+    expect(v().selection?.canAccess).toBe(false);
   });
 });

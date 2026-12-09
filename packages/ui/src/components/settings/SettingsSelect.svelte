@@ -6,7 +6,8 @@
   Enter or a click picks, Escape closes back to the button, Tab closes.
   Disabled (`disabled`) the button is paled and `aria-disabled`: it keeps the
   focus but opens nothing; an open list closes, and the focus returns from it
-  to the button.
+  to the button. A value that changes nothing (`muted`: "Unchanged" of the
+  selection's app access) is muted on the button.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -29,6 +30,8 @@
     disabled?: boolean | undefined;
     /** The list opens above the button. */
     up?: boolean | undefined;
+    /** The value changes nothing ("Unchanged"): muted on the button. */
+    muted?: boolean | undefined;
     onchange: (value: string) => void;
   }
 
@@ -41,6 +44,7 @@
     wide = false,
     disabled = false,
     up = false,
+    muted = false,
     onchange,
   }: Props = $props();
 
@@ -111,6 +115,7 @@
     class:open
     class:mob={isMobile}
     class:off={disabled}
+    class:muted
     aria-haspopup="listbox"
     aria-expanded={open}
     aria-labelledby="{labelledby} {id}-v"
@@ -203,6 +208,10 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .muted .val {
+    color: var(--mfg);
   }
 
   .sel {

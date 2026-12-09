@@ -1,7 +1,7 @@
-// Administration › Users: the list, an expanded user with devices, recovery codes and app access, an expired
-// invitation the invitee asked to renew, the invitation form with marked addresses and app access, the result
-// notice after inviting, the selection with "Change role" open and with "App access", no system mail, an empty
-// search and a failed first load. A person's page (`/admin/users/<id>`): an account, the own one, a suspended one,
+// Administration › Users (canvas board `verwaltung-benutzer`): the list, "Invite people" with marked addresses and
+// the apps' menus, its result for invitations created without system mail and not sent, the selection with its list
+// of roles and with "App access", no system mail, an empty search, a failed first load and "No connection" over
+// the list. A person's page (`/admin/users/<id>`): an account, the own one, a suspended one,
 // a password link kept after the browser refused to copy it, invitations pending, requested again, expired, not sent
 // and without system mail, the devices loading and failed, an unknown ID and the list failed.
 import { ADMIN_APPS, ICONS } from '../apps-data.mjs';
@@ -92,14 +92,29 @@ export default ({ mock, button, USER }) => {
       },
     });
   const loaded = (page) => page.getByText('Jordan Hale').first().waitFor();
-  const expand = async (page, name) => {
-    await loaded(page);
-    await page.getByRole('button', { name, expanded: false }).first().dispatchEvent('click');
-  };
   const openInvite = async (page) => {
     await loaded(page);
     await button(page, 'Invite');
-    await page.getByLabel('Email addresses').first().waitFor();
+    await page.getByRole('dialog', { name: 'Invite people' }).waitFor();
+  };
+  /** "Invite people" sent for quinn@example.com: the server reports casey's unsent invitation (`i1`) of the list. */
+  const invited = async (page, title) => {
+    await openInvite(page);
+    await page.getByLabel('Email addresses').first().fill('quinn@example.com');
+    await page.locator('#st-fm-ok').dispatchEvent('click');
+    await page.getByRole('dialog', { name: title }).waitFor();
+  };
+  const unsent = (mail) => ({
+    'POST invites': {
+      status: 201,
+      body: { invites: [{ id: 'i1', email: 'casey@example.com', sent: false }], system_mail: mail },
+    },
+  });
+  /** Robin Park selected: the selection's bar. */
+  const selected = async (page) => {
+    await loaded(page);
+    await page.getByRole('checkbox', { name: 'Select Robin Park' }).first().dispatchEvent('click');
+    await page.getByRole('toolbar').waitFor();
   };
 
   // A person's page.
@@ -138,69 +153,36 @@ export default ({ mock, button, USER }) => {
   return [
     { id: 'users list', path, opts: api(), prepare: loaded },
     {
-      id: 'users expanded with details',
-      path,
-      opts: api(),
-      prepare: async (page) => {
-        await expand(page, /Jordan Hale/);
-        await page.getByText('8 of 10 recovery codes left').first().waitFor();
-        await page.getByRole('radiogroup', { name: 'Access to Mail' }).first().waitFor();
-      },
-    },
-    {
-      id: 'users details failed',
-      path,
-      opts: api({ 'GET users/u1': { status: 500, body: { error: 'internal' } } }),
-      prepare: async (page) => {
-        await expand(page, /Jordan Hale/);
-        await page.getByText('Couldn’t load devices and recovery codes.').first().waitFor();
-      },
-    },
-    {
-      id: 'users expired invitation requested',
-      path,
-      opts: api(),
-      prepare: (page) => expand(page, /Taylor Brooks/),
-    },
-    {
-      id: 'users invitation form',
+      id: 'users invite',
       path,
       opts: api(),
       prepare: async (page) => {
         await openInvite(page);
         await page.getByLabel('Email addresses').first().fill('jordan@example.com new@example.com broken@ ');
-        await page.getByRole('radiogroup', { name: 'Access to Mail' }).first().waitFor();
+        await page.locator('#ad-em-e').waitFor();
+        await page.locator('#st-pk-fm-mail-b').waitFor();
       },
     },
     {
-      id: 'users invitation result',
+      id: 'users invitation created',
       path,
-      opts: api({
-        'POST invites': {
-          status: 201,
-          body: { invites: [{ id: 'i1', email: 'casey@example.com', sent: false }], system_mail: true },
-        },
-      }),
-      prepare: async (page) => {
-        await openInvite(page);
-        await page.getByLabel('Email addresses').first().fill('quinn@example.com');
-        await page.getByRole('button', { name: /^Send/ }).filter({ visible: true }).first().dispatchEvent('click');
-        await page.getByText('Invitation couldn’t be sent').first().waitFor();
-      },
+      opts: api(unsent(false), 'none'),
+      prepare: (page) => invited(page, 'Invitation created'),
+    },
+    {
+      id: 'users invitation not sent',
+      path,
+      opts: api(unsent(true)),
+      prepare: (page) => invited(page, 'Invitation couldn’t be sent'),
     },
     {
       id: 'users selection change role',
       path,
       opts: api(),
       prepare: async (page) => {
-        await loaded(page);
-        await page.getByRole('checkbox', { name: 'Select Robin Park' }).first().dispatchEvent('click');
-        await page
-          .getByRole('combobox', { name: 'Change role' })
-          .or(page.getByRole('button', { name: 'Change role' }))
-          .first()
-          .dispatchEvent('click');
-        await page.getByText('Role for 1 person').first().waitFor();
+        await selected(page);
+        await page.locator('#ad-sel-role').dispatchEvent('click');
+        await page.getByRole('listbox', { name: 'Role for Robin Park' }).waitFor();
       },
     },
     {
@@ -208,10 +190,9 @@ export default ({ mock, button, USER }) => {
       path,
       opts: api(),
       prepare: async (page) => {
-        await loaded(page);
-        await page.getByRole('checkbox', { name: 'Select Robin Park' }).first().dispatchEvent('click');
-        await page.getByRole('button', { name: 'App access' }).first().dispatchEvent('click');
-        await page.getByText('App access for 1 person').first().waitFor();
+        await selected(page);
+        await page.locator('#ad-sel-acc').dispatchEvent('click');
+        await page.getByRole('dialog', { name: 'App access for Robin Park' }).waitFor();
       },
     },
     {
@@ -220,7 +201,7 @@ export default ({ mock, button, USER }) => {
       opts: api({}, 'none'),
       prepare: async (page) => {
         await loaded(page);
-        await page.getByRole('note').first().waitFor();
+        await page.getByText('Invitations aren’t sent by email').first().waitFor();
       },
     },
     {
@@ -238,6 +219,16 @@ export default ({ mock, button, USER }) => {
       path,
       opts: api({ 'GET users': { status: 500, body: { error: 'internal' } } }),
       prepare: (page) => page.getByText('Couldn’t load users').first().waitFor(),
+    },
+    {
+      id: 'users no connection',
+      path,
+      opts: api(),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await page.getByRole('alertdialog').waitFor();
+      },
     },
     { id: 'person account', path: person('u1'), opts: api(), prepare: shown(/^Signed in on 2 devices/) },
     {

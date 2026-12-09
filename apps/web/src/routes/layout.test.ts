@@ -340,7 +340,7 @@ describe('shell of settings and administration (desktop)', () => {
   });
 
   it('shows the administration in the settings’ frame: two groups, the first without a label, "Back to home"', async () => {
-    const { view } = await shellAt('/admin/users');
+    const { view } = await shellAt('/admin/organization');
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(
       within(side)
