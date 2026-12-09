@@ -5,13 +5,15 @@
   names some (how it appears on the home page, in the app switcher and in
   the search: icon, name, description, start path), and for a paired app the access
   default for new users, the roles of its manifest and who has access; at the
-  end "Remove app" with confirmation. "Apps" leads back to the list. Flow in
+  end "Remove app" with confirmation. "Apps" leads back to the list on the
+  desktop; on the phone the frame's bar does, and shows this page's name
+  (`ui.pageName`: the app's, or what went wrong). Flow in
   `#lib/admin-apps.svelte.ts` (`AppPage`).
 
   Built after the sections of Administration › Organization.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -45,6 +47,18 @@
     p = ap;
     untrack(() => ap.start());
     return () => ap.dispose();
+  });
+
+  onMount(() => {
+    // The phone's bar of the frame names this page in place of "Apps"; while it loads, "Apps" stays.
+    ui.pageName = () => {
+      if (!p || p.status === 'loading') return '';
+      if (p.status === 'gone') return m.apps_gone_title();
+      return p.status === 'failed' || !p.app ? m.apps_app_failed() : appName(p.app);
+    };
+    return () => {
+      ui.pageName = null;
+    };
   });
 
   $effect(() => {
@@ -100,9 +114,12 @@
 </script>
 
 <div class="page" class:mobile={isMobile}>
-  <button type="button" class="back" onclick={() => void goto(LIST)}>
-    <Icon name="ti-arrow-left" />{m.apps_back()}
-  </button>
+  <!-- The crumb, on the desktop only: the phone's bar leads back. -->
+  {#if !isMobile}
+    <button type="button" class="back" onclick={() => void goto(LIST)}>
+      <Icon name="ti-arrow-left" />{m.apps_back()}
+    </button>
+  {/if}
 
   {#if !p || p.status === 'loading'}
     {#if p?.loading.slow}<Skeleton set="ueb" {isMobile} />{/if}

@@ -8,7 +8,7 @@
  */
 import { type ErrorCode, ERRS } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
-import { isSectionHome, pageOf, sectionName, sectionOf } from '#lib/settings-nav.ts';
+import { pageOf, sectionOf } from '#lib/settings-nav.ts';
 
 export const HOME_PATH = '/';
 export const LOGIN_PATH = '/login';
@@ -67,19 +67,11 @@ export function redirectFor(
 /** Separator between the parts of the title. */
 const SEP = ' – ';
 
-/** Heading of the page: of an account or administration page, of the start of its area, of "Confirm email". */
-function headingOf(path: string): string {
-  if (path === '/confirm-email') return m.ce_confirm();
-  const page = pageOf(path);
-  if (page) return page.label;
-  const section = sectionOf(path);
-  return section && isSectionHome(path) ? sectionName(section) : '';
-}
-
 /**
- * Document title: the guest page's own (`auth`, set by its shell on `/setup`, `/login…` and `/invite/…`), otherwise
- * "‹Page› – ‹Hub name›" (e.g. "Profile – Roedy Hub", or the error page's title instead of the page: "Access
- * denied") or only the hub's name.
+ * Document title: the guest page's own (`auth`, set by its shell on `/setup`, `/login…` and `/invite/…`), in the
+ * settings and the administration "‹Page› · ‹Area› · ‹Hub name›" (their start: "‹Area› · ‹Hub name›"), otherwise
+ * "‹Page› – ‹Hub name›" (the error page's title instead of the page: "Access denied – Roedy Hub") or only the
+ * hub's name.
  */
 export function pageTitle(input: {
   path: string;
@@ -90,13 +82,14 @@ export function pageTitle(input: {
 }): string {
   if (input.error) return [ERRS[input.error].title(), input.appName].join(SEP);
   if (input.auth) return input.auth;
-  // The settings as in their design: "Profile · Settings · Roedy Hub", the list "Settings · Roedy Hub".
-  if (sectionOf(input.path) === 'account') {
+  // The settings and the administration as in their design: "Profile · Settings · Roedy Hub", the list
+  // "Settings · Roedy Hub"; a sub-page takes the page it belongs to ("Apps · Administration · Roedy Hub").
+  const section = sectionOf(input.path);
+  if (section) {
     const page = pageOf(input.path);
-    return page
-      ? m.settings_doc_title({ page: page.label, app: input.appName })
-      : m.settings_doc_index({ app: input.appName });
+    const app = input.appName;
+    if (section === 'admin') return page ? m.admin_doc_title({ page: page.label, app }) : m.admin_doc_index({ app });
+    return page ? m.settings_doc_title({ page: page.label, app }) : m.settings_doc_index({ app });
   }
-  const heading = headingOf(input.path);
-  return heading ? [heading, input.appName].join(SEP) : input.appName;
+  return input.path === '/confirm-email' ? [m.ce_confirm(), input.appName].join(SEP) : input.appName;
 }

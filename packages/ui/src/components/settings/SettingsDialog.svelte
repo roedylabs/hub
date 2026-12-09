@@ -39,6 +39,8 @@
     busyLabel?: string | undefined;
     /** A word to type before the action becomes available, with the field's label. */
     word?: { word: string; label: string } | null | undefined;
+    /** What is typed into the word's field, for a caller that checks the word itself (`ui.confirmIn`). */
+    typed?: string | undefined;
     onconfirm: () => void;
     oncancel: () => void;
     isMobile: boolean;
@@ -53,12 +55,12 @@
     busy = false,
     busyLabel,
     word = null,
+    typed = $bindable(''),
     onconfirm,
     oncancel,
     isMobile,
   }: Props = $props();
 
-  let typed = $state('');
   let field = $state<HTMLInputElement | undefined>();
   let box = $state<HTMLElement | undefined>();
   const ready = $derived(!word || typed.trim().toLocaleUpperCase() === word.word.toLocaleUpperCase());

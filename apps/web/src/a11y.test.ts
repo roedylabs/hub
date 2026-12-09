@@ -1,7 +1,9 @@
 /**
- * axe-core over the pages before and around the sign-in and over the shell of
- * settings and administration (header, navigation, account menu,
- * confirmation; desktop and mobile), each in the light and the dark theme
+ * axe-core over the pages before and around the sign-in and over the frame of
+ * settings and administration (header, sidebar, the phone's bar and list, a
+ * sub-page, the page's main action, account menu, the confirmation in both
+ * tones and while it runs, "No connection"; desktop and mobile), each in the
+ * light and the dark theme
  * (`data-mode` on `<html>`). jsdom draws nothing, so the colour contrast is
  * left to the browser audit (scripts/a11y/audit.mjs); everything else axe
  * checks (names, roles, labels, ARIA, landmarks inside the page) runs here on
@@ -10,7 +12,7 @@
 import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0, ErrorView, Header, ui } from '@roedy/ui';
+import { BRAND0, ErrorView, Header, network, ui } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
@@ -60,6 +62,9 @@ afterEach(() => {
   session.status = 'idle';
   prefs.reset();
   ui.reset();
+  // What the requests of a case showed about the connection does not carry over to the next.
+  network.epoch++;
+  network.reached = new Map();
   sessionStorage.clear();
   page.url = new URL('http://localhost/');
   delete document.documentElement.dataset.mode;
@@ -288,7 +293,13 @@ const pageHead = createRawSnippet(() => ({
 /** The layout with the shell at `path`, signed in as `role`; `then` opens what the case shows. */
 async function shell(
   path: string,
-  opts: { role?: 'admin' | 'user'; phone?: boolean; then?: () => unknown; sees?: string } = {},
+  opts: {
+    role?: 'admin' | 'user';
+    phone?: boolean;
+    then?: () => unknown;
+    sees?: string;
+    routes?: Parameters<typeof mockApi>[0];
+  } = {},
 ) {
   const mode = document.documentElement.dataset.mode;
   setPhone(opts.phone ?? false);
@@ -298,6 +309,7 @@ async function shell(
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: user }],
     'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode, accent: null } } }],
+    ...opts.routes,
   });
   const view = render(Layout, { children: pageHead }) as RenderResult<never>;
   await vi.waitFor(() => expect(view.container.querySelector('main')).not.toBeNull());
@@ -318,15 +330,72 @@ const askRemove = () =>
     run: () => {},
   });
 
+/** Not dangerous: the confirmation in the accent. */
+const askBanner = (run: () => void | Promise<void> = () => {}) =>
+  ui.ask({ title: 'Turn the banner on?', text: 'Everyone sees it.', icon: 'ti-speakerphone', ok: 'Turn on', run });
+
+/** A page's main action, registered with the frame. */
+const mainAction = () =>
+  (ui.pageAction = () => ({ label: 'Invite', icon: 'ti-user-plus', id: 'ad-invite', onclick: () => {} }));
+
+const UPDATES = { 'GET admin/updates': [{ body: { available: 2 } }] };
+
 const SHELL: Case[] = [
   ['shell: page (desktop)', () => shell('/settings/profile')],
+  [
+    'shell: administration with updates (desktop)',
+    () => shell('/admin/users', { routes: UPDATES, sees: 'nav .badge' }),
+  ],
+  ['shell: sub-page (desktop)', () => shell('/admin/apps/mail', { sees: 'nav [aria-current="page"]' })],
+  [
+    'shell: sub-page with its name and the main action (mobile)',
+    () =>
+      shell('/admin/apps/mail', {
+        phone: true,
+        then: () => {
+          ui.pageName = () => 'Mail';
+          mainAction();
+        },
+        sees: 'header.bar .act',
+      }),
+  ],
+  [
+    'shell: confirmation in the accent (desktop)',
+    () => shell('/admin/banner', { then: () => askBanner(), sees: '[role="alertdialog"]' }),
+  ],
+  [
+    'shell: confirmation while the action runs (mobile)',
+    () =>
+      shell('/admin/banner', {
+        phone: true,
+        then: async () => {
+          askBanner(() => new Promise(() => {}));
+          await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).not.toBeNull());
+          ui.confirmOk();
+        },
+        sees: '[role="alertdialog"] [aria-busy="true"]',
+      }),
+  ],
+  [
+    'shell: no connection (desktop)',
+    () => shell('/admin/users', { then: () => window.dispatchEvent(new Event('offline')), sees: '#net-t' }),
+  ],
+  [
+    'shell: no connection (mobile)',
+    () =>
+      shell('/admin/users', { phone: true, then: () => window.dispatchEvent(new Event('offline')), sees: '#net-t' }),
+  ],
   [
     'shell: account menu open (desktop)',
     () => shell('/admin/users', { then: () => (ui.menu = 'account'), sees: '[role="group"] .manage' }),
   ],
   ['shell: confirmation (desktop)', () => shell('/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
   ['shell: access denied (desktop)', () => shell('/admin/users', { role: 'user', sees: 'main .error' })],
-  ['shell: list of the area (mobile)', () => shell('/admin', { phone: true, sees: 'main .m-item' })],
+  [
+    'shell: list of the area (mobile)',
+    () => shell('/admin', { phone: true, routes: UPDATES, sees: 'main .index .badge' }),
+  ],
+  ['shell: list of settings (mobile)', () => shell('/settings', { phone: true, sees: 'main .index .acct' })],
   ['shell: page (mobile)', () => shell('/settings/security', { phone: true, sees: 'header.bar .back' })],
   [
     'shell: account menu sheet (mobile)',

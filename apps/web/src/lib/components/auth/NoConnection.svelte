@@ -26,6 +26,7 @@
     box = $bindable(),
     text,
     kept = m.net_kept(),
+    device = 'ti-device-desktop',
   }: {
     net: Reconnect;
     box?: HTMLDivElement | undefined;
@@ -33,6 +34,8 @@
     text: string;
     /** The quiet green line: what is kept (default: "Your details are kept."). */
     kept?: string;
+    /** The icon of this device in the scene (the administration's phone: `ti-device-mobile`). */
+    device?: 'ti-device-desktop' | 'ti-device-mobile';
   } = $props();
 
   let button: HTMLButtonElement | undefined = $state();
@@ -77,7 +80,7 @@
     <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
     <div class="pic" class:busy aria-hidden="true">
       <span class="line"><span class="dash"></span><span class="dash far"></span></span>
-      <span class="end here"><Icon name="ti-device-desktop" /></span>
+      <span class="end here"><Icon name={device} /></span>
       <span class="gap">
         <span class="gap-icon"><Icon name={busy ? 'ti-loader-2' : 'ti-plug-connected-x'} /></span>
       </span>

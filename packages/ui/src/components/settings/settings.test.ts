@@ -187,6 +187,20 @@ describe('SettingsDialog', () => {
     expect(onconfirm).toHaveBeenCalledOnce();
   });
 
+  it('takes the typed word from its caller, which may check it itself (`ui.confirmIn`)', async () => {
+    const word = { word: 'RESTORE', label: 'Type RESTORE to continue.' };
+    const view = dialog({ word });
+    const field = view.getByLabelText('Type RESTORE to continue.');
+    expect(view.getByRole('button', { name: 'Turn on' })).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.input(field, { target: { value: 'restore' } });
+    expect(view.getByRole('button', { name: 'Turn on' })).not.toHaveAttribute('aria-disabled', 'true');
+    view.unmount();
+
+    const typed = dialog({ word, typed: 'Restore ' });
+    expect(typed.getByLabelText('Type RESTORE to continue.')).toHaveValue('Restore ');
+    expect(typed.getByRole('button', { name: 'Turn on' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('says "One moment …" while the action runs, in English and German, unless the page names what happens', () => {
     const view = dialog({ busy: true });
     const ok = view.getByRole('button', { name: 'One moment …' });

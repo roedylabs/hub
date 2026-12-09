@@ -45,9 +45,13 @@ describe('routes', () => {
 
   it('names the account and administration pages and the start of their areas (WCAG 2.4.2)', () => {
     expect(pageTitle({ path: '/settings/profile', appName: 'Example Org' })).toBe('Profile · Settings · Example Org');
-    expect(pageTitle({ path: '/admin/audit-log', appName: 'Example Org' })).toBe('Audit log – Example Org');
+    expect(pageTitle({ path: '/admin/audit-log', appName: 'Example Org' })).toBe(
+      'Audit log · Administration · Example Org',
+    );
+    // A sub-page takes the page it belongs to.
+    expect(pageTitle({ path: '/admin/apps/mail', appName: 'Example Org' })).toBe('Apps · Administration · Example Org');
     expect(pageTitle({ path: '/settings', appName: 'Example Org' })).toBe('Settings · Example Org');
-    expect(pageTitle({ path: '/admin', appName: 'Example Org' })).toBe('Administration – Example Org');
+    expect(pageTitle({ path: '/admin', appName: 'Example Org' })).toBe('Administration · Example Org');
     expect(pageTitle({ path: '/admin/users', appName: 'Example Org', error: '403' })).toBe(
       'Access denied – Example Org',
     );

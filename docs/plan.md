@@ -267,9 +267,12 @@ password, authenticator apps, recovery codes, devices, recent activity), Log
 channels bell, email and push, do not disturb with pause and quiet hours, a
 table per source, the newest notices) and Confirm email (on the sign-in's
 frame). Appearance, Language & region and General keep their current look in
-the new frame until milestone 16. So every guest page, the home page and the
-account's settings follow the canvas; the administration keeps the look of
-the current Roedy Mail app, outside the settings' frame, until milestone 15.
+the new frame until milestone 16. So every guest page, the home page, the
+account's settings and the administration follow the canvas: the
+administration runs in the settings' frame (sidebar "Administration", the
+phone's list of pages, the title bar, the dialogs, "No connection"), and its
+pages keep the content of the current Roedy Mail app inside it until their
+items of milestone 15.
 The canvas has since got its pages for the administration, the remaining
 settings, the settings' overview and the error pages: what differs from it
 today, and the milestones that close the gap, are in § 10.
@@ -1601,7 +1604,7 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 | Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas. Missing: multi-factor authentication only where the organization requires it ("Set up later"; today every invitation must set it up), the answer "Without system email". | 14.4, 17.2, 17.4 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
 | Settings (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
-| Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | Functions and API are nearly complete, and nearly every state has a test – but every page has the old look and runs outside the settings' frame. Missing altogether: a person's page (`/admin/users/[id]`; today the row expands), the password link by an administrator (no route), several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
+| Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | Functions and API are nearly complete, and nearly every state has a test, and the settings' frame is around them (15.1) – but every page has the old look inside it. Missing altogether: a person's page (`/admin/users/[id]`; today the row expands), the password link by an administrator (no route), several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
 | Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | `ErrorView` of `@roedy/ui` is a plain centred page; the canvas draws the sign-in's card for every error and its own offline page that retries by itself. | 18 |
 | The canvas' design system snapshot (`ds/roedy`, synced on 2026-11-05) | `@roedy/tokens` differs in `--dim` (both themes) and the dark `--pop`; the snapshot names layout values the package does not have. | 14.1 |
 
@@ -1638,7 +1641,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 15 | "Filter" (the audit log's card on the canvas) or "Filters" (the own log's card). | Each as on its board. | 15.13 |
 | 16 | The sample for the internal address is `http://roedy-webmail:8080` on the canvas, `roedy-mail` in the app. | The canvas' sample once the image's name is settled (§ 9.3). | 15.5 |
 | 17 | Where do the new shared pieces live? | **Answered on 2026-12-08:** as proposed – radio row, form dialog, selection bar, filter chips and recovery-code slots in `@roedy/ui`; address input, pairing code, icon grid and the previews in `apps/web`. | 14.3 |
-| 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | The settings' words. | 15.1 |
+| 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | **Answered on 2026-12-09:** as on the canvas. The words are there after all (`RS.NET_TXT` of the `verwaltung-*` boards): "The administration shows again as soon as you're back online." and "Nothing is lost.", with the title, the countdown and "Try now" of the guest pages' message. (The proposal was: the settings' words.) The settings' own message, which the `konto-*` boards draw and the app does not have, follows with 16.1. | 15.1 |
 | 19 | Do `SettingsNav` and `ConfirmDialog` stay exported by `@roedy/ui` once the hub no longer uses them? | Yes, until the new Mail has moved to the settings' frame. | 20.1 |
 | 20 | Home: "Needs your attention", "What's new", "At a glance" and the "Add app" tile are switched off on the canvas. | They stay out; "At a glance" would need a contract addition and becomes an open point of § 7. | 19.1 |
 | 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** not as drawn. The new address is kept as unconfirmed and Profile shows it so; once system mail is set up Profile offers to confirm it by mail, the only mail that goes to it. Until then the account's address stays the last confirmed one – for signing in, "Forgot password", every mail (notices, notifications, reset links, the administrator's password link) and the `email` the apps get. | 14.4 |
@@ -1839,7 +1842,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
     one card with "Try again" and the page's own title. `page.test.ts`,
     `a11y.test.ts` and the page's scenario are redone for the new look. No
     server work unless named. *Files:* 5–8 per page unless named.
-    1. [ ] **Into the settings' frame** – the administration joins the
+    1. [x] **Into the settings' frame** – the administration joins the
        settings' branch of `+layout.svelte`: the sidebar titled
        "Administration" with its two groups (the first without a label; the
        order as today) and "Back to home"; on the phone the list of pages
@@ -1866,6 +1869,42 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `routes.test.ts`; every scenario of the administration and the
        end-to-end spec pass inside the frame.
        *Files:* about 15–25. *Needs:* 14.2, 14.3.
+       Done: one branch of `+layout.svelte` draws both areas with
+       `SettingsSidebar`, `SettingsIndex` and `SettingsBar`;
+       `settingsGroups` (`lib/settings-frame.svelte.ts`) builds either
+       area's groups from `PANEL` (the administration's rows with their
+       descriptions, the count of updates as a `SettingsNavBadge`).
+       `lib/settings-nav.ts`: an entry's `legacy` flag (`legacySub` for its
+       sub-pages) with `isLegacy`, and `parentOf` for a sub-page; the old
+       `SettingsNav`'s values are gone from the module. A page registers
+       with the layout as it does a dialog: `ui.pageAction` (the main
+       action, shown in the phone's bar; on the desktop the page's own
+       `SettingsPage` shows it) and `ui.pageName` (a sub-page's name in the
+       phone's bar, whose Back reads "Back: ‹parent›"). No page registers an
+       action yet – the ten pages keep their own buttons until their items;
+       `apps/[slug]` registers its name and drops its own link back on the
+       phone, on the desktop that link is the crumb until 15.6.
+       Confirmations: `SettingsDialog` got a bindable `typed`, so that
+       `ui.confirmIn` stays the one place that checks the word; "Switch
+       off" of an app asks in the danger tone, as on the canvas. The canvas
+       keeps the dialog open and busy while the action runs: asked, and
+       built as the mechanism only – `run` of `ui.ask()` may return a
+       promise, the dialog then waits for it (`ui.confirmBusy`) – while the
+       callers hand in their request with their pages' items (15.4–15.11).
+       "No connection" (question 18): `NoConnection` with the
+       administration's words over the frame once a request of the hub got
+       no answer or the browser reports offline, the phone as this device's
+       icon on the phone; it probes `public/config` and closes by itself.
+       A page does not load again by itself afterwards (`network.onReturn`
+       is there for the pages' items). Asked as well: the settings do not
+       get the message here, although their boards draw it – it follows
+       with 16.1. Document titles: `admin_doc_title` and `admin_doc_index`;
+       only `/confirm-email` keeps the " – " title. What the canvas does not
+       draw: "Access denied" for an account that is no administrator – the
+       bar "Administration" with "Back to home" and no sidebar, the page in
+       its old look; and a sub-page whose name is not known yet (loading,
+       gone, failed) – the bar shows the parent's label or the page's own
+       title for that state. Texts: 6 new, the 2 descriptions changed.
     2. [x] **Password link by an administrator** (server) – `POST
        /api/v1/users/{id}/password-link`, administrators only, for an active
        account and not the own one: a reset link from the existing
@@ -2090,9 +2129,11 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        frame: the Overview's row without a label on top of the sidebar; the
        gear, the "," shortcut and "Settings" of the account menu open the
        overview, "Manage account" keeps Profile; the phone keeps its list;
-       the heading takes the focus when a setting opens. Data: `GET auth/me`
-       and the shared settings (the frame's data gains the account's age and
-       the address waiting). 19 new texts.
+       the heading takes the focus when a setting opens. "No connection"
+       over the settings with their own words, as the `konto-*` boards draw
+       it and the administration has it since 15.1 (question 18). Data:
+       `GET auth/me` and the shared settings (the frame's data gains the
+       account's age and the address waiting). 19 new texts.
        *Tests:* page and a11y tests, a scenario file, the layout's test for
        where `/settings` leads. *Files:* about 12–15. *Needs:* 14.2.
     2. [ ] **Appearance** – `/settings/appearance` in the cards' frame

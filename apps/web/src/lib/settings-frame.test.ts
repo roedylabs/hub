@@ -57,4 +57,65 @@ describe('settings hints', () => {
     expect(notifications).toMatchObject({ hint: 'Bell off', warn: false, sub: 'Bell off' });
     expect(rows.find((r) => r.id === 'profile')).toMatchObject({ hint: '', warn: false });
   });
+
+  it('marks the open setting and opens the others; the phone’s list marks none', () => {
+    const open: string[] = [];
+    const args = { subs: {}, href: (route: string) => route, open: (route: string) => void open.push(route) };
+    const groups = settingsGroups({ path: '/settings/appearance', list: false, ...args });
+    expect(groups.map((g) => g.label)).toEqual(['Account', 'Display & language']);
+    const rows = groups.flatMap((g) => g.rows);
+    expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['appearance']);
+    expect(rows.find((r) => r.id === 'security')).toMatchObject({ href: '/settings/security' });
+    const click = (init: MouseEventInit = {}) => {
+      const event = new MouseEvent('click', { cancelable: true, ...init });
+      rows.find((r) => r.id === 'security')?.onclick?.(event);
+      return event.defaultPrevented;
+    };
+    expect(click()).toBe(true);
+    expect(open).toEqual(['/settings/security']);
+    // With a modifier the link opens by itself (a new tab).
+    expect(click({ ctrlKey: true })).toBe(false);
+    expect(open).toHaveLength(1);
+    expect(
+      settingsGroups({ path: '/settings/appearance', list: true, ...args })
+        .flatMap((g) => g.rows)
+        .some((r) => r.current),
+    ).toBe(false);
+  });
+});
+
+describe('the administration’s groups', () => {
+  const args = { section: 'admin' as const, list: false, href: (route: string) => route, open: () => {} };
+
+  it('come in two groups, the first without a label, each page with what it is for', () => {
+    const groups = settingsGroups({ ...args, path: '/admin/users' });
+    expect(groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
+      [undefined, ['users', 'apps', 'organization', 'branding']],
+      ['System', ['email', 'maintenance', 'updates', 'banner', 'audit-log']],
+    ]);
+    expect('label' in groups[0]!).toBe(false);
+    const rows = groups.flatMap((g) => g.rows);
+    expect(rows.find((r) => r.id === 'apps')).toMatchObject({
+      icon: 'ti-grid-dots',
+      href: '/admin/apps',
+      sub: 'Add, pair, and order apps; who gets access.',
+      hint: '',
+      warn: false,
+    });
+    expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['users']);
+  });
+
+  it('mark the page a sub-page belongs to', () => {
+    const rows = settingsGroups({ ...args, path: '/admin/apps/mail' }).flatMap((g) => g.rows);
+    expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['apps']);
+  });
+
+  it('carry the count of updates as a badge, and none without updates', () => {
+    const badge = { count: 2, label: '2 updates available' };
+    const rows = settingsGroups({ ...args, path: '/admin/users', badges: { updates: badge } }).flatMap((g) => g.rows);
+    expect(rows.find((r) => r.id === 'updates')?.badge).toEqual(badge);
+    expect(rows.filter((r) => r.badge).map((r) => r.id)).toEqual(['updates']);
+    const none = settingsGroups({ ...args, path: '/admin/users', badges: { updates: undefined } });
+    expect(none.flatMap((g) => g.rows).some((r) => 'badge' in r)).toBe(false);
+  });
 });

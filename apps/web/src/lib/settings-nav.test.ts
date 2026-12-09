@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   FIRST_PAGE,
+  isLegacy,
   isSectionHome,
-  navGroupValues,
   pageOf,
   panelGroups,
+  parentOf,
   sectionName,
   sectionOf,
 } from '#lib/settings-nav.ts';
@@ -36,7 +37,7 @@ describe('settings navigation', () => {
     ]);
     expect(panelGroups('admin').flatMap((g) => g.pages.map((p) => p.icon))).toEqual([
       'ti-users',
-      'ti-apps',
+      'ti-grid-dots',
       'ti-building',
       'ti-brush',
       'ti-mail',
@@ -80,35 +81,52 @@ describe('settings navigation', () => {
     expect(sectionName('admin')).toBe('Administration');
   });
 
-  it('marks the current page and opens the others', () => {
-    const open = vi.fn();
-    const groups = navGroupValues({ path: '/settings/appearance', open });
-    const items = groups.flatMap((g) => g.items);
-    expect(items.filter((i) => i.on)).toEqual([expect.objectContaining({ id: 'appearance', fw: 800 })]);
-    expect(items.filter((i) => !i.on).every((i) => i.fw === 600)).toBe(true);
-    expect(groups.map((g) => [g.label, g.hasLabel])).toEqual([
-      ['Account', true],
-      ['Display & language', true],
-    ]);
-    items.find((i) => i.id === 'security')!.onClick();
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ route: '/settings/security' }));
-    // The list of an area marks nothing; outside the areas there are no groups.
-    expect(
-      navGroupValues({ path: '/admin', open })
-        .flatMap((g) => g.items)
-        .some((i) => i.on),
-    ).toBe(false);
-    expect(navGroupValues({ path: '/admin', open })[0]).toMatchObject({ label: '', hasLabel: false });
-    expect(navGroupValues({ path: '/', open })).toEqual([]);
+  it('says what the administration’s pages are for, as the canvas words it', () => {
+    const desc = (id: string) =>
+      panelGroups('admin')
+        .flatMap((g) => g.pages)
+        .find((p) => p.id === id)?.desc;
+    expect(desc('organization')).toBe('Company details, support, legal, and security.');
+    expect(desc('maintenance')).toBe('Maintenance mode, backups, and storage.');
   });
 
-  it('puts a badge next to the pages that have one', () => {
-    const items = navGroupValues({
-      path: '/admin/users',
-      open: vi.fn(),
-      badges: { updates: { text: '2', label: '2 updates available' } },
-    }).flatMap((g) => g.items);
-    expect(items.find((i) => i.id === 'updates')).toMatchObject({ badge: '2', badgeLabel: '2 updates available' });
-    expect(items.filter((i) => 'badge' in i).map((i) => i.id)).toEqual(['updates']);
+  it('knows the page a sub-page belongs to', () => {
+    expect(parentOf('/admin/apps/mail')).toMatchObject({ id: 'apps', route: '/admin/apps', label: 'Apps' });
+    expect(parentOf('/admin/users/01J')?.id).toBe('users');
+    // A page itself has none, with a trailing slash either; nor has the start of an area or another address.
+    expect(parentOf('/admin/apps')).toBeNull();
+    expect(parentOf('/admin/apps/')).toBeNull();
+    expect(parentOf('/admin')).toBeNull();
+    expect(parentOf('/settings/profile')).toBeNull();
+    expect(parentOf('/')).toBeNull();
+  });
+
+  it('flags the pages that still draw their own heading inside the frame', () => {
+    const flagged = (section: 'account' | 'admin') =>
+      panelGroups(section)
+        .flatMap((g) => g.pages)
+        .filter((p) => p.legacy)
+        .map((p) => p.id);
+    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log.
+    expect(flagged('account')).toEqual(['appearance', 'language', 'general']);
+    expect(flagged('admin')).toEqual([
+      'users',
+      'apps',
+      'organization',
+      'branding',
+      'email',
+      'maintenance',
+      'updates',
+      'banner',
+      'audit-log',
+    ]);
+    expect(isLegacy('/settings/profile')).toBe(false);
+    expect(isLegacy('/settings/general')).toBe(true);
+    expect(isLegacy('/admin/users')).toBe(true);
+    // A sub-page has its own flag: an app's page is flagged, a person's page will be built on the cards.
+    expect(isLegacy('/admin/apps/mail')).toBe(true);
+    expect(isLegacy('/admin/users/01J')).toBe(false);
+    expect(isLegacy('/admin')).toBe(false);
+    expect(isLegacy('/')).toBe(false);
   });
 });

@@ -158,6 +158,8 @@ export function switchApp(app: AdminApp, on: boolean, handlers: SwitchHandlers):
     text: m.apps_disable_text({ name }),
     icon: 'ti-plug-off',
     ok: m.apps_disable_ok(),
+    // Everyone loses the app at once: it asks in the danger tone, as on the canvas.
+    danger: true,
     run: send,
   });
 }
