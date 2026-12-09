@@ -32,6 +32,13 @@
  * app removed meanwhile reload the apps and the list; in the invitation form
  * they show at the app (`fields["apps.<slug>"]`).
  *
+ * A person's page (`/admin/users/[id]`, `show`) uses the same state for one row: the list (the only source of an
+ * invitation), the system mail and the apps load as on the list, the row stays open and an account's details load
+ * once the list has it. Its confirmations wait for the server – the dialog stays busy – and only then show the
+ * change: "Suspend", "Reset multi-factor", "Password link" (`POST users/:id/password-link`: sent, or without
+ * system mail copied; 502 `mail_failed` is an error) and "Remove" or "Revoke invitation", which then go back to
+ * the list with their toast. A row gone in the meantime needs no toast there: the page says so itself.
+ *
  * Domain errors: `invalid` with `fields` (`emails.<i>`, `name`, `emails`
  * `too_many`), `rate_limited` with `retry_after` (inviting: the form locks with
  * the wait time), `mail_failed` on "Resend" (note in the row with "Copy
@@ -48,7 +55,7 @@
  * `GET admin/system-mail` instead of `auth/me`.
  */
 import { AV } from '@roedy/tokens';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { lostAccess } from '#lib/access.ts';
 import {
   ago,
@@ -140,6 +147,9 @@ interface CreatedInvites {
   system_mail: boolean;
 }
 
+/** Response of `POST users/:id/password-link`: sent to the account's address, or without system mail the link, once. */
+type PasswordLink = { sent: true; email: string } | { sent: false; url: string };
+
 /** Form "Invite people". */
 interface InviteForm {
   /** Counts up per opened form: responses only apply to their form. */
@@ -188,7 +198,7 @@ interface InviteResult {
 }
 
 /** Roles (order = sorting "Role"). */
-const ROLES: readonly Role[] = ['admin', 'user'];
+export const ROLES: readonly Role[] = ['admin', 'user'];
 const STATUS_ORDER: Record<UserStatus, number> = { active: 0, invited: 1, locked: 2 };
 const FILTERS: readonly UsersFilter[] = ['all', 'active', 'invited', 'locked'];
 /** Fields that actions of the list change. */
@@ -225,10 +235,10 @@ interface Change {
 /** Separators between addresses in the field (comma, semicolon, whitespace). */
 const SEP = /[\s,;]+/;
 
-const roleLabel = (r: Role) => (r === 'admin' ? m.users_role_admin() : m.users_role_user());
-const roleDesc = (r: Role) => (r === 'admin' ? m.users_role_admin_desc() : m.users_role_user_desc());
-const roleIcon = (r: Role): IconName => (r === 'admin' ? 'ti-crown' : 'ti-user');
-const statusLabel = (s: UserStatus) =>
+export const roleLabel = (r: Role) => (r === 'admin' ? m.users_role_admin() : m.users_role_user());
+export const roleDesc = (r: Role) => (r === 'admin' ? m.users_role_admin_desc() : m.users_role_user_desc());
+export const roleIcon = (r: Role): IconName => (r === 'admin' ? 'ti-crown' : 'ti-user');
+export const statusLabel = (s: UserStatus) =>
   s === 'active' ? m.users_status_active() : s === 'invited' ? m.users_status_invited() : m.users_status_locked();
 
 /** Shown name: name, otherwise the address. */
@@ -241,15 +251,18 @@ function whoOf(list: readonly ListedUser[], changed: readonly string[]): string 
 }
 
 /** Point in time of the row: for invitations the last sending, for users the last activity. */
-function atOf(u: ListedUser): number {
+export function atOf(u: ListedUser): number {
   const iso = u.status === 'invited' ? (u.mail_sent_at ?? u.created_at) : (u.last_seen_at ?? u.created_at);
   return Date.parse(iso) || 0;
 }
 
-/** Fixed colour per address (so it does not shift when a row is removed). */
-function avatarOf(email: string): readonly [string, string] {
+/**
+ * Fixed avatar colour (fill, text) per key – the list's per address, a person's page per account ID – so it does
+ * not shift when a row is removed.
+ */
+export function avatarOf(key: string): readonly [string, string] {
   let h = 7;
-  for (const ch of email.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of key.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return AV[h % AV.length] ?? AV[0];
 }
 
@@ -305,8 +318,8 @@ export class UsersPage {
   sendFail = $state<string | null>(null);
   /** Marked role of the select list "Change role" (arrow keys). */
   roleHi = $state<number | null>(null);
-  /** Rows with a running request (resend, extend). */
-  readonly busy = new SvelteSet<string>();
+  /** Rows with a running request, and which (resend, extend). */
+  readonly busy = new SvelteMap<string, 'resend' | 'extend'>();
   /** Lock of "Send invitation" after 429 (`invites.mail`); the wait time runs along. */
   readonly inviteLock = new Countdown<'invite'>();
   /** Apps of the administration (`GET admin/apps`); access is given in the paired ones. */
@@ -342,6 +355,10 @@ export class UsersPage {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing renders it (like `#overlays`)
   readonly #access = new Map<string, { id: string; slug: string; value: AccessChoice; token: number }>();
   #accessToken = 0;
+  /** A person's page (`show`): its row, kept open; `null` on the list. */
+  #pinned: string | null = null;
+  /** A person's page: back to the list, after removing or revoking. */
+  #leave: (() => void) | null = null;
 
   me = $derived(session.user?.id ?? null);
 
@@ -419,6 +436,17 @@ export class UsersPage {
     void this.loadApps();
   }
 
+  /**
+   * A person's page: loads as the list does, with the row `id` kept open; an account's details load once the list
+   * has it. After removing or revoking, `leave` goes back to the list.
+   */
+  show(id: string, leave: () => void): void {
+    this.#pinned = id;
+    this.#leave = leave;
+    this.open = id;
+    this.start();
+  }
+
   /** Apps for the access choices; on an error none are offered (the rows keep their `apps`). */
   async loadApps(): Promise<void> {
     const seq = ++this.#appsSeq;
@@ -454,7 +482,8 @@ export class UsersPage {
       if (this.result && !this.result.listed) this.result = { ...this.result, listed: true };
       const ids = this.rows.map((u) => u.id);
       this.selected = this.selected.filter((id) => ids.includes(id));
-      if (this.open && !ids.includes(this.open)) this.#close();
+      if (this.#pinned) this.#pinnedDetails();
+      else if (this.open && !ids.includes(this.open)) this.#close();
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
       // Without a session or role: reload the account, the layout then shows the sign-in or "Access denied".
@@ -608,9 +637,10 @@ export class UsersPage {
     } catch (error) {
       if (seq !== this.#detailSeq || this.#disposed || this.open !== id) return;
       if (isApiError(error, 404)) {
-        // Removed in the meantime (by another administrator): the reload closes the row.
+        // Removed in the meantime (by another administrator): the reload closes the row; a person's page then
+        // says so itself.
         this.#dropDetails();
-        ui.toasts.error(m.users_gone());
+        if (!this.#pinned) ui.toasts.error(m.users_gone());
         void this.load();
         return;
       }
@@ -623,6 +653,18 @@ export class UsersPage {
     if (this.#disposed || this.open !== id) return;
     const row = this.rows.find((u) => u.id === id);
     if (row && row.status !== 'invited') void this.loadDetails(id);
+  }
+
+  /**
+   * A person's page after a list: its account's details, once (later only "Try again" and the changes load them
+   * again); none for an invitation or a row the list no longer has.
+   */
+  #pinnedDetails(): void {
+    const id = this.#pinned;
+    const row = this.rows.find((u) => u.id === id);
+    if (!id || !row || row.status === 'invited') {
+      if (this.details) this.#dropDetails();
+    } else if (this.details?.id !== id) void this.loadDetails(id);
   }
 
   toggleSelect(id: string): void {
@@ -839,16 +881,17 @@ export class UsersPage {
 
   /**
    * Action failed: error toast with the text of the place (without a connection "No connection.", gone in the
-   * meantime, the last administrator, a lock with its wait time), then reload the list; without a session or role
-   * reload the account. After leaving the page only the toast.
+   * meantime – on a person's page the reload says so –, the last administrator, a lock with its wait time), then
+   * reload the list; without a session or role reload the account. After leaving the page only the toast.
    */
   #failed(error: unknown, text: string = m.error_act()): void {
     if (isApiError(error, 429)) {
       ui.toasts.error(m.error_limit({ wait: waitText(retryAfter(error)) }));
       return;
     }
-    if (isApiError(error, 404)) ui.toasts.error(m.users_gone());
-    else if (isApiError(error, 409, 'last_admin')) ui.toasts.error(m.users_last_admin());
+    if (isApiError(error, 404)) {
+      if (!this.#pinned) ui.toasts.error(m.users_gone());
+    } else if (isApiError(error, 409, 'last_admin')) ui.toasts.error(m.users_last_admin());
     else ui.toasts.error(failText(error, text));
     if (this.#disposed) return;
     if (lostAccess(error)) return;
@@ -960,7 +1003,7 @@ export class UsersPage {
     );
   }
 
-  /** "Suspend" with confirmation. */
+  /** "Suspend" with confirmation; on a person's page it waits for the server. */
   lock(u: ListedUser): void {
     const name = displayName(u);
     ui.ask({
@@ -969,7 +1012,20 @@ export class UsersPage {
       icon: 'ti-lock',
       ok: m.users_lock(),
       danger: true,
-      run: () => void this.#setStatus([u], 'locked', false),
+      run: () => {
+        if (this.#pinned) {
+          return this.#awaited(
+            u.id,
+            () => api('POST', `users/${u.id}/lock`),
+            m.users_lock_failed(),
+            () => {
+              this.#shown(u.id, { status: 'locked' });
+              ui.toasts.show(m.users_locked({ who: name }));
+            },
+          );
+        }
+        void this.#setStatus([u], 'locked', false);
+      },
     });
   }
 
@@ -1013,17 +1069,21 @@ export class UsersPage {
     if (one) this.#refreshDetails(one);
   }
 
-  /** "Remove" or "Revoke invitation" after confirmation. */
+  /**
+   * "Remove" or "Revoke invitation" after confirmation; on a person's page it waits for the server and then goes
+   * back to the list.
+   */
   remove(u: ListedUser): void {
     const name = displayName(u);
     const invited = u.status === 'invited';
     ui.ask({
       title: invited ? m.users_revoke_title() : m.users_remove_title({ who: name }),
       text: invited ? m.users_revoke_text({ email: u.email }) : m.users_remove_text({ name, app: session.appName }),
-      icon: 'ti-user-minus',
+      icon: invited && this.#pinned ? 'ti-link-off' : 'ti-user-minus',
       ok: invited ? m.users_revoke_ok() : m.users_remove(),
       danger: true,
       run: () => {
+        if (this.#pinned) return this.#removeAndLeave(u, invited ? m.users_revoked() : m.users_removed({ who: name }));
         const restore = this.#restorer([u.id]);
         const change = this.#drop([u.id]);
         const path = invited ? `invites/${u.id}` : `users/${u.id}`;
@@ -1038,9 +1098,12 @@ export class UsersPage {
     });
   }
 
-  /** "Reset multi-factor" after confirmation. */
+  /** "Reset multi-factor" after confirmation; on a person's page it waits for the server. */
   resetMfa(u: ListedUser): void {
     const name = displayName(u);
+    // No app any more (reset elsewhere in the meantime): the reload shows it.
+    const fail = (error: unknown) =>
+      isApiError(error, 409, 'mfa_disabled') ? m.users_mfa_none({ name }) : m.error_act();
     ui.ask({
       title: m.users_mfa_title({ name }),
       text: m.users_mfa_text({ name }),
@@ -1048,16 +1111,106 @@ export class UsersPage {
       ok: m.users_mfa_ok(),
       danger: true,
       run: () => {
+        if (this.#pinned) {
+          return this.#awaited(
+            u.id,
+            () => api('POST', `users/${u.id}/reset-mfa`),
+            fail,
+            () => {
+              this.#shown(u.id, { mfa: false });
+              ui.toasts.show(m.users_mfa_done({ name }));
+            },
+          );
+        }
         const change = this.#patch([u.id], { mfa: false });
         void this.#send(
           change,
           () => api('POST', `users/${u.id}/reset-mfa`),
           () => m.users_mfa_done({ name }),
-          // No app any more (reset elsewhere in the meantime): the reload shows it.
-          (error) => (isApiError(error, 409, 'mfa_disabled') ? m.users_mfa_none({ name }) : m.error_act()),
+          fail,
         ).then(() => this.#refreshDetails(u.id));
       },
     });
+  }
+
+  /**
+   * "Password link" after confirmation (a person's page; an active account other than the own): with system mail
+   * the hub sends it to the account's address, without it the link comes back this once and is copied. The
+   * confirmation waits for the server.
+   */
+  passwordLink(u: ListedUser): void {
+    const name = displayName(u);
+    const off = !this.hasMail;
+    ui.ask({
+      title: m.users_pw_link_title({ name }),
+      text: off ? m.users_pw_link_text_off({ name }) : m.users_pw_link_text({ name }),
+      icon: 'ti-link',
+      ok: off ? m.users_pw_link_ok_off() : m.users_pw_link_ok(),
+      run: () => this.#passwordLink(u, name),
+    });
+  }
+
+  async #passwordLink(u: ListedUser, name: string): Promise<void> {
+    const call = api<PasswordLink>('POST', `users/${u.id}/password-link`);
+    // Asked for within the confirmation's click, or Safari refuses the clipboard; a sent link has nothing to copy.
+    const copied = copyPending(call.then((r) => (r.sent ? Promise.reject(new Error('sent')) : r.url))).catch(
+      () => false,
+    );
+    let res: PasswordLink;
+    try {
+      res = await call;
+    } catch (error) {
+      this.#failed(error, isApiError(error, 502, 'mail_failed') ? m.users_pw_link_failed() : m.error_act());
+      return;
+    }
+    // The server decides whether mail goes out: its answer is the page's state of the system mail from now on.
+    if (!this.#disposed) {
+      this.#mailRev++;
+      this.hasMail = res.sent;
+    }
+    if (res.sent) ui.toasts.show(m.users_pw_link_sent({ email: res.email }));
+    else if (await copied) ui.toasts.show(m.users_pw_link_copied({ name }));
+    else ui.toasts.error(m.error_copy());
+  }
+
+  /** Shows a change the server has made (a confirmation that waited for it), as the baseline of any on its way. */
+  #shown(id: string, patch: RowPatch): void {
+    if (!this.#disposed) this.#patch([id], patch).settle();
+  }
+
+  /**
+   * A person's page: a confirmed action waits for the server – the confirmation stays busy meanwhile –, then `done`
+   * shows its result and the list and the account's details load again; an error closes the confirmation with its
+   * toast (`fail`).
+   */
+  async #awaited(
+    id: string,
+    call: () => Promise<unknown>,
+    fail: string | ((error: unknown) => string),
+    done: () => void,
+  ): Promise<void> {
+    try {
+      await call();
+    } catch (error) {
+      this.#failed(error, typeof fail === 'string' ? fail : fail(error));
+      return;
+    }
+    done();
+    if (this.#disposed) return;
+    void this.load();
+    this.#refreshDetails(id);
+  }
+
+  /** A person's page: removing or revoking waits for the server, then back to the list with the toast `done`. */
+  async #removeAndLeave(u: ListedUser, done: string): Promise<void> {
+    try {
+      await goneIsDone(api('DELETE', u.status === 'invited' ? `invites/${u.id}` : `users/${u.id}`));
+    } catch (error) {
+      this.#failed(error);
+      return;
+    }
+    ui.toasts.show(done);
+    if (!this.#disposed) this.#leave?.();
   }
 
   /** Replaces an invitation's row with the server's (resend, extend), keeping fields of a change on its way. */
@@ -1073,7 +1226,7 @@ export class UsersPage {
   /** "Resend": the same link; if sending fails (`mail_failed`), a message in the row. */
   async resend(u: ListedUser): Promise<void> {
     if (this.busy.has(u.id)) return;
-    this.busy.add(u.id);
+    this.busy.set(u.id, 'resend');
     try {
       const res = await api<{ invite: ListedUser | null }>('POST', `invites/${u.id}/resend`);
       if (this.#disposed) return;
@@ -1092,7 +1245,7 @@ export class UsersPage {
   /** "Extend" an expired invitation: seven days with the same link, without mail and without confirmation. */
   async extend(u: ListedUser): Promise<void> {
     if (this.busy.has(u.id)) return;
-    this.busy.add(u.id);
+    this.busy.set(u.id, 'extend');
     try {
       const res = await api<{ invite: ListedUser | null }>('POST', `invites/${u.id}/renew`);
       if (this.#disposed) return;
@@ -1595,12 +1748,12 @@ function accessRow(app: AdminApp, current: AccessChoice, pick: (value: AccessCho
 }
 
 /** Day and month in words ("2 November") in the browser's time zone. */
-function dayMonth(t: number): string {
-  return new Date(t).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'long' });
+export function dayMonth(t: number): string {
+  return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'long' }).format(t);
 }
 
 /** Expiry of an invitation in ms; expired as soon as it has passed (`expired` of the API only applies on loading). */
-function expiryOf(u: ListedUser): number | null {
+export function expiryOf(u: ListedUser): number | null {
   return u.status === 'invited' && u.expires_at ? Date.parse(u.expires_at) : null;
 }
 
