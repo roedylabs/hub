@@ -320,9 +320,10 @@ export class UsersPage {
   sendFail = $state<string | null>(null);
   /**
    * A person's page: the password link the browser refused to copy, kept in the page's memory only (never stored or
-   * logged) to copy from there, until the page closes or the server replaces it – a new link, or a failure past the
-   * point where the server creates one. A refusal before that (the rate limit, the account suspended or gone) keeps it:
-   * it is still valid.
+   * logged) to copy from there, until the page closes or the page learns that it no longer works: a new link replaces
+   * it, as may a failure past the point where the server creates one, and suspending the account discards it (the
+   * page's own suspension, or a reload that lists the account as suspended). A request the server refuses before that,
+   * such as the rate limit, leaves it as it is.
    */
   pwKept = $state<{ id: string; url: string } | null>(null);
   /** Marked role of the select list "Change role" (arrow keys). */
@@ -487,6 +488,9 @@ export class UsersPage {
       if (seq !== this.#seq || this.#disposed) return;
       this.rows = this.#overlaid(users, at);
       this.status = 'ready';
+      // Suspending discards a person's open links, whoever suspended the account: a kept password link went with them.
+      const kept = this.rows.find((u) => u.id === this.pwKept?.id);
+      if (kept?.status === 'locked') this.#dropKept(kept.id);
       // Loads before the invitation write nothing any more (`#seq`): this list knows its invitations.
       if (this.result && !this.result.listed) this.result = { ...this.result, listed: true };
       const ids = this.rows.map((u) => u.id);
@@ -1030,6 +1034,8 @@ export class UsersPage {
             m.users_lock_failed(),
             () => {
               this.#shown(u.id, { status: 'locked' });
+              // Suspending discards the person's open links: a kept password link no longer works.
+              this.#dropKept(u.id);
               ui.toasts.show(m.users_locked({ who: name }));
             },
           );
@@ -1170,8 +1176,9 @@ export class UsersPage {
     try {
       res = await call;
     } catch (error) {
-      // The server refuses (4xx) before it creates a link, and the kept one stays valid; past that point (502
-      // `mail_failed`, any other failure, no answer) it may have replaced the kept one with a link nobody has.
+      // A refusal (4xx) comes before the server creates a link and leaves the kept one as it is (a reload that lists
+      // the account as suspended drops it, see `load`); past that point (502 `mail_failed`, any other failure, no
+      // answer) the server may have replaced the kept one with a link nobody has.
       if (!(error instanceof ApiError && error.status >= 400 && error.status < 500)) this.#keep(null);
       this.#failed(error, isApiError(error, 502, 'mail_failed') ? m.users_pw_link_failed() : m.error_act());
       return;
@@ -1199,6 +1206,11 @@ export class UsersPage {
   /** The password link kept on the page from now on (`pwKept`), unless the page has closed. */
   #keep(link: { id: string; url: string } | null): void {
     if (!this.#disposed) this.pwKept = link;
+  }
+
+  /** Drops the password link kept for this person (`pwKept`): it no longer works. */
+  #dropKept(id: string): void {
+    if (this.pwKept?.id === id) this.#keep(null);
   }
 
   /** Copies the password link kept on the page (`pwKept`) within the click; it stays there in any case. */

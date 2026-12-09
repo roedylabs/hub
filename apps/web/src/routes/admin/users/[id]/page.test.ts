@@ -82,6 +82,37 @@ function held(answer: { status?: number; body?: unknown }) {
   return { reply: () => gate.then(() => answer), release: () => release() };
 }
 
+/**
+ * Alice's account on a server that suspends and reactivates it: `routes` list and load it as it stands, `change`
+ * changes it, `becomes` answers a request by changing it.
+ */
+function suspendable() {
+  let status: ListedUser['status'] = 'active';
+  const alice = () => ({ ...ALICE, status });
+  const listed = () => ({ body: { users: USERS.map((u) => (u.id === 'u1' ? alice() : u)) } });
+  const change = (to: ListedUser['status']) => {
+    status = to;
+  };
+  return {
+    routes: {
+      'GET users': Array.from({ length: 20 }, () => listed),
+      'GET users/u1': Array.from({ length: 20 }, () => () => details(alice())),
+    },
+    change,
+    becomes: (to: ListedUser['status']) => () => {
+      change(to);
+      return { body: { user: alice() } };
+    },
+  };
+}
+
+/** Clicks a button whose confirmation is then confirmed, and waits until the confirmation has closed. */
+async function confirmed(button: HTMLElement) {
+  await fireEvent.click(button);
+  ui.confirmOk();
+  await vi.waitFor(() => expect(ui.confirm).toBeNull());
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
@@ -412,6 +443,71 @@ describe('Administration › Users › a person', () => {
       text: 'The email with the password link couldn’t be sent. Try again later.',
       error: true,
     });
+    expect(within(sec).queryByRole('textbox')).toBeNull();
+  });
+
+  it('drops the kept password link once the account is suspended, not when suspending is refused', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+    const url = 'https://hub.example.com/login/reset/abc';
+    const server = suspendable();
+    const view = open(
+      'u1',
+      {
+        ...server.routes,
+        'POST users/u1/password-link': [{ body: { sent: false, url } }],
+        'POST users/u1/lock': [{ status: 409, body: { error: 'last_admin' } }, server.becomes('locked')],
+        'POST users/u1/unlock': [server.becomes('active')],
+      },
+      'none',
+    );
+    await view.findByText('Signed in on 2 devices · last active 2 hours ago');
+    await vi.waitFor(() => expect(view.calls.some((c) => c.path === 'admin/system-mail')).toBe(true));
+    await confirmed(within(card(view, 'Sign-in & security')).getByRole('button', { name: 'Password link' }));
+    expect(within(card(view, 'Sign-in & security')).getByRole('textbox', { name: 'Password link' })).toHaveValue(url);
+    // Refused: nothing changed on the server, and the kept link still works.
+    await confirmed(within(card(view, 'Account')).getByRole('button', { name: 'Suspend' }));
+    expect(ui.toast).toMatchObject({ text: 'At least one active administrator must remain.', error: true });
+    expect(within(card(view, 'Sign-in & security')).getByRole('textbox', { name: 'Password link' })).toHaveValue(url);
+    // Suspending discards the person's links on the server: reactivating doesn't bring the kept one back.
+    await confirmed(within(card(view, 'Account')).getByRole('button', { name: 'Suspend' }));
+    expect(ui.toast).toMatchObject({ text: 'Alice Brown suspended', error: false });
+    await fireEvent.click(within(card(view, 'Account')).getByRole('button', { name: 'Reactivate' }));
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Alice Brown reactivated', error: false }));
+    const sec = card(view, 'Sign-in & security');
+    expect(await within(sec).findByRole('button', { name: 'Password link' })).toBeInTheDocument();
+    expect(within(sec).getByText('A link with which Alice Brown sets a new password')).toBeInTheDocument();
+    expect(within(sec).queryByRole('textbox')).toBeNull();
+  });
+
+  it('drops the kept password link once a reload lists the account as suspended', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+    const url = 'https://hub.example.com/login/reset/abc';
+    const server = suspendable();
+    const view = open(
+      'u1',
+      {
+        ...server.routes,
+        'POST users/u1/password-link': [
+          { body: { sent: false, url } },
+          // Another administrator has suspended the account in the meantime.
+          () => {
+            server.change('locked');
+            return { status: 409, body: { error: 'user_locked' } };
+          },
+        ],
+        'POST users/u1/unlock': [server.becomes('active')],
+      },
+      'none',
+    );
+    await view.findByText('Signed in on 2 devices · last active 2 hours ago');
+    await vi.waitFor(() => expect(view.calls.some((c) => c.path === 'admin/system-mail')).toBe(true));
+    await confirmed(within(card(view, 'Sign-in & security')).getByRole('button', { name: 'Password link' }));
+    expect(within(card(view, 'Sign-in & security')).getByRole('textbox', { name: 'Password link' })).toHaveValue(url);
+    await confirmed(within(card(view, 'Sign-in & security')).getByRole('button', { name: 'Password link' }));
+    await fireEvent.click(await within(card(view, 'Account')).findByRole('button', { name: 'Reactivate' }));
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Alice Brown reactivated', error: false }));
+    const sec = card(view, 'Sign-in & security');
+    expect(await within(sec).findByRole('button', { name: 'Password link' })).toBeInTheDocument();
     expect(within(sec).queryByRole('textbox')).toBeNull();
   });
 

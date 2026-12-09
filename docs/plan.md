@@ -2000,18 +2000,19 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        answers) is not lost (asked after the review): with the toast
        "Couldn’t copy." it opens under its row – how to pass it on, the link
        read-only (selected whole on focus) and "Copy link" for a new click –,
-       kept in the page's memory only until the page closes or the server
-       replaces it: a new link, or a failure after the server has created
-       one (a failed mail); a refusal before that (the rate limit, say)
-       keeps it, as it is still valid. The board draws it now, as the state
-       "Password link not copied". After Remove or Revoke
-       the page goes back to the list with the toast. An unknown ID per
-       question 8, its button with the arrow back as on "App not found".
-       What the canvas does not draw: the page loading (the frame's busy
-       state, no cards); the list failing (the list's error card with the
-       reason and "Try again"); no paired app (no App access card); a
-       resend that failed (the banner "Invitation couldn’t be sent" with
-       Copy link and Resend, once expired with Extend and Resend); the
+       kept in the page's memory only until the page closes or it no longer
+       works: a new link replaces it, as may a failure after the server has
+       created one (a failed mail), and suspending the account discards it
+       (the page's own suspension, or a reload that lists the account as
+       suspended); a refusal before that (the rate limit, say) keeps it.
+       The board draws it now, as the state "Password link not copied".
+       After Remove or Revoke the page goes back to the list with the toast.
+       An unknown ID per question 8, its button with the arrow back as on
+       "App not found". What the canvas does not draw: the page loading (the
+       frame's busy state, no cards); the list failing (the list's error
+       card with the reason and "Try again"); no paired app (no App access
+       card); a resend that failed (the banner "Invitation couldn’t be sent"
+       with Copy link and Resend, once expired with Extend and Resend); the
        person removed elsewhere while the page is open
        (the page turns to "User not found", without the list's toast). The
        access errors keep their texts ("The list was updated."): the page
