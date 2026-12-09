@@ -1,7 +1,9 @@
 // Administration › Users: the list, an expanded user with devices, recovery codes and app access, an expired
 // invitation the invitee asked to renew, the invitation form with marked addresses and app access, the result
 // notice after inviting, the selection with "Change role" open and with "App access", no system mail, an empty
-// search and a failed first load.
+// search and a failed first load. A person's page (`/admin/users/<id>`): an account, the own one, a suspended one,
+// a password link kept after the browser refused to copy it, invitations pending, requested again, expired, not sent
+// and without system mail, the devices loading and failed, an unknown ID and the list failed.
 import { ADMIN_APPS, ICONS } from '../apps-data.mjs';
 
 export default ({ mock, button, USER }) => {
@@ -99,6 +101,39 @@ export default ({ mock, button, USER }) => {
     await button(page, 'Invite');
     await page.getByLabel('Email addresses').first().waitFor();
   };
+
+  // A person's page.
+  const person = (id) => `/admin/users/${id}`;
+  const shown = (text) => (page) => page.getByText(text).first().waitFor();
+  const own = {
+    body: { user: { ...users[0], sessions: [{ created_at: at(20), last_seen_at: at(0) }], recovery_codes: null } },
+  };
+  const robin = { body: { user: { ...users[3], sessions: [], recovery_codes: null } } };
+  /** The list with an invitation to morgan@example.com (`i3`), sent three days ago and valid for four more. */
+  const withInvite = (over = {}) => ({
+    'GET users': {
+      body: {
+        users: [
+          ...users,
+          {
+            id: 'i3',
+            status: 'invited',
+            name: null,
+            email: 'morgan@example.com',
+            role: 'user',
+            created_at: at(72),
+            invited_by: { id: USER.id, name: USER.name },
+            mail_sent_at: at(72),
+            expires_at: at(-96),
+            expired: false,
+            requested_at: null,
+            apps: { mail: 'user' },
+            ...over,
+          },
+        ],
+      },
+    },
+  });
 
   return [
     { id: 'users list', path, opts: api(), prepare: loaded },
@@ -203,6 +238,92 @@ export default ({ mock, button, USER }) => {
       path,
       opts: api({ 'GET users': { status: 500, body: { error: 'internal' } } }),
       prepare: (page) => page.getByText('Couldn’t load users').first().waitFor(),
+    },
+    { id: 'person account', path: person('u1'), opts: api(), prepare: shown(/^Signed in on 2 devices/) },
+    {
+      id: 'person own account',
+      path: person(USER.id),
+      opts: api({ [`GET users/${USER.id}`]: own }),
+      prepare: async (page) => {
+        await page.getByRole('link', { name: 'Edit your account' }).first().waitFor();
+        await shown(/^Signed in on 1 device/)(page);
+      },
+    },
+    {
+      id: 'person password link kept',
+      path: person('u1'),
+      opts: api(
+        { 'POST users/u1/password-link': { body: { sent: false, url: 'https://hub.example.com/login/reset/abc' } } },
+        'none',
+      ),
+      prepare: async (page) => {
+        await shown(/^Signed in on 2 devices/)(page);
+        // A browser that refuses the clipboard: the link stays in its row.
+        await page.evaluate(() => {
+          const refuse = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'));
+          Object.defineProperty(navigator, 'clipboard', { value: { write: refuse, writeText: refuse } });
+          document.execCommand = () => false;
+        });
+        await button(page, 'Password link');
+        // "Send link" while the system mail's state is still on its way: the server's answer decides either way.
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: /^(Create and copy link|Send link)$/ })
+          .first()
+          .dispatchEvent('click');
+        await shown(/^Copying didn’t work/)(page);
+        await page.locator('#st-l-upw').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      },
+    },
+    {
+      id: 'person suspended',
+      path: person('u3'),
+      opts: api({ 'GET users/u3': robin }),
+      prepare: shown('Not signed in on any device'),
+    },
+    { id: 'person invitation pending', path: person('i3'), opts: api(withInvite()), prepare: shown('Invitation link') },
+    { id: 'person invitation requested', path: person('i2'), opts: api(), prepare: shown('New invitation requested') },
+    {
+      id: 'person invitation expired',
+      path: person('i3'),
+      opts: api(withInvite({ expires_at: at(24), expired: true })),
+      prepare: shown(/^This invitation has expired/),
+    },
+    {
+      id: 'person invitation not sent',
+      path: person('i1'),
+      opts: api(),
+      prepare: shown('Invitation couldn’t be sent'),
+    },
+    {
+      id: 'person invitation without system mail',
+      path: person('i1'),
+      opts: api({}, 'none'),
+      prepare: shown('Invitations aren’t sent by email'),
+    },
+    {
+      id: 'person details loading',
+      path: person('u1'),
+      opts: api({ 'GET users/u1': () => new Promise(() => {}) }),
+      prepare: shown('Loading devices…'),
+    },
+    {
+      id: 'person details failed',
+      path: person('u1'),
+      opts: api({ 'GET users/u1': { status: 500, body: { error: 'internal' } } }),
+      prepare: shown('Couldn’t load devices and recovery codes.'),
+    },
+    {
+      id: 'person not found',
+      path: person('u9'),
+      opts: api(),
+      prepare: shown('The account or invitation may have been removed in the meantime.'),
+    },
+    {
+      id: 'person load failed',
+      path: person('u1'),
+      opts: api({ 'GET users': { status: 500, body: { error: 'internal' } } }),
+      prepare: shown('Couldn’t load users'),
     },
   ];
 };

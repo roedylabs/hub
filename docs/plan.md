@@ -197,9 +197,9 @@ resolver.
 Routes: `/` (home page), `/login` (+ `forgot`, `reset/[token]`), `/setup`,
 `/invite/[token]`, `/settings` (`profile`, `security`, `notifications`,
 `log`, `appearance`, `language`, `general`), `/confirm-email?token=…`,
-`/admin` (`users`, `apps`, `apps/[slug]`, `organization`, `branding`,
-`email`, `maintenance`, `updates`, `banner`, `audit-log`), 403 and error
-pages for the gateway. SvelteKit's asset directory is `/_hub/`.
+`/admin` (`users`, `users/[id]`, `apps`, `apps/[slug]`, `organization`,
+`branding`, `email`, `maintenance`, `updates`, `banner`, `audit-log`), 403
+and error pages for the gateway. SvelteKit's asset directory is `/_hub/`.
 
 Design: the setup follows the "Roedy Hub" design canvas, page "Setup" (six
 steps: setup token, administrator, password, multi-factor authentication with
@@ -279,9 +279,12 @@ account's settings and the administration follow the canvas: the
 administration runs in the settings' frame (sidebar "Administration", the
 phone's list of pages, the title bar, the dialogs, "No connection"), and its
 pages keep the content of the current Roedy Mail app inside it until their
-items of milestone 15. The error pages – the router's, the gateway's and the
-hub's maintenance page – are the sign-in's card in the organization's brand
-(18.1); the offline page follows with 18.2.
+items of milestone 15. A person's page (`/admin/users/[id]`) already follows
+the canvas: the hero with who it is, the role and the app access, sign-in &
+security or the invitation, and the account; the list's rows still expand in
+place, and lead to the page, with 15.4. The error pages – the router's, the
+gateway's and the hub's maintenance page – are the sign-in's card in the
+organization's brand (18.1); the offline page follows with 18.2.
 The canvas has since got its pages for the administration, the remaining
 settings, the settings' overview and the error pages: what differs from it
 today, and the milestones that close the gap, are in § 10.
@@ -1641,7 +1644,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 5 | General shows the keyboard shortcuts' row on the phone too; the app hides it there. | Follow the canvas only if the row does something on a phone; otherwise keep it hidden. | 16.4 |
 | 6 | The note about the language of system mails under Language is not on the canvas. | Drop it. | 16.3 |
 | 7 | Appearance: the colour editor on the phone and the "barely visible" warnings are not drawn. | Keep today's behaviour inside the card. | 16.2 |
-| 8 | A person's page for an unknown id is not drawn (the prototype falls back to the list). | The empty state of the app's page, with "Back to users". | 15.3 |
+| 8 | A person's page for an unknown id is not drawn (the prototype falls back to the list). | **Answered on 2026-12-09:** as proposed – the empty state of the app's page: "User not found", "The account or invitation may have been removed in the meantime." and "Back to users"; the phone's bar shows the title. The board `verwaltung-benutzer` draws it now, as the state "User not found". (The proposal was: the empty state of the app's page, with "Back to users".) | 15.3 |
 | 9 | Password link: the existing reset mail, or one that says an administrator asked for it? Does it show in the person's own log? | **Answered on 2026-12-08:** its own mail (`password_link`) that names the administrator by display name, as "Multi-factor reset" does – "Anna Example sent you a link to set a new password for your … account", without a name "Your administrator" – and says that the new password signs the person out on every device. It shows in the audit log (area Users: "sent … a password link", or "created a password link for …" where the administrator got the link to pass on) and in the person's own log, there with one wording for both cases and without the administrator's name: "An administrator created a password link for you". Multi-factor stays untouched. (The proposal was: its own text that names the administrator's action; shown in the audit log and the own log; multi-factor stays untouched.) | 15.2 |
 | 10 | Audit log "{n} of {t} entries": is `t` every entry in the retention period, whatever the search? | Yes, delivered by the server as `total`. | 15.13 |
 | 11 | Users: the online dot shows on the own account only in the samples; the server knows no presence. | The own account only. | 15.4 |
@@ -1956,7 +1959,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        log line carries a mailed link, and no copy stays in "Sent"), the
        audit texts, the mail's samples (the text in German as a snapshot
        too) and `own-log.test.ts`. Left out: everything of the page (15.3).
-    3. [ ] **A person's page** – the new route `/admin/users/[id]`
+    3. [x] **A person's page** – the new route `/admin/users/[id]`
        (`verwaltung-benutzer`: "User details", "User details: load error",
        "Invitation requested"). Hero: initials on the colour picked from the
        account's ID (grey while suspended), "Account" or "Invitation", the
@@ -1981,6 +1984,52 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        suspended, invitation pending / requested / expired / not sent /
        without system email, details loading, details failed.
        *Files:* about 10–12. *Needs:* 15.1, 15.2.
+       Done: `UsersPage` (`lib/users.svelte.ts`) serves the page as well:
+       `show(id, leave)` keeps one row open and loads the list (the only
+       source of an invitation), the system mail and the apps as the list
+       does, then an account's details once the list has it.
+       `lib/person.ts` turns that into the page's values (`personValues`):
+       loading, failed, gone or the person. The avatar's colour comes from
+       the account's ID (`avatarOf`, the list's palette), grey while
+       suspended (`greyed`: the canvas' `grayscale(.9)` as a colour); the
+       own account shows its own avatar. The page's confirmations wait for
+       the server, as on the canvas: Suspend, Reset multi-factor, Password
+       link, Remove and Revoke keep the dialog busy and only then show the
+       change; Reactivate, the role and the app access apply at once, as on
+       the list. Password link: the clipboard is asked for within the
+       confirmation's click (Safari), and the server's answer decides
+       between "sent" and "copied", whatever the page knew of the system
+       mail; 502 `mail_failed` closes the dialog with a toast of its own
+       (asked: "The email with the password link couldn’t be sent. Try
+       again later." rather than the general error). A link the browser
+       refuses to copy (the click's permission can run out while the server
+       answers) is not lost (asked after the review): with the toast
+       "Couldn’t copy." it opens under its row – how to pass it on, the link
+       read-only (selected whole on focus) and "Copy link" for a new click –,
+       kept in the page's memory only until the page closes or it no longer
+       works: a new link replaces it, as may a failure after the server has
+       created one (a failed mail), and suspending the account discards it
+       (the page's own suspension, or a reload that lists the account as
+       suspended); a refusal before that (the rate limit, say) keeps it.
+       The board draws it now, as the state "Password link not copied".
+       After Remove or Revoke the page goes back to the list with the toast.
+       An unknown ID per question 8, its button with the arrow back as on
+       "App not found". What the canvas does not draw: the page loading (the
+       frame's busy state, no cards); the list failing (the list's error
+       card with the reason and "Try again"); no paired app (no App access
+       card); a resend that failed (the banner "Invitation couldn’t be sent"
+       with Copy link and Resend, once expired with Extend and Resend); the
+       person removed elsewhere while the page is open
+       (the page turns to "User not found", without the list's toast). The
+       access errors keep their texts ("The list was updated."): the page
+       reloads it too. Left out: a change of the suspension's text – it was
+       the canvas' already, in English and German. The list's avatars keep
+       their colour by address and its rows still expand; both, and the way
+       from a row to the page, come with 15.4. 32 new texts. Tests: the
+       route's `page.test.ts` and `a11y.test.ts` (both themes, desktop and
+       phone, English and German) and the scenarios "person …" of
+       `scripts/a11y/scenarios/users.mjs`, with "not found", "list failed"
+       and the kept password link as well.
     4. [ ] **Users** – `/admin/users` (`verwaltung-benutzer`: "List",
        "Invite", "Invitation created", "Selection: change role", "Selection:
        app access", "Without system email", "Search without results", "Load
