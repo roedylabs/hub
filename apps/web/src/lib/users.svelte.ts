@@ -1181,7 +1181,8 @@ export class UsersPage {
   /**
    * A person's page: a confirmed action waits for the server – the confirmation stays busy meanwhile –, then `done`
    * shows its result and the list and the account's details load again; an error closes the confirmation with its
-   * toast (`fail`).
+   * toast (`fail`), and the list and the details load again too, as on the list: a refusal such as `mfa_disabled`
+   * means the account changed meanwhile.
    */
   async #awaited(
     id: string,
@@ -1193,6 +1194,7 @@ export class UsersPage {
       await call();
     } catch (error) {
       this.#failed(error, typeof fail === 'string' ? fail : fail(error));
+      this.#refreshDetails(id);
       return;
     }
     done();

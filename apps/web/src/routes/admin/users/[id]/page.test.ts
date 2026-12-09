@@ -232,7 +232,7 @@ describe('Administration › Users › a person', () => {
 
   it('keeps the confirmation open until a failed suspension is reported', async () => {
     const lock = held({ status: 409, body: { error: 'last_admin' } });
-    const view = open('u1', { 'GET users/u1': [details(ALICE)], 'POST users/u1/lock': [lock.reply] });
+    const view = open('u1', { 'GET users/u1': [details(ALICE), details(ALICE)], 'POST users/u1/lock': [lock.reply] });
     await view.findByText('Signed in on 2 devices · last active 2 hours ago');
     await fireEvent.click(within(card(view, 'Account')).getByRole('button', { name: 'Suspend' }));
     ui.confirmOk();
@@ -261,6 +261,25 @@ describe('Administration › Users › a person', () => {
     expect(within(sec).getByText('Not set up')).toBeInTheDocument();
     expect(await within(sec).findByText('No recovery codes')).toBeInTheDocument();
     expect(within(sec).queryByRole('button', { name: 'Reset multi-factor' })).toBeNull();
+  });
+
+  it('loads the details again when multi-factor was reset meanwhile', async () => {
+    const reset = { ...ALICE, mfa: false };
+    const view = open('u1', {
+      'GET users': [{ body: { users: USERS } }, ...many(USERS.map((u) => (u.id === 'u1' ? reset : u)))],
+      'GET users/u1': [details(ALICE), details(reset, { recovery_codes: null })],
+      'POST users/u1/reset-mfa': [{ status: 409, body: { error: 'mfa_disabled' } }],
+    });
+    const sec = await view.findByRole('region', { name: 'Sign-in & security' });
+    await fireEvent.click(await within(sec).findByRole('button', { name: 'Reset multi-factor' }));
+    ui.confirmOk();
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    expect(ui.toast).toMatchObject({ text: 'Multi-factor is no longer set up for Alice Brown.', error: true });
+    // The list and the details load again: no recovery codes left over from before.
+    expect(await within(sec).findByText('No recovery codes')).toBeInTheDocument();
+    expect(within(sec).queryByRole('img', { name: '8 of 10 recovery codes left' })).toBeNull();
+    expect(within(sec).getByText('Not set up')).toBeInTheDocument();
+    expect(facts(view, 'Alice Brown')).not.toContain('Multi-factor enabled');
   });
 
   it('sends a password link with system email', async () => {
