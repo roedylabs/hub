@@ -1,17 +1,19 @@
 /**
- * What the settings frame (canvas "Settings › Account") shows beyond the
- * page: the sidebar's and the phone's list of settings with what is set
- * right now (`sub`, the phone only) and what needs a look (`hint`, the
- * sidebar; with `warn` also the phone's list). Multi-factor comes from the
- * server when the settings open (`load`); the rest from the session and the
+ * What the settings frame (canvas "Settings › Account" and "Administration")
+ * shows beyond the page: the sidebar's and the phone's list of settings with
+ * what is set right now (`sub`, the phone only) and what needs a look
+ * (`hint`, the sidebar; with `warn` also the phone's list) – and the
+ * administration's pages with what each is for (`sub`) and a count where one
+ * has it (`badge`: the updates available). Multi-factor comes from the server
+ * when the settings open (`load`); the rest from the session and the
  * settings.
  */
-import { api, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
+import { api, type SettingsNavBadge, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
 import { accentLabel, modeLabel } from '#lib/appearance.ts';
 import { langName } from '#lib/language.ts';
 import { pauseText } from '#lib/notifications-page.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { panelGroups, pageOf } from '#lib/settings-nav.ts';
+import { panelGroups, pageOf, type PanelSection } from '#lib/settings-nav.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
 import { zoneLabel } from '#lib/timezone.ts';
 
@@ -142,34 +144,49 @@ export function settingsSubs(input: SubInput): Record<string, string> {
   };
 }
 
-/** The settings' groups for the sidebar and the phone's list. */
+/**
+ * The groups of an area for the sidebar and the phone's list: the settings' with what is set and what needs a look,
+ * the administration's with what each page is for and its count. A sub-page marks the page it belongs to.
+ */
 export function settingsGroups(input: {
+  /** The area; the settings without it. */
+  section?: PanelSection | undefined;
   path: string;
   /** The phone's list: no row is current. */
   list: boolean;
-  subs: Record<string, string>;
+  /** What is set right now, per setting; without it the administration's pages say what they are for. */
+  subs?: Record<string, string> | undefined;
   /** What needs a look; a warning also takes the place of the phone's line. */
   hints?: SettingsHints | undefined;
+  /** Counts by page id (the updates available next to "Updates"). */
+  badges?: Readonly<Record<string, SettingsNavBadge | undefined>> | undefined;
   href: (route: string) => string;
   open: (route: string) => void;
 }): SettingsNavGroup[] {
+  const section = input.section ?? 'account';
   const current = input.list ? null : pageOf(input.path);
-  return panelGroups('account').map((g) => ({
-    label: g.label ?? '',
-    rows: g.pages.map((p): SettingsNavRow => ({
-      id: p.id,
-      label: p.label,
-      icon: p.icon,
-      href: input.href(p.route),
-      current: current?.route === p.route,
-      sub: (input.hints?.warns[p.id] && input.hints.hints[p.id]) || (input.subs[p.id] ?? ''),
-      hint: input.hints?.hints[p.id] ?? '',
-      warn: !!input.hints?.warns[p.id] && !!input.hints.hints[p.id],
-      onclick: (event: MouseEvent) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-        event.preventDefault();
-        input.open(p.route);
-      },
-    })),
+  return panelGroups(section).map((g) => ({
+    ...(g.label ? { label: g.label } : {}),
+    rows: g.pages.map((p): SettingsNavRow => {
+      const badge = input.badges?.[p.id];
+      return {
+        id: p.id,
+        label: p.label,
+        icon: p.icon,
+        href: input.href(p.route),
+        current: current?.route === p.route,
+        sub:
+          (input.hints?.warns[p.id] && input.hints.hints[p.id]) ||
+          (input.subs?.[p.id] ?? (section === 'admin' ? p.desc : '')),
+        hint: input.hints?.hints[p.id] ?? '',
+        warn: !!input.hints?.warns[p.id] && !!input.hints.hints[p.id],
+        ...(badge ? { badge } : {}),
+        onclick: (event: MouseEvent) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+          event.preventDefault();
+          input.open(p.route);
+        },
+      };
+    }),
   }));
 }

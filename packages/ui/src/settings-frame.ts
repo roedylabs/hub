@@ -76,6 +76,14 @@ export type SettingsBottomBar = 'unsaved' | 'selection';
 export type SettingsDialogTone = 'danger' | 'accent';
 
 /**
+ * Whether `typed` is the word a confirmation asks for (`SettingsDialog`, `ui.confirmIn`): case and the spaces around
+ * it do not count. Uppercased with one fixed locale, so that the browser's (a Turkish dotted İ) changes nothing.
+ */
+export function typedWord(typed: string, word: string): boolean {
+  return typed.trim().toLocaleUpperCase('de') === word.toLocaleUpperCase('de');
+}
+
+/**
  * A row as one option of its card's radio group (`SettingsRow` in a `SettingsCard` with `radio`; canvas
  * "Administration", a person's role): the whole row picks it, a round mark at its end shows the choice.
  */

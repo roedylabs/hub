@@ -37,8 +37,10 @@ shared Svelte components, actions and helpers with their own en/de texts). Toolc
   the first release, never edit a released migration; add a new one.
 - Stay lightweight (image ≤ 25 MB, idle ≤ 40 MB); justify new dependencies.
 - Code may be taken from Roedy Mail (same project and licence) with a note of origin; never from other projects.
-- Design: sign-in, setup and invitation follow the new "Roedy Mail" design, account and administration the current
-  Roedy Mail app; ask before finalising the home page design.
+- Design: the canvas "Roedy Hub" is the specification (`docs/plan.md` § 10) for sign-in, setup, invitation, home page,
+  settings and the administration, which runs in the settings' frame; a page not yet rebuilt (milestones 15 and 16)
+  keeps the look of the current Roedy Mail app inside that frame. Ask before deviating from the canvas and before
+  finalising the home page design.
 
 ## Git
 

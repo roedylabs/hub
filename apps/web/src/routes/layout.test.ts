@@ -6,7 +6,7 @@ import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { BRAND0, ui } from '@roedy/ui';
+import { BRAND0, network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -49,6 +49,9 @@ afterEach(() => {
   localStorage.clear();
   prefs.reset();
   ui.reset();
+  // What a test's requests showed about the connection does not carry over to the next.
+  network.epoch++;
+  network.reached = new Map();
   page.url = new URL('http://localhost/');
   page.status = 200;
   page.error = null;
@@ -324,16 +327,64 @@ async function shellAt(
 }
 
 describe('shell of settings and administration (desktop)', () => {
-  it('shows header, the area’s navigation and the page in one main', async () => {
+  it('shows header, the area’s sidebar and the page in one main', async () => {
     const { view } = await shellAt('/admin/users');
-    expect(view.getByRole('banner')).toBeInTheDocument();
-    const nav = view.getByRole('navigation', { name: 'Administration' });
-    expect(within(nav).getByRole('button', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
+    const header = view.getByRole('banner');
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    expect(within(side).getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
-    expect(view.getByRole('link', { name: 'Administration' })).toHaveAttribute('aria-current', 'page');
-    expect(view.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
-    await vi.waitFor(() => expect(document.title).toBe('Users – Example Org'));
+    expect(within(header).getByRole('link', { name: 'Administration' })).toHaveAttribute('aria-current', 'page');
+    expect(within(header).getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
+    await vi.waitFor(() => expect(document.title).toBe('Users · Administration · Example Org'));
+  });
+
+  it('shows the administration in the settings’ frame: two groups, the first without a label, "Back to home"', async () => {
+    const { view } = await shellAt('/admin/users');
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    expect(
+      within(side)
+        .getAllByRole('link')
+        .map((a) => a.textContent.trim()),
+    ).toEqual([
+      'Users',
+      'Apps',
+      'Organization',
+      'Branding',
+      'Email',
+      'Maintenance',
+      'Updates',
+      'Banner',
+      'Audit log',
+      'Back to home',
+    ]);
+    // "System" is the only label: the first group follows the title directly.
+    expect(within(side).getByText('System')).toBeInTheDocument();
+    expect(side.querySelectorAll('.glabel')).toHaveLength(1);
+    await fireEvent.click(within(side).getByRole('link', { name: 'Audit log' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/admin/audit-log');
+    await fireEvent.click(within(side).getByRole('link', { name: 'Back to home' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/');
+    // A page that still draws its own heading keeps its column inside the frame.
+    expect(view.getByRole('main').querySelector('.content.panel h1')).toHaveTextContent('Page heading');
+  });
+
+  it('counts the updates available as a badge next to "Updates"', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET admin/updates': [{ body: { available: 2 } }],
+    });
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    const updates = await within(side).findByRole('link', { name: 'Updates 2 updates available' });
+    expect(updates.querySelector('.badge')).toHaveTextContent('2');
+    expect(within(side).getByRole('link', { name: 'Users' }).querySelector('.badge')).toBeNull();
+  });
+
+  it('marks the page a sub-page belongs to and names it in the title', async () => {
+    const { view } = await shellAt('/admin/apps/mail');
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    expect(within(side).getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
+    expect(side.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+    await vi.waitFor(() => expect(document.title).toBe('Apps · Administration · Example Org'));
   });
 
   it('opens the pages, the areas and the home page', async () => {
@@ -397,6 +448,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.queryByRole('navigation')).toBeNull();
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.queryByRole('link', { name: 'Administration' })).toBeNull();
+    expect(view.getByRole('main')).toHaveClass('st-panel', 'wide');
     await vi.waitFor(() => expect(document.title).toBe('Access denied – Example Org'));
     // No way on to the first page either.
     nav.goto.mockClear();
@@ -469,18 +521,205 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
   });
 
-  it('asks above the page; Escape cancels, "Confirm" runs', async () => {
+  it('asks above the page in the settings’ dialog; the focus starts on Cancel, Escape cancels, the action runs', async () => {
     const { view } = await shellAt('/admin/users');
     const run = vi.fn();
     ui.ask({ title: 'Remove Jordan?', text: 'Jordan can no longer sign in.', ok: 'Remove', danger: true, run });
     const dialog = await view.findByRole('alertdialog', { name: 'Remove Jordan?' });
     expect(dialog).toHaveAccessibleDescription('Jordan can no longer sign in.');
+    // What cannot be undone asks in the danger tone.
+    expect(within(dialog).getByRole('button', { name: 'Remove' })).toHaveClass('danger');
+    await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(view.queryByRole('alertdialog')).toBeNull();
     expect(run).not.toHaveBeenCalled();
-    ui.ask({ title: 'Remove Jordan?', text: '', ok: 'Remove', run });
+    ui.ask({ title: 'Remove Jordan?', text: '', ok: 'Remove', danger: true, run });
     await fireEvent.click(await view.findByRole('button', { name: 'Remove' }));
     expect(run).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('asks in the accent for what is not dangerous, and "Confirm" without a label of its own', async () => {
+    const { view } = await shellAt('/admin/banner');
+    ui.ask({ title: 'Turn the banner on?', text: 'Everyone sees it.', icon: 'ti-speakerphone', run: () => {} });
+    const dialog = await view.findByRole('alertdialog', { name: 'Turn the banner on?' });
+    const ok = within(dialog).getByRole('button', { name: 'Confirm' });
+    expect(ok).toHaveClass('primary');
+    expect(ok).not.toHaveClass('danger');
+    expect(view.container.querySelector('.layer.accent')).not.toBeNull();
+    await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+  });
+
+  it('asks for the word first: the focus starts in its field, the action waits for it', async () => {
+    const { view } = await shellAt('/admin/maintenance');
+    const run = vi.fn();
+    ui.ask({ title: 'Restore this backup?', text: '', ok: 'Restore', danger: true, word: 'RESTORE', run });
+    const dialog = await view.findByRole('alertdialog', { name: 'Restore this backup?' });
+    const field = within(dialog).getByLabelText('Type RESTORE to continue.');
+    await vi.waitFor(() => expect(field).toHaveFocus());
+    const ok = within(dialog).getByRole('button', { name: 'Restore' });
+    expect(ok).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(ok);
+    await fireEvent.keyDown(field, { key: 'Enter' });
+    expect(run).not.toHaveBeenCalled();
+    await fireEvent.input(field, { target: { value: 'restore' } });
+    await vi.waitFor(() => expect(ok).not.toHaveAttribute('aria-disabled'));
+    await fireEvent.keyDown(field, { key: 'Enter' });
+    expect(run).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    // The next question starts with an empty field.
+    ui.ask({ title: 'Restore this backup?', text: '', ok: 'Restore', danger: true, word: 'RESTORE', run });
+    expect(await view.findByLabelText('Type RESTORE to continue.')).toHaveValue('');
+  });
+
+  it('keeps the confirmation open with "One moment …" while an action that returns a promise runs', async () => {
+    const { view } = await shellAt('/admin/maintenance');
+    let done = (): void => {};
+    const run = vi.fn(() => new Promise<void>((resolve) => (done = resolve)));
+    ui.ask({ title: 'Compact the database?', text: '', ok: 'Compact', run });
+    await fireEvent.click(await view.findByRole('button', { name: 'Compact' }));
+    const busy = await view.findByRole('button', { name: 'One moment …' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    // Neither a second click, Cancel nor Escape while it runs.
+    await fireEvent.click(busy);
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(view.getByRole('alertdialog')).toBeInTheDocument();
+    expect(run).toHaveBeenCalledOnce();
+    done();
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('covers the administration with "No connection" when the browser goes offline, until the hub answers', async () => {
+    const { view, calls } = await shellAt('/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    expect(message).toHaveTextContent('The administration shows again as soon as you’re back online.');
+    expect(message).toHaveTextContent('Nothing is lost.');
+    expect(message.querySelector('.end.here .tabler-icon-device-desktop')).not.toBeNull();
+    // The page behind stays as it is.
+    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
+    const before = calls.filter((c) => c.path === 'public/config').length;
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before + 1);
+  });
+
+  it('shows "No connection" when a request of the administration gets no answer, and not in the settings', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET admin/updates': [() => Promise.reject(new TypeError('Failed to fetch'))],
+    });
+    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    // Leaving the administration closes it: the settings have no such message.
+    page.url = new URL('http://localhost/settings/profile');
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    window.dispatchEvent(new Event('offline'));
+    await Promise.resolve();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('keeps "No connection" open when the administration is entered without a connection', async () => {
+    const { view } = await shellAt('/settings/profile');
+    await view.findByRole('navigation', { name: 'Settings' });
+    // Without a connection already (as after a request without an answer): the settings show nothing.
+    network.online = false;
+    network.reached = new Map();
+    onTestFinished(() => {
+      network.online = true;
+    });
+    await Promise.resolve();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    page.url = new URL('http://localhost/admin/users');
+    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(view.getByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+  });
+
+  it('puts "No connection" in front of an open confirmation, which waits under it with its focus', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    const run = vi.fn();
+    ui.ask({ title: 'Suspend Jordan?', text: '', ok: 'Suspend', danger: true, run });
+    const dialog = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    await vi.waitFor(() => expect(cancel).toHaveFocus());
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    const retry = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(retry).toHaveFocus());
+    // Escape and Tab stay with the message; the confirmation stays open under it.
+    await fireEvent.keyDown(retry, { key: 'Escape' });
+    await fireEvent.keyDown(retry, { key: 'Tab' });
+    expect(retry).toHaveFocus();
+    expect(ui.confirm?.title).toBe('Suspend Jordan?');
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog', { name: 'No connection' })).toBeNull());
+    await vi.waitFor(() => expect(cancel).toHaveFocus());
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus on "No connection" when the connection drops right after a confirmation opened', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Administration' });
+    const opener = view.getByRole('heading', { level: 1, name: 'Page heading' });
+    opener.tabIndex = -1;
+    opener.focus();
+    ui.ask({ title: 'Suspend Jordan?', text: '', ok: 'Suspend', danger: true, run: () => {} });
+    const dialog = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    // At once, before the dialog's own focus (60 ms) comes.
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    const retry = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(retry).toHaveFocus());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(retry).toHaveFocus();
+    // Back: the focus goes into the confirmation, which still waits, onto its Cancel.
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog', { name: 'No connection' })).toBeNull());
+    await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    expect(ui.confirm?.title).toBe('Suspend Jordan?');
+  });
+
+  it('puts the focus into the confirmation after "No connection" also when the focus had been on the page’s body', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Administration' });
+    (document.activeElement as HTMLElement | null)?.blur();
+    ui.ask({ title: 'Suspend Jordan?', text: '', ok: 'Suspend', danger: true, run: () => {} });
+    const dialog = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    expect(document.activeElement).toBe(document.body);
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    // Past the dialog's own delayed focus, which leaves the focus on the message.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog', { name: 'No connection' })).toBeNull());
+    await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+  });
+
+  it('draws the phone as this device in "No connection" on the phone', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', true);
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    expect(message.querySelector('.end.here .tabler-icon-device-mobile')).not.toBeNull();
+  });
+
+  it('says "No connection" in German with the administration’s words', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light', accent: null } } }],
+    });
+    await view.findByRole('navigation', { name: 'Administration' });
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('de'));
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'Keine Verbindung' });
+    expect(message).toHaveTextContent('Die Administration erscheint wieder, sobald die Verbindung steht.');
+    expect(message).toHaveTextContent('Es geht nichts verloren.');
   });
 
   it('shows a page’s dialog above the shell and closes it with Escape', async () => {
@@ -512,19 +751,109 @@ describe('shell of settings and administration (mobile)', () => {
     expect(view.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
   });
 
-  it('shows the page with "Back" to its area’s list', async () => {
+  it('shows the list of the administration on its start: no account card, each page with what it is for', async () => {
+    const { view } = await shellAt('/admin', 'admin', true, { 'GET admin/updates': [{ body: { available: 1 } }] });
+    expect(view.getByRole('heading', { level: 1, name: 'Administration' })).toBeInTheDocument();
+    expect(view.getByRole('banner')).toHaveTextContent('Administration');
+    const main = view.getByRole('main');
+    expect(view.getAllByRole('main')).toHaveLength(1);
+    expect(main.querySelector('.acct')).toBeNull();
+    expect(within(main).queryByRole('link', { name: /Alex Example/ })).toBeNull();
+    expect(within(main).getAllByRole('link')).toHaveLength(9);
+    expect(within(main).getByRole('link', { name: /^Users/ })).toHaveTextContent('Create, edit, and suspend accounts.');
+    expect(within(main).getByRole('link', { name: /^Organization/ })).toHaveTextContent(
+      'Company details, support, legal, and security.',
+    );
+    expect(await within(main).findByRole('link', { name: /^Updates.*1 update available$/ })).toBeInTheDocument();
+    // No row is the current one, and no redirect to the first page on the phone.
+    expect(main.querySelector('[aria-current]')).toBeNull();
+    expect(nav.goto).not.toHaveBeenCalledWith('/admin/users', { replace: true });
+    await fireEvent.click(within(main).getByRole('link', { name: /^Maintenance/ }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/admin/maintenance');
+    expect(view.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    await vi.waitFor(() => expect(document.title).toBe('Administration · Example Org'));
+  });
+
+  it('shows a page as its own screen, with Back named after the list it leads to', async () => {
     const { view } = await shellAt('/admin/audit-log', 'admin', true);
     expect(within(view.getByRole('main')).getByText('Page heading')).toBeInTheDocument();
-    await fireEvent.click(view.getByRole('button', { name: 'Administration' }));
+    expect(view.getByRole('banner')).toHaveTextContent('Audit log');
+    expect(view.queryByRole('navigation')).toBeNull();
+    // A page with its own heading: its card on the phone.
+    expect(view.getByRole('main')).toHaveClass('m-panel');
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Administration' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin');
+  });
+
+  it('leads back from a sub-page to the page it belongs to, and shows its name once the page gives it', async () => {
+    const { view } = await shellAt('/admin/apps/mail', 'admin', true);
+    // Until the page knows its name the bar says where it belongs.
+    expect(view.getByRole('banner')).toHaveTextContent('Apps');
+    ui.pageName = () => 'Mail';
+    await vi.waitFor(() => expect(view.getByRole('banner')).toHaveTextContent('Mail'));
+    ui.pageName = () => '';
+    await vi.waitFor(() => expect(view.getByRole('banner')).toHaveTextContent('Apps'));
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Apps' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/admin/apps');
+    // A page itself keeps its label whatever is registered.
+    ui.pageName = () => 'Mail';
+    page.url = new URL('http://localhost/admin/updates');
+    await vi.waitFor(() => expect(view.getByRole('banner')).toHaveTextContent('Updates'));
+  });
+
+  it('shows the main action a page registers in the bar: hidden while disabled, busy with its own label', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', true);
+    const bar = view.getByRole('banner');
+    expect(bar.querySelector('.act')).toBeNull();
+    const onclick = vi.fn();
+    const action = { label: 'Invite', icon: 'ti-user-plus' as const, id: 'ad-invite', busyLabel: 'Sending …', onclick };
+    ui.pageAction = () => action;
+    const button = await view.findByRole('button', { name: 'Invite' });
+    expect(button).toHaveAttribute('id', 'ad-invite');
+    await fireEvent.click(button);
+    expect(onclick).toHaveBeenCalledOnce();
+    ui.pageAction = () => ({ ...action, busy: true });
+    await fireEvent.click(await view.findByRole('button', { name: 'Sending …' }));
+    expect(onclick).toHaveBeenCalledOnce();
+    ui.pageAction = () => ({ ...action, disabled: true });
+    await vi.waitFor(() => expect(bar.querySelector('.act')).toBeNull());
+    // The list of pages has no action.
+    ui.pageAction = () => action;
+    await view.findByRole('button', { name: 'Invite' });
+    page.url = new URL('http://localhost/admin');
+    await vi.waitFor(() => expect(view.getByRole('banner').querySelector('.act')).toBeNull());
+  });
+
+  it('keeps the settings’ words for Back and the list', async () => {
+    const { view } = await shellAt('/settings/log', 'admin', true);
+    expect(view.getByRole('banner')).toHaveTextContent('Log');
+    await fireEvent.click(view.getByRole('button', { name: 'Back: Settings' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings');
   });
 
   it('shows "Access denied" with "Back to home" to a user', async () => {
     const { view } = await shellAt('/admin', 'user', true);
     expect(await view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
     expect(view.getAllByRole('main')).toHaveLength(1);
-    await fireEvent.click(view.getByRole('button', { name: 'Back to home' }));
+    expect(view.getByRole('banner')).toHaveTextContent('Administration');
+    // Neither the list of pages nor a way to one.
+    expect(view.queryByRole('link', { name: /^Users/ })).toBeNull();
+    const back = view.getByRole('link', { name: 'Back to home' });
+    expect(back).toHaveAttribute('href', '/');
+    await fireEvent.click(back);
     expect(nav.goto).toHaveBeenLastCalledWith('/');
+  });
+
+  it('asks in a sheet from the bottom on the phone, the action above Cancel', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', true);
+    ui.ask({ title: 'Suspend Jordan?', text: 'Jordan is signed out.', ok: 'Suspend', danger: true, run: () => {} });
+    const dialog = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    expect(view.container.querySelector('.layer.mob')).not.toBeNull();
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((b) => b.textContent.trim()),
+    ).toEqual(['Suspend', 'Cancel']);
   });
 
   it('shows the account menu and a page’s select list as sheets', async () => {
@@ -556,6 +885,18 @@ function arrived(from: string, type = 'link', delta?: number) {
 }
 
 describe('shell across the breakpoint', () => {
+  it('keeps an administration page mounted when the window crosses between desktop and mobile', async () => {
+    const { view } = await shellAt('/admin/organization');
+    const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
+    setPhone(true);
+    await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
+    expect(view.getByRole('button', { name: 'Back: Administration' })).toBeInTheDocument();
+    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+    setPhone(false);
+    await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Administration' })).toBeInTheDocument());
+    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+  });
+
   // A setting in the new design and one that keeps its column.
   it.each(['/settings/profile', '/settings/appearance'])(
     'keeps %s mounted when the window crosses between desktop and mobile',

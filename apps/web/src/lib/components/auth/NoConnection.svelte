@@ -26,6 +26,7 @@
     box = $bindable(),
     text,
     kept = m.net_kept(),
+    device = 'ti-device-desktop',
   }: {
     net: Reconnect;
     box?: HTMLDivElement | undefined;
@@ -33,6 +34,8 @@
     text: string;
     /** The quiet green line: what is kept (default: "Your details are kept."). */
     kept?: string;
+    /** The icon of this device in the scene (the administration's phone: `ti-device-mobile`). */
+    device?: 'ti-device-desktop' | 'ti-device-mobile';
   } = $props();
 
   let button: HTMLButtonElement | undefined = $state();
@@ -45,11 +48,28 @@
   );
   const barTr = $derived(busy || net.left >= net.total || !ui.motion ? 'none' : 'width 1s linear');
 
+  /** Inside a part a modal dialog made inert (`focustrap`): focus cannot go there. */
+  function inert(el: HTMLElement): boolean {
+    for (let cur: HTMLElement | null = el; cur; cur = cur.parentElement) if (cur.inert) return true;
+    return false;
+  }
+
   onMount(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const own = box;
     void tick().then(() => button?.focus({ preventScroll: true }));
     return () => {
-      if (before?.isConnected) before.focus({ preventScroll: true });
+      // `body` is no place to go back to: the focus had already left an opener that went inert.
+      if (before && before !== document.body && before.isConnected && !inert(before)) {
+        before.focus({ preventScroll: true });
+        return;
+      }
+      // Came in front of a dialog before that had the focus (its opener lies inert behind it): back into the
+      // dialog, which puts it on its first target.
+      const under = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].findLast(
+        (el) => el !== own && !inert(el),
+      );
+      under?.focus({ preventScroll: true });
     };
   });
 
@@ -77,7 +97,7 @@
     <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
     <div class="pic" class:busy aria-hidden="true">
       <span class="line"><span class="dash"></span><span class="dash far"></span></span>
-      <span class="end here"><Icon name="ti-device-desktop" /></span>
+      <span class="end here"><Icon name={device} /></span>
       <span class="gap">
         <span class="gap-icon"><Icon name={busy ? 'ti-loader-2' : 'ti-plug-connected-x'} /></span>
       </span>
@@ -111,7 +131,8 @@
   .layer {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    /* Above everything that takes input, a confirmation included: the message has the focus, the rest waits under it. */
+    z-index: calc(var(--z-dialog) + 1);
     display: flex;
     align-items: center;
     justify-content: center;

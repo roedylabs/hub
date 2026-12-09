@@ -10,7 +10,7 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/api.ts`) without the
  * installed-app header and maintenance mode.
  */
-import { appFetch } from './state/network.svelte.ts';
+import { appFetch, network, recordUnanswered } from './state/network.svelte.ts';
 
 export const API_BASE = '/api/v1';
 
@@ -68,16 +68,19 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
   const payload = body === undefined ? undefined : JSON.stringify(body);
   // The limit is in bytes: count the encoded body (non-ASCII text takes more than one byte per character).
   const keepalive = options.keepalive === true && new TextEncoder().encode(payload ?? '').byteLength <= KEEPALIVE_MAX;
+  const url = `${API_BASE}/${path}`;
+  const init: RequestInit = {
+    method,
+    headers,
+    credentials: 'same-origin',
+    ...(payload === undefined ? {} : { body: payload }),
+    ...(keepalive ? { keepalive: true } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+  };
+  const epoch = network.epoch;
   let res: Response;
   try {
-    res = await appFetch(`${API_BASE}/${path}`, {
-      method,
-      headers,
-      credentials: 'same-origin',
-      ...(payload === undefined ? {} : { body: payload }),
-      ...(keepalive ? { keepalive: true } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
+    res = await appFetch(url, init);
   } catch (error) {
     throw new NetworkError(error);
   }
@@ -85,7 +88,9 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
   try {
     text = await res.text();
   } catch (error) {
-    // The body broke off after the headers (connection lost, `signal` expired): no answer either.
+    // The body broke off after the headers (connection lost, `signal` expired): no answer either – also for the
+    // connection, which `appFetch` had already recorded as answered.
+    recordUnanswered(url, init, error, epoch);
     throw new NetworkError(error);
   }
   const data = parsed(text);

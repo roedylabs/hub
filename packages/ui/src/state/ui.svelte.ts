@@ -1,7 +1,7 @@
 /**
  * State module `ui`: window size and layout, dark theme and motion, the open
- * menu or sheet of the shell, a page's select list and dialog, the
- * confirmation, the command palette and the keyboard shortcuts' help,
+ * menu or sheet of the shell, a page's select list and dialog, its main
+ * action and name for the settings' frame, the confirmation, the command palette and the keyboard shortcuts' help,
  * delayed loading indicators (skeletons), toasts with
  * deferred execution (`../undo.ts`) and the tooltip. The package's
  * components read it; the app's shell sets it.
@@ -21,6 +21,7 @@ import { innerHeight, innerWidth } from 'svelte/reactivity/window';
 import type { TipState } from '../actions/tooltip.ts';
 import type { IconName } from '../icons.ts';
 import type { PickerValues } from '../shell.ts';
+import { typedWord, type SettingsAction } from '../settings-frame.ts';
 import { settings } from '../settings.svelte.ts';
 import { texts } from '../i18n.ts';
 import { isDarkMode } from '../theme.ts';
@@ -56,7 +57,11 @@ export interface ConfirmRequest {
   word?: string;
   /** Without "Cancel"; then Escape and the backdrop do not close either. */
   noCancel?: boolean;
-  run: () => void;
+  /**
+   * What confirming does. Returning a promise keeps the confirmation open and busy (`confirmBusy`) until it
+   * settles; otherwise it closes at once.
+   */
+  run: () => void | PromiseLike<unknown>;
 }
 
 /**
@@ -121,9 +126,22 @@ export class Ui {
    * the layout shows it above everything (desktop) or as a sheet (mobile).
    */
   pageDialog = $state.raw<(() => PageDialog | null) | null>(null);
+  /**
+   * The page's main action for the settings' frame (`null` without one): the page sets the function and clears it
+   * on leaving, as it does a dialog; the layout shows it in the phone's bar (`SettingsBar`), the page beside its
+   * title (`SettingsPage`).
+   */
+  pageAction = $state.raw<(() => SettingsAction | null) | null>(null);
+  /**
+   * A sub-page's own name (an app's on its page) for the phone's bar of the settings' frame, in place of the
+   * parent page's label; set and cleared like `pageAction`.
+   */
+  pageName = $state.raw<(() => string) | null>(null);
   /** Open confirmation with the typed word (`confirm`, `confirmIn`). */
   confirm = $state<ConfirmRequest | null>(null);
   confirmIn = $state('');
+  /** The confirmed action runs (`run` returned a promise): the confirmation stays open and takes no input. */
+  confirmBusy = $state(false);
 
   /** Already navigated within the app: "Back" on the error page then goes back in history, otherwise home. */
   navigated = $state(false);
@@ -185,25 +203,47 @@ export class Ui {
   ask(request: ConfirmRequest): void {
     this.confirm = request;
     this.confirmIn = '';
+    this.confirmBusy = false;
     this.menu = null;
   }
 
   /** Typed word matches, case-insensitively (or none is required). */
   get confirmReady(): boolean {
     const word = this.confirm?.word;
-    return !!this.confirm && (!word || this.confirmIn.trim().toLocaleUpperCase('de') === word.toLocaleUpperCase('de'));
+    return !!this.confirm && (!word || typedWord(this.confirmIn, word));
   }
 
+  /**
+   * Runs the confirmed action. It closes the confirmation at once – unless `run` returns a promise: then it stays
+   * open and busy until that settles (fulfilled or rejected; the page reports its own errors) and ignores a second
+   * confirmation and Cancel meanwhile.
+   */
   confirmOk(): void {
     const request = this.confirm;
-    if (!request || !this.confirmReady) return;
-    this.confirm = null;
-    this.confirmIn = '';
-    request.run();
+    if (!request || !this.confirmReady || this.confirmBusy) return;
+    const close = () => {
+      // Another confirmation opened meanwhile (or the session ended): that one stays.
+      if (this.confirm !== request) return;
+      this.confirm = null;
+      this.confirmIn = '';
+      this.confirmBusy = false;
+    };
+    let pending: void | PromiseLike<unknown>;
+    try {
+      pending = request.run();
+    } catch (error) {
+      close();
+      throw error;
+    }
+    if (pending && typeof pending.then === 'function') {
+      // Only while it is still the open one: `run` may have asked something else or ended the session.
+      if (this.confirm === request) this.confirmBusy = true;
+      void pending.then(close, close);
+    } else close();
   }
 
   confirmCancel(): void {
-    if (!this.confirm || this.confirm.noCancel) return;
+    if (!this.confirm || this.confirm.noCancel || this.confirmBusy) return;
     this.confirm = null;
     this.confirmIn = '';
   }
@@ -216,8 +256,11 @@ export class Ui {
     this.menu = null;
     this.pick = null;
     this.pageDialog = null;
+    this.pageAction = null;
+    this.pageName = null;
     this.confirm = null;
     this.confirmIn = '';
+    this.confirmBusy = false;
     this.closePalette();
     this.help = false;
     this.toasts.discard();

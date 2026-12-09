@@ -6,15 +6,24 @@
   (`#lib/routes.ts`). Until the session is there the page stays empty; if it
   cannot be loaded, the error page shows ("offline" or 500) with "Try again".
 
-  Settings (`/settings/…`) and administration (`/admin/…`) get the shell: on
-  the desktop the header, the area's navigation and the content card; on
-  mobile a "Back" header and a panel with the area's list (on `/settings` and
-  `/admin`) or the page. The home page gets the shell's header (brand,
-  administration, settings, account menu; on mobile brand and avatar) above
-  the page, without navigation and card. On the desktop `/settings` and `/admin` lead on to
-  their first page. A user who is no administrator sees "Access denied" in
-  place of an administration page. Exactly one `main` per route: the shell's,
-  otherwise the page's own (`#lib/landmark.ts`).
+  Settings (`/settings/…`) and administration (`/admin/…`) share the settings'
+  frame (canvas "Settings › Account" and "Administration"): on the desktop
+  the header, the area's sidebar and the panel with the page; on the phone a
+  bar with Back, the title and the page's main action (`ui.pageAction`) over
+  the area's list (on `/settings` and `/admin`) or the page. A sub-page
+  (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
+  leads there. A page that is not rebuilt on the frame's cards yet keeps its
+  old column inside it (`isLegacy`, `#lib/settings-nav.ts`). The home page
+  gets the shell's header (brand, administration, settings, account menu; on
+  mobile brand and avatar) above the page, without sidebar and panel. On the
+  desktop `/settings` and `/admin` lead on to their first page. A user who is
+  no administrator sees "Access denied" in place of an administration page,
+  without the sidebar. Exactly one `main` per route: the shell's, otherwise
+  the page's own (`#lib/landmark.ts`).
+
+  In the administration "No connection" covers the frame when the browser
+  goes offline or a request gets no answer, and tries again by itself
+  (`Reconnect`); what is entered stays.
 
   The frame's notice bar (`<roedy-notice-bar>`: maintenance mode, banner) sits
   at the top of every page but the error pages. In maintenance mode a signed-in
@@ -24,7 +33,9 @@
   other way round), the configuration is loaded again, every 30 s until both
   agree; the maintenance page, which has no bar, asks every minute.
 
-  Toasts, the confirmation (`ui.ask`), a page's dialog (`ui.pageDialog`) and
+  Toasts, the confirmation (`ui.ask`: the settings' dialog in the danger tone
+  or, for what is not dangerous, the accent; it stays open and busy while an
+  action that returns a promise runs), a page's dialog (`ui.pageDialog`) and
   select list (`ui.pick`, mobile), the account menu and tooltips sit above
   every page. A click outside a popover and Escape close it.
 
@@ -46,23 +57,24 @@
     AccountMenu,
     type AccountMenuValues,
     applyDisplay,
+    api,
     applyTheme,
-    ConfirmDialog,
     confirmValues,
     ErrorView,
     failText,
     gatewayErrorIn,
     Header,
     type HeaderValues,
-    Icon,
-    overlayClose,
+    network,
+    NetworkError,
     PickerList,
+    Reconnect,
     avatarColors,
     scrollbar,
     setInMain,
     SettingsBar,
+    SettingsDialog,
     SettingsIndex,
-    SettingsNav,
     SettingsSidebar,
     Sheet,
     TabBar,
@@ -79,6 +91,7 @@
   import '../frame/bell.ts';
   import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
   import { shownEntries } from '#lib/apps.ts';
+  import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
   import { langChoices } from '#lib/language.ts';
@@ -91,13 +104,12 @@
   import {
     FIRST_PAGE,
     SECTION_HOME,
+    isLegacy,
     isSectionHome,
-    navGroupValues,
     pageOf,
+    parentOf,
     sectionName,
     sectionOf,
-    type PanelPage,
-    type SettingsNavValues,
   } from '#lib/settings-nav.ts';
   import { pausedUntil } from '#lib/notifications-page.svelte.ts';
   import { settingsFrame, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
@@ -279,11 +291,11 @@
     void reconcile();
   }
 
-  // ---- Shell of settings and administration ----
+  // ---- Settings and administration: the settings' frame (canvas "Settings › Account" and "Administration") ----
 
   /** Area of the address (`/settings/…`, `/admin/…`); `null` for the other pages and the guest pages. */
   const section = $derived(sectionOf(path));
-  /** The shell: a signed-in account on a page of the area, no error page of the router or the gateway. */
+  /** The frame: a signed-in account on a page of the area, no error page of the router or the gateway. */
   const shell = $derived(
     !gatewayError && !page.error && ready && !target && !maintenancePage && session.authed && section !== null,
   );
@@ -333,38 +345,32 @@
   }
 
   const HOME = resolve('/');
-  const openPage = (p: PanelPage) => go(resolve(p.route));
-  /** Mobile "Back": from a page to its area's list, from the list (and "Access denied") home. */
+  /** The page a sub-page belongs to (`/admin/apps/[slug]` → Apps); `null` on a page itself. */
+  const parent = $derived(shell && !forbidden ? parentOf(path) : null);
+  /** The phone's Back leads home: from the area's list and from "Access denied". */
+  const backHome = $derived(panelList || forbidden);
+  /** The phone's Back: from a sub-page to its page, from a page to its area's list, otherwise home. */
   function panelBack() {
-    if (section && !panelList && !forbidden) back(resolve(SECTION_HOME[section]));
+    if (parent) back(resolve(parent.route));
+    else if (section && !backHome) back(resolve(SECTION_HOME[section]));
     else back(HOME);
   }
-  const mBackLabel = $derived(section && !panelList && !forbidden ? sectionName(section) : m.shell_back_home());
+  /** Back, named after where it leads. */
+  const backLabel = $derived(
+    backHome
+      ? m.shell_back_home()
+      : section === 'admin'
+        ? m.admin_back_to({ to: parent?.label ?? m.shell_admin() })
+        : m.settings_back_list(),
+  );
 
-  const settingsNav: SettingsNavValues = $derived({
-    isMobile: ui.isMobile,
-    appName: session.appName,
-    logo: session.logo,
-    backLabel: m.shell_back_home(),
-    panelBack: () => back(HOME),
-    mPanelH: sectionName(section ?? 'account'),
-    settingsGroups: navGroupValues({
-      path,
-      open: openPage,
-      badges: { updates: navBadge(updatesBadge.count) },
-    }),
-  });
-
-  // ---- The settings' frame (canvas "Settings › Account") ----
-
-  /** The settings (`/settings/…`): the new frame; the administration keeps its own. */
+  /** The settings themselves (`/settings/…`): what is set and what needs a look, for the sidebar and the list. */
   const settingsArea = $derived(shell && section === 'account');
   /**
-   * Settings not yet in the new design: their content keeps its 780 px column (on the phone its card) inside the
-   * new frame.
+   * A page not rebuilt on the frame's cards yet: its content keeps its 780 px column (on the phone its card)
+   * inside the frame. The flag sits on the page's entry (`#lib/settings-nav.ts`).
    */
-  const LEGACY = new Set(['appearance', 'language', 'general']);
-  const legacy = $derived(LEGACY.has(pageOf(path)?.id ?? ''));
+  const legacy = $derived(isLegacy(path));
   // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
   // page the reset doesn't discard what that loads.
   $effect(() => {
@@ -418,18 +424,49 @@
         })
       : undefined,
   );
+  /** The sidebar's and the list's groups: the settings with what is set, the administration with its counts. */
   const groups = $derived(
     settingsGroups({
+      section: section ?? 'account',
       path,
       list: panelList,
-      subs,
-      hints,
+      subs: section === 'admin' ? undefined : subs,
+      hints: section === 'admin' ? undefined : hints,
+      badges: section === 'admin' ? { updates: navBadge(updatesBadge.count) } : undefined,
       href: (route) => resolve(route as '/settings/profile'),
       open: (route) => go(resolve(route as '/settings/profile')),
     }),
   );
-  /** Phone: the bar's title – the open setting, or "Settings" on the list. */
-  const barTitle = $derived(panelList ? m.shell_settings() : (pageOf(path)?.label ?? m.shell_settings()));
+  /** The area's name: the sidebar's title, the list's heading and its bar. */
+  const areaName = $derived(sectionName(section ?? 'account'));
+  /**
+   * Phone: the bar's title – the area on its list (and over "Access denied"), otherwise the open page; a sub-page
+   * shows its own name once the page has registered it (`ui.pageName`: an app's name).
+   */
+  const barTitle = $derived(backHome ? areaName : (parent && ui.pageName?.()) || (pageOf(path)?.label ?? areaName));
+  /** The page's main action (`ui.pageAction`), for the phone's bar; the page shows it beside its title. */
+  const pageAction = $derived(backHome ? null : (ui.pageAction?.() ?? null));
+
+  // ---- "No connection" in the administration (canvas "Administration", the simulation "No connection") ----
+
+  /** An attempt: any answer of the hub counts, an error too. */
+  async function probe(signal: AbortSignal): Promise<boolean> {
+    try {
+      await api('GET', 'public/config', undefined, { signal });
+      return true;
+    } catch (error) {
+      return !(error instanceof NetworkError);
+    }
+  }
+  const net = new Reconnect({ probe });
+  // A request without an answer (`network`, which every request of `api()` reports to) opens the message; leaving
+  // the administration closes it. One effect for both, so that entering it while offline keeps the message open.
+  $effect(() => {
+    if (!inAdmin) untrack(() => net.close());
+    else if (network.offline) untrack(() => net.show());
+  });
+  // Only when the layout goes.
+  $effect(() => () => net.close());
 
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
@@ -584,7 +621,13 @@
 </svelte:head>
 
 <svelte:document onmousedown={onDocDown} onchange={onNoticesChange} />
-<svelte:window onkeydown={onKey} />
+<svelte:window
+  onkeydown={onKey}
+  onoffline={() => {
+    if (inAdmin) net.show();
+  }}
+  ononline={() => void net.attempt()}
+/>
 <svelte:body onkeydown={onShortcut} />
 
 <!-- Page content; administration without admin rights "Access denied". -->
@@ -614,21 +657,24 @@
     {/key}
   {/if}
   {#if ui.confirm}
-    <ConfirmDialog
-      isMobile={ui.isMobile}
-      cf={confirmValues(ui.confirm, ui.confirmReady)}
-      confirmIn={ui.confirmIn}
-      onConfirmIn={(e: Event & { currentTarget: HTMLInputElement }) => (ui.confirmIn = e.currentTarget.value)}
-      confirmKey={(e: KeyboardEvent) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          ui.confirmOk();
-        }
-      }}
-      confirmOk={() => ui.confirmOk()}
-      confirmCancel={() => ui.confirmCancel()}
-      onConfirmOverlay={overlayClose(() => ui.confirmCancel())}
-    />
+    {@const request = ui.confirm}
+    {@const cf = confirmValues(request, true)}
+    <!-- Its own instance per request: the typed word and the focus start anew. -->
+    {#key request}
+      <SettingsDialog
+        icon={cf.icon}
+        title={cf.title}
+        text={cf.text}
+        ok={cf.ok}
+        tone={request.danger ? 'danger' : 'accent'}
+        busy={ui.confirmBusy}
+        word={request.word ? { word: request.word, label: m.confirm_word({ word: request.word }) } : null}
+        bind:typed={ui.confirmIn}
+        onconfirm={() => ui.confirmOk()}
+        oncancel={() => ui.confirmCancel()}
+        isMobile={ui.isMobile}
+      />
+    {/key}
   {/if}
 {/snippet}
 
@@ -650,11 +696,12 @@
       signOut={logout}
     />
   </div>
-{:else if settingsArea}
+{:else if shell}
   <!--
-    The settings (canvas "Settings › Account"): on the desktop the header, the sidebar and the panel with the page;
-    on the phone a bar with Back and the title over the list of settings or the page. One tree for both: the page
-    stays mounted across the breakpoint.
+    The settings' frame (canvas "Settings › Account" and "Administration"): on the desktop the header, the area's
+    sidebar and the panel with the page; on the phone a bar with Back, the title and the page's main action over the
+    area's list or the page. One tree for both: the page stays mounted across the breakpoint (unsaved inputs stay).
+    "Access denied" comes without the sidebar, Back leads home.
   -->
   <div class="app" class:mobile={ui.isMobile}>
     {@render notices()}
@@ -673,9 +720,20 @@
       />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
-      {#if !ui.isMobile}
+      {#if ui.isMobile}
+        <SettingsBar
+          title={barTitle}
+          {backLabel}
+          backHref={backHome ? HOME : null}
+          onback={(event: MouseEvent) => {
+            event.preventDefault();
+            panelBack();
+          }}
+          action={pageAction}
+        />
+      {:else if !forbidden}
         <SettingsSidebar
-          label={m.shell_settings()}
+          label={areaName}
           backLabel={m.shell_back_home()}
           homeHref={HOME}
           goHome={(event: MouseEvent) => {
@@ -684,42 +742,39 @@
           }}
           {groups}
         />
-      {:else}
-        <SettingsBar
-          title={barTitle}
-          backLabel={panelList ? m.shell_back_home() : m.settings_back_list()}
-          backHref={panelList ? HOME : null}
-          onback={(event: MouseEvent) => {
-            event.preventDefault();
-            panelBack();
-          }}
-        />
       {/if}
       <main
-        class={['no-scrollbar', ui.isMobile ? 'st-m' : 'st-panel', ui.isMobile && legacy && 'm-panel']}
+        class={[
+          'no-scrollbar',
+          ui.isMobile ? 'st-m' : 'st-panel',
+          ui.isMobile && (legacy || forbidden) && 'm-panel',
+          !ui.isMobile && forbidden && 'wide',
+        ]}
         bind:this={scroller}
         {@attach !ui.isMobile && scrollbar}
       >
         {#if panelList}
           <SettingsIndex
-            label={m.shell_settings()}
-            account={{
-              name: session.userName,
-              email: session.user?.email ?? '',
-              initials: session.initials,
-              photo: session.avatar.photo,
-              bg: avatar.bg,
-              fg: avatar.fg,
-              href: resolve('/settings/profile'),
-              onclick: (event: MouseEvent) => {
-                event.preventDefault();
-                go(resolve('/settings/profile'));
-              },
-            }}
+            label={areaName}
+            account={section === 'account'
+              ? {
+                  name: session.userName,
+                  email: session.user?.email ?? '',
+                  initials: session.initials,
+                  photo: session.avatar.photo,
+                  bg: avatar.bg,
+                  fg: avatar.fg,
+                  href: resolve('/settings/profile'),
+                  onclick: (event: MouseEvent) => {
+                    event.preventDefault();
+                    go(resolve('/settings/profile'));
+                  },
+                }
+              : null}
             {groups}
             version={session.version ? m.settings_version({ app: session.appName, v: session.version }) : ''}
           />
-        {:else if legacy}
+        {:else if legacy && !forbidden}
           <!-- One place in both layouts, so that crossing the breakpoint keeps the page mounted. -->
           <div class={['content', !ui.isMobile && 'panel']}>{@render content()}</div>
         {:else}
@@ -748,72 +803,13 @@
         </Sheet>
       {/if}
     {/if}
-    {@render overlays()}
-  </div>
-{:else if shell}
-  <!-- One tree for desktop and mobile: the page in `main` stays mounted across the breakpoint (unsaved inputs stay). -->
-  <div class="app" class:mobile={ui.isMobile}>
-    {@render notices()}
-    {#if !ui.isMobile}
-      <Header
-        {...header}
-        {accountPop}
-        {search}
-        tools={bell}
-        homeHref={HOME}
-        goHome={brandHome}
-        openAdmin={() => go(resolve(FIRST_PAGE.admin))}
-        openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
-        toggleAccount={() => ui.toggleMenu('account')}
-        {toggleApps}
+    {#if net.open}
+      <NoConnection
+        {net}
+        text={m.admin_net_text()}
+        kept={m.admin_net_kept()}
+        device={ui.isMobile ? 'ti-device-mobile' : 'ti-device-desktop'}
       />
-    {/if}
-    <div class={ui.isMobile ? 'm-page' : 'body'}>
-      {#if !ui.isMobile}
-        {#if !forbidden}<SettingsNav {...settingsNav} />{/if}
-      {:else if panelList}
-        <!-- The area's list: brand (home) and avatar (account menu with sign-out and, for administrators, administration). -->
-        <Header {...header} tools={bell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
-      {:else}
-        <header class="m-back">
-          <button type="button" onclick={panelBack}>
-            <span class="m-back-icon"><Icon name="ti-arrow-left" /></span>
-            <span class="m-back-label">{mBackLabel}</span>
-          </button>
-        </header>
-      {/if}
-      <main
-        class={['no-scrollbar', ui.isMobile ? 'm-panel' : 'card', !ui.isMobile && forbidden && 'wide']}
-        bind:this={scroller}
-        {@attach !ui.isMobile && scrollbar}
-      >
-        {#if panelList}<SettingsNav {...settingsNav} />{:else}<div
-            class={['content', !ui.isMobile && !forbidden && 'panel']}
-          >
-            {@render content()}
-          </div>{/if}
-      </main>
-    </div>
-    {#if !ui.isMobile}
-      {#if pageDialog}{@render pageDialog.content(false)}{/if}
-    {:else}
-      {#if sheet === 'account'}
-        <Sheet label={session.userName} onclose={() => ui.closeMenu()}>
-          <AccountMenu {...account} />
-        </Sheet>
-      {:else if sheet === 'pick' && ui.pick}
-        {@const pick = ui.pick()}
-        <Sheet label={pick.title} onclose={() => ui.closeMenu()}>
-          <PickerList {pick} closeSheet={() => ui.closeMenu()} />
-        </Sheet>
-      {/if}
-      {#if pageDialog?.bare}
-        {@render pageDialog.content(true)}
-      {:else if pageDialog}
-        <Sheet label={pageDialog.title} onclose={pageDialog.close}>
-          {@render pageDialog.content(true)}
-        </Sheet>
-      {/if}
     {/if}
     {@render overlays()}
   </div>
@@ -897,7 +893,7 @@
     pointer-events: auto;
   }
 
-  /* The shell fills the window inside its insets; the card and the panel scroll. */
+  /* The shell fills the window inside its insets; the panel scrolls. */
   .app {
     position: relative;
     height: calc(100dvh - var(--sat) - var(--sab));
@@ -938,26 +934,14 @@
     overflow-y: auto;
   }
 
-  .card {
-    flex: 1;
-    min-width: 0;
-    position: relative;
-    margin: 0 16px 16px 0;
-    display: block;
-    border-radius: 32px;
-    background: var(--surface);
-    box-shadow: var(--sh2);
-    overflow: hidden auto;
-  }
-
-  /* "Access denied" without the navigation: the card takes the whole width */
-  .card.wide {
+  /* "Access denied" without the sidebar: the panel takes the whole width and centres the message */
+  .st-panel.wide {
     margin-left: 16px;
     display: flex;
     flex-direction: column;
   }
 
-  /* Holds the page in every layout; without `.panel` (mobile, "Access denied") it takes no box of its own. */
+  /* Holds a page with its own heading in both layouts; without `.panel` (mobile) it takes no box of its own. */
   .content:not(.panel) {
     display: contents;
   }
@@ -984,50 +968,6 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-  }
-
-  .m-back {
-    flex-shrink: 0;
-    height: 60px;
-    display: flex;
-    align-items: center;
-    padding: 0 12px;
-  }
-
-  .m-back button {
-    height: 46px;
-    max-width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 16px 0 5px;
-    border-radius: 9999px;
-    font-size: 15px;
-    font-weight: 700;
-    text-align: left;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .m-back button:hover {
-    background: var(--hov);
-  }
-
-  .m-back-icon {
-    width: 36px;
-    height: 36px;
-    flex-shrink: 0;
-    border-radius: 9999px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    display: grid;
-    place-items: center;
-    font-size: 18px;
-  }
-
-  .m-back-label {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .m-panel {

@@ -5,18 +5,17 @@
  *
  * "Check now" asks every source at once; the toast says whether something new turned up. With
  * `ROEDY_UPDATE_CHECK=off` the page shows that and offers no button. The number of updates also goes to the badge
- * next to "Updates" in the administration's navigation ([`updatesBadge`]), which the layout loads on entering the
- * administration.
+ * next to "Updates" in the administration's sidebar and list ([`updatesBadge`]), which the layout loads on entering
+ * the administration.
  *
  * Taken over from Roedy Mail (`apps/web/src/routes/admin/updates/+page.svelte`) without the schedule, the token
  * and the display setting, with the apps' versions.
  */
-import { api, failText, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
+import { api, failText, isApiError, loadFailText, Loading, type SettingsNavBadge, ui } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';
 import type { Texts } from '#lib/apps.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
-import type { NavBadge } from '#lib/settings-nav.ts';
 
 export type UpdateReason = 'not_found' | 'rate_limited' | 'unreachable' | 'invalid' | 'blocked';
 
@@ -55,10 +54,10 @@ export interface UpdatesView {
 export const updatesBadge = $state({ count: 0 });
 
 /** The badge next to "Updates", if something is newer. */
-export function navBadge(count: number): NavBadge | undefined {
+export function navBadge(count: number): SettingsNavBadge | undefined {
   if (count <= 0) return undefined;
   return {
-    text: String(count),
+    count,
     label: count === 1 ? m.nav_updates_badge_one() : m.nav_updates_badge_many({ n: count }),
   };
 }

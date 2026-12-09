@@ -10,7 +10,9 @@
   starts in that field, otherwise on Cancel. While the action runs it shows
   the spinner and `busyLabel` – "One moment …" unless the page names what
   happens. Escape and the backdrop cancel; the focus returns to the button
-  that opened it (`focustrap`). The page renders it through `ui.pageDialog`
+  that opened it (`focustrap`). Something in front of it that takes the focus
+  first (the hub's "No connection") keeps it; focusing the dialog itself
+  later puts the focus on its first target again. The page renders it through `ui.pageDialog`
   (`bare`), above the header.
 -->
 <script lang="ts">
@@ -19,7 +21,7 @@
   import { focustrap } from '../../actions/focustrap.ts';
   import { texts } from '../../i18n.ts';
   import type { IconName } from '../../icons.ts';
-  import type { SettingsDialogTone } from '../../settings-frame.ts';
+  import { typedWord, type SettingsDialogTone } from '../../settings-frame.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', working: 'One moment …' },
@@ -39,6 +41,8 @@
     busyLabel?: string | undefined;
     /** A word to type before the action becomes available, with the field's label. */
     word?: { word: string; label: string } | null | undefined;
+    /** What is typed into the word's field, for a caller that checks the word itself (`ui.confirmIn`). */
+    typed?: string | undefined;
     onconfirm: () => void;
     oncancel: () => void;
     isMobile: boolean;
@@ -53,19 +57,29 @@
     busy = false,
     busyLabel,
     word = null,
+    typed = $bindable(''),
     onconfirm,
     oncancel,
     isMobile,
   }: Props = $props();
 
-  let typed = $state('');
   let field = $state<HTMLInputElement | undefined>();
   let box = $state<HTMLElement | undefined>();
-  const ready = $derived(!word || typed.trim().toLocaleUpperCase() === word.word.toLocaleUpperCase());
+  const ready = $derived(!word || typedWord(typed, word.word));
+
+  /** Where the focus starts: the word's field, otherwise Cancel. */
+  const first = (): HTMLElement | null | undefined => field ?? box?.querySelector<HTMLElement>('#st-dlg-c');
 
   $effect(() => {
-    const target = field ?? box?.querySelector<HTMLElement>('#st-dlg-c');
-    setTimeout(() => target?.focus({ preventScroll: true }), 60);
+    const target = first();
+    const before = document.activeElement;
+    const timer = setTimeout(() => {
+      // Something in front of the dialog took the focus meanwhile (a message over everything): it stays there.
+      const active = document.activeElement;
+      if (active && active !== before && active !== document.body && !box?.contains(active)) return;
+      target?.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(timer);
   });
 
   function keydown(event: KeyboardEvent) {
@@ -91,6 +105,9 @@
     aria-labelledby="st-dlg-t"
     aria-describedby="st-dlg-d"
     tabindex="-1"
+    onfocus={(event) => {
+      if (event.target === box) first()?.focus({ preventScroll: true });
+    }}
     onkeydown={keydown}
     use:focustrap
   >
@@ -106,6 +123,7 @@
           id="st-dlg-f"
           type="text"
           bind:value={typed}
+          readonly={busy}
           autocomplete="off"
           autocapitalize="characters"
           spellcheck="false"

@@ -38,7 +38,7 @@ describe('Organization page', () => {
   it('shows heading, tabs, notice and the fields with the state from public/config and admin/org', async () => {
     const view = renderPage();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Organization');
-    expect(view.getByText('Company details, support, and legal notices.')).toBeInTheDocument();
+    expect(view.getByText('Company details, support, legal, and security.')).toBeInTheDocument();
     for (const tab of ['Company', 'Support', 'Legal', 'Source code', 'Security']) {
       expect(view.getByRole('button', { name: tab })).toBeInTheDocument();
       expect(view.getByRole('heading', { level: 2, name: tab })).toBeInTheDocument();

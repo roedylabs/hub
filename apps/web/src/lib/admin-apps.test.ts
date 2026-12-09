@@ -180,7 +180,12 @@ describe('Administration › Apps list', () => {
       'PATCH admin/apps/mail': [{ body: { app: disabledApp() } }, { body: { app: pairedApp() } }],
     });
     p.setEnabled('mail', false);
-    expect(ui.confirm).toMatchObject({ title: 'Switch off Mail?', ok: 'Switch off', icon: 'ti-plug-off' });
+    expect(ui.confirm).toMatchObject({
+      title: 'Switch off Mail?',
+      ok: 'Switch off',
+      icon: 'ti-plug-off',
+      danger: true,
+    });
     expect(p.switching).toEqual([]);
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(0);
     // Cancelling changes nothing.

@@ -1,14 +1,16 @@
 /**
  * Navigation of the account and administration area: the pages in their
- * groups, which page and area an address belongs to, and the values of the
- * navigation component (`SettingsNav.svelte`). Pages take their heading and
- * subtitle from here (`pageOf(path)`).
+ * groups, which page and area an address belongs to, the page a sub-page
+ * belongs to, and which pages still draw their own heading inside the
+ * settings' frame (`legacy`). Pages take their heading and subtitle from here
+ * (`pageOf(path)`); the frame's sidebar and list are built from it
+ * (`#lib/settings-frame.svelte.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/settings-nav.ts`), trimmed to
  * the hub's pages: no mail accounts and servers, General with the settings every app applies, no app settings, no
  * "Advanced settings" and no filter.
  */
-import type { IconName, LogoValues } from '@roedy/ui';
+import type { IconName } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 
 /** Area of the navigation: the account's own settings, or the administration. */
@@ -40,8 +42,15 @@ export interface PanelPage {
   route: PanelRoute;
   label: string;
   icon: IconName;
-  /** Subtitle of the page, below its heading. */
+  /** Subtitle of the page, below its heading; on the phone's list of the administration what the page is for. */
   desc: string;
+  /**
+   * The page is not rebuilt on the settings' cards yet (`SettingsPage`): it draws its own heading, and the frame
+   * gives it the old column of 780 px (on the phone its card). The page's own PR drops the flag.
+   */
+  legacy?: boolean;
+  /** The same for the page's sub-pages (`/admin/apps/[slug]`), which are rebuilt on their own. */
+  legacySub?: boolean;
 }
 
 export interface PanelGroup {
@@ -50,13 +59,17 @@ export interface PanelGroup {
   pages: PanelPage[];
 }
 
-const page = (id: string, route: PanelRoute, label: string, icon: IconName, desc: string): PanelPage => ({
-  id,
-  route,
-  label,
-  icon,
-  desc,
-});
+const page = (
+  id: string,
+  route: PanelRoute,
+  label: string,
+  icon: IconName,
+  desc: string,
+  flags: Pick<PanelPage, 'legacy' | 'legacySub'> = {},
+): PanelPage => ({ id, route, label, icon, desc, ...flags });
+
+/** A page that still draws its own heading (`PanelPage.legacy`). */
+const OLD = { legacy: true } as const;
 
 /** Settings (canvas "Settings › Account"): the account, then how the hub looks and speaks. */
 function accountGroups(): PanelGroup[] {
@@ -73,34 +86,41 @@ function accountGroups(): PanelGroup[] {
     {
       label: m.nav_group_display(),
       pages: [
-        page('appearance', '/settings/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc()),
-        page('language', '/settings/language', m.nav_language(), 'ti-language', m.nav_language_desc()),
-        page('general', '/settings/general', m.nav_general(), 'ti-adjustments-horizontal', m.nav_general_desc()),
+        page('appearance', '/settings/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc(), OLD),
+        page('language', '/settings/language', m.nav_language(), 'ti-language', m.nav_language_desc(), OLD),
+        page('general', '/settings/general', m.nav_general(), 'ti-adjustments-horizontal', m.nav_general_desc(), OLD),
       ],
     },
   ];
 }
 
-/** Administration: people, apps and the organization first, then "System". */
+/** Administration (canvas "Administration"): people, apps and the organization first, without a label, then "System". */
 function adminGroups(): PanelGroup[] {
   return [
     {
       label: null,
       pages: [
-        page('users', '/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc()),
-        page('apps', '/admin/apps', m.nav_apps(), 'ti-apps', m.nav_apps_desc()),
-        page('organization', '/admin/organization', m.nav_organisation(), 'ti-building', m.nav_organisation_desc()),
-        page('branding', '/admin/branding', m.nav_branding(), 'ti-brush', m.nav_branding_desc()),
+        page('users', '/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc(), OLD),
+        page('apps', '/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), { legacy: true, legacySub: true }),
+        page(
+          'organization',
+          '/admin/organization',
+          m.nav_organisation(),
+          'ti-building',
+          m.nav_organisation_desc(),
+          OLD,
+        ),
+        page('branding', '/admin/branding', m.nav_branding(), 'ti-brush', m.nav_branding_desc(), OLD),
       ],
     },
     {
       label: m.nav_group_system(),
       pages: [
-        page('email', '/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc()),
-        page('maintenance', '/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc()),
-        page('updates', '/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc()),
-        page('banner', '/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc()),
-        page('audit-log', '/admin/audit-log', m.nav_audit(), 'ti-list-details', m.nav_audit_desc()),
+        page('email', '/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc(), OLD),
+        page('maintenance', '/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc(), OLD),
+        page('updates', '/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc(), OLD),
+        page('banner', '/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc(), OLD),
+        page('audit-log', '/admin/audit-log', m.nav_audit(), 'ti-list-details', m.nav_audit_desc(), OLD),
       ],
     },
   ];
@@ -156,71 +176,19 @@ export function pageOf(path: string): PanelPage | null {
   );
 }
 
-/** Entry of the navigation. */
-export interface NavEntry {
-  id: string;
-  label: string;
-  icon: IconName;
-  /** Current page: card, tile in the accent colour. */
-  on: boolean;
-  fw: number;
-  onClick: () => void;
-  badge?: string;
-  badgeLabel?: string;
+/**
+ * The page a sub-page belongs to (`/admin/apps/mail` → Apps): the sidebar marks it, the desktop shows it as the
+ * crumb, the phone's Back leads to it. `null` on a page itself and outside the pages.
+ */
+export function parentOf(path: string): PanelPage | null {
+  const page = pageOf(path);
+  const p = path.length > 1 ? path.replace(/\/$/, '') : path;
+  return page && p !== page.route ? page : null;
 }
 
-export interface NavGroupValues {
-  label: string;
-  hasLabel: boolean;
-  items: NavEntry[];
-}
-
-/** Props of the navigation component. */
-export interface SettingsNavValues {
-  isMobile: boolean;
-  appName: string;
-  logo: LogoValues;
-  backLabel: string;
-  /** "Back to home" of the desktop bar. */
-  panelBack: () => void;
-  /** Name of the area: label of the navigation, heading of the list on mobile. */
-  mPanelH: string;
-  settingsGroups: NavGroupValues[];
-}
-
-/** A badge next to a page's entry: the text and what it means for screen readers. */
-export interface NavBadge {
-  text: string;
-  label: string;
-}
-
-export interface NavInput {
-  path: string;
-  open: (page: PanelPage) => void;
-  /** Badges by page id (e.g. the number of updates next to "Updates"). */
-  badges?: Readonly<Record<string, NavBadge | undefined>>;
-}
-
-/** Groups with the entries of the address's area; outside the areas none. */
-export function navGroupValues(input: NavInput): NavGroupValues[] {
-  const section = sectionOf(input.path);
-  if (!section) return [];
-  const current = pageOf(input.path);
-  return panelGroups(section).map((g) => ({
-    label: g.label ?? '',
-    hasLabel: !!g.label,
-    items: g.pages.map((p): NavEntry => {
-      const on = current?.route === p.route;
-      const badge = input.badges?.[p.id];
-      return {
-        id: p.id,
-        label: p.label,
-        icon: p.icon,
-        on,
-        fw: on ? 800 : 600,
-        onClick: () => input.open(p),
-        ...(badge ? { badge: badge.text, badgeLabel: badge.label } : {}),
-      };
-    }),
-  }));
+/** The page at the address still draws its own heading (`PanelPage.legacy`, for a sub-page `legacySub`). */
+export function isLegacy(path: string): boolean {
+  const page = pageOf(path);
+  if (!page) return false;
+  return !!(parentOf(path) ? page.legacySub : page.legacy);
 }

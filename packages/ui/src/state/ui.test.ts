@@ -49,6 +49,70 @@ describe('ui: confirmation', () => {
     expect(ui.confirmIn).toBe('');
   });
 
+  it('stays open and busy while the confirmed action runs, and closes when it settles', async () => {
+    const ui = new Ui();
+    let done = (): void => {};
+    const run = vi.fn(() => new Promise<void>((resolve) => (done = resolve)));
+    ui.ask({ title: 'Restore backup?', text: '', run });
+    ui.confirmOk();
+    expect(ui).toMatchObject({ confirmBusy: true });
+    expect(ui.confirm).not.toBeNull();
+    // Neither a second confirmation nor Cancel while it runs.
+    ui.confirmOk();
+    ui.confirmCancel();
+    expect(run).toHaveBeenCalledOnce();
+    expect(ui.confirm).not.toBeNull();
+    done();
+    await Promise.resolve();
+    expect(ui).toMatchObject({ confirm: null, confirmBusy: false });
+  });
+
+  it('closes after an action that failed, and keeps a confirmation asked meanwhile', async () => {
+    const ui = new Ui();
+    ui.ask({ title: 'Compact?', text: '', run: () => Promise.reject(new Error('failed')) });
+    ui.confirmOk();
+    await Promise.resolve();
+    expect(ui).toMatchObject({ confirm: null, confirmBusy: false });
+
+    let done = (): void => {};
+    ui.ask({ title: 'First?', text: '', run: () => new Promise<void>((resolve) => (done = resolve)) });
+    ui.confirmOk();
+    ui.ask({ title: 'Second?', text: '', run: () => {} });
+    expect(ui.confirmBusy).toBe(false);
+    done();
+    await Promise.resolve();
+    expect(ui.confirm?.title).toBe('Second?');
+  });
+
+  it('is not busy for what the action asked or ended before it returned its promise', async () => {
+    const ui = new Ui();
+    ui.ask({
+      title: 'First?',
+      text: '',
+      run: () => {
+        ui.ask({ title: 'Second?', text: '', run: () => {} });
+        return Promise.resolve();
+      },
+    });
+    ui.confirmOk();
+    expect(ui).toMatchObject({ confirmBusy: false });
+    expect(ui.confirm?.title).toBe('Second?');
+    await Promise.resolve();
+    expect(ui.confirm?.title).toBe('Second?');
+
+    ui.reset();
+    ui.ask({
+      title: 'Sign out?',
+      text: '',
+      run: () => {
+        ui.reset();
+        return Promise.resolve();
+      },
+    });
+    ui.confirmOk();
+    expect(ui).toMatchObject({ confirm: null, confirmBusy: false });
+  });
+
   it('always asks: the hub has no "Ask before deleting" setting', () => {
     const ui = new Ui();
     const run = vi.fn();
@@ -76,11 +140,22 @@ describe('ui: confirmation', () => {
     ui.menu = 'account';
     ui.pick = () => ({ title: 'Role', opts: [] });
     ui.pageDialog = () => null;
+    ui.pageAction = () => null;
+    ui.pageName = () => 'Mail';
     ui.ask({ title: 'T', text: '', run: () => {} });
     ui.confirmIn = 'abc';
     ui.toasts.show('Notice');
     ui.reset();
-    expect(ui).toMatchObject({ menu: null, pick: null, pageDialog: null, confirm: null, confirmIn: '', toast: null });
+    expect(ui).toMatchObject({
+      menu: null,
+      pick: null,
+      pageDialog: null,
+      pageAction: null,
+      pageName: null,
+      confirm: null,
+      confirmIn: '',
+      toast: null,
+    });
   });
 
   it('reverts a pending action on sign-out without sending it', async () => {

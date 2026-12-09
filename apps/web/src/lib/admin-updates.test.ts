@@ -78,8 +78,8 @@ describe('admin updates', () => {
 
   it('gives the navigation a badge only when something is newer', () => {
     expect(navBadge(0)).toBeUndefined();
-    expect(navBadge(1)).toEqual({ text: '1', label: '1 update available' });
-    expect(navBadge(3)).toEqual({ text: '3', label: '3 updates available' });
+    expect(navBadge(1)).toEqual({ count: 1, label: '1 update available' });
+    expect(navBadge(3)).toEqual({ count: 3, label: '3 updates available' });
   });
 
   it('loads the badge’s count and keeps it on a failure', async () => {

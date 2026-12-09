@@ -42,6 +42,8 @@ export class Reconnect {
   /** Clock for the countdown, updated every 250 ms while waiting. */
   now = $state(Date.now());
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** Counts openings and closings: an attempt of an earlier opening, still running, changes nothing afterwards. */
+  private generation = 0;
   private readonly hooks: ReconnectHooks;
 
   constructor(hooks: ReconnectHooks) {
@@ -55,6 +57,7 @@ export class Reconnect {
 
   show(): void {
     if (this.open) return;
+    this.generation++;
     this.open = true;
     this.busy = false;
     this.tries = 0;
@@ -64,6 +67,9 @@ export class Reconnect {
   /** Attempts at once ("Try now", `online`); `manual` shakes the message if it stays. */
   async attempt(manual = false): Promise<void> {
     if (!this.open || this.busy) return;
+    const generation = this.generation;
+    /** Still the opening this attempt belongs to. */
+    const current = () => this.open && this.generation === generation;
     this.busy = true;
     clearInterval(this.timer);
     const started = Date.now();
@@ -85,7 +91,7 @@ export class Reconnect {
     } finally {
       clearTimeout(limit);
     }
-    if (!this.open) return;
+    if (!current()) return;
     if (answered) {
       this.close();
       this.hooks.answered?.();
@@ -93,7 +99,7 @@ export class Reconnect {
     }
     const rest = NET_CHECK_MS - (Date.now() - started);
     if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
-    if (!this.open) return;
+    if (!current()) return;
     this.busy = false;
     this.tries += 1;
     this.wait();
@@ -101,6 +107,7 @@ export class Reconnect {
   }
 
   close(): void {
+    this.generation++;
     clearInterval(this.timer);
     this.timer = undefined;
     this.open = false;
