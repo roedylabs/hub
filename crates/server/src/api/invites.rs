@@ -679,8 +679,10 @@ async fn resend(
             return Err(mail_failed());
         }
         // The mail went out and is recorded, even if the administrator has
-        // been locked or lost the role in the meantime – they then do not
-        // become the inviter (`invitations::mark_sent`).
+        // been locked, lost the role or been deleted in the meantime – they
+        // then do not become the inviter (`invitations::mark_sent`), and one
+        // who is gone is recorded with the name alone
+        // (`audit_log::insert_late`).
         let id = invite.id.clone();
         db::call(&worker.db, move |conn| {
             let tx = conn.transaction()?;
@@ -693,7 +695,7 @@ async fn resend(
                 ip: ip.0,
             };
             let details = json!({ "email": invite.email });
-            audit_log::insert(&tx, &actor.entry("users.invite_resend", &id, details))?;
+            audit_log::insert_late(&tx, &actor.entry("users.invite_resend", &id, details))?;
             let now = invite_row(&tx, &id)?;
             tx.commit()?;
             Ok(Ok(Json(json!({ "invite": now }))))

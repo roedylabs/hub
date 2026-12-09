@@ -915,6 +915,93 @@ async fn invitations_without_system_mail_are_only_created_and_can_be_revoked() {
     assert_eq!(env.count("invitations").await, 0);
 }
 
+/// Another administrator deletes the one who resent an invitation while the
+/// mail is on its way: the person has the mail, so it is recorded – with the
+/// name of the administrator, who is no longer there to point at – and the
+/// answer is the invitation as sent, so that nobody sends the mail again.
+#[tokio::test]
+async fn a_resent_invitation_is_recorded_even_if_its_administrator_is_deleted_meanwhile() {
+    let (env, fake) = with_mail().await;
+    let anna = env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("eva@example.com", Role::Admin).await;
+    let renamed = anna.clone();
+    env.sql(move |conn| {
+        conn.execute(
+            "UPDATE users SET display_name = 'Anna Example' WHERE id = ?1",
+            [&renamed],
+        )
+    })
+    .await;
+    let admin = env.session_for("anna@example.com").await;
+    let eva = env.session_for("eva@example.com").await;
+    // The notices of the two sign-ins go out in the background: they are out
+    // before mails are held back, so that the one that waits below is the
+    // mail of "Resend" and nothing else.
+    mail(&fake, "anna@example.com", NEW_SIGN_IN).await;
+    mail(&fake, "eva@example.com", NEW_SIGN_IN).await;
+
+    // The first mail does not go out ("Not sent"): what is recorded below is
+    // the one of "Resend".
+    fake.reject_mail_to(Some("jonas@example.com"));
+    let reply = env
+        .as_user(
+            &admin,
+            Method::POST,
+            "/invites",
+            Some(json!({ "emails": ["jonas@example.com"], "role": "user" })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json()["invites"][0]["sent"], false);
+    let id = reply.json()["invites"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let list = env.as_user(&admin, Method::GET, "/invites", None).await;
+    assert_eq!(list.json()["invites"][0]["mail_sent_at"], Value::Null);
+    fake.reject_mail_to(None);
+
+    fake.hold_mail();
+    let resend = format!("/invites/{id}/resend");
+    let (resent, ()) = tokio::join!(env.as_user(&admin, Method::POST, &resend, None), async {
+        fake.mail_waits().await;
+        let removed = env
+            .as_user(&eva, Method::DELETE, &format!("/users/{anna}"), None)
+            .await;
+        assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+        fake.release_mail();
+    });
+    assert_eq!(resent.status, StatusCode::OK, "{}", resent.body);
+    let invite = &resent.json()["invite"];
+    assert_eq!(invite["id"], id.as_str());
+    assert!(invite["mail_sent_at"].is_string(), "{invite}");
+    // Nobody is left to count as the inviter.
+    assert_eq!(invite["invited_by"], Value::Null);
+    settle().await;
+    mail(&fake, "jonas@example.com", "Invitation to Roedy Hub").await;
+
+    let entries: Vec<(Option<String>, String, String, String)> = env
+        .sql(|conn| {
+            conn.prepare(
+                "SELECT actor_id, actor_name, target, details FROM audit_log \
+                 WHERE action = 'users.invite_resend'",
+            )?
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect()
+        })
+        .await;
+    let [(actor_id, actor_name, target, details)] = entries.as_slice() else {
+        panic!("not one entry: {entries:?}");
+    };
+    assert_eq!(actor_id, &None, "the administrator is gone");
+    assert_eq!(actor_name, "Anna Example");
+    assert_eq!(target, &id);
+    let details: Value = serde_json::from_str(details).unwrap();
+    assert_eq!(details, json!({ "email": "jonas@example.com" }));
+}
+
 /// A sign-in from another network or browser is a new device; the same
 /// device again sends nothing.
 #[tokio::test]
