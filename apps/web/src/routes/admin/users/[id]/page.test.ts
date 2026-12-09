@@ -376,6 +376,45 @@ describe('Administration › Users › a person', () => {
     expect(within(sec).getByText('A link with which Alice Brown sets a new password')).toBeInTheDocument();
   });
 
+  it('keeps the kept password link while a new one is refused, not once one may have replaced it', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+    const url = 'https://hub.example.com/login/reset/abc';
+    const view = open(
+      'u1',
+      {
+        'GET users/u1': [details(ALICE)],
+        'POST users/u1/password-link': [
+          { body: { sent: false, url } },
+          { status: 429, body: { error: 'rate_limited', retry_after: 60 } },
+          { status: 502, body: { error: 'mail_failed' } },
+        ],
+      },
+      'none',
+    );
+    await view.findByText('Signed in on 2 devices · last active 2 hours ago');
+    await vi.waitFor(() => expect(view.calls.some((c) => c.path === 'admin/system-mail')).toBe(true));
+    const sec = card(view, 'Sign-in & security');
+    const create = async () => {
+      await fireEvent.click(within(sec).getByRole('button', { name: 'Password link' }));
+      ui.confirmOk();
+      await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    };
+    await create();
+    expect(within(sec).getByRole('textbox', { name: 'Password link' })).toHaveValue(url);
+    // The rate limit refuses before the server creates a link: the kept one is still valid.
+    await create();
+    expect(ui.toast?.text).toMatch(/^Too many requests\./);
+    expect(ui.toast?.error).toBe(true);
+    expect(within(sec).getByRole('textbox', { name: 'Password link' })).toHaveValue(url);
+    // A link whose mail failed has replaced the kept one on the server, and nobody has it.
+    await create();
+    expect(ui.toast).toMatchObject({
+      text: 'The email with the password link couldn’t be sent. Try again later.',
+      error: true,
+    });
+    expect(within(sec).queryByRole('textbox')).toBeNull();
+  });
+
   it('reports a password link whose email failed', async () => {
     const view = open('u1', {
       'GET users/u1': [details(ALICE)],

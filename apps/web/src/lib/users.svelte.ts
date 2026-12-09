@@ -61,6 +61,7 @@ import { lostAccess } from '#lib/access.ts';
 import {
   ago,
   api,
+  ApiError,
   failText,
   fieldsOf,
   type IconName,
@@ -319,7 +320,9 @@ export class UsersPage {
   sendFail = $state<string | null>(null);
   /**
    * A person's page: the password link the browser refused to copy, kept in the page's memory only (never stored or
-   * logged) to copy from there, until the page closes or the next link replaces it.
+   * logged) to copy from there, until the page closes or the server replaces it – a new link, or a failure past the
+   * point where the server creates one. A refusal before that (the rate limit, the account suspended or gone) keeps it:
+   * it is still valid.
    */
   pwKept = $state<{ id: string; url: string } | null>(null);
   /** Marked role of the select list "Change role" (arrow keys). */
@@ -1158,8 +1161,6 @@ export class UsersPage {
   }
 
   async #passwordLink(u: ListedUser, name: string): Promise<void> {
-    // The next link replaces the one kept on the page.
-    this.pwKept = null;
     const call = api<PasswordLink>('POST', `users/${u.id}/password-link`);
     // Asked for within the confirmation's click, or Safari refuses the clipboard; a sent link has nothing to copy.
     const copied = copyPending(call.then((r) => (r.sent ? Promise.reject(new Error('sent')) : r.url))).catch(
@@ -1169,6 +1170,9 @@ export class UsersPage {
     try {
       res = await call;
     } catch (error) {
+      // The server refuses (4xx) before it creates a link, and the kept one stays valid; past that point (502
+      // `mail_failed`, any other failure, no answer) it may have replaced the kept one with a link nobody has.
+      if (!(error instanceof ApiError && error.status >= 400 && error.status < 500)) this.#keep(null);
       this.#failed(error, isApiError(error, 502, 'mail_failed') ? m.users_pw_link_failed() : m.error_act());
       return;
     }
@@ -1177,14 +1181,24 @@ export class UsersPage {
       this.#mailRev++;
       this.hasMail = res.sent;
     }
-    if (res.sent) ui.toasts.show(m.users_pw_link_sent({ email: res.email }));
-    else if (await copied) ui.toasts.show(m.users_pw_link_copied({ name }));
-    else {
+    // The new link replaces the one kept on the page, as it does on the server.
+    if (res.sent) {
+      this.#keep(null);
+      ui.toasts.show(m.users_pw_link_sent({ email: res.email }));
+    } else if (await copied) {
+      this.#keep(null);
+      ui.toasts.show(m.users_pw_link_copied({ name }));
+    } else {
       // The browser refused the clipboard (or the click's permission ran out while the server answered): the link
       // stays on the page, where a new click copies it or it can be selected.
-      if (!this.#disposed) this.pwKept = { id: u.id, url: res.url };
+      this.#keep({ id: u.id, url: res.url });
       ui.toasts.error(m.error_copy());
     }
+  }
+
+  /** The password link kept on the page from now on (`pwKept`), unless the page has closed. */
+  #keep(link: { id: string; url: string } | null): void {
+    if (!this.#disposed) this.pwKept = link;
   }
 
   /** Copies the password link kept on the page (`pwKept`) within the click; it stays there in any case. */
