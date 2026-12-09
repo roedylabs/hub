@@ -1174,6 +1174,7 @@
   "users_pw_link": "Passwort-Link",
   "users_pw_link_copied": "Passwort-Link für {name} kopiert",
   "users_pw_link_failed": "Die E-Mail mit dem Passwort-Link konnte nicht gesendet werden. Versuchen Sie es später erneut.",
+  "users_pw_link_kept": "Das Kopieren hat nicht geklappt. Kopieren Sie den Link hier und geben Sie ihn {name} weiter; er gilt eine Stunde und nur einmal.",
   "users_pw_link_ok": "Link senden",
   "users_pw_link_ok_off": "Link erstellen und kopieren",
   "users_pw_link_sent": "Passwort-Link an {email} gesendet",

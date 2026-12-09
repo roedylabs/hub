@@ -1995,26 +1995,32 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        between "sent" and "copied", whatever the page knew of the system
        mail; 502 `mail_failed` closes the dialog with a toast of its own
        (asked: "The email with the password link couldn’t be sent. Try
-       again later." rather than the general error). After Remove or Revoke
+       again later." rather than the general error). A link the browser
+       refuses to copy (the click's permission can run out while the server
+       answers) is not lost (asked after the review): with the toast
+       "Couldn’t copy." it opens under its row – how to pass it on, the link
+       read-only (selected whole on focus) and "Copy link" for a new click –,
+       kept in the page's memory only until the page closes or the next link
+       replaces it; the board draws it now, as the state "Password link not
+       copied". After Remove or Revoke
        the page goes back to the list with the toast. An unknown ID per
        question 8, its button with the arrow back as on "App not found".
        What the canvas does not draw: the page loading (the frame's busy
        state, no cards); the list failing (the list's error card with the
        reason and "Try again"); no paired app (no App access card); a
        resend that failed (the banner "Invitation couldn’t be sent" with
-       Copy link and Resend, once expired with Extend and Resend); a copy
-       the browser refuses (the toast "Couldn’t copy.", and a new link is
-       to be asked for); the person removed elsewhere while the page is open
+       Copy link and Resend, once expired with Extend and Resend); the
+       person removed elsewhere while the page is open
        (the page turns to "User not found", without the list's toast). The
        access errors keep their texts ("The list was updated."): the page
        reloads it too. Left out: a change of the suspension's text – it was
        the canvas' already, in English and German. The list's avatars keep
        their colour by address and its rows still expand; both, and the way
-       from a row to the page, come with 15.4. 31 new texts. Tests: the
+       from a row to the page, come with 15.4. 32 new texts. Tests: the
        route's `page.test.ts` and `a11y.test.ts` (both themes, desktop and
        phone, English and German) and the scenarios "person …" of
-       `scripts/a11y/scenarios/users.mjs`, with "not found" and "list
-       failed" as well.
+       `scripts/a11y/scenarios/users.mjs`, with "not found", "list failed"
+       and the kept password link as well.
     4. [ ] **Users** – `/admin/users` (`verwaltung-benutzer`: "List",
        "Invite", "Invitation created", "Selection: change role", "Selection:
        app access", "Without system email", "Search without results", "Load

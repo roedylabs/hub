@@ -89,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   nav.goto.mockClear();
   resetSignedIn();
 });
@@ -323,6 +324,56 @@ describe('Administration › Users › a person', () => {
     await vi.waitFor(() => expect(ui.confirm).toBeNull());
     expect(writeText).toHaveBeenCalledWith(url);
     expect(ui.toast).toMatchObject({ text: 'Password link for Alice Brown copied', error: false });
+  });
+
+  it('keeps a password link the browser refused to copy on the page', async () => {
+    // jsdom has no `execCommand`: with the clipboard refused, copying fails altogether.
+    const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.reject(new Error('denied')));
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const url = 'https://hub.example.com/login/reset/abc';
+    const next = 'https://hub.example.com/login/reset/def';
+    const view = open(
+      'u1',
+      {
+        'GET users/u1': [details(ALICE)],
+        'POST users/u1/password-link': [{ body: { sent: false, url } }, { body: { sent: false, url: next } }],
+      },
+      'none',
+    );
+    await view.findByText('Signed in on 2 devices · last active 2 hours ago');
+    await vi.waitFor(() => expect(view.calls.some((c) => c.path === 'admin/system-mail')).toBe(true));
+    await fireEvent.click(view.getByRole('button', { name: 'Password link' }));
+    ui.confirmOk();
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    expect(ui.toast).toMatchObject({ text: 'Couldn’t copy.', error: true });
+    // The link opens under its row, to select by hand or to copy with a new click.
+    const sec = card(view, 'Sign-in & security');
+    const field = within(within(sec).getByRole('group', { name: 'Password' })).getByRole('textbox', {
+      name: 'Password link',
+    });
+    expect(field).toHaveValue(url);
+    expect(field).toHaveAttribute('readonly');
+    expect(
+      within(sec).getByText(
+        'Copying didn’t work. Copy the link here and pass it on to Alice Brown; it’s valid for one hour and once.',
+      ),
+    ).toBeInTheDocument();
+    writeText.mockImplementation(() => Promise.resolve());
+    await fireEvent.click(within(sec).getByRole('button', { name: 'Copy link' }));
+    await vi.waitFor(() =>
+      expect(ui.toast).toMatchObject({ text: 'Password link for Alice Brown copied', error: false }),
+    );
+    expect(writeText).toHaveBeenLastCalledWith(url);
+    expect(field).toHaveValue(url);
+    // The next link replaces it: copied, nothing stays on the page.
+    await fireEvent.click(within(sec).getByRole('button', { name: 'Password link' }));
+    ui.confirmOk();
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    expect(writeText).toHaveBeenLastCalledWith(next);
+    expect(ui.toast).toMatchObject({ text: 'Password link for Alice Brown copied', error: false });
+    expect(within(sec).queryByRole('textbox')).toBeNull();
+    expect(within(sec).queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect(within(sec).getByText('A link with which Alice Brown sets a new password')).toBeInTheDocument();
   });
 
   it('reports a password link whose email failed', async () => {

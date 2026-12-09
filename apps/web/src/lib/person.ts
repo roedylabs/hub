@@ -3,8 +3,9 @@
  * values of the page from the users state (`UsersPage.show`). The hero (the avatar on the person's colour, grey
  * while suspended; "Account" or "Invitation", the name, the address, the chips), the role as radio rows (the own
  * one locked), app access as a menu per paired app, and on the right for an account "Sign-in & security" (devices,
- * multi-factor, recovery codes, password link) and "Account" (suspend or reactivate, remove; not for the own one),
- * for an invitation its validity, what needs doing (a banner with its buttons), its link and "Revoke".
+ * multi-factor, recovery codes, password link – one the browser refused to copy opens under its row) and "Account"
+ * (suspend or reactivate, remove; not for the own one), for an invitation its validity, what needs doing (a banner
+ * with its buttons), its link and "Revoke".
  */
 import { ago, avatarColors, ui, type IconName } from '@roedy/ui';
 import { accessOptions, appName, textIn, type AdminApp } from '#lib/apps.ts';
@@ -93,9 +94,12 @@ export interface PersonSecurity {
   canLink: boolean;
   /** "A link with which ‹name› sets a new password". */
   pwDesc: string;
+  /** A password link the browser refused to copy, kept on the page to copy from there, with how to pass it on. */
+  kept: { url: string; note: string } | null;
   retry: () => void;
   reset: () => void;
   link: () => void;
+  copyKept: () => void;
 }
 
 /** The invitation's card. */
@@ -222,6 +226,7 @@ function security(p: UsersPage, u: ListedUser, isMe: boolean, name: string, now:
   }
   const rc = data?.recovery_codes ?? null;
   const mfa = !!u.mfa;
+  const kept = p.pwKept?.id === u.id ? { url: p.pwKept.url, note: m.users_pw_link_kept({ name }) } : null;
   return {
     loading: !data && d?.status !== 'failed',
     failed: d?.status === 'failed',
@@ -232,9 +237,11 @@ function security(p: UsersPage, u: ListedUser, isMe: boolean, name: string, now:
     slots: rc ? { left: rc.unused, total: rc.total } : null,
     canLink: u.status === 'active' && !isMe,
     pwDesc: m.users_pw_desc({ name }),
+    kept,
     retry: () => void p.loadDetails(u.id),
     reset: () => p.resetMfa(u),
     link: () => p.passwordLink(u),
+    copyKept: () => void p.copyKept(u),
   };
 }
 

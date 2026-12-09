@@ -36,8 +36,9 @@
  * invitation), the system mail and the apps load as on the list, the row stays open and an account's details load
  * once the list has it. Its confirmations wait for the server – the dialog stays busy – and only then show the
  * change: "Suspend", "Reset multi-factor", "Password link" (`POST users/:id/password-link`: sent, or without
- * system mail copied; 502 `mail_failed` is an error) and "Remove" or "Revoke invitation", which then go back to
- * the list with their toast. A row gone in the meantime needs no toast there: the page says so itself.
+ * system mail copied – a link the browser refuses to copy stays on the page, `pwKept`, to copy from there; 502
+ * `mail_failed` is an error) and "Remove" or "Revoke invitation", which then go back to the list with their toast.
+ * A row gone in the meantime needs no toast there: the page says so itself.
  *
  * Domain errors: `invalid` with `fields` (`emails.<i>`, `name`, `emails`
  * `too_many`), `rate_limited` with `retry_after` (inviting: the form locks with
@@ -80,7 +81,7 @@ import {
   type AccessOption,
   type AdminApp,
 } from '#lib/apps.ts';
-import { copyPending } from '#lib/clipboard.svelte.ts';
+import { copyPending, copyText } from '#lib/clipboard.svelte.ts';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
 import { intlLocale } from '#lib/locale.ts';
@@ -316,6 +317,11 @@ export class UsersPage {
   result = $state<InviteResult | null>(null);
   /** "Resend" failed (`mail_failed`). */
   sendFail = $state<string | null>(null);
+  /**
+   * A person's page: the password link the browser refused to copy, kept in the page's memory only (never stored or
+   * logged) to copy from there, until the page closes or the next link replaces it.
+   */
+  pwKept = $state<{ id: string; url: string } | null>(null);
   /** Marked role of the select list "Change role" (arrow keys). */
   roleHi = $state<number | null>(null);
   /** Rows with a running request, and which (resend, extend). */
@@ -572,6 +578,7 @@ export class UsersPage {
   dispose(): void {
     this.#disposed = true;
     this.inviteLock.stop();
+    this.pwKept = null;
   }
 
   // Search, filter, sorting, selection
@@ -1151,6 +1158,8 @@ export class UsersPage {
   }
 
   async #passwordLink(u: ListedUser, name: string): Promise<void> {
+    // The next link replaces the one kept on the page.
+    this.pwKept = null;
     const call = api<PasswordLink>('POST', `users/${u.id}/password-link`);
     // Asked for within the confirmation's click, or Safari refuses the clipboard; a sent link has nothing to copy.
     const copied = copyPending(call.then((r) => (r.sent ? Promise.reject(new Error('sent')) : r.url))).catch(
@@ -1170,6 +1179,19 @@ export class UsersPage {
     }
     if (res.sent) ui.toasts.show(m.users_pw_link_sent({ email: res.email }));
     else if (await copied) ui.toasts.show(m.users_pw_link_copied({ name }));
+    else {
+      // The browser refused the clipboard (or the click's permission ran out while the server answered): the link
+      // stays on the page, where a new click copies it or it can be selected.
+      if (!this.#disposed) this.pwKept = { id: u.id, url: res.url };
+      ui.toasts.error(m.error_copy());
+    }
+  }
+
+  /** Copies the password link kept on the page (`pwKept`) within the click; it stays there in any case. */
+  async copyKept(u: ListedUser): Promise<void> {
+    const kept = this.pwKept;
+    if (kept?.id !== u.id) return;
+    if (await copyText(kept.url)) ui.toasts.show(m.users_pw_link_copied({ name: displayName(u) }));
     else ui.toasts.error(m.error_copy());
   }
 

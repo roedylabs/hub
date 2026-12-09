@@ -2,8 +2,8 @@
 // invitation the invitee asked to renew, the invitation form with marked addresses and app access, the result
 // notice after inviting, the selection with "Change role" open and with "App access", no system mail, an empty
 // search and a failed first load. A person's page (`/admin/users/<id>`): an account, the own one, a suspended one,
-// invitations pending, requested again, expired, not sent and without system mail, the devices loading and failed,
-// an unknown ID and the list failed.
+// a password link kept after the browser refused to copy it, invitations pending, requested again, expired, not sent
+// and without system mail, the devices loading and failed, an unknown ID and the list failed.
 import { ADMIN_APPS, ICONS } from '../apps-data.mjs';
 
 export default ({ mock, button, USER }) => {
@@ -247,6 +247,32 @@ export default ({ mock, button, USER }) => {
       prepare: async (page) => {
         await page.getByRole('link', { name: 'Edit your account' }).first().waitFor();
         await shown(/^Signed in on 1 device/)(page);
+      },
+    },
+    {
+      id: 'person password link kept',
+      path: person('u1'),
+      opts: api(
+        { 'POST users/u1/password-link': { body: { sent: false, url: 'https://hub.example.com/login/reset/abc' } } },
+        'none',
+      ),
+      prepare: async (page) => {
+        await shown(/^Signed in on 2 devices/)(page);
+        // A browser that refuses the clipboard: the link stays in its row.
+        await page.evaluate(() => {
+          const refuse = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'));
+          Object.defineProperty(navigator, 'clipboard', { value: { write: refuse, writeText: refuse } });
+          document.execCommand = () => false;
+        });
+        await button(page, 'Password link');
+        // "Send link" while the system mail's state is still on its way: the server's answer decides either way.
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: /^(Create and copy link|Send link)$/ })
+          .first()
+          .dispatchEvent('click');
+        await shown(/^Copying didn’t work/)(page);
+        await page.locator('#st-l-upw').evaluate((el) => el.scrollIntoView({ block: 'center' }));
       },
     },
     {

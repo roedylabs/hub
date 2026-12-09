@@ -6,10 +6,11 @@
   validity, "You"), the role (radio rows; the own one locked, with "Edit your
   account"), app access (a menu per paired app, applied at once), and on the
   right for an account "Sign-in & security" (devices, multi-factor with
-  "Reset", the recovery codes as slots, "Password link") and "Account"
-  (suspend or reactivate, remove; not for the own one), for an invitation its
-  validity, what needs doing (requested, expired, no system email, not sent)
-  with its buttons, its link and "Revoke". "Users" leads back on the desktop;
+  "Reset", the recovery codes as slots, "Password link"; a link the browser
+  refused to copy opens under its row) and "Account" (suspend or reactivate,
+  remove; not for the own one), for an invitation its validity, what needs
+  doing (requested, expired, no system email, not sent) with its buttons, its
+  link and "Revoke". "Users" leads back on the desktop;
   on the phone the frame's bar does and shows the person's name
   (`ui.pageName`). After removing or revoking the list opens with the toast.
   An ID the list does not have says so, with the way back. Flow in
@@ -264,6 +265,30 @@
   />
 {/snippet}
 
+<!-- A password link the browser refused to copy: to copy with a new click, or to select by hand. -->
+{#snippet keptLink()}
+  {#if u?.security?.kept}
+    <p class="note">{u.security.kept.note}</p>
+    <div class="kept">
+      <input
+        type="text"
+        readonly
+        value={u.security.kept.url}
+        aria-label={m.users_pw_link()}
+        style:height="{isMobile ? 46 : 42}px"
+        onfocus={(event) => event.currentTarget.select()}
+      />
+      <SettingsButton
+        label={m.users_copy_link()}
+        icon="ti-copy"
+        tone="ink"
+        {isMobile}
+        onclick={() => u?.security?.copyKept()}
+      />
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet security()}
   {#if u?.security}
     {@const s = u.security}
@@ -320,6 +345,8 @@
             tile={{ icon: 'ti-lock' }}
             stack
             controls={pwLink}
+            editor={keptLink}
+            editorOpen={!!s.kept}
             {isMobile}
           />
         {/if}
@@ -473,5 +500,41 @@
   /* "Loading devices…" in the quiet of the canvas. */
   .loading {
     opacity: 0.6;
+  }
+
+  .note {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--mfg);
+    text-wrap: pretty;
+  }
+
+  /* A password link the browser refused to copy, to select by hand: like the authenticator's key in Security. */
+  .kept {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kept input {
+    flex: 1;
+    min-width: 0;
+    padding: 0 14px;
+    border: none;
+    border-radius: 14px;
+    outline: none;
+    background: var(--sunken);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    text-overflow: ellipsis;
+    transition: box-shadow 220ms;
+  }
+
+  .kept input:focus {
+    box-shadow:
+      inset 0 0 0 1.5px var(--deep),
+      0 0 0 4px var(--accsoft);
   }
 </style>

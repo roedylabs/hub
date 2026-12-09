@@ -1,11 +1,14 @@
 /**
  * axe-core over a person's page in its states (an account, the own one, a
- * suspended one, invitations sent, requested again, expired, not sent and
- * without system email, the devices loading and failed, an unknown ID, the
- * list failed), desktop and phone, light and dark, English and German. The
- * colour contrast is left to the browser audit (`scripts/a11y/scenarios/users.mjs`).
+ * suspended one, a password link kept after copying failed, invitations sent,
+ * requested again, expired, not sent and without system email, the devices
+ * loading and failed, an unknown ID, the list failed), desktop and phone,
+ * light and dark, English and German. The colour contrast is left to the
+ * browser audit (`scripts/a11y/scenarios/users.mjs`).
  */
+import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ui } from '@roedy/ui';
 import { violations } from '@roedy/ui/testing';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { pairedApp } from '#lib/test/apps.ts';
@@ -117,6 +120,25 @@ const STATES: State[] = [
     user: SOPHIE,
     routes: () => ({ 'GET users/u3': [details(SOPHIE, null)] }),
     ready: has('#st-l-udev'),
+  },
+  {
+    name: 'password link kept',
+    id: 'u1',
+    user: ALICE,
+    routes: () => ({
+      'GET users/u1': [details(ALICE)],
+      'POST users/u1/password-link': [{ body: { sent: false, url: 'https://hub.example.com/login/reset/abc' } }],
+    }),
+    mail: 'none',
+    // jsdom has neither a clipboard nor `execCommand`: copying fails as in a browser that refuses it.
+    ready: async (view) => {
+      await has('#st-dlgo-pwl')(view);
+      await vi.waitFor(() => expect(view.calls.some((c) => c.path === 'admin/system-mail')).toBe(true));
+      const button = view.container.querySelector<HTMLElement>('#st-dlgo-pwl');
+      if (button) await fireEvent.click(button);
+      ui.confirmOk();
+      await has('input[readonly]')(view);
+    },
   },
   {
     name: 'invitation sent',
