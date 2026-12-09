@@ -21,7 +21,7 @@ import { innerHeight, innerWidth } from 'svelte/reactivity/window';
 import type { TipState } from '../actions/tooltip.ts';
 import type { IconName } from '../icons.ts';
 import type { PickerValues } from '../shell.ts';
-import type { SettingsAction } from '../settings-frame.ts';
+import { typedWord, type SettingsAction } from '../settings-frame.ts';
 import { settings } from '../settings.svelte.ts';
 import { texts } from '../i18n.ts';
 import { isDarkMode } from '../theme.ts';
@@ -210,7 +210,7 @@ export class Ui {
   /** Typed word matches, case-insensitively (or none is required). */
   get confirmReady(): boolean {
     const word = this.confirm?.word;
-    return !!this.confirm && (!word || this.confirmIn.trim().toLocaleUpperCase('de') === word.toLocaleUpperCase('de'));
+    return !!this.confirm && (!word || typedWord(this.confirmIn, word));
   }
 
   /**
@@ -236,7 +236,8 @@ export class Ui {
       throw error;
     }
     if (pending && typeof pending.then === 'function') {
-      this.confirmBusy = true;
+      // Only while it is still the open one: `run` may have asked something else or ended the session.
+      if (this.confirm === request) this.confirmBusy = true;
       void pending.then(close, close);
     } else close();
   }

@@ -84,6 +84,35 @@ describe('ui: confirmation', () => {
     expect(ui.confirm?.title).toBe('Second?');
   });
 
+  it('is not busy for what the action asked or ended before it returned its promise', async () => {
+    const ui = new Ui();
+    ui.ask({
+      title: 'First?',
+      text: '',
+      run: () => {
+        ui.ask({ title: 'Second?', text: '', run: () => {} });
+        return Promise.resolve();
+      },
+    });
+    ui.confirmOk();
+    expect(ui).toMatchObject({ confirmBusy: false });
+    expect(ui.confirm?.title).toBe('Second?');
+    await Promise.resolve();
+    expect(ui.confirm?.title).toBe('Second?');
+
+    ui.reset();
+    ui.ask({
+      title: 'Sign out?',
+      text: '',
+      run: () => {
+        ui.reset();
+        return Promise.resolve();
+      },
+    });
+    ui.confirmOk();
+    expect(ui).toMatchObject({ confirm: null, confirmBusy: false });
+  });
+
   it('always asks: the hub has no "Ask before deleting" setting', () => {
     const ui = new Ui();
     const run = vi.fn();

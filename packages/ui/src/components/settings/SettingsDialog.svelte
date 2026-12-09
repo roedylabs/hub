@@ -19,7 +19,7 @@
   import { focustrap } from '../../actions/focustrap.ts';
   import { texts } from '../../i18n.ts';
   import type { IconName } from '../../icons.ts';
-  import type { SettingsDialogTone } from '../../settings-frame.ts';
+  import { typedWord, type SettingsDialogTone } from '../../settings-frame.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', working: 'One moment …' },
@@ -63,7 +63,7 @@
 
   let field = $state<HTMLInputElement | undefined>();
   let box = $state<HTMLElement | undefined>();
-  const ready = $derived(!word || typed.trim().toLocaleUpperCase() === word.word.toLocaleUpperCase());
+  const ready = $derived(!word || typedWord(typed, word.word));
 
   $effect(() => {
     const target = field ?? box?.querySelector<HTMLElement>('#st-dlg-c');

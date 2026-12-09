@@ -211,14 +211,26 @@ export const appFetch: typeof fetch = (input, init) => {
     () => {
       if (network.epoch === epoch) network.record(origin, true);
     },
-    (error: unknown) => {
-      // Cancelled by the caller (also with a reason of its own, e.g. a `TypeError`): no answer was awaited. A
-      // deadline (`AbortSignal.timeout()`) is no cancellation: no answer in time counts. `signal: null` in `init`
-      // drops the request's own signal, as in `fetch`.
-      const signal = init?.signal !== undefined ? init.signal : input instanceof Request ? input.signal : null;
-      if (signal?.aborted && !isTimeout(signal.reason)) return;
-      if (network.epoch === epoch && network.unanswered(error)) network.record(origin, false);
-    },
+    (error: unknown) => recordUnanswered(input, init, error, epoch),
   );
   return run;
 };
+
+/**
+ * A request of `appFetch` that failed – also one whose body broke off after the headers, which `appFetch` had
+ * already recorded as answered (`api()` reads the body): no answer, unless the caller cancelled it. `epoch` is
+ * `network.epoch` when the request started.
+ */
+export function recordUnanswered(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  error: unknown,
+  epoch: number,
+): void {
+  // Cancelled by the caller (also with a reason of its own, e.g. a `TypeError`): no answer was awaited. A
+  // deadline (`AbortSignal.timeout()`) is no cancellation: no answer in time counts. `signal: null` in `init`
+  // drops the request's own signal, as in `fetch`.
+  const signal = init?.signal !== undefined ? init.signal : input instanceof Request ? input.signal : null;
+  if (signal?.aborted && !isTimeout(signal.reason)) return;
+  if (network.epoch === epoch && network.unanswered(error)) network.record(originOf(input), false);
+}

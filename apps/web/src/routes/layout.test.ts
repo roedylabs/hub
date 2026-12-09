@@ -620,6 +620,47 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('keeps "No connection" open when the administration is entered without a connection', async () => {
+    const { view } = await shellAt('/settings/profile');
+    await view.findByRole('navigation', { name: 'Settings' });
+    // Without a connection already (as after a request without an answer): the settings show nothing.
+    network.online = false;
+    network.reached = new Map();
+    onTestFinished(() => {
+      network.online = true;
+    });
+    await Promise.resolve();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    page.url = new URL('http://localhost/admin/users');
+    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(view.getByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+  });
+
+  it('puts "No connection" in front of an open confirmation, which waits under it with its focus', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    const run = vi.fn();
+    ui.ask({ title: 'Suspend Jordan?', text: '', ok: 'Suspend', danger: true, run });
+    const dialog = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    await vi.waitFor(() => expect(cancel).toHaveFocus());
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    const retry = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(retry).toHaveFocus());
+    // Escape and Tab stay with the message; the confirmation stays open under it.
+    await fireEvent.keyDown(retry, { key: 'Escape' });
+    await fireEvent.keyDown(retry, { key: 'Tab' });
+    expect(retry).toHaveFocus();
+    expect(ui.confirm?.title).toBe('Suspend Jordan?');
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog', { name: 'No connection' })).toBeNull());
+    await vi.waitFor(() => expect(cancel).toHaveFocus());
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('draws the phone as this device in "No connection" on the phone', async () => {
     const { view } = await shellAt('/admin/users', 'admin', true);
     window.dispatchEvent(new Event('offline'));

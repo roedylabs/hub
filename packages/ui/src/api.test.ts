@@ -1,10 +1,13 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/api.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, KEEPALIVE_MAX, NetworkError, api, apiBlob, isApiError } from './api.ts';
+import { network } from './state/network.svelte.ts';
 
 describe('api', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    network.epoch++;
+    network.reached = new Map();
   });
 
   it('reports missing responses as `NetworkError`, error responses as `ApiError`', async () => {
@@ -27,6 +30,39 @@ describe('api', () => {
       vi.fn(() => Promise.resolve(new Response(broken, { status: 200 }))),
     );
     await expect(api('POST', 'auth/me/email/resend')).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it('counts a body that breaks off as no answer for the connection, unless the caller cancelled it', async () => {
+    const breaking = () =>
+      new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status: 200 });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(breaking())),
+    );
+    await expect(api('GET', 'admin/updates')).rejects.toBeInstanceOf(NetworkError);
+    expect(network.offline).toBe(true);
+
+    // A complete error response is an answer.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('{}', { status: 500 }))),
+    );
+    await expect(api('GET', 'admin/updates')).rejects.toBeInstanceOf(ApiError);
+    expect(network.offline).toBe(false);
+
+    // Cancelled by the caller while the body came: says nothing about the connection.
+    const controller = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        controller.abort();
+        return Promise.resolve(breaking());
+      }),
+    );
+    await expect(api('GET', 'admin/updates', undefined, { signal: controller.signal })).rejects.toBeInstanceOf(
+      NetworkError,
+    );
+    expect(network.offline).toBe(false);
   });
 
   it('returns the body as a file with `apiBlob`', async () => {

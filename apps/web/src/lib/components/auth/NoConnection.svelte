@@ -114,7 +114,8 @@
   .layer {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    /* Above everything that takes input, a confirmation included: the message has the focus, the rest waits under it. */
+    z-index: calc(var(--z-dialog) + 1);
     display: flex;
     align-items: center;
     justify-content: center;

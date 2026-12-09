@@ -3,7 +3,7 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
-import { settingsPairs, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
+import { settingsPairs, typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { violations } from '../../testing/axe.ts';
 import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
@@ -199,6 +199,25 @@ describe('SettingsDialog', () => {
     const typed = dialog({ word, typed: 'Restore ' });
     expect(typed.getByLabelText('Type RESTORE to continue.')).toHaveValue('Restore ');
     expect(typed.getByRole('button', { name: 'Turn on' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('compares the typed word the same way in every browser locale (`typedWord`, also `ui.confirmReady`)', () => {
+    expect(typedWord(' wiederherstellen ', 'WIEDERHERSTELLEN')).toBe(true);
+    expect(typedWord('restor', 'RESTORE')).toBe(false);
+    // A Turkish browser uppercases "i" to "İ" by default: neither the helper nor the dialog follows it.
+    const spy = vi.spyOn(String.prototype, 'toLocaleUpperCase').mockImplementation(function (
+      this: string,
+      locales?: Intl.LocalesArgument,
+    ) {
+      return (locales === undefined ? this.replace(/i/g, 'İ') : this).toUpperCase();
+    });
+    try {
+      expect(typedWord('wiederherstellen', 'WIEDERHERSTELLEN')).toBe(true);
+      const view = dialog({ word: { word: 'WIEDERHERSTELLEN', label: 'Type it.' }, typed: 'wiederherstellen' });
+      expect(view.getByRole('button', { name: 'Turn on' })).not.toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('says "One moment …" while the action runs, in English and German, unless the page names what happens', () => {

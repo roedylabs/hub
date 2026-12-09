@@ -460,14 +460,13 @@
   }
   const net = new Reconnect({ probe });
   // A request without an answer (`network`, which every request of `api()` reports to) opens the message; leaving
-  // the administration closes it.
-  $effect(() => {
-    if (inAdmin && network.offline) untrack(() => net.show());
-  });
+  // the administration closes it. One effect for both, so that entering it while offline keeps the message open.
   $effect(() => {
     if (!inAdmin) untrack(() => net.close());
-    return () => net.close();
+    else if (network.offline) untrack(() => net.show());
   });
+  // Only when the layout goes.
+  $effect(() => () => net.close());
 
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
