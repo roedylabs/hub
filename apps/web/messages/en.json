@@ -352,6 +352,8 @@
   "login_setup_steps_label": "Sign-in steps",
   "login_submit": "Sign in",
   "login_submitting": "Signing in …",
+  "login_suspended": "Your account is suspended. Please contact {support}.",
+  "login_suspended_admin": "Your account is suspended. Please contact your administrator.",
   "login_title": "Welcome back",
   "login_to_login": "Go to sign-in",
   "login_use_app": "Use the code from your app",

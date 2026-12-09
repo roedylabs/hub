@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRAND0, ErrorView, Header, ui } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
@@ -58,6 +59,8 @@ afterEach(() => {
   session.config = null;
   session.user = null;
   session.status = 'idle';
+  // A case in German keeps its language in the shared preferences: the next one starts without them.
+  localStorage.clear();
   prefs.reset();
   ui.reset();
   sessionStorage.clear();
@@ -269,6 +272,50 @@ async function passkey(step: 'email' | 'password', answer?: { status: number; bo
   return view;
 }
 
+const SUSPENDED = { status: 422, body: { error: 'account_suspended' } };
+
+/**
+ * "Account suspended" (422 `account_suspended`): after the right password under the row "Stay signed in", after the
+ * right passkey under its button (`passkey`: the step it was used on) – on the phone and in German too, with the
+ * organization's support address or (`support` false) without one.
+ */
+async function suspended(
+  opts: { passkey?: 'email' | 'password'; phone?: boolean; german?: boolean; support?: boolean } = {},
+) {
+  const texts = { locale: opts.german ? 'de' : 'en' } as const;
+  setPhone(opts.phone ?? false);
+  prefs.set({ lang: texts.locale });
+  if (opts.passkey) stubSignIn({ autofill: false });
+  mockApi({
+    'POST auth/login': [SUSPENDED],
+    'POST auth/passkey/options': [{ body: { publicKey: { challenge: 'AAEC', userVerification: 'required' } } }],
+    'POST auth/passkey': [SUSPENDED],
+  });
+  const view = login({ kind: 'login' });
+  if (opts.support === false) session.config = { ...CONFIG, org: { ...CONFIG.org, email: null } };
+  const click = (name: string) => fireEvent.click(view.getByRole('button', { name }));
+  if (opts.passkey !== 'email') {
+    await fireEvent.input(view.getByLabelText(m.login_email_label({}, texts)), {
+      target: { value: 'max@example.com' },
+    });
+    await click(m.login_continue({}, texts));
+    await view.findByLabelText(m.login_pw_label({}, texts));
+  }
+  if (opts.passkey) {
+    await click(opts.passkey === 'email' ? m.login_pk_button({}, texts) : m.login_pk_use({}, texts));
+  } else {
+    await fireEvent.input(view.getByLabelText(m.login_pw_label({}, texts)), { target: { value: 'Safe-enough1' } });
+    await click(m.login_submit({}, texts));
+  }
+  const text =
+    opts.support === false
+      ? m.login_suspended_admin({}, texts)
+      : m.login_suspended({ support: 'support@example.com' }, texts);
+  const id = opts.passkey ? '#si-pk-msg' : '#si-form-msg';
+  await vi.waitFor(() => expect(view.container.querySelector(id)?.textContent?.trim()).toBe(text));
+  return view;
+}
+
 async function confirmEmail(state: string) {
   mockApi({ 'POST auth/email/check': [{ body: { state, email: 'new@example.com', own_session: false } }] });
   page.params = { token: 'tok' };
@@ -421,13 +468,28 @@ const CASES: Case[] = [
     'sign-in: password, locked',
     () => signIn('password', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }),
   ],
+  ['sign-in: password, account suspended', () => suspended()],
+  ['sign-in: password, account suspended (German)', () => suspended({ german: true })],
+  ['sign-in: password, account suspended (mobile)', () => suspended({ phone: true })],
+  ['sign-in: password, account suspended (mobile, German)', () => suspended({ phone: true, german: true })],
+  ['sign-in: password, account suspended, no support address', () => suspended({ support: false })],
   ['sign-in: passkey', () => passkey('email')],
   ['sign-in: passkey, unknown', () => passkey('email', { status: 422, body: { error: 'passkey_unknown' } })],
   [
     'sign-in: passkey, locked',
     () => passkey('email', { status: 429, body: { error: 'rate_limited', retry_after: 20 } }),
   ],
+  ['sign-in: passkey, account suspended', () => suspended({ passkey: 'email' })],
+  [
+    'sign-in: passkey, account suspended (mobile, German)',
+    () => suspended({ passkey: 'email', phone: true, german: true }),
+  ],
   ['sign-in: password with a passkey', () => passkey('password')],
+  ['sign-in: password, passkey of a suspended account', () => suspended({ passkey: 'password' })],
+  [
+    'sign-in: password, passkey of a suspended account (mobile, German)',
+    () => suspended({ passkey: 'password', phone: true, german: true }),
+  ],
   ['sign-in: password, passkey failed', () => passkey('password', { status: 422, body: { error: 'passkey_invalid' } })],
   ['sign-in: code', () => signIn('otp')],
   ['sign-in: code, several apps', () => signIn('otp', undefined, undefined, [PHONE, TABLET])],

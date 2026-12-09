@@ -231,7 +231,7 @@ impl Guard {
             match users::since(conn, &user.id, &self.password_changed_at)? {
                 Since::Unchanged(_) => Ok(()),
                 Since::PasswordChanged => Err(Stale::PasswordChanged),
-                Since::Inactive => Err(Stale::SessionEnded),
+                Since::Inactive | Since::Removed => Err(Stale::SessionEnded),
             },
         )
     }

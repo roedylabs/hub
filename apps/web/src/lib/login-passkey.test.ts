@@ -360,6 +360,33 @@ describe('“Sign in with a passkey”', () => {
     expect(flow.pkNoteText).toBe('Something went wrong. Please try again.');
   });
 
+  it('says after the right passkey that the account is suspended, under the button of either step', async () => {
+    stubSignIn();
+    const h = hooks();
+    const suspended = { status: 422, body: { error: 'account_suspended' } };
+    mockApi({
+      'POST auth/passkey/options': [options(), options()],
+      'POST auth/passkey': [suspended, suspended],
+    });
+    const flow = new LoginFlow(h);
+    await flow.signInWithPasskey();
+    expect(flow.pkNote).toEqual({ kind: 'suspended' });
+    expect(flow.pkNoteText).toBe('Your account is suspended. Please contact your administrator.');
+    expect(flow.pk).toBe('idle');
+    expect(flow.pkLocked).toBe(false);
+    expect(h.fail).toHaveBeenLastCalledWith('pk');
+    // The password step: the same sentence, not the password's.
+    flow.editIdent('max@example.net');
+    flow.submitEmail();
+    expect(flow.pkNoteText).toBe('');
+    await flow.signInWithPasskey();
+    expect(flow.view).toBe('login');
+    expect(flow.pkNoteText).toBe('Your account is suspended. Please contact your administrator.');
+    expect(flow.pwNoteText).toBe('');
+    expect(h.signedIn).not.toHaveBeenCalled();
+    flow.dispose();
+  });
+
   it('shows “No connection” without an answer', async () => {
     stubSignIn();
     const h = hooks();

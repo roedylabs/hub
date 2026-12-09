@@ -109,13 +109,18 @@ type LoginAnswer =
   | { status: 'totp_required'; devices?: SignInApp[] }
   | { status: 'totp_setup_required' };
 
-/** Message under the password step's row "Stay signed in": wrong (attempts left), server error, maintenance. */
-export type PwNote = { kind: 'wrong'; left: number } | { kind: 'server' } | { kind: 'maintenance' };
+/**
+ * Message under the password step's row "Stay signed in": wrong (attempts left), server error, maintenance, or that
+ * the account is suspended (422 `account_suspended`, which the server says only after the right password).
+ */
+export type PwNote =
+  { kind: 'wrong'; left: number } | { kind: 'server' } | { kind: 'maintenance' } | { kind: 'suspended' };
 /**
  * Message under the passkey's button: the passkey is not known here, it did not sign in (failed check, expired
- * challenge, suspended account), server error, maintenance.
+ * challenge), server error, maintenance, or that the account is suspended (after the right passkey).
  */
-export type PkNote = { kind: 'unknown' } | { kind: 'fail' } | { kind: 'server' } | { kind: 'maintenance' };
+export type PkNote =
+  { kind: 'unknown' } | { kind: 'fail' } | { kind: 'server' } | { kind: 'maintenance' } | { kind: 'suspended' };
 /** Message under the code boxes: wrong (attempts left), already used, server error. */
 export type CodeNote = { kind: 'bad'; left: number } | { kind: 'used' } | { kind: 'server' };
 
@@ -164,6 +169,15 @@ export function lockTime(seconds: number): string {
 export const AUTOFILL_RENEW_MS = 30_000;
 /** An autofill request the browser ended sooner than this is not started again (no loop of requests). */
 const AUTOFILL_MIN_MS = 2_000;
+
+/**
+ * "Your account is suspended": whom to contact is the organization's support address (Administration ›
+ * Organization, from the public configuration), without one "your administrator".
+ */
+function suspendedText(): string {
+  const support = session.config?.org.email;
+  return support ? m.login_suspended({ support }) : m.login_suspended_admin();
+}
 
 /** `remaining` of a 422 answer, or `null`. */
 function remainingOf(error: unknown): number | null {
@@ -314,6 +328,7 @@ export class LoginFlow {
     if (!note) return '';
     if (note.kind === 'server') return m.login_server_error();
     if (note.kind === 'maintenance') return m.login_maintenance();
+    if (note.kind === 'suspended') return suspendedText();
     return note.left === 1 ? m.login_wrong_one() : m.login_wrong({ n: note.left });
   });
 
@@ -337,6 +352,7 @@ export class LoginFlow {
     if (note.kind === 'unknown') return pw ? m.login_pk_unknown_pw({ app }) : m.login_pk_unknown({ app });
     if (note.kind === 'fail') return pw ? m.login_pk_fail_pw() : m.login_pk_fail();
     if (note.kind === 'maintenance') return m.login_maintenance();
+    if (note.kind === 'suspended') return suspendedText();
     return m.login_server_error();
   });
 
@@ -552,11 +568,15 @@ export class LoginFlow {
       if (req !== this.req) return;
       this.loading = false;
       if (isApiError(error, 422, 'invalid_credentials')) {
-        // Unknown and locked accounts too, deliberately without a difference.
+        // Unknown accounts too, and suspended ones with a wrong password, deliberately without a difference.
         const left = remainingOf(error);
         this.pw = '';
         this.pwNote = left === null ? { kind: 'server' } : { kind: 'wrong', left };
         this.hooks.fail?.('pw');
+      } else if (isApiError(error, 422, 'account_suspended')) {
+        // The password was right, the account is suspended: said in place, the input stays.
+        this.pwNote = { kind: 'suspended' };
+        this.hooks.fail?.();
       } else if (isApiError(error, 429)) {
         this.pw = '';
         this.pwLockTotal = retryAfter(error);
@@ -1103,8 +1123,8 @@ export class LoginFlow {
 
   /**
    * A passkey attempt that did not sign in: cancelled in the browser without a word (the focus on the button), an
-   * unknown or rejected passkey with its sentence under the button, 429 locks the button, maintenance and other
-   * answers like the password's. The autofill request starts again with a fresh challenge.
+   * unknown or rejected passkey and a suspended account with their sentence under the button, 429 locks the button,
+   * maintenance and other answers like the password's. The autofill request starts again with a fresh challenge.
    */
   private pkFailed(error: unknown): void {
     if (error instanceof PasskeyError && error.failure === 'cancelled') {
@@ -1114,6 +1134,10 @@ export class LoginFlow {
       this.hooks.fail?.('pk');
     } else if (isApiError(error, 422, 'passkey_unknown')) {
       this.pkNote = { kind: 'unknown' };
+      this.hooks.fail?.('pk');
+    } else if (isApiError(error, 422, 'account_suspended')) {
+      // The passkey was right, the account is suspended.
+      this.pkNote = { kind: 'suspended' };
       this.hooks.fail?.('pk');
     } else if (isApiError(error, 429)) {
       this.pkLockTotal = retryAfter(error);

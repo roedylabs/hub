@@ -47,6 +47,8 @@ afterEach(() => {
   session.config = null;
   session.user = null;
   session.status = 'idle';
+  // A case in German keeps its language in the shared preferences: the next one starts without them.
+  localStorage.clear();
   prefs.reset();
   ui.reset();
 });
@@ -247,6 +249,75 @@ describe('page sign-in, passkey', () => {
       'Signing in with the passkey didn’t work. Try again, or sign in with your password.',
     );
   });
+
+  describe('account suspended', () => {
+    const SUPPORT = { org: { ...CONFIG.org, email: 'support@example.com' } };
+    const TEXTS = {
+      en: 'Your account is suspended. Please contact support@example.com.',
+      de: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an support@example.com.',
+    };
+
+    /** The step (`email` or `password`) after the right passkey of a suspended account, in `lang`. */
+    async function suspended(step: 'email' | 'password', lang: 'en' | 'de', config: Partial<PublicConfig> = SUPPORT) {
+      prefs.set({ lang });
+      const texts = { locale: lang };
+      stubSignIn({ autofill: false });
+      mockApi({
+        'POST auth/passkey/options': [{ body: OPTIONS }],
+        'POST auth/passkey': [{ status: 422, body: { error: 'account_suspended' } }],
+      });
+      const view = show({ kind: 'login' }, config);
+      if (step === 'password') {
+        await fireEvent.input(view.getByLabelText(m.login_email_label({}, texts)), {
+          target: { value: 'max@example.net' },
+        });
+        await fireEvent.click(view.getByRole('button', { name: m.login_continue({}, texts) }));
+        await view.findByLabelText(m.login_pw_label({}, texts));
+      }
+      const name = step === 'email' ? m.login_pk_button({}, texts) : m.login_pk_use({}, texts);
+      await fireEvent.click(view.getByRole('button', { name }));
+      const msg = await shown(view, '#si-pk-msg');
+      return { view, msg, button: view.getByRole('button', { name }) };
+    }
+
+    it.each([
+      ['email', 'en'],
+      ['email', 'de'],
+      ['password', 'en'],
+      ['password', 'de'],
+    ] as const)('says so under the passkey’s button with the support address (%s step, %s)', async (step, lang) => {
+      const { view, msg, button } = await suspended(step, lang);
+      expect(msg.textContent?.trim()).toBe(TEXTS[lang]);
+      expect(msg).toHaveAttribute('role', 'alert');
+      expect(msg.querySelector('a')).toBeNull();
+      expect(msg.querySelector('.sr-only')).toBeNull();
+      // Under the button, which names the sentence and is usable again.
+      expect(button.compareDocumentPosition(msg) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(button).toHaveAttribute('aria-describedby', 'si-pk-msg');
+      expect(button).not.toHaveAttribute('aria-disabled');
+      expect(button).not.toHaveAttribute('aria-busy');
+      await vi.waitFor(() => expect(button).toHaveFocus());
+      // Not the password's sentence, and nobody is signed in.
+      expect(view.container.querySelector('#si-form-msg')).toBeNull();
+      expect(session.user).toBeNull();
+    });
+
+    it('names the administrator where no support address is set', async () => {
+      const { msg } = await suspended('email', 'en', {});
+      expect(msg.textContent?.trim()).toBe('Your account is suspended. Please contact your administrator.');
+    });
+
+    it.each(['email', 'password'] as const)('says so in the card on mobile (%s step)', async (step) => {
+      await onPhone(async () => {
+        const { view, msg, button } = await suspended(step, 'de');
+        expect(msg.textContent?.trim()).toBe(TEXTS.de);
+        expect(msg.closest('.bottom')).toBeNull();
+        expect(button.closest('.bottom')).toBeNull();
+        expect(button).toHaveAttribute('aria-describedby', 'si-pk-msg');
+        view.unmount();
+      });
+    });
+  });
 });
 
 describe('page sign-in, password', () => {
@@ -332,6 +403,91 @@ describe('page sign-in, password', () => {
     expect(view.getByRole('checkbox', { name: 'Stay signed in' })).toBeDisabled();
     expect(view.getByRole('button', { name: 'Sign in' })).toHaveAttribute('aria-disabled', 'true');
     expect(view.container.querySelector('.tile.bad')).not.toBeNull();
+  });
+
+  describe('account suspended', () => {
+    const SUSPENDED = { status: 422, body: { error: 'account_suspended' } };
+    const SUPPORT = { org: { ...CONFIG.org, email: 'support@example.com' } };
+    const TEXTS = {
+      en: {
+        support: 'Your account is suspended. Please contact support@example.com.',
+        admin: 'Your account is suspended. Please contact your administrator.',
+      },
+      de: {
+        support: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an support@example.com.',
+        admin: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an Ihre Administration.',
+      },
+    };
+
+    /** The password step after "Sign in" with the right password of a suspended account, in `lang`. */
+    async function suspended(lang: 'en' | 'de', config: Partial<PublicConfig> = {}) {
+      prefs.set({ lang });
+      const texts = { locale: lang };
+      const { calls } = mockApi({ 'POST auth/login': [SUSPENDED] });
+      const view = show({ kind: 'login' }, config);
+      await fireEvent.input(view.getByLabelText(m.login_email_label({}, texts)), {
+        target: { value: 'max@example.net' },
+      });
+      await fireEvent.click(view.getByRole('button', { name: m.login_continue({}, texts) }));
+      const pw = await view.findByLabelText(m.login_pw_label({}, texts));
+      await fireEvent.input(pw, { target: { value: 'Secure-enough1' } });
+      const submit = view.getByRole('button', { name: m.login_submit({}, texts) });
+      await fireEvent.click(submit);
+      const msg = await shown(view, '#si-form-msg');
+      return { view, pw, submit, msg, calls };
+    }
+
+    it.each(['en', 'de'] as const)(
+      'says so under "Stay signed in" with the support address, the password kept and not marked wrong (%s)',
+      async (lang) => {
+        const { view, pw, submit, msg, calls } = await suspended(lang, SUPPORT);
+        expect(calls).toHaveLength(1);
+        expect(msg.textContent?.trim()).toBe(TEXTS[lang].support);
+        expect(msg).toHaveAttribute('role', 'alert');
+        // One plain sentence: the address is part of it, no link and no still sentence beside it.
+        expect(msg.querySelector('a')).toBeNull();
+        expect(msg.querySelector('.sr-only')).toBeNull();
+        // Under the row "Stay signed in" / "Forgot password?", above the buttons.
+        const row = view.container.querySelector('.row')!;
+        expect(row.compareDocumentPosition(msg) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(msg.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        // The password was right: it stays, the field is not marked wrong and names the sentence.
+        expect(pw).toHaveValue('Secure-enough1');
+        expect(pw).toHaveAttribute('aria-invalid', 'false');
+        expect(pw).toHaveAttribute('aria-describedby', 'si-form-msg si-pw-kbd');
+        expect(view.container.querySelector('#si-pw-err')).toBeNull();
+        // Nothing is locked: the key tile, the field and "Sign in" as before.
+        expect(pw).toBeEnabled();
+        expect(submit).toHaveAttribute('aria-disabled', 'false');
+        expect(submit).not.toHaveAttribute('aria-busy', 'true');
+        expect(view.container.querySelector('.tile.bad')).toBeNull();
+        expect(session.user).toBeNull();
+        // Editing the password takes the sentence away.
+        await fireEvent.input(pw, { target: { value: 'Secure-enough12' } });
+        expect(view.container.querySelector('#si-form-msg')).toBeNull();
+        expect(pw).toHaveAttribute('aria-describedby', 'si-pw-kbd');
+      },
+    );
+
+    it.each(['en', 'de'] as const)('names the administrator where no support address is set (%s)', async (lang) => {
+      const { msg } = await suspended(lang);
+      expect(msg.textContent?.trim()).toBe(TEXTS[lang].admin);
+    });
+
+    it.each(['en', 'de'] as const)('says so in the card on mobile, "Sign in" in the bottom bar (%s)', async (lang) => {
+      await onPhone(async () => {
+        const { view, pw, submit, msg } = await suspended(lang, SUPPORT);
+        expect(msg.textContent?.trim()).toBe(TEXTS[lang].support);
+        expect(msg).toHaveAttribute('role', 'alert');
+        expect(msg.closest('.bottom')).toBeNull();
+        expect(msg.closest('form')).not.toBeNull();
+        expect(submit.closest('.bottom')).not.toBeNull();
+        expect(submit).toHaveAttribute('aria-disabled', 'false');
+        expect(pw).toHaveValue('Secure-enough1');
+        expect(pw).toHaveAttribute('aria-invalid', 'false');
+        view.unmount();
+      });
+    });
   });
 
   it('says in place that only administrators sign in during maintenance, other errors as "Something went wrong"', async () => {

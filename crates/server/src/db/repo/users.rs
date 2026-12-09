@@ -199,8 +199,10 @@ pub enum Since {
     Unchanged(Profile),
     /// The password was changed in the meantime.
     PasswordChanged,
-    /// Locked or deleted.
+    /// Suspended.
     Inactive,
+    /// Deleted.
+    Removed,
 }
 
 /// Whether the password is unchanged since `checked_at` (`password_changed_at`
@@ -211,7 +213,7 @@ pub fn since(conn: &Connection, id: &str, checked_at: &str) -> rusqlite::Result<
         Some(c) if !c.active => Since::Inactive,
         Some(c) if c.password_changed_at == checked_at => Since::Unchanged(c.user),
         Some(_) => Since::PasswordChanged,
-        None => Since::Inactive,
+        None => Since::Removed,
     })
 }
 
@@ -544,7 +546,7 @@ pub(crate) mod tests {
         ));
         assert!(matches!(
             since(&conn, "missing", changed).unwrap(),
-            Since::Inactive
+            Since::Removed
         ));
     }
 

@@ -19,7 +19,8 @@
 //!   count for it: `status: totp_setup_required` as after the password.
 //!   Errors: `passkey_unknown` (the passkey is not
 //!   registered here, perhaps removed), `passkey_invalid` (the answer does
-//!   not check out, its challenge expired, or the account is suspended).
+//!   not check out or its challenge expired), `account_suspended` (the
+//!   passkey is right, the account suspended).
 //! - An account the organization requires multi-factor for
 //!   (`auth::policy`) without an authenticator app gets `status:
 //!   totp_setup_required` instead, with a setup step in the same cookie
@@ -47,10 +48,15 @@
 //!   out).
 //!
 //! Errors are domain errors (422), never 401: `invalid_credentials` (wrong
-//! password, unknown or locked account – the same answer, so it reveals
-//! nothing), `invalid_code`, `code_used` (code already used, does not count
-//! towards the limit) and `login_expired` (intermediate step expired or no
-//! longer valid, enter the password again); limits as 429 `rate_limited`.
+//! password or unknown account – the same answer, also for a suspended
+//! account with a wrong password, so it reveals neither whether an account
+//! exists nor whether it is suspended), `account_suspended` (the password or
+//! the passkey was right, but the account is suspended: said only then, so
+//! nobody learns it without the first factor; before the code is asked for,
+//! without a session, and it uses up no attempt), `invalid_code`, `code_used`
+//! (code already used, does not count towards the limit) and `login_expired`
+//! (intermediate step expired or no longer valid, enter the password again);
+//! limits as 429 `rate_limited`.
 //! `invalid_credentials`, `invalid_code` and `code_used` carry `remaining`,
 //! the attempts left before the lock ("4 attempts left"); the last wrong one
 //! answers 429 at once, like the lock itself, with the longest wait of the
@@ -210,6 +216,12 @@ fn login_expired() -> ApiError {
     rejected("login_expired")
 }
 
+/// The first factor was right, but the account is suspended. Never the
+/// answer to a wrong password or an unknown account ([`wrong_credentials`]).
+fn account_suspended() -> ApiError {
+    rejected("account_suspended")
+}
+
 /// The setup step's key is missing: create one first.
 fn totp_required() -> ApiError {
     rejected("totp_required")
@@ -278,9 +290,10 @@ pub fn end_own_session(conn: &Connection, user: &AuthUser, ip: ClientIp) -> rusq
     Ok(true)
 }
 
-/// Failed sign-in to a known account (`reason`: `password`, `locked`,
-/// `totp`, `recovery`). Unknown input is not logged – it could contain a
-/// mistyped password.
+/// Failed sign-in to a known account (`reason`: `password`, `locked` – the
+/// right password or passkey of a suspended account –, `totp`, `recovery`,
+/// `passkey`). Unknown input is not logged – it could contain a mistyped
+/// password.
 fn failed(
     state: &AppState,
     profile: &Profile,
@@ -299,6 +312,14 @@ fn failed(
                 .and_then(|value| value.to_str().ok()),
         )
         .details(json!({ "reason": reason }))
+}
+
+/// The first factor of a suspended account was right: `account_suspended`,
+/// logged as `auth.login_failed` with the reason `locked`.
+fn suspended(state: &AppState, profile: &Profile, ip: ClientIp, headers: &HeaderMap) -> ApiError {
+    record_later(state, failed(state, profile, ip, headers, "locked"));
+    tracing::info!(ip = %ip.0, user = %profile.id, "sign-in of a suspended account rejected");
+    account_suspended()
 }
 
 /// Writes an entry in the background. The response does not wait for it:
@@ -366,8 +387,10 @@ impl Method {
 /// `checked_at` is `password_changed_at` at the time the password was
 /// checked: if the password has changed since, the check applied to the old
 /// state – then no session ([`Started::Expired`]), otherwise a sign-in with
-/// the old password would survive the change. An account locked in the
-/// meantime gets the same answer as a wrong password ([`Started::Locked`]).
+/// the old password would survive the change. An account suspended in the
+/// meantime gets no session either and is told so ([`Started::Locked`]), one
+/// deleted in the meantime the same answer as a wrong password
+/// ([`Started::Removed`]).
 /// A password alone signs in only without an authenticator app (otherwise
 /// [`Started::Code`]) and only if the organization does not require one for
 /// the account (otherwise [`Started::Setup`]), a code or recovery code only
@@ -407,6 +430,7 @@ fn start_session(
         Since::Unchanged(profile) => profile,
         Since::PasswordChanged => return Ok(Started::Expired),
         Since::Inactive => return Ok(Started::Locked),
+        Since::Removed => return Ok(Started::Removed),
     };
     // Maintenance mode: only administrators sign in, before the second
     // factor is asked for.
@@ -570,7 +594,10 @@ enum Started {
     /// The setup step's key is gone (replaced by a newer one).
     NoKey,
     Expired,
+    /// The account was suspended since its password or passkey was checked.
     Locked,
+    /// The account was deleted since then.
+    Removed,
     /// Maintenance mode is on, and the account is no administrator's.
     Maintenance,
 }
@@ -663,7 +690,8 @@ async fn sign_in(
         (Started::InvalidCode, _) => Err(invalid_code()),
         (Started::NoKey, _) => Err(totp_required()),
         (Started::Code(_) | Started::Setup, None) | (Started::Expired, _) => Err(login_expired()),
-        (Started::Locked, _) => Err(rejected("invalid_credentials")),
+        (Started::Locked, _) => Err(account_suspended()),
+        (Started::Removed, _) => Err(rejected("invalid_credentials")),
         (Started::Maintenance, _) => {
             Err(state.instance.maintenance().error(jiff::Timestamp::now()))
         }
@@ -759,27 +787,34 @@ async fn login(
             found.as_ref().map(|c| c.password_hash.as_str()),
         )
         .await?;
+    // A suspended account with a wrong password takes this way too: the
+    // same answer, counted and logged like any known account's, so it tells
+    // nothing about the account.
     let credentials = match found {
-        Some(credentials) if matches && credentials.active => credentials,
+        Some(credentials) if matches => credentials,
         other => {
             ip_attempt.count();
             account_attempt.count();
             if let Some(credentials) = other {
-                let reason = if matches { "locked" } else { "password" };
                 record_later(
                     &state,
-                    failed(&state, &credentials.user, ip, &headers, reason),
+                    failed(&state, &credentials.user, ip, &headers, "password"),
                 );
             }
             tracing::info!(ip = %ip.0, "sign-in rejected");
             return Err(wrong_credentials(&state, ip, key));
         }
     };
-    // The hash ran: the success counts, even if the code or an outdated
-    // state follows, and also beyond the limit when several were checked at
-    // once.
+    // The hash ran: the success counts, even if the code, an outdated state
+    // or a suspended account follows, and also beyond the limit when several
+    // were checked at once.
     state.limiter.charge(&LOGIN_SUCCESS, key);
     drop((ip_attempt, account_attempt));
+    // The password was right, so the account's owner may know: said before
+    // the code is asked for. No wrong attempt, hence none counted.
+    if !credentials.active {
+        return Err(suspended(&state, &credentials.user, ip, &headers));
+    }
     rehash_if_outdated(&state, &credentials, &body.password);
 
     let Credentials {
@@ -799,7 +834,7 @@ async fn login(
         None,
     )
     .await
-    // Locked in the meantime: the same answer as a wrong password.
+    // Deleted in the meantime: the same answer as a wrong password.
     .map_err(|error| {
         if error.is_rejected("invalid_credentials") {
             wrong_credentials(&state, ip, login_key(&login))
@@ -867,7 +902,8 @@ fn passkey_unknown() -> ApiError {
 /// "Sign in with a passkey", second step: the browser's answer. A passkey
 /// that is not registered (any more) and a failed check count towards
 /// [`LOGIN_IP`]; a failed check of a known passkey is logged
-/// (`auth.login_failed`, reason `passkey`).
+/// (`auth.login_failed`, reason `passkey`). The right passkey of a suspended
+/// account answers `account_suspended` ([`suspended`]).
 async fn passkey_step(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -904,23 +940,21 @@ async fn passkey_step(
         alg: passkey.alg,
         sign_count: passkey.sign_count,
     };
-    let checked = assertion.check(&state.relying_party, &passkey.user_id, &stored);
-    let reason = match checked {
-        Ok(_) if !credentials.active => Some("locked"),
-        Ok(_) => None,
-        Err(_) => Some("passkey"),
-    };
-    if let Some(reason) = reason {
+    let Ok(sign_count) = assertion.check(&state.relying_party, &passkey.user_id, &stored) else {
         ip_attempt.count();
         record_later(
             &state,
-            failed(&state, &credentials.user, ip, &headers, reason),
+            failed(&state, &credentials.user, ip, &headers, "passkey"),
         );
         tracing::info!(ip = %ip.0, "sign-in with a passkey rejected");
         return Err(super::passkeys::passkey_invalid());
-    }
+    };
     drop(ip_attempt);
-    let sign_count = checked.unwrap_or_default();
+    // The passkey was right, so its owner may know. No wrong attempt, hence
+    // none counted.
+    if !credentials.active {
+        return Err(suspended(&state, &credentials.user, ip, &headers));
+    }
     let signed = sign_in(
         &state,
         passkey.user_id,
@@ -937,7 +971,8 @@ async fn passkey_step(
         None,
     )
     .await
-    // Locked, password changed or a concurrent sign-in in the meantime.
+    // Deleted, password changed or a concurrent sign-in in the meantime. An
+    // account suspended in the meantime is told so, as above.
     .map_err(|error| {
         if error.is_rejected("invalid_credentials") || error.is_rejected("login_expired") {
             super::passkeys::passkey_invalid()
@@ -1039,7 +1074,16 @@ async fn complete(
         method,
         Some(ticket),
     )
-    .await?;
+    .await
+    // Suspended after the code was checked: like an account suspended before
+    // it ([`claim`]), back to the password, whose answer says so.
+    .map_err(|error| {
+        if error.is_rejected("account_suspended") {
+            login_expired()
+        } else {
+            error
+        }
+    })?;
     // With a confirmed code there is no further step.
     let SignedIn::Done(user, cookie, codes) = signed else {
         return Err(login_expired());
@@ -1503,13 +1547,18 @@ mod tests {
             start(&mut conn, &id, &old, None, &Method::Password),
             Started::Expired
         ));
-        // Locked in the meantime: the same answer as a wrong password.
+        // Suspended in the meantime: no session.
         let now = checked_at(&conn, &id);
         conn.execute("UPDATE users SET status = 'locked' WHERE id = ?1", [&id])
             .unwrap();
         assert!(matches!(
             start(&mut conn, &id, &now, None, &Method::Password),
             Started::Locked
+        ));
+        // Deleted in the meantime: the same answer as a wrong password.
+        assert!(matches!(
+            start(&mut conn, "missing", &now, None, &Method::Password),
+            Started::Removed
         ));
         assert_eq!(count(&conn, "sessions"), 0);
         assert_eq!(count(&conn, "audit_log"), 0);
