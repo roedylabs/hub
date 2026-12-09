@@ -247,9 +247,11 @@ messages, also for the request and save locks). The invitation follows the
 canvas page "Invitation" in the setup's six steps and frame (the invitation
 with who invited, address, role and expiry; the account with the name only –
 the address comes from the invitation; password; multi-factor authentication,
-mandatory for every invited account, confirmed with `invites/:token/totp/verify`;
-recovery codes; review with "Activate account", which creates the account with
-`invites/:token/accept`; no done screen) and, on the sign-in's frame,
+confirmed with `invites/:token/totp/verify`; recovery codes; review with
+"Activate account", which creates the account with `invites/:token/accept`; no
+done screen; where the organization's requirement does not cover the invited
+role, step 4 offers "Set up later", which leaves out steps 4 and 5, and the
+review says "Later under Settings › Security") and, on the sign-in's frame,
 "Invitation expired" / "Request sent", "Invitation invalid" and "Invitation not
 loaded". The home page follows the canvas page "Startseite": the shell's
 header for every signed-in page – brand, the search across apps in the middle,
@@ -1606,7 +1608,7 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 | Setup (`einrichtung-1` … `-6`) | Built from the canvas; the texts match but for one wording. | 17.4 |
 | Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas, the state "Account suspended" included (17.1). Open: every other state against its board. | 17.3 |
 | Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). | 14.4, 17.3 |
-| Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas. Missing: multi-factor authentication only where the organization requires it ("Set up later"; today every invitation must set it up), the answer "Without system email". | 14.4, 17.2, 17.4 |
+| Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.4 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
 | Settings (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
 | Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | Functions and API are nearly complete, and nearly every state has a test, and the settings' frame is around them (15.1) – but every page has the old look inside it. Missing altogether: a person's page (`/admin/users/[id]`; today the row expands), the password link by an administrator (no route), several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
@@ -2251,7 +2253,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `scripts/a11y/audit.mjs`, a line beside `login maintenance`). Left to
        17.3: the Chromium scenarios of the passkey's sentence and every
        other state of the boards.
-    2. [ ] **Multi-factor in the invitation only where required** – server:
+    2. [x] **Multi-factor in the invitation only where required** – server:
        the invitation's answer says whether the organization's requirement
        covers the invited role, and accepting creates the account without
        an authenticator app where it does not. Web (`einladung-4`, tweak
@@ -2260,6 +2262,43 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        Reverses "mandatory for every invited account" (§ 5).
        *Tests:* the handlers' for both policies and both roles, the wizard's
        tests for both ways. *Files:* about 12–16.
+       Done: `GET invites/:token` says `mfa_required`: whether the
+       organization's requirement (Administration › Organization › Security,
+       `auth::policy`) covers the invited role as of now. `POST
+       invites/:token/accept` takes the confirmed key as before or no key at
+       all; without one only where the requirement does not cover the role,
+       checked again in the transaction against the role and the requirement
+       as of then (otherwise 422 `totp_required`, as for a key that is no
+       longer the confirmed one), and the account then has neither an
+       authenticator app nor recovery codes. A key confirmed although none is
+       required counts as before. Either way the first session is a full one
+       (`sessions::codes_pending` stays the sign-in's); the requirement
+       applies from the next sign-in, which follows `anmelden-pflicht-*`.
+       Maintenance mode is unchanged, and `users.invite_accept` in the audit
+       log says `mfa`. Web: where `mfa_required` is false, step 4 shows "Set
+       up later" under the code field (`WizardFlow.canSkipMfa`, only the
+       invitation's; the setup and the sign-in's required setup keep the app
+       mandatory). It leads to the review, whose app row says "Not set up"
+       with "Later under Settings › Security" and "Change" to step 4, without
+       the recovery codes' row; "Back" there leads to step 4 with the key
+       still ready, and a code confirmed after all takes "Set up later" back.
+       The step bar, the counter ("Step 6 of 6") and the overview (steps 1–5
+       ticked) stay as on the way with the app, as on the boards. Not drawn:
+       an organization that requires the app between loading and "Activate
+       account" – the page returns to step 4 with a new key and without "Set
+       up later", without a message (as for a key replaced in another tab).
+       Nothing was asked: everything the boards draw is built as drawn.
+       Tests: the handlers' for every requirement and both roles (with and
+       without a key, the session, the account's apps and codes, the audit
+       log), a requirement or role changed after loading, maintenance and the
+       next sign-in under the requirement; the flow's and the page's for both
+       ways, in English and German; `a11y.test.ts` (step 4 with "Set up
+       later", the review after it); two Chromium scenarios (`invitation step
+       4 optional`, `invitation step 6 set up later`). The end-to-end run's
+       member leaves the app for later, so the next test's account is really
+       one without an app (no reset of its second factor first); the way with
+       the app stays with the server's and the page's tests.
+       `docs/app-contract.md` is not affected.
     3. [ ] **Sign-in and password reset, state by state** – `Main` (Normal,
        Empty, Invalid email, Passkey autofill, Waiting for passkey, Passkey
        not recognized, Passkey failed, No passkey support, Maintenance,

@@ -88,13 +88,15 @@ const login = (route: LoginRoute, url = 'http://localhost/login') => {
 
 /**
  * The invitation at `step` (its steps, or a page beside them); `routes` replace answers (the key, the acceptance,
- * the request).
+ * the request). `later`: the organization does not require the app for the role, so step 4 offers "Set up later",
+ * taken on the way to steps 6 and `done`.
  */
 async function invite(
   step: 'loading' | 1 | 2 | 3 | 4 | 5 | 6 | 'done' | 'expired' | 'invalid' | 'failed',
   routes: Record<string, Answer[]> = {},
+  { later = false } = {},
 ) {
-  const info = { ...INVITE, expired: step === 'expired' };
+  const info = { ...INVITE, expired: step === 'expired', mfa_required: !later };
   mockApi({
     ...inviteRoutes('tok', info),
     'GET invites/tok':
@@ -119,7 +121,7 @@ async function invite(
     await view.findByText('Alex Example');
     return view;
   }
-  await throughInvite(step);
+  await throughInvite(step, { later });
   return view;
 }
 
@@ -642,6 +644,7 @@ const CASES: Case[] = [
   ],
   ['invitation: password', () => invite(3)],
   ['invitation: authenticator app', () => invite(4)],
+  ['invitation: authenticator app, optional', () => invite(4, {}, { later: true })],
   [
     'invitation: key locked',
     async () => {
@@ -655,6 +658,7 @@ const CASES: Case[] = [
   ],
   ['invitation: recovery codes', () => invite(5)],
   ['invitation: review', () => invite(6)],
+  ['invitation: review, set up later', () => invite(6, {}, { later: true })],
   [
     'invitation: maintenance',
     async () => {

@@ -16,7 +16,10 @@ const INFO: InviteInfo = {
   inviter: 'Alex Example',
   expires_at: '2026-12-03T10:00:00.000Z',
   expired: false,
+  mfa_required: true,
 };
+/** An invitation whose role the organization's requirement does not cover: step 4 offers "Set up later". */
+const OPTIONAL: InviteInfo = { ...INFO, mfa_required: false };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const ENROLL = { secret: SECRET, uri: `otpauth://totp/Hub:jordan.hale%40example.com?secret=${SECRET}` };
 const CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i).padStart(2, '2')}`);
@@ -70,8 +73,8 @@ async function opened(routes: Parameters<typeof mockApi>[0] = {}, info: InviteIn
 }
 
 /** On step 4 with name and password; the key is there. */
-async function atMfa(routes: Parameters<typeof mockApi>[0] = {}) {
-  const ctx = await opened({ [totp]: [{ body: ENROLL }], ...routes });
+async function atMfa(routes: Parameters<typeof mockApi>[0] = {}, info: InviteInfo = INFO) {
+  const ctx = await opened({ [totp]: [{ body: ENROLL }], ...routes }, info);
   ctx.flow.accept();
   ctx.flow.submitName();
   ctx.flow.edit('pw', 'Safe-enough1');
@@ -82,8 +85,8 @@ async function atMfa(routes: Parameters<typeof mockApi>[0] = {}) {
 }
 
 /** On step 6: the key confirmed under "iPhone", the codes saved. */
-async function atReview(routes: Parameters<typeof mockApi>[0] = {}) {
-  const ctx = await atMfa({ [verify]: [{ body: { recovery_codes: CODES, key: 'K1' } }], ...routes });
+async function atReview(routes: Parameters<typeof mockApi>[0] = {}, info: InviteInfo = INFO) {
+  const ctx = await atMfa({ [verify]: [{ body: { recovery_codes: CODES, key: 'K1' } }], ...routes }, info);
   ctx.flow.edit('app', 'iPhone');
   ctx.flow.editOtp('123456');
   await vi.waitFor(() => expect(ctx.flow.step).toBe(5));
@@ -318,6 +321,110 @@ describe('Step 4: the key', () => {
     flow.edit('pw2', 'Safe-enough1');
     flow.submitPw();
     await vi.waitFor(() => expect(flow.status).toBe('invalid'));
+  });
+});
+
+describe('Step 4: set up later', () => {
+  it('is offered only where the organization does not require multi-factor for the role', async () => {
+    const required = await atMfa();
+    expect(required.flow.canSkipMfa).toBe(false);
+    required.flow.skipMfa();
+    expect([required.flow.step, required.flow.mfaLater]).toEqual([4, false]);
+
+    const { flow, h } = await atMfa({}, OPTIONAL);
+    expect(flow.canSkipMfa).toBe(true);
+    flow.skipMfa();
+    expect([flow.step, flow.mfaSkipped]).toEqual([6, true]);
+    expect(h.entered).toHaveBeenLastCalledWith(6, 'heading');
+  });
+
+  it('leaves out steps 4 and 5: the review says so, its Back leads to step 4', async () => {
+    const { flow } = await atMfa({}, OPTIONAL);
+    flow.skipMfa();
+    expect(flow.review.map((r) => [r.key, r.step, r.value, r.sub])).toEqual([
+      ['inviter', null, 'Alex Example', 'Example Org'],
+      ['name', 2, 'Jordan Hale', undefined],
+      ['email', null, INFO.email, undefined],
+      ['pw', 3, MASKED_PW, undefined],
+      ['app', 4, 'Not set up', 'Later under Settings › Security'],
+    ]);
+    flow.back();
+    expect(flow.step).toBe(4);
+    // The key stays: the same QR code without a new request.
+    expect(flow.keyStatus).toBe('ready');
+  });
+
+  it('is taken back by a confirmed code: the review with the app and its codes', async () => {
+    const { flow } = await atMfa({ [verify]: [{ body: { recovery_codes: CODES, key: 'K1' } }] }, OPTIONAL);
+    flow.skipMfa();
+    flow.revisit(4);
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    await vi.waitFor(() => expect(flow.step).toBe(5));
+    expect(flow.mfaLater).toBe(false);
+    flow.toggleSaved();
+    flow.submitCodes();
+    expect(flow.review.map((r) => [r.key, r.value])).toEqual([
+      ['inviter', 'Alex Example'],
+      ['name', 'Jordan Hale'],
+      ['email', INFO.email],
+      ['pw', MASKED_PW],
+      ['app', 'iPhone'],
+      ['codes', '10 codes saved'],
+    ]);
+    flow.back();
+    expect(flow.step).toBe(5);
+  });
+
+  it('is locked while a code is checked', async () => {
+    const { flow } = await atMfa({ [verify]: [() => new Promise(() => {})] }, OPTIONAL);
+    flow.edit('app', 'iPhone');
+    flow.editOtp('123456');
+    expect(flow.loading).toBe(true);
+    flow.skipMfa();
+    expect([flow.step, flow.mfaLater]).toEqual([4, false]);
+  });
+
+  it('activates the account without a key', async () => {
+    const { flow, h, calls } = await atMfa({ [accept]: [{ status: 201, body: { user: USER } }] }, OPTIONAL);
+    flow.skipMfa();
+    await flow.finish();
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: `invites/${TOKEN}/accept` });
+    expect(calls.at(-1)?.body).toEqual({ name: 'Jordan Hale', password: 'Safe-enough1' });
+    expect(h.signedIn).toHaveBeenCalled();
+  });
+
+  it('activates with the confirmed key where the app was set up although it was not required', async () => {
+    const { flow, calls } = await atReview({ [accept]: [{ status: 201, body: { user: USER } }] }, OPTIONAL);
+    expect([flow.canSkipMfa, flow.mfaSkipped]).toEqual([true, false]);
+    await flow.finish();
+    expect(calls.at(-1)?.body).toEqual({ name: 'Jordan Hale', password: 'Safe-enough1', key: 'K1' });
+  });
+
+  it('leads back to step 4 without "Set up later" once the organization requires the app', async () => {
+    const { flow, calls } = await atMfa(
+      {
+        [accept]: [{ status: 422, body: { error: 'totp_required' } }],
+        [totp]: [{ body: ENROLL }, { body: { ...ENROLL, secret: 'C'.repeat(32) } }],
+      },
+      OPTIONAL,
+    );
+    flow.skipMfa();
+    await flow.finish();
+    expect([flow.step, flow.loading, flow.canSkipMfa, flow.mfaLater]).toEqual([4, false, false, false]);
+    expect(flow.info?.mfa_required).toBe(true);
+    await vi.waitFor(() => expect(flow.keyNow?.secret).toBe('C'.repeat(32)));
+    expect(calls.filter((c) => c.path.endsWith('/totp'))).toHaveLength(2);
+    // "Set up later" is gone: only the app's way is left.
+    flow.skipMfa();
+    expect(flow.step).toBe(4);
+  });
+
+  it('starts over with a new link', async () => {
+    const { flow } = await atMfa({ [show]: [{ body: OPTIONAL }, { body: OPTIONAL }] }, OPTIONAL);
+    flow.skipMfa();
+    await flow.open(TOKEN);
+    expect([flow.step, flow.mfaLater]).toEqual([1, false]);
   });
 });
 

@@ -10,7 +10,10 @@ import type { InviteInfo } from '#lib/invite.svelte.ts';
 export const INVITE_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 export const INVITE_CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i + 2)}A`);
 
-/** An invitation for `email` from Alex Example. */
+/**
+ * An invitation for `email` from Alex Example; the organization requires multi-factor authentication for its role
+ * (`mfa_required: false` offers "Set up later").
+ */
 export function inviteInfo(email = 'jordan@example.com', more: Partial<InviteInfo> = {}): InviteInfo {
   return {
     email,
@@ -19,6 +22,7 @@ export function inviteInfo(email = 'jordan@example.com', more: Partial<InviteInf
     inviter: 'Alex Example',
     expires_at: '2026-12-03T10:00:00Z',
     expired: false,
+    mfa_required: true,
     ...more,
   };
 }
@@ -55,9 +59,10 @@ async function type(label: string | RegExp, value: string) {
 
 /**
  * From the loaded invitation through the steps up to `until` (2 account, 3 password, 4 multi-factor with the key
- * there, 5 recovery codes, 6 review; `done` presses "Activate account" too).
+ * there, 5 recovery codes, 6 review; `done` presses "Activate account" too). `later`: "Set up later" on step 4 (an
+ * invitation with `mfa_required: false`) leads straight to the review.
  */
-export async function throughInvite(until: 2 | 3 | 4 | 5 | 6 | 'done'): Promise<void> {
+export async function throughInvite(until: 2 | 3 | 4 | 5 | 6 | 'done', { later = false } = {}): Promise<void> {
   const at = (n: number) => until === 'done' || until >= n;
   await vi.waitFor(() =>
     expect(screen.getByRole('button', { name: 'Accept invitation' })).toHaveAttribute('aria-disabled', 'false'),
@@ -73,6 +78,12 @@ export async function throughInvite(until: 2 | 3 | 4 | 5 | 6 | 'done'): Promise<
   await click('Continue');
   await vi.waitFor(() => expect(screen.getByLabelText('Verification code')).toBeEnabled());
   if (!at(5)) return;
+  if (later) {
+    await click('Set up later');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
+    if (until === 'done') await click('Activate account');
+    return;
+  }
   await type('Name', 'iPhone');
   await type('Verification code', '123456');
   await vi.waitFor(() => expect(heading()).toHaveTextContent('Recovery codes'));

@@ -2,9 +2,10 @@
 // redirects with HSTS → setup with the mandatory authenticator app → sign-in
 // with password and code → pairing the example app from Administration › Apps
 // → its tile on the home page opens it through the gateway with the identity
-// → SSE and WebSocket through the browser → a user without access gets the
-// 403 page → the organization requires multi-factor, an account without an
-// app sets one up at sign-in → switching the example off (503 page) and on
+// → SSE and WebSocket through the browser → an invitation that leaves the
+// authenticator app for later, a user without access gets the 403 page → the
+// organization requires multi-factor, that account without an app sets one up
+// at sign-in → switching the example off (503 page) and on
 // again → every page state in desktop and mobile, light and dark → adding a
 // passkey with Chromium's virtual authenticator, signing in with it (button,
 // fresh sign-in, autofill) and removing it → sign-out closes the streams and
@@ -512,7 +513,9 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   expect(link).toMatch(new RegExp(`^${env.url}/invite/`));
   member.link = link;
 
-  // The invitation on a phone, in the setup's six steps; every account gets an authenticator app.
+  // The invitation on a phone, in the setup's steps. The organization requires no multi-factor authentication yet
+  // (the server's default), so the member leaves the authenticator app for later and steps 4 and 5 are left out (the
+  // way with the app: `crates/server/tests/mail.rs`, the page's tests).
   const context = await newContext(browser, { view: 'mobile', theme: 'light' });
   const page = await newPage(context);
   await page.goto(link);
@@ -531,17 +534,15 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   await button(page, 'Continue').click();
 
   await state(page, MFA, 'invitation authenticator app');
+  // The key is there all the same, should the member set the app up after all.
   const key = (await page.locator('.key-value').innerText()).replace(/\s/g, '');
   expect(key).toMatch(/^[A-Z2-7]{16,}$/);
-  await page.locator('#su-app').fill('Sam phone');
-  await page.locator('#su-otp').fill(totp(key));
-
-  await state(page, 'Recovery codes', 'invitation recovery codes');
-  await page.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }).click();
-  await button(page, 'Continue').click();
+  await button(page, 'Set up later').click();
 
   await state(page, 'All set?', 'invitation review');
-  await expect(page.getByRole('list', { name: 'Your details' })).toContainText('Sam phone');
+  const details = page.getByRole('list', { name: 'Your details' });
+  await expect(details).toContainText('Not set up');
+  await expect(details).toContainText('Later under Settings › Security');
   await button(page, 'Activate account').click();
 
   // Signed in right away without apps; the example answers with the hub's 403 page.
@@ -557,21 +558,12 @@ test('a user without access gets the 403 page', async ({ browser }) => {
 test('the organization requires multi-factor: an account without an app sets one up at sign-in', async ({
   browser,
 }) => {
-  // The administrator resets the member's second factor and requires multi-factor for everyone.
+  // The administrator requires multi-factor for everyone; the member left the app for later with the invitation.
   const adminPage = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
   await adminPage.goto('/admin/organization');
   await state(adminPage, 'Organization');
-  const reset = await adminPage.evaluate(async (email) => {
-    const headers = { 'X-Requested-With': 'fetch' };
-    const list = (await (await fetch('/api/v1/users', { headers })).json()) as {
-      users: { id: string; email: string }[];
-    };
-    const id = list.users.find((u) => u.email === email)?.id ?? '';
-    return (await fetch(`/api/v1/users/${id}/reset-mfa`, { method: 'POST', headers })).status;
-  }, member.email);
-  expect(reset).toBe(200);
   const required = adminPage.getByRole('radiogroup', { name: 'Multi-factor authentication' });
   await required.getByRole('radio', { name: 'Everyone' }).click();
   await expect(adminPage.getByText('Changes saved')).toBeVisible();
@@ -618,7 +610,7 @@ test('the organization requires multi-factor: an account without an app sets one
     return [reply.status, ((await reply.json()) as { error: string }).error];
   });
   expect(unconfirmed).toEqual([401, 'codes_unconfirmed']);
-  // Set up anew (the administrator resets the second factor once more); this time Continue confirms the codes.
+  // Set up anew (the administrator resets the second factor); this time Continue confirms the codes.
   const again = await adminPage.evaluate(async (email) => {
     const headers = { 'X-Requested-With': 'fetch' };
     const list = (await (await fetch('/api/v1/users', { headers })).json()) as {

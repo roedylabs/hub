@@ -5,7 +5,9 @@
 //! An account it covers without an authenticator app sets one up at its
 //! next sign-in before it gets a session (`api::auth`, setup step), and it
 //! cannot remove its last app (`api::mfa`, 409 `mfa_required`). Sessions
-//! that exist when it is switched on stay.
+//! that exist when it is switched on stay. An invitation for a role it
+//! covers is accepted with an app only; one it does not cover may leave the
+//! app for later (`api::invites`, "Set up later").
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};

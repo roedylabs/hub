@@ -7,7 +7,9 @@
  * their answers. The step components of `#lib/components/setup/` show either
  * flow; the texts that differ come from the flow's `copy`. The sign-in's
  * required setup (`#lib/mfa-setup.svelte.ts`) uses steps 4 and 5 alone, in
- * its own count of three (`total`, `shown`).
+ * its own count of three (`total`, `shown`). Only the invitation may leave
+ * steps 4 and 5 out ("Set up later", `canSkipMfa`); in the setup and the
+ * sign-in's required setup the authenticator app is mandatory.
  *
  * Session of this browser tab (`TabSession`): what was typed that may stay
  * (names, address); passwords, keys and recovery codes live in memory only.
@@ -68,7 +70,7 @@ export interface ReviewRow {
   ini: string;
   label: string;
   value: string;
-  /** A second, quieter line (the invitation's organisation). */
+  /** A second, quieter line (the invitation's organisation; where to add an app left for later). */
   sub?: string | undefined;
   /** Monospace like its field (the setup token). */
   mono: boolean;
@@ -267,6 +269,11 @@ export abstract class WizardFlow {
   codes = $state<string[]>([]);
   /** Name of the confirmed key, if the server gives one (the invitation's `accept` names the key whose codes were saved). */
   confirmedKey: string | null = null;
+  /**
+   * "Set up later" was chosen on step 4 (`skipMfa`); confirming a code there takes it back. It counts only while the
+   * flow offers it (`mfaSkipped`).
+   */
+  mfaLater = $state(false);
 
   // Step 5 (memory only, like the codes)
   /** "I’ve saved the codes in a safe place" is ticked; it belongs to `codes` and goes with them. */
@@ -319,7 +326,21 @@ export abstract class WizardFlow {
   /** Where the focus goes when `step` opens. */
   abstract focusOf(step: Step): Focus;
 
+  /**
+   * Step 4 offers "Set up later": the authenticator app is not required here (the invitation, where the organization
+   * does not require multi-factor authentication for the role). The setup and the sign-in's required setup never do.
+   */
+  get canSkipMfa(): boolean {
+    return false;
+  }
+
   // ---- Derivations ----
+
+  /**
+   * Steps 4 and 5 are left out: "Set up later" was chosen where it is offered. The review says the app is not set up
+   * and has no row for the recovery codes, its Back leads to step 4, and the last step goes without the codes.
+   */
+  mfaSkipped = $derived(this.mfaLater && this.canSkipMfa);
 
   /** The key for what it is needed for now, if there is one. */
   keyNow = $derived(this.key && this.key.owner === this.keyFor() ? this.key : null);
@@ -389,9 +410,10 @@ export abstract class WizardFlow {
     this.hooks.entered?.(this.step, this.focusOf(this.step));
   }
 
-  /** "Back" keeps everything entered; not while a request is running. */
+  /** "Back" keeps everything entered; not while a request is running. After "Set up later" the review's leads to step 4. */
   back(): void {
-    if (this.canBack && !this.loading) this.go((this.step - 1) as Step);
+    if (!this.canBack || this.loading) return;
+    this.go(this.step === 6 && this.mfaSkipped ? 4 : ((this.step - 1) as Step));
   }
 
   /**
@@ -491,6 +513,16 @@ export abstract class WizardFlow {
     await this.rejected(error, () => this.hooks.refocus?.('retry'));
   }
 
+  /**
+   * "Set up later" on step 4, where it is offered (`canSkipMfa`), not while a code is checked: the review, without
+   * steps 4 and 5. The key stays in memory, so Back or "Change" on the review shows it again.
+   */
+  skipMfa(): void {
+    if (this.step !== 4 || this.loading || !this.canSkipMfa) return;
+    this.mfaLater = true;
+    this.go(6);
+  }
+
   /** "Try again" after the key was not created. */
   retryKey(): void {
     if (this.step === 4 && this.keyStatus === 'failed') void this.requestKey();
@@ -552,6 +584,7 @@ export abstract class WizardFlow {
       if (res.recovery_codes.join('\n') !== this.codes.join('\n')) this.saved = false;
       this.codes = res.recovery_codes;
       this.confirmedKey = res.key ?? null;
+      this.mfaLater = false;
       this.session.write('app', this.app);
       this.go(5);
     } catch (error) {
@@ -632,11 +665,13 @@ export abstract class WizardFlow {
   }
 
   /**
-   * Before the last step's request: never without step 5. Without recovery codes nothing is sent and step 4 opens,
-   * without the ticked box step 5 with its error. `true` if the request may go.
+   * Before the last step's request: never without step 5, unless "Set up later" left steps 4 and 5 out. Without
+   * recovery codes nothing is sent and step 4 opens, without the ticked box step 5 with its error. `true` if the
+   * request may go.
    */
   protected readyToFinish(): boolean {
     if (this.loading) return false;
+    if (this.mfaSkipped) return true;
     if (!this.codes.length) {
       this.go(4);
       return false;

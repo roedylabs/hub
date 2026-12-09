@@ -1,6 +1,7 @@
 //! Administration via the API: users (role, lock, second factor, removal,
 //! bulk actions), invitations (role, "Extend", "Request a new invitation"),
-//! the audit log with its texts, organization and branding, banner,
+//! the audit log with its texts, organization and branding, the
+//! organization's multi-factor requirement (also for invitations), banner,
 //! maintenance mode's page and storage, `reset-admin`.
 //! Taken over from Roedy Mail's API tests (`crates/server/tests/users.rs`,
 //! `audit.rs`, `branding.rs`), trimmed to the hub.
@@ -512,14 +513,14 @@ async fn bulk_actions_change_what_fits() {
     assert_eq!(t.env.count("users").await, 2);
 }
 
-#[tokio::test]
-async fn invitations_change_role_extend_and_can_be_requested_again() {
-    let t = team().await;
+/// A new invitation for `email` as `role` (without system mail it is only
+/// created): its ID and the token of its link.
+async fn invitation(t: &Team, email: &str, role: &str) -> (String, String) {
     let created = t
         .admin(
             Method::POST,
             "/invites",
-            Some(json!({ "emails": ["jonas@example.com"], "role": "user" })),
+            Some(json!({ "emails": [email], "role": role })),
         )
         .await
         .json();
@@ -535,6 +536,13 @@ async fn invitations_change_role_extend_and_can_be_requested_again() {
         .next()
         .unwrap()
         .to_owned();
+    (id, token)
+}
+
+#[tokio::test]
+async fn invitations_change_role_extend_and_can_be_requested_again() {
+    let t = team().await;
+    let (id, token) = invitation(&t, "jonas@example.com", "user").await;
 
     let reply = t
         .admin(
@@ -1376,4 +1384,174 @@ async fn organization_requires_multi_factor() {
             ),
         ]
     );
+}
+
+/// Administration › Organization › Security set to `who`.
+async fn require_mfa(t: &Team, who: &str) {
+    let reply = t
+        .admin(
+            Method::PUT,
+            "/admin/org/security",
+            Some(json!({ "mfa_required": who })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}
+
+/// The invitation page's answer for the link's `token`.
+async fn invitation_page(t: &Team, token: &str) -> Value {
+    let reply = t
+        .env
+        .request(Method::GET, &format!("/invites/{token}"), None, &[])
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.json()
+}
+
+/// "Activate account" on the invitation page, with the name of the
+/// confirmed key or without one ("Set up later").
+async fn activate(t: &Team, token: &str, key: Option<&str>) -> common::Reply {
+    let mut body = json!({ "name": "Jonas Example", "password": "Winter2026!" });
+    if let Some(key) = key {
+        body["key"] = key.into();
+    }
+    t.env
+        .request(
+            Method::POST,
+            &format!("/invites/{token}/accept"),
+            Some(body),
+            &[],
+        )
+        .await
+}
+
+/// The invitation sets up an authenticator app only where the organization
+/// requires one for its role (`mfa_required` on the page): otherwise
+/// "Activate account" without a key creates the account without an app,
+/// signed in with a full session – there are no recovery codes to confirm.
+/// Where it does, not without the confirmed key. With the key everything
+/// stays as it was.
+#[tokio::test]
+async fn an_invitation_sets_up_multi_factor_only_where_the_organization_requires_it() {
+    let t = team().await;
+    for (who, role, required) in [
+        ("none", "user", false),
+        ("none", "admin", false),
+        ("admins", "user", false),
+        ("admins", "admin", true),
+        ("all", "user", true),
+        ("all", "admin", true),
+    ] {
+        require_mfa(&t, who).await;
+        let case = format!("{who}, {role}");
+        let (_, token) = invitation(&t, &format!("{who}-{role}@example.com"), role).await;
+        let page = invitation_page(&t, &token).await;
+        assert_eq!(page["mfa_required"], required, "{case}");
+
+        let reply = activate(&t, &token, None).await;
+        let session = if required {
+            assert_eq!(
+                (reply.status, reply.error().as_str()),
+                (StatusCode::UNPROCESSABLE_ENTITY, "totp_required"),
+                "{case}"
+            );
+            let key = t.env.confirm_invite_key(&token).await;
+            let reply = activate(&t, &token, Some(&key)).await;
+            assert_eq!(reply.status, StatusCode::CREATED, "{case}: {}", reply.body);
+            reply.cookie(session::COOKIE).unwrap()
+        } else {
+            assert_eq!(reply.status, StatusCode::CREATED, "{case}: {}", reply.body);
+            assert_eq!(reply.json()["user"]["role"], role, "{case}");
+            reply.cookie(session::COOKIE).unwrap()
+        };
+        // A full session either way: it opens the account and is not held
+        // for recovery codes (`codes_unconfirmed`).
+        let reply = t.env.as_user(&session, Method::GET, "/session", None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{case}: {}", reply.body);
+        let me = t.env.as_user(&session, Method::GET, "/auth/me", None).await;
+        assert_eq!(me.json()["mfa_enabled"], required, "{case}");
+        assert_eq!(me.json()["mfa_required"], required, "{case}");
+        let apps = t
+            .env
+            .as_user(&session, Method::GET, "/auth/totp/devices", None)
+            .await
+            .json();
+        let (devices, recovery) = (&apps["devices"], &apps["recovery"]);
+        if required {
+            assert_eq!(devices.as_array().unwrap().len(), 1, "{case}");
+            assert_eq!(recovery["unused"], 10, "{case}");
+        } else {
+            assert_eq!((devices, recovery), (&json!([]), &Value::Null), "{case}");
+        }
+    }
+    // The audit entry says whether the account got an app.
+    let mfa: Vec<Value> = audit_rows(&t.env, "users.invite_accept")
+        .await
+        .into_iter()
+        .map(|(_, details)| serde_json::from_str::<Value>(&details).unwrap()["mfa"].clone())
+        .collect();
+    assert_eq!(mfa, [false, false, false, true, true, true]);
+}
+
+/// What the invitation page loaded may be out of date by "Activate
+/// account": the requirement was switched on, or the invitation's role
+/// changed to one it covers – without a key 422 `totp_required` then, with
+/// the confirmed key it goes through. Maintenance mode stays as it was, and
+/// an account without an app sets one up at sign-in once the requirement
+/// covers it.
+#[tokio::test]
+async fn an_invitation_without_an_app_follows_the_requirement_as_of_now() {
+    let t = team().await;
+    // Switched on after the page loaded.
+    let (_, jonas) = invitation(&t, "jonas@example.com", "user").await;
+    assert_eq!(invitation_page(&t, &jonas).await["mfa_required"], false);
+    require_mfa(&t, "all").await;
+    assert_eq!(activate(&t, &jonas, None).await.error(), "totp_required");
+    let key = t.env.confirm_invite_key(&jonas).await;
+    let reply = activate(&t, &jonas, Some(&key)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+
+    // The role changed to one the requirement covers.
+    require_mfa(&t, "admins").await;
+    let (id, lena) = invitation(&t, "lena@example.com", "user").await;
+    assert_eq!(invitation_page(&t, &lena).await["mfa_required"], false);
+    let reply = t
+        .admin(
+            Method::PATCH,
+            &format!("/invites/{id}"),
+            Some(json!({ "role": "admin" })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(activate(&t, &lena, None).await.error(), "totp_required");
+
+    // Maintenance mode as before: a user's invitation waits, an
+    // administrator's goes through – without an app where none is required.
+    require_mfa(&t, "none").await;
+    let (_, eva) = invitation(&t, "eva@example.com", "user").await;
+    let maintenance = async |on: bool| {
+        let reply = t
+            .admin(Method::PUT, "/admin/maintenance", Some(json!({ "on": on })))
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    };
+    maintenance(true).await;
+    let reply = activate(&t, &eva, None).await;
+    assert_eq!(
+        (reply.status, reply.error().as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, "maintenance")
+    );
+    let reply = activate(&t, &lena, None).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    maintenance(false).await;
+
+    // Without an app until the requirement covers the account: then its
+    // next sign-in sets one up first.
+    let reply = activate(&t, &eva, None).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let login = t.env.login("eva@example.com", "Winter2026!").await;
+    assert_eq!(login.json()["status"], "ok", "{}", login.body);
+    require_mfa(&t, "all").await;
+    let login = t.env.login("eva@example.com", "Winter2026!").await;
+    assert_eq!(login.json(), json!({ "status": "totp_setup_required" }));
 }

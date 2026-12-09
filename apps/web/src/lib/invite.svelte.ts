@@ -8,7 +8,12 @@
  * codes and the review. "Activate account" (`POST …/accept`) creates the
  * account with its authenticator app and recovery codes and signs it in;
  * there is no done screen: "Activating …" stays until the home page shows
- * ("Welcome to ‹organisation›."). Every account gets an authenticator app.
+ * ("Welcome to ‹organisation›."). Where the organization does not require
+ * multi-factor authentication for the invitation's role (`mfa_required`),
+ * step 4 offers "Set up later": the review without steps 4 and 5 ("Not set
+ * up", "Later under Settings › Security"), the account without an app. Should
+ * the requirement cover the account by "Activate account" (`totp_required`),
+ * step 4 opens again, now without "Set up later".
  *
  * Besides the steps: loading (step 1 with placeholders), "Invitation not
  * loaded" (a server error; "Try again"), "Invitation expired" with "Request
@@ -64,6 +69,11 @@ export interface InviteInfo {
   inviter: string | null;
   expires_at: string;
   expired: boolean;
+  /**
+   * The organization requires multi-factor authentication for the role (Administration › Organization › Security);
+   * otherwise step 4 offers "Set up later".
+   */
+  mfa_required: boolean;
 }
 
 export interface InviteHooks extends WizardHooks {
@@ -147,6 +157,11 @@ export class InviteFlow extends WizardFlow {
     return FIRST[step] ?? 'heading';
   }
 
+  /** "Set up later" where the organization does not require multi-factor authentication for the role. */
+  override get canSkipMfa(): boolean {
+    return !!this.info && !this.info.mfa_required;
+  }
+
   // ---- Derivations ----
 
   /** The inviter's name, or "Your administrator" (their account is deleted). */
@@ -168,10 +183,12 @@ export class InviteFlow extends WizardFlow {
   /**
    * Summary of step 6, one row per entry in the order of the steps: who invited (with the organisation; can't be
    * changed), name (initials), email (from the invitation; can't be changed), password (never shown), authenticator
-   * app (its name), recovery codes. "Change" leads to the entry's step.
+   * app (its name), recovery codes. "Change" leads to the entry's step. After "Set up later" the app's row says it is
+   * not set up and where to add it, and there is no row for the recovery codes.
    */
   override get review(): ReviewRow[] {
     const name = normalizeName(this.name);
+    const later = this.mfaSkipped;
     return [
       reviewRow({
         key: 'inviter',
@@ -197,15 +214,20 @@ export class InviteFlow extends WizardFlow {
         step: 4,
         icon: 'ti-device-mobile',
         label: m.setup_review_app(),
-        value: normalizeName(this.app),
+        value: later ? m.invite_review_app_later() : normalizeName(this.app),
+        sub: later ? m.invite_review_app_later_sub() : undefined,
       }),
-      reviewRow({
-        key: 'codes',
-        step: 5,
-        icon: 'ti-lifebuoy',
-        label: m.setup_review_codes(),
-        value: m.setup_review_codes_value(),
-      }),
+      ...(later
+        ? []
+        : [
+            reviewRow({
+              key: 'codes',
+              step: 5,
+              icon: 'ti-lifebuoy',
+              label: m.setup_review_codes(),
+              value: m.setup_review_codes_value(),
+            }),
+          ]),
     ];
   }
 
@@ -232,6 +254,7 @@ export class InviteFlow extends WizardFlow {
     this.otpRemaining = null;
     this.keyState = 'idle';
     this.dropKey();
+    this.mfaLater = false;
     this.locks.clear('code');
     this.locks.clear('key');
     this.locks.clear('request');
@@ -347,24 +370,27 @@ export class InviteFlow extends WizardFlow {
   // ---- Step 6 ----
 
   /**
-   * "Activate account": `POST …/accept` with name, password and the confirmed key. `201` → the session keys and what
-   * was typed go, "Activating …" stays until the home page shows (`signedIn`); no answer → "No connection"; not this
-   * key confirmed any more (another tab asked for a new one, or confirmed its own) → step 4 with a new key; a name or password the server rejects → its step with
-   * the message under the field; maintenance → its sentence in place of the note; any other answer → the server
-   * error there (with the shake), until the next try.
+   * "Activate account": `POST …/accept` with name, password and the confirmed key – without one after "Set up later".
+   * `201` → the session keys and what was typed go, "Activating …" stays until the home page shows (`signedIn`); no
+   * answer → "No connection"; not this key confirmed any more (another tab asked for a new one, or confirmed its own)
+   * → step 4 with a new key; without a key, the organization requires the app by now (for the role as of now) → step 4
+   * without "Set up later"; a name or password the server rejects → its step with the message under the field;
+   * maintenance → its sentence in place of the note; any other answer → the server error there (with the shake),
+   * until the next try.
    */
   override async finish(): Promise<void> {
     if (!this.readyToFinish()) return;
     this.loading = true;
     this.finishErr = false;
     const req = ++this.req;
+    const later = this.mfaSkipped;
     try {
       await api('POST', `invites/${encodeURIComponent(this.token)}/accept`, {
         // The same value the check of step 2 saw.
         name: normalizeName(this.name),
         password: this.pw,
         // The key whose recovery codes were saved: one another tab created and confirmed since is not this account's.
-        key: this.confirmedKey ?? '',
+        ...(later ? {} : { key: this.confirmedKey ?? '' }),
       });
       // The account exists, even if the page is elsewhere by now (another invitation's state stays as it is).
       this.hooks.accepted?.(req !== this.req || this.gone);
@@ -381,6 +407,9 @@ export class InviteFlow extends WizardFlow {
       if (req !== this.req || this.gone) return;
       this.loading = false;
       if (isApiError(error, 422, 'totp_required')) {
+        // Sent without a key: the organization requires the app by now.
+        if (later && this.info) this.info = { ...this.info, mfa_required: true };
+        this.mfaLater = false;
         this.dropKey();
         this.go(4);
       } else if (isApiError(error, 422, 'invalid')) {
@@ -495,6 +524,7 @@ export class InviteFlow extends WizardFlow {
     this.step = 1;
     this.pw = this.pw2 = this.otp = '';
     this.dropKey();
+    this.mfaLater = false;
     if (this.info) this.info = { ...this.info, expired: true };
   }
 }

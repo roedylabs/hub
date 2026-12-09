@@ -1,13 +1,13 @@
 // Page tests of the invitation, one block per screen plus the whole way through. The flow's rules (requests, locks,
 // what stays in memory) are in `#lib/invite.test.ts`; the shared steps 3–6 are tested in detail with the setup.
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRAND0, ui } from '@roedy/ui';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs, RESET0 } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { heading, inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
+import { heading, INVITE_SECRET, inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 
@@ -28,6 +28,9 @@ const INFO = inviteInfo();
 const ME = sessionOf({ id: 'tok', email: INFO.email, name: 'Jordan Hale' });
 
 afterEach(() => {
+  // The page first: its language and theme would otherwise go to the next test's session.
+  cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -151,6 +154,8 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
     await throughInviteFrom3(() => {
       expect(view.getByText(/^Protect your account with a second factor\./)).toBeInTheDocument();
       expect(guest.title).toBe('Authenticator app · Invitation');
+      // The organization requires the app for the role: nothing to leave for later.
+      expect(view.queryByRole('button', { name: 'Set up later' })).toBeNull();
     });
 
     // Review: who invited and the address can't be changed here.
@@ -214,6 +219,105 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
       'Maintenance is under way: only administrators can sign in right now. Please try again later.',
     );
     expect(heading()).toHaveTextContent('All set?');
+  });
+});
+
+describe('Set up later: where the organization does not require the app', () => {
+  const OPTIONAL = { ...INFO, mfa_required: false };
+
+  it('leaves out steps 4 and 5; the review says where to add the app, Back leads to step 4', async () => {
+    const { view, calls } = renderPage({
+      ...inviteRoutes('tok', OPTIONAL),
+      'GET settings': [{ body: { version: 0, settings: RESET0 } }],
+      'GET session': [{ body: ME }],
+    });
+    await throughInvite(4);
+    const later = view.getByRole('button', { name: 'Set up later' });
+    // After the code field, before Back and Confirm.
+    const order = [view.getByLabelText('Verification code'), later, view.getByRole('button', { name: /^Back/ })];
+    expect(order.every((el, i) => i === 0 || order[i - 1]!.compareDocumentPosition(el) & 4)).toBe(true);
+    await fireEvent.click(later);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
+    // Step 6 of 6 as on the way with the app.
+    expect(view.getByRole('img', { name: 'Step 6 of 6' })).toBeInTheDocument();
+    const rows = within(view.getByRole('list', { name: 'Your details' })).getAllByRole('listitem');
+    expect(rows.map((r) => within(r).queryByRole('button')?.getAttribute('aria-label') ?? null)).toEqual([
+      null,
+      'Change Name',
+      null,
+      'Change Password',
+      'Change Authenticator app',
+    ]);
+    expect(within(rows[4]!).getByText('Not set up')).toBeInTheDocument();
+    expect(within(rows[4]!).getByText('Later under Settings › Security')).toBeInTheDocument();
+
+    await click(/^Back/);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(/^Multi-factor authen/));
+    await click('Set up later');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
+    await click('Activate account');
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/', { replace: true }));
+    expect(calls.find((c) => c.path === 'invites/tok/accept')?.body).toEqual({
+      name: 'Jordan Hale',
+      password: 'Safe-enough1',
+    });
+    expect(calls.some((c) => c.path === 'invites/tok/totp/verify')).toBe(false);
+    expect(ui.toast).toMatchObject({ text: 'Welcome to Example Org.' });
+  });
+
+  it('sets the app up all the same when a code is confirmed', async () => {
+    const { view, calls } = renderPage({
+      ...inviteRoutes('tok', OPTIONAL),
+      'GET settings': [{ body: { version: 0, settings: RESET0 } }],
+      'GET session': [{ body: ME }],
+    });
+    await throughInvite(3);
+    await throughInviteFrom3(() => {
+      expect(view.getByRole('button', { name: 'Set up later' })).toBeInTheDocument();
+    });
+    expect(view.getByText('iPhone')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Change Recovery codes' })).toBeInTheDocument();
+    await click('Activate account');
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/', { replace: true }));
+    expect(calls.find((c) => c.path === 'invites/tok/accept')?.body).toEqual({
+      name: 'Jordan Hale',
+      password: 'Safe-enough1',
+      key: 'K1',
+    });
+  });
+
+  it('opens step 4 again without "Set up later" once the organization requires the app', async () => {
+    const { view } = renderPage({
+      ...inviteRoutes('tok', OPTIONAL),
+      'POST invites/tok/accept': [{ status: 422, body: { error: 'totp_required' } }],
+      'POST invites/tok/totp': [
+        { body: { secret: INVITE_SECRET, uri: `otpauth://totp/x?secret=${INVITE_SECRET}` } },
+        { body: { secret: INVITE_SECRET, uri: `otpauth://totp/x?secret=${INVITE_SECRET}` } },
+      ],
+    });
+    await throughInvite('done', { later: true });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(/^Multi-factor authen/));
+    await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+    expect(view.queryByRole('button', { name: 'Set up later' })).toBeNull();
+  });
+
+  it('speaks German', async () => {
+    prefs.set({ lang: 'de' });
+    const { view } = renderPage(inviteRoutes('tok', OPTIONAL));
+    await vi.waitFor(() =>
+      expect(view.getByRole('button', { name: 'Einladung annehmen' })).toHaveAttribute('aria-disabled', 'false'),
+    );
+    await click('Einladung annehmen');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Konto anlegen'));
+    await click('Weiter');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Passwort festlegen'));
+    await fireEvent.input(view.getByLabelText(/^Passwort$/), { target: { value: 'Safe-enough1' } });
+    await fireEvent.input(view.getByLabelText('Passwort wiederholen'), { target: { value: 'Safe-enough1' } });
+    await click('Weiter');
+    await fireEvent.click(await view.findByRole('button', { name: 'Später einrichten' }));
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Alles bereit?'));
+    expect(view.getByText('Nicht eingerichtet')).toBeInTheDocument();
+    expect(view.getByText('Später unter Einstellungen › Sicherheit')).toBeInTheDocument();
   });
 });
 
