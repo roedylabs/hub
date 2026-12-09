@@ -199,6 +199,11 @@ describe('SettingsDialog', () => {
     const typed = dialog({ word, typed: 'Restore ' });
     expect(typed.getByLabelText('Type RESTORE to continue.')).toHaveValue('Restore ');
     expect(typed.getByRole('button', { name: 'Turn on' })).not.toHaveAttribute('aria-disabled', 'true');
+    typed.unmount();
+
+    // While the action runs the word stays as it was confirmed (read-only, still reachable).
+    const busy = dialog({ word, typed: 'RESTORE', busy: true });
+    expect(busy.getByLabelText('Type RESTORE to continue.')).toHaveAttribute('readonly');
   });
 
   it('compares the typed word the same way in every browser locale (`typedWord`, also `ui.confirmReady`)', () => {

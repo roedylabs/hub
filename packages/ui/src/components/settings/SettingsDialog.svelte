@@ -108,6 +108,7 @@
           id="st-dlg-f"
           type="text"
           bind:value={typed}
+          readonly={busy}
           autocomplete="off"
           autocapitalize="characters"
           spellcheck="false"
