@@ -1661,11 +1661,11 @@ points of security in what the canvas does draw (21–23) were decided on
 | 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** not as drawn. The new address is kept as unconfirmed and Profile shows it so; once system mail is set up Profile offers to confirm it by mail, the only mail that goes to it. Until then the account's address stays the last confirmed one – for signing in, "Forgot password", every mail (notices, notifications, reset links, the administrator's password link) and the `email` the apps get. | 14.4 |
 | 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | **Decided on 2026-12-08:** the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
 | 23 | Security: a restore from a backup would bring back the access tokens revoked since the backup – the restore ends every session (but the restoring administrator's, if that account is active in the backup) and keeps an invitation only if it still exists, but would not know the tokens. | **Decided on 2026-12-08:** a token of the backup stays only if it still exists, as with invitations; one created since the backup goes with the restore. | 16.5 |
-| 24 | Users: the canvas draws the list and the note "Without system email" as cards without a head – the list named by the page's heading, the note a banner with its button on its own; `SettingsCard` always had a head with a heading of its own. | **Answered on 2026-12-09:** as proposed – `SettingsCard` of `@roedy/ui` gets both: no head, the card named by another element (`labelledby`, here the page's heading `st-h1`), and the banner on its own without the card's surface (`plain`). (The proposal was: extend `SettingsCard`; the other way was a box and banner of the page's own.) | 15.4 |
-| 25 | Users: "Name (optional)" in "Invite people", its "(optional)" set apart and the field locked for more than one address – `SettingsField` had neither. | **Answered on 2026-12-09:** as proposed – `SettingsField` gets `optional` ("(optional)" after the label, in its own texts) and `disabled`. (The proposal was: extend `SettingsField`; the other way was a field of the page's own.) | 15.4 |
-| 26 | Users: the role in "Invite people" is two cards side by side (one under the other on the phone), the radio row a row. | **Answered on 2026-12-09:** as proposed – a card look of the radio row (`SettingsRow` with `radio.card`): the sunken surface, while chosen the accent's soft tone with its ring; the keyboard is the radio group's. (The proposal was: the card look of the radio row; the others were rows as on a person's page, the canvas following, or cards of the page's own.) | 15.4 |
-| 27 | Users: "Remove" of the selection always asks "Remove {who}?" with the text for several people, for one person or one invitation too; the app named the person, or revoked the invitation, as on the person's page. | **Answered on 2026-12-09:** as proposed – the wording follows the selection: one person by name as on their page, one invitation "Revoke invitation?" with its address, several the canvas' text. The board `verwaltung-benutzer` draws it now. (The proposal was: the wording by the selection, the canvas following.) | 15.4 |
-| 28 | Users: the status filter is one choice at a time (radio chips, without icons on the phone and without a visible label); `SettingsFilterChips` holds several at once (check boxes). | **Answered on 2026-12-09:** as proposed – `SettingsFilterChips` gets `single`: a radio group with the keyboard of `radiogroup`, "All" one of its choices, the canvas' slightly larger chips (14 px, the count 26 px), no icons on the phone, named by `label`. (The proposal was: extend `SettingsFilterChips`; the other way kept a radio group of the page's own.) | 15.4 |
+| 25 | Users: the canvas draws the list and the note "Without system email" as cards without a head – the list named by the page's heading, the note a banner with its button on its own; `SettingsCard` always had a head with a heading of its own. | **Answered on 2026-12-09:** as proposed – `SettingsCard` of `@roedy/ui` gets both: no head, the card named by another element (`labelledby`, here the page's heading `st-h1`), and the banner on its own without the card's surface (`plain`). (The proposal was: extend `SettingsCard`; the other way was a box and banner of the page's own.) | 15.4 |
+| 26 | Users: "Name (optional)" in "Invite people", its "(optional)" set apart and the field locked for more than one address – `SettingsField` had neither. | **Answered on 2026-12-09:** as proposed – `SettingsField` gets `optional` ("(optional)" after the label, in its own texts) and `disabled`. (The proposal was: extend `SettingsField`; the other way was a field of the page's own.) | 15.4 |
+| 27 | Users: the role in "Invite people" is two cards side by side (one under the other on the phone), the radio row a row. | **Answered on 2026-12-09:** as proposed – a card look of the radio row (`SettingsRow` with `radio.card`): the sunken surface, while chosen the accent's soft tone with its ring; the keyboard is the radio group's. (The proposal was: the card look of the radio row; the others were rows as on a person's page, the canvas following, or cards of the page's own.) | 15.4 |
+| 28 | Users: "Remove" of the selection always asks "Remove {who}?" with the text for several people, for one person or one invitation too; the app named the person, or revoked the invitation, as on the person's page. | **Answered on 2026-12-09:** as proposed – the wording follows the selection: one person by name as on their page, one invitation "Revoke invitation?" with its address, several the canvas' text. The board `verwaltung-benutzer` draws it now. (The proposal was: the wording by the selection, the canvas following.) | 15.4 |
+| 29 | Users: the status filter is one choice at a time (radio chips, without icons on the phone and without a visible label); `SettingsFilterChips` holds several at once (check boxes). | **Answered on 2026-12-09:** as proposed – `SettingsFilterChips` gets `single`: a radio group with the keyboard of `radiogroup`, "All" one of its choices, the canvas' slightly larger chips (14 px, the count 26 px), no icons on the phone, named by `label`. (The proposal was: extend `SettingsFilterChips`; the other way kept a radio group of the page's own.) | 15.4 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -2057,7 +2057,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        Done: the page is built on the settings' cards. Without system email
        the note stands on its own above the list, with "Set up email"
        (Administration › Email). The list's card: the search (Escape and its
-       button clear it), the status filter per question 28 (the counts follow
+       button clear it), the status filter per question 29 (the counts follow
        the search), on the desktop the head with "Select all" (mixed while
        some are chosen, greyed out while nobody can be) and Name, Role and
        Status to sort by (again reverses), then a row per person: the avatar
@@ -2074,7 +2074,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        above it (arrows, Home and End; Escape goes back to the button; the
        search, the filter or an empty selection close it), App access (with
        paired apps), Suspend and Reactivate as the selection holds active or
-       suspended accounts, Remove per question 27; Escape clears it; one
+       suspended accounts, Remove per question 28; Escape clears it; one
        person is named in titles and toasts ("Role for Luke Walker").
        Suspend and Remove keep their confirmation busy until the server
        answers, the role and Reactivate apply at once; a person's own
@@ -2083,7 +2083,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        "Invite people": the addresses as chips in one field (comma, space or
        Enter; Backspace takes the last; leaving the field takes its text),
        the marked ones listed in red under it, "Name (optional)" per question
-       25, the role per question 26, the access per app as a menu (preset
+       26, the role per question 27, the access per app as a menu (preset
        from the app's default; the last of more than two opens upwards), the
        button "Send …" or, without system mail, "Create …", busy "Sending …".
        Its result: "Invitation created" without system mail, "Invitation
@@ -2093,7 +2093,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        changes, busy "Applying …". The load error: the card with the reason
        and "Try again", busy ("Loading …") until the answer, as drawn; when
        the connection returns the page loads again, a failed list the same
-       way. `@roedy/ui`: questions 24–26 and 28, the page's heading has the
+       way. `@roedy/ui`: questions 25–27 and 29, the page's heading has the
        ID `st-h1`, a form dialog's fields lie on the sunken surface. What
        the canvas does not draw keeps its behaviour in the new look: a
        partial result ("{sent}, {unsent}"), the name's error as a red line
@@ -2234,7 +2234,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
         the value; under the last card the GeoIP credit and "Load more
         entries". Nothing found: a card with "Reset" and "Try another
         search or area.". Phone: filters, entries, retention. Main action
-        "Export" (what is shown). 4 new texts; question 15.
+        "Export" (what is shown). 4 new texts; question 15. The areas' chips
+        (`SettingsFilterChips`, several at once) are 13.5 px with a 24 px
+        count today; the canvas draws 14 px with 26 px, the size of the
+        component's `single` chips since 15.4 – align them here.
         *Files:* about 9–12. *Needs:* 15.1.
 16. [ ] **Settings** – canvas page "Settings", one PR each:
     1. [ ] **Overview** – `/settings` on the desktop (`konto-uebersicht`:
