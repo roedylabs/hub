@@ -326,6 +326,8 @@ export class UsersPage {
    * such as the rate limit, leaves it as it is.
    */
   pwKept = $state<{ id: string; url: string } | null>(null);
+  /** The latest password link asked for, unless a reload has listed its account as suspended since (see `load`). */
+  #asked: { id: string } | null = null;
   /** Marked role of the select list "Change role" (arrow keys). */
   roleHi = $state<number | null>(null);
   /** Rows with a running request, and which (resend, extend). */
@@ -488,9 +490,11 @@ export class UsersPage {
       if (seq !== this.#seq || this.#disposed) return;
       this.rows = this.#overlaid(users, at);
       this.status = 'ready';
-      // Suspending discards a person's open links, whoever suspended the account: a kept password link went with them.
-      const kept = this.rows.find((u) => u.id === this.pwKept?.id);
-      if (kept?.status === 'locked') this.#dropKept(kept.id);
+      // Suspending discards a person's open links, whoever suspended the account: a kept password link went with them,
+      // and so did one on its way (asked for, or being copied).
+      const suspended = (id: string | undefined) => this.rows.some((u) => u.id === id && u.status === 'locked');
+      if (suspended(this.pwKept?.id)) this.#keep(null);
+      if (suspended(this.#asked?.id)) this.#asked = null;
       // Loads before the invitation write nothing any more (`#seq`): this list knows its invitations.
       if (this.result && !this.result.listed) this.result = { ...this.result, listed: true };
       const ids = this.rows.map((u) => u.id);
@@ -1167,6 +1171,8 @@ export class UsersPage {
   }
 
   async #passwordLink(u: ListedUser, name: string): Promise<void> {
+    const asked = { id: u.id };
+    this.#asked = asked;
     const call = api<PasswordLink>('POST', `users/${u.id}/password-link`);
     // Asked for within the confirmation's click, or Safari refuses the clipboard; a sent link has nothing to copy.
     const copied = copyPending(call.then((r) => (r.sent ? Promise.reject(new Error('sent')) : r.url))).catch(
@@ -1198,9 +1204,8 @@ export class UsersPage {
     } else {
       // The browser refused the clipboard (or the click's permission ran out while the server answered): the link
       // stays on the page, where a new click copies it or it can be selected – unless a reload has listed the account
-      // as suspended in the meantime, which discarded it.
-      const suspended = this.rows.find((r) => r.id === u.id)?.status === 'locked';
-      this.#keep(suspended ? null : { id: u.id, url: res.url });
+      // as suspended since it was asked for (`#asked`), which discarded it even if the account is active again.
+      this.#keep(this.#asked === asked ? { id: u.id, url: res.url } : null);
       ui.toasts.error(m.error_copy());
     }
   }

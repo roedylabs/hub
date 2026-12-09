@@ -76,11 +76,12 @@ const details = (u: ListedUser, over: Record<string, unknown> = {}) => ({
 });
 
 /** A reply that waits until `release()`. */
-function held(answer: { status?: number; body?: unknown }) {
+function held(answer: Held | (() => Held)) {
   let release = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  return { reply: () => gate.then(() => answer), release: () => release() };
+  return { reply: () => gate.then(() => (typeof answer === 'function' ? answer() : answer)), release: () => release() };
 }
+type Held = { status?: number; body?: unknown };
 
 /**
  * Alice's account on a server that changes it: `routes` list and load it as it stands, `change` changes it (as
@@ -515,41 +516,44 @@ describe('Administration › Users › a person', () => {
     expect(within(sec).queryByRole('textbox')).toBeNull();
   });
 
-  it('doesn’t keep a link still being copied once a reload lists the account as suspended', async () => {
+  it('doesn’t keep a link still being copied once a reload has listed the account as suspended', async () => {
     const url = 'https://hub.example.com/login/reset/abc';
     let refuse = () => {};
     const writeText = vi.fn(() => new Promise<void>((_, reject) => (refuse = () => reject(new Error('denied')))));
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    let answer = () => {};
-    const answered = new Promise<void>((resolve) => (answer = resolve));
     const server = accountServer();
+    const [toUser, toAdmin] = [held(server.becomes({ role: 'user' })), held(server.becomes({ role: 'admin' }))];
     const view = open(
       'u1',
       {
         ...server.routes,
-        'PATCH users/u1': [() => answered.then(server.becomes({ role: 'user' }))],
+        'PATCH users/u1': [toUser.reply, toAdmin.reply],
         'POST users/u1/password-link': [{ body: { sent: false, url } }],
-        'POST users/u1/unlock': [server.becomes({ status: 'active' })],
       },
       'none',
     );
     await view.findByText('Signed in on 2 devices · last active 2 hours ago');
     await vi.waitFor(() => expect(view.calls.some((c) => c.path === 'admin/system-mail')).toBe(true));
-    // A role change on its way, whose answer reloads the list; then a password link, whose copy waits for the browser.
-    await fireEvent.click(within(view.getByRole('radiogroup', { name: 'Role' })).getByRole('radio', { name: 'User' }));
+    // Two role changes on their way, whose answers each reload the list; then a password link, whose copy waits for
+    // the browser.
+    const role = view.getByRole('radiogroup', { name: 'Role' });
+    await fireEvent.click(within(role).getByRole('radio', { name: 'User' }));
+    await fireEvent.click(within(role).getByRole('radio', { name: 'Administrator' }));
     await confirmedSoon(within(card(view, 'Sign-in & security')).getByRole('button', { name: 'Password link' }));
     await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
-    // Meanwhile another administrator suspends the account, and the reload lists it so.
+    // Meanwhile another administrator suspends the account and reactivates it, and the two reloads list it so.
     server.change({ status: 'locked' });
-    answer();
+    toUser.release();
     await vi.waitFor(() => expect(facts(view, 'Alice Brown')).toContain('Suspended'));
+    server.change({ status: 'active' });
+    toAdmin.release();
+    await vi.waitFor(() => expect(facts(view, 'Alice Brown')).toContain('Active'));
     refuse();
     await vi.waitFor(() => expect(ui.confirm).toBeNull());
     expect(ui.toast).toMatchObject({ text: 'Couldn’t copy.', error: true });
-    await fireEvent.click(within(card(view, 'Account')).getByRole('button', { name: 'Reactivate' }));
-    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Alice Brown reactivated', error: false }));
+    // Suspending discarded the link, and reactivating didn't bring it back.
     const sec = card(view, 'Sign-in & security');
-    expect(await within(sec).findByRole('button', { name: 'Password link' })).toBeInTheDocument();
+    expect(within(sec).getByRole('button', { name: 'Password link' })).toBeInTheDocument();
     expect(within(sec).queryByRole('textbox')).toBeNull();
   });
 
