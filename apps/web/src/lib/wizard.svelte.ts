@@ -72,6 +72,11 @@ export interface ReviewRow {
   value: string;
   /** A second, quieter line (the invitation's organisation; where to add an app left for later). */
   sub?: string | undefined;
+  /**
+   * The second line always shows whole: at every height level, not only at the roomier ones, and on more lines where
+   * it does not fit one (where to add an app left for later).
+   */
+  subAlways?: boolean;
   /** Monospace like its field (the setup token). */
   mono: boolean;
   /** The value is a placeholder (the password): wider letter spacing. */

@@ -249,7 +249,9 @@ describe('Set up later: where the organization does not require the app', () => 
       'Change Authenticator app',
     ]);
     expect(within(rows[4]!).getByText('Not set up')).toBeInTheDocument();
-    expect(within(rows[4]!).getByText('Later under Settings › Security')).toBeInTheDocument();
+    expect(within(rows[4]!).getByText('Later under Settings › Security')).toHaveClass('wrap');
+    // The organisation stays on one line.
+    expect(within(rows[0]!).getByText('Example Org')).not.toHaveClass('wrap');
 
     await click(/^Back/);
     await vi.waitFor(() => expect(heading()).toHaveTextContent(/^Multi-factor authen/));
@@ -299,6 +301,20 @@ describe('Set up later: where the organization does not require the app', () => 
     await vi.waitFor(() => expect(heading()).toHaveTextContent(/^Multi-factor authen/));
     await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
     expect(view.queryByRole('button', { name: 'Set up later' })).toBeNull();
+  });
+
+  it('keeps where to add the app whole in a low window, where the other second lines give way', async () => {
+    const { view } = renderPage(inviteRoutes('tok', OPTIONAL));
+    await throughInvite(4);
+    // A phone of 360 × 640: the review's densest level (jsdom has no layout).
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(640);
+    await click('Set up later');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
+    const rows = within(view.getByRole('list', { name: 'Your details' })).getAllByRole('listitem');
+    expect(within(rows[0]!).queryByText('Example Org')).toBeNull();
+    // On a second line where it does not fit one (German on a phone), never cut off.
+    expect(within(rows[4]!).getByText('Later under Settings › Security')).toHaveClass('wrap');
   });
 
   it('speaks German', async () => {

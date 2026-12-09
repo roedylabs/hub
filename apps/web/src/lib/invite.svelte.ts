@@ -184,7 +184,8 @@ export class InviteFlow extends WizardFlow {
    * Summary of step 6, one row per entry in the order of the steps: who invited (with the organisation; can't be
    * changed), name (initials), email (from the invitation; can't be changed), password (never shown), authenticator
    * app (its name), recovery codes. "Change" leads to the entry's step. After "Set up later" the app's row says it is
-   * not set up and where to add it, and there is no row for the recovery codes.
+   * not set up and where to add it (always whole: the only place that says so), and there is no row for the recovery
+   * codes.
    */
   override get review(): ReviewRow[] {
     const name = normalizeName(this.name);
@@ -216,6 +217,7 @@ export class InviteFlow extends WizardFlow {
         label: m.setup_review_app(),
         value: later ? m.invite_review_app_later() : normalizeName(this.app),
         sub: later ? m.invite_review_app_later_sub() : undefined,
+        subAlways: later,
       }),
       ...(later
         ? []
