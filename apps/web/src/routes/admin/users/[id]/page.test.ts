@@ -83,33 +83,37 @@ function held(answer: { status?: number; body?: unknown }) {
 }
 
 /**
- * Alice's account on a server that suspends and reactivates it: `routes` list and load it as it stands, `change`
- * changes it, `becomes` answers a request by changing it.
+ * Alice's account on a server that changes it: `routes` list and load it as it stands, `change` changes it (as
+ * another administrator would), `becomes` answers a request by changing it.
  */
-function suspendable() {
-  let status: ListedUser['status'] = 'active';
-  const alice = () => ({ ...ALICE, status });
-  const listed = () => ({ body: { users: USERS.map((u) => (u.id === 'u1' ? alice() : u)) } });
-  const change = (to: ListedUser['status']) => {
-    status = to;
+function accountServer() {
+  let alice = ALICE;
+  const listed = () => ({ body: { users: USERS.map((u) => (u.id === 'u1' ? alice : u)) } });
+  const change = (patch: Partial<ListedUser>) => {
+    alice = { ...alice, ...patch };
   };
   return {
     routes: {
       'GET users': Array.from({ length: 20 }, () => listed),
-      'GET users/u1': Array.from({ length: 20 }, () => () => details(alice())),
+      'GET users/u1': Array.from({ length: 20 }, () => () => details(alice)),
     },
     change,
-    becomes: (to: ListedUser['status']) => () => {
-      change(to);
-      return { body: { user: alice() } };
+    becomes: (patch: Partial<ListedUser>) => () => {
+      change(patch);
+      return { body: { user: alice } };
     },
   };
 }
 
-/** Clicks a button whose confirmation is then confirmed, and waits until the confirmation has closed. */
-async function confirmed(button: HTMLElement) {
+/** Clicks a button whose confirmation is then confirmed, without waiting for what it runs. */
+async function confirmedSoon(button: HTMLElement) {
   await fireEvent.click(button);
   ui.confirmOk();
+}
+
+/** Clicks a button whose confirmation is then confirmed, and waits until the confirmation has closed. */
+async function confirmed(button: HTMLElement) {
+  await confirmedSoon(button);
   await vi.waitFor(() => expect(ui.confirm).toBeNull());
 }
 
@@ -449,14 +453,14 @@ describe('Administration › Users › a person', () => {
   it('drops the kept password link once the account is suspended, not when suspending is refused', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
     const url = 'https://hub.example.com/login/reset/abc';
-    const server = suspendable();
+    const server = accountServer();
     const view = open(
       'u1',
       {
         ...server.routes,
         'POST users/u1/password-link': [{ body: { sent: false, url } }],
-        'POST users/u1/lock': [{ status: 409, body: { error: 'last_admin' } }, server.becomes('locked')],
-        'POST users/u1/unlock': [server.becomes('active')],
+        'POST users/u1/lock': [{ status: 409, body: { error: 'last_admin' } }, server.becomes({ status: 'locked' })],
+        'POST users/u1/unlock': [server.becomes({ status: 'active' })],
       },
       'none',
     );
@@ -482,7 +486,7 @@ describe('Administration › Users › a person', () => {
   it('drops the kept password link once a reload lists the account as suspended', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
     const url = 'https://hub.example.com/login/reset/abc';
-    const server = suspendable();
+    const server = accountServer();
     const view = open(
       'u1',
       {
@@ -491,11 +495,11 @@ describe('Administration › Users › a person', () => {
           { body: { sent: false, url } },
           // Another administrator has suspended the account in the meantime.
           () => {
-            server.change('locked');
+            server.change({ status: 'locked' });
             return { status: 409, body: { error: 'user_locked' } };
           },
         ],
-        'POST users/u1/unlock': [server.becomes('active')],
+        'POST users/u1/unlock': [server.becomes({ status: 'active' })],
       },
       'none',
     );
@@ -505,6 +509,44 @@ describe('Administration › Users › a person', () => {
     expect(within(card(view, 'Sign-in & security')).getByRole('textbox', { name: 'Password link' })).toHaveValue(url);
     await confirmed(within(card(view, 'Sign-in & security')).getByRole('button', { name: 'Password link' }));
     await fireEvent.click(await within(card(view, 'Account')).findByRole('button', { name: 'Reactivate' }));
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Alice Brown reactivated', error: false }));
+    const sec = card(view, 'Sign-in & security');
+    expect(await within(sec).findByRole('button', { name: 'Password link' })).toBeInTheDocument();
+    expect(within(sec).queryByRole('textbox')).toBeNull();
+  });
+
+  it('doesn’t keep a link still being copied once a reload lists the account as suspended', async () => {
+    const url = 'https://hub.example.com/login/reset/abc';
+    let refuse = () => {};
+    const writeText = vi.fn(() => new Promise<void>((_, reject) => (refuse = () => reject(new Error('denied')))));
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const server = accountServer();
+    const view = open(
+      'u1',
+      {
+        ...server.routes,
+        'PATCH users/u1': [() => answered.then(server.becomes({ role: 'user' }))],
+        'POST users/u1/password-link': [{ body: { sent: false, url } }],
+        'POST users/u1/unlock': [server.becomes({ status: 'active' })],
+      },
+      'none',
+    );
+    await view.findByText('Signed in on 2 devices · last active 2 hours ago');
+    await vi.waitFor(() => expect(view.calls.some((c) => c.path === 'admin/system-mail')).toBe(true));
+    // A role change on its way, whose answer reloads the list; then a password link, whose copy waits for the browser.
+    await fireEvent.click(within(view.getByRole('radiogroup', { name: 'Role' })).getByRole('radio', { name: 'User' }));
+    await confirmedSoon(within(card(view, 'Sign-in & security')).getByRole('button', { name: 'Password link' }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+    // Meanwhile another administrator suspends the account, and the reload lists it so.
+    server.change({ status: 'locked' });
+    answer();
+    await vi.waitFor(() => expect(facts(view, 'Alice Brown')).toContain('Suspended'));
+    refuse();
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    expect(ui.toast).toMatchObject({ text: 'Couldn’t copy.', error: true });
+    await fireEvent.click(within(card(view, 'Account')).getByRole('button', { name: 'Reactivate' }));
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Alice Brown reactivated', error: false }));
     const sec = card(view, 'Sign-in & security');
     expect(await within(sec).findByRole('button', { name: 'Password link' })).toBeInTheDocument();

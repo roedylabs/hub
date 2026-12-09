@@ -1197,8 +1197,10 @@ export class UsersPage {
       ui.toasts.show(m.users_pw_link_copied({ name }));
     } else {
       // The browser refused the clipboard (or the click's permission ran out while the server answered): the link
-      // stays on the page, where a new click copies it or it can be selected.
-      this.#keep({ id: u.id, url: res.url });
+      // stays on the page, where a new click copies it or it can be selected – unless a reload has listed the account
+      // as suspended in the meantime, which discarded it.
+      const suspended = this.rows.find((r) => r.id === u.id)?.status === 'locked';
+      this.#keep(suspended ? null : { id: u.id, url: res.url });
       ui.toasts.error(m.error_copy());
     }
   }
