@@ -21,15 +21,16 @@
     SettingsDialog,
     SettingsEmpty,
     SettingsField,
+    SettingsFilterChips,
     SettingsPage,
     SettingsRow,
     SettingsSegments,
     SettingsSelect,
     SettingsSwitch,
-    Icon,
     ui,
     type IconName,
     type SettingsCardSlot,
+    type SettingsFilterChip,
   } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
   import { OtherDevices } from '#lib/other-devices.svelte.ts';
@@ -99,15 +100,13 @@
   const extra = $derived(filter.days !== 90 || filter.device !== 'all' || filter.odd);
   const openFilters = $derived(!isMobile || more || extra);
 
-  const CAT_ICON: Record<LogCategory | 'all', IconName> = {
-    all: 'ti-list',
+  const CAT_ICON: Record<LogCategory, IconName> = {
     in: 'ti-login-2',
     sec: 'ti-shield-lock',
     prof: 'ti-user',
     set: 'ti-settings',
   };
-  const CAT_LABEL: Record<LogCategory | 'all', () => string> = {
-    all: m.log_cat_all,
+  const CAT_LABEL: Record<LogCategory, () => string> = {
     in: m.log_cat_in,
     sec: m.log_cat_sec,
     prof: m.log_cat_prof,
@@ -115,18 +114,11 @@
   };
   const count = (n: number) => (n === 1 ? m.log_n1() : m.log_nn({ n }));
 
-  function pick(cat: LogCategory | 'all') {
-    if (cat === 'all') return set({ cats: [] });
-    const on = filter.cats.includes(cat);
-    const next = on ? filter.cats.filter((c) => c !== cat) : [...filter.cats, cat];
-    set({ cats: next.length === LOG_CATEGORIES.length ? [] : next });
-  }
-
+  /** The categories as chips, each with what the other filters leave of it. */
   const chips = $derived(
-    (['all', ...LOG_CATEGORIES] as const).map((cat) => {
-      const n = cat === 'all' ? base.length : base.filter((e) => e.cat === cat).length;
-      const on = cat === 'all' ? filter.cats.length === 0 : filter.cats.includes(cat);
-      return { cat, n, on, label: CAT_LABEL[cat](), icon: CAT_ICON[cat] };
+    LOG_CATEGORIES.map((cat): SettingsFilterChip<LogCategory> => {
+      const n = base.filter((e) => e.cat === cat).length;
+      return { value: cat, label: CAT_LABEL[cat](), icon: CAT_ICON[cat], count: n, countLabel: count(n) };
     }),
   );
 
@@ -258,21 +250,14 @@
     </SettingsRow>
     <SettingsRow id="lgc" label={m.log_category()} size={14} {isMobile}>
       {#snippet extra()}
-        <div class="chips" role="group" aria-labelledby="st-l-lgc">
-          {#each chips as c (c.cat)}
-            <button
-              type="button"
-              class="chip"
-              class:on={c.on}
-              role="checkbox"
-              aria-checked={c.on}
-              aria-label={m.log_chip_label({ label: c.label, count: count(c.n) })}
-              onclick={() => pick(c.cat)}
-            >
-              <Icon name={c.icon} /><span>{c.label}</span><span class="n" aria-hidden="true">{c.n}</span>
-            </button>
-          {/each}
-        </div>
+        <SettingsFilterChips
+          labelledby="st-l-lgc"
+          all={{ label: m.log_cat_all(), icon: 'ti-list', count: base.length, countLabel: count(base.length) }}
+          {chips}
+          value={filter.cats}
+          onchange={(cats: LogCategory[]) => set({ cats })}
+          {isMobile}
+        />
       {/snippet}
     </SettingsRow>
     {#if openFilters}
@@ -434,82 +419,3 @@
   busy={log.status === 'loading' || log.retrying}
   {isMobile}
 />
-
-<style>
-  .chips {
-    position: relative;
-    z-index: 2;
-    margin: 10px 0 2px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .chip {
-    position: relative;
-    height: 40px;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 0 8px 0 11px;
-    border-radius: 9999px;
-    background: var(--surface);
-    color: var(--fg);
-    box-shadow: 0 0 0 1px var(--bd);
-    font-size: 13.5px;
-    font-weight: 800;
-    white-space: nowrap;
-    transition:
-      background-color 220ms,
-      color 220ms,
-      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  :global(.mobile) .chip {
-    background: var(--surface2);
-  }
-
-  .chip :global(svg) {
-    font-size: 16px;
-  }
-
-  .chip::after {
-    content: '';
-    position: absolute;
-    inset: -2px;
-    border-radius: 9999px;
-  }
-
-  .chip.on {
-    background: var(--acc);
-    color: var(--accink);
-    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
-  }
-
-  @media (hover: hover) {
-    .chip:not(.on):hover {
-      background: var(--hov);
-    }
-  }
-
-  .chip:active {
-    transform: scale(0.98);
-  }
-
-  .n {
-    min-width: 24px;
-    height: 24px;
-    padding: 0 7px;
-    border-radius: 9999px;
-    display: inline-grid;
-    place-items: center;
-    background: var(--sunken);
-    font-size: 11.5px;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .chip.on .n {
-    background: color-mix(in oklab, var(--accink) 14%, transparent);
-  }
-</style>

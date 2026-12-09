@@ -95,6 +95,30 @@ describe('Security page', () => {
     expect(view.getByRole('link', { name: 'Show all' })).toHaveAttribute('href', '/settings/log?cat=in,sec');
   });
 
+  it('draws the recovery codes as ten slots, red while they run low, and none without codes', async () => {
+    const view = renderPage();
+    await loaded(view);
+    const slots = view.getByRole('img', { name: '9 of 10 unused' });
+    expect(slots.querySelectorAll('.slot')).toHaveLength(10);
+    expect(slots.querySelectorAll('.slot.on')).toHaveLength(9);
+    expect(slots).toHaveClass('sky');
+    expect(slots).not.toHaveClass('low');
+    view.unmount();
+
+    const low = renderPage({}, { ...MFA, recovery: { total: 10, unused: 2, created_at: '2026-10-01T09:00:00Z' } });
+    await loaded(low);
+    const few = low.getByRole('img', { name: '2 of 10 unused' });
+    expect(few.querySelectorAll('.slot.on')).toHaveLength(2);
+    expect(few).toHaveClass('low');
+    expect(low.getByText('Running low')).toBeInTheDocument();
+    low.unmount();
+
+    const none = renderPage({}, NO_MFA);
+    await loaded(none);
+    expect(none.getByText('No codes yet')).toBeInTheDocument();
+    expect(none.queryByRole('img', { name: /unused/ })).toBeNull();
+  });
+
   it('shows the failure card and loads again with "Try again"', async () => {
     const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, { body: MFA }] });
     const card = await view.findByRole('alert');

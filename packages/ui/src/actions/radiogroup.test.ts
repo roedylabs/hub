@@ -290,7 +290,43 @@ describe('use:radiogroup', () => {
       $('a').setAttribute('aria-checked', 'false');
       $('b').setAttribute('aria-checked', 'true');
       await settle();
-      expect(tabStops(node)).toEqual({ a: '0', b: '-1' });
+      expect(tabStops(node)).toEqual({ a: null, b: null });
+    });
+
+    it('gives every option the tab stop back it had before', async () => {
+      const node = document.createElement('div');
+      node.setAttribute('role', 'radiogroup');
+      node.innerHTML =
+        '<button id="a" role="radio" aria-checked="false"></button>' +
+        '<button id="b" role="radio" aria-checked="true" tabindex="-1"></button>' +
+        '<button id="c" role="radio" aria-checked="false" tabindex="0"></button>';
+      document.body.append(node);
+      const handle = radiogroup(node);
+      expect(tabStops(node)).toEqual({ a: '-1', b: '0', c: '-1' });
+
+      // An option that joins later is taken over, and given back, as well.
+      const late = document.createElement('button');
+      late.id = 'd';
+      late.setAttribute('role', 'radio');
+      late.setAttribute('aria-checked', 'false');
+      node.append(late);
+      await settle();
+      expect(tabStops(node)).toEqual({ a: '-1', b: '0', c: '-1', d: '-1' });
+
+      // Also when the roles are gone by then (a card that stops being a group).
+      node.removeAttribute('role');
+      handle.destroy();
+      expect(tabStops(node)).toEqual({ a: null, b: '-1', c: '0', d: null });
+    });
+
+    it('leaves the tab stops of a nested group alone', () => {
+      const { node, handle } = group(['a*', 'b']);
+      const inner = document.createElement('div');
+      inner.setAttribute('role', 'radiogroup');
+      inner.innerHTML = '<button id="x" role="radio" aria-checked="true" tabindex="-1"></button>';
+      node.append(inner);
+      handle.destroy();
+      expect(tabStops(node)).toEqual({ a: null, b: null, x: '-1' });
     });
   });
 });

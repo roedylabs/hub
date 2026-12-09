@@ -7,14 +7,19 @@
   by the label). Rows are divided by a hairline; `tok` makes the row a value
   tile inside the card (outlined, tilted accent tile, large label), `add` the
   dashed tile that adds one more. With `nav` the whole row is a link (the
-  controls stay clickable above it) and ends in a chevron. On the phone,
-  `stack` puts the controls under the text.
+  controls stay clickable above it) and ends in a chevron. With `radio` the
+  row is one option of its card's radio group (canvas "Administration", a
+  person's role; the card: `SettingsCard` with `radio`): the whole row picks
+  it, a round mark at its end shows the choice, and its tile turns to the
+  tilted accent tile while chosen. A locked option does not light up, and
+  the ones not chosen are dimmed. On the phone, `stack` puts the controls
+  under the text.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
   import type { IconName } from '../../icons.ts';
-  import type { SettingsChip } from '../../settings-frame.ts';
+  import type { SettingsChip, SettingsRadio } from '../../settings-frame.ts';
   import SettingsChips from './SettingsChips.svelte';
 
   interface Tile {
@@ -64,6 +69,8 @@
     size?: number | undefined;
     weight?: number | undefined;
     nav?: Nav | null | undefined;
+    /** The row is an option of the card's radio group. */
+    radio?: SettingsRadio | null | undefined;
     /** Phone: the controls under the text – at their own width, or `wide` across the row (segments, menus). */
     stack?: boolean | 'wide' | undefined;
     /** Hide the row's own line (only the editor shows: the log's search). */
@@ -97,6 +104,7 @@
     size,
     weight,
     nav = null,
+    radio = null,
     stack = false,
     bare = false,
     minHeight,
@@ -111,21 +119,27 @@
   const lid = $derived(`st-l-${id}`);
   const did = $derived(`st-d-${id}`);
   const valued = $derived(variant !== 'plain');
+  /** The chosen option of a radio group: the tilted accent tile. */
+  const chosen = $derived(!!radio?.checked);
   const t = $derived(
     tile
       ? {
           size: tile.size ?? 42,
           radius: tile.radius ?? 14,
-          bg: tile.bg ?? (valued ? 'var(--accsoft)' : 'var(--surface)'),
-          fg: tile.fg ?? (valued ? 'var(--deep)' : 'var(--fg)'),
-          shadow: tile.shadow ?? (valued ? 'none' : 'var(--sh1)'),
-          rotate: tile.rotate ?? (valued ? -6 : 0),
+          bg: tile.bg ?? (chosen ? 'var(--acc)' : valued ? 'var(--accsoft)' : 'var(--surface)'),
+          fg: tile.fg ?? (chosen ? 'var(--accink)' : valued ? 'var(--deep)' : 'var(--fg)'),
+          shadow: tile.shadow ?? (chosen ? 'var(--sh-edge)' : valued ? 'none' : 'var(--sh1)'),
+          rotate: tile.rotate ?? (chosen || valued ? -6 : 0),
         }
       : null,
   );
   const fs = $derived(size ?? (valued ? 16 : 15));
   const fw = $derived(weight ?? (valued ? 800 : 700));
   const pad = $derived(editorPad ?? (isMobile ? '2px 14px 18px' : '4px 16px 18px'));
+
+  function pick() {
+    if (radio && !radio.disabled && !radio.checked) radio.onpick();
+  }
 </script>
 
 <div
@@ -135,7 +149,10 @@
   class:mob={isMobile}
   class:stack={isMobile && !!stack}
   class:wide={isMobile && stack === 'wide'}
-  class:nav={!!nav}
+  class:nav={!!nav || !!radio}
+  class:radio={!!radio}
+  class:locked={!!radio?.disabled}
+  class:dim={!!radio?.disabled && !radio.checked}
 >
   {#if nav}<a
       class="hit"
@@ -146,6 +163,18 @@
       target={nav.external ? '_blank' : undefined}
       rel={nav.external ? 'noopener noreferrer' : undefined}
     ></a>{/if}
+  {#if radio}<button
+      type="button"
+      class="hit"
+      role="radio"
+      id={radio.id}
+      aria-checked={radio.checked}
+      aria-disabled={radio.disabled ? 'true' : undefined}
+      aria-labelledby={lid}
+      aria-describedby={desc ? did : undefined}
+      data-opens-dialog={radio.opensDialog ? '' : undefined}
+      onclick={pick}
+    ></button>{/if}
   {#if !bare}
     <div class="main" style:min-height={minHeight ? `${minHeight}px` : undefined}>
       <div class="lead">
@@ -190,6 +219,7 @@
       {#if val && !isMobile}<span class="val">{val}</span>{/if}
       {#if controls}<div class="ctl">{@render controls()}</div>{/if}
       {#if nav}<span class="go" aria-hidden="true"><Icon name={nav.icon ?? 'ti-chevron-right'} /></span>{/if}
+      {#if radio}<span class="mark" class:on={radio.checked} aria-hidden="true"><Icon name="ti-check" /></span>{/if}
     </div>
   {/if}
   {#if editor && editorOpen}
@@ -264,8 +294,12 @@
     box-shadow: 0 0 0 3px var(--acc);
   }
 
+  .locked .hit {
+    cursor: default;
+  }
+
   @media (hover: hover) {
-    .row.nav:hover {
+    .row.nav:not(.locked):hover {
       background: var(--hov);
     }
 
@@ -278,7 +312,7 @@
     }
   }
 
-  .row.nav:active {
+  .row.nav:not(.locked):active {
     background: var(--hov);
   }
 
@@ -300,6 +334,14 @@
 
   .mob .main {
     padding: 12px 14px;
+  }
+
+  .radio .main {
+    transition: opacity 220ms;
+  }
+
+  .dim .main {
+    opacity: 0.5;
   }
 
   .stack .main {
@@ -327,6 +369,10 @@
 
   .tile :global(svg) {
     font-size: 20px;
+  }
+
+  .radio .tile {
+    transition: background-color 300ms;
   }
 
   .tile img {
@@ -437,6 +483,36 @@
     color: var(--dim);
     font-size: 19px;
     transition: transform 220ms;
+  }
+
+  .mark {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    color: var(--accink);
+    box-shadow: inset 0 0 0 1.5px var(--bdhi);
+    font-size: 15px;
+    transition:
+      background-color 200ms,
+      box-shadow 200ms;
+  }
+
+  .mark :global(svg) {
+    opacity: 0;
+    transition: opacity 160ms;
+  }
+
+  .mark.on {
+    background: var(--acc);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+  }
+
+  .mark.on :global(svg) {
+    opacity: 1;
   }
 
   .editor {

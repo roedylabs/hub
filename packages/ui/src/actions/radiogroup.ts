@@ -4,7 +4,8 @@
  * (roving `tabindex`), ←/↑ and →/↓ switch (wrapping at the end), Home and
  * End jump to the first or last option. Disabled options (`disabled`,
  * `aria-disabled="true"`) are skipped; if all are disabled (accent colour
- * without `userAccent`), the group has no tab stop.
+ * without `userAccent`), the group has no tab stop. When the group ends
+ * (`destroy`), every option gets back the `tabindex` it had before.
  *
  * Selection happens via `click()` of the option, i.e. the same way as with
  * the mouse. An option that opens a dialog (`data-opens-dialog`, "Custom" accent)
@@ -43,11 +44,15 @@ export function radiogroup(
       (el) => el.closest('[role="radiogroup"]') === node,
     );
 
+  // What each option had before the group took its tab stop over.
+  const before = new WeakMap<HTMLElement, string | null>();
+
   function sync(): void {
     const all = radios();
     const usable = all.filter(enabled);
     const current = usable.find((el) => el.getAttribute('aria-checked') === 'true') ?? usable[0];
     for (const el of all) {
+      if (!before.has(el)) before.set(el, el.getAttribute('tabindex'));
       const tab = el === current ? '0' : '-1';
       if (el.getAttribute('tabindex') !== tab) el.setAttribute('tabindex', tab);
     }
@@ -112,6 +117,14 @@ export function radiogroup(
     destroy() {
       observer.disconnect();
       node.removeEventListener('keydown', onkeydown);
+      // Without the group nothing moves the tab stop any more: an option left at -1 would be out of reach. By the
+      // attribute, not by `radios()`: the roles may be gone already (a card that stops being a group).
+      for (const el of node.querySelectorAll<HTMLElement>('[tabindex]')) {
+        if (!before.has(el)) continue;
+        const tab = before.get(el) ?? null;
+        if (tab === null) el.removeAttribute('tabindex');
+        else el.setAttribute('tabindex', tab);
+      }
     },
   };
 }

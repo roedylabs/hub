@@ -25,6 +25,7 @@
     SettingsButton,
     SettingsCard,
     SettingsCode,
+    SettingsCodeSlots,
     SettingsDialog,
     SettingsEmpty,
     SettingsField,
@@ -907,11 +908,7 @@
     >
       {#snippet extra()}
         {#if !none}
-          <span class="slots" role="img" aria-label={label}>
-            {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-              <span class="slot" class:on={i < (codesLeft ?? 0)} class:low></span>
-            {/each}
-          </span>
+          <SettingsCodeSlots left={codesLeft ?? 0} {low} {label} />
         {/if}
       {/snippet}
       {#snippet editor()}
@@ -1230,29 +1227,6 @@
     font-size: 13.5px;
     letter-spacing: 0.08em;
     overflow-wrap: anywhere;
-  }
-
-  .slots {
-    margin: 9px 0 3px;
-    display: grid;
-    grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: 5px;
-    max-width: 300px;
-  }
-
-  .slot {
-    height: 10px;
-    border-radius: 9999px;
-    box-shadow: inset 0 0 0 1.5px var(--bdhi);
-  }
-
-  .slot.on {
-    background: var(--sky);
-    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.1);
-  }
-
-  .slot.on.low {
-    background: var(--errfg);
   }
 
   .save {

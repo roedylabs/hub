@@ -6,11 +6,16 @@
   the card; on the phone the head stands over the box, which carries the
   card's colour. A danger card keeps the colour and gets a red outline. A
   banner (info, error, quiet) can open the box; a foot note closes the card.
-  `bare` drops head and box (the page's hero and banner).
+  `bare` drops head and box (the page's hero and banner). With `radio` the
+  box is a radio group named by the card's title, its rows the options
+  (`SettingsRow` with `radio`): one tab stop, the arrow keys move and pick –
+  or only move (`{ select: false }`) where a pick does more than set a value.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import Icon from '../Icon.svelte';
+  import { radiogroup, type RadioGroupOptions } from '../../actions/radiogroup.ts';
   import type { IconName } from '../../icons.ts';
 
   interface Tile {
@@ -57,6 +62,8 @@
     foot?: string | undefined;
     /** Under the box, above the foot note: a credit (where the devices' places come from). */
     credit?: Snippet | undefined;
+    /** The box is a radio group, its rows the options; the options of the keyboard's group (`radiogroup`). */
+    radio?: boolean | RadioGroupOptions | undefined;
     /** Position on the page: the cards come in one after another. */
     index?: number | undefined;
     isMobile: boolean;
@@ -76,6 +83,7 @@
     pad = 'rows',
     foot,
     credit,
+    radio = false,
     index = 0,
     isMobile,
     children,
@@ -84,6 +92,12 @@
   const hid = $derived(`st-g-${id}`);
   const padding = $derived(pad === 'none' ? '0' : pad === 'tiles' && !isMobile ? '6px 14px 14px' : '6px');
   const delay = $derived(`${Math.min(index, 5) * 40}ms`);
+  /** The keyboard of the radio group, on the box. */
+  const group = $derived.by((): Attachment<HTMLElement> | undefined => {
+    if (!radio) return undefined;
+    const options = radio === true ? {} : radio;
+    return (box) => radiogroup(box, options).destroy;
+  });
 </script>
 
 {#if bare}
@@ -105,7 +119,13 @@
         </span>
       {/if}
     </div>
-    <div class="box" style:padding>
+    <div
+      class="box"
+      role={radio ? 'radiogroup' : undefined}
+      aria-labelledby={radio ? hid : undefined}
+      style:padding
+      {@attach group}
+    >
       {#if banner}
         <div
           class="banner {banner.tone}"

@@ -1372,7 +1372,6 @@
   "log_none_text": "Nothing matches these filters in the last 90 days.",
   "log_n1": "1 entry",
   "log_nn": "{n} entries",
-  "log_chip_label": "{label}, {count}",
   "log_help_title": "Something unfamiliar?",
   "log_help_desc": "Secure your account in a few steps.",
   "log_help_pw": "Change password",
