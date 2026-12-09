@@ -352,6 +352,8 @@
   "login_setup_steps_label": "Ablauf der Anmeldung",
   "login_submit": "Anmelden",
   "login_submitting": "Wird angemeldet …",
+  "login_suspended": "Ihr Konto ist gesperrt. Bitte wenden Sie sich an {support}.",
+  "login_suspended_admin": "Ihr Konto ist gesperrt. Bitte wenden Sie sich an Ihre Administration.",
   "login_title": "Willkommen zurück",
   "login_to_login": "Zur Anmeldung",
   "login_use_app": "Code aus der App verwenden",

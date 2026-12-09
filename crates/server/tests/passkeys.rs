@@ -415,6 +415,61 @@ async fn challenges_serve_only_their_purpose() {
 }
 
 #[tokio::test]
+async fn a_suspended_account_is_told_so_after_the_right_passkey() {
+    let env = env().await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let session = env.session_for("max@example.com").await;
+    let mut auth = Authenticator::new();
+    add(&env, &session, &mut auth, json!({ "password": PASSWORD })).await;
+    env.sql(|c| c.execute("UPDATE users SET status = 'locked'", []))
+        .await;
+    let sessions = env.count("sessions").await;
+
+    // A tampered answer tells nothing about the account: as for any other.
+    let options = sign_in_options(&env).await;
+    let mut wrong = auth.get(&options);
+    wrong["response"]["signature"] = json!("AAAA");
+    let reply = sign_in(&env, &wrong).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.json(), json!({ "error": "passkey_invalid" }));
+    assert!(reply.set_cookies().is_empty());
+    env.wait_for_audit("auth.login_failed", 1).await;
+
+    // The right passkey: told so, without a session.
+    let options = sign_in_options(&env).await;
+    let reply = sign_in(&env, &auth.get(&options)).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.json(), json!({ "error": "account_suspended" }));
+    assert!(reply.set_cookies().is_empty());
+    env.wait_for_audit("auth.login_failed", 2).await;
+    assert_eq!(env.count("sessions").await, sessions);
+    let rows: Vec<(String, String)> = env
+        .sql(|c| {
+            c.prepare(
+                "SELECT target, details FROM audit_log WHERE action = 'auth.login_failed' ORDER BY id",
+            )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .await;
+    assert_eq!(
+        rows,
+        [
+            (id.clone(), r#"{"reason":"passkey"}"#.to_owned()),
+            (id, r#"{"reason":"locked"}"#.to_owned()),
+        ]
+    );
+
+    // Active again, the passkey signs in.
+    env.sql(|c| c.execute("UPDATE users SET status = 'active'", []))
+        .await;
+    let options = sign_in_options(&env).await;
+    let reply = sign_in(&env, &auth.get(&options)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(reply.cookie(session::COOKIE).is_some());
+}
+
+#[tokio::test]
 async fn a_passkey_does_not_count_where_an_app_is_required() {
     let env = env().await;
     let mut accounts = Vec::new();

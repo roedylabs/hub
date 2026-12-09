@@ -260,6 +260,8 @@ const SCENARIOS = [
     ['login wrong', { status: 422, body: { error: 'invalid_credentials', remaining: 4 } }],
     ['login locked', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }],
     ['login maintenance', { status: 503, body: { error: 'maintenance' } }],
+    // The right password of a suspended account (the mock answers whatever is typed).
+    ['login suspended', { status: 422, body: { error: 'account_suspended' } }],
   ].map(([id, answer]) => ({
     id,
     path: '/login',

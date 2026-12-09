@@ -7,7 +7,9 @@
   side by side. The answer of an attempt is one plain sentence under them:
   wrong with the attempts left (it names both, as the address was never
   checked on its own), the lock with its time (the field and "Sign in"
-  locked, the hero tile rose), maintenance or "Something went wrong". A
+  locked, the hero tile rose), maintenance, "Something went wrong", or
+  that the account is suspended and whom to contact (after the right
+  password; the organization's support address, else the administrator). A
   fresh sign-in (`reauth=1`) starts here with the signed-in account and its
   own intro. Under the buttons "Use a passkey instead" signs in with a
   passkey alone (`SignInPasskey`); on a fresh sign-in a passkey of the same

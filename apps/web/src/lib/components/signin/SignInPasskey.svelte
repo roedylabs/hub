@@ -4,8 +4,8 @@
   link "Use a passkey instead" under the buttons (`link`). Both ask the browser for any passkey of this site, so the
   page tells nobody whether an address has one. While the browser's dialog is open the button waits ("Waiting for
   your passkey …", Escape cancels as the dialog's Cancel does), then "Signing in …" while the server checks it. An
-  unknown passkey, a failure, a lock or maintenance: one sentence under the button. Not shown where the browser has
-  no WebAuthn.
+  unknown passkey, a failure, a lock, maintenance or a suspended account: one sentence under the button. Not shown
+  where the browser has no WebAuthn.
 -->
 <script lang="ts">
   import MessageBox from '#lib/components/auth/MessageBox.svelte';

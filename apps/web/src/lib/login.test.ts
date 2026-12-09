@@ -1,6 +1,8 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/login.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BRAND0 } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { session } from '#lib/state/session.svelte.ts';
 import { LoginFlow, appUsedText, formatOtp, formatRecovery, lockTime, type Field } from '#lib/login.svelte.ts';
 
 const USER = { id: '01J', email: 'max@example.net', display_name: 'Max Example', role: 'user' };
@@ -17,6 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   sessionStorage.clear();
+  session.config = null;
 });
 
 function hooks() {
@@ -238,6 +241,43 @@ describe('step password', () => {
     expect(flow.pwNoteText).toBe(
       'Maintenance is under way: only administrators can sign in right now. Please try again later.',
     );
+  });
+
+  it('says after the right password that the account is suspended and whom to contact, the input stays', async () => {
+    const { calls } = mockApi({ 'POST auth/login': [{ status: 422, body: { error: 'account_suspended' } }] });
+    const { flow, h } = filled();
+    await flow.submit();
+    expect(calls).toHaveLength(1);
+    expect(flow.pwNote).toEqual({ kind: 'suspended' });
+    // Without a support address of the organization: the administrator.
+    expect(flow.pwNoteText).toBe('Your account is suspended. Please contact your administrator.');
+    // Not a wrong password: the input stays, nothing is locked, and the step is the same.
+    expect(flow.pw).toBe('Safe-enough1');
+    expect(flow.pwLocked).toBe(false);
+    expect(flow.loading).toBe(false);
+    expect(flow.view).toBe('login');
+    expect(h.fail).toHaveBeenLastCalledWith();
+    expect(h.signedIn).not.toHaveBeenCalled();
+    // The support address from Administration › Organization, as the public configuration carries it.
+    session.config = {
+      name: 'Example Org',
+      branding: BRAND0,
+      org: {
+        name: 'Example Org',
+        website: null,
+        help: null,
+        email: 'support@example.com',
+        imprint: null,
+        privacy: null,
+        terms: null,
+        source: null,
+      },
+      setup_required: false,
+    };
+    expect(flow.pwNoteText).toBe('Your account is suspended. Please contact support@example.com.');
+    // Editing the password takes the sentence away.
+    flow.editPw('Safe-enough12');
+    expect(flow.pwNoteText).toBe('');
   });
 
   it('shows other answers as “Something went wrong” in place, the input stays', async () => {

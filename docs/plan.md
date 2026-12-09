@@ -216,7 +216,12 @@ of `totp_required`), checked against that app only (`code_app` of
 with a tilted card behind it, language and theme in the card; plain messages
 with the attempts left (`remaining` of `auth/login`, `auth/totp`,
 `auth/recovery`), no "Hello" screen – the step stays busy until the target
-page shows; `reauth=1` starts at the password).
+page shows; `reauth=1` starts at the password). A suspended account is told
+so once its password or passkey was right ("Your account is suspended. Please
+contact ‹support›.", the organization's support address or else "your
+administrator"; 422 `account_suspended`, before any code is asked for) –
+with a wrong password it gets the answer of any wrong password, so the page
+tells nobody whether an account exists or is suspended.
 An account the organization requires multi-factor for (Administration ›
 Organization › Security: nobody, administrators or everyone; `auth::policy`,
 `admin/org/security`) and without an authenticator app continues after the
@@ -1596,7 +1601,7 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 | Canvas page (boards) | Repository | Items |
 |---|---|---|
 | Setup (`einrichtung-1` … `-6`) | Built from the canvas; the texts match but for one wording. | 17.4 |
-| Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas. Missing: the state "Account suspended" (the server answers a suspended account like a wrong password). | 17.1, 17.3 |
+| Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas, the state "Account suspended" included (17.1). Open: every other state against its board. | 17.3 |
 | Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). | 14.4, 17.3 |
 | Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas. Missing: multi-factor authentication only where the organization requires it ("Set up later"; today every invitation must set it up), the answer "Without system email". | 14.4, 17.2, 17.4 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
@@ -2161,7 +2166,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        seven days with Download and "Delete copy". 17 new texts, 1 changed.
        *Files:* about 6–9. *Needs:* 16.7; not beside 14.4 (the same page).
 17. [ ] **Sign-in, password reset, setup and invitation** – one PR each:
-    1. [ ] **Suspended account** – server: the sign-in of a suspended
+    1. [x] **Suspended account** – server: the sign-in of a suspended
        account answers `account_suspended` once the password (or the
        passkey) was right; before that nothing changes, so nobody learns
        from it whether an account exists. Web: the password step says "Your
@@ -2170,6 +2175,41 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        suspended"). Reverses the answer "like a wrong password".
        *Tests:* the handler's (wrong password, right password, passkey), the
        page's. *Files:* about 8–10.
+       Done: `POST auth/login` and `POST auth/passkey` answer 422
+       `account_suspended` (no `remaining`, no cookie) once the password or
+       the passkey of a suspended account was right – before the code of an
+       account with an authenticator app is asked for, without a session and
+       without counting an attempt (the password's check still counts towards
+       the limit of right passwords). A wrong password of a suspended account
+       is answered, counted and logged like any known account's
+       (`invalid_credentials` with `remaining`, `auth.login_failed` with the
+       reason `password`), byte for byte the answer of an unknown account; a
+       tampered passkey answer stays `passkey_invalid`. The audit log keeps
+       `auth.login_failed` with the reason `locked` ("Sign-in denied, account
+       suspended") for the right password or passkey. An account suspended
+       between the check and the session is told the same; one suspended
+       during the code step goes back to the password (`login_expired`),
+       whose answer says so; one deleted in between keeps the answer of a
+       wrong password (`users::Since::Removed`). Web: the sentence sits under
+       "Stay signed in" (`login_suspended` with the support address of the
+       public configuration, plain text as on the board), the password stays
+       in the field, which is not marked wrong, and editing it takes the
+       sentence away. Two things the canvas did not draw were asked on
+       2026-12-09 and added to it: after the right passkey the same sentence
+       sits under the passkey's button, on the email step (`Main`, new state
+       "Account suspended") and on the password step (the proposal; the
+       alternative was the passkey's "didn't work" sentence), and without a
+       support address the sentence ends "Please contact your administrator."
+       / "Bitte wenden Sie sich an Ihre Administration." (the proposal, the
+       app's wording for "your administrator"; the canvas named only the
+       English one in a comment). Tests: the handlers' (wrong password and
+       its bytes against an unknown account's, right password with and
+       without an authenticator app, passkey), the flow's, the page's and
+       `a11y.test.ts` in both themes, on desktop and phone, in English and
+       German; one Chromium scenario (`login suspended` in
+       `scripts/a11y/audit.mjs`, a line beside `login maintenance`). Left to
+       17.3: the Chromium scenarios of the passkey's sentence and every
+       other state of the boards.
     2. [ ] **Multi-factor in the invitation only where required** – server:
        the invitation's answer says whether the organization's requirement
        covers the invited role, and accepting creates the account without
@@ -2181,7 +2221,8 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        tests for both ways. *Files:* about 12–16.
     3. [ ] **Sign-in and password reset, state by state** – `Main` (Normal,
        Empty, Invalid email, Passkey autofill, Waiting for passkey, Passkey
-       not recognized, Passkey failed, No passkey support, Maintenance),
+       not recognized, Passkey failed, No passkey support, Maintenance,
+       Account suspended),
        `anmelden-erneut` (Normal, Wrong password, Signing in, Too many
        attempts, Server error, Caps Lock, Fresh sign-in, Sign-in expired,
        Maintenance, Account suspended, Waiting for passkey, Passkey not

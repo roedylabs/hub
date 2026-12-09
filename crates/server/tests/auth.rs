@@ -58,10 +58,10 @@ async fn login_with_email() {
 }
 
 #[tokio::test]
-async fn wrong_password_unknown_and_locked_look_the_same() {
+async fn wrong_password_unknown_and_suspended_look_the_same() {
     let env = env().await;
     let id = env.add_user("max@example.com", Role::User).await;
-    env.add_user("eva@example.com", Role::User).await;
+    let suspended = env.add_user("eva@example.com", Role::User).await;
     env.sql(|c| {
         c.execute(
             "UPDATE users SET status = 'locked' WHERE email = 'eva@example.com'",
@@ -70,12 +70,14 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
     })
     .await;
 
+    let mut replies = Vec::new();
     for (login, password) in [
         ("max@example.com", "Summer2026?"),
         ("moritz@example.com", PASSWORD),
         // Only the address signs in, not its local part.
         ("max", PASSWORD),
-        ("eva@example.com", PASSWORD),
+        // A suspended account with a wrong password: nothing tells it apart.
+        ("eva@example.com", "Summer2026?"),
     ] {
         let reply = env.login(login, password).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{login}");
@@ -84,9 +86,17 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
             reply.json(),
             json!({ "error": "invalid_credentials", "remaining": 9 })
         );
-        assert!(reply.cookie(session::COOKIE).is_none());
+        assert!(reply.set_cookies().is_empty(), "{login}");
+        replies.push(reply);
     }
-    // Only known accounts in the audit log, never the input.
+    // The suspended account's answer is the unknown account's, byte for byte:
+    // status, body and headers.
+    let (unknown, locked) = (&replies[1], &replies[3]);
+    assert_eq!(locked.status, unknown.status);
+    assert_eq!(locked.body, unknown.body);
+    assert_eq!(locked.headers, unknown.headers);
+    // Only known accounts in the audit log, never the input – and the
+    // suspended one like any other with a wrong password.
     env.wait_for_audit("auth.login_failed", 2).await;
     let rows: Vec<(String, String, String)> = env
         .sql(|c| {
@@ -98,7 +108,8 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].1, id);
     assert_eq!(rows[0].2, r#"{"reason":"password"}"#);
-    assert_eq!(rows[1].2, r#"{"reason":"locked"}"#);
+    assert_eq!(rows[1].1, suspended);
+    assert_eq!(rows[1].2, r#"{"reason":"password"}"#);
 
     let reply = env.login(" ", "").await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -106,6 +117,58 @@ async fn wrong_password_unknown_and_locked_look_the_same() {
         reply.json()["fields"],
         json!({ "login": { "code": "required" }, "password": { "code": "required" } })
     );
+}
+
+#[tokio::test]
+async fn a_suspended_account_is_told_so_after_the_right_password() {
+    let env = env().await;
+    let plain = env.add_user("max@example.com", Role::User).await;
+    // With an authenticator app: said before the code is asked for.
+    let with_app = env.add_user("eva@example.com", Role::User).await;
+    env.add_device(&with_app, "Phone").await;
+    env.sql(|c| c.execute("UPDATE users SET status = 'locked'", []))
+        .await;
+
+    for (n, login) in ["max@example.com", " EVA@example.com "]
+        .into_iter()
+        .enumerate()
+    {
+        let reply = env.login(login, PASSWORD).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{login}");
+        assert_eq!(reply.json(), json!({ "error": "account_suspended" }));
+        // Neither a session nor the intermediate step.
+        assert!(reply.set_cookies().is_empty(), "{login}");
+        env.wait_for_audit("auth.login_failed", i64::try_from(n).unwrap() + 1)
+            .await;
+    }
+    assert_eq!(env.count("sessions").await, 0);
+    let rows: Vec<(String, String)> = env
+        .sql(|c| {
+            c.prepare("SELECT target, details FROM audit_log ORDER BY id")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .await;
+    assert_eq!(
+        rows,
+        [
+            (plain, r#"{"reason":"locked"}"#.to_owned()),
+            (with_app, r#"{"reason":"locked"}"#.to_owned()),
+        ]
+    );
+
+    // The right password used up no attempt: a wrong one is the first of ten.
+    let reply = env.login("max@example.com", "Summer2026?").await;
+    assert_eq!(
+        reply.json(),
+        json!({ "error": "invalid_credentials", "remaining": 9 })
+    );
+    // Active again, the same password signs in.
+    env.sql(|c| c.execute("UPDATE users SET status = 'active'", []))
+        .await;
+    let reply = env.login("max@example.com", PASSWORD).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["status"], "ok");
 }
 
 #[tokio::test]
