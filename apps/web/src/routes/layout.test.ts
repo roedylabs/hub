@@ -661,6 +661,30 @@ describe('shell of settings and administration (desktop)', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('keeps the focus on "No connection" when the connection drops right after a confirmation opened', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Administration' });
+    const opener = view.getByRole('heading', { level: 1, name: 'Page heading' });
+    opener.tabIndex = -1;
+    opener.focus();
+    ui.ask({ title: 'Suspend Jordan?', text: '', ok: 'Suspend', danger: true, run: () => {} });
+    const dialog = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    // At once, before the dialog's own focus (60 ms) comes.
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    const retry = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(retry).toHaveFocus());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(retry).toHaveFocus();
+    // Back: the focus goes into the confirmation, which still waits, onto its Cancel.
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog', { name: 'No connection' })).toBeNull());
+    await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    expect(ui.confirm?.title).toBe('Suspend Jordan?');
+  });
+
   it('draws the phone as this device in "No connection" on the phone', async () => {
     const { view } = await shellAt('/admin/users', 'admin', true);
     window.dispatchEvent(new Event('offline'));

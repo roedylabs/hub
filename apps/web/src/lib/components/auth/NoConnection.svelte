@@ -48,11 +48,27 @@
   );
   const barTr = $derived(busy || net.left >= net.total || !ui.motion ? 'none' : 'width 1s linear');
 
+  /** Inside a part a modal dialog made inert (`focustrap`): focus cannot go there. */
+  function inert(el: HTMLElement): boolean {
+    for (let cur: HTMLElement | null = el; cur; cur = cur.parentElement) if (cur.inert) return true;
+    return false;
+  }
+
   onMount(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const own = box;
     void tick().then(() => button?.focus({ preventScroll: true }));
     return () => {
-      if (before?.isConnected) before.focus({ preventScroll: true });
+      if (before?.isConnected && !inert(before)) {
+        before.focus({ preventScroll: true });
+        return;
+      }
+      // Came in front of a dialog before that had the focus (its opener lies inert behind it): back into the
+      // dialog, which puts it on its first target.
+      const under = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].findLast(
+        (el) => el !== own && !inert(el),
+      );
+      under?.focus({ preventScroll: true });
     };
   });
 
