@@ -65,8 +65,29 @@ struct Team {
 }
 
 async fn team() -> Team {
-    let logs = capture_logs();
+    team_in(env().await).await
+}
+
+/// [`team`] with a sending account on a running fake server. The account is
+/// there before the sign-ins, so that their "New sign-in" notices always go
+/// out (set up afterwards, it got the notices whose background task ran only
+/// then), and they are awaited: none is still on its way when a test checks
+/// the mails sent or holds one back ([`Server::hold_mail`]).
+async fn team_with_mail() -> (Team, Server) {
     let env = env().await;
+    let fake = Server::start().await;
+    env.configure_mail(&fake.url, MAIL_USER, MAIL_PASSWORD)
+        .await;
+    let t = team_in(env).await;
+    for to in ["anna@example.com", "max@example.com"] {
+        mail(&fake, to, NEW_SIGN_IN).await;
+    }
+    (t, fake)
+}
+
+/// Anna and Max in `env`, both signed in.
+async fn team_in(env: Env) -> Team {
+    let logs = capture_logs();
     let admin_id = env.add_user("anna@example.com", Role::Admin).await;
     let user_id = env.add_user("max@example.com", Role::User).await;
     let anna = admin_id.clone();
@@ -87,16 +108,6 @@ async fn team() -> Team {
         admin,
         user,
     }
-}
-
-/// [`team`] with a sending account on a running fake server.
-async fn team_with_mail() -> (Team, Server) {
-    let t = team().await;
-    let fake = Server::start().await;
-    t.env
-        .configure_mail(&fake.url, MAIL_USER, MAIL_PASSWORD)
-        .await;
-    (t, fake)
 }
 
 impl Team {
@@ -232,7 +243,17 @@ async fn mail(fake: &Server, to: &str, subject: &str) -> Value {
     panic!("no mail {subject:?} to {to}: {:?}", fake.mail().submitted);
 }
 
+/// The subjects of the mails sent to `to`, in order.
+fn subjects(fake: &Server, to: &str) -> Vec<String> {
+    fake.mail()
+        .sent_to(to)
+        .iter()
+        .map(|mail| mail["subject"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
 const SUBJECT: &str = "Set a new password for Roedy Hub";
+const NEW_SIGN_IN: &str = "New sign-in to Roedy Hub";
 
 #[tokio::test]
 async fn only_an_administrator_gets_one_and_only_for_another_active_account() {
@@ -470,7 +491,9 @@ async fn with_system_mail_the_link_goes_to_the_account_and_nowhere_else() {
             .find(|line| line.contains("/login/reset/"))
             .unwrap(),
     );
-    assert!(fake.mail().sent_to("anna@example.com").is_empty());
+    // No copy for the administrator: all she got is the notice of her own
+    // sign-in.
+    assert_eq!(subjects(&fake, "anna@example.com"), [NEW_SIGN_IN]);
     // No copy stays in the sending account: whoever reads its "Sent" would
     // get ahead of the person.
     assert!(
@@ -570,7 +593,8 @@ async fn a_mail_that_does_not_go_out_leaves_no_link() {
     assert!(reply.json().get("url").is_none(), "{}", reply.body);
     assert_eq!(t.env.count("password_resets").await, 0);
     assert!(t.audit_details().await.is_empty());
-    assert!(fake.mail().sent_to("max@example.com").is_empty());
+    // Max got nothing but the notice of his sign-in.
+    assert_eq!(subjects(&fake, "max@example.com"), [NEW_SIGN_IN]);
 
     // The same with a server nobody answers at.
     t.env
@@ -598,6 +622,10 @@ async fn the_link_is_recorded_even_if_its_administrator_is_deleted_meanwhile() {
     let (t, fake) = team_with_mail().await;
     t.env.add_user("eva@example.com", Role::Admin).await;
     let eva = t.env.session_for("eva@example.com").await;
+    // The notice of her sign-in goes out in the background: it is out before
+    // mails are held back, so that the one that waits below is the link's and
+    // nothing else.
+    mail(&fake, "eva@example.com", NEW_SIGN_IN).await;
 
     fake.hold_mail();
     let (reply, ()) = tokio::join!(t.link_for(&t.user_id), async {
