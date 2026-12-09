@@ -118,8 +118,13 @@ const t = texts({
   },
 });
 
-interface ErrorPage {
+/** One error page of `ERRS`. */
+export interface ErrorPage {
   icon: IconName;
+  /** The tile: rose (`bad`) for what went wrong, the accent (`acc`) for what is on purpose. */
+  tone: 'bad' | 'acc';
+  /** The tile bobs gently while the page waits for something (not ready, maintenance). */
+  float?: boolean;
   kicker: () => string;
   title: () => string;
   text: () => string;
@@ -131,6 +136,7 @@ interface ErrorPage {
 export const ERRS = {
   '404': {
     icon: 'ti-map-question',
+    tone: 'bad',
     kicker: t.e404_kicker,
     title: t.e404_title,
     text: t.e404_text,
@@ -138,6 +144,7 @@ export const ERRS = {
   },
   '403': {
     icon: 'ti-lock',
+    tone: 'bad',
     kicker: t.e403_kicker,
     title: t.e403_title,
     text: t.e403_text,
@@ -146,14 +153,16 @@ export const ERRS = {
   /** 403 `no_app_access` of the gateway: signed in, but without access to the app. */
   app: {
     icon: 'ti-lock',
+    tone: 'bad',
     kicker: t.e403_kicker,
     title: t.app_title,
     text: t.app_text,
     retry: false,
   },
-  '500': { icon: 'ti-bug', kicker: t.e500_kicker, title: t.e500_title, text: t.e500_text, retry: true },
+  '500': { icon: 'ti-bug', tone: 'bad', kicker: t.e500_kicker, title: t.e500_title, text: t.e500_text, retry: true },
   '502': {
     icon: 'ti-plug-connected-x',
+    tone: 'bad',
     kicker: t.e502_kicker,
     title: t.e502_title,
     text: t.e502_text,
@@ -161,6 +170,8 @@ export const ERRS = {
   },
   '503': {
     icon: 'ti-hourglass',
+    tone: 'acc',
+    float: true,
     kicker: t.e503_kicker,
     title: t.e503_title,
     text: t.e503_text,
@@ -169,6 +180,7 @@ export const ERRS = {
   /** 503 `app_disabled` of the gateway: an administrator switched the app off. */
   off: {
     icon: 'ti-plug-off',
+    tone: 'acc',
     kicker: t.e503_kicker,
     title: t.off_title,
     text: t.off_text,
@@ -177,6 +189,8 @@ export const ERRS = {
   /** 503 `maintenance`: maintenance mode is on, only administrators get in. */
   maintenance: {
     icon: 'ti-tool',
+    tone: 'acc',
+    float: true,
     kicker: t.maint_kicker,
     title: t.maint_title,
     text: t.maint_text,
@@ -184,6 +198,7 @@ export const ERRS = {
   },
   '504': {
     icon: 'ti-clock-exclamation',
+    tone: 'bad',
     kicker: t.e504_kicker,
     title: t.e504_title,
     text: t.e504_text,
@@ -191,6 +206,7 @@ export const ERRS = {
   },
   offline: {
     icon: 'ti-wifi-off',
+    tone: 'bad',
     kicker: t.offline_kicker,
     title: t.offline_title,
     text: t.offline_text,

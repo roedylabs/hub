@@ -2,17 +2,17 @@
  * axe-core over the pages before and around the sign-in and over the frame of
  * settings and administration (header, sidebar, the phone's bar and list, a
  * sub-page, the page's main action, account menu, the confirmation in both
- * tones and while it runs, "No connection"; desktop and mobile), each in the
- * light and the dark theme
- * (`data-mode` on `<html>`). jsdom draws nothing, so the colour contrast is
- * left to the browser audit (scripts/a11y/audit.mjs); everything else axe
+ * tones and while it runs, "No connection"; desktop and mobile) and over the
+ * error pages (every state, desktop and mobile), each in the light and the dark
+ * theme (`data-mode` on `<html>`). jsdom draws nothing, so the colour contrast
+ * is left to the browser audit (scripts/a11y/audit.mjs); everything else axe
  * checks (names, roles, labels, ARIA, landmarks inside the page) runs here on
  * every `pnpm test`.
  */
 import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0, ErrorView, Header, network, ui } from '@roedy/ui';
+import { BRAND0, ErrorView, Header, network, ui, type ErrorCode } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -79,6 +79,37 @@ function ready(config: Partial<PublicConfig> = {}) {
 }
 
 type Case = [name: string, show: () => Promise<RenderResult<never>>];
+
+/** The error pages of the boards `fehler-nicht-gefunden` and `fehler-gateway` (offline: 18.2). */
+const ERROR_CODES = ['404', '500', 'app', '403', '502', '503', 'off', 'maintenance', '504', 'offline'] as const;
+
+/**
+ * An error page in the organization's brand with "Contact support" and its links (`bare`: without the
+ * configuration), maintenance with the administrators' note, the hub's maintenance page with "Sign out"; on the
+ * phone, in German and while "Try again" runs (`busy`) too.
+ */
+async function errorPage(
+  code: ErrorCode,
+  opts: { phone?: boolean; german?: boolean; busy?: boolean; signOut?: boolean; bare?: boolean } = {},
+) {
+  setPhone(opts.phone ?? false);
+  if (opts.german) prefs.set({ lang: 'de' });
+  if (opts.bare) session.status = 'error';
+  else ready();
+  const view = render(ErrorView, {
+    code,
+    appName: session.appName,
+    logo: session.logo,
+    support: session.config?.org.email ?? null,
+    legal: session.legal,
+    note: code === 'maintenance' ? 'New hardware.\nExpected back at about 2:00 PM.' : null,
+    // "Try again" stays busy.
+    retry: () => new Promise(() => {}),
+    ...(opts.signOut ? { signOut: () => {} } : {}),
+  }) as RenderResult<never>;
+  if (opts.busy) await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+  return view;
+}
 
 const login = (route: LoginRoute, url = 'http://localhost/login') => {
   page.url = new URL(url);
@@ -695,13 +726,19 @@ const CASES: Case[] = [
   ['confirm email: valid', () => confirmEmail('valid')],
   ['confirm email: invalid', () => confirmEmail('invalid')],
   ['confirm email: already confirmed', () => confirmEmail('already_confirmed')],
-  ...(['404', '403', '500', '502', '503', '504', 'offline'] as const).map((code): Case => [
-    `error ${code}`,
-    () => {
-      ready();
-      return Promise.resolve(render(ErrorView, { code, appName: session.appName }) as RenderResult<never>);
-    },
+  ...ERROR_CODES.flatMap((code): Case[] => [
+    [`error ${code}`, () => errorPage(code)],
+    [`error ${code} (mobile)`, () => errorPage(code, { phone: true })],
+    [`error ${code} (mobile, German)`, () => errorPage(code, { phone: true, german: true })],
   ]),
+  ['error maintenance, hub page', () => errorPage('maintenance', { signOut: true })],
+  [
+    'error maintenance, hub page (mobile, German)',
+    () => errorPage('maintenance', { signOut: true, phone: true, german: true }),
+  ],
+  ['error 500, trying again', () => errorPage('500', { busy: true })],
+  ['error 502, trying again (mobile)', () => errorPage('502', { busy: true, phone: true })],
+  ['error 404, without the organization', () => errorPage('404', { bare: true })],
   [
     'home page',
     () => {

@@ -2,35 +2,46 @@
   Error page of the router and of the gateway: an error the gateway answered a
   page load with (`gatewayErrorIn`, docs/app-contract.md › Errors), otherwise
   the router's own (unknown address 404, 500). "Try again" reloads the page.
-  For maintenance mode (`maintenance`) it shows the administrators' notice and
-  the expected end from `GET public/config` below its text.
+  It carries the organization's brand, its links in the footer and "Contact
+  support" with its address, and for maintenance mode (`maintenance`) the
+  administrators' notice and the expected end below its text – all from
+  `GET public/config`, which the layout loads for the router's errors and the
+  page itself for the gateway's (the layout loads nothing there, not even the
+  session). The card shows once the configuration is there or could not be
+  loaded, so that the brand does not change under the eyes.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { api, errorCodeOf, ErrorView, gatewayErrorIn } from '@roedy/ui';
+  import { errorCodeOf, ErrorView, gatewayErrorIn } from '@roedy/ui';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
-  import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
+  import { session } from '#lib/state/session.svelte.ts';
 
-  const code = $derived(gatewayErrorIn() ?? errorCodeOf(page.status));
+  const gateway = gatewayErrorIn();
+  const code = $derived(gateway ?? errorCodeOf(page.status));
 
-  let config = $state<PublicConfig | null>(null);
+  /** The gateway's error: the page loaded the configuration (or tried to). */
+  let loaded = $state(false);
   $effect(() => {
-    if (code !== 'maintenance' || session.config) return;
-    // Without it the page's own text is enough.
-    api<PublicConfig>('GET', 'public/config').then(
-      (loaded) => (config = loaded),
-      () => {},
-    );
+    if (!gateway) return;
+    untrack(() => void session.loadConfig().finally(() => (loaded = true)));
   });
-  const note = $derived(
-    code === 'maintenance' ? maintenanceNote((session.config ?? config)?.maintenance, prefs.lang) : null,
+
+  /** The configuration is there, or could not be loaded: the card shows. */
+  const settled = $derived(
+    !!session.config || (gateway ? loaded : session.status === 'ready' || session.status === 'error'),
   );
+  const note = $derived(code === 'maintenance' ? maintenanceNote(session.maintenance, prefs.lang) : null);
 </script>
 
-<ErrorView
-  {code}
-  appName={(session.config ?? config)?.name || session.appName}
-  support={(session.config ?? config)?.org.email ?? null}
-  {note}
-/>
+{#if settled}
+  <ErrorView
+    {code}
+    appName={session.appName}
+    logo={session.logo}
+    support={session.config?.org.email ?? null}
+    legal={session.legal}
+    {note}
+  />
+{/if}
