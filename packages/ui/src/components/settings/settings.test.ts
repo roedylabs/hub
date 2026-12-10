@@ -675,6 +675,38 @@ describe('SettingsPage', () => {
     await view.rerender({ isNarrow: false });
     await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c pick' })));
   });
+
+  it('counts a card’s controls without the options of its open lists when it changes its stack', async () => {
+    // Two selects, then the card's next control. A click on the second button leaves the first list open: its options
+    // lie before the second button and before "after", and the card built anew has none.
+    let listsOpen = true;
+    const pick = (name: string, n: number) =>
+      `<div class="pick" data-pop><button aria-haspopup="listbox" aria-expanded="${listsOpen}">${name} pick ${n}</button>` +
+      (listsOpen
+        ? `<div role="listbox"><button role="option">${name} ${n} x</button>` +
+          `<button role="option">${name} ${n} y</button></div>`
+        : '') +
+      '</div>';
+    const selects = createRawSnippet<[string]>((name) => ({
+      render: () =>
+        `<section data-card="${name()}">${pick(name(), 1)}${pick(name(), 2)}<button>${name()} after</button></section>`,
+    }));
+    const view = page({ cards: cards.map((c) => ({ ...c, card: selects })) });
+    view.getByRole('option', { name: 'c 2 y' }).focus();
+    // One column: c is built anew with its lists closed – the second list's button takes the focus.
+    listsOpen = false;
+    await view.rerender({ isNarrow: true });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c pick 2' })));
+    // Two columns, c drawn with its lists open: then the control after them, the lists closed again.
+    listsOpen = true;
+    await view.rerender({ isNarrow: false });
+    await vi.waitFor(() => expect(view.getByRole('option', { name: 'c 1 x' })).toBeInTheDocument());
+    view.getByRole('button', { name: 'c after' }).focus();
+    listsOpen = false;
+    await view.rerender({ isNarrow: true });
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c after' })));
+  });
 });
 
 describe('SettingsSegments', () => {

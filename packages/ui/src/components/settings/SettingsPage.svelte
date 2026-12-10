@@ -89,13 +89,17 @@
   let grid = $state<HTMLElement | undefined>();
   /** The cards' cells in the stacks, each named by its card's key (`data-key`). */
   const cellsOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(':scope > .stack > .cell')];
+  /** A card's elements of a kind, without the options of its open lists: the card built anew has its lists closed. */
+  const kinOf = (cell: Element, tag: string) =>
+    [...cell.getElementsByTagName(tag)].filter((el) => !el.closest('[role="listbox"]'));
 
   // Another width (the narrow desktop, the phone, the zoom) or a card coming or going can move a card into another
   // stack, and Svelte builds a moved card anew: the control that had the focus is gone, the focus would fall back on
   // the page. So before the stacks change, the focused element is noted by its card and its place among the card's
   // elements of its kind – an option of an open list (`SettingsSelect`, `SettingsCode`) by the list's button, since the
-  // card built anew starts with its lists closed; after the change, that place in the card built anew takes the focus
-  // back – unless the focus went on elsewhere.
+  // card built anew starts with its lists closed, and for the same reason without counting the options of the card's
+  // open lists (another list may be open before the focused control); after the change, that place in the card built
+  // anew takes the focus back – unless the focus went on elsewhere.
   $effect.pre(() => {
     void stacks;
     const focused = document.activeElement;
@@ -105,12 +109,12 @@
     const active = list?.parentElement?.querySelector(':scope > [aria-haspopup]') ?? focused;
     const { key } = cell.dataset;
     const tag = active.tagName;
-    const place = [...cell.getElementsByTagName(tag)].indexOf(active);
+    const place = kinOf(cell, tag).indexOf(active);
     void tick().then(() => {
       const now = document.activeElement;
       if (now && now !== document.body && now.isConnected) return;
       const rebuilt = grid && cellsOf(grid).find((c) => c.dataset.key === key);
-      const again = rebuilt?.getElementsByTagName(tag)[place];
+      const again = rebuilt && kinOf(rebuilt, tag)[place];
       if (again instanceof HTMLElement) again.focus();
     });
   });

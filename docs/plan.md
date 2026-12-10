@@ -1929,11 +1929,12 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        *Tests:* the columns by window and prop, the banner's buttons on a
        small phone, the notification table on a small phone, the order of the
        widths, the sidebar's group labels and its missing title, ≡ and "["
-       (folding, over the page with the focus on the open page's row, Escape,
-       where there is none, the keyboard shortcuts turned off), the area's
-       plate (settings, administration, "Access denied", the phone); a
-       scenario per page in a laptop's window, the folded sidebar in the
-       laptop's and the desktop's. *Files:* 28.
+       (folding, over the page with the focus on the open page's row and an
+       open menu closed, Escape, where there is none, the keyboard shortcuts
+       turned off), the focus back in a card built anew while another list is
+       open, the area's plate (settings, administration, "Access denied", the
+       phone); a scenario per page in a laptop's window, the folded sidebar in
+       the laptop's and the desktop's. *Files:* 28.
        Done: `COLS2` (1440) and `SMALL_PHONE` (427) of `@roedy/tokens` beside
        `NARROW`; `ui.isWide` (a window from 1440 px on) and `ui.isSmallPhone`
        (under 427 px) of `@roedy/ui` beside `ui.isNarrow`. `SettingsPage`
@@ -2000,8 +2001,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        commands in the apps"), as Roedy Mail's `gKeys`; ≡ and the search field
        stay. Laid over the page by "[", the sidebar takes the focus on the
        open page's row, as Roedy Mail's drawer does: it would stay on what the
-       sidebar covers (asked on 2026-12-10; the canvas is to follow); folding
-       from 1000 px on leaves it where it is, ≡ keeps it on ≡. The sidebar has
+       sidebar covers (asked on 2026-12-10; the canvas followed,
+       `1796915008-38a3`); an open menu closes first, as on a click on ≡
+       (review: else Escape in the sidebar would leave it open). Folding from
+       1000 px on leaves the focus as it is, ≡ keeps it on ≡. The sidebar has
        no head any more: the rail starts with its first group as well. The
        bars of unsaved changes and of a selection sit in the panel and stay
        centred over it by themselves. The Overview is struck (16.1): the
