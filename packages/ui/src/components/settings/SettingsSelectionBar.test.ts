@@ -216,6 +216,21 @@ describe('SettingsSelectionBar', () => {
     await waitFor(() => expect(dock).not.toHaveClass('compact'));
   });
 
+  it("watches the panel's width, not the dock's inner one, which the phone's form changes", () => {
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = observe;
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const view = bar();
+    // (The toasts that sit above the bar watch it and the dock as well.)
+    expect(observe).toHaveBeenCalledWith(view.container.querySelector('.dock'), { box: 'border-box' });
+  });
+
   it('keeps the focus on an action while the form changes', async () => {
     const room = { width: 600, need: 460 };
     const resize = panel(room);

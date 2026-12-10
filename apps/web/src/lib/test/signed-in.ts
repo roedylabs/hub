@@ -81,17 +81,29 @@ export function renderSignedIn(component: Renderable, options: SignedInOptions =
   return { ...view, ...api, me };
 }
 
-/** Window width of a phone (below `MOBILE_BP`) or the jsdom default (desktop). */
+/** Window widths of a phone (below `MOBILE_BP`) and of the narrow desktop (below `NARROW`: a tablet in portrait). */
 const PHONE = 393;
+const NARROW_DESKTOP = 800;
+/** The jsdom default (desktop) while the window is narrower. */
 let desktopWidth: number | null = null;
+
+/** The window `width` px wide, or with `null` back at the desktop. */
+function setWidth(width: number | null): void {
+  if (width !== null && desktopWidth === null) desktopWidth = window.innerWidth;
+  const value = width ?? desktopWidth ?? window.innerWidth;
+  if (width === null) desktopWidth = null;
+  Object.defineProperty(window, 'innerWidth', { value, configurable: true });
+  window.dispatchEvent(new Event('resize'));
+}
 
 /** Turns the window into a phone (`ui.isMobile`) or back into the desktop. */
 export function setPhone(on: boolean): void {
-  if (on && desktopWidth === null) desktopWidth = window.innerWidth;
-  const width = on ? PHONE : (desktopWidth ?? window.innerWidth);
-  if (!on) desktopWidth = null;
-  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
-  window.dispatchEvent(new Event('resize'));
+  setWidth(on ? PHONE : null);
+}
+
+/** Turns the window into the narrow desktop (`ui.isNarrow`: the settings' sidebar a rail) or back into the desktop. */
+export function setNarrow(on: boolean): void {
+  setWidth(on ? NARROW_DESKTOP : null);
 }
 
 /** Undoes the sign-in, the window size, the address and the stubs; for `afterEach`. */

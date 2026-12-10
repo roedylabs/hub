@@ -264,7 +264,10 @@ the phone), shimmering placeholders, the load and empty cards and "No
 connection". The settings follow the canvas page "Settings › Account": one
 frame for every setting (`@roedy/ui`'s `Settings*` components: on the desktop
 the header, a sidebar with the groups Account and Display & language, the
-page in a panel with its cards in two columns; on the phone a
+page in a panel with its cards in two columns – on the narrow desktop, a
+window from 640 to under 1000 px, the sidebar is the rail of its tiles, whose
+button lays the whole sidebar over the page, and the cards stand in one
+column; on the phone a
 bar with Back and the title over the list of settings – the account on top,
 each setting with what is set, the hub's version – or the page); Profile
 (hero with the profile picture or initials on a colour, the details as value
@@ -1562,7 +1565,7 @@ Setup, Sign-in, Password reset, Invitation, Home, Settings, Administration
 and Error pages; state of 2026-12-07) is the target, the repository after
 milestone 13 the starting point. Where the two differ, the canvas wins; what
 the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap:
-33 items, each one session with one PR.
+34 items (14.5 added on 2026-12-09), each one session with one PR.
 
 ### 10.1 How an item is worked on
 
@@ -1855,6 +1858,55 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        grows.
        *Needs:* 15.3 (the text sends people to their administrator, who
        needs the password link in the administration by then).
+    5. [x] **Narrow desktop** (designed on 2026-12-09; the canvas' notes
+       "Settings · narrow desktop", "Administration · narrow desktop" and
+       "Selection bar · narrow desktop") – the settings' frame in a window
+       from `MOBILE_BP` (640 px) to under `NARROW` (1000 px): the sidebar as
+       the rail of its tiles with a button that lays the whole sidebar over
+       the page, the cards in one column, the bars over the panel.
+       *Tests:* the rail, its button, Escape, the choice of a page and the
+       focus of a card that changes its stack in component and layout tests;
+       scenarios of the rail, the sidebar over the page and a bar over the
+       panel. *Files:* 13.
+       Done: `ui.isNarrow` of `@roedy/ui` (a window from 640 to under
+       1000 px). `SettingsSidebar` (`isNarrow`, otherwise `ui.isNarrow`)
+       becomes the rail of 82 px (`--rail-w`): the tiles alone, a page's
+       name – with its hint, "Name · hint" – in its tooltip and for screen
+       readers, a line of 28 × 1.5 px between the groups in place of their
+       labels, a warning as a dot on the tile with a ring in the
+       background's colour, a count on the tile, "Back to home" a round
+       button of 48 px with its tooltip. On top of the rail, in place of the
+       title, the button "Expand sidebar" / "Collapse sidebar" (52 × 52,
+       `aria-expanded`, `aria-controls`) lays the whole sidebar of 270 px
+       over the page – on the canvas colour with `--sh3`, rounded on the
+       right, 16 px above the bottom – with a scrim behind it over the
+       frame's body; the rail keeps its place, so the page does not move.
+       Choosing a page, Escape (the focus back on the button; the layout
+       leaves that Escape alone), a click on the scrim and leaving the
+       narrow desktop close it, and so does another page opening elsewhere
+       (the header, the browser's Back). The focus going on outside it –
+       Tab past "Back to home" into the page under it, Shift+Tab into the
+       header – closes it as well (asked on 2026-12-09: the keyboard's
+       counterpart of a click beside it, so that nothing focused lies
+       hidden under it; the canvas' notes and prototypes were changed to
+       it); the window losing the focus does not. `SettingsPage` (`isNarrow`,
+       otherwise `ui.isNarrow`) puts the cards in one column up to 780 px
+       (`--panel-max`) with a padding of 32 px and 120 px at the bottom, the
+       overview's pairs too; a card that moves into another stack there – the
+       window or the zoom crossing 1000 px – is built anew, and the control
+       that had the focus in it takes it back. `SettingsSelectionBar` in the
+       phone's form on the desktop sits 10 px inside the panel's edges, as on
+       the phone; the pill and `DirtyBar` stay centred over the panel as
+       before. The a11y run got the view "narrow" (820 × 1180) for the
+       scenarios that name it in `views`; `scenarios/narrow.mjs` audits the
+       rail (Security with its dot, Updates with its count), the sidebar over
+       the page and the bar of unsaved changes there (no page shows
+       `SettingsSelectionBar` before 15.4; its component tests cover the
+       phone's form on the desktop). Without a token, so written as numbers:
+       the layers inside the frame's body (the scrim 49, the sidebar over the
+       page 50). Left out: the users list's search and status filter in one
+       row that wraps – 15.4 builds that card (recorded there); the current
+       page has its filter under the search already.
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
     page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
     `SettingsRow` with the cards in the canvas' columns and order (the phone:
@@ -2051,7 +2103,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        access, Suspend or Reactivate, Remove; Escape clears it. Invite, its
        result (each address with "Copy link" where no mail went out) and the
        selection's app access are form dialogs; access per app is a menu
-       ("Unchanged" or a choice), the last one opening upwards. The avatar's
+       ("Unchanged" or a choice), the last one opening upwards. On the
+       narrow desktop (14.5) the search and the status filter wrap: where
+       both do not fit one line, the filter goes under the search. The avatar's
        colour comes from the account's ID (from the address today); the
        online dot per question 11. 7 new texts, 1 changed. Gone: the
        expanding rows and their detail, the inline invite form, result and

@@ -8,7 +8,9 @@
 
   Settings (`/settings/…`) and administration (`/admin/…`) share the settings'
   frame (canvas "Settings › Account" and "Administration"): on the desktop
-  the header, the area's sidebar and the panel with the page; on the phone a
+  the header, the area's sidebar and the panel with the page – on the narrow
+  desktop (a window under 1000 px, `ui.isNarrow`) the sidebar is the rail of
+  its tiles, whose button lays it over the page; on the phone a
   bar with Back, the title and the page's main action (`ui.pageAction`) over
   the area's list (on `/settings` and `/admin`) or the page. A sub-page
   (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back

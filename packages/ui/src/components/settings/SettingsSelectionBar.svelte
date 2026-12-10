@@ -7,10 +7,12 @@
   their (shorter) labels – the full label stays the button's name, after the
   shorter one where it does not contain it ("Apps: App access"), so the name
   always holds what is on the button. Where the pill does not fit the panel
-  (a narrow window, a tablet), the bar takes the phone's form there too and
-  becomes the pill again as soon as that fits. An action can open a list
-  above the bar (`above`: the roles); Escape in the bar clears the selection
-  unless such a list is open. Toasts move up while it shows (`bottomBar`).
+  (a narrow window, a tablet; canvas note "Selection bar · narrow desktop"),
+  the bar takes the phone's form there too, 10 px inside the panel's edges as
+  on the phone, and becomes the pill again as soon as that fits. An action
+  can open a list above the bar (`above`: the roles); Escape in the bar
+  clears the selection unless such a list is open. Toasts move up while it
+  shows (`bottomBar`).
 
   The page renders it while something is selected, right after its
   `SettingsPage` (with `bar="selection"`, which leaves the room): like the
@@ -66,11 +68,11 @@
     if (row) tight = row.scrollWidth > row.clientWidth + 1;
   }
 
-  // The panel's width decides whether the pill fits …
+  // The panel's width decides whether the pill fits … (its border box: the phone's form moves the dock's padding)
   $effect(() => {
     if (isMobile || !dock || typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => void fit());
-    observer.observe(dock);
+    observer.observe(dock, { box: 'border-box' });
     return () => observer.disconnect();
   });
 
@@ -138,7 +140,8 @@
     pointer-events: none;
   }
 
-  .dock.mob {
+  /* The phone's form, on the phone and where the pill does not fit the desktop's panel: 10 px inside its edges */
+  .dock.compact {
     padding: 0 10px;
   }
 
