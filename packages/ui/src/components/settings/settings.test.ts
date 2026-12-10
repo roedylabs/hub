@@ -333,6 +333,9 @@ describe('SettingsSidebar', () => {
       ],
     });
     const nav = view.getByRole('navigation', { name: 'Settings' });
+    // No title: the header names the area, the nav keeps the name for screen readers; the groups start at the top.
+    expect(within(nav).queryByText('Settings')).toBeNull();
+    expect(nav.firstElementChild).toHaveClass('glabel', 'first');
     expect(within(nav).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page');
     const security = within(nav).getByRole('link', { name: 'Security Second step required' });
     expect(security.querySelector('.hint.warn')).not.toBeNull();
@@ -372,12 +375,12 @@ describe('SettingsSidebar', () => {
     expect(view.getByRole('link', { name: 'Apps' }).querySelector('.badge')).toBeNull();
   });
 
-  it('starts a group without a label right under the title and labels the next one as usual', () => {
+  it('starts a group without a label at the top and labels the next one as usual', () => {
     const view = sidebar();
     const labels = [...view.container.querySelectorAll('.glabel')];
     expect(labels.map((l) => l.textContent?.trim())).toEqual(['System']);
     expect(labels[0]).not.toHaveClass('first');
-    expect(view.container.querySelector('.title')!.nextElementSibling).toHaveClass('rows');
+    expect(view.getByRole('navigation', { name: 'Administration' }).firstElementChild).toHaveClass('rows');
     expect(view.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
   });
 

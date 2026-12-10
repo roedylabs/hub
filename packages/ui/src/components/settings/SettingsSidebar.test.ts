@@ -66,9 +66,10 @@ describe('SettingsSidebar on the narrow desktop', () => {
     const nav = view.getByRole('navigation', { name: 'Settings' });
     expect(nav).toHaveClass('rail');
     expect(nav.closest('.slot')).toHaveClass('narrow');
-    // The button takes the title's place.
-    expect(nav.querySelector('.title')).toBeNull();
+    // The button alone on top.
+    expect(nav.firstElementChild).toHaveClass('head');
     const toggle = toggleOf(nav);
+    expect(toggle.parentElement!.children).toHaveLength(1);
     expect(toggle).toHaveAccessibleName('Expand sidebar');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', nav.id);
@@ -138,7 +139,9 @@ describe('SettingsSidebar on the narrow desktop', () => {
     // The rail keeps its place: the whole sidebar lies over the page, the scrim behind it.
     expect(nav.closest('.slot')).toHaveClass('narrow', 'open');
     expect(view.container.querySelector('.scrim')).toHaveAttribute('aria-hidden', 'true');
-    expect(nav.querySelector('.head-title')).toHaveTextContent('Settings');
+    // No title beside the button: the rows keep their places, the nav keeps its name for screen readers.
+    expect(toggle.parentElement!.children).toHaveLength(1);
+    expect(within(nav).queryByText('Settings')).toBeNull();
     const security = within(nav).getByRole('link', { name: 'Security Second step required' });
     expect(security.querySelector('.text')).not.toHaveClass('sr-only');
     expect(security.querySelector('.mark')).not.toBeNull();
@@ -226,7 +229,9 @@ describe('SettingsSidebar on the narrow desktop', () => {
     expect(nav).not.toHaveClass('rail');
     expect(nav.closest('.slot')).not.toHaveClass('narrow');
     expect(within(nav).queryByRole('button')).toBeNull();
-    expect(nav.querySelector('.title')).toHaveTextContent('Settings');
+    // The full sidebar: the groups from the top, no title.
+    expect(nav.firstElementChild).toHaveClass('glabel', 'first');
+    expect(within(nav).queryByText('Settings')).toBeNull();
     expect(view.container.querySelector('.scrim')).toBeNull();
 
     // Back under NARROW px: the rail, closed.

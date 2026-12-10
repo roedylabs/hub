@@ -1,18 +1,19 @@
 <!--
   The settings' sidebar on the desktop (canvas "Settings › Account" and
-  "Administration"): the title in the serif, then the groups – each a label in
-  the serif and its settings as rows with a tile. The open setting sits on the
-  surface with its tile in the accent, tilted (`aria-current`); hovering
-  another tilts its tile. A row's hint (what needs a look, e.g. "Paused until
-  08:00") sits under its label, in the error colour with a mark when it needs
-  attention; a count (updates available) is a badge at the row's end, read as
-  what it counts. Rows above the groups (`top`: the overview) follow the
-  title directly, and so does a first group without a label (the
-  administration's). At the bottom "Back to home" as a real button: the
-  secondary pill over the bar's width with the arrow before the label; lifts
-  on hover, presses in. Its sizes are those of Roedy Mail's settings
-  navigation: rows of 44 px with 3 px between them (a row with a hint grows),
-  tiles of 32 px, the group labels 14 px in from the edge.
+  "Administration"): the groups from the top – each a label in the serif and
+  its settings as rows with a tile. No title over them: the header names the
+  area beside the logo, and the nav keeps the name (`label`) for screen
+  readers. The open setting sits on the surface with its tile in the accent,
+  tilted (`aria-current`); hovering another tilts its tile. A row's hint (what
+  needs a look, e.g. "Paused until 08:00") sits under its label, in the error
+  colour with a mark when it needs attention; a count (updates available) is
+  a badge at the row's end, read as what it counts. Rows above the groups
+  (`top`: the overview) start at the top, and so does a first group without
+  a label (the administration's). At the bottom "Back to home" as a real
+  button: the secondary pill over the bar's width with the arrow before the
+  label; lifts on hover, presses in. Its sizes are those of Roedy Mail's
+  settings navigation: rows of 44 px with 3 px between them (a row with a
+  hint grows), tiles of 32 px, the group labels 14 px in from the edge.
 
   The narrow desktop (`isNarrow`, without it `ui.isNarrow`: a window under
   NARROW px; canvas notes "Settings · narrow desktop" and "Administration ·
@@ -20,12 +21,13 @@
   name – with its hint, "Name · hint" – in the tooltip and for screen readers,
   no group labels but a line between the groups, a warning as a dot and a
   count on the tile, "Back to home" a round button with its tooltip. On top of
-  the rail, in place of the title, a button lays the whole sidebar over the
-  page – on the canvas colour, with a scrim behind it over the sidebar's
-  positioned parent (the frame's body, under the header). The rail keeps its
-  place, so the page does not move. Choosing a page (or another page opening),
-  Escape (the focus back on the button), a click on the scrim, the focus going
-  on outside it and leaving the narrow desktop close it again.
+  the rail a button lays the whole sidebar over the page – the button alone
+  there, so the rows keep their places – on the canvas colour, with a scrim
+  behind it over the sidebar's positioned parent (the frame's body, under the
+  header). The rail keeps its place, so the page does not move. Choosing a
+  page (or another page opening), Escape (the focus back on the button), a
+  click on the scrim, the focus going on outside it and leaving the narrow
+  desktop close it again.
 -->
 <script lang="ts">
   import { tooltip } from '../../actions/tooltip.ts';
@@ -150,10 +152,7 @@
         >
           <Icon name="ti-layout-sidebar" />
         </button>
-        {#if open}<span class="head-title">{label}</span>{/if}
       </div>
-    {:else}
-      <span class="title">{label}</span>
     {/if}
     {#if top.length}
       <div class="rows">
@@ -294,19 +293,11 @@
     text-overflow: ellipsis;
   }
 
-  .title {
-    padding: 16px 14px 14px;
-    font-family: var(--font-serif);
-    font-size: 26px;
-    line-height: 1.2;
-  }
-
-  /* The narrow desktop: the button that lays the sidebar over the page, with the title beside it while it does */
+  /* The narrow desktop: the button that lays the sidebar over the page */
   .head {
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: 6px;
     padding: 8px 0 12px;
   }
 
@@ -332,16 +323,6 @@
 
   .toggle:active {
     background: var(--hov);
-  }
-
-  .head-title {
-    min-width: 0;
-    font-family: var(--font-serif);
-    font-size: 22px;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .glabel {

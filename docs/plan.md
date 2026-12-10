@@ -1905,12 +1905,13 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `einrichtung-3`, `einladung-3`) – a settings page's two columns only
        from 1440 px, the small phone under 427 px, the password strength on a
        narrow phone and soft hyphens in long German words; and, added the
-       same day (canvas version `1796908125-f455`), the sidebar in the sizes
-       of Roedy Mail's settings navigation.
+       same day, the sidebar in the sizes of Roedy Mail's settings navigation
+       (canvas version `1796908125-f455`) and without its title
+       (`1796908481-c047`).
        *Tests:* the columns by window and prop, the banner's buttons on a
        small phone, the notification table on a small phone, the order of
-       the widths, the sidebar's group labels; a scenario per page in a
-       laptop's window. *Files:* 16.
+       the widths, the sidebar's group labels and its missing title; a
+       scenario per page in a laptop's window. *Files:* 17.
        Done: `COLS2` (1440) and `SMALL_PHONE` (427) of `@roedy/tokens` beside
        `NARROW`; `ui.isWide` (a window from 1440 px on) and `ui.isSmallPhone`
        (under 427 px) of `@roedy/ui` beside `ui.isNarrow`. `SettingsPage`
@@ -1949,7 +1950,16 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        right (7 and 7), the count at 1 and 3 px (3 and 1). Unchanged: the
        widths of 270 and 82 px, the 14.5 px of the rows, "Back to home" and
        the phone's list. Without a token, so written as a number: the tiles'
-       radius of 11 px. Left out, as parts of pages not rebuilt yet and
+       radius of 11 px. The sidebar has no title any more ("Settings",
+       "Administration"; before 26 px in the serif): the groups start at the
+       top, under the nav's 4 px – a first label with its 8 px, the
+       administration's first row right there –, and the open rail shows its
+       button alone (before with the title in 22 px beside it), so the rows
+       keep their places; the nav keeps the name for screen readers. On the
+       canvas the header names the area beside the logo instead ("Roedy
+       Account", "Roedy Admin", without the gear); the app's header still
+       shows the organization and the gear – not part of this item and not
+       yet in the plan. Left out, as parts of pages not rebuilt yet and
        recorded there: the format preview in rows (16.3), the backups'
        buttons under the backup (15.11), the update chip with the version
        alone and the name's row that wraps (15.5).
