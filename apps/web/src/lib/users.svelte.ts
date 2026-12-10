@@ -1637,7 +1637,7 @@ export interface UserRow {
   sel: boolean;
   /** "Select ‹name›", "Deselect ‹name›"; the own account can't be selected. */
   ckLabel: string;
-  /** The name of the row's link: "name, address, role, status". */
+  /** The name of the row's link: "name, address, role, status", multi-factor after the role where set up. */
   aria: string;
   togSel: () => void;
 }
@@ -1906,7 +1906,7 @@ function rowValues(p: UsersPage, u: ListedUser, now: number): UserRow {
     extra,
     sel,
     ckLabel: isMe ? m.users_check_me() : sel ? m.users_check_deselect({ name }) : m.users_check_select({ name }),
-    aria: [name, sub, role, st].join(', '),
+    aria: [name, sub, role, ...(u.mfa ? [m.users_mfa_on()] : []), st].join(', '),
     togSel: () => p.toggleSelect(u.id),
   };
 }

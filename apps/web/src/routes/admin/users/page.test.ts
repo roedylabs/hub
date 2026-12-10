@@ -99,10 +99,9 @@ describe('Administration › Users', () => {
     expect(view.getByRole('checkbox', { name: 'Select all' })).toHaveAttribute('aria-checked', 'false');
     const list = view.getByRole('list', { name: 'Users' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(4);
-    expect(view.getByRole('link', { name: 'Alice Brown, alice@example.com, Administrator, Active' })).toHaveAttribute(
-      'href',
-      '/admin/users/u1',
-    );
+    expect(
+      view.getByRole('link', { name: 'Alice Brown, alice@example.com, Administrator, Multi-factor enabled, Active' }),
+    ).toHaveAttribute('href', '/admin/users/u1');
     expect(view.getByRole('link', { name: 'paul@example.com, Invitation pending, User, Invited' })).toHaveAttribute(
       'href',
       '/admin/users/i2',
@@ -443,9 +442,9 @@ describe('Administration › Users', () => {
     // After the role, before the status: the text for screen readers between them.
     expect(line).toHaveTextContent(/^AdministratorMulti-factor enabled · Active$/);
     expect(within(rowOf(view, 'Sophie Taylor')).queryByText('Multi-factor enabled')).toBeNull();
-    // The row's link keeps its name, as on the desktop.
+    // The row's link names it too, after the role, as on the desktop.
     expect(
-      view.getByRole('link', { name: 'Alice Brown, alice@example.com, Administrator, Active' }),
+      view.getByRole('link', { name: 'Alice Brown, alice@example.com, Administrator, Multi-factor enabled, Active' }),
     ).toBeInTheDocument();
   });
 

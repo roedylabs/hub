@@ -181,7 +181,7 @@ describe('List', () => {
       lastTone: 'quiet',
       extra: '',
       ckLabel: 'Select Anna Baker',
-      aria: 'Anna Baker, anna.baker@example.com, Administrator, Active',
+      aria: 'Anna Baker, anna.baker@example.com, Administrator, Multi-factor enabled, Active',
     });
     expect(row(v(), 'Luke Walker').last).toBe('26 hours ago');
     expect(row(v(), 'Sophie Hamilton')).toMatchObject({

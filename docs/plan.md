@@ -1673,7 +1673,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 27 | Users: the role in "Invite people" is two cards side by side (one under the other on the phone), the radio row a row. | **Answered on 2026-12-09:** as proposed – a card look of the radio row (`SettingsRow` with `radio.card`): the sunken surface, while chosen the accent's soft tone with its ring; the keyboard is the radio group's. (The proposal was: the card look of the radio row; the others were rows as on a person's page, the canvas following, or cards of the page's own.) | 15.4 |
 | 28 | Users: "Remove" of the selection always asks "Remove {who}?" with the text for several people, for one person or one invitation too; the app named the person, or revoked the invitation, as on the person's page. | **Answered on 2026-12-09:** as proposed – the wording follows the selection: one person by name as on their page, one invitation "Revoke invitation?" with its address, several the canvas' text. The board `verwaltung-benutzer` draws it now. (The proposal was: the wording by the selection, the canvas following.) | 15.4 |
 | 29 | Users: the status filter is one choice at a time (radio chips, without icons on the phone and without a visible label); `SettingsFilterChips` holds several at once (check boxes). | **Answered on 2026-12-09:** as proposed – `SettingsFilterChips` gets `single`: a radio group with the keyboard of `radiogroup`, "All" one of its choices, the canvas' slightly larger chips (14 px, the count 26 px), no icons on the phone, named by `label`. (The proposal was: extend `SettingsFilterChips`; the other way kept a radio group of the page's own.) | 15.4 |
-| 30 | Users: the canvas draws the phone's rows as "role · status", without the shield for multi-factor that the desktop's rows show after the role. | **Answered on 2026-12-10:** as proposed – the shield after the role on the phone too, as on the desktop, with its text for screen readers ("Multi-factor enabled"); the board `verwaltung-benutzer` draws it now. (The proposal was: the shield as on the desktop; the other way kept the line as drawn.) | 15.4 |
+| 30 | Users: the canvas draws the phone's rows as "role · status", without the shield for multi-factor that the desktop's rows show after the role. | **Answered on 2026-12-10:** as proposed – the shield after the role on the phone too, as on the desktop, with its text for screen readers ("Multi-factor enabled"), which the row's link names after the role as well, on the desktop too; the board `verwaltung-benutzer` draws it now. (The proposal was: the shield as on the desktop; the other way kept the line as drawn.) | 15.4 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -2124,9 +2124,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        with the online dot per question 11), "You", the role with the
        multi-factor shield, the status and the line under it (last active;
        "Not sent", "New invitation requested"). The whole row is the link to
-       the person's page; the check box beside it, on the phone the avatar
-       (a tick while chosen) over the line "role · status", the shield after
-       the role there too per question 30. A suspended account's avatar is
+       the person's page, named by name, address, role, multi-factor and
+       status; the check box beside it, on the phone the avatar (a tick
+       while chosen) over the line "role · status", the shield after the
+       role there too per question 30. A suspended account's avatar is
        grey, on the desktop also faded, as drawn (the phone's only grey:
        faded it lost its contrast in the dark theme).
        "Invite" is the page's action (`ui.pageAction`), not while the list
