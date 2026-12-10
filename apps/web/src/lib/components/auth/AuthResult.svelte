@@ -37,8 +37,6 @@
     progress?: ResultProgress | undefined;
     primary?: ResultPrimary | undefined;
     quiet?: ResultQuiet | undefined;
-    /** Mobile: swiping right runs it. */
-    swipeBack?: (() => void) | undefined;
     /** Content under the result block, above the actions (such as a lock message). */
     notice?: Snippet<[Look]> | undefined;
     /** Content after the actions. */
@@ -72,7 +70,6 @@
     progress,
     primary,
     quiet,
-    swipeBack,
     notice,
     extra,
     extraTop,
@@ -232,7 +229,6 @@
   columns={false}
   lookOf={(w: number, _two: boolean, level: number) => doneLook(w, level)}
   {contentKey}
-  swipe={swipeBack ?? null}
   {content}
   {bottom}
 />

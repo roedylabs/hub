@@ -178,8 +178,6 @@ const COPY: WizardCopy = {
   keyError: () => m.setup_mfa_key_error(),
   reviewIntro: () => m.setup_review_intro(),
   reviewIntroShort: () => m.setup_review_intro_short(),
-  nextTitle: () => m.setup_review_next_title(),
-  nextText: () => m.setup_review_next_text(),
   finish: () => m.setup_finish(),
   finishing: () => m.setup_finishing(),
 };
@@ -352,7 +350,7 @@ export class SetupFlow extends WizardFlow {
    * signed-in home page opens (`signedIn`); no answer → "No connection";
    * `setup_done` → reload (sign-in); a wrong or locked token → the token
    * step; no confirmed key for the email (`totp_required`) → step 4 with a
-   * new key; any other answer → the server error in place of the note (with
+   * new key; any other answer → the server error under the summary (with
    * the shake), until the next "Finish setup".
    *
    * Never without step 5: without recovery codes nothing is sent and step 4

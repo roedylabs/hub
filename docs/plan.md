@@ -1567,8 +1567,8 @@ Setup, Sign-in, Password reset, Invitation, Home, Settings, Administration
 and Error pages; state of 2026-12-07) is the target, the repository after
 milestone 13 the starting point. Where the two differ, the canvas wins; what
 the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap:
-34 items (14.5 added on 2026-12-09, 14.6 on 2026-12-10, 16.1 struck the same
-day), each one session with one PR.
+35 items (14.5 added on 2026-12-09, 14.6 on 2026-12-10, 16.1 struck the same
+day, 17.5 split off 17.4 the same day), each one session with one PR.
 
 ### 10.1 How an item is worked on
 
@@ -1620,10 +1620,10 @@ day), each one session with one PR.
 
 | Canvas page (boards) | Repository | Items |
 |---|---|---|
-| Setup (`einrichtung-1` … `-6`) | Built from the canvas; the texts match but for one wording. | 17.4 |
+| Setup (`einrichtung-1` … `-6`) | Built from the canvas, every state of its boards (17.4). | 17.4 |
 | Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas, the state "Account suspended" included (17.1). Open: every other state against its board. | 17.3 |
 | Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). | 14.4, 17.3 |
-| Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.4 |
+| Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.5 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
 | Settings (`konto-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas; `/settings` leads to Profile on the desktop (the canvas' Overview, `konto-uebersicht`, is gone since 2026-12-10). Missing: Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
 | Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | The settings' frame is around every page (15.1). Users and a person's page are built from the canvas (15.3, 15.4), with the password link by an administrator (15.2). The other pages have their functions, API and nearly every state's test, but the old look inside the frame. Missing altogether: several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
@@ -1634,9 +1634,10 @@ The Chromium scenarios of the home page, the settings and the administration
 are files in `scripts/a11y/scenarios`; those of the guest and error pages
 (setup, sign-in, password reset, invitation, the error pages, offline) are
 defined in `scripts/a11y/audit.mjs` itself and cover the main states, the
-error pages every state in English and German (18.1). Items 17.3, 17.4 and
-18.2 extend these to every state of their boards – or move them into
-`scenarios` – instead of writing a second set.
+error pages every state in English and German (18.1) and the setup every
+state of its boards (17.4). Items 17.3, 17.5 and 18.2 extend these to every
+state of their boards – or move them into `scenarios` – instead of writing a
+second set.
 
 ### 10.3 Open questions
 
@@ -1678,6 +1679,8 @@ points of security in what the canvas does draw (21–23) were decided on
 | 29 | Users: the status filter is one choice at a time (radio chips, without icons on the phone and without a visible label); `SettingsFilterChips` holds several at once (check boxes). | **Answered on 2026-12-09:** as proposed – `SettingsFilterChips` gets `single`: a radio group with the keyboard of `radiogroup`, "All" one of its choices, the canvas' slightly larger chips (14 px, the count 26 px), no icons on the phone, named by `label`. (The proposal was: extend `SettingsFilterChips`; the other way kept a radio group of the page's own.) | 15.4 |
 | 30 | Users: the canvas draws the phone's rows as "role · status", without the shield for multi-factor that the desktop's rows show after the role. | **Answered on 2026-12-10:** as proposed – the shield after the role on the phone too, as on the desktop, with its text for screen readers ("Multi-factor enabled"), which the row's link names after the role as well, on the desktop too; the board `verwaltung-benutzer` draws it now. (The proposal was: the shield as on the desktop; the other way kept the line as drawn.) | 15.4 |
 | 31 | Users: the canvas draws the invitation result as "created" (without system mail) or as "couldn't be sent", never both; a result joins both kinds when system mail was set up or removed between two invitations while the first result was still open. | **Answered on 2026-12-10:** as proposed – the title names each kind with its count, as the title of a partial success does: "1 invitation created, 1 couldn't be sent", sent ones first ("1 invitation sent, 2 created, 1 couldn't be sent"); the warning's icon and text stay, which hold for both kinds. The board draws neither a partial nor a joined result and stays as it is. (The proposal was: the counts apart; the other way counted all of them as "couldn't be sent".) | 15.4 |
+| 32 | Recovery codes (`einrichtung-5`): Copy and Download are pills of 40 px, drawn without a larger hit area; the app gives them 44 px, as every other control. | **Answered on 2026-12-10:** as proposed – the app keeps the 44 px, and the board draws them now (`t-hit-2`). (The proposal was: keep 44 px.) | 17.4 |
+| 33 | Review (`einrichtung-6`, `einladung-6`): under the summary a note on what comes next ("Next, add your apps. …", the invitation's "Then you're in. …"), shown at the roomy levels only – on most phones not at all. | **Decided on 2026-12-10:** the note goes, in the setup and in the invitation, on the desktop and the phone, on the boards and in the app; a server error shows right under the summary. (The question came from the review of the board: "not on the phone either".) | 17.4 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -2642,24 +2645,69 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        without a test gets one, and the sign-in's and the password reset's
        scenarios in `scripts/a11y/audit.mjs` grow to every state.
        *Files:* up to 25. *Needs:* 14.4, 17.1.
-    4. [ ] **Setup and invitation, state by state** – `einrichtung-1`
-       (Normal, Invalid token, Token locked, Checking, Token accepted,
-       Server error), `-2` (Normal, Invalid name, Name at limit), `-3`
-       (Normal, Caps Lock), `-4` (Normal, Checking, Invalid code, Too many
-       incorrect codes, Server error, Loading key, Key failed, Name missing,
-       Invalid name, Name at limit), `-5` (Normal, Not confirmed), `-6`
-       (Normal, Setting up, Server error); `einladung-1` (Normal, Loading,
+    4. [x] **Setup, state by state** – `einrichtung-1` (Normal, Invalid
+       token, Token locked, Checking, Token accepted, Server error), `-2`
+       (Normal, Invalid name, Name at limit), `-3` (Normal, Caps Lock), `-4`
+       (Normal, Checking, Invalid code, Too many incorrect codes, Server
+       error, Loading key, Key failed, Name missing, Invalid name, Name at
+       limit), `-5` (Normal, Not confirmed), `-6` (Normal, Setting up, Server
+       error), and "No connection". What differs is fixed, every state
+       without a test gets one, and the setup's scenarios in
+       `scripts/a11y/audit.mjs` grow to every state. (The invitation was
+       split off as 17.5 on 2026-12-10.)
+       *Files:* up to 25. *Needs:* 17.2.
+       Done: every state compared with its board, on the desktop (Desktop,
+       Notebook and Auto of the device tweak) and the phone, light and dark,
+       English and German. Fixed in the guest pages' frame (`AuthFrame`,
+       `AuthShell`, `AuthResult`, so for the sign-in, the password reset and
+       the invitation too): no swipe back on the phone any more (the boards
+       have none since 2026-11-24, "going back is the Back button's job";
+       `auth-swipe.ts` is gone), and the 40 px language and theme buttons in
+       the card's top row get a 44 px hit area, as on the boards (the top
+       bar's are 44 px themselves). Fixed in the setup: the room kept above
+       the step overview for the heading of step 4 is that of the common
+       heading size with a soft hyphen in its long word, as the board's – it
+       never pushes the overview down; the step's own heading stays smaller
+       and unbroken (`MFA_TITLE_CQI`). "Finish setup" is a long
+       label: where the pill is narrow – the phone's bottom bar, the action
+       row under the overview – it is set at 15 px with less space around
+       it, and in a bottom bar under 372 px its check goes, as on the board
+       (`Primary.long`, also "Activate account"). Asked on 2026-12-10
+       (§ 10.3, 32 and 33): Copy and Download keep their 44 px hit area, now
+       drawn on `einrichtung-5`; the review's note on what comes next is gone
+       in the setup and the invitation, on the boards and in the app (its
+       four messages too), and a server error shows right under the summary.
+       The texts match the boards; the one wording named before ("The
+       passwords match") is gone from them – both announce "Passwords
+       match". Not drawn and kept: a home page that did not load after
+       "Finish setup" is tried again, "Setting up …" staying until it shows.
+       Tests: the page's for "Checking …" on the token and the code step
+       (the boxes read-only, Back locked, nothing sent twice), the long
+       label and the server error right under the summary;
+       `setup-heads.test.ts`; `a11y.test.ts` for every state above (27
+       cases, light and dark); the Chromium scenarios of the setup in
+       `scripts/a11y/audit.mjs` cover every state (27: the six steps,
+       "token checking", "token invalid", "token locked", "token server
+       error", "token accepted", "name invalid", "name at limit", "caps
+       lock", "key loading", "key not created", "code checking", "code
+       invalid", "code locked", "code server error", "app name missing",
+       "app name invalid", "app name at limit", "codes not confirmed",
+       "finishing", "finish error", "no connection"). Left to 17.5: the
+       invitation's boards, among them the room for its step 4's heading
+       (`invite-heads.ts`) and the hit area of `einladung-5`'s Copy and
+       Download.
+    5. [ ] **Invitation, state by state** – `einladung-1` (Normal, Loading,
        Administrator, Without inviter), `-2` (Normal, Invalid name, Name at
        limit, Administrator, Name from the invitation), `-3` (Normal, Caps
        Lock), `-4` (as `einrichtung-4`, and Key locked), `-5` (Normal, Not
        confirmed), `-6` (Normal, Activating, Server error, Maintenance),
        `einladung-abgelaufen` (Normal, Sending, Locked, Server error,
        Without system email, Invalid link), `einladung-ladefehler` (Normal,
-       Checking). What differs is fixed (known: "The passwords match"),
-       every state without a test gets one, and the setup's and the
-       invitation's scenarios in `scripts/a11y/audit.mjs` grow to every
-       state.
-       *Files:* up to 25. *Needs:* 14.4, 17.2, 17.3 (shared components).
+       Checking). What differs is fixed, every state without a test gets
+       one, and the invitation's scenarios in `scripts/a11y/audit.mjs` grow
+       to every state. The shared parts of the setup (17.4) stay as they are
+       unless a board of the invitation differs.
+       *Files:* up to 25. *Needs:* 14.4, 17.3.
 18. [ ] **Error pages** – canvas page "Error pages", one PR each:
     1. [x] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
        page in the look of the sign-in (`fehler-nicht-gefunden`: "Page not
@@ -2771,7 +2819,7 @@ row is one session per track. Within a track the order may change where the
 | 12 | 15.11 Maintenance | 16.6 Access tokens (web) |
 | 13 | 15.12 Updates | 16.8 Download your data (web) |
 | 14 | 15.13 Audit log | 17.3 Sign-in and password reset |
-| 15 | 19.1 Home page | 17.4 Setup and invitation |
+| 15 | 19.1 Home page | 17.4 Setup, 17.5 Invitation |
 | 16 | 20.1 Clean-up | – |
 
 16.1 Overview is struck (2026-12-10). The two layout changes of track B

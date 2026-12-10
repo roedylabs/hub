@@ -4,8 +4,8 @@
   holds the brand, the step bars (one column), the language and the
   light/dark button; in two columns heading, intro and overview left, fields
   and actions right. Mobile: a top bar with the same, the card as a scrolling
-  panel, Back and the primary button in a bottom bar; swiping the page right
-  goes back.
+  panel, Back and the primary button in a bottom bar (no swipe back: going
+  back is the button's job).
 
   Each screen is one `<form>`: Enter anywhere on it (fields, heading, empty
   space) does what the primary button does. The card steps down through
@@ -136,7 +136,6 @@
   const goBack = () => {
     if (back && !busy) back.onback();
   };
-  const swipe = $derived(back && !busy ? goBack : null);
 </script>
 
 {#snippet primaryInner()}
@@ -149,24 +148,19 @@
   {/if}
 {/snippet}
 
-{#snippet backBtn(b: Back, cls: string, mobile: boolean)}
-  <button
-    type="button"
-    class="back {cls}"
-    data-g-back={mobile ? '' : undefined}
-    aria-disabled={busy ? 'true' : undefined}
-    onclick={goBack}
-  >
+{#snippet backBtn(b: Back, cls: string)}
+  <button type="button" class="back {cls}" aria-disabled={busy ? 'true' : undefined} onclick={goBack}>
     <span class="bi"><Icon name="ti-arrow-left" /></span><span class="ell">{b.label}</span>
   </button>
 {/snippet}
 
 {#snippet deskButtons()}
-  {#if back}{@render backBtn(back, 'lift press', false)}{/if}
+  {#if back}{@render backBtn(back, 'lift press')}{/if}
   <button
     type="submit"
     class="primary lift-sh press soft"
     class:off
+    class:long={!!primary?.long}
     aria-disabled={off || busy ? 'true' : 'false'}
     aria-busy={busy ? 'true' : 'false'}
   >
@@ -257,11 +251,12 @@
 {/snippet}
 
 {#snippet bottomButtons()}
-  {#if back}{@render backBtn(back, 'press', true)}{/if}
+  {#if back}{@render backBtn(back, 'press')}{/if}
   <button
     type="button"
     class="primary press soft"
     class:off
+    class:long={!!primary?.long}
     aria-disabled={off || busy ? 'true' : 'false'}
     aria-busy={busy ? 'true' : 'false'}
     onclick={() => form?.requestSubmit()}
@@ -290,7 +285,6 @@
   {lookOf}
   {cardMinOf}
   contentKey="{contentKey}|{headsKey}"
-  {swipe}
   onkey={onKey}
   {content}
   {bottom}
@@ -515,12 +509,14 @@
     gap: 10px;
   }
 
+  /* A size container: the long label drops its icon in a narrow bar */
   .bottom {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 12px 10px 16px;
+    container-type: inline-size;
   }
 
   .back,
@@ -575,6 +571,26 @@
 
   .bottom .primary {
     padding: 0 22px;
+  }
+
+  /* A long label where the pill is narrow: one step smaller, with side padding so it never touches the pill's edge */
+  form.btn-left .primary.long {
+    gap: 8px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+
+  .bottom .primary.long {
+    gap: 8px;
+    padding: 0 12px;
+    font-size: 15px;
+  }
+
+  /* On the narrowest phones the long label takes the room of its icon instead of ending in an ellipsis */
+  @container (width < 372px) {
+    .bottom .primary.long .bi {
+      display: none;
+    }
   }
 
   .primary.off {

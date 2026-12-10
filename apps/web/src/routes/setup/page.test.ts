@@ -346,6 +346,23 @@ describe('Setup page', () => {
     expect(ui.toast).toBeNull();
   });
 
+  it('shows "Checking …" while the token is checked, the boxes read-only meanwhile', async () => {
+    let answer: (a: { status: number; body: unknown }) => void = () => {};
+    const { calls } = mockApi({ 'POST setup/token': [() => new Promise((resolve) => (answer = resolve))] });
+    const view = render(Page);
+    await type('Setup token', 'abcd-efgh-jklm');
+    await next();
+    const busy = view.getByRole('button', { name: 'Checking …' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).toHaveAttribute('aria-disabled', 'true');
+    expect(view.getByLabelText('Setup token')).toHaveAttribute('readonly');
+    // A second Continue sends nothing more.
+    await fireEvent.click(busy);
+    expect(calls.filter((c) => c.path === 'setup/token')).toHaveLength(1);
+    answer({ status: 200, body: {} });
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Create administrator'));
+  });
+
   it('reports a wrong token with the attempts left', async () => {
     mockApi({
       'POST setup/token': [
@@ -538,7 +555,8 @@ describe('Setup page', () => {
       'Recovery codes 10 codes saved',
     ]);
     expect(summary).not.toHaveTextContent('Safe-enough1');
-    expect(view.getByText('Next, add your apps.')).toBeInTheDocument();
+    // No note on what comes next (canvas, 2026-12-10): nothing follows the summary.
+    expect(summary.nextElementSibling).toBeNull();
     // No field in the summary: the focus moves to its heading.
     await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveFocus());
     // Focus order: Change × 6, Back, Finish setup.
@@ -725,6 +743,23 @@ describe('Step 4: authenticator app', () => {
     expect(otp()).toHaveValue('654321');
     expect(view.container.querySelector('.boxes')?.textContent?.replace(/\s/g, '')).toBe('654321');
     await vi.waitFor(() => expect(otp()).toHaveFocus());
+  });
+
+  it('shows "Checking …" while the code is checked; the field is read-only and Back locked meanwhile', async () => {
+    let answer: (a: { status: number; body: unknown }) => void = () => {};
+    const view = await atMfa({ 'POST setup/totp/verify': [() => new Promise((resolve) => (answer = resolve))] });
+    await vi.waitFor(() => expect(otp()).toBeEnabled());
+    await type('Verification code', '123456');
+    const busy = view.getByRole('button', { name: 'Checking …' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(otp()).toHaveAttribute('readonly');
+    expect(view.getByLabelText('Name')).toHaveAttribute('readonly');
+    const back = view.getByRole('button', { name: 'Back' });
+    expect(back).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(back);
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(MFA_TITLE);
+    answer({ status: 200, ...VERIFIED });
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Recovery codes'));
   });
 
   it('locks the field after too many codes with a countdown, then releases it', async () => {
@@ -964,17 +999,21 @@ describe('Step 5: recovery codes', () => {
 });
 
 describe('Step 6: review', () => {
-  it('locks Back and "Change" while setting up and shows a server error in place of the note', async () => {
+  it('locks Back and "Change" while setting up and shows a server error under the summary', async () => {
     let answer: (a: { status: number; body: unknown }) => void = () => {};
     const view = await atReview();
     const { calls } = mockApi({
       'POST setup/complete': [{ status: 500, body: {} }, () => new Promise((resolve) => (answer = resolve))],
     });
+    // The long label is set one step smaller where the pill is narrow.
+    expect(view.getByRole('button', { name: 'Finish setup' })).toHaveClass('long');
     await next('Finish setup');
     await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent('Something went wrong.'));
     expect(view.getByRole('alert')).toHaveClass('plain');
-    // The note stays in its slot, invisible (the card keeps its size).
-    expect(view.container.querySelector('.note')).toHaveAttribute('aria-hidden', 'true');
+    // Under the summary: no note on what comes next (canvas, 2026-12-10).
+    const summary = view.getByRole('list', { name: 'Your details' });
+    expect(summary.nextElementSibling).toBe(view.getByRole('alert'));
+    expect(view.getByRole('alert')).toHaveAttribute('id', 'su-finish-err');
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('All set?');
 
     // The next Finish removes the message; while it runs Back and "Change" are locked.
@@ -1140,9 +1179,9 @@ describe('Step 6: review', () => {
     mockApi({});
     await next('Finish setup');
     await vi.waitFor(() => expect(view.getByRole('alertdialog')).toHaveTextContent('No connection'));
-    // The step stays behind it as it was, nothing in place of the note.
+    // The step stays behind it as it was, no error under the summary.
     expect(view.container.querySelector('h1')).toHaveTextContent('All set?');
-    expect(view.container.querySelector('.err.live')).toBeNull();
+    expect(view.container.querySelector('#su-finish-err')).toBeNull();
   });
 
   it('speaks German, with the pencil for "Change" on narrow screens', async () => {
@@ -1185,7 +1224,6 @@ describe('Step 6: review', () => {
     const change = view.getByRole('button', { name: 'Authenticator-App ändern' });
     expect(change).toHaveAttribute('title', 'Authenticator-App ändern');
     expect(change).not.toHaveTextContent('Ändern');
-    expect(view.getByText('Danach fügen Sie Ihre Apps hinzu.')).toBeInTheDocument();
     await next('Einrichtung abschließen');
     await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent('Etwas ist schiefgelaufen.'));
   });
