@@ -2134,7 +2134,8 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        above it (arrows, Home and End; Escape goes back to the button; the
        search, the filter, an empty selection or the focus going elsewhere
        close it), App access (with paired apps; for the accounts it was
-       opened for, whatever a reload brings), Suspend and Reactivate as the
+       opened for: a reload adds none, and one of them gone closes it with
+       "This person or app no longer exists"), Suspend and Reactivate as the
        selection holds active or suspended accounts, Remove per question 28;
        Escape clears it; one person is named in titles and toasts ("Role for
        Luke Walker").

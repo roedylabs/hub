@@ -178,7 +178,7 @@ export type AppError = 'not_found' | 'app_pending' | 'invalid';
 
 /** Bulk action "App access": the choice per app; `undefined` keeps it. */
 interface BulkAccess {
-  /** The accounts it was opened for: a reload neither adds any nor swaps them (as the confirmations' lists). */
+  /** The accounts it was opened for: a reload adds none, and one of them gone closes the dialog (`load`). */
   ids: string[];
   choices: Record<string, AccessChoice | undefined>;
   busy: boolean;
@@ -507,9 +507,15 @@ export class UsersPage {
       if (this.result && !this.result.listed) this.result = { ...this.result, listed: true };
       const ids = this.rows.map((u) => u.id);
       this.selected = this.selected.filter((id) => ids.includes(id));
+      // "App access" lost an account it was opened for (removed meanwhile): it closes with the notice its "Apply" shows
+      // when the server finds one gone, to be opened again for those left rather than apply to them unasked.
+      const access = this.bulkAccess;
+      if (access && !access.busy && this.accessTargets.length < access.ids.length) {
+        this.bulkAccess = null;
+        ui.toasts.error(m.users_access_gone());
+      }
       // Nothing selected is left (removed meanwhile): the bar goes with its list of roles and its dialog.
       if (!this.chosen.length) this.#selectionGone();
-      if (this.bulkAccess && !this.accessTargets.length) this.bulkAccess = null;
       if (this.#pinned) this.#pinnedDetails();
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;

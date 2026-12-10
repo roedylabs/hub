@@ -1760,6 +1760,28 @@ describe('App access', () => {
     expect(p.chosen.map((u) => u.id)).toEqual(['u3']);
     expect(p.bulkAccess).toBeNull();
     expect(v().bulkAccess).toBeNull();
+    expect(ui.toast).toMatchObject({ text: 'This person or app no longer exists. The list was updated.', error: true });
+  });
+
+  it('closes "App access" once one of its accounts is gone, to be opened again for the others', async () => {
+    const { p, v, server, calls } = await withAccess();
+    p.toggleSelect('u2');
+    p.toggleSelect('u3');
+    v().selection?.access();
+    const b = () => v().bulkAccess;
+    expect(b()?.title).toBe('App access for 2 people');
+    b()?.access[0]?.pick('admin');
+    // Sophie Hamilton is removed meanwhile: rather than apply to Luke Walker alone, the dialog closes and says so.
+    server.users = ACCESS_USERS.filter((u) => u.id !== 'u3');
+    await p.load();
+    expect(b()).toBeNull();
+    expect(ui.toast).toMatchObject({ text: 'This person or app no longer exists. The list was updated.', error: true });
+    expect(calls.some((c) => c.path === 'users/bulk')).toBe(false);
+    // Opened again, it is for those left, every app "Unchanged".
+    expect(p.chosen.map((u) => u.id)).toEqual(['u2']);
+    v().selection?.access();
+    expect(b()?.title).toBe('App access for Luke Walker');
+    expect(b()?.canApply).toBe(false);
   });
 
   it('says so when a chosen role leaves its app, and applies only after another choice', async () => {
