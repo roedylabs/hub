@@ -1991,23 +1991,36 @@ function resultValues(p: UsersPage): ResultValues | null {
   const failed = r.invites.length;
   const sent = r.n - failed;
   const one = failed === 1;
+  // Only created, without system mail; the others' mail failed.
+  const created = r.invites.filter((i) => i.off).length;
+  const lost = failed - created;
   // Calm only while no mail failed among them: joined with invitations only created, the warning's text holds for
   // both kinds (created; copy the links, or resend later), and a failed mail is never hidden.
-  const off = r.invites.every((i) => i.off);
+  const off = !lost;
   let title: string;
   let text: string;
   if (off) {
     title = r.n === 1 ? m.users_res_created() : m.users_res_created_many({ n: r.n });
     text = one ? m.users_res_off_one() : m.users_res_off_many();
   } else {
-    title = !sent
-      ? one
-        ? m.users_res_failed()
-        : m.users_res_failed_many({ n: failed })
-      : m.users_res_partial({
-          sent: sent === 1 ? m.users_res_sent_one() : m.users_res_sent_many({ n: sent }),
-          unsent: one ? m.users_res_unsent_one() : m.users_res_unsent_many({ n: failed }),
-        });
+    const sentPart = sent === 1 ? m.users_res_sent_one() : m.users_res_sent_many({ n: sent });
+    const lostPart = lost === 1 ? m.users_res_unsent_one() : m.users_res_unsent_many({ n: lost });
+    if (created) {
+      // Both kinds joined: each with its count, the sent ones first, as a partial success names them (question 31).
+      const createdPart = sent
+        ? m.users_res_created_short({ n: created })
+        : created === 1
+          ? m.users_res_created_one()
+          : m.users_res_created_many({ n: created });
+      const first = sent ? m.users_res_partial({ sent: sentPart, unsent: createdPart }) : createdPart;
+      title = m.users_res_partial({ sent: first, unsent: lostPart });
+    } else {
+      title = !sent
+        ? one
+          ? m.users_res_failed()
+          : m.users_res_failed_many({ n: failed })
+        : m.users_res_partial({ sent: sentPart, unsent: lostPart });
+    }
     text = one ? m.users_res_text_one() : m.users_res_text_many();
   }
   return {

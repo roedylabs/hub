@@ -993,7 +993,7 @@ describe('Inviting', () => {
     expect(v().result?.rows.map((r) => r.email)).toEqual(['tim@example.com']);
   });
 
-  it('hides no failed mail when the next result joins one of the other kind', async () => {
+  it('names each kind with its count when the next result joins one of the other kind, keeping the warning', async () => {
     const first = held();
     const eve = invite('n1', 'eve@example.com', { mail_sent_at: null });
     const tim = invite('n2', 'tim@example.com', { mail_sent_at: null });
@@ -1019,13 +1019,59 @@ describe('Inviting', () => {
     expect(v().result).toMatchObject({ off: false, title: 'Invitation couldn’t be sent' });
     server.users = [...USERS, eve, tim];
     await p.sendInvites();
-    // Eve's mail failed: the result keeps the warning rather than "created" for both.
+    // Eve's mail failed, Tim's invitation was only created: the warning stays, its title tells them apart.
     expect(v().result).toMatchObject({
       off: false,
       icon: 'ti-alert-triangle',
-      title: '2 invitations couldn’t be sent',
+      title: '1 invitation created, 1 couldn’t be sent',
+      text: 'The invitations to these addresses have been created. Copy the links and share them yourself, or resend the invitations later.',
     });
     expect(v().result?.rows.map((r) => r.email)).toEqual(['eve@example.com', 'tim@example.com']);
+  });
+
+  it('names the sent ones first when a result of the other kind joins a partial success', async () => {
+    const first = held();
+    const eve = invite('n1', 'eve@example.com', { mail_sent_at: null });
+    const tim = invite('n3', 'tim@example.com', { mail_sent_at: null });
+    const una = invite('n4', 'una@example.com', { mail_sent_at: null });
+    const { p, v, server } = await loaded({
+      'POST invites': [
+        first.reply,
+        {
+          status: 201,
+          body: {
+            invites: [
+              { id: 'n3', email: 'tim@example.com', sent: false },
+              { id: 'n4', email: 'una@example.com', sent: false },
+            ],
+            system_mail: false,
+          },
+        },
+      ],
+    });
+    p.openInvite();
+    p.inviteInput('eve@example.com nina@example.com ');
+    const sending = p.sendInvites();
+    p.closeInvite();
+    p.openInvite();
+    p.inviteInput('tim@example.com una@example.com ');
+    server.users = [...USERS, eve, invite('n2', 'nina@example.com')];
+    first.release({
+      status: 201,
+      body: {
+        invites: [
+          { id: 'n1', email: 'eve@example.com', sent: false },
+          { id: 'n2', email: 'nina@example.com', sent: true },
+        ],
+        system_mail: true,
+      },
+    });
+    await sending;
+    expect(v().result?.title).toBe('1 invitation sent, 1 couldn’t be sent');
+    server.users = [...USERS, eve, invite('n2', 'nina@example.com'), tim, una];
+    await p.sendInvites();
+    expect(v().result).toMatchObject({ off: false, title: '1 invitation sent, 2 created, 1 couldn’t be sent' });
+    expect(v().result?.rows.map((r) => r.email)).toEqual(['eve@example.com', 'tim@example.com', 'una@example.com']);
   });
 
   it('shows "created" without system mail and takes over `system_mail`', async () => {

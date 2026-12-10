@@ -1188,6 +1188,8 @@
   "users_requested": "New invitation requested",
   "users_res_created": "Invitation created",
   "users_res_created_many": "{n} invitations created",
+  "users_res_created_one": "1 invitation created",
+  "users_res_created_short": "{n} created",
   "users_res_done": "Done",
   "users_res_failed": "Invitation couldn’t be sent",
   "users_res_failed_many": "{n} invitations couldn’t be sent",

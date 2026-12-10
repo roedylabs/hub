@@ -1674,6 +1674,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 28 | Users: "Remove" of the selection always asks "Remove {who}?" with the text for several people, for one person or one invitation too; the app named the person, or revoked the invitation, as on the person's page. | **Answered on 2026-12-09:** as proposed – the wording follows the selection: one person by name as on their page, one invitation "Revoke invitation?" with its address, several the canvas' text. The board `verwaltung-benutzer` draws it now. (The proposal was: the wording by the selection, the canvas following.) | 15.4 |
 | 29 | Users: the status filter is one choice at a time (radio chips, without icons on the phone and without a visible label); `SettingsFilterChips` holds several at once (check boxes). | **Answered on 2026-12-09:** as proposed – `SettingsFilterChips` gets `single`: a radio group with the keyboard of `radiogroup`, "All" one of its choices, the canvas' slightly larger chips (14 px, the count 26 px), no icons on the phone, named by `label`. (The proposal was: extend `SettingsFilterChips`; the other way kept a radio group of the page's own.) | 15.4 |
 | 30 | Users: the canvas draws the phone's rows as "role · status", without the shield for multi-factor that the desktop's rows show after the role. | **Answered on 2026-12-10:** as proposed – the shield after the role on the phone too, as on the desktop, with its text for screen readers ("Multi-factor enabled"), which the row's link names after the role as well, on the desktop too; the board `verwaltung-benutzer` draws it now. (The proposal was: the shield as on the desktop; the other way kept the line as drawn.) | 15.4 |
+| 31 | Users: the canvas draws the invitation result as "created" (without system mail) or as "couldn't be sent", never both; a result joins both kinds when system mail was set up or removed between two invitations while the first result was still open. | **Answered on 2026-12-10:** as proposed – the title names each kind with its count, as the title of a partial success does: "1 invitation created, 1 couldn't be sent", sent ones first ("1 invitation sent, 2 created, 1 couldn't be sent"); the warning's icon and text stay, which hold for both kinds. The board draws neither a partial nor a joined result and stays as it is. (The proposal was: the counts apart; the other way counted all of them as "couldn't be sent".) | 15.4 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -2153,8 +2154,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        Its result: "Invitation created" without system mail, "Invitation
        couldn't be sent" where the mail failed, each address with "Copy
        link" ("Copied"); a result not closed yet keeps its addresses, the
-       next one's join it, each with its own kind (a failed mail among them
-       keeps the warning). The selection's app access: one menu per app,
+       next one's join it, each with its own kind: a failed mail among them
+       keeps the warning, whose title then names each kind with its count
+       (question 31). The selection's app access: one menu per app,
        "Unchanged" muted (`SettingsSelect`'s `muted`), "Apply" once something
        changes, busy "Applying …"; a chosen role that has left its app says
        so, and "Apply" waits for another choice. The load error: the card
@@ -2168,7 +2170,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        in the dialog, more than 50 addresses, the rate limit's wait, an
        app's error in the dialog (not paired, role gone), "Select all"
        greyed out, sorting by status, the slow first load (the list's
-       skeleton, "Loading data …"). Left out: nothing of the item. 12 new
+       skeleton, "Loading data …"). Left out: nothing of the item. 14 new
        texts, 1 changed (the hint without system mail: "copy the invitation
        link", no longer "from the list"), 18 gone with the old parts. Tests:
        `lib/users.test.ts`, the route's `page.test.ts` and `a11y.test.ts`

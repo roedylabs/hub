@@ -1188,6 +1188,8 @@
   "users_requested": "Neue Einladung erbeten",
   "users_res_created": "Einladung angelegt",
   "users_res_created_many": "{n} Einladungen angelegt",
+  "users_res_created_one": "1 Einladung angelegt",
+  "users_res_created_short": "{n} angelegt",
   "users_res_done": "Fertig",
   "users_res_failed": "Einladung konnte nicht gesendet werden",
   "users_res_failed_many": "{n} Einladungen konnten nicht gesendet werden",
