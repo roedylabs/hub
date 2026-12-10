@@ -318,9 +318,9 @@
       <div class="mtext">
         <span class="nline"><span class="name">{r.name}</span>{@render meChip(r)}</span>
         <span class="mline">
-          <span class="mrole">{`${r.role} · `}</span><span class="mst {r.state}">{r.st}</span>{#if r.extra}<span
-              class="mx {r.lastTone}"
-            >
+          {r.role}{#if r.mfa}<span class="mmfa">
+              <Icon name="ti-shield-check" /><span class="sr-only">{m.users_mfa_on()}</span>
+            </span>{/if} · <span class="mst {r.state}">{r.st}</span>{#if r.extra}<span class="mx {r.lastTone}">
               {` · ${r.extra}`}
             </span>{/if}
         </span>
@@ -1294,6 +1294,7 @@
 
   .mline {
     min-width: 0;
+    color: var(--mfg);
     font-size: 13.5px;
     font-weight: 700;
     white-space: nowrap;
@@ -1301,8 +1302,15 @@
     text-overflow: ellipsis;
   }
 
-  .mrole {
-    color: var(--mfg);
+  /* The shield for multi-factor after the role, as on the desktop (question 30); beneath the row's link, which
+     takes the tap. */
+  .mmfa {
+    position: relative;
+    display: inline-grid;
+    margin-left: 5px;
+    vertical-align: -3px;
+    color: var(--okfg);
+    font-size: 15px;
   }
 
   .mst.active {

@@ -432,6 +432,23 @@ describe('Administration › Users', () => {
     expect(within(rowOf(view, 'paul@example.com')).getByText(/Not sent/)).toBeInTheDocument();
   });
 
+  it('on the phone: the shield for multi-factor after the role, as on the desktop', async () => {
+    setPhone(true);
+    const view = renderPage();
+    await view.findByText('Alice Brown');
+    const line = rowOf(view, 'Alice Brown').querySelector('.mline') as HTMLElement;
+    const text = within(line).getByText('Multi-factor enabled');
+    expect(text).toHaveClass('sr-only');
+    expect(text.parentElement?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    // After the role, before the status: the text for screen readers between them.
+    expect(line).toHaveTextContent(/^AdministratorMulti-factor enabled · Active$/);
+    expect(within(rowOf(view, 'Sophie Taylor')).queryByText('Multi-factor enabled')).toBeNull();
+    // The row's link keeps its name, as on the desktop.
+    expect(
+      view.getByRole('link', { name: 'Alice Brown, alice@example.com, Administrator, Active' }),
+    ).toBeInTheDocument();
+  });
+
   it('shows the skeleton until the first response, without search and list', async () => {
     const view = renderPage({ 'GET users': [() => new Promise(() => {})] });
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Users');
