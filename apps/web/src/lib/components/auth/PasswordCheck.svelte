@@ -1,11 +1,12 @@
 <!--
   Password check card of the guest pages, live while typing: the strength
   (tilted tile, word and four bars) and the three rules of `#lib/password.ts`
-  plus "Passwords match" as chips. Rules the server named in a `policy` error
-  (`failed`) show red until the password changes. The rules stay at every
-  level (they say what the primary button waits for). `compact` is the
-  password reset's card in the sign-in's narrow frame: one size at every
-  width (pass `tile` 40).
+  plus "Passwords match" as chips. Label and word keep their words whole: on
+  a narrow phone the bars get narrower instead, down to 6 px each. Rules the
+  server named in a `policy` error (`failed`) show red until the password
+  changes. The rules stay at every level (they say what the primary button
+  waits for). `compact` is the password reset's card in the sign-in's narrow
+  frame: one size at every width (pass `tile` 40).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/PasswordCheck.svelte`).
 -->
@@ -148,8 +149,9 @@
     color: var(--sage-ink);
   }
 
+  /* Never narrower than its words: the bars give way first */
   .meter-text {
-    min-width: 0;
+    min-width: min-content;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -191,12 +193,14 @@
   }
 
   .meter-bars {
-    flex-shrink: 0;
+    flex: 0 1 auto;
+    min-width: 36px;
     display: flex;
     gap: 4px;
   }
 
   .meter-bars span {
+    min-width: 6px;
     height: 6px;
     border-radius: 9999px;
     background: var(--bdhi);

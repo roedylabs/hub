@@ -8,7 +8,14 @@ import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
 import { push } from '#lib/push.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
-import { renderSignedIn, resetSignedIn, type ApiRoutes, type Role } from '#lib/test/signed-in.ts';
+import {
+  renderSignedIn,
+  resetSignedIn,
+  setLargePhone,
+  setPhone,
+  type ApiRoutes,
+  type Role,
+} from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
@@ -55,6 +62,21 @@ describe('Settings › Notifications', () => {
     expect(box(view, 'Push: Security')).toHaveAttribute('aria-disabled', 'false');
     expect(box(view, 'Email: Invitations')).toHaveAttribute('aria-checked', 'false');
     expect(view.getByText('No notices')).toBeInTheDocument();
+  });
+
+  it('closes the check boxes up on a small phone, so that the topics keep their words whole', async () => {
+    setPhone(true);
+    const view = show();
+    await loaded(view);
+    const cells = box(view, 'Bell: Security').closest('.cells');
+    const head = view.container.querySelector('.mxhead');
+    expect(cells).toHaveClass('mob', 'small');
+    expect(head).toHaveClass('mob', 'small');
+    // A larger phone keeps the phone's columns.
+    setLargePhone(true);
+    await vi.waitFor(() => expect(cells).not.toHaveClass('small'));
+    expect(cells).toHaveClass('mob');
+    expect(head).not.toHaveClass('small');
   });
 
   it('shows the failure card and loads again with "Try again"', async () => {

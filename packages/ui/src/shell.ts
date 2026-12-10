@@ -71,6 +71,19 @@ export interface HeaderValues {
   appsOpen?: boolean;
   /** The user's apps in the apps menu. */
   apps?: AppsMenuItem[];
+  /**
+   * Desktop, a frame with a sidebar (`toggleSidebar`): whether it shows whole – ≡'s `aria-expanded` and its name,
+   * "Collapse sidebar" or "Expand sidebar" – and the id of the sidebar (`aria-controls`).
+   */
+  sidebarExpanded?: boolean | undefined;
+  sidebarId?: string | undefined;
+  /**
+   * Desktop, the settings' frame: the area whose plate and name take the brand's place – `account` the user's picture
+   * or initials on the avatar's colour and "Roedy Account", `admin` the shield on lavender and "Roedy Admin" – and
+   * where the plate leads (`areaHref`: the account's Profile, the administration's first page).
+   */
+  area?: 'account' | 'admin' | undefined;
+  areaHref?: string | undefined;
 }
 
 /**
@@ -93,6 +106,8 @@ export interface AppsMenuItem {
 export interface HeaderActions {
   /** The brand: to the home page. */
   goHome?: () => void;
+  /** The area's plate (`area`), clicked plainly: the app's own way to `areaHref`. */
+  openArea?: (() => void) | undefined;
   openAdmin?: () => void;
   openSettingsBtn?: () => void;
   /** Desktop: the account menu below the avatar. */
@@ -101,6 +116,8 @@ export interface HeaderActions {
   openAccountSheet?: () => void;
   /** Desktop: the apps menu below its button. */
   toggleApps?: () => void;
+  /** Desktop: ≡ before the brand folds the frame's sidebar or lays it over the page ("[" does the same). */
+  toggleSidebar?: (() => void) | undefined;
 }
 
 // --- Settings navigation ---

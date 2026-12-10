@@ -1,6 +1,12 @@
 <!--
   Header of the shell: on the desktop the brand (logo and the hub's name, to
-  the home page), the search in the middle (`search`), the toolbar in one pill
+  the home page) – in the settings' frame the area's plate and name instead
+  (`area`: the user's picture or initials and "Roedy Account", or the shield
+  and "Roedy Admin", to `areaHref`; the link is named by the area alone), and
+  in a frame with a sidebar (`toggleSidebar`) after ≡, which folds the
+  sidebar or lays it over the page (`aria-expanded`, `aria-controls`, "[" as
+  its shortcut) –, the search in the middle
+  (`search`), the toolbar in one pill
   (`tools` first – the frame's notification bell –, administration for
   administrators, settings, the apps menu) and the avatar with its online dot
   and the account menu below it; on mobile the brand, `tools` in a bordered
@@ -9,9 +15,9 @@
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
   the toggle before the layout closes it.
 
-  Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`)
-  without the sidebar toggle, in the design of the hub's home page (canvas
-  "Startseite").
+  Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
+  its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
+  that), in the design of the hub's home page (canvas "Startseite").
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -29,11 +35,19 @@
       admin: 'Administration',
       settings: 'Settings',
       apps: 'Apps',
+      expand: 'Expand sidebar',
+      collapse: 'Collapse sidebar',
+      account: 'Roedy Account',
+      adminArea: 'Roedy Admin',
     },
     de: {
       admin: 'Administration',
       settings: 'Einstellungen',
       apps: 'Apps',
+      expand: 'Seitenleiste ausklappen',
+      collapse: 'Seitenleiste einklappen',
+      account: 'Roedy Account',
+      adminArea: 'Roedy Admin',
     },
   });
 
@@ -77,6 +91,22 @@
     </span>{/if}<span class="sr-only">{props.userName}</span><span class="online" aria-hidden="true"></span>
 {/snippet}
 
+<!-- The area's plate (canvas "Roedy Hub", the header of konto-* and verwaltung-*): the link is named by the area alone. -->
+{#snippet areaBrand(area: 'account' | 'admin')}
+  <a class="brand desk" href={props.areaHref} onclick={plainClick(props.openArea)}>
+    {#if area === 'account'}
+      <span class="logo plate" style:background={props.avatarSoft} style:color={props.avatarSoftFg}>
+        {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true">
+            {props.initials}
+          </span>{/if}
+      </span>
+    {:else}
+      <span class="logo plate admin"><Icon name="ti-shield" /></span>
+    {/if}
+    <span class="name">{area === 'account' ? t.account() : t.adminArea()}</span>
+  </a>
+{/snippet}
+
 {#snippet brand(size: 'desk' | 'mobile')}
   <button type="button" class="brand {size}" onclick={props.goHome}>
     <span class="logo"><Logo logo={props.logo} /></span>
@@ -86,7 +116,25 @@
 
 {#if !props.isMobile}
   <header class="desk" class:tablet={props.isTablet}>
-    <div class="start">{@render brand('desk')}</div>
+    <div class="start">
+      {#if props.toggleSidebar}
+        {@const sidebarName = props.sidebarExpanded ? t.collapse() : t.expand()}
+        <button
+          type="button"
+          class="sb-toggle"
+          data-sb-toggle
+          onclick={props.toggleSidebar}
+          aria-expanded={!!props.sidebarExpanded}
+          aria-controls={props.sidebarId}
+          aria-keyshortcuts="["
+          aria-label={sidebarName}
+          use:tooltip={sidebarName}
+        >
+          <Icon name="ti-menu-2" />
+        </button>
+      {/if}
+      {#if props.area}{@render areaBrand(props.area)}{:else}{@render brand('desk')}{/if}
+    </div>
 
     {#if props.search}<div class="middle">{@render props.search()}</div>{/if}
 
@@ -192,7 +240,8 @@
     align-items: center;
   }
 
-  .desk {
+  /* The header's sizes: on `header` alone, the brand's own `desk` and `mobile` must not take them (as on the canvas) */
+  header.desk {
     position: relative;
     z-index: 40;
     height: 76px;
@@ -200,7 +249,7 @@
     padding: 0 20px 0 16px;
   }
 
-  .mobile {
+  header.mobile {
     height: 60px;
     gap: 8px;
     padding: 0 14px 0 16px;
@@ -210,7 +259,30 @@
     flex: 1 1 0;
     display: flex;
     align-items: center;
+    gap: 6px;
     min-width: max-content;
+  }
+
+  /* ≡ of the sidebar: round, in the muted ink as the toolbar's buttons, 44 px in every width (Roedy Mail's toggle) */
+  .sb-toggle {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    color: var(--mfg);
+    font-size: 21px;
+    transition:
+      background-color var(--dur, 220ms),
+      color var(--dur, 220ms);
+  }
+
+  @media (hover: hover) {
+    .sb-toggle:hover {
+      background: var(--hov);
+      color: var(--fg);
+    }
   }
 
   /* The search: up to 640 px between brand and toolbar */
@@ -265,6 +337,27 @@
     width: 38px;
     height: 38px;
     border-radius: 13px;
+  }
+
+  /* The area's link: the header's ink, no underline (the page's links have both) */
+  a.brand,
+  a.brand:hover {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* The area's plate: tilted as every plate, whatever the organization's logo does; the initials as on the avatar */
+  .plate {
+    transform: rotate(-4deg);
+    font-size: 15px;
+    font-weight: 800;
+    transition: background-color 300ms;
+  }
+
+  .plate.admin {
+    background: var(--lavender);
+    color: var(--lavender-ink);
+    font-size: 22px;
   }
 
   .name {

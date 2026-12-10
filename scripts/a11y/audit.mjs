@@ -1,8 +1,8 @@
 // Accessibility audit and screenshots of the hub's pages: axe-core in a headless
 // Chromium against the Vite dev server, every page state on desktop 1440 × 900
-// and mobile 390 × 844 (or in the views a scenario names, such as the narrow
-// desktop 820 × 1180), each in the light and the dark theme. The API is
-// answered with made-up data (`mock` below); nothing reaches a server.
+// and mobile 390 × 844 (or in the views a scenario names: the narrow desktop
+// 820 × 1180, the laptop 1200 × 800), each in the light and the dark theme. The
+// API is answered with made-up data (`mock` below); nothing reaches a server.
 //
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
@@ -43,6 +43,8 @@ const VIEWS = {
   mobile: { width: 390, height: 844 },
   // The narrow desktop (under NARROW, 1000 px: a tablet in portrait), for the scenarios that name it.
   narrow: { width: 820, height: 1180 },
+  // A laptop (from NARROW to under COLS2, 1440 px): the full sidebar, a settings page's cards in one column.
+  laptop: { width: 1200, height: 800 },
 };
 /** The views a scenario runs in: those it names (`views`), otherwise the desktop and the phone. */
 const viewsOf = (scenario) => scenario.views ?? ['desktop', 'mobile'];

@@ -5,7 +5,9 @@
   the desktop the card's colour sits on the section and the head is inside
   the card; on the phone the head stands over the box, which carries the
   card's colour. A danger card keeps the colour and gets a red outline. A
-  banner (info, error, quiet) can open the box; a foot note closes the card.
+  banner (info, error, quiet) can open the box; on a small phone
+  (`isSmallPhone`, without it `ui.isSmallPhone`) its buttons start under its
+  symbol and get its whole width. A foot note closes the card.
   `bare` drops head and box (the page's hero and banner). With `labelledby`
   the box stands alone, without a head, named by the page's heading (the
   users' list); `plain` also drops its colour and padding – a banner on its
@@ -20,6 +22,7 @@
   import Icon from '../Icon.svelte';
   import { radiogroup, type RadioGroupOptions } from '../../actions/radiogroup.ts';
   import type { IconName } from '../../icons.ts';
+  import { ui } from '../../state/ui.svelte.ts';
 
   interface Tile {
     icon: IconName;
@@ -77,6 +80,8 @@
     /** Position on the page: the cards come in one after another. */
     index?: number | undefined;
     isMobile: boolean;
+    /** A small phone: a banner's buttons under its symbol. Without it `ui.isSmallPhone` (under `SMALL_PHONE`). */
+    isSmallPhone?: boolean | undefined;
     children?: Snippet | undefined;
   }
 
@@ -98,10 +103,12 @@
     radio = false,
     index = 0,
     isMobile,
+    isSmallPhone,
     children,
   }: Props = $props();
 
   const hid = $derived(`st-g-${id}`);
+  const small = $derived(isMobile && (isSmallPhone ?? ui.isSmallPhone));
   const headless = $derived(plain || labelledby !== undefined);
   const padding = $derived(plain || pad === 'none' ? '0' : pad === 'tiles' && !isMobile ? '6px 14px 14px' : '6px');
   const delay = $derived(`${Math.min(index, 5) * 40}ms`);
@@ -158,7 +165,7 @@
           <div class="btext">
             <span class="btitle" id={plain ? hid : undefined}>{banner.title}</span>
             <span class="bdesc">{banner.text}</span>
-            {#if banner.actions}<div class="bacts">{@render banner.actions()}</div>{/if}
+            {#if banner.actions}<div class="bacts" class:under={small}>{@render banner.actions()}</div>{/if}
           </div>
         </div>
       {/if}
@@ -427,6 +434,11 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  /* A small phone: the buttons start under the symbol (its 34 px and the gap of 14 px), so they get the whole width */
+  .bacts.under {
+    margin-left: -48px;
   }
 
   @keyframes suPop {
