@@ -372,9 +372,10 @@ describe('<roedy-app-switcher>', () => {
     expect(account).toHaveAccessibleName('Account');
     expect(account?.querySelector('.tile.me')).toHaveClass('c-sage');
     expect(account?.querySelector('.tile.me')).toHaveTextContent('AE');
-    // Named by their content, the tile hidden: the initials are decoration, as on the header's avatar. A name by
-    // `aria-labelledby` would leave the visible initials out of it, which axe in Chromium reports (WCAG 2.5.3).
-    for (const entry of [home, account, admin]) expect(entry).not.toHaveAttribute('aria-labelledby');
+    // Every item named by its content, the tile hidden: the initials are decoration, as on the header's avatar. A
+    // name by `aria-labelledby` would leave visible text out of it – the initials, an offline badge –, which axe in
+    // Chromium reports (WCAG 2.5.3).
+    for (const item of items(element)) expect(item).not.toHaveAttribute('aria-labelledby');
     expect(admin).toHaveAccessibleName('Administration');
     expect(admin?.querySelector('.tile.glyph svg')).not.toBeNull();
     for (const tile of menu.querySelectorAll('.tile')) expect(tile).toHaveAttribute('aria-hidden', 'true');
@@ -389,8 +390,11 @@ describe('<roedy-app-switcher>', () => {
     expect(mail).toHaveAttribute('title', 'Email for the team');
     expect(mail?.querySelector('img')).toHaveAttribute('src', '/api/v1/apps/mail/icon.svg?v=1');
     expect(contacts).not.toHaveAttribute('aria-current');
+    // Offline: the badge shows it and describes the item, out of its name.
     expect(contacts).toHaveAccessibleName('Contacts');
     expect(contacts).toHaveAccessibleDescription('Offline');
+    expect(contacts?.querySelector('.badge')).toHaveTextContent('Offline');
+    expect(contacts?.querySelector('.badge')).toHaveAttribute('aria-hidden', 'true');
     expect(home).toHaveAttribute('href', '/');
     expect(account).toHaveAttribute('href', '/settings');
     expect(admin).toHaveAttribute('href', '/admin');

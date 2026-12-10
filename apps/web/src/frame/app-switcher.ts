@@ -552,8 +552,9 @@ export class RoedyAppSwitcher extends HTMLElement {
   }
 
   /**
-   * An item of the menu's grids: its tile and its name. Named by what it shows besides the tile, which is decoration and
-   * hidden from screen readers – Account's initials too, as on the header's avatar (WCAG 2.5.3).
+   * An item of the menu's grids: its tile and its name. Named by its content, as the header's avatar: the tile is
+   * decoration hidden from screen readers – Account's initials too. A name by `aria-labelledby` would leave visible text
+   * out of it, which axe in Chromium reports (WCAG 2.5.3).
    */
   #item(key: string, label: string, href: string, current: boolean, tile: HTMLElement) {
     const doc = this.ownerDocument;
@@ -573,17 +574,14 @@ export class RoedyAppSwitcher extends HTMLElement {
     name.textContent = label;
     text.append(name);
     item.append(tile, text);
-    return { item, text, name };
+    return { item, text };
   }
 
   /** An item of the apps: an app shown as itself, or one of its entries; the status is the app's. */
   #appItem(app: HubApp, entry: HubEntry, index: number, current: boolean, t: Messages): HTMLAnchorElement {
     const doc = this.ownerDocument;
     const key = entry.id === null ? `app:${app.slug}` : `app:${app.slug}/${entry.id}`;
-    const { item, text, name } = this.#item(key, entry.name, entry.url, current, this.#imageTile(entry.icon));
-    // Named by its name alone: the offline badge beside it only describes it.
-    name.id = `name-${index}`;
-    item.setAttribute('aria-labelledby', name.id);
+    const { item, text } = this.#item(key, entry.name, entry.url, current, this.#imageTile(entry.icon));
     // The grid has no room for the description: a tooltip, and the item's description for screen readers.
     if (entry.description) item.title = entry.description;
     if (app.status === 'offline') {
@@ -591,6 +589,8 @@ export class RoedyAppSwitcher extends HTMLElement {
       const badge = doc.createElement('span');
       badge.className = 'badge';
       badge.id = `off-${index}`;
+      // It describes the item rather than naming it: hidden from the name, read as the description.
+      badge.setAttribute('aria-hidden', 'true');
       badge.append(icon(doc, 'offline'), doc.createTextNode(t.offline));
       text.append(badge);
       item.setAttribute('aria-describedby', badge.id);
