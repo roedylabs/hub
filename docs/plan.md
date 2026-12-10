@@ -2153,7 +2153,8 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        Its result: "Invitation created" without system mail, "Invitation
        couldn't be sent" where the mail failed, each address with "Copy
        link" ("Copied"); a result not closed yet keeps its addresses, the
-       next one's join it. The selection's app access: one menu per app,
+       next one's join it, each with its own kind (a failed mail among them
+       keeps the warning). The selection's app access: one menu per app,
        "Unchanged" muted (`SettingsSelect`'s `muted`), "Apply" once something
        changes, busy "Applying …"; a chosen role that has left its app says
        so, and "Apply" waits for another choice. The load error: the card

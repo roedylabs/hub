@@ -954,6 +954,80 @@ describe('Inviting', () => {
     expect(v().result?.rows.map((r) => r.email)).toEqual(['eve@example.com', 'tim@example.com']);
   });
 
+  it('keeps out of a joined result an invitation a list no longer had, though the reload after it fails', async () => {
+    const first = held();
+    const eve = invite('n1', 'eve@example.com', { mail_sent_at: null });
+    let users = USERS;
+    let fail = false;
+    const { p, v } = await loaded(
+      {
+        'GET users': always(() => (fail ? { status: 500, body: { error: 'internal' } } : { body: { users } })),
+        'POST invites': [
+          first.reply,
+          { status: 201, body: { invites: [{ id: 'n2', email: 'tim@example.com', sent: false }], system_mail: false } },
+        ],
+      },
+      USERS,
+      'none',
+    );
+    p.openInvite();
+    p.inviteInput('eve@example.com ');
+    const sending = p.sendInvites();
+    p.closeInvite();
+    p.openInvite();
+    p.inviteInput('tim@example.com ');
+    users = [...USERS, eve];
+    first.release({
+      status: 201,
+      body: { invites: [{ id: 'n1', email: 'eve@example.com', sent: false }], system_mail: false },
+    });
+    await sending;
+    expect(v().result?.rows.map((r) => r.email)).toEqual(['eve@example.com']);
+    // Revoked elsewhere: a list loaded since no longer has it, so the waiting result offers no link for it.
+    users = USERS;
+    await p.load();
+    expect(v().result).toBeNull();
+    // The next invitation joins the result, and the reload after it fails: Eve's stays out, Tim's is offered.
+    fail = true;
+    await p.sendInvites();
+    expect(v().result?.rows.map((r) => r.email)).toEqual(['tim@example.com']);
+  });
+
+  it('hides no failed mail when the next result joins one of the other kind', async () => {
+    const first = held();
+    const eve = invite('n1', 'eve@example.com', { mail_sent_at: null });
+    const tim = invite('n2', 'tim@example.com', { mail_sent_at: null });
+    const { p, v, server } = await loaded({
+      'POST invites': [
+        first.reply,
+        // System mail removed meanwhile: the next one is only created.
+        { status: 201, body: { invites: [{ id: 'n2', email: 'tim@example.com', sent: false }], system_mail: false } },
+      ],
+    });
+    p.openInvite();
+    p.inviteInput('eve@example.com ');
+    const sending = p.sendInvites();
+    p.closeInvite();
+    p.openInvite();
+    p.inviteInput('tim@example.com ');
+    server.users = [...USERS, eve];
+    first.release({
+      status: 201,
+      body: { invites: [{ id: 'n1', email: 'eve@example.com', sent: false }], system_mail: true },
+    });
+    await sending;
+    expect(v().result).toMatchObject({ off: false, title: 'Invitation couldn’t be sent' });
+    server.users = [...USERS, eve, tim];
+    await p.sendInvites();
+    // Eve's mail failed: the result keeps the warning rather than "created" for both.
+    expect(v().result).toMatchObject({
+      off: false,
+      icon: 'ti-alert-triangle',
+      title: '2 invitations couldn’t be sent',
+    });
+    expect(v().result?.rows.map((r) => r.email)).toEqual(['eve@example.com', 'tim@example.com']);
+  });
+
   it('shows "created" without system mail and takes over `system_mail`', async () => {
     const { p, v, server } = await loaded({
       'POST invites': [

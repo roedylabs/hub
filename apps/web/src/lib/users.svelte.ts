@@ -194,13 +194,14 @@ function withApp(apps: Record<string, string> | undefined, slug: string, value: 
 
 /** Result after "Send invitation" if not all mails went out. */
 interface InviteResult {
-  /** Unsent invitations as `POST invites` returned them: shown even before the list has them. */
-  invites: { id: string; email: string }[];
+  /**
+   * Unsent invitations as `POST invites` returned them: shown even before the list has them. `off`: created without
+   * system mail; otherwise their mail failed. Each keeps its own when the next result joins.
+   */
+  invites: { id: string; email: string; off: boolean }[];
   n: number;
-  /** No system mail: invitations only created. */
-  off: boolean;
-  /** A list loaded since: an invitation missing from it was revoked or accepted. */
-  listed: boolean;
+  /** The invitations a list loaded since accounts for: one of them missing from it was revoked or accepted. */
+  listed: string[];
   /** Invitations whose link was copied from the result ("Copied"). */
   copied: string[];
 }
@@ -503,8 +504,11 @@ export class UsersPage {
       const suspended = (id: string | undefined) => this.rows.some((u) => u.id === id && u.status === 'locked');
       if (suspended(this.pwKept?.id)) this.#keep(null);
       if (suspended(this.#asked?.id)) this.#asked = null;
-      // Loads before the invitation write nothing any more (`#seq`): this list knows its invitations.
-      if (this.result && !this.result.listed) this.result = { ...this.result, listed: true };
+      // Loads before the invitation write nothing any more (`#seq`): this list knows the result's invitations.
+      const result = this.result;
+      if (result && result.listed.length < result.invites.length) {
+        this.result = { ...result, listed: result.invites.map((i) => i.id) };
+      }
       const ids = this.rows.map((u) => u.id);
       this.selected = this.selected.filter((id) => ids.includes(id));
       this.#accessLost();
@@ -854,20 +858,20 @@ export class UsersPage {
       });
       if (this.#disposed) return;
       // `recorded: false`: sent, but the list still shows "Not sent" – no result notice for it.
-      const unsent = res.invites.filter((i) => !i.sent).map(({ id, email }) => ({ id, email }));
+      const unsent = res.invites.filter((i) => !i.sent).map(({ id, email }) => ({ id, email, off: !res.system_mail }));
       if (current()) this.invite = null;
       this.filter = 'all';
       this.#mailRev++;
       this.hasMail = res.system_mail;
       // A result not dismissed yet – behind the form opened meanwhile, or still open – keeps its invitations: the
-      // new ones join it, so that every "Copy link" stays until the administrator closes the result.
+      // new ones join it, so that every "Copy link" stays until the administrator closes the result. Each keeps its
+      // own kind (`off`) and what a list has said about it (`listed`).
       const kept = this.result;
       if (unsent.length) {
         this.result = {
           invites: [...(kept?.invites ?? []), ...unsent],
           n: (kept?.n ?? 0) + list.length,
-          off: !res.system_mail,
-          listed: false,
+          listed: kept?.listed ?? [],
           copied: kept?.copied ?? [],
         };
       }
@@ -1709,7 +1713,7 @@ export interface InviteValues {
 
 /** The result after inviting, while invitations were not sent by email: each with "Copy link". */
 export interface ResultValues {
-  /** Without system mail: created, not sent (`ti-mail-off`, calm); otherwise the warning that sending failed. */
+  /** Without system mail: created, not sent (`ti-mail-off`, calm); a mail failed among them: the warning. */
   off: boolean;
   icon: IconName;
   title: string;
@@ -1981,15 +1985,18 @@ function resultValues(p: UsersPage): ResultValues | null {
   // the invitations from `POST invites` stand for themselves.
   const open = r.invites.filter((i) => {
     const u = p.rows.find((x) => x.id === i.id);
-    return u ? u.status === 'invited' && !u.mail_sent_at : !r.listed;
+    return u ? u.status === 'invited' && !u.mail_sent_at : !r.listed.includes(i.id);
   });
   if (!open.length) return null;
   const failed = r.invites.length;
   const sent = r.n - failed;
   const one = failed === 1;
+  // Calm only while no mail failed among them: joined with invitations only created, the warning's text holds for
+  // both kinds (created; copy the links, or resend later), and a failed mail is never hidden.
+  const off = r.invites.every((i) => i.off);
   let title: string;
   let text: string;
-  if (r.off) {
+  if (off) {
     title = r.n === 1 ? m.users_res_created() : m.users_res_created_many({ n: r.n });
     text = one ? m.users_res_off_one() : m.users_res_off_many();
   } else {
@@ -2004,8 +2011,8 @@ function resultValues(p: UsersPage): ResultValues | null {
     text = one ? m.users_res_text_one() : m.users_res_text_many();
   }
   return {
-    off: r.off,
-    icon: r.off ? 'ti-mail-off' : 'ti-alert-triangle',
+    off,
+    icon: off ? 'ti-mail-off' : 'ti-alert-triangle',
     title,
     text,
     rows: open.map((i) => ({
