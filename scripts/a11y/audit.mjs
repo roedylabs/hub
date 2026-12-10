@@ -195,45 +195,146 @@ async function setupStep(page, n) {
   throw new Error(`setup: step ${n} not reached`);
 }
 
+/** An answer that never comes: the step stays busy. */
+const pending = () => new Promise(() => {});
+/** The visible element `selector` (desktop and mobile each have their own primary button). */
+const visible = (page, selector) => page.locator(selector).filter({ visible: true }).first().waitFor();
+/** The authenticator app's name and its code typed in (the sixth digit confirms). */
+async function typeCode(page) {
+  await fill(page, '#su-app', 'iPhone');
+  await fill(page, '#su-otp', '123456');
+}
+
+/** A state of the setup (canvas "Setup"): step `n`, then `act`, with `routes` answering over `setupApi`. */
+const setupState = (id, n, act = async () => {}, routes = {}) => ({
+  id: `setup ${id}`,
+  path: '/setup',
+  opts: mock({ setup: true, routes: { ...setupApi, ...routes } }),
+  prepare: async (page) => {
+    await setupStep(page, n);
+    await act(page);
+  },
+});
+
 const SCENARIOS = [
-  ...[1, 2, 3, 4, 5, 6].map((n) => ({
-    id: `setup step ${n}`,
-    path: '/setup',
-    opts: mock({ setup: true, routes: setupApi }),
-    prepare: (page) => setupStep(page, n),
-  })),
-  {
-    id: 'setup token invalid',
-    path: '/setup',
-    opts: mock({
-      setup: true,
-      routes: { 'POST setup/token': { status: 422, body: { error: 'invalid_token', remaining: 4 } } },
-    }),
-    prepare: async (page) => {
+  ...[1, 2, 3, 4, 5, 6].map((n) => setupState(`step ${n}`, n)),
+  setupState(
+    'token checking',
+    1,
+    async (page) => {
       await fill(page, '#su-token', 'ABCD-EFGH-JKLM');
       await submit(page);
-      await page.locator('#su-token-err').waitFor();
+      await visible(page, 'button[aria-busy="true"]');
     },
-  },
-  {
-    id: 'setup name invalid',
-    path: '/setup',
-    opts: mock({ setup: true, routes: setupApi }),
-    prepare: async (page) => {
-      await setupStep(page, 2);
-      await fill(page, '#su-name', 'Alex (2)');
-      await page.locator('#su-name-err').waitFor();
+    { 'POST setup/token': pending },
+  ),
+  ...[
+    ['token invalid', { status: 422, body: { error: 'invalid_token', remaining: 4 } }],
+    ['token locked', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }],
+    ['token server error', { status: 500, body: { error: 'internal' } }],
+  ].map(([id, answer]) =>
+    setupState(
+      id,
+      1,
+      async (page) => {
+        await fill(page, '#su-token', 'ABCD-EFGH-JKLM');
+        await submit(page);
+        await page.locator('#su-token-err').waitFor();
+      },
+      { 'POST setup/token': answer },
+    ),
+  ),
+  setupState('token accepted', 2, async (page) => {
+    await button(page, 'Back');
+    await page.locator('#su-token-ok').waitFor();
+  }),
+  setupState('name invalid', 2, async (page) => {
+    await fill(page, '#su-name', 'Alex (2)');
+    await page.locator('#su-name-err').waitFor();
+  }),
+  setupState('name at limit', 2, async (page) => {
+    await fill(page, '#su-name', 'a'.repeat(100));
+    await page.locator('#su-name-count.full').waitFor();
+  }),
+  setupState('caps lock', 3, async (page) => {
+    await page.locator('#su-pw').focus();
+    await page.locator('#su-pw').dispatchEvent('keydown', { key: 'A', modifierCapsLock: true });
+    await page.locator('.plain.caps').waitFor();
+  }),
+  setupState(
+    'key loading',
+    4,
+    async (page) => {
+      await page.getByText('Creating the key …').first().waitFor();
     },
-  },
-  {
-    id: 'setup key not created',
-    path: '/setup',
-    opts: mock({ setup: true, routes: { ...setupApi, 'POST setup/totp': { status: 500, body: {} } } }),
-    prepare: async (page) => {
-      await setupStep(page, 4);
+    { 'POST setup/totp': pending },
+  ),
+  setupState(
+    'key not created',
+    4,
+    async (page) => {
       await page.locator('#su-key-alert').waitFor();
     },
-  },
+    { 'POST setup/totp': { status: 500, body: {} } },
+  ),
+  setupState(
+    'code checking',
+    4,
+    async (page) => {
+      await typeCode(page);
+      await visible(page, 'button[aria-busy="true"]');
+    },
+    { 'POST setup/totp/verify': pending },
+  ),
+  ...[
+    ['code invalid', { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
+    ['code locked', { status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
+    ['code server error', { status: 502, body: {} }],
+  ].map(([id, answer]) =>
+    setupState(
+      id,
+      4,
+      async (page) => {
+        await typeCode(page);
+        await page.locator('#su-code-alert').waitFor();
+      },
+      { 'POST setup/totp/verify': answer },
+    ),
+  ),
+  setupState('app name missing', 4, async (page) => {
+    await fill(page, '#su-otp', '123456');
+    await page.locator('#su-app-err').waitFor();
+  }),
+  setupState('app name invalid', 4, async (page) => {
+    await fill(page, '#su-app', 'iPhone (privat)');
+    await page.locator('#su-app-err').waitFor();
+  }),
+  setupState('app name at limit', 4, async (page) => {
+    await fill(page, '#su-app', 'x'.repeat(64));
+    await page.locator('#su-app-count.full').waitFor();
+  }),
+  setupState('codes not confirmed', 5, async (page) => {
+    await submit(page);
+    await page.locator('#su-saved-err').waitFor();
+  }),
+  setupState(
+    'finishing',
+    6,
+    async (page) => {
+      await submit(page);
+      await visible(page, 'button[aria-busy="true"]');
+    },
+    { 'POST setup/complete': pending },
+  ),
+  setupState(
+    'finish error',
+    6,
+    async (page) => {
+      await submit(page);
+      await page.locator('#su-finish-err').waitFor();
+    },
+    { 'POST setup/complete': { status: 500, body: {} } },
+  ),
   {
     id: 'setup no connection',
     path: '/setup',

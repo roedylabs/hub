@@ -110,9 +110,6 @@ export interface WizardCopy {
   keyError: () => string;
   reviewIntro: () => string;
   reviewIntroShort: () => string;
-  /** The note under the summary: what comes next. */
-  nextTitle: () => string;
-  nextText: () => string;
   finish: () => string;
   finishing: () => string;
 }
@@ -250,7 +247,7 @@ export abstract class WizardFlow {
   loading = $state(false);
   err = $state<Errors>({});
 
-  /** Step 6: the last step failed on the server; shown in place of the note until the next try. */
+  /** Step 6: the last step failed on the server; shown under the summary until the next try. */
   finishErr = $state(false);
   /** The sentence of `finishErr` ("Something went wrong.", the invitation's maintenance). */
   finishMsg = $state<() => string>(m.setup_server_error);

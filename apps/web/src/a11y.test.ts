@@ -510,55 +510,235 @@ const SHELL: Case[] = [
   ],
 ];
 
-/** The setup's token step after a check with the answer `reply` (a message under the boxes). */
-async function setupToken(reply: { status: number; body: unknown }): Promise<RenderResult<never>> {
-  mockApi({ 'POST setup/token': [reply] });
+type Reply = Parameters<typeof mockApi>[0][string][number];
+
+const SETUP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+/** Answers that lead the setup through every step; a case replaces the one it is about. */
+const SETUP_ROUTES = {
+  'POST setup/token': [{ body: {} }],
+  'POST setup/totp': [
+    { body: { secret: SETUP_SECRET, uri: `otpauth://totp/Example%20Org:alex%40example.com?secret=${SETUP_SECRET}` } },
+  ],
+  'POST setup/totp/verify': [{ body: { recovery_codes: Array.from({ length: 10 }, (_, i) => `ABCD-${1000 + i}`) } }],
+};
+/** An answer that never comes: the step stays busy. */
+const pending: Reply = () => new Promise<never>(() => {});
+
+const setupType = (view: RenderResult<never>, label: string | RegExp, value: string) =>
+  fireEvent.input(view.getByLabelText(label), { target: { value } });
+const setupNext = (view: RenderResult<never>, name = 'Continue') => fireEvent.click(view.getByRole('button', { name }));
+
+/**
+ * The setup at step `step` (1–6), led through the steps before it with the name `app` of the authenticator app
+ * stored before; `routes` replace the answers a case is about.
+ */
+async function setupStep(step: number, routes: Record<string, Reply[]> = {}, app = 'iPhone') {
+  // Copies of the queues: the mock takes the answers out of them, and every case runs twice (light and dark).
+  mockApi(Object.fromEntries(Object.entries({ ...SETUP_ROUTES, ...routes }).map(([k, v]) => [k, [...v]])));
+  if (app) sessionStorage.setItem('roedy.hub.setup.app', app);
   const view = render(Setup) as RenderResult<never>;
-  await fireEvent.input(view.getByLabelText('Setup token'), { target: { value: 'ABCD-EFGH-JKLM' } });
-  await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  const heading = () => view.getByRole('heading', { level: 1 });
+  if (step > 1) {
+    await setupType(view, 'Setup token', 'ABCD-EFGH-JKLM');
+    await setupNext(view);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Create administrator'));
+  }
+  if (step > 2) {
+    await setupType(view, 'Your name', 'Alex Example');
+    await setupType(view, 'Email address', 'alex@example.com');
+    await setupNext(view);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Set password'));
+  }
+  if (step > 3) {
+    await setupType(view, /^Password$/, 'Safe-enough1');
+    await setupType(view, 'Confirm password', 'Safe-enough1');
+    await setupNext(view);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Multi-factor authentication'));
+  }
+  if (step > 4) {
+    await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+    await setupType(view, 'Verification code', '123456');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Recovery codes'));
+  }
+  if (step > 5) {
+    await fireEvent.click(view.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }));
+    await setupNext(view);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
+  }
+  return view;
+}
+
+/** The setup's token step after a check with the answer `reply` (a message under the boxes). */
+async function setupToken(reply: Reply): Promise<RenderResult<never>> {
+  const view = await setupStep(1, { 'POST setup/token': [reply] });
+  await setupType(view, 'Setup token', 'ABCD-EFGH-JKLM');
+  await setupNext(view);
   await vi.waitFor(() => expect(view.getByRole('alert')).toBeInTheDocument());
   return view;
 }
 
-/**
- * The setup at the administrator step with an invalid name, at the authenticator app whose key was not created, or
- * with "No connection" over the token step.
- */
-async function setupAt(at: 'admin' | 'mfa' | 'offline'): Promise<RenderResult<never>> {
-  mockApi({ 'POST setup/token': [{ body: {} }], 'POST setup/totp': [{ status: 500, body: {} }] });
-  const view = render(Setup) as RenderResult<never>;
-  if (at === 'offline') {
-    window.dispatchEvent(new Event('offline'));
-    await view.findByRole('alertdialog');
-    return view;
-  }
-  const type = (label: string | RegExp, value: string) =>
-    fireEvent.input(view.getByLabelText(label), { target: { value } });
-  const next = () => fireEvent.click(view.getByRole('button', { name: 'Continue' }));
-  await type('Setup token', 'ABCD-EFGH-JKLM');
-  await next();
-  await vi.waitFor(() => expect(view.getByLabelText('Your name')).toBeInTheDocument());
-  await type('Email address', 'alex@example.com');
-  if (at === 'admin') {
-    await type('Your name', 'Alex Example (2)');
-    return view;
-  }
-  await type('Your name', 'Alex Example');
-  await next();
-  await type(/^Password$/, 'Safe-enough1');
-  await type('Confirm password', 'Safe-enough1');
-  await next();
-  await vi.waitFor(() => expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument());
+/** The authenticator app after the code with the answer `reply` (a message under the boxes). */
+async function setupCode(reply: Reply): Promise<RenderResult<never>> {
+  const view = await setupStep(4, { 'POST setup/totp/verify': [reply] });
+  await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+  await setupType(view, 'Verification code', '123456');
+  await vi.waitFor(() => expect(view.getByRole('alert')).toBeInTheDocument());
   return view;
 }
 
-const CASES: Case[] = [
-  ['setup: token', () => Promise.resolve(render(Setup) as RenderResult<never>)],
+/** The setup's step `step` after `act`, its fields typed into, a key pressed or a button clicked. */
+function setupAfter(
+  step: number,
+  act: (view: RenderResult<never>) => Promise<unknown>,
+  routes: Record<string, Reply[]> = {},
+  app = 'iPhone',
+) {
+  return async () => {
+    const view = await setupStep(step, routes, app);
+    await act(view);
+    return view;
+  };
+}
+
+/** Every state of the setup's boards (canvas "Setup"). */
+const SETUP: Case[] = [
+  ['setup: token', () => setupStep(1)],
+  [
+    'setup: token, checking',
+    setupAfter(
+      1,
+      async (view) => {
+        await setupType(view, 'Setup token', 'ABCD-EFGH-JKLM');
+        await setupNext(view);
+        await view.findByRole('button', { name: 'Checking …' });
+      },
+      { 'POST setup/token': [pending] },
+    ),
+  ],
   ['setup: token, invalid', () => setupToken({ status: 422, body: { error: 'invalid_token', remaining: 3 } })],
   ['setup: token, locked', () => setupToken({ status: 429, body: { error: 'rate_limited', retry_after: 30 } })],
-  ['setup: administrator, invalid name', () => setupAt('admin')],
-  ['setup: authenticator app, key not created', () => setupAt('mfa')],
-  ['setup: no connection', () => setupAt('offline')],
+  ['setup: token, server error', () => setupToken({ status: 500, body: { error: 'internal' } })],
+  [
+    'setup: token, accepted',
+    setupAfter(2, async (view) => {
+      await setupNext(view, 'Back');
+      await view.findByRole('status');
+    }),
+  ],
+  [
+    'setup: administrator',
+    setupAfter(2, async (view) => {
+      await setupType(view, 'Your name', 'Alex Example');
+      await setupType(view, 'Email address', 'alex@example.com');
+    }),
+  ],
+  [
+    'setup: administrator, invalid name',
+    setupAfter(2, async (view) => {
+      await setupType(view, 'Email address', 'alex@example.com');
+      await setupType(view, 'Your name', 'Alex Example (2)');
+    }),
+  ],
+  ['setup: administrator, name at the limit', setupAfter(2, (view) => setupType(view, 'Your name', 'a'.repeat(100)))],
+  ['setup: password', setupAfter(3, (view) => setupType(view, /^Password$/, 'Safe-enough1'))],
+  [
+    'setup: password, Caps Lock',
+    setupAfter(3, async (view) => {
+      // The hint shows at the focused field: the step focuses it a moment after entering.
+      const pw = view.getByLabelText(/^Password$/);
+      await vi.waitFor(() => expect(pw).toHaveFocus());
+      await fireEvent.keyDown(pw, { key: 'A', modifierCapsLock: true });
+      await vi.waitFor(() => expect(view.container.querySelector('.plain.caps')).toHaveTextContent('Caps Lock is on.'));
+    }),
+  ],
+  ['setup: authenticator app', () => setupStep(4)],
+  ['setup: authenticator app, creating the key', () => setupStep(4, { 'POST setup/totp': [pending] })],
+  [
+    'setup: authenticator app, key not created',
+    setupAfter(4, (view) => view.findByRole('button', { name: 'Try again' }), {
+      'POST setup/totp': [{ status: 500, body: {} }],
+    }),
+  ],
+  [
+    'setup: authenticator app, checking',
+    setupAfter(
+      4,
+      async (view) => {
+        await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+        await setupType(view, 'Verification code', '123456');
+        await view.findByRole('button', { name: 'Checking …' });
+      },
+      { 'POST setup/totp/verify': [pending] },
+    ),
+  ],
+  [
+    'setup: authenticator app, invalid code',
+    () => setupCode({ status: 422, body: { error: 'invalid_code', remaining: 4 } }),
+  ],
+  [
+    'setup: authenticator app, too many codes',
+    () => setupCode({ status: 429, body: { error: 'rate_limited', retry_after: 900 } }),
+  ],
+  ['setup: authenticator app, server error', () => setupCode({ status: 502, body: {} })],
+  [
+    'setup: authenticator app, name missing',
+    setupAfter(
+      4,
+      async (view) => {
+        await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+        await setupType(view, 'Verification code', '123456');
+        await view.findByRole('alert');
+      },
+      {},
+      '',
+    ),
+  ],
+  ['setup: authenticator app, invalid name', setupAfter(4, (view) => setupType(view, 'Name', 'iPhone (privat)'))],
+  ['setup: authenticator app, name at the limit', setupAfter(4, (view) => setupType(view, 'Name', 'x'.repeat(64)))],
+  ['setup: recovery codes', () => setupStep(5)],
+  [
+    'setup: recovery codes, not confirmed',
+    setupAfter(5, async (view) => {
+      await setupNext(view);
+      await view.findByRole('alert');
+    }),
+  ],
+  ['setup: review', () => setupStep(6)],
+  [
+    'setup: review, setting up',
+    setupAfter(
+      6,
+      async (view) => {
+        await setupNext(view, 'Finish setup');
+        await view.findByRole('button', { name: 'Setting up …' });
+      },
+      { 'POST setup/complete': [pending] },
+    ),
+  ],
+  [
+    'setup: review, server error',
+    setupAfter(
+      6,
+      async (view) => {
+        await setupNext(view, 'Finish setup');
+        await view.findByRole('alert');
+      },
+      { 'POST setup/complete': [{ status: 500, body: {} }] },
+    ),
+  ],
+  [
+    'setup: no connection',
+    async () => {
+      const view = await setupStep(1);
+      window.dispatchEvent(new Event('offline'));
+      await view.findByRole('alertdialog');
+      return view;
+    },
+  ],
+];
+
+const CASES: Case[] = [
+  ...SETUP,
   ['sign-in: email', () => Promise.resolve(login({ kind: 'login' }))],
   ['sign-in: email, invalid', () => signIn('email-error')],
   ['sign-in: password', () => signIn('password')],

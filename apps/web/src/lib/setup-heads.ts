@@ -34,9 +34,9 @@ export function setupHeads(app: string): StepHead[] {
         short: plain(m.setup_pw_intro_short({}, o)),
       },
       {
-        title: m.setup_mfa_title({}, o),
-        // Never breaks inside a word: "Authentifizierung" fits one line of the column.
-        cqi: MFA_TITLE_CQI,
+        // The step's own heading is capped at `MFA_TITLE_CQI` and never breaks inside a word; the room kept for it is
+        // that of the common size with soft hyphens, so the overview stays where it is on every step.
+        title: m.setup_mfa_title_hyphenated({}, o),
         long: plain(m.setup_mfa_intro({}, o)),
         short: plain(m.setup_mfa_intro_short({}, o)),
       },

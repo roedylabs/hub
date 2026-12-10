@@ -111,8 +111,6 @@ export class MfaSetupFlow extends WizardFlow {
     keyError: () => m.invite_key_error(),
     reviewIntro: () => '',
     reviewIntroShort: () => '',
-    nextTitle: () => '',
-    nextText: () => '',
     finish: () => m.setup_next(),
     finishing: () => m.login_submitting(),
   };

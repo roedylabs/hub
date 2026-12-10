@@ -20,6 +20,11 @@ export interface Primary {
   busyLabel?: string;
   /** Greyed out and inert. */
   disabled?: boolean;
+  /**
+   * A long label (the last step's "Finish setup"): where the pill is narrow (the phone's bottom bar, the action row
+   * under the overview) it is set one step smaller with side padding, and in a bottom bar under 372 px the icon goes.
+   */
+  long?: boolean;
 }
 
 /** "Back" in the ⅓ slot left of the primary button. */
