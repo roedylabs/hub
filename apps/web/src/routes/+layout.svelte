@@ -529,10 +529,12 @@
 
   /**
    * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "," the
-   * settings; "[" the settings' sidebar (desktop, as ≡).
+   * settings; "[" the settings' sidebar (desktop, as ≡). Not with ⌘ or Ctrl alone, but with Alt or AltGr (Ctrl+Alt on
+   * Windows): German keyboards type "[" so (AltGr+8, Option+5) – as Roedy Mail's shortcuts (`keys.ts`).
    */
   function onShortcut(event: KeyboardEvent) {
-    if (!(shell || home) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const altGr = (event.ctrlKey && event.altKey) || event.getModifierState('AltGraph');
+    if (!(shell || home) || event.defaultPrevented || event.metaKey || (event.ctrlKey && !altGr)) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
       return;

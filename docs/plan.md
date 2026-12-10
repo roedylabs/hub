@@ -1977,26 +1977,29 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        Under 1000 px ≡ or "[" lay it over the page as the button did
        (`ui.sidebarOpen`); the focus going to ≡ leaves it open (its click
        closes it), and Escape closes it with the focus on ≡ too and puts the
-       focus there. "[" not in a field, with Ctrl, Meta or Alt, on the phone
-       or on "Access denied". The sidebar has no head any more: the rail
-       starts with its first group as well. The bars of unsaved changes and
-       of a selection sit in the panel and stay centred over it by
-       themselves. The Overview is struck (16.1): the account's first group
-       is "Personal" ("Persönlich"; before "Account", "Konto"), and what
-       only the Overview used is gone – `SettingsSidebar`'s `top`,
+       focus there. "[" not in a field, with ⌘ or Ctrl alone, on the phone or
+       on "Access denied" – but with Alt or AltGr (Ctrl+Alt on Windows), as
+       Roedy Mail's shortcuts, "/" and "," too: German keyboards type "[" so
+       (AltGr+8, Option+5). The canvas blocks Alt there; asked on 2026-12-10,
+       answered: as Roedy Mail (the canvas is to follow). The sidebar has no
+       head any more: the rail starts with its first group as well. The bars
+       of unsaved changes and of a selection sit in the panel and stay centred
+       over it by themselves. The Overview is struck (16.1): the account's
+       first group is "Personal" ("Persönlich"; before "Account", "Konto"),
+       and what only the Overview used is gone – `SettingsSidebar`'s `top`,
        `SettingsPage`'s `layout="pairs"` with `settingsPairs` and
-       `SettingsLayout`; the skeleton's `set="ueb"` stays (an app's page
-       uses it). `scenarios/folded.mjs` audits Security, Updates and the bar
-       of unsaved changes with the sidebar folded, in the laptop's and the
-       desktop's view. On the canvas the header names the area beside the
-       logo instead ("Roedy Account", "Roedy Admin", without the gear), and
-       its plate and the apps menu's "Account" lead to Profile; the app's
-       header still shows the organization and the gear, and its apps menu
-       has no "Account" – not part of this item and not yet in the plan.
-       Left out, as parts of pages not rebuilt yet and
-       recorded there: the format preview in rows (16.3), the backups'
-       buttons under the backup (15.11), the update chip with the version
-       alone and the name's row that wraps (15.5).
+       `SettingsLayout`; the skeleton's `set="ueb"` stays (an app's page uses
+       it). `scenarios/folded.mjs` audits Security, Updates and the bar of
+       unsaved changes with the sidebar folded, in the laptop's and the
+       desktop's view. On the canvas the header names the area beside the logo
+       instead ("Roedy Account", "Roedy Admin", without the gear), and its
+       plate and the apps menu's "Account" lead to Profile; the app's header
+       still shows the organization and the gear, and its apps menu has no
+       "Account" – not part of this item and not yet in the plan. Left out, as
+       parts of pages not rebuilt yet and recorded there: the format preview
+       in rows (16.3), the backups' buttons under the backup (15.11), the
+       update chip with the version alone and the name's row that wraps
+       (15.5).
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
     page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
     `SettingsRow` with the cards in the canvas' columns and order (the phone:

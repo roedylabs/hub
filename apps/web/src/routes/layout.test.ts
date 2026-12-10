@@ -1043,15 +1043,14 @@ describe('shell of settings and administration (≡ from 1000 px on)', () => {
     expect(side.closest('.slot')).not.toHaveClass('folded');
   });
 
-  it('folds it with "[" – not while typing in a field, not with Ctrl, Meta or Alt', async () => {
+  it('folds it with "[" – not while typing in a field, not with ⌘ or Ctrl alone; with AltGr or Option', async () => {
     const { view } = await shellAt('/admin/users', 'admin');
     const side = view.getByRole('navigation', { name: 'Administration' });
     const field = document.body.appendChild(document.createElement('input'));
     onTestFinished(() => field.remove());
     await fireEvent.keyDown(field, { key: '[' });
-    for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) {
-      await fireEvent.keyDown(document.body, { key: '[', [modifier]: true });
-    }
+    await fireEvent.keyDown(document.body, { key: '[', ctrlKey: true });
+    await fireEvent.keyDown(document.body, { key: '[', metaKey: true });
     expect(side).not.toHaveClass('rail');
     const event = new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true });
     document.body.dispatchEvent(event);
@@ -1059,6 +1058,11 @@ describe('shell of settings and administration (≡ from 1000 px on)', () => {
     expect(event.defaultPrevented).toBe(true);
     expect(view.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
     await fireEvent.keyDown(document.body, { key: '[' });
+    expect(side).not.toHaveClass('rail');
+    // German keyboards type "[" with AltGr+8 (Windows: Ctrl+Alt) or Option+5 (macOS: Alt), as in Roedy Mail.
+    await fireEvent.keyDown(document.body, { key: '[', ctrlKey: true, altKey: true });
+    expect(side).toHaveClass('rail');
+    await fireEvent.keyDown(document.body, { key: '[', altKey: true });
     expect(side).not.toHaveClass('rail');
   });
 
