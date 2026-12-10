@@ -10,7 +10,7 @@ import { BRAND0, network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
-import { setPhone } from '#lib/test/signed-in.ts';
+import { setNarrow, setPhone } from '#lib/test/signed-in.ts';
 import Layout from './+layout.svelte';
 
 const nav = vi.hoisted(() => ({
@@ -205,10 +205,22 @@ describe('root layout', () => {
       until: null,
       manage: null,
     };
-    const { view } = renderAt('/settings/profile', true, { maintenance });
+    const org = { ...CONFIG.org, email: 'support@example.com', privacy: 'https://example.com/privacy' };
+    const { view } = renderAt('/settings/profile', true, { maintenance, org });
     expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
     expect(view.getByText('Moving to a new server.')).toBeInTheDocument();
+    // The organization's brand beside the kicker, "Contact support" and its links; "Sign out" beside "Try again".
+    const card = view.getByRole('main');
+    expect(within(card).getByText('Example Org')).toHaveClass('name');
+    expect(within(card).getByText('Maintenance')).toHaveClass('kicker');
+    expect(within(card).getByRole('link', { name: 'Contact support' })).toBeInTheDocument();
+    expect(within(view.getByRole('contentinfo')).getByRole('link', { name: 'Privacy' })).toHaveAttribute(
+      'href',
+      'https://example.com/privacy',
+    );
+    expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(view.queryByRole('button', { name: 'Go to overview' })).toBeNull();
     expect(view.queryByText('Page content')).toBeNull();
     // Not twice: the page says it, the bar is not there.
     expect(view.container.querySelector('roedy-notice-bar')).toBeNull();
@@ -265,6 +277,8 @@ describe('root layout', () => {
     const view = render(Layout, { children: content });
     expect(await view.findByRole('heading', { level: 1, name: 'No connection' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    // Without the configuration in the hub's own brand.
+    expect(within(view.getByRole('main')).getByText('Roedy Hub')).toHaveClass('name');
     expect(view.queryByText('Page content')).toBeNull();
   });
 
@@ -334,15 +348,17 @@ describe('shell of settings and administration (desktop)', () => {
     expect(within(side).getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
-    // The entry that is open: Administration's plate in place of the brand, and no gear – the hub has no settings.
-    expect(within(header).getByRole('link', { name: 'Administration' })).toHaveAttribute('href', '/admin/users');
+    // The entry that is open: Administration's plate in place of the brand, and neither shield nor gear in the
+    // toolbar – administrators reach it through the menus, and the hub has no settings of its own.
+    expect(within(header).getByRole('link', { name: 'Roedy Admin' })).toHaveAttribute('href', '/admin/users');
     expect(within(header).queryByRole('button', { name: 'Example Org' })).toBeNull();
+    expect(within(header).queryByRole('link', { name: 'Administration' })).toBeNull();
     expect(within(header).queryByRole('link', { name: 'Settings' })).toBeNull();
     await vi.waitFor(() => expect(document.title).toBe('Users · Administration · Example Org'));
   });
 
   it('shows the administration in the settings’ frame: two groups, the first without a label, "Back to home"', async () => {
-    const { view } = await shellAt('/admin/users');
+    const { view } = await shellAt('/admin/organization');
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(
       within(side)
@@ -398,17 +414,38 @@ describe('shell of settings and administration (desktop)', () => {
     // The open page again replaces its entry.
     await fireEvent.click(within(side).getByRole('link', { name: 'Security' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/security', { replace: true });
-    // Account's plate in place of the brand leads to its overview, the account menu's row to the administration.
+    // Account's plate in place of the hub's brand leads to Profile (there is no overview), the account menu's row to
+    // the administration.
     const header = view.getByRole('banner');
     expect(within(header).queryByRole('button', { name: 'Example Org' })).toBeNull();
-    await fireEvent.click(within(header).getByRole('link', { name: 'Account' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/settings');
+    const plate = within(header).getByRole('link', { name: 'Roedy Account' });
+    expect(plate).toHaveAttribute('href', '/settings/profile');
+    await fireEvent.click(plate);
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/profile');
     await fireEvent.click(within(header).getByRole('button', { name: 'Alex Example' }));
     await fireEvent.click(view.getByRole('link', { name: 'Administration' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
     await fireEvent.click(within(side).getByRole('link', { name: 'Back to home' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
     await vi.waitFor(() => expect(document.title).toBe('Security · Account · Example Org'));
+  });
+
+  it('names the administration in the header, and keeps the hub’s brand on "Access denied"', async () => {
+    const admin = await shellAt('/admin/organization');
+    const plate = within(admin.view.getByRole('banner')).getByRole('link', { name: 'Roedy Admin' });
+    expect(plate).toHaveAttribute('href', '/admin/users');
+    await fireEvent.click(plate);
+    expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
+    // The sidebar keeps its own name: no second "Roedy Admin" for screen readers.
+    expect(admin.view.getByRole('navigation', { name: 'Administration' })).toBeInTheDocument();
+    expect(admin.view.getAllByText('Roedy Admin')).toHaveLength(1);
+    admin.view.unmount();
+    const denied = await shellAt('/admin/users', 'user');
+    expect(await denied.view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
+    const banner = denied.view.getByRole('banner');
+    expect(within(banner).queryByRole('link', { name: /^Roedy / })).toBeNull();
+    await fireEvent.click(within(banner).getByRole('button', { name: 'Example Org' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/');
   });
 
   it('shows on the sidebar what needs a look', async () => {
@@ -455,6 +492,12 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.queryByRole('link', { name: 'Administration' })).toBeNull();
     expect(view.getByRole('main')).toHaveClass('st-panel', 'wide');
+    // Only the card's content in the panel: the kicker above the tile and both actions, no brand or links of its own.
+    const panel = view.getByRole('main');
+    expect(within(panel).getByText('Error 403')).toHaveClass('kicker');
+    expect(within(panel).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
+    expect(within(panel).getByRole('button', { name: 'Back' })).toHaveClass('link');
+    expect(panel.querySelector('.deck, .brand')).toBeNull();
     await vi.waitFor(() => expect(document.title).toBe('Access denied – Example Org'));
     // The header keeps the brand, which leads home.
     await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Example Org' }));
@@ -519,7 +562,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getByRole('group', { name: 'Alex Example' })).toBeInTheDocument();
     await fireEvent.mouseDown(view.getByRole('main'));
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
-    // "Manage account" leads to the account's overview, the colour scheme applies at once.
+    // "Manage account" leads to Profile, the colour scheme applies at once.
     await vi.waitFor(() => expect(prefs.remote).toBe(true));
     await fireEvent.click(avatar);
     await fireEvent.click(view.getByRole('radio', { name: 'Dark' }));
@@ -527,7 +570,7 @@ describe('shell of settings and administration (desktop)', () => {
     await prefs.settled();
     expect(prefs.values.mode).toBe('dark');
     await fireEvent.click(view.getByRole('link', { name: 'Manage account' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/settings');
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/profile', { replace: true });
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
   });
 
@@ -845,6 +888,8 @@ describe('shell of settings and administration (mobile)', () => {
     const { view } = await shellAt('/admin', 'user', true);
     expect(await view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
     expect(view.getAllByRole('main')).toHaveLength(1);
+    // The frame has the bars: the main action stays in the panel.
+    expect(within(view.getByRole('main')).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
     expect(view.getByRole('banner')).toHaveTextContent('Administration');
     // Neither the list of pages nor a way to one.
     expect(view.queryByRole('link', { name: /^Users/ })).toBeNull();
@@ -925,6 +970,208 @@ describe('shell across the breakpoint', () => {
       expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
     },
   );
+});
+
+describe('shell of settings and administration (narrow desktop)', () => {
+  it('shrinks the sidebar to the rail beside the panel; ≡ lays it over the page until a page is chosen', async () => {
+    const { view } = await shellAt('/settings/security');
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Account' });
+    // ≡ in the header, before the brand: it controls the sidebar.
+    const toggle = await view.findByRole('button', { name: 'Expand sidebar' });
+    expect(view.getByRole('banner').contains(toggle)).toBe(true);
+    expect(toggle).toHaveAttribute('aria-controls', side.id);
+    expect(toggle).toHaveAttribute('aria-keyshortcuts', '[');
+    expect(within(side).queryByRole('button')).toBeNull();
+    expect(side).toHaveClass('rail');
+    expect(within(side).getByRole('link', { name: 'Security' })).toHaveAttribute('aria-current', 'page');
+    // The page stays in its panel, in the one main.
+    expect(view.getAllByRole('main')).toHaveLength(1);
+    expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAccessibleName('Collapse sidebar');
+    // The scrim lies over the frame's body, under the header.
+    const scrim = view.container.querySelector('.body > .scrim');
+    expect(scrim).not.toBeNull();
+    expect(view.getByRole('banner').contains(scrim)).toBe(false);
+    await fireEvent.click(within(side).getByRole('link', { name: 'Appearance' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/appearance');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    // Escape in it closes it, the focus back on ≡.
+    await fireEvent.click(toggle);
+    const profile = within(side).getByRole('link', { name: 'Profile' });
+    profile.focus();
+    await fireEvent.keyDown(profile, { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveFocus();
+    // Escape with the focus on ≡ closes it too.
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await fireEvent.keyDown(toggle, { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveFocus();
+    expect(side).toHaveClass('rail');
+
+    // Wider than the narrow desktop: the whole sidebar in its place again.
+    await fireEvent.click(toggle);
+    setNarrow(false);
+    await vi.waitFor(() => expect(side).not.toHaveClass('rail'));
+    expect(side).not.toHaveClass('open');
+    expect(toggle).toHaveAccessibleName('Collapse sidebar');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(view.container.querySelector('.scrim')).toBeNull();
+  });
+
+  it('lays the sidebar over the page with "[" too, the focus going to the open page’s row', async () => {
+    const { view } = await shellAt('/settings/profile');
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Account' });
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    // The focus on a control the sidebar is about to cover: the sidebar takes it, as Roedy Mail's drawer.
+    const under = document.body.appendChild(document.createElement('button'));
+    onTestFinished(() => under.remove());
+    under.focus();
+    await fireEvent.keyDown(under, { key: '[' });
+    expect(side).toHaveClass('open');
+    const profile = within(side).getByRole('link', { name: 'Profile' });
+    expect(profile).toHaveAttribute('aria-current', 'page');
+    await vi.waitFor(() => expect(profile).toHaveFocus());
+    // "[" again: the rail, the focus staying on the row's tile.
+    await fireEvent.keyDown(profile, { key: '[' });
+    expect(side).toHaveClass('rail');
+    expect(profile).toHaveFocus();
+  });
+
+  it('closes an open menu when "[" lays the sidebar over the page, so Escape leaves nothing open', async () => {
+    const { view } = await shellAt('/settings/profile');
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Account' });
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    const avatar = view.getByRole('button', { name: 'Alex Example' });
+    await fireEvent.click(avatar);
+    const manage = within(view.getByRole('group', { name: 'Alex Example' })).getByRole('link', {
+      name: 'Manage account',
+    });
+    manage.focus();
+    // The focus leaves the menu for the sidebar: the menu goes, as on a click on ≡.
+    await fireEvent.keyDown(manage, { key: '[' });
+    expect(side).toHaveClass('open');
+    expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
+    expect(avatar).toHaveAttribute('aria-expanded', 'false');
+    const profile = within(side).getByRole('link', { name: 'Profile' });
+    await vi.waitFor(() => expect(profile).toHaveFocus());
+    // Escape in the sidebar closes it, the focus on ≡ – and no menu stays behind.
+    await fireEvent.keyDown(profile, { key: 'Escape' });
+    expect(side).toHaveClass('rail');
+    expect(view.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
+    expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
+  });
+
+  it('shows the administration as the rail with the count on the tile of "Updates"', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET admin/updates': [{ body: { available: 2 } }],
+    });
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    const updates = await within(side).findByRole('link', { name: 'Updates 2 updates available' });
+    expect(updates.querySelector('.badge')).toHaveTextContent('2');
+    expect(within(side).getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+  });
+});
+
+describe('shell of settings and administration (≡ from 1000 px on)', () => {
+  it('folds the sidebar into the rail and out again with ≡, the page moving with it', async () => {
+    const { view } = await shellAt('/settings/security');
+    const side = view.getByRole('navigation', { name: 'Account' });
+    const toggle = view.getByRole('button', { name: 'Collapse sidebar' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(side).not.toHaveClass('rail');
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Expand sidebar');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(side).toHaveClass('rail');
+    expect(side.closest('.slot')).toHaveClass('folded');
+    // Nothing lies over the page: no scrim, the page in its panel beside the rail.
+    expect(view.container.querySelector('.scrim')).toBeNull();
+    expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
+    // Another page keeps it folded (for the session).
+    await fireEvent.click(within(side).getByRole('link', { name: 'Appearance' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/appearance');
+    expect(side).toHaveClass('rail');
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Collapse sidebar');
+    expect(side).not.toHaveClass('rail');
+    expect(side.closest('.slot')).not.toHaveClass('folded');
+  });
+
+  it('folds it with "[" – not while typing in a field, not with ⌘ or Ctrl alone; with AltGr or Option', async () => {
+    const { view } = await shellAt('/admin/users', 'admin');
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    const field = document.body.appendChild(document.createElement('input'));
+    onTestFinished(() => field.remove());
+    await fireEvent.keyDown(field, { key: '[' });
+    await fireEvent.keyDown(document.body, { key: '[', ctrlKey: true });
+    await fireEvent.keyDown(document.body, { key: '[', metaKey: true });
+    expect(side).not.toHaveClass('rail');
+    const event = new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    expect(event.defaultPrevented).toBe(true);
+    const toggle = view.getByRole('button', { name: 'Expand sidebar' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // Folding leaves the focus where it is: only the sidebar laid over the page (the narrow desktop) takes it.
+    toggle.focus();
+    await fireEvent.keyDown(toggle, { key: '[' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(side).not.toHaveClass('rail');
+    expect(toggle).toHaveFocus();
+    // German keyboards type "[" with AltGr+8 (Windows: Ctrl+Alt) or Option+5 (macOS: Alt), as in Roedy Mail.
+    await fireEvent.keyDown(document.body, { key: '[', ctrlKey: true, altKey: true });
+    expect(side).toHaveClass('rail');
+    await fireEvent.keyDown(document.body, { key: '[', altKey: true });
+    expect(side).not.toHaveClass('rail');
+  });
+
+  it('leaves "[" and "/" alone with the keyboard shortcuts turned off ("," is none) – ≡ still folds the sidebar', async () => {
+    const { view } = await shellAt('/admin/users', 'admin');
+    prefs.values.shortcuts = false;
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    nav.goto.mockClear();
+    for (const key of ['[', ',', '/']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(side).not.toHaveClass('rail');
+    expect(nav.goto).not.toHaveBeenCalled();
+    expect(view.getByRole('combobox', { name: 'Search' })).not.toHaveFocus();
+    await fireEvent.click(view.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(side).toHaveClass('rail');
+  });
+
+  it('has no ≡ where there is no sidebar: the home page, "Access denied", the phone', async () => {
+    const home = await homeAt(false);
+    expect(home.view.getByRole('banner')).toBeInTheDocument();
+    expect(home.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
+    home.view.unmount();
+    const denied = await shellAt('/admin/users', 'user');
+    expect(await denied.view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
+    expect(denied.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
+    // "[" does nothing there either.
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(ui.sidebarFolded).toBe(false);
+    denied.view.unmount();
+    const phone = await shellAt('/settings/profile', 'admin', true);
+    expect(phone.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(ui.sidebarFolded).toBe(false);
+  });
 });
 
 describe('"Back" of the shell', () => {
@@ -1052,7 +1299,7 @@ describe('header of the home page', () => {
     // A user: Roedy Hub (the open entry) and Account, no Administration.
     expect(items.map((i) => i.querySelector('.name')?.textContent?.trim())).toEqual(['Example Org', 'Account', 'Mail']);
     expect(items[0]).toHaveAttribute('aria-current', 'page');
-    expect(items[1]).toHaveAttribute('href', '/settings');
+    expect(items[1]).toHaveAttribute('href', '/settings/profile');
     expect(view.getByRole('menu').querySelectorAll('[role="separator"]')).toHaveLength(1);
     await fireEvent.keyDown(items[0]!, { key: 'Escape' });
     expect(view.queryByRole('menu')).toBeNull();
@@ -1104,8 +1351,8 @@ describe('header of the home page', () => {
       within(view.getByRole('navigation', { name: 'Navigation' })).getByRole('button', { name: 'More' }),
     );
     const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
-    // A user: "Manage account" to the account's overview, no own "Settings" row and no administration.
-    expect(within(sheet).getByRole('link', { name: 'Manage account' })).toHaveAttribute('href', '/settings');
+    // A user: "Manage account" to Profile, no own "Settings" row and no administration.
+    expect(within(sheet).getByRole('link', { name: 'Manage account' })).toHaveAttribute('href', '/settings/profile');
     expect(within(sheet).queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(within(sheet).queryByRole('link', { name: 'Administration' })).toBeNull();
   });

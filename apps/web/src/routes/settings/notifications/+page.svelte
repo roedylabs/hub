@@ -6,7 +6,8 @@
   bell, the address the emails go to (test email, change address, how emails
   arrive) and push on this device. Do not disturb: pause for a while, quiet
   hours. Then a table per source – the hub, Administration (administrators),
-  each app with topics – with a check box per channel (bell, email, push);
+  each app with topics – with a check box per channel (bell, email, push),
+  closed up on a small phone so that the topics keep their words whole;
   security is always on at the bell and by email. Last, the newest notices at
   the bell. Desktop: banner, hub, administration and every other app on the
   left; channels, do not disturb, the apps in between and the recent notices
@@ -65,6 +66,7 @@
   const test = new TestEmail();
 
   const isMobile = $derived(ui.isMobile);
+  const isSmallPhone = $derived(ui.isSmallPhone);
   const app = $derived(session.appName);
   const addr = $derived(session.user?.email ?? '');
   const v = $derived(prefs.values);
@@ -680,7 +682,7 @@
         : null}
     {isMobile}
   >
-    <div class="mxhead" class:mob={isMobile} aria-hidden="true">
+    <div class="mxhead" class:mob={isMobile} class:small={isSmallPhone} aria-hidden="true">
       {#each COLS as c (c.ch)}
         <span class="mxcol" class:dim={c.ch === 'app' && !bellOn}><Icon name={c.icon()} />{c.label()}</span>
       {/each}
@@ -708,7 +710,13 @@
         {isMobile}
       >
         {#snippet controls()}
-          <div class="cells" class:mob={isMobile} role="group" aria-labelledby="st-l-{t.key}-{topic.id}">
+          <div
+            class="cells"
+            class:mob={isMobile}
+            class:small={isSmallPhone}
+            role="group"
+            aria-labelledby="st-l-{t.key}-{topic.id}"
+          >
             {#each COLS as c (c.ch)}
               {@const lock = topic.locked.includes(c.ch)}
               {@const dis = lock || (c.ch === 'app' && !bellOn)}
@@ -864,6 +872,15 @@
     width: 48px;
   }
 
+  /* A small phone: the check boxes close up (each still 44 px to tap), so that the topics keep their words whole */
+  .mxhead.small {
+    gap: 0;
+  }
+
+  .mxhead.small .mxcol {
+    width: 44px;
+  }
+
   .mxcol :global(svg) {
     font-size: 18px;
   }
@@ -892,6 +909,14 @@
 
   .cells.mob .cell {
     width: 48px;
+  }
+
+  .cells.small {
+    gap: 0;
+  }
+
+  .cells.small .cell {
+    width: 44px;
   }
 
   .chk {

@@ -14,7 +14,7 @@
  * connected settings (`connectSettings`, `connectHub`); `ask()` itself always
  * asks – the app skips it while `confirmDelete` is off.
  */
-import { MOBILE_BP, NARROW } from '@roedy/tokens';
+import { COLS2, MOBILE_BP, NARROW, SMALL_PHONE } from '@roedy/tokens';
 import type { Snippet } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
 import { innerHeight, innerWidth } from 'svelte/reactivity/window';
@@ -83,6 +83,21 @@ export class Ui {
   /** Window height; without a window 0. */
   height = $derived(innerHeight.current ?? 0);
   isMobile = $derived(this.width < MOBILE_BP);
+  /**
+   * The narrow desktop: a window from `MOBILE_BP` to under `NARROW` px (a tablet in portrait, a small window). The
+   * settings' sidebar is the rail of its tiles there, a settings page one column (`SettingsSidebar`, `SettingsPage`).
+   */
+  isNarrow = $derived(!this.isMobile && this.width < NARROW);
+  /**
+   * A wide desktop: a window from `COLS2` px on. Only there a settings page lays its cards out in two columns; below
+   * it one column, beside the full sidebar from `NARROW` on (`SettingsPage`).
+   */
+  isWide = $derived(this.width >= COLS2);
+  /**
+   * A small phone: a window under `SMALL_PHONE` px (most phones). What would be cut off or broken inside a word
+   * there goes into rows or closes up: a banner's buttons start under its symbol (`SettingsCard`).
+   */
+  isSmallPhone = $derived(this.width < SMALL_PHONE);
   /** Dark mode of the operating system (`prefers-color-scheme`), for "System". */
   readonly systemDark = new MediaQuery('(prefers-color-scheme: dark)');
   /** Dark theme from the app's colour scheme (`connectSettings`) and the operating system. */
@@ -116,6 +131,30 @@ export class Ui {
   isTablet = $derived(!this.isMobile && this.#coarse.current);
   /** Dragging sheets and dialogs down to close them: on mobile and tablet. */
   swipeOn = $derived(this.isMobile || this.isTablet);
+
+  /**
+   * The settings' sidebar folded into the rail of its tiles from `NARROW` on (≡ in the header or "["), the page
+   * moving with it: for the session, as Roedy Mail's `ui.collapsed`, and not saved. The narrow desktop has the rail
+   * anyway (`SettingsSidebar`).
+   */
+  sidebarFolded = $state(false);
+  /** The narrow desktop: the whole settings' sidebar lies over the page (≡ or "["); `SettingsSidebar` closes it. */
+  sidebarOpen = $state(false);
+
+  /** Whether the settings' sidebar shows whole – over the page on the narrow desktop, unfolded from `NARROW` on (≡). */
+  get sidebarExpanded(): boolean {
+    return this.isNarrow ? this.sidebarOpen : !this.sidebarFolded;
+  }
+
+  /**
+   * ≡ or "[" (desktop): on the narrow desktop lays the whole sidebar over the page or closes it again, from `NARROW` on
+   * folds it into the rail and out again.
+   */
+  toggleSidebar(): void {
+    if (this.isMobile) return;
+    if (this.isNarrow) this.sidebarOpen = !this.sidebarOpen;
+    else this.sidebarFolded = !this.sidebarFolded;
+  }
 
   /** Open menu or sheet of the shell (`MenuKey`). */
   menu = $state<MenuKey | null>(null);
@@ -249,10 +288,13 @@ export class Ui {
   }
 
   /**
-   * Discards the session state (sign-out): menus, dialogs, confirmation, toast. A pending action with undo is
-   * reverted locally and not sent (`toasts.discard()`); whoever wants it sent awaits `toasts.flush()` first.
+   * Discards the session state (sign-out): the sidebar's state, menus, dialogs, confirmation, toast. A pending action
+   * with undo is reverted locally and not sent (`toasts.discard()`); whoever wants it sent awaits `toasts.flush()`
+   * first.
    */
   reset(): void {
+    this.sidebarFolded = false;
+    this.sidebarOpen = false;
     this.menu = null;
     this.pick = null;
     this.pageDialog = null;

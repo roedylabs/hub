@@ -170,8 +170,6 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
       'Change Recovery codes',
     ]);
     expect(within(rows[0]!).getByText('Example Org')).toBeInTheDocument();
-    expect(view.getByText('Then you’re in.')).toBeInTheDocument();
-    expect(view.getByText(/find the apps of Example Org on the home page/)).toBeInTheDocument();
     expect(guest.title).toBe('Review · Invitation');
 
     await click('Activate account');
@@ -209,7 +207,7 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
     expect(box).toHaveTextContent('The key couldn’t be created. Please try again in a moment.');
   });
 
-  it('shows maintenance in place of the note', async () => {
+  it('shows maintenance under the summary', async () => {
     renderPage({
       ...inviteRoutes('tok'),
       'POST invites/tok/accept': [{ status: 503, body: { error: 'maintenance' } }],

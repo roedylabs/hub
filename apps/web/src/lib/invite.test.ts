@@ -466,7 +466,7 @@ describe('Step 6: activate the account', () => {
     expect(h.toLogin).toHaveBeenCalled();
   });
 
-  it('shows maintenance and server errors in place of the note', async () => {
+  it('shows maintenance and server errors under the summary', async () => {
     const { flow, h } = await atReview({
       [accept]: [
         { status: 503, body: { error: 'maintenance' } },

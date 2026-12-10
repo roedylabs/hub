@@ -1,9 +1,9 @@
 // The settings' building blocks: keyboard and state details the pages rely on.
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
-import { settingsPairs, typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
+import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { violations } from '../../testing/axe.ts';
 import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
@@ -18,7 +18,17 @@ import SettingsSegments from './SettingsSegments.svelte';
 import SettingsSelect from './SettingsSelect.svelte';
 import SettingsSidebar from './SettingsSidebar.svelte';
 
-afterEach(() => connectSettings({}));
+/** The window's width (jsdom: 1024 px, the desktop). */
+const jsdomWidth = window.innerWidth;
+function setWidth(width: number) {
+  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+  window.dispatchEvent(new Event('resize'));
+}
+
+afterEach(() => {
+  connectSettings({});
+  setWidth(jsdomWidth);
+});
 
 /** A row of the sidebar and of the phone's list. */
 const navRow = (id: string, label: string, extra = {}) => ({
@@ -323,6 +333,9 @@ describe('SettingsSidebar', () => {
       ],
     });
     const nav = view.getByRole('navigation', { name: 'Settings' });
+    // No title: the header names the area, the nav keeps the name for screen readers; the groups start at the top.
+    expect(within(nav).queryByText('Settings')).toBeNull();
+    expect(nav.firstElementChild).toHaveClass('glabel', 'first');
     expect(within(nav).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page');
     const security = within(nav).getByRole('link', { name: 'Security Second step required' });
     expect(security.querySelector('.hint.warn')).not.toBeNull();
@@ -362,22 +375,20 @@ describe('SettingsSidebar', () => {
     expect(view.getByRole('link', { name: 'Apps' }).querySelector('.badge')).toBeNull();
   });
 
-  it('starts a group without a label right under the title and labels the next one as usual', () => {
+  it('starts a group without a label at the top and labels the next one as usual', () => {
     const view = sidebar();
     const labels = [...view.container.querySelectorAll('.glabel')];
     expect(labels.map((l) => l.textContent?.trim())).toEqual(['System']);
     expect(labels[0]).not.toHaveClass('first');
-    expect(labels[0]).not.toHaveClass('after');
-    expect(view.container.querySelector('.title')!.nextElementSibling).toHaveClass('rows');
+    expect(view.getByRole('navigation', { name: 'Administration' }).firstElementChild).toHaveClass('rows');
     expect(view.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('puts the rows above the groups first and the first group’s label closer under them', () => {
+  it('starts with the first group’s label at the top, the next one spaced as a group’s', () => {
     const view = sidebar({
       label: 'Settings',
-      top: [row('overview', 'Overview', { current: true })],
       groups: [
-        { label: 'Account', rows: [row('profile', 'Profile')] },
+        { label: 'Personal', rows: [row('profile', 'Profile', { current: true })] },
         { label: 'Display & language', rows: [row('appearance', 'Appearance')] },
       ],
     });
@@ -385,19 +396,11 @@ describe('SettingsSidebar', () => {
     const names = within(nav)
       .getAllByRole('link')
       .map((l) => l.textContent?.trim());
-    expect(names).toEqual(['Overview', 'Profile', 'Appearance', 'Back to home']);
-    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
-    const [account, display] = [...view.container.querySelectorAll('.glabel')];
-    expect(account).toHaveClass('after');
-    expect(account).not.toHaveClass('first');
-    expect(display).not.toHaveClass('after');
-  });
-
-  it('keeps the first label’s place without rows above the groups', () => {
-    const view = sidebar({ groups: [{ label: 'Account', rows: [row('profile', 'Profile')] }] });
-    const label = view.container.querySelector('.glabel')!;
-    expect(label).toHaveClass('first');
-    expect(label).not.toHaveClass('after');
+    expect(names).toEqual(['Profile', 'Appearance', 'Back to home']);
+    const [personal, display] = [...view.container.querySelectorAll('.glabel')];
+    expect(nav.firstElementChild).toBe(personal);
+    expect(personal).toHaveClass('first');
+    expect(display).not.toHaveClass('first');
   });
 });
 
@@ -501,8 +504,16 @@ describe('SettingsPage', () => {
   const card = createRawSnippet<[string]>((name) => ({ render: () => `<section data-card="${name()}"></section>` }));
   const slot = (key: string, col: SettingsCardSlot['col']): SettingsCardSlot => ({ key, col, card, arg: key });
   const cards = [slot('a', 'full'), slot('b', 'L'), slot('c', 'R'), slot('d', 'L')];
+  /** A wide desktop (two columns) unless the test says otherwise. */
   const page = (extra = {}) =>
-    render(SettingsPage, { title: 'Users', lead: 'People and invitations.', cards, isMobile: false, ...extra });
+    render(SettingsPage, {
+      title: 'Users',
+      lead: 'People and invitations.',
+      cards,
+      isMobile: false,
+      isWide: true,
+      ...extra,
+    });
   const spans = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('.stack')].map((stack) => [
       stack.style.gridColumn,
@@ -572,27 +583,129 @@ describe('SettingsPage', () => {
     expect(root).not.toHaveClass('sel');
   });
 
-  it('lays the cards out in pairs that share a row: the overview', async () => {
-    const view = page({ layout: 'pairs' });
-    expect(spans(view.container)).toEqual([
-      ['1', 'a'],
-      ['2', 'b'],
-      ['1', 'c'],
-      ['2', 'd'],
-    ]);
-    // The phone keeps one stack in the page's order.
-    await view.rerender({ isMobile: true });
+  it('stands in one column under COLS2 px beside the full sidebar', async () => {
+    const view = page({ isWide: false, isNarrow: false });
+    const root = view.container.querySelector('.page')!;
+    expect(root).toHaveClass('single');
+    // The desktop's room around it: not the narrow desktop's.
+    expect(root).not.toHaveClass('narrow');
     expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    // From COLS2 px on: the two columns again.
+    await view.rerender({ isWide: true });
+    expect(root).not.toHaveClass('single');
+    expect(spans(view.container)).toEqual([
+      ['1 / -1', 'a'],
+      ['1', 'bd'],
+      ['2', 'c'],
+    ]);
   });
 
-  it('gives every card of a pair layout its own cell, left and right in turn', () => {
-    expect(settingsPairs(cards).map((cell) => [cell.span, cell.cards.map((c) => c.key)])).toEqual([
-      ['1', ['a']],
-      ['2', ['b']],
-      ['1', ['c']],
-      ['2', ['d']],
-    ]);
-    expect(settingsPairs([])).toEqual([]);
+  it('follows the window: one column under COLS2 px, two from there on', async () => {
+    setWidth(1200);
+    const view = page({ isWide: undefined });
+    const root = view.container.querySelector('.page')!;
+    expect(root).toHaveClass('single');
+    expect(root).not.toHaveClass('narrow');
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    setWidth(1440);
+    await vi.waitFor(() => expect(root).not.toHaveClass('single'));
+    expect(spans(view.container)[2]).toEqual(['2', 'c']);
+  });
+
+  it('stands in one column on the narrow desktop', async () => {
+    const view = page({ isNarrow: true });
+    const root = view.container.querySelector('.page')!;
+    expect(root).toHaveClass('narrow', 'single');
+    expect(root).not.toHaveClass('mob');
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    // The desktop's head stays: the title beside the main action.
+    await view.rerender({ action: invite() });
+    expect(view.getByRole('button', { name: 'Invite' }).closest('.head')).not.toBeNull();
+    // The phone is not the narrow desktop.
+    await view.rerender({ isMobile: true });
+    expect(root).not.toHaveClass('narrow');
+    expect(root).not.toHaveClass('single');
+    expect(root).toHaveClass('mob');
+  });
+
+  it('gives the focus back to its control when a card changes its stack: another width', async () => {
+    const buttons = createRawSnippet<[string]>((name) => ({
+      render: () =>
+        `<section data-card="${name()}"><button>${name()} one</button><button>${name()} two</button></section>`,
+    }));
+    const view = page({ cards: cards.map((c) => ({ ...c, card: buttons })) });
+    view.getByRole('button', { name: 'c two' }).focus();
+    // One column: c leaves the right stack for the only one and is built anew there.
+    await view.rerender({ isNarrow: true });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c two' })));
+    // Two columns again: back into the right stack.
+    await view.rerender({ isNarrow: false });
+    expect(spans(view.container)[2]).toEqual(['2', 'c']);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c two' })));
+    // The focus outside the cards stays where it is.
+    const outside = view.getByRole('heading', { level: 1 });
+    outside.focus();
+    await view.rerender({ isNarrow: true });
+    await tick();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('gives the focus to the button of an open list when its focused option goes with the card', async () => {
+    // A select as `SettingsSelect` draws it: the button, its list while open, then the card's next control.
+    let listOpen = true;
+    const select = createRawSnippet<[string]>((name) => ({
+      render: () =>
+        `<section data-card="${name()}"><div class="pick" data-pop>` +
+        `<button aria-haspopup="listbox" aria-expanded="${listOpen}">${name()} pick</button>` +
+        (listOpen
+          ? `<div role="listbox"><button role="option">${name()} x</button><button role="option">${name()} y</button></div>`
+          : '') +
+        `</div><button>${name()} after</button></section>`,
+    }));
+    const view = page({ cards: cards.map((c) => ({ ...c, card: select })) });
+    view.getByRole('option', { name: 'c x' }).focus();
+    // One column: c is built anew with its list closed – by its place the focus would go to "c after".
+    listOpen = false;
+    await view.rerender({ isNarrow: true });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c pick' })));
+    expect(view.queryByRole('option', { name: 'c x' })).toBeNull();
+    // The list's button itself keeps its place as before.
+    await view.rerender({ isNarrow: false });
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c pick' })));
+  });
+
+  it('counts a card’s controls without the options of its open lists when it changes its stack', async () => {
+    // Two selects, then the card's next control. A click on the second button leaves the first list open: its options
+    // lie before the second button and before "after", and the card built anew has none.
+    let listsOpen = true;
+    const pick = (name: string, n: number) =>
+      `<div class="pick" data-pop><button aria-haspopup="listbox" aria-expanded="${listsOpen}">${name} pick ${n}</button>` +
+      (listsOpen
+        ? `<div role="listbox"><button role="option">${name} ${n} x</button>` +
+          `<button role="option">${name} ${n} y</button></div>`
+        : '') +
+      '</div>';
+    const selects = createRawSnippet<[string]>((name) => ({
+      render: () =>
+        `<section data-card="${name()}">${pick(name(), 1)}${pick(name(), 2)}<button>${name()} after</button></section>`,
+    }));
+    const view = page({ cards: cards.map((c) => ({ ...c, card: selects })) });
+    view.getByRole('option', { name: 'c 2 y' }).focus();
+    // One column: c is built anew with its lists closed – the second list's button takes the focus.
+    listsOpen = false;
+    await view.rerender({ isNarrow: true });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c pick 2' })));
+    // Two columns, c drawn with its lists open: then the control after them, the lists closed again.
+    listsOpen = true;
+    await view.rerender({ isNarrow: false });
+    await vi.waitFor(() => expect(view.getByRole('option', { name: 'c 1 x' })).toBeInTheDocument());
+    view.getByRole('button', { name: 'c after' }).focus();
+    listsOpen = false;
+    await view.rerender({ isNarrow: true });
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c after' })));
   });
 });
 
@@ -818,6 +931,43 @@ describe('SettingsRow as a radio option', () => {
   it('marks an option that asks first', () => {
     const view = role({ opensDialog: true });
     expect(view.getByRole('radio')).toHaveAttribute('data-opens-dialog');
+  });
+});
+
+describe('SettingsCard’s banner', () => {
+  const actions = createRawSnippet(() => ({ render: () => '<button type="button">Manage users</button>' }));
+  const card = (extra = {}) =>
+    render(SettingsCard, {
+      id: 'del',
+      title: 'Delete account',
+      isMobile: true,
+      banner: {
+        tone: 'info',
+        icon: 'ti-shield',
+        title: 'You’re the only administrator',
+        text: 'Make someone else an administrator first.',
+        actions,
+      },
+      ...extra,
+    });
+  const buttons = (view: ReturnType<typeof card>) => view.getByRole('button', { name: 'Manage users' }).parentElement!;
+
+  it('starts its buttons under the symbol on a small phone, beside it on a larger one and the desktop', async () => {
+    const view = card({ isSmallPhone: true });
+    expect(view.getByRole('status')).toHaveTextContent('You’re the only administrator');
+    expect(buttons(view)).toHaveClass('bacts', 'under');
+    await view.rerender({ isSmallPhone: false });
+    expect(buttons(view)).not.toHaveClass('under');
+    await view.rerender({ isSmallPhone: true, isMobile: false });
+    expect(buttons(view)).not.toHaveClass('under');
+  });
+
+  it('follows the window: a small phone under SMALL_PHONE px', async () => {
+    setWidth(390);
+    const view = card();
+    expect(buttons(view)).toHaveClass('under');
+    setWidth(430);
+    await vi.waitFor(() => expect(buttons(view)).not.toHaveClass('under'));
   });
 });
 

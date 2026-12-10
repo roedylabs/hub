@@ -13,7 +13,7 @@
  * the hub, as Mail, Calendar and Contacts are entries of the webmail): first
  * the hub's entries – Roedy Hub (the hub's icon and name, to its home page),
  * Account (the user's picture or initials, round as the avatar, to its
- * overview) and, for administrators, Administration (the shield) –, a line,
+ * address `hub.account`) and, for administrators, Administration (the shield) –, a line,
  * then the apps the signed-in user can open (`GET /api/v1/apps`), of an app
  * with entries its entries in its place. The entry that is open is marked.
  * The hub's links, its name and the user come from `GET /api/v1/session`.

@@ -8,7 +8,13 @@
 
   Account (`/settings/…`) and administration (`/admin/…`) share the settings'
   frame (canvas "Account" and "Administration"): on the desktop
-  the header, the area's sidebar and the panel with the page; on the phone a
+  the header, the area's sidebar and the panel with the page. ≡ in the header
+  or "[" (`ui.toggleSidebar`) folds the sidebar into the rail of its tiles and
+  out again, the page moving with it; on the narrow desktop (a window under
+  1000 px, `ui.isNarrow`) it is the rail anyway, and ≡ or "[" lay it over the
+  page – "[" with the focus on the open page's row – and Escape closes it,
+  wherever the focus is. The shortcuts ("/", "[") only with the
+  settings' keyboard shortcuts on (`ui.shortcuts`). On the phone a
   bar with Back, the title and the page's main action (`ui.pageAction`) over
   the area's list (on `/settings` and `/admin`) or the page. A sub-page
   (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
@@ -17,10 +23,11 @@
   gets the shell's header (brand, bell, apps menu, account menu; on mobile
   brand, bell and avatar) above the page, without sidebar and panel. Account
   (`/settings`) and Administration (`/admin`) are entries of the hub (decided
-  on 2026-12-09): their header starts with their plate and name in place of
-  the brand, and no page of the hub has a gear – it opens the settings of the
-  app that is open, and the hub has none of its own. "Manage account", the
-  apps menu and Account's plate lead to `/settings`, its overview. On the
+  on 2026-12-09): their header starts, after ≡, with their plate and name
+  ("Roedy Account", "Roedy Admin") in place of the brand, and no page of the
+  hub has a gear – it opens the settings of the app that is open, and the hub
+  has none of its own. "Manage account", the apps menu and Account's plate
+  lead to Profile, Account's first page (it has no overview). On the
   desktop `/settings` and `/admin` lead on to their first page. A user who is
   no administrator sees "Access denied" in place of an administration page,
   without the sidebar, under the brand. Exactly one `main` per route: the
@@ -51,7 +58,7 @@
   with push registers again (`#lib/push.svelte.ts`).
 -->
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import '@fontsource-variable/nunito-sans/opsz.css';
   import '@fontsource/young-serif/400.css';
   import '../app.css';
@@ -352,12 +359,14 @@
 
   const HOME = resolve('/');
   /**
-   * Account's overview: "Manage account", its plate and its item in the apps menu (on the desktop it leads on to its
-   * first page until the overview is built, plan 16.1).
+   * Account's first page, Profile: "Manage account", Account's plate and its item in the apps menu, as on the canvas
+   * (it has no overview: plan 16.1 was struck on 2026-12-10).
    */
-  const ACCOUNT = resolve(SECTION_HOME.account);
+  const ACCOUNT = resolve(FIRST_PAGE.account);
   /** The administration's first page: its plate, its item in the apps menu and its row in the account menu. */
   const ADMIN = resolve(FIRST_PAGE.admin);
+  /** The sidebar's id: ≡ in the header controls it (`aria-controls`). */
+  const SIDEBAR_ID = 'settings-sidebar';
   /** The page a sub-page belongs to (`/admin/apps/[slug]` → Apps); `null` on a page itself. */
   const parent = $derived(shell && !forbidden ? parentOf(path) : null);
   /** The phone's Back leads home: from the area's list and from "Access denied". */
@@ -450,7 +459,7 @@
       open: (route) => go(resolve(route as '/settings/profile')),
     }),
   );
-  /** The area's name: the sidebar's title, the list's heading and its bar. */
+  /** The area's name: the sidebar's for screen readers, the list's heading and its bar. */
   const areaName = $derived(sectionName(section ?? 'account'));
   /**
    * Phone: the bar's title – the area on its list (and over "Access denied"), otherwise the open page; a sub-page
@@ -482,8 +491,9 @@
   $effect(() => () => net.close());
 
   /**
-   * The hub's entry that is open: Account on its pages, Administration on its own – for an account without the rights
-   * ("Access denied") the home page's brand.
+   * The hub's entry that is open, the header's plate on the desktop: Account on its pages ("Roedy Account", to
+   * Profile), Administration on its own ("Roedy Admin", to Users) – for an account without the rights ("Access
+   * denied") the hub's brand (asked on 2026-12-10: the canvas does not draw it).
    */
   const entry: HubEntryKey = $derived(
     section === 'account' ? 'account' : section === 'admin' && !forbidden ? 'admin' : 'home',
@@ -541,11 +551,17 @@
   let searchInput = $state<HTMLInputElement | undefined>();
 
   /**
-   * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen). No "," – it is
-   * the gear's, the settings of the app that is open, and the hub's pages have none.
+   * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "[" the
+   * settings' sidebar (desktop, as ≡). No "," – it is the gear's, the settings of the app that is open, and the hub's
+   * pages have none. Only with the keyboard shortcuts of the settings on (`ui.shortcuts`, General: "Keys like / or
+   * Ctrl K trigger commands in the apps"), as Roedy Mail's `gKeys`; the buttons and the search field stay. Not with ⌘
+   * or Ctrl alone, but with Alt or AltGr (Ctrl+Alt on Windows): German keyboards type "[" so (AltGr+8, Option+5) – as
+   * Roedy Mail's shortcuts (`keys.ts`).
    */
   function onShortcut(event: KeyboardEvent) {
-    if (!(shell || home) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const altGr = (event.ctrlKey && event.altKey) || event.getModifierState('AltGraph');
+    if (!(shell || home) || !ui.shortcuts || event.defaultPrevented) return;
+    if (event.metaKey || (event.ctrlKey && !altGr)) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
       return;
@@ -560,7 +576,24 @@
         ui.closeMenu();
         hubSearch.screen = true;
       }
+    } else if (event.key === '[' && shell && !forbidden && !ui.isMobile) {
+      event.preventDefault();
+      ui.toggleSidebar();
+      // Laid over the page (the narrow desktop), the sidebar takes the focus as Roedy Mail's drawer does (asked on
+      // 2026-12-10): it would stay on what the sidebar covers now. An open menu closes first, as on a click on ≡: the
+      // focus leaves it, and Escape in the sidebar closes only the sidebar. Folding from NARROW on, and ≡ (the focus
+      // stays on it), leave the focus where it is.
+      if (ui.isNarrow && ui.sidebarOpen) {
+        ui.closeMenu();
+        void tick().then(focusSidebar);
+      }
     }
+  }
+
+  /** The settings' sidebar laid over the page by "[": the focus on the open page's row, else on its first. */
+  function focusSidebar() {
+    const side = document.getElementById(SIDEBAR_ID);
+    (side?.querySelector<HTMLElement>('[aria-current="page"]') ?? side?.querySelector<HTMLElement>('a'))?.focus();
   }
 
   const account: AccountMenuValues = $derived({
@@ -606,8 +639,9 @@
   }
 
   /**
-   * Escape closes the topmost open thing: the confirmation, the page's dialog, the open menu. A popover has
-   * already put the focus back on its toggle (`Header`), a sheet closes itself.
+   * Escape closes the topmost open thing: the confirmation, the page's dialog, the open menu, the sidebar laid over
+   * the page (the focus on ≡; with the focus in it, the sidebar has closed itself). A popover has already put the
+   * focus back on its toggle (`Header`), a sheet closes itself.
    */
   function onKey(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
@@ -617,6 +651,10 @@
     } else if (event.defaultPrevented) return;
     else if (pageDialog) pageDialog.close();
     else if (ui.menu) ui.closeMenu();
+    else if (ui.sidebarOpen) {
+      ui.sidebarOpen = false;
+      document.querySelector<HTMLElement>('[data-sb-toggle]')?.focus();
+    }
   }
 
   /** The content card (desktop) and the panel (mobile) start at the top on every other page or list. */
@@ -696,18 +734,24 @@
 {/snippet}
 
 {#if session.status === 'error' && !gatewayError && !page.error}
-  <ErrorView
-    code={session.failure ?? '500'}
-    appName={session.appName}
-    support={session.config?.org.email ?? null}
-    retry={start}
-  />
+  <div class="page">
+    <ErrorView
+      code={session.failure ?? '500'}
+      appName={session.appName}
+      logo={session.logo}
+      support={session.config?.org.email ?? null}
+      legal={session.legal}
+      retry={start}
+    />
+  </div>
 {:else if maintenancePage}
   <div class="page">
     <ErrorView
       code="maintenance"
       appName={session.appName}
+      logo={session.logo}
       support={session.config?.org.email ?? null}
+      legal={session.legal}
       note={maintenanceNote(session.maintenance, prefs.lang)}
       retry={start}
       signOut={logout}
@@ -734,6 +778,9 @@
         openAdmin={() => go(ADMIN)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
+        toggleSidebar={forbidden ? undefined : () => ui.toggleSidebar()}
+        sidebarExpanded={ui.sidebarExpanded}
+        sidebarId={SIDEBAR_ID}
       />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
@@ -750,6 +797,7 @@
         />
       {:else if !forbidden}
         <SettingsSidebar
+          id={SIDEBAR_ID}
           label={areaName}
           backLabel={m.shell_back_home()}
           homeHref={HOME}

@@ -76,9 +76,9 @@ What stays different, and why:
 - **One `--rowh`,** switched by `data-density`; no `--rowh-kompakt` and
   `--rowh-komfortabel`. A page only needs the height of the density in use;
   `DENSITY` has all three.
-- **The breakpoints are constants only** (`MOBILE_BP`, `NARROW`), not
-  `--mobile-bp` and `--narrow`: a media query cannot read a custom property,
-  and the apps switch by script.
+- **The breakpoints are constants only** (`SMALL_PHONE`, `MOBILE_BP`,
+  `NARROW`, `COLS2`), not `--mobile-bp` and `--narrow`: a media query cannot
+  read a custom property, and the apps switch by script.
 - **Colours derived from the accent stay formulas:** `--accsoft`, `--deep`,
   `--toastacc` and `--errsoft` are `color-mix()` over the accent in use. The
   snapshot gives the colours they yield for Apricot.

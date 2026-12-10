@@ -100,7 +100,7 @@ function adminGroups(): PanelGroup[] {
     {
       label: null,
       pages: [
-        page('users', '/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc(), OLD),
+        page('users', '/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc()),
         page('apps', '/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), { legacy: true, legacySub: true }),
         page(
           'organization',

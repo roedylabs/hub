@@ -1,7 +1,7 @@
 <!--
   Menu behind the avatar, the same in every Roedy app (decided on
   2026-12-09): the card with avatar, name, email and "Manage account"
-  (Account's overview); "Administration" for administrators; appearance
+  (to Account's Profile); "Administration" for administrators; appearance
   (light, dark) and language (the codes) as segments, which change the
   user's shared settings; sign-out. On desktop as a popover below the
   avatar, on mobile as the content of the sheet. Not a menu in the ARIA sense

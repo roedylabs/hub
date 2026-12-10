@@ -3,13 +3,21 @@
   "Administration"): on the desktop centred up to 1520 px – an optional way
   back to the parent (crumb), the heading (h1, focused when the page opens
   from the sidebar) and its lead, beside them the page's main action
-  (`action`; the phone shows it in its bar, `SettingsBar`) – then the cards in
-  two equal columns: each column a stack, so a short card never leaves a hole
-  beside a tall one; full-width cards before or after them (`settingsStacks`).
-  The overview lays its cards out in pairs instead (`layout="pairs"`): two to
-  a row, so the cards of a pair start on one line. On the phone one stack in
-  the page's order, the heading for screen readers only (the bar above names
-  the page).
+  (`action`; the phone shows it in its bar, `SettingsBar`) – then, on a wide
+  desktop (`isWide`, without it `ui.isWide`: a window from COLS2 px on), the
+  cards in two equal columns: each column a stack, so a short card never
+  leaves a hole beside a tall one; full-width cards before or after them
+  (`settingsStacks`). Below COLS2 px the desktop's page stands in one column
+  up to `--panel-max`: beside the full sidebar, where two columns would be too
+  narrow for the cards' words – the window decides, so a folded sidebar
+  changes nothing here –, and on the narrow desktop (`isNarrow`, without it
+  `ui.isNarrow`: a window under NARROW px, the sidebar a rail) with less room
+  around it. On the phone one stack in the
+  page's order, the heading for screen readers only (the bar above names the
+  page). A card that moves into another stack (another width) is built anew;
+  the control that had the focus in it takes it back. The heading's ID,
+  `st-h1`, may name a card that has no head of its own (`SettingsCard` with
+  `labelledby`: the users' list).
 
   A page whose first card is a hero that carries the name (a person, an app)
   keeps its heading for screen readers on the desktop too (`titleHidden`); the
@@ -19,16 +27,16 @@
   sits at the panel's bottom edge on a short page as well.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '../Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
   import {
-    settingsPairs,
     settingsStacks,
     type SettingsAction,
     type SettingsBottomBar,
     type SettingsCardSlot,
-    type SettingsLayout,
   } from '../../settings-frame.ts';
+  import { ui } from '../../state/ui.svelte.ts';
 
   interface Props {
     title: string;
@@ -45,9 +53,11 @@
     titleHidden?: boolean | undefined;
     /** A bar lies over the page's bottom: more room under the cards on the phone. */
     bar?: SettingsBottomBar | null | undefined;
-    /** The desktop's layout of the cards: two columns of stacks (default) or pairs. */
-    layout?: SettingsLayout | undefined;
     isMobile: boolean;
+    /** The narrow desktop: one column. Without it `ui.isNarrow` (a window under `NARROW`). */
+    isNarrow?: boolean | undefined;
+    /** The wide desktop: two columns. Without it `ui.isWide` (a window from `COLS2` on). */
+    isWide?: boolean | undefined;
   }
 
   let {
@@ -60,23 +70,61 @@
     action = null,
     titleHidden = false,
     bar = null,
-    layout = 'columns',
     isMobile,
+    isNarrow,
+    isWide,
   }: Props = $props();
+
+  const narrow = $derived(!isMobile && (isNarrow ?? ui.isNarrow));
+  /** One column on the desktop: the narrow desktop, and a window under `COLS2` beside the full sidebar. */
+  const single = $derived(!isMobile && (narrow || !(isWide ?? ui.isWide)));
 
   let h1 = $state<HTMLElement | undefined>();
   $effect(() => {
     if (focusTitle && h1 && !isMobile) h1.focus({ preventScroll: true });
   });
 
-  const stacks = $derived(
-    isMobile ? [{ span: '1 / -1', cards }] : layout === 'pairs' ? settingsPairs(cards) : settingsStacks(cards),
-  );
+  const stacks = $derived(isMobile || single ? [{ span: '1 / -1', cards }] : settingsStacks(cards));
+
+  let grid = $state<HTMLElement | undefined>();
+  /** The cards' cells in the stacks, each named by its card's key (`data-key`). */
+  const cellsOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(':scope > .stack > .cell')];
+  /** A card's elements of a kind, without the options of its open lists: the card built anew has its lists closed. */
+  const kinOf = (cell: Element, tag: string) =>
+    [...cell.getElementsByTagName(tag)].filter((el) => !el.closest('[role="listbox"]'));
+
+  // Another width (the narrow desktop, the phone, the zoom) or a card coming or going can move a card into another
+  // stack, and Svelte builds a moved card anew: the control that had the focus is gone, the focus would fall back on
+  // the page. So before the stacks change, the focused element is noted by its card and its place among the card's
+  // elements of its kind – an option of an open list (`SettingsSelect`, `SettingsCode`) by the list's button, since the
+  // card built anew starts with its lists closed, and for the same reason without counting the options of the card's
+  // open lists (another list may be open before the focused control); after the change, that place in the card built
+  // anew takes the focus back – unless the focus went on elsewhere.
+  $effect.pre(() => {
+    void stacks;
+    const focused = document.activeElement;
+    const cell = grid && focused ? cellsOf(grid).find((c) => c.contains(focused)) : undefined;
+    if (!focused || !cell) return;
+    const list = focused.closest('[role="listbox"]');
+    const active = list?.parentElement?.querySelector(':scope > [aria-haspopup]') ?? focused;
+    const { key } = cell.dataset;
+    const tag = active.tagName;
+    const place = kinOf(cell, tag).indexOf(active);
+    void tick().then(() => {
+      const now = document.activeElement;
+      if (now && now !== document.body && now.isConnected) return;
+      const rebuilt = grid && cellsOf(grid).find((c) => c.dataset.key === key);
+      const again = rebuilt && kinOf(rebuilt, tag)[place];
+      if (again instanceof HTMLElement) again.focus();
+    });
+  });
 </script>
 
 <div
   class="page"
   class:mob={isMobile}
+  class:single
+  class:narrow
   class:hero={titleHidden && !isMobile}
   class:bar={!!bar}
   class:sel={bar === 'selection'}
@@ -89,7 +137,7 @@
   {/if}
   <div class="head">
     <div class="titles">
-      <h1 bind:this={h1} tabindex="-1" class:sr-only={isMobile || titleHidden}>{title}</h1>
+      <h1 bind:this={h1} id="st-h1" tabindex="-1" class:sr-only={isMobile || titleHidden}>{title}</h1>
       {#if lead}<p class="lead">{lead}</p>{/if}
     </div>
     {#if action && !isMobile}
@@ -108,10 +156,12 @@
       </div>
     {/if}
   </div>
-  <div class="grid">
+  <div class="grid" bind:this={grid}>
     {#each stacks as stack, i (i)}
       <div class="stack" style:grid-column={stack.span}>
-        {#each stack.cards as slot (slot.key)}{@render slot.card(slot.arg)}{/each}
+        {#each stack.cards as slot (slot.key)}
+          <div class="cell" data-key={slot.key}>{@render slot.card(slot.arg)}</div>
+        {/each}
       </div>
     {/each}
   </div>
@@ -125,6 +175,16 @@
     padding: 40px 48px 120px;
     display: flex;
     flex-direction: column;
+  }
+
+  /* One column, up to the panel's width: under COLS2 px … */
+  .page.single {
+    max-width: var(--panel-max);
+  }
+
+  /* … and beside the rail with less room around it */
+  .page.narrow {
+    padding: 32px 32px 120px;
   }
 
   .page.mob {
@@ -224,6 +284,10 @@
     align-items: start;
   }
 
+  .single .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* The hero carries the name: the cards follow the crumb directly. */
   .hero .grid {
     margin-top: 4px;
@@ -244,5 +308,10 @@
 
   .mob .stack {
     gap: 30px;
+  }
+
+  /* A card's cell only names it: the card lays itself out as the stack's own child. */
+  .cell {
+    display: contents;
   }
 </style>

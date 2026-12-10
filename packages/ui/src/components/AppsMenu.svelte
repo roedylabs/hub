@@ -41,7 +41,7 @@
     current: HubEntryKey;
     homeHref: string;
     goHome?: (() => void) | undefined;
-    /** Account: its overview. */
+    /** Account: its first page (Profile). */
     accountHref: string;
     openAccount?: (() => void) | undefined;
     /** Administration: its first page; `null` without administrator rights. */

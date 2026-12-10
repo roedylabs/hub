@@ -26,7 +26,7 @@ function values(patch: Partial<AccountMenuValues> = {}): AccountMenuValues {
       { id: 'de', code: 'DE', name: 'Deutsch', label: 'DE Deutsch', on: true, onClick: () => {} },
       { id: 'en', code: 'EN', name: 'English', label: 'EN English', on: false, onClick: () => {} },
     ],
-    accountHref: '/settings',
+    accountHref: '/settings/profile',
     openAccountSettings: () => {},
     logout: () => {},
     ...patch,
@@ -69,9 +69,9 @@ describe('account menu', () => {
         .map((r) => r.getAttribute('aria-label')),
     ).toEqual(['DE Deutsch', 'EN English']);
     expect(getByText('Appearance')).toBeInTheDocument();
-    // "Manage account" leads to Account's overview, a link the app opens itself; a modifier click is the browser's.
+    // "Manage account" leads to Account's Profile, a link the app opens itself; a modifier click is the browser's.
     const manage = getByRole('link', { name: 'Manage account' });
-    expect(manage).toHaveAttribute('href', '/settings');
+    expect(manage).toHaveAttribute('href', '/settings/profile');
     await fireEvent.click(manage, { ctrlKey: true });
     expect(openAccountSettings).not.toHaveBeenCalled();
     await fireEvent.click(manage);

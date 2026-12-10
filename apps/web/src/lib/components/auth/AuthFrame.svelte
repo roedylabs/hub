@@ -4,8 +4,8 @@
   empty background and a centred card whose top row holds the brand, the
   step bars and the light/dark button; mobile: a top bar with the same, the
   card as a scrolling panel and the screen's bottom bar. The card steps down
-  through denser height levels until it fits (`AuthFit`); swiping the page
-  right on mobile runs `swipe`.
+  through denser height levels until it fits (`AuthFit`). There is no swipe
+  back: going back is the "Back" button's job.
 
   The setup's frame (`panel`, `langToggle`): a language button (DE/EN) next
   to light/dark; in two columns a tinted panel behind the left column (the
@@ -26,7 +26,6 @@
   import { AuthFit } from '#lib/auth-fit.svelte.ts';
   import type { Bars } from '#lib/components/auth/types.ts';
   import type { Look } from '#lib/auth-layout.ts';
-  import { authSwipe } from '#lib/auth-swipe.ts';
   import { FOLD_EASE, FOLD_MS } from '#lib/fold.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { locales } from '#lib/paraglide/runtime.js';
@@ -61,8 +60,6 @@
     /** Desktop: the card's least height (px) at the level, or `null`. */
     cardMinOf?: ((w: number, two: boolean, level: number) => number | null) | undefined;
     contentKey?: string | undefined;
-    /** Mobile: swiping the page right runs this; `null` while the gesture is off. */
-    swipe?: (() => void) | null | undefined;
     /** Keys anywhere on the page (the form screens' Enter). */
     onkey?: ((e: KeyboardEvent) => void) | undefined;
     /** Inside the card, after the brand row (desktop). */
@@ -88,7 +85,6 @@
     lookOf,
     cardMinOf,
     contentKey = '',
-    swipe = null,
     onkey,
     content,
     bottom,
@@ -237,8 +233,6 @@
 
   /** Duration of the switch of an inline editor (slide of "Back", the card's height); 0 with motion off. */
   const switchMs = $derived(ui.motion ? FOLD_MS : 0);
-
-  const gesture = $derived(mobile && swipe ? { motion: ui.motion, back: swipe } : null);
 </script>
 
 {#snippet brand(top: boolean)}
@@ -334,7 +328,6 @@
     style:padding={look.rootPad}
     style:--switch="{switchMs}ms {FOLD_EASE}"
     style:--sw-ms="{switchMs}ms"
-    {@attach authSwipe(() => gesture)}
   >
     <div class="column" class:compact>
       {#if mobile}
@@ -384,9 +377,6 @@
       {#if mobile && bottom}{@render bottom()}{/if}
     </div>
   </div>
-  {#if gesture}
-    <div class="chip" data-auth-chip aria-hidden="true"><Icon name="ti-chevron-left" /></div>
-  {/if}
 </div>
 
 <style>
@@ -608,6 +598,7 @@
   }
 
   .mode {
+    position: relative;
     width: 40px;
     height: 40px;
     flex-shrink: 0;
@@ -646,6 +637,14 @@
 
   .tools.top .lang .code {
     font-size: 15px;
+  }
+
+  /* A 44 px hit area around the 40 px buttons of the card's top row (the top bar's are 44 px themselves) */
+  .tools:not(.top) .mode::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 9999px;
   }
 
   .tools.top .mode {
@@ -822,26 +821,5 @@
 
   .top-back[aria-disabled='true'] {
     cursor: default;
-  }
-
-  /* Arrow chip of the swipe back */
-  .chip {
-    position: absolute;
-    left: 10px;
-    top: 50%;
-    z-index: 5;
-    width: 44px;
-    height: 44px;
-    margin-top: -22px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    background: var(--surface);
-    color: var(--fg);
-    box-shadow: var(--sh2);
-    font-size: 22px;
-    opacity: 0;
-    transform: scale(0.6);
-    pointer-events: none;
   }
 </style>

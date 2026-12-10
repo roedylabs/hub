@@ -5,8 +5,13 @@
   the desktop the card's colour sits on the section and the head is inside
   the card; on the phone the head stands over the box, which carries the
   card's colour. A danger card keeps the colour and gets a red outline. A
-  banner (info, error, quiet) can open the box; a foot note closes the card.
-  `bare` drops head and box (the page's hero and banner). With `radio` the
+  banner (info, error, quiet) can open the box; on a small phone
+  (`isSmallPhone`, without it `ui.isSmallPhone`) its buttons start under its
+  symbol and get its whole width. A foot note closes the card.
+  `bare` drops head and box (the page's hero and banner). With `labelledby`
+  the box stands alone, without a head, named by the page's heading (the
+  users' list); `plain` also drops its colour and padding – a banner on its
+  own, named by its title (the hint above the users' list). With `radio` the
   box is a radio group named by the card's title, its rows the options
   (`SettingsRow` with `radio`): one tab stop, the arrow keys move and pick –
   or only move (`{ select: false }`) where a pick does more than set a value.
@@ -17,6 +22,7 @@
   import Icon from '../Icon.svelte';
   import { radiogroup, type RadioGroupOptions } from '../../actions/radiogroup.ts';
   import type { IconName } from '../../icons.ts';
+  import { ui } from '../../state/ui.svelte.ts';
 
   interface Tile {
     icon: IconName;
@@ -57,6 +63,13 @@
     danger?: boolean | undefined;
     /** Without head and box: the page's hero or banner. */
     bare?: boolean | undefined;
+    /** Without a head: the box alone, the card named by this id – the page's heading (the users' list). */
+    labelledby?: string | undefined;
+    /**
+     * Without head, colour and padding: the banner on its own, the card named by the banner's title (the hint
+     * above the users' list).
+     */
+    plain?: boolean | undefined;
     /** Inner spacing of the box: `rows` (6 px), `tiles` (value tiles: 6 px 14 px 14 px on the desktop), `none`. */
     pad?: 'rows' | 'tiles' | 'none' | undefined;
     foot?: string | undefined;
@@ -67,6 +80,8 @@
     /** Position on the page: the cards come in one after another. */
     index?: number | undefined;
     isMobile: boolean;
+    /** A small phone: a banner's buttons under its symbol. Without it `ui.isSmallPhone` (under `SMALL_PHONE`). */
+    isSmallPhone?: boolean | undefined;
     children?: Snippet | undefined;
   }
 
@@ -80,17 +95,22 @@
     banner = null,
     danger = false,
     bare = false,
+    labelledby,
+    plain = false,
     pad = 'rows',
     foot,
     credit,
     radio = false,
     index = 0,
     isMobile,
+    isSmallPhone,
     children,
   }: Props = $props();
 
   const hid = $derived(`st-g-${id}`);
-  const padding = $derived(pad === 'none' ? '0' : pad === 'tiles' && !isMobile ? '6px 14px 14px' : '6px');
+  const small = $derived(isMobile && (isSmallPhone ?? ui.isSmallPhone));
+  const headless = $derived(plain || labelledby !== undefined);
+  const padding = $derived(plain || pad === 'none' ? '0' : pad === 'tiles' && !isMobile ? '6px 14px 14px' : '6px');
   const delay = $derived(`${Math.min(index, 5) * 40}ms`);
   /** The keyboard of the radio group, on the box. */
   const group = $derived.by((): Attachment<HTMLElement> | undefined => {
@@ -103,22 +123,31 @@
 {#if bare}
   <section class="bare" aria-labelledby={hid}>{@render children?.()}</section>
 {:else}
-  <section class="card" class:mob={isMobile} class:danger aria-labelledby={hid} style:animation-delay={delay}>
-    <div class="head">
-      {#if tile}<span class="htile" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}>
-          {#if tile.img}<img src={tile.img} alt="" />{:else}<Icon name={tile.icon} />{/if}
-        </span>{/if}
-      <div class="htext">
-        <h2 id={hid}>{title}</h2>
-        {#if desc}<p>{desc}</p>{/if}
+  <section
+    class="card"
+    class:mob={isMobile}
+    class:danger
+    class:plain
+    aria-labelledby={labelledby ?? hid}
+    style:animation-delay={delay}
+  >
+    {#if !headless}
+      <div class="head">
+        {#if tile}<span class="htile" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}>
+            {#if tile.img}<img src={tile.img} alt="" />{:else}<Icon name={tile.icon} />{/if}
+          </span>{/if}
+        <div class="htext">
+          <h2 id={hid}>{title}</h2>
+          {#if desc}<p>{desc}</p>{/if}
+        </div>
+        {#if head}<div class="hbtns">{@render head()}</div>{/if}
+        {#if pill}
+          <span class="pill" style:background={pill.bg ?? 'var(--accsoft)'} style:color={pill.fg ?? 'var(--deep)'}>
+            <Icon name={pill.icon} />{pill.label}
+          </span>
+        {/if}
       </div>
-      {#if head}<div class="hbtns">{@render head()}</div>{/if}
-      {#if pill}
-        <span class="pill" style:background={pill.bg ?? 'var(--accsoft)'} style:color={pill.fg ?? 'var(--deep)'}>
-          <Icon name={pill.icon} />{pill.label}
-        </span>
-      {/if}
-    </div>
+    {/if}
     <div
       class="box"
       role={radio ? 'radiogroup' : undefined}
@@ -134,9 +163,9 @@
         >
           <span class="btile"><Icon name={banner.icon} /></span>
           <div class="btext">
-            <span class="btitle">{banner.title}</span>
+            <span class="btitle" id={plain ? hid : undefined}>{banner.title}</span>
             <span class="bdesc">{banner.text}</span>
-            {#if banner.actions}<div class="bacts">{@render banner.actions()}</div>{/if}
+            {#if banner.actions}<div class="bacts" class:under={small}>{@render banner.actions()}</div>{/if}
           </div>
         </div>
       {/if}
@@ -321,6 +350,17 @@
     margin: 12px 8px 0;
   }
 
+  /* A banner on its own (`plain`): no colour around it */
+  .card.plain,
+  .card.plain .box {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .plain .banner {
+    margin: 0;
+  }
+
   .banner {
     margin: 0 0 4px;
     display: flex;
@@ -394,6 +434,11 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  /* A small phone: the buttons start under the symbol (its 34 px and the gap of 14 px), so they get the whole width */
+  .bacts.under {
+    margin-left: -48px;
   }
 
   @keyframes suPop {

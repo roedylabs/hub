@@ -81,17 +81,38 @@ export function renderSignedIn(component: Renderable, options: SignedInOptions =
   return { ...view, ...api, me };
 }
 
-/** Window width of a phone (below `MOBILE_BP`) or the jsdom default (desktop). */
+/**
+ * Window widths of a phone (below `MOBILE_BP`; below `SMALL_PHONE` too, as most phones), of a larger phone (from
+ * `SMALL_PHONE` on: the canvas' Pixel 10 Pro) and of the narrow desktop (below `NARROW`: a tablet in portrait).
+ */
 const PHONE = 393;
+const LARGE_PHONE = 427;
+const NARROW_DESKTOP = 800;
+/** The jsdom default (desktop) while the window is narrower. */
 let desktopWidth: number | null = null;
 
-/** Turns the window into a phone (`ui.isMobile`) or back into the desktop. */
-export function setPhone(on: boolean): void {
-  if (on && desktopWidth === null) desktopWidth = window.innerWidth;
-  const width = on ? PHONE : (desktopWidth ?? window.innerWidth);
-  if (!on) desktopWidth = null;
-  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+/** The window `width` px wide, or with `null` back at the desktop. */
+function setWidth(width: number | null): void {
+  if (width !== null && desktopWidth === null) desktopWidth = window.innerWidth;
+  const value = width ?? desktopWidth ?? window.innerWidth;
+  if (width === null) desktopWidth = null;
+  Object.defineProperty(window, 'innerWidth', { value, configurable: true });
   window.dispatchEvent(new Event('resize'));
+}
+
+/** Turns the window into a phone (`ui.isMobile`, `ui.isSmallPhone`) or back into the desktop. */
+export function setPhone(on: boolean): void {
+  setWidth(on ? PHONE : null);
+}
+
+/** Turns the window into a larger phone (`ui.isMobile` without `ui.isSmallPhone`) or back into the desktop. */
+export function setLargePhone(on: boolean): void {
+  setWidth(on ? LARGE_PHONE : null);
+}
+
+/** Turns the window into the narrow desktop (`ui.isNarrow`: the settings' sidebar a rail) or back into the desktop. */
+export function setNarrow(on: boolean): void {
+  setWidth(on ? NARROW_DESKTOP : null);
 }
 
 /** Undoes the sign-in, the window size, the address and the stubs; for `afterEach`. */

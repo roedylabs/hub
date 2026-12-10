@@ -1,9 +1,12 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Header.test.ts`), trimmed to the hub's header.
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Header from './Header.svelte';
+import { connectSettings } from '../settings.svelte.ts';
 import type { HeaderValues } from '../shell.ts';
+
+afterEach(() => connectSettings({}));
 
 function values(patch: Partial<HeaderValues> = {}): HeaderValues {
   return {
@@ -13,7 +16,7 @@ function values(patch: Partial<HeaderValues> = {}): HeaderValues {
     accountOpen: false,
     userName: 'Doe, Jane',
     initials: 'DJ',
-    accountHref: '/settings',
+    accountHref: '/settings/profile',
     adminHref: '/admin/users',
     ...patch,
   };
@@ -34,9 +37,93 @@ describe('header', () => {
     expect(getByText('DJ')).toHaveAttribute('aria-hidden', 'true');
     // The online dot is decoration.
     expect(avatar.querySelector('.online')).toHaveAttribute('aria-hidden', 'true');
-    // Without apps no apps menu, without a search snippet no search.
+    // Without apps no apps menu, without a search snippet no search, without a sidebar no ≡.
     expect(document.querySelector('[aria-haspopup="menu"]')).toBeNull();
     expect(document.querySelector('.middle')).toBeNull();
+    expect(document.querySelector('[data-sb-toggle]')).toBeNull();
+  });
+
+  it('puts ≡ of the sidebar before the brand: named by what it does, "[" as its shortcut', async () => {
+    const toggleSidebar = vi.fn();
+    const view = render(Header, {
+      ...values({ sidebarExpanded: true, sidebarId: 'settings-sidebar' }),
+      toggleSidebar,
+    });
+    const toggle = view.getByRole('button', { name: 'Collapse sidebar' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-controls', 'settings-sidebar');
+    expect(toggle).toHaveAttribute('aria-keyshortcuts', '[');
+    expect(toggle).toHaveAttribute('data-sb-toggle');
+    // Before the brand, in the header's start.
+    const start = toggle.parentElement!;
+    expect(start).toHaveClass('start');
+    expect(start.firstElementChild).toBe(toggle);
+    expect(toggle.nextElementSibling).toBe(view.getByRole('button', { name: 'Example Org' }));
+    await fireEvent.click(toggle);
+    expect(toggleSidebar).toHaveBeenCalledOnce();
+    // Folded (or the rail closed): "Expand sidebar".
+    await view.rerender({ ...values({ sidebarExpanded: false, sidebarId: 'settings-sidebar' }), toggleSidebar });
+    expect(toggle).toHaveAccessibleName('Expand sidebar');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('names ≡ in German', async () => {
+    connectSettings({ lang: () => 'de' });
+    const view = render(Header, { ...values({ sidebarExpanded: false }), toggleSidebar: vi.fn() });
+    expect(view.getByRole('button', { name: 'Seitenleiste ausklappen' })).toBeInTheDocument();
+    await view.rerender({ ...values({ sidebarExpanded: true }), toggleSidebar: vi.fn() });
+    expect(view.getByRole('button', { name: 'Seitenleiste einklappen' })).toBeInTheDocument();
+  });
+
+  it('shows Account’s plate in place of the brand: the user’s initials and "Roedy Account", to its address', async () => {
+    const openAccount = vi.fn();
+    const goHome = vi.fn();
+    const entry = { entry: 'account' } as const;
+    const view = render(Header, {
+      ...values({ ...entry, sidebarExpanded: false, avatarSoft: 'rgb(1, 2, 3)', avatarSoftFg: 'rgb(4, 5, 6)' }),
+      toggleSidebar: vi.fn(),
+      openAccount,
+      goHome,
+    });
+    expect(view.queryByRole('button', { name: 'Example Org' })).toBeNull();
+    // After ≡; the plate is decoration, the link is named by the entry alone (the avatar names the user).
+    const plate = view.getByRole('link', { name: 'Roedy Account' });
+    expect(plate).toHaveAttribute('href', '/settings/profile');
+    expect(view.getByRole('button', { name: 'Expand sidebar' }).nextElementSibling).toBe(plate);
+    const tile = plate.querySelector<HTMLElement>('.plate')!;
+    expect(tile.style.background).toBe('rgb(1, 2, 3)');
+    expect(tile.style.color).toBe('rgb(4, 5, 6)');
+    expect(within(tile).getByText('DJ')).toHaveAttribute('aria-hidden', 'true');
+    // A plain click is the app's, a click with a modifier the browser's (a new tab).
+    await fireEvent.click(plate);
+    expect(openAccount).toHaveBeenCalledOnce();
+    await fireEvent.click(plate, { ctrlKey: true });
+    expect(openAccount).toHaveBeenCalledOnce();
+    expect(goHome).not.toHaveBeenCalled();
+    // With a picture: the picture, without words of its own.
+    await view.rerender({ ...values({ ...entry, avatarPhoto: '/api/v1/users/1/avatar?v=2' }), openAccount });
+    expect(plate.querySelector('img')).toHaveAttribute('src', '/api/v1/users/1/avatar?v=2');
+    expect(plate.querySelector('img')).toHaveAttribute('alt', '');
+    expect(plate).toHaveAccessibleName('Roedy Account');
+  });
+
+  it('shows Administration’s plate: the shield and "Roedy Admin", in German too, to its first page', async () => {
+    connectSettings({ lang: () => 'de' });
+    const openAdmin = vi.fn();
+    const view = render(Header, { ...values({ entry: 'admin' }), openAdmin });
+    expect(view.queryByRole('button', { name: 'Example Org' })).toBeNull();
+    const plate = view.getByRole('link', { name: 'Roedy Admin' });
+    expect(plate).toHaveAttribute('href', '/admin/users');
+    const tile = plate.querySelector('.plate');
+    expect(tile).toHaveClass('admin');
+    expect(tile?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    await fireEvent.click(plate);
+    expect(openAdmin).toHaveBeenCalledOnce();
+    // On the phone the frame shows its own bar: the header keeps the brand.
+    view.unmount();
+    const phone = render(Header, { ...values({ isMobile: true, entry: 'account' }) });
+    expect(phone.queryByRole('link', { name: /^Roedy / })).toBeNull();
+    expect(phone.getByRole('button', { name: 'Example Org' })).toBeInTheDocument();
   });
 
   it('connects the avatar with its popup (disclosure pattern)', async () => {
@@ -77,44 +164,10 @@ describe('header', () => {
     }
   });
 
-  it('shows Account’s plate with its name in place of the brand, a link to its overview', async () => {
-    const openAccount = vi.fn();
-    const { getByRole, queryByRole, rerender } = render(Header, { ...values({ entry: 'account' }), openAccount });
-    expect(queryByRole('button', { name: 'Example Org' })).toBeNull();
-    const account = getByRole('link', { name: 'Account' });
-    expect(account).toHaveAttribute('href', '/settings');
-    // The initials on the plate are decoration; the name says where it leads.
-    const plate = account.querySelector('.plate');
-    expect(plate).toHaveTextContent('DJ');
-    expect(plate?.querySelector('[aria-hidden="true"]')).toHaveTextContent('DJ');
-    // A modifier click is the browser's, a plain one the app's.
-    await fireEvent.click(account, { ctrlKey: true });
-    expect(openAccount).not.toHaveBeenCalled();
-    await fireEvent.click(account);
-    expect(openAccount).toHaveBeenCalled();
-    // With a picture, the picture.
-    await rerender({ ...values({ entry: 'account', avatarPhoto: '/api/v1/users/1/avatar?v=2' }), openAccount });
-    expect(getByRole('link', { name: 'Account' }).querySelector('img')).toHaveAttribute(
-      'src',
-      '/api/v1/users/1/avatar?v=2',
-    );
-  });
-
-  it('shows Administration’s plate, the shield, as a link to its first page', async () => {
-    const openAdmin = vi.fn();
-    const { getByRole, queryByRole } = render(Header, { ...values({ entry: 'admin' }), openAdmin });
-    expect(queryByRole('button', { name: 'Example Org' })).toBeNull();
-    const admin = getByRole('link', { name: 'Administration' });
-    expect(admin).toHaveAttribute('href', '/admin/users');
-    expect(admin.querySelector('.plate.admin svg')).not.toBeNull();
-    await fireEvent.click(admin);
-    expect(openAdmin).toHaveBeenCalled();
-  });
-
   it('keeps the brand where the administration is not the user’s', () => {
     const { getByRole, queryByRole } = render(Header, values({ entry: 'admin', adminHref: null }));
     expect(getByRole('button', { name: 'Example Org' })).toBeInTheDocument();
-    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
+    expect(queryByRole('link', { name: 'Roedy Admin' })).toBeNull();
   });
 
   it('offers the gear only for an app with settings of its own', async () => {
@@ -137,12 +190,15 @@ describe('header', () => {
     const openAccountSheet = vi.fn();
     const goHome = vi.fn();
     const { getByRole, queryByRole } = render(Header, {
-      ...values({ isMobile: true, entry: 'account' }),
+      ...values({ isMobile: true, entry: 'account', settingsHref: '/mail/settings' }),
       openAccountSheet,
       goHome,
+      toggleSidebar: vi.fn(),
     });
-    expect(queryByRole('link', { name: 'Account' })).toBeNull();
-    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
+    // No plate, no gear.
+    expect(queryByRole('link')).toBeNull();
+    // The phone has no sidebar: no ≡.
+    expect(queryByRole('button', { name: /sidebar/ })).toBeNull();
     await fireEvent.click(getByRole('button', { name: 'Example Org' }));
     expect(goHome).toHaveBeenCalled();
     const avatar = getByRole('button', { name: 'Doe, Jane' });
@@ -187,7 +243,7 @@ describe('header', () => {
     // The home page is open: its entry is marked.
     expect(items[0]).toHaveAttribute('aria-current', 'page');
     expect(items[1]).not.toHaveAttribute('aria-current');
-    expect(items[1]).toHaveAttribute('href', '/settings');
+    expect(items[1]).toHaveAttribute('href', '/settings/profile');
     expect(items[2]).toHaveAttribute('href', '/admin/users');
     expect(items[3]).toHaveAttribute('href', '/mail/');
     expect(items[4]).toHaveAttribute('href', '/webmail/calendar/');

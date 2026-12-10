@@ -7,7 +7,9 @@
   Besides text, email, password and search it takes an address (`url`) and a
   date with its time (`datetime-local`, the browser's own picker). A longer
   text is a text area (`multiline`: three lines, taller by dragging); there
-  Enter starts a new line.
+  Enter starts a new line. A field that may stay empty says so after its
+  label (`optional`); a greyed-out one (`disabled`) takes no input. Inside a
+  form dialog it lies on the sunken surface (`--st-field-bg`).
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -16,8 +18,8 @@
   import type { IconName } from '../../icons.ts';
 
   const t = texts({
-    en: { show: 'Show password', hide: 'Hide password' },
-    de: { show: 'Passwort anzeigen', hide: 'Passwort verbergen' },
+    en: { show: 'Show password', hide: 'Hide password', optional: 'optional' },
+    de: { show: 'Passwort anzeigen', hide: 'Passwort verbergen', optional: 'optional' },
   });
 
   interface Rule {
@@ -52,6 +54,10 @@
     span?: boolean | undefined;
     /** Takes the focus when it appears. */
     focus?: boolean | undefined;
+    /** The field may stay empty: "(optional)" after the label. */
+    optional?: boolean | undefined;
+    /** Greyed out, takes no input (an invitation's name while it has more than one address). */
+    disabled?: boolean | undefined;
     onenter?: (() => void) | undefined;
     isMobile: boolean;
   }
@@ -74,6 +80,8 @@
     link = null,
     span = false,
     focus = false,
+    optional = false,
+    disabled = false,
     onenter,
     isMobile,
   }: Props = $props();
@@ -100,9 +108,11 @@
   const ruleIcon = (ok: boolean): IconName => (ok ? 'ti-circle-check' : 'ti-circle-dashed');
 </script>
 
-<div class="field" class:span class:mob={isMobile}>
+<div class="field" class:span class:mob={isMobile} class:off={disabled}>
   <div class="top">
-    <label for={id}>{label}</label>
+    <label for={id}>
+      {#if optional}{`${label} `}<span class="opt">({t.optional()})</span>{:else}{label}{/if}
+    </label>
     {#if link}<a class="link" href={link.href} onclick={link.onclick}>{link.label}</a>{/if}
   </div>
   <div class="wrap">
@@ -115,6 +125,7 @@
         oninput={(e) => oninput(e.currentTarget.value)}
         {placeholder}
         {maxlength}
+        {disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={described}
         class:err={!!error}></textarea>
@@ -132,6 +143,7 @@
         spellcheck="false"
         {placeholder}
         {maxlength}
+        {disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={described}
         class:mono
@@ -171,6 +183,11 @@
     display: flex;
     flex-direction: column;
     gap: 7px;
+    transition: opacity 220ms;
+  }
+
+  .field.off {
+    opacity: 0.55;
   }
 
   .field.span {
@@ -188,6 +205,11 @@
   label {
     font-size: 13.5px;
     font-weight: 700;
+  }
+
+  .opt {
+    font-weight: 600;
+    color: var(--mfg);
   }
 
   .link {
@@ -212,7 +234,7 @@
     outline: none;
     padding: 0 16px;
     font-size: 15px;
-    background: var(--surface);
+    background: var(--st-field-bg, var(--surface));
     transition:
       border-color 220ms,
       box-shadow 220ms,
@@ -230,7 +252,7 @@
   }
 
   .mob :is(input, textarea) {
-    background: var(--surface2);
+    background: var(--st-field-bg, var(--surface2));
   }
 
   input.pw {

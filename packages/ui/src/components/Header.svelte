@@ -2,21 +2,25 @@
   Header of the shell: on the desktop the entry that is open (`entry`; decided
   on 2026-12-09, Account and Administration are entries of the hub as Mail,
   Calendar and Contacts are entries of the webmail) – the brand (logo and the
-  hub's name, to the home page), Account's plate (the user's picture or
-  initials on the avatar's colour, to its overview) or Administration's (the
-  shield on lavender, to its first page), each tilted with its name –, the
-  search in the middle (`search`), the toolbar in one pill (`tools` first –
-  the frame's notification bell –, the gear only where the open app has
-  settings (`settingsHref`), the apps menu) and the avatar with its online dot
+  hub's name, to the home page), Account's plate and name (the user's picture
+  or initials on the avatar's colour and "Roedy Account", to `accountHref`) or
+  Administration's (the shield on lavender and "Roedy Admin", to `adminHref`),
+  each plate tilted, the link named by the entry alone –, in a frame with a
+  sidebar (`toggleSidebar`) after ≡, which folds the sidebar or lays it over
+  the page (`aria-expanded`, `aria-controls`, "[" as its shortcut); the search
+  in the middle (`search`), the toolbar in one pill (`tools` first – the
+  frame's notification bell –, the gear only where the open app has settings
+  (`settingsHref`), the apps menu) and the avatar with its online dot
   and the account menu below it; on mobile the brand, `tools` in a bordered
   circle and the avatar, which opens the account menu as a sheet. Account and
   apps menu come as popovers and follow the disclosure and the menu button
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
   the toggle before the layout closes it.
 
-  Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`)
-  without the sidebar toggle, in the design of the hub's home page (canvas
-  "Startseite") and of its entries (canvas "Account", "Administration").
+  Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
+  its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
+  that), in the design of the hub's home page (canvas "Startseite") and of its
+  entries (canvas "Account", "Administration").
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -31,16 +35,20 @@
 
   const t = texts({
     en: {
-      account: 'Account',
-      admin: 'Administration',
       settings: 'Settings',
       apps: 'Apps',
+      expand: 'Expand sidebar',
+      collapse: 'Collapse sidebar',
+      account: 'Roedy Account',
+      admin: 'Roedy Admin',
     },
     de: {
-      account: 'Konto',
-      admin: 'Administration',
       settings: 'Einstellungen',
       apps: 'Apps',
+      expand: 'Seitenleiste ausklappen',
+      collapse: 'Seitenleiste einklappen',
+      account: 'Roedy Account',
+      admin: 'Roedy Admin',
     },
   });
 
@@ -84,18 +92,15 @@
     </span>{/if}<span class="sr-only">{props.userName}</span><span class="online" aria-hidden="true"></span>
 {/snippet}
 
-{#snippet brand(size: 'desk' | 'mobile')}
-  <button type="button" class="brand {size}" onclick={props.goHome}>
-    <span class="logo"><Logo logo={props.logo} /></span>
-    <span class="name">{props.appName}</span>
-  </button>
-{/snippet}
-
-<!-- The entry that is open: Account's or Administration's plate with its name, a link; otherwise the brand. -->
+<!--
+  The entry that is open (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): Account's or
+  Administration's plate with its name, a link named by the entry alone; otherwise the brand – on the home page, and
+  where the administration is not the user's.
+-->
 {#snippet entry()}
   {#if props.entry === 'account'}
     <a class="brand desk" href={props.accountHref} onclick={plainClick(props.openAccount)}>
-      <span class="plate me" style:background={props.avatarSoft} style:color={props.avatarSoftFg}>
+      <span class="logo plate" style:background={props.avatarSoft} style:color={props.avatarSoftFg}>
         {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true">
             {props.initials}
           </span>{/if}
@@ -104,7 +109,7 @@
     </a>
   {:else if props.entry === 'admin' && props.adminHref}
     <a class="brand desk" href={props.adminHref} onclick={plainClick(props.openAdmin)}>
-      <span class="plate admin" aria-hidden="true"><Icon name="ti-shield" /></span>
+      <span class="logo plate admin"><Icon name="ti-shield" /></span>
       <span class="name">{t.admin()}</span>
     </a>
   {:else}
@@ -112,9 +117,34 @@
   {/if}
 {/snippet}
 
+{#snippet brand(size: 'desk' | 'mobile')}
+  <button type="button" class="brand {size}" onclick={props.goHome}>
+    <span class="logo"><Logo logo={props.logo} /></span>
+    <span class="name">{props.appName}</span>
+  </button>
+{/snippet}
+
 {#if !props.isMobile}
   <header class="desk" class:tablet={props.isTablet}>
-    <div class="start">{@render entry()}</div>
+    <div class="start">
+      {#if props.toggleSidebar}
+        {@const sidebarName = props.sidebarExpanded ? t.collapse() : t.expand()}
+        <button
+          type="button"
+          class="sb-toggle"
+          data-sb-toggle
+          onclick={props.toggleSidebar}
+          aria-expanded={!!props.sidebarExpanded}
+          aria-controls={props.sidebarId}
+          aria-keyshortcuts="["
+          aria-label={sidebarName}
+          use:tooltip={sidebarName}
+        >
+          <Icon name="ti-menu-2" />
+        </button>
+      {/if}
+      {@render entry()}
+    </div>
 
     {#if props.search}<div class="middle">{@render props.search()}</div>{/if}
 
@@ -218,7 +248,8 @@
     align-items: center;
   }
 
-  .desk {
+  /* The header's sizes: on `header` alone, the brand's own `desk` and `mobile` must not take them (as on the canvas) */
+  header.desk {
     position: relative;
     z-index: 40;
     height: 76px;
@@ -226,7 +257,7 @@
     padding: 0 20px 0 16px;
   }
 
-  .mobile {
+  header.mobile {
     height: 60px;
     gap: 8px;
     padding: 0 14px 0 16px;
@@ -236,7 +267,30 @@
     flex: 1 1 0;
     display: flex;
     align-items: center;
+    gap: 6px;
     min-width: max-content;
+  }
+
+  /* ≡ of the sidebar: round, in the muted ink as the toolbar's buttons, 44 px in every width (Roedy Mail's toggle) */
+  .sb-toggle {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    color: var(--mfg);
+    font-size: 21px;
+    transition:
+      background-color var(--dur, 220ms),
+      color var(--dur, 220ms);
+  }
+
+  @media (hover: hover) {
+    .sb-toggle:hover {
+      background: var(--hov);
+      color: var(--fg);
+    }
   }
 
   /* The search: up to 640 px between brand and toolbar */
@@ -252,8 +306,6 @@
     display: flex;
     align-items: center;
     min-width: 0;
-    color: inherit;
-    text-decoration: none;
     text-align: left;
   }
 
@@ -273,49 +325,47 @@
     gap: 11px;
   }
 
-  .logo,
-  .plate {
+  .logo {
     overflow: hidden;
     width: 40px;
     height: 40px;
     border-radius: 14px;
+    background: var(--logo-bg, var(--acc));
+    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
     flex-shrink: 0;
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh1);
-  }
-
-  .logo {
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
-  }
-
-  /* The entries' plates, tilted like every plate: Account the user's picture or initials, Administration the shield */
-  .plate {
-    transform: rotate(-4deg);
-    transition: background-color 300ms;
-  }
-
-  .plate.me {
-    background: var(--accsoft);
-    color: var(--deep);
-    font-size: 15px;
-    font-weight: 800;
-  }
-
-  .plate.admin {
-    background: var(--lavender);
-    color: var(--lavender-ink);
-    font-size: 22px;
   }
 
   .brand.mobile .logo {
     width: 38px;
     height: 38px;
     border-radius: 13px;
+  }
+
+  /* An entry's link: the header's ink, no underline (the page's links have both) */
+  a.brand,
+  a.brand:hover {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* An entry's plate: tilted as every plate, whatever the organization's logo does; the initials as on the avatar */
+  .plate {
+    transform: rotate(-4deg);
+    font-size: 15px;
+    font-weight: 800;
+    transition: background-color 300ms;
+  }
+
+  .plate.admin {
+    background: var(--lavender);
+    color: var(--lavender-ink);
+    font-size: 22px;
   }
 
   .name {

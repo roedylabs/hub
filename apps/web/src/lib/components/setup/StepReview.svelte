@@ -7,12 +7,13 @@
   the second line, which shows at every height level and wraps, and no
   recovery codes), each with a tilted accent tile, label and value (a long value
   wraps, nothing is cut off) and "Change" (a pencil button on narrow
-  screens; none for what can't be changed here), then a note on what comes
-  next. The last action ("Finish setup", "Activate account") is always ready
-  (`WizardFlow.finish`); while it runs the rows dim and Back and "Change"
-  are locked. A server error takes the note's place (same slot, the card
-  keeps its size). Afterwards the busy label stays until the signed-in home
-  page shows (there is no done screen).
+  screens; none for what can't be changed here). No note on what comes next
+  (canvas, 2026-12-10). The last action ("Finish setup", "Activate account")
+  is always ready (`WizardFlow.finish`); its long label is set one step
+  smaller where the pill is narrow (`Primary.long`). While it runs the rows
+  dim and Back and "Change" are locked. A server error shows under the
+  summary. Afterwards the busy label stays until the signed-in home page
+  shows (there is no done screen).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepReview.svelte`).
 -->
@@ -29,19 +30,19 @@
 
   let { flow, targets, hidden = false }: { flow: WizardFlow; targets: SetupTargets; hidden?: boolean } = $props();
 
-  /** Per level: the note shows, row height and tile size in px, a row's second line shows (`subAlways`: at every level). */
-  const x = (note: boolean, rowH: number, tile: number, sub: boolean) => ({ note, rowH, tile, sub });
+  /** Per level: row height and tile size in px, a row's second line shows (`subAlways`: at every level). */
+  const x = (rowH: number, tile: number, sub: boolean) => ({ rowH, tile, sub });
   const DESK_X = [
-    x(true, 62, 40, true),
-    x(true, 60, 38, true),
-    x(true, 56, 36, true),
-    x(false, 54, 34, true),
-    x(false, 48, 32, false),
-    x(false, 46, 30, false),
-    x(false, 44, 30, false),
+    x(62, 40, true),
+    x(60, 38, true),
+    x(56, 36, true),
+    x(54, 34, true),
+    x(48, 32, false),
+    x(46, 30, false),
+    x(44, 30, false),
   ];
-  const MOB_X = [x(true, 60, 38, true), x(true, 56, 36, true), x(false, 52, 34, true), x(false, 48, 32, false)];
-  /** Space between the summary and the note per level (tighter than the other steps). */
+  const MOB_X = [x(60, 38, true), x(56, 36, true), x(52, 34, true), x(48, 32, false)];
+  /** Space between the summary and a server error per level (tighter than the other steps). */
   const DESK_GAP_M = ['20px', '18px', '14px', '12px', '12px', '10px', '10px'];
   /** In one column the summary starts one section gap (`gap`) below the intro. */
   const desk = deskLevels(DESK_X).map((l, i) => ({ ...l, gapM: DESK_GAP_M[i]!, fieldsTop: l.gap }));
@@ -55,17 +56,6 @@
 
 {#snippet intro(short: boolean)}{short ? flow.copy.reviewIntroShort() : flow.copy.reviewIntro()}{/snippet}
 
-{#snippet errorLine(live: boolean)}
-  <MessageBox
-    class="slot-box err {live ? 'live' : ''}"
-    id={live ? 'su-finish-err' : undefined}
-    role={live ? 'alert' : undefined}
-    hidden={!live}
-    strong
-    text={flow.finishMsg()}
-  />
-{/snippet}
-
 <AuthShell
   {...setupFrame(flow, 6)}
   docTitle={flow.copy.docTitle(m.setup_step_review())}
@@ -75,7 +65,7 @@
   {mob}
   contentKey={flow.finishErr ? 'err' : ''}
   {hidden}
-  primary={{ label: flow.copy.finish(), icon: 'ti-check', busy, busyLabel: flow.copy.finishing() }}
+  primary={{ label: flow.copy.finish(), icon: 'ti-check', busy, busyLabel: flow.copy.finishing(), long: true }}
   onsubmit={() => void flow.finish()}
   reg={targets.reg}
 >
@@ -125,23 +115,8 @@
         </li>
       {/each}
     </ul>
-    <!--
-      What comes next (hidden at the denser levels, where the slot only shows for the error). A server error takes its
-      place: the note, an invisible copy of the error and the error share one grid cell, so the slot is as tall as the
-      taller of the two and the card keeps its size.
-    -->
-    {#if lv.note || flow.finishErr}
-      <div class="slot" style:margin-top={look.gapM}>
-        <div class="slot-box note" class:gone={flow.finishErr} aria-hidden={flow.finishErr ? 'true' : undefined}>
-          <span class="note-icon" aria-hidden="true"><Icon name="ti-grid-dots" /></span>
-          <div class="note-text">
-            <strong>{flow.copy.nextTitle()}</strong>
-            {flow.copy.nextText()}
-          </div>
-        </div>
-        {@render errorLine(false)}
-        {#if flow.finishErr}{@render errorLine(true)}{/if}
-      </div>
+    {#if flow.finishErr}
+      <MessageBox id="su-finish-err" role="alert" strong text={flow.finishMsg()} top={look.gapM} />
     {/if}
   {/snippet}
 </AuthShell>
@@ -297,72 +272,5 @@
   :global([data-input='mouse']) .edit:hover,
   .edit:active {
     background: var(--hov);
-  }
-
-  .slot {
-    display: grid;
-    grid-template-areas: 's';
-  }
-
-  .slot > :global(.slot-box) {
-    grid-area: s;
-    align-self: start;
-  }
-
-  .slot-box {
-    grid-area: s;
-    align-self: start;
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 12px 16px 12px 12px;
-  }
-
-  .note {
-    border-radius: 20px;
-    border: 1.5px dashed var(--bdhi);
-  }
-
-  .note.gone,
-  .slot > :global(.err:not(.live)) {
-    visibility: hidden;
-  }
-
-  .note-icon {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-    border-radius: 12px;
-    background: var(--surface2);
-    color: var(--mfg);
-    display: grid;
-    place-items: center;
-    transform: rotate(-6deg);
-    box-shadow: var(--sh-edge);
-    font-size: 18px;
-  }
-
-  .note-text {
-    padding-top: 2px;
-    font-size: 13.5px;
-    line-height: 1.45;
-    color: var(--mfg);
-    text-wrap: pretty;
-  }
-
-  .note-text strong {
-    font-weight: 800;
-    color: var(--fg);
-  }
-
-  @keyframes suPop {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.94);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
   }
 </style>

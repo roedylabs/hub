@@ -505,11 +505,12 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   await focused(adminPage.getByLabel('Email addresses'));
   await adminPage.getByLabel('Email addresses').fill(member.email);
   await adminPage.getByLabel('Email addresses').press('Enter');
-  await adminPage.getByLabel('Name', { exact: true }).fill(member.name);
-  await adminPage
-    .getByRole('radiogroup', { name: 'Access to Example' })
-    .getByRole('radio', { name: 'No access' })
-    .click();
+  const form = adminPage.getByRole('dialog', { name: 'Invite people' });
+  await form.getByLabel('Name (optional)').fill(member.name);
+  // The app's access is a menu ("Example" and its current choice).
+  await form.getByRole('button', { name: /^Example\b/ }).click();
+  await form.getByRole('option', { name: 'No access' }).click();
+  await expect(form.getByRole('button', { name: /^Example\b/ })).toHaveAccessibleName(/No access/);
   await expectAccessible(adminPage, 'invite form');
   const created = adminPage.waitForResponse(
     (r) => r.url().endsWith('/api/v1/invites') && r.request().method() === 'POST',

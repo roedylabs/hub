@@ -125,8 +125,6 @@ export class InviteFlow extends WizardFlow {
     keyError: () => m.invite_key_error(),
     reviewIntro: () => m.invite_review_intro(),
     reviewIntroShort: () => m.setup_review_intro_short(),
-    nextTitle: () => m.invite_review_next_title(),
-    nextText: () => m.invite_review_next_text({ app: session.appName }),
     finish: () => m.invite_activate(),
     finishing: () => m.invite_activating(),
   };
@@ -377,7 +375,7 @@ export class InviteFlow extends WizardFlow {
    * answer → "No connection"; not this key confirmed any more (another tab asked for a new one, or confirmed its own)
    * → step 4 with a new key; without a key, the organization requires the app by now (for the role as of now) → step 4
    * without "Set up later"; a name or password the server rejects → its step with the message under the field;
-   * maintenance → its sentence in place of the note; any other answer → the server error there (with the shake),
+   * maintenance → its sentence under the summary; any other answer → the server error there (with the shake),
    * until the next try.
    */
   override async finish(): Promise<void> {

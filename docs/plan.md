@@ -260,29 +260,33 @@ administrators, Administration (`/admin`), and the gear of a header always
 opens the settings of the app that is open – the hub's pages have none. The
 home page follows the canvas page "Startseite": the shell's header for every
 signed-in page – on the desktop the entry that is open at its start (the
-brand on the home page; on Account's pages its plate, the user's picture or
-initials on the avatar's colour, tilted, with "Account"; on the
-administration's the shield on lavender with "Administration"), the search
-across apps in the middle, the toolbar in one pill (the frame's bell and the
-apps menu: the hub's entries – Roedy Hub, Account round as the avatar,
-Administration for administrators –, a line, then the apps, the open entry
-marked; no shield, no gear and no "," shortcut) and the avatar with its
-online dot and the account menu ("Manage account" to Account's overview,
-Administration for administrators, appearance and language as segments,
-sign-out; on the phone without a row of its own for the settings); on the
-phone brand, bell and avatar and a tab bar (Home, Search, More) on the home
-page –, then the greeting, the pairing hint for administrators and the apps
-as tiles (a grid; two columns on the phone), shimmering placeholders, the
-load and empty cards and "No connection". The frame's app switcher
+brand on the home page; on Account's pages, after ≡ of the sidebar, its
+plate, the user's picture or initials on the avatar's colour, tilted, with
+"Roedy Account"; on the administration's the shield on lavender with "Roedy
+Admin"), the search across apps in the middle, the toolbar in one pill (the
+frame's bell and the apps menu: the hub's entries – Roedy Hub, Account round
+as the avatar, Administration for administrators –, a line, then the apps,
+the open entry marked; no shield, no gear and no "," shortcut) and the avatar
+with its online dot and the account menu ("Manage account" to Account's
+Profile, Administration for administrators, appearance and language as
+segments, sign-out; on the phone without a row of its own for the settings);
+on the phone brand, bell and avatar and a tab bar (Home, Search, More) on the
+home page –, then the greeting, the pairing hint for administrators and the
+apps as tiles (a grid; two columns on the phone), shimmering placeholders,
+the load and empty cards and "No connection". The frame's app switcher
 (`<roedy-app-switcher>`) shows the apps menu in every app in the same order.
 Account follows the canvas page "Account": one frame for every page of it
 (`@roedy/ui`'s `Settings*` components: on the desktop the header, a sidebar
-"Account" with the groups Personal and Display & language, the page in a
-panel with its cards in two columns, the document's title "{page} · Account ·
-{hub}"; on the phone a bar with Back and the title over the list of Account –
-the account on top, each page with what is set, the hub's version – or the
-page); the search lists its pages as "Account › …" and the administration's
-as "Administration › …", in the group "Account and administration"; Profile
+with the groups Personal and Display & language, the page in a panel with its
+cards in two columns from 1440 px on, below it in one column – on the narrow
+desktop, a window from 640 to under 1000 px, the sidebar is the rail of its
+tiles, whose button lays the whole sidebar over the page –, the document's
+title "{page} · Account · {hub}"; on the phone a bar with Back and the title
+over the list of Account – the account on top, each page with what is set,
+the hub's version – or the page, where on a small phone, under 427 px, what
+would be cut off or broken inside a word goes into rows or closes up); the
+search lists its pages as "Account › …" and the administration's as
+"Administration › …", in the group "Account and administration"; Profile
 (hero with the profile picture or initials on a colour, the details as value
 tiles, access, security, privacy, delete), Security (a verdict banner,
 password, authenticator apps, recovery codes, devices, recent activity), Log
@@ -295,13 +299,20 @@ Account and the administration follow the canvas: the
 administration runs in the settings' frame (sidebar "Administration", the
 phone's list of pages, the title bar, the dialogs, "No connection"), and its
 pages keep the content of the current Roedy Mail app inside it until their
-items of milestone 15. A person's page (`/admin/users/[id]`) already follows
-the canvas: the hero with who it is, the role and the app access, sign-in &
-security or the invitation, and the account; the list's rows still expand in
-place, and lead to the page, with 15.4.
+items of milestone 15. Users (`/admin/users`) and a person's page
+(`/admin/users/[id]`) already follow the canvas: the list in one card (the
+search, the status filter, on the desktop a head with "Select all" and
+sortable columns, a row per person that opens the person's page), the
+selection's bar at the bottom, "Invite", its result and the selection's app
+access as form dialogs; the person's page with the hero with who it is, the
+role and the app access, sign-in & security or the invitation, and the
+account. The error pages – the router's, the gateway's and the hub's
+maintenance page – are the sign-in's card in the organization's brand
+(18.1); the offline page follows with 18.2.
 The canvas has since got its pages for the administration, the remaining
-settings, the settings' overview and the error pages: what differs from it
-today, and the milestones that close the gap, are in § 10.
+settings and the error pages: what differs from it today, and the milestones
+that close the gap, are in § 10. (It had an overview of the settings too,
+dropped again on 2026-12-10: `/settings` keeps leading to Profile.)
 
 ## 6. Milestones
 
@@ -1573,7 +1584,9 @@ Setup, Sign-in, Password reset, Invitation, Home, Account – "Settings" until
 2026-12-09 –, Administration and Error pages; state of 2026-12-07) is the
 target, the repository after milestone 13 the starting point. Where the two
 differ, the canvas wins; what the canvas leaves open is in § 10.3. Milestones
-14–21 (§ 10.4) close the gap: 35 items, each one session with one PR.
+14–21 (§ 10.4) close the gap: 37 items (14.5 and milestone 21 with its two
+added on 2026-12-09, 14.6 on 2026-12-10, 16.1 struck the same day, 17.5 split
+off 17.4 the same day), each one session with one PR.
 
 ### 10.1 How an item is worked on
 
@@ -1625,22 +1638,24 @@ differ, the canvas wins; what the canvas leaves open is in § 10.3. Milestones
 
 | Canvas page (boards) | Repository | Items |
 |---|---|---|
-| Setup (`einrichtung-1` … `-6`) | Built from the canvas; the texts match but for one wording. | 17.4 |
+| Setup (`einrichtung-1` … `-6`) | Built from the canvas, every state of its boards (17.4). | 17.4 |
 | Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas, the state "Account suspended" included (17.1). Open: every other state against its board. | 17.3 |
 | Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). | 14.4, 17.3 |
-| Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.4 |
+| Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.5 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
-| Account (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
-| Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | Functions and API are nearly complete, and nearly every state has a test, and the settings' frame is around them (15.1) – but every page has the old look inside it. Missing altogether: a person's page (`/admin/users/[id]`; today the row expands), the password link by an administrator (no route), several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
-| Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | `ErrorView` of `@roedy/ui` is a plain centred page; the canvas draws the sign-in's card for every error and its own offline page that retries by itself. | 18 |
+| Account (`konto-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas; `/settings` leads to Profile on the desktop (the canvas' Overview, `konto-uebersicht`, is gone since 2026-12-10). Missing: Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
+| Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | The settings' frame is around every page (15.1). Users and a person's page are built from the canvas (15.3, 15.4), with the password link by an administrator (15.2). The other pages have their functions, API and nearly every state's test, but the old look inside the frame. Missing altogether: several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
+| Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | Built from the canvas: every state of `fehler-nicht-gefunden` and `fehler-gateway` (18.1). Missing: the offline page that retries by itself; until then "No connection" is the other error pages' card. | 18.2 |
 | The canvas' design system snapshot (`ds/roedy`, synced on 2026-11-05) | `@roedy/tokens` differs in `--dim` (both themes) and the dark `--pop`; the snapshot names layout values the package does not have. | 14.1 |
 
 The Chromium scenarios of the home page, the settings and the administration
 are files in `scripts/a11y/scenarios`; those of the guest and error pages
-(setup, sign-in, password reset, invitation, the gateway's errors, not found,
-offline) are defined in `scripts/a11y/audit.mjs` itself and cover the main
-states. Items 17.3, 17.4, 18.1 and 18.2 extend these to every state of their
-boards – or move them into `scenarios` – instead of writing a second set.
+(setup, sign-in, password reset, invitation, the error pages, offline) are
+defined in `scripts/a11y/audit.mjs` itself and cover the main states, the
+error pages every state in English and German (18.1) and the setup every
+state of its boards (17.4). Items 17.3, 17.5 and 18.2 extend these to every
+state of their boards – or move them into `scenarios` – instead of writing a
+second set.
 
 ### 10.3 Open questions
 
@@ -1661,19 +1676,29 @@ points of security in what the canvas does draw (21–23) were decided on
 | 8 | A person's page for an unknown id is not drawn (the prototype falls back to the list). | **Answered on 2026-12-09:** as proposed – the empty state of the app's page: "User not found", "The account or invitation may have been removed in the meantime." and "Back to users"; the phone's bar shows the title. The board `verwaltung-benutzer` draws it now, as the state "User not found". (The proposal was: the empty state of the app's page, with "Back to users".) | 15.3 |
 | 9 | Password link: the existing reset mail, or one that says an administrator asked for it? Does it show in the person's own log? | **Answered on 2026-12-08:** its own mail (`password_link`) that names the administrator by display name, as "Multi-factor reset" does – "Anna Example sent you a link to set a new password for your … account", without a name "Your administrator" – and says that the new password signs the person out on every device. It shows in the audit log (area Users: "sent … a password link", or "created a password link for …" where the administrator got the link to pass on) and in the person's own log, there with one wording for both cases and without the administrator's name: "An administrator created a password link for you". Multi-factor stays untouched. (The proposal was: its own text that names the administrator's action; shown in the audit log and the own log; multi-factor stays untouched.) | 15.2 |
 | 10 | Audit log "{n} of {t} entries": is `t` every entry in the retention period, whatever the search? | Yes, delivered by the server as `total`. | 15.13 |
-| 11 | Users: the online dot shows on the own account only in the samples; the server knows no presence. | The own account only. | 15.4 |
+| 11 | Users: the online dot shows on the own account only in the samples; the server knows no presence. | **Answered on 2026-12-09:** as proposed – the own account only, as on the canvas: the dot and "Now" for the signed-in administrator; the server stays without presence. (The proposal was: the own account only.) | 15.4 |
 | 12 | Updates: the reason of a failed check per item and the missing feed link are not drawn. | Keep both in the new look. | 15.12 |
 | 13 | Maintenance: the canvas draws Download on the phone (left out there on purpose today); the "schedule not loaded" state is not drawn. | Download on the phone as drawn; the state stays. | 15.11 |
 | 14 | The "Search" badge of an entry on the app's page is not drawn. | Keep it as a chip of the entry's row. | 15.6 |
 | 15 | "Filter" (the audit log's card on the canvas) or "Filters" (the own log's card). | Each as on its board. | 15.13 |
 | 16 | The sample for the internal address is `http://roedy-webmail:8080` on the canvas, `roedy-mail` in the app. | The canvas' sample once the image's name is settled (§ 9.3). | 15.5 |
 | 17 | Where do the new shared pieces live? | **Answered on 2026-12-08:** as proposed – radio row, form dialog, selection bar, filter chips and recovery-code slots in `@roedy/ui`; address input, pairing code, icon grid and the previews in `apps/web`. | 14.3 |
-| 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | **Answered on 2026-12-09:** as on the canvas. The words are there after all (`RS.NET_TXT` of the `verwaltung-*` boards): "The administration shows again as soon as you're back online." and "Nothing is lost.", with the title, the countdown and "Try now" of the guest pages' message. (The proposal was: the settings' words.) The settings' own message, which the `konto-*` boards draw and the app does not have, follows with 16.1. | 15.1 |
+| 18 | "No connection in the administration: the same message, with its own words" – the words are not in the canvas' text tables. | **Answered on 2026-12-09:** as on the canvas. The words are there after all (`RS.NET_TXT` of the `verwaltung-*` boards): "The administration shows again as soon as you're back online." and "Nothing is lost.", with the title, the countdown and "Try now" of the guest pages' message. (The proposal was: the settings' words.) The settings' own message, which the `konto-*` boards draw and the app does not have, follows with 16.2 (16.1, which had it first, is struck). | 15.1 |
 | 19 | Do `SettingsNav` and `ConfirmDialog` stay exported by `@roedy/ui` once the hub no longer uses them? | Yes, until the new Mail has moved to the settings' frame. | 20.1 |
 | 20 | Home: "Needs your attention", "What's new", "At a glance" and the "Add app" tile are switched off on the canvas. | They stay out; "At a glance" would need a contract addition and becomes an open point of § 7. | 19.1 |
 | 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** not as drawn. The new address is kept as unconfirmed and Profile shows it so; once system mail is set up Profile offers to confirm it by mail, the only mail that goes to it. Until then the account's address stays the last confirmed one – for signing in, "Forgot password", every mail (notices, notifications, reset links, the administrator's password link) and the `email` the apps get. | 14.4 |
 | 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | **Decided on 2026-12-08:** the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
 | 23 | Security: a restore from a backup would bring back the access tokens revoked since the backup – the restore ends every session (but the restoring administrator's, if that account is active in the backup) and keeps an invitation only if it still exists, but would not know the tokens. | **Decided on 2026-12-08:** a token of the backup stays only if it still exists, as with invitations; one created since the backup goes with the restore. | 16.5 |
+| 24 | Error pages: the gateway's board draws the organization's brand and its links in the footer on every state, but says the gateway's error loads nothing (so "Contact support" only on the maintenance page, which loads the public configuration for its notice) – without the configuration the page knows neither the brand nor the links. | **Answered on 2026-12-09:** as proposed – the page loads the public configuration (not the session) for every gateway error, once, and shows the organization's brand, its links and "Contact support" with its address in every state; the card waits for the answer, and without one it shows the hub's own brand without "Contact support" and links. The board says so now. | 18.1 |
+| 25 | Users: the canvas draws the list and the note "Without system email" as cards without a head – the list named by the page's heading, the note a banner with its button on its own; `SettingsCard` always had a head with a heading of its own. | **Answered on 2026-12-09:** as proposed – `SettingsCard` of `@roedy/ui` gets both: no head, the card named by another element (`labelledby`, here the page's heading `st-h1`), and the banner on its own without the card's surface (`plain`). (The proposal was: extend `SettingsCard`; the other way was a box and banner of the page's own.) | 15.4 |
+| 26 | Users: "Name (optional)" in "Invite people", its "(optional)" set apart and the field locked for more than one address – `SettingsField` had neither. | **Answered on 2026-12-09:** as proposed – `SettingsField` gets `optional` ("(optional)" after the label, in its own texts) and `disabled`. (The proposal was: extend `SettingsField`; the other way was a field of the page's own.) | 15.4 |
+| 27 | Users: the role in "Invite people" is two cards side by side (one under the other on the phone), the radio row a row. | **Answered on 2026-12-09:** as proposed – a card look of the radio row (`SettingsRow` with `radio.card`): the sunken surface, while chosen the accent's soft tone with its ring; the keyboard is the radio group's. (The proposal was: the card look of the radio row; the others were rows as on a person's page, the canvas following, or cards of the page's own.) | 15.4 |
+| 28 | Users: "Remove" of the selection always asks "Remove {who}?" with the text for several people, for one person or one invitation too; the app named the person, or revoked the invitation, as on the person's page. | **Answered on 2026-12-09:** as proposed – the wording follows the selection: one person by name as on their page, one invitation "Revoke invitation?" with its address, several the canvas' text. The board `verwaltung-benutzer` draws it now. (The proposal was: the wording by the selection, the canvas following.) | 15.4 |
+| 29 | Users: the status filter is one choice at a time (radio chips, without icons on the phone and without a visible label); `SettingsFilterChips` holds several at once (check boxes). | **Answered on 2026-12-09:** as proposed – `SettingsFilterChips` gets `single`: a radio group with the keyboard of `radiogroup`, "All" one of its choices, the canvas' slightly larger chips (14 px, the count 26 px), no icons on the phone, named by `label`. (The proposal was: extend `SettingsFilterChips`; the other way kept a radio group of the page's own.) | 15.4 |
+| 30 | Users: the canvas draws the phone's rows as "role · status", without the shield for multi-factor that the desktop's rows show after the role. | **Answered on 2026-12-10:** as proposed – the shield after the role on the phone too, as on the desktop, with its text for screen readers ("Multi-factor enabled"), which the row's link names after the role as well, on the desktop too; the board `verwaltung-benutzer` draws it now. (The proposal was: the shield as on the desktop; the other way kept the line as drawn.) | 15.4 |
+| 31 | Users: the canvas draws the invitation result as "created" (without system mail) or as "couldn't be sent", never both; a result joins both kinds when system mail was set up or removed between two invitations while the first result was still open. | **Answered on 2026-12-10:** as proposed – the title names each kind with its count, as the title of a partial success does: "1 invitation created, 1 couldn't be sent", sent ones first ("1 invitation sent, 2 created, 1 couldn't be sent"); the warning's icon and text stay, which hold for both kinds. The board draws neither a partial nor a joined result and stays as it is. (The proposal was: the counts apart; the other way counted all of them as "couldn't be sent".) | 15.4 |
+| 32 | Recovery codes (`einrichtung-5`): Copy and Download are pills of 40 px, drawn without a larger hit area; the app gives them 44 px, as every other control. | **Answered on 2026-12-10:** as proposed – the app keeps the 44 px, and the board draws them now (`t-hit-2`). (The proposal was: keep 44 px.) | 17.4 |
+| 33 | Review (`einrichtung-6`, `einladung-6`): under the summary a note on what comes next ("Next, add your apps. …", the invitation's "Then you're in. …"), shown at the roomy levels only – on most phones not at all. | **Decided on 2026-12-10:** the note goes, in the setup and in the invitation, on the desktop and the phone, on the boards and in the app; a server error shows right under the summary. (The question came from the review of the board: "not on the phone either".) | 17.4 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -1720,7 +1745,8 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        the title (desktop), the title for screen readers only on the desktop
        too (pages with a hero), more room at the bottom of the phone while a
        bar shows, a layout in which pairs of cards share a row (the
-       overview). `SettingsBar`: the main action as a tilted accent tile
+       overview; gone again with it, 14.6). `SettingsBar`: the main action
+       as a tilted accent tile
        (hidden while disabled, a spinner while busy). `SettingsSidebar`,
        `SettingsIndex`, `settings-frame.ts`: a count badge with its text for
        screen readers, a group without a label, a row above the groups, the
@@ -1744,12 +1770,14 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `bar` (`unsaved` or `selection`: 110 or 150 px of room at the bottom
        of the phone, and the page fills its panel, so a bar sits at the
        panel's lower edge on a short page too) and `layout="pairs"`
-       (`settingsPairs`: two cards share a row). `SettingsBar`: `action` as
+       (`settingsPairs`: two cards share a row; gone with the Overview,
+       14.6). `SettingsBar`: `action` as
        the tilted accent tile of 44 px – not rendered while disabled; busy,
        it shows the turning loader, carries the busy label as its name and
        ignores clicks. `SettingsNavRow.badge` (the count and the text screen
        readers get in its place), `SettingsNavGroup.label` optional,
-       `SettingsSidebar`'s `top` (rows above the groups), `SettingsIndex`
+       `SettingsSidebar`'s `top` (rows above the groups; gone with the
+       Overview, 14.6), `SettingsIndex`
        without `account`. `SettingsDialog`: `tone` (`danger` as before,
        `accent`), and the busy label falls back to "One moment …".
        `SettingsSegments`: `disabled` (no option takes the focus or a click)
@@ -1859,6 +1887,178 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        grows.
        *Needs:* 15.3 (the text sends people to their administrator, who
        needs the password link in the administration by then).
+    5. [x] **Narrow desktop** (designed on 2026-12-09; the canvas' notes
+       "Settings · narrow desktop", "Administration · narrow desktop" and
+       "Selection bar · narrow desktop") – the settings' frame in a window
+       from `MOBILE_BP` (640 px) to under `NARROW` (1000 px): the sidebar as
+       the rail of its tiles with a button that lays the whole sidebar over
+       the page, the cards in one column, the bars over the panel.
+       *Tests:* the rail, its button, Escape, the choice of a page and the
+       focus of a card that changes its stack in component and layout tests;
+       scenarios of the rail, the sidebar over the page and a bar over the
+       panel. *Files:* 13.
+       Done: `ui.isNarrow` of `@roedy/ui` (a window from 640 to under
+       1000 px). `SettingsSidebar` (`isNarrow`, otherwise `ui.isNarrow`)
+       becomes the rail of 82 px (`--rail-w`): the tiles alone, a page's
+       name – with its hint, "Name · hint" – in its tooltip and for screen
+       readers, a line of 28 × 1.5 px between the groups in place of their
+       labels, a warning as a dot on the tile with a ring in the
+       background's colour, a count on the tile, "Back to home" a round
+       button of 48 px with its tooltip. On top of the rail, in place of the
+       title, the button "Expand sidebar" / "Collapse sidebar" (52 × 52,
+       `aria-expanded`, `aria-controls`) lays the whole sidebar of 270 px
+       over the page – on the canvas colour with `--sh3`, rounded on the
+       right, 16 px above the bottom – with a scrim behind it over the
+       frame's body; the rail keeps its place, so the page does not move.
+       Choosing a page, Escape (the focus back on the button; the layout
+       leaves that Escape alone), a click on the scrim and leaving the
+       narrow desktop close it, and so does another page opening elsewhere
+       (the header, the browser's Back). The focus going on outside it –
+       Tab past "Back to home" into the page under it, Shift+Tab into the
+       header – closes it as well (asked on 2026-12-09: the keyboard's
+       counterpart of a click beside it, so that nothing focused lies
+       hidden under it; the canvas' notes and prototypes were changed to
+       it); the window losing the focus does not. `SettingsPage` (`isNarrow`,
+       otherwise `ui.isNarrow`) puts the cards in one column up to 780 px
+       (`--panel-max`) with a padding of 32 px and 120 px at the bottom, the
+       overview's pairs too (gone since 14.6); a card that moves into
+       another stack there – the
+       window or the zoom crossing 1000 px – is built anew, and the control
+       that had the focus in it takes it back. `SettingsSelectionBar` in the
+       phone's form on the desktop sits 10 px inside the panel's edges, as on
+       the phone; the pill and `DirtyBar` stay centred over the panel as
+       before. The a11y run got the view "narrow" (820 × 1180) for the
+       scenarios that name it in `views`; `scenarios/narrow.mjs` audits the
+       rail (Security with its dot, Updates with its count), the sidebar over
+       the page and the bar of unsaved changes there (no page shows
+       `SettingsSelectionBar` before 15.4; its component tests cover the
+       phone's form on the desktop). Without a token, so written as numbers:
+       the layers inside the frame's body (the scrim 49, the sidebar over the
+       page 50). Left out: the users list's search and status filter in one
+       row that wraps – 15.4 builds that card (recorded there); the current
+       page has its filter under the search already.
+    6. [x] **Layout rules of 2026-12-10** (the canvas' `RS.COLS2` and
+       `RS.SMALL_PHONE`; boards `konto-*`, `verwaltung-*`, `passwort-neu`,
+       `einrichtung-3`, `einladung-3`) – a settings page's two columns only
+       from 1440 px, the small phone under 427 px, the password strength on a
+       narrow phone and soft hyphens in long German words; and, added the
+       same day, the sidebar in the sizes of Roedy Mail's settings navigation
+       (canvas version `1796908125-f455`), without its title
+       (`1796908481-c047`), folded by ≡ in the header and without the
+       Overview (`1796909730-1ef5`), and the area's plate in the header
+       (`1796911865-eef2`).
+       *Tests:* the columns by window and prop, the banner's buttons on a
+       small phone, the notification table on a small phone, the order of the
+       widths, the sidebar's group labels and its missing title, ≡ and "["
+       (folding, over the page with the focus on the open page's row and an
+       open menu closed, Escape, where there is none, the keyboard shortcuts
+       turned off), the focus back in a card built anew while another list is
+       open, the area's plate (settings, administration, "Access denied", the
+       phone); a scenario per page in a laptop's window, the folded sidebar in
+       the laptop's and the desktop's. *Files:* 28.
+       Done: `COLS2` (1440) and `SMALL_PHONE` (427) of `@roedy/tokens` beside
+       `NARROW`; `ui.isWide` (a window from 1440 px on) and `ui.isSmallPhone`
+       (under 427 px) of `@roedy/ui` beside `ui.isNarrow`. `SettingsPage`
+       (`isWide`, otherwise `ui.isWide`) lays the cards out in two columns
+       only from 1440 px; from 1000 px to under
+       1440 px they stand in one column up to 780 px (`--panel-max`) beside
+       the full sidebar, with the desktop's padding (the narrow desktop keeps
+       its smaller one). `SettingsCard`'s banner (`isSmallPhone`, otherwise
+       `ui.isSmallPhone`) starts its buttons under its symbol on a small phone
+       and gives them its whole width (Profile's only administrator, a
+       person's page). Settings › Notifications on a small phone: the table's
+       check boxes 44 px wide without a gap (still 44 px to tap), so that the
+       topics keep their words whole. `PasswordCheck` (Password reset, Setup,
+       Invitation): label and word keep their column at `min-content`; on a
+       narrow phone the bars get narrower instead, down to 6 px each. Soft
+       hyphens (U+00AD) in `de.json` where the canvas has them:
+       `sec_low_title`, `prof_sec_low`, `sec_codes`, `prof_st_codes`,
+       `nt_min_title`, `nt_bell`, `nt_mail_desc`; `sec_codes_list` stays
+       without, as the canvas' name of the list (an `aria-label`); the
+       `texts()` of `@roedy/ui` have no such word, and "Geteilte Adressbücher"
+       is no text of the hub. The a11y run got the view "laptop"
+       (1200 × 800); `scenarios/columns.mjs` audits Profile, Security,
+       Notifications and a person's page there. Its phone's view (390 px) is
+       a small phone now. `SettingsSidebar` in the sizes of Roedy Mail's
+       settings navigation (before in brackets): rows of 44 px (52) with 3 px
+       between them (2), `--radius-item` (18 px) and a padding of 4px 12px 4px
+       6px (0 12px 0 8px), so that a row with a hint grows to about 45 px;
+       tiles of 32 px (36) with a radius of 11 px (12) and symbols of 18 px
+       (19), the warning mark 18 px (19); the group labels 20px 14px 9px, the
+       first one without rows above it 8px 14px 9px (22px 12px 8px, 4 px on
+       top of the first one, 16 px under the Overview's rows); the title
+       16px 14px 14px (16px 12px 14px). In the rail the rows 0 10px (0 8px),
+       so the tile sits in its middle; the button on top 44 × 44 (52) with
+       `--radius-item` (18 px), a symbol of 21 px (22) and 4 px on its left,
+       in line with the tiles; the dot at 5 px from the top and 9 px from the
+       right (7 and 7), the count at 1 and 3 px (3 and 1). Unchanged: the
+       widths of 270 and 82 px, the 14.5 px of the rows, "Back to home" and
+       the phone's list. Without a token, so written as a number: the tiles'
+       radius of 11 px. The sidebar has no title any more ("Settings",
+       "Administration"; before 26 px in the serif): the groups start at the
+       top, under the nav's 4 px – a first label with its 8 px, the
+       administration's first row right there –, and the open rail shows its
+       button alone (before with the title in 22 px beside it), so the rows
+       keep their places; the nav keeps the name for screen readers. Then the
+       button left the sidebar for the header, as in Roedy Mail: ≡
+       (`ti-menu-2`, 44 px, round, `--mfg`, on hover `--hov` and `--fg`, 6 px
+       before the brand) on the desktop in every width, not on the phone, with
+       `aria-expanded`, `aria-controls` and `aria-keyshortcuts="["`, named
+       "Collapse sidebar" or "Expand sidebar" by what it does (`Header`'s
+       `toggleSidebar`, `sidebarExpanded`, `sidebarId`; `data-sb-toggle` as
+       Mail's). From 1000 px on ≡ or "[" fold the sidebar into the rail and
+       out again, the page moving with it (`ui.sidebarFolded`, for the session
+       as Mail's `ui.collapsed`; the rail of the narrow desktop, the cards'
+       columns still by the window). Under 1000 px ≡ or "[" lay it over the
+       page as the button did (`ui.sidebarOpen`); the focus going to ≡ leaves
+       it open (its click closes it), and Escape closes it with the focus on ≡
+       too and puts the focus there. "[" not in a field, with ⌘ or Ctrl alone,
+       on the phone or on "Access denied" – but with Alt or AltGr (Ctrl+Alt on
+       Windows), as Roedy Mail's shortcuts, "/" and "," too: German keyboards
+       type "[" so (AltGr+8, Option+5). The canvas blocked Alt there; asked on
+       2026-12-10, answered: as Roedy Mail – the canvas followed
+       (`1796913793-70d8`). "/", "," and "[" only with the settings' keyboard
+       shortcuts on (`ui.shortcuts`; General: "Keys like / or Ctrl K trigger
+       commands in the apps"), as Roedy Mail's `gKeys`; ≡ and the search field
+       stay. Laid over the page by "[", the sidebar takes the focus on the
+       open page's row, as Roedy Mail's drawer does: it would stay on what the
+       sidebar covers (asked on 2026-12-10; the canvas followed,
+       `1796915008-38a3`); an open menu closes first, as on a click on ≡
+       (review: else Escape in the sidebar would leave it open). Folding from
+       1000 px on leaves the focus as it is, ≡ keeps it on ≡. The sidebar has
+       no head any more: the rail starts with its first group as well. The
+       bars of unsaved changes and of a selection sit in the panel and stay
+       centred over it by themselves. The Overview is struck (16.1): the
+       account's first group is "Personal" ("Persönlich"; before "Account",
+       "Konto"), and what only the Overview used is gone – `SettingsSidebar`'s
+       `top`, `SettingsPage`'s `layout="pairs"` with `settingsPairs` and
+       `SettingsLayout`; the skeleton's `set="ueb"` stays (an app's page uses
+       it). `scenarios/folded.mjs` audits Security, Updates and the bar of
+       unsaved changes with the sidebar folded, in the laptop's and the
+       desktop's view. The header names the area in place of the hub's brand,
+       as on the canvas (version `1796911865-eef2`): after ≡ the area's plate
+       and name – in the settings the user's picture or initials on the
+       avatar's colour and "Roedy Account", to Profile; in the administration
+       the shield on lavender (`--lavender`, the snapshot's `--lavendel`) and
+       "Roedy Admin", to Users – the plate 40 px with 14 px corners, tilted by
+       4°, the name in the serif at 21 px, the link round with `--hov` under
+       the pointer (`Header`'s `area`, `areaHref`, `openArea`). The link is
+       named by the area alone, the plate is decoration; the sidebar keeps its
+       own name ("Settings", "Administration"), as on the canvas. The header's
+       own sizes sat on `.desk` and `.mobile`, which the brand carries as its
+       size too: on the desktop the brand took the header's 76 px (its pill
+       under the pointer as tall as the header), on the phone its padding (the
+       logo at 32 px instead of 16) – now on `header` alone, as on the canvas
+       (`startseite`, `konto-*`, `verwaltung-*`). "Access denied" keeps the
+       hub's brand (asked on 2026-12-10: the canvas does not draw it); on the
+       phone the frame's bar stands in place of the header, as on the canvas.
+       Still different from the canvas and not part of this item: the toolbar
+       (on the canvas the bell and the apps menu, without the administration's
+       shield and the gear) and the apps menu's entries "Account" and "Admin"
+       – both came with 21.1. Left out, as parts of pages not rebuilt
+       yet and recorded there: the format preview in rows (16.3), the backups'
+       buttons under the backup (15.11), the update chip with the version
+       alone and the name's row that wraps (15.5).
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
     page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
     `SettingsRow` with the cards in the canvas' columns and order (the phone:
@@ -1924,14 +2124,15 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        icon on the phone; it probes `public/config` and closes by itself.
        A page does not load again by itself afterwards (`network.onReturn`
        is there for the pages' items). Asked as well: the settings do not
-       get the message here, although their boards draw it – it follows
-       with 16.1. Document titles: `admin_doc_title` and `admin_doc_index`;
-       only `/confirm-email` keeps the " – " title. What the canvas does not
-       draw: "Access denied" for an account that is no administrator – the
-       bar "Administration" with "Back to home" and no sidebar, the page in
-       its old look; and a sub-page whose name is not known yet (loading,
-       gone, failed) – the bar shows the parent's label or the page's own
-       title for that state. Texts: 6 new, the 2 descriptions changed.
+       get the message here, although their boards draw it – it follows with
+       16.2 (first planned with 16.1, struck). Document titles:
+       `admin_doc_title` and `admin_doc_index`; only `/confirm-email` keeps
+       the " – " title. What the canvas does not draw: "Access denied" for an
+       account that is no administrator – the bar "Administration" with "Back
+       to home" and no sidebar, the page in its old look; and a sub-page whose
+       name is not known yet (loading, gone, failed) – the bar shows the
+       parent's label or the page's own title for that state. Texts: 6 new,
+       the 2 descriptions changed.
     2. [x] **Password link by an administrator** (server) – `POST
        /api/v1/users/{id}/password-link`, administrators only, for an active
        account and not the own one: a reset link from the existing
@@ -2043,7 +2244,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        phone, English and German) and the scenarios "person …" of
        `scripts/a11y/scenarios/users.mjs`, with "not found", "list failed"
        and the kept password link as well.
-    4. [ ] **Users** – `/admin/users` (`verwaltung-benutzer`: "List",
+    4. [x] **Users** – `/admin/users` (`verwaltung-benutzer`: "List",
        "Invite", "Invitation created", "Selection: change role", "Selection:
        app access", "Without system email", "Search without results", "Load
        error"). The notice without system email; one card with the search,
@@ -2055,13 +2256,81 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        access, Suspend or Reactivate, Remove; Escape clears it. Invite, its
        result (each address with "Copy link" where no mail went out) and the
        selection's app access are form dialogs; access per app is a menu
-       ("Unchanged" or a choice), the last one opening upwards. The avatar's
+       ("Unchanged" or a choice), the last one opening upwards. On the
+       narrow desktop (14.5) the search and the status filter wrap: where
+       both do not fit one line, the filter goes under the search. The avatar's
        colour comes from the account's ID (from the address today); the
        online dot per question 11. 7 new texts, 1 changed. Gone: the
        expanding rows and their detail, the inline invite form, result and
        bulk panel, the toolbar on top with its pick sheet,
        `AccessPicker.svelte`.
        *Files:* about 8–12. *Needs:* 15.3.
+       Done: the page is built on the settings' cards. Without system email
+       the note stands on its own above the list, with "Set up email"
+       (Administration › Email). The list's card: the search (Escape and its
+       button clear it), the status filter per question 29 (the counts follow
+       the search), on the desktop the head with "Select all" (mixed while
+       some are chosen, greyed out while nobody can be) and Name, Role and
+       Status to sort by (again reverses), then a row per person: the avatar
+       by the account's ID (`avatarFor`; the own account its own avatar,
+       with the online dot per question 11), "You", the role with the
+       multi-factor shield, the status and the line under it (last active;
+       "Not sent", "New invitation requested"). The whole row is the link to
+       the person's page, named by name, address, role, multi-factor and
+       status; the check box beside it, on the phone the avatar (a tick
+       while chosen) over the line "role · status", the shield after the
+       role there too per question 30. A suspended account's avatar is
+       grey, on the desktop also faded, as drawn (the phone's only grey:
+       faded it lost its contrast in the dark theme).
+       "Invite" is the page's action (`ui.pageAction`), not while the list
+       failed. The selection's bar: Change role with the list of roles
+       above it (arrows, Home and End; Escape goes back to the button; the
+       search, the filter, an empty selection or the focus going elsewhere
+       close it), App access (with paired apps; for the accounts it was
+       opened for: a reload adds none, and one of them gone closes it with
+       "This person or app no longer exists"), Suspend and Reactivate as the
+       selection holds active or suspended accounts, Remove per question 28;
+       Escape clears it; one person is named in titles and toasts ("Role for
+       Luke Walker").
+       Suspend and Remove keep their confirmation busy until the server
+       answers, the role and Reactivate apply at once; a person's own
+       actions (suspend, remove, revoke, reset multi-factor) are on the
+       person's page only, so the list's module lost their list paths.
+       "Invite people": the addresses as chips in one field (comma, space or
+       Enter; Backspace takes the last; leaving the field takes its text),
+       the marked ones listed in red under it, "Name (optional)" per question
+       26, the role per question 27, the access per app as a menu (preset
+       from the app's default; the last of more than two opens upwards), the
+       button "Send …" or, without system mail, "Create …", busy "Sending …".
+       Its result: "Invitation created" without system mail, "Invitation
+       couldn't be sent" where the mail failed, each address with "Copy
+       link" ("Copied"); a result not closed yet keeps its addresses, the
+       next one's join it, each with its own kind: a failed mail among them
+       keeps the warning, whose title then names each kind with its count
+       (question 31). The selection's app access: one menu per app,
+       "Unchanged" muted (`SettingsSelect`'s `muted`), "Apply" once something
+       changes, busy "Applying …"; a chosen role that has left its app says
+       so, and "Apply" waits for another choice. The load error: the card
+       with the reason and "Try again", busy ("Loading …") until the answer,
+       as drawn; when the connection returns the page loads again, a failed
+       list the same way (while "Try again" runs: once more if that try
+       fails). `@roedy/ui`: questions 25–27 and 29, the page's heading has the
+       ID `st-h1`, a form dialog's fields lie on the sunken surface. What
+       the canvas does not draw keeps its behaviour in the new look: a
+       partial result ("{sent}, {unsent}"), the name's error as a red line
+       in the dialog, more than 50 addresses, the rate limit's wait, an
+       app's error in the dialog (not paired, role gone), "Select all"
+       greyed out, sorting by status, the slow first load (the list's
+       skeleton, "Loading data …"). Left out: nothing of the item. 14 new
+       texts, 1 changed (the hint without system mail: "copy the invitation
+       link", no longer "from the list"), 18 gone with the old parts. Tests:
+       `lib/users.test.ts`, the route's `page.test.ts` and `a11y.test.ts`
+       (ten states, both themes, desktop and phone, English and German), the
+       scenarios "users …" of `scripts/a11y/scenarios/users.mjs` (list,
+       invite, invitation created, not sent, the selection's role and app
+       access, without system mail, empty search, load failed, no
+       connection) and the end-to-end invitation with its name field and the
+       access menu.
     5. [ ] **Apps** – `/admin/apps` (`verwaltung-apps`: "List", "Add app",
        "Add app: field errors", "Pairing code", "Switch off", "Empty", "Load
        error"). One card: the hint about the order, then a row per app – the
@@ -2071,8 +2340,11 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        detail, the switch, Move up and Move down as chevrons; after a move
        the row lights up and the focus stays. Main action "Add app", also as
        a button of the empty state; the form is a dialog that turns into the
-       app's pairing code once added. 3 new texts; the sample address per
-       question 16. Gone: the inline form and the inline pairing code.
+       app's pairing code once added. On a small phone (14.6) the update chip
+       shows the version alone – its title keeps "Update to {v} available" –
+       and the name's row wraps, the chip under the name where both do not
+       fit. 3 new texts; the sample address per question 16. Gone: the inline
+       form and the inline pairing code.
        *Needs:* 15.1.
     6. [ ] **An app's page** – `/admin/apps/[slug]` (`verwaltung-app-details`:
        "Paired", "Offline", "Waiting for pairing", "Not found", "New pairing
@@ -2150,8 +2422,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
         text"), the expected end. Backups: "Back up now" with "Last backup
         {ago}", the list (Download, Restore – a labelled button on the
         desktop, an icon on the phone, disabled outside maintenance mode –,
-        Delete with Undo), the quiet banner "Restore only in maintenance
-        mode" with its button. Schedule as a card of its own: automatic
+        Delete with Undo; on a small phone, 14.6, the three buttons under
+        the backup, its time and size keep their line), the quiet banner
+        "Restore only in maintenance mode" with its button. Schedule as a card of its own: automatic
         with "Next backup …", frequency and keep-for as segments, disabled
         while automatic is off; "Schedule saved". Storage: database, free
         space, backups, "Compact". Confirmations: mode on and Compact in
@@ -2186,31 +2459,22 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
         the value; under the last card the GeoIP credit and "Load more
         entries". Nothing found: a card with "Reset" and "Try another
         search or area.". Phone: filters, entries, retention. Main action
-        "Export" (what is shown). 4 new texts; question 15.
+        "Export" (what is shown). 4 new texts; question 15. The areas' chips
+        (`SettingsFilterChips`, several at once) are 13.5 px with a 24 px
+        count today; the canvas draws 14 px with 26 px, the size of the
+        component's `single` chips since 15.4 – align them here.
         *Files:* about 9–12. *Needs:* 15.1.
 16. [ ] **Account** – canvas page "Account", one PR each:
-    1. [ ] **Overview** – `/settings` on the desktop (`konto-uebersicht`:
-       "Normal", "Needs attention", "Multi-factor required", "Load error").
-       Two by two: the hero (picture or initials, no camera; chips for role,
-       member since, multi-factor) beside the status – the verdict "All
-       good", or "Needs attention" with its items (multi-factor required and
-       missing → Set up; two or fewer recovery codes → New codes; an address
-       waiting for confirmation → View; notifications paused or the bell off
-       → View) –, under them the areas "Personal" (Profile, Security,
-       Notifications, Log) and "Display & language" (Appearance, Language &
-       region, General), each row a setting with what is set, as a link. The
-       frame: the Overview's row without a label on top of the sidebar;
-       Account's plate in the header, its item in the apps menu and "Manage
-       account" open the overview – they lead to `/settings` since 21.1, which
-       the desktop sends on to Profile until this item; the hub's pages have
-       no gear and no "," (decided on 2026-12-09); the phone keeps its list;
-       the heading takes the focus when a setting opens. "No connection"
-       over the settings with their own words, as the `konto-*` boards draw
-       it and the administration has it since 15.1 (question 18). Data:
-       `GET auth/me` and the shared settings (the frame's data gains the
-       account's age and the address waiting). 19 new texts.
-       *Tests:* page and a11y tests, a scenario file, the layout's test for
-       where `/settings` leads. *Files:* about 12–15. *Needs:* 14.2.
+    1. ~~**Overview**~~ – struck on 2026-12-10: the canvas dropped the page
+       (`konto-uebersicht`, `/settings` on the desktop) and with it the row
+       above the sidebar's groups. `/settings` keeps leading to Profile on
+       the desktop, the phone keeps its list; "Manage account", the header's
+       plate "Roedy Account" (14.6) and the apps menu's "Account" (21.1) open
+       Profile; the gear and "," are gone from the hub's pages (21.1). What
+       `@roedy/ui` had for it only is gone with 14.6
+       (`SettingsSidebar`'s `top`, `SettingsPage`'s `layout="pairs"`); the
+       skeleton `set="ueb"` stays, an app's page uses it. "No connection" over
+       the settings (question 18) moves to 16.2.
     2. [ ] **Appearance** – `/settings/appearance` in the cards' frame
        (`konto-darstellung`): Color scheme, Accent color (the colour editor
        inside the card: "More" as a button with `aria-expanded`, 18 presets
@@ -2220,13 +2484,16 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        (not for the scheme). `@roedy/ui`: the colour editor's inline mode
        (the popover stays for Branding). 2 new texts, 4 changed; question 7.
        Gone: the page's tabs, heading and width, `DialogHost.svelte`, its
-       flag in the temporary list.
-       *Files:* about 8–12.
+       flag in the temporary list. The frame (before with 16.1, struck): "No
+       connection" over the settings with their own words, as the `konto-*`
+       boards draw it and the administration has it since 15.1 (question 18).
+       *Files:* about 8–12, about 3 more for the frame.
     3. [ ] **Language & region** – `/settings/language` in the cards' frame
        (`konto-sprache`): Language (System with `ti-device-desktop`,
        Deutsch, English), Region (country, the automatic time zone, the
        time zone's menu disabled while automatic), Formats (preview tiles
-       for date, time and number; four menus, the time's options with a
+       for date, time and number – on a small phone, 14.6, three rows, each
+       value whole beside its name –; four menus, the time's options with a
        sample; a foot note); "Saved" as a toast. 6 texts change; questions 4
        (then also `WeekStart` on the server, contract § 6.1 and
        `WEEK_STARTS` of `@roedy/ui`) and 6.
@@ -2396,26 +2663,71 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        without a test gets one, and the sign-in's and the password reset's
        scenarios in `scripts/a11y/audit.mjs` grow to every state.
        *Files:* up to 25. *Needs:* 14.4, 17.1.
-    4. [ ] **Setup and invitation, state by state** – `einrichtung-1`
-       (Normal, Invalid token, Token locked, Checking, Token accepted,
-       Server error), `-2` (Normal, Invalid name, Name at limit), `-3`
-       (Normal, Caps Lock), `-4` (Normal, Checking, Invalid code, Too many
-       incorrect codes, Server error, Loading key, Key failed, Name missing,
-       Invalid name, Name at limit), `-5` (Normal, Not confirmed), `-6`
-       (Normal, Setting up, Server error); `einladung-1` (Normal, Loading,
+    4. [x] **Setup, state by state** – `einrichtung-1` (Normal, Invalid
+       token, Token locked, Checking, Token accepted, Server error), `-2`
+       (Normal, Invalid name, Name at limit), `-3` (Normal, Caps Lock), `-4`
+       (Normal, Checking, Invalid code, Too many incorrect codes, Server
+       error, Loading key, Key failed, Name missing, Invalid name, Name at
+       limit), `-5` (Normal, Not confirmed), `-6` (Normal, Setting up, Server
+       error), and "No connection". What differs is fixed, every state
+       without a test gets one, and the setup's scenarios in
+       `scripts/a11y/audit.mjs` grow to every state. (The invitation was
+       split off as 17.5 on 2026-12-10.)
+       *Files:* up to 25. *Needs:* 17.2.
+       Done: every state compared with its board, on the desktop (Desktop,
+       Notebook and Auto of the device tweak) and the phone, light and dark,
+       English and German. Fixed in the guest pages' frame (`AuthFrame`,
+       `AuthShell`, `AuthResult`, so for the sign-in, the password reset and
+       the invitation too): no swipe back on the phone any more (the boards
+       have none since 2026-11-24, "going back is the Back button's job";
+       `auth-swipe.ts` is gone), and the 40 px language and theme buttons in
+       the card's top row get a 44 px hit area, as on the boards (the top
+       bar's are 44 px themselves). Fixed in the setup: the room kept above
+       the step overview for the heading of step 4 is that of the common
+       heading size with a soft hyphen in its long word, as the board's – it
+       never pushes the overview down; the step's own heading stays smaller
+       and unbroken (`MFA_TITLE_CQI`). "Finish setup" is a long
+       label: where the pill is narrow – the phone's bottom bar, the action
+       row under the overview – it is set at 15 px with less space around
+       it, and in a bottom bar under 372 px its check goes, as on the board
+       (`Primary.long`, also "Activate account"). Asked on 2026-12-10
+       (§ 10.3, 32 and 33): Copy and Download keep their 44 px hit area, now
+       drawn on `einrichtung-5`; the review's note on what comes next is gone
+       in the setup and the invitation, on the boards and in the app (its
+       four messages too), and a server error shows right under the summary.
+       The texts match the boards; the one wording named before ("The
+       passwords match") is gone from them – both announce "Passwords
+       match". Not drawn and kept: a home page that did not load after
+       "Finish setup" is tried again, "Setting up …" staying until it shows.
+       Tests: the page's for "Checking …" on the token and the code step
+       (the boxes read-only, Back locked, nothing sent twice), the long
+       label and the server error right under the summary;
+       `setup-heads.test.ts`; `a11y.test.ts` for every state above (27
+       cases, light and dark); the Chromium scenarios of the setup in
+       `scripts/a11y/audit.mjs` cover every state (27: the six steps,
+       "token checking", "token invalid", "token locked", "token server
+       error", "token accepted", "name invalid", "name at limit", "caps
+       lock", "key loading", "key not created", "code checking", "code
+       invalid", "code locked", "code server error", "app name missing",
+       "app name invalid", "app name at limit", "codes not confirmed",
+       "finishing", "finish error", "no connection"). Left to 17.5: the
+       invitation's boards, among them the room for its step 4's heading
+       (`invite-heads.ts`) and the hit area of `einladung-5`'s Copy and
+       Download.
+    5. [ ] **Invitation, state by state** – `einladung-1` (Normal, Loading,
        Administrator, Without inviter), `-2` (Normal, Invalid name, Name at
        limit, Administrator, Name from the invitation), `-3` (Normal, Caps
        Lock), `-4` (as `einrichtung-4`, and Key locked), `-5` (Normal, Not
        confirmed), `-6` (Normal, Activating, Server error, Maintenance),
        `einladung-abgelaufen` (Normal, Sending, Locked, Server error,
        Without system email, Invalid link), `einladung-ladefehler` (Normal,
-       Checking). What differs is fixed (known: "The passwords match"),
-       every state without a test gets one, and the setup's and the
-       invitation's scenarios in `scripts/a11y/audit.mjs` grow to every
-       state.
-       *Files:* up to 25. *Needs:* 14.4, 17.2, 17.3 (shared components).
+       Checking). What differs is fixed, every state without a test gets
+       one, and the invitation's scenarios in `scripts/a11y/audit.mjs` grow
+       to every state. The shared parts of the setup (17.4) stay as they are
+       unless a board of the invitation differs.
+       *Files:* up to 25. *Needs:* 14.4, 17.3.
 18. [ ] **Error pages** – canvas page "Error pages", one PR each:
-    1. [ ] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
+    1. [x] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
        page in the look of the sign-in (`fehler-nicht-gefunden`: "Page not
        found", "Something went wrong", "Trying again"; `fehler-gateway`:
        "No access" (403 `no_app_access`), "Access denied" (403
@@ -2439,6 +2751,42 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        gateway's and not-found scenarios of `scripts/a11y/audit.mjs` for
        every state.
        *Files:* about 12–18.
+       Done: `ErrorView` draws the sign-in's card as on the boards: on the
+       desktop the card with the deck tilted behind it, brand (logo and name)
+       and kicker in its top row; the tile rose for what went wrong (404, 403,
+       500, 502, 504) and in the accent for what is on purpose (`ERRS` got the
+       tone, `ErrorPage`; not ready and maintenance bob gently); heading (it
+       takes the focus), text and the administrators' note; "Try again" as the
+       accent's pill, which spins with "Loading" for at least 900 ms (500
+       without animations) before it runs the layout's `retry` or reloads the
+       page – then until the new page is there, which for a gateway's 504 may
+       take a while –, otherwise "Go to overview"; the second action as a
+       quiet link ("Go to overview", "Sign out" on the hub's maintenance page,
+       "Back"); "Contact support" with the error's kicker as the mail's
+       subject; the organization's help, legal notice, privacy policy and
+       terms of use, those set, in the footer, each in a new tab. On the phone
+       (`ui.isMobile`) brand and kicker in the bar on top, the card as the
+       panel and the main action in the bar at the bottom; crossing its width
+       keeps the focus where it was (the heading, an action, the support
+       link). No buttons for language and theme, no notice bar. Question 24:
+       the hub's error page loads the public configuration for a gateway's
+       error (`session.loadConfig`, the session still not; five seconds at
+       most, `CONFIG_WAIT_MS`) and waits for the layout's session for the
+       router's, so that the brand does not change under the eyes; without an
+       answer the hub's own brand, without "Contact support" and links. The
+       session's failure page and the hub's maintenance page pass brand,
+       support and links too, and `legalLinksOf` gives help and terms of use
+       as well. The icons are the boards' "App:" ones (`ti-plug-off`,
+       `ti-clock-exclamation`). Not drawn, kept in the new look: "Access
+       denied" inside the settings' frame (only the card's content, in the
+       middle on the desktop, the kicker above the tile, both actions in the
+       panel on the phone too), the session's failure page ("Something went
+       wrong" with the layout's "Try again") and "No connection" (`offline`,
+       until 18.2 draws its own page). The Chromium audit's error scenarios
+       cover every state of both boards and "Access denied" inside the
+       settings' frame, each in English and in German, "Trying again" of 500
+       and 502 included (the router's 500 by a page whose module does not
+       load).
     2. [ ] **Offline page** – `fehler-offline` ("Waiting", "Checking"): the
        kicker "Offline", the scene (device, broken line, server), the
        status with a bar that counts down; it waits 5, 10, 20 and from then
@@ -2478,19 +2826,23 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        new order; Account's texts; contract § 5.4 and § 5.5.
        Done: `@roedy/ui`'s `Header` shows on the desktop the entry that is
        open (`entry`): the brand, Account's plate (the user's picture or
-       initials on the avatar's soft colour, tilted, with "Account") or
-       Administration's (the shield on lavender, "Administration"); the
+       initials on the avatar's soft colour, tilted, with "Roedy Account") or
+       Administration's (the shield on lavender, "Roedy Admin") – the plate
+       of 14.6 after ≡, now the entry's: `entry` with `accountHref`,
+       `openAccount`, `adminHref` and `openAdmin` took the place of 14.6's
+       `area`, `areaHref` and `openArea`; the
        shield is gone from the toolbar, the gear shows only with
        `settingsHref` (an app's own settings, `,` as its shortcut). Its
        `AppsMenu` lists the hub's entries first – Roedy Hub, Account (round,
        as the avatar), Administration for administrators –, a line, then the
        apps; the open entry is marked and only closes the menu; ↑/↓ move by
        rows across the line. `AccountMenu`: "Manage account" to Account's
-       overview, Administration for administrators, no "Settings" row (on
+       Profile, Administration for administrators, no "Settings" row (on
        the phone either). The web app: Account's plate, its item and
-       "Manage account" lead to `/settings` (on the desktop still on to
-       Profile until 16.1), Administration to `/admin/users`; no ","
-       shortcut; "Access denied" keeps the brand. `<roedy-app-switcher>`
+       "Manage account" lead to Profile (`/settings/profile`; the Overview
+       they were to open is struck, 16.1), Administration to `/admin/users`;
+       no "," shortcut ("/" and "[" stay); "Access denied" keeps the brand.
+       `<roedy-app-switcher>`
        shows the same order: the hub's icon (`/branding/app-icon-192.png`)
        and name, Account with the user's picture or initials on the avatar's
        colour (`user` of `GET /api/v1/session`), the shield, a line, the
@@ -2502,6 +2854,12 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        "Account › Security"; the canvas took over the last two. Left out:
        the route stays `/settings` (renaming it to `/account` is a PR of its
        own, only on request); Roedy Webmail follows in its own repository.
+       Different from the canvas since 2026-12-10, changed there after this
+       item, not part of it and not yet in the plan: the home page's brand
+       "Roedy Home" in place of the organization's name, the entries' short
+       names in the apps menu and the switcher (Home, Account, Admin, in
+       German too), Account's tile in the shape of the others, Admin's
+       shield on lavender and only the open entry tilted.
     2. [ ] **The account menu in the frame** – `<roedy-account-menu>` in
        `GET /api/v1/frame.js` (contract § 5.5), decided on 2026-12-09 so that
        every app offers appearance and language the same way: the avatar
@@ -2533,19 +2891,20 @@ row is one session per track. Within a track the order may change where the
 | 6 | 15.5 Apps | 18.2 Offline page |
 | 7 | 15.6 An app's page | 16.5 Access tokens (server) |
 | 8 | 15.7 Organization | 16.7 Download your data (server) |
-| 9 | 15.8 Branding | 16.1 Overview |
-| 10 | 15.9 Banner | 16.2 Appearance |
-| 11 | 15.10 Email | 16.3 Language & region |
-| 12 | 15.11 Maintenance | 16.4 General |
-| 13 | 15.12 Updates | 16.6 Access tokens (web) |
-| 14 | 15.13 Audit log | 16.8 Download your data (web) |
-| 15 | 19.1 Home page | 17.3 Sign-in and password reset |
-| 16 | 21.2 The account menu in the frame | 17.4 Setup and invitation |
+| 9 | 15.8 Branding | 16.2 Appearance |
+| 10 | 15.9 Banner | 16.3 Language & region |
+| 11 | 15.10 Email | 16.4 General |
+| 12 | 15.11 Maintenance | 16.6 Access tokens (web) |
+| 13 | 15.12 Updates | 16.8 Download your data (web) |
+| 14 | 15.13 Audit log | 17.3 Sign-in and password reset |
+| 15 | 19.1 Home page | 17.4 Setup, 17.5 Invitation |
+| 16 | 21.2 The account menu in the frame | – |
 | 17 | 20.1 Clean-up | – |
 
-The two layout changes of track B (16.1, and 18.1 where the hub's
-maintenance page sits in the layout) start only after 15.1 is merged, and
-14.4 only after 15.3; the table respects both.
+16.1 Overview is struck (2026-12-10). The two layout changes of track B
+(16.2's "No connection", and 18.1 where the hub's maintenance page sits in
+the layout) start only after 15.1 is merged, and 14.4 only after 15.3; the
+table respects both.
 
 ### 10.6 Not part of the alignment
 

@@ -67,11 +67,11 @@ export interface HeaderValues {
   avatarSoftFg?: string | undefined;
   /**
    * The hub's entry that is open, on the desktop at the start of the header: the brand (`home`, the default),
-   * Account's plate (the user's picture or initials on the avatar's colour) or Administration's (the shield on
-   * lavender), each with its name; the apps menu marks it.
+   * Account's plate (the user's picture or initials on the avatar's colour) with "Roedy Account" or Administration's
+   * (the shield on lavender) with "Roedy Admin"; the apps menu marks it.
    */
   entry?: HubEntryKey;
-  /** Where Account leads (its overview): its plate and its item in the apps menu. */
+  /** Where Account leads (its first page, Profile): its plate and its item in the apps menu. */
   accountHref: string;
   /** Where Administration leads (its first page); `null` without administrator rights, which leaves it out. */
   adminHref: string | null;
@@ -85,6 +85,12 @@ export interface HeaderValues {
   appsOpen?: boolean;
   /** The user's apps in the apps menu. */
   apps?: AppsMenuItem[];
+  /**
+   * Desktop, a frame with a sidebar (`toggleSidebar`): whether it shows whole – ≡'s `aria-expanded` and its name,
+   * "Collapse sidebar" or "Expand sidebar" – and the id of the sidebar (`aria-controls`).
+   */
+  sidebarExpanded?: boolean | undefined;
+  sidebarId?: string | undefined;
 }
 
 /**
@@ -107,9 +113,9 @@ export interface AppsMenuItem {
 export interface HeaderActions {
   /** The brand and the apps menu's first item: to the home page. */
   goHome?: () => void;
-  /** Account's plate and item: to its overview. */
+  /** Account's plate and item, clicked plainly: the app's own way to `accountHref`. */
   openAccount?: () => void;
-  /** Administration's plate and item: to its first page. */
+  /** Administration's plate and item, clicked plainly: the app's own way to `adminHref`. */
   openAdmin?: () => void;
   /** The gear (`settingsHref`). */
   openSettingsBtn?: () => void;
@@ -119,6 +125,8 @@ export interface HeaderActions {
   openAccountSheet?: () => void;
   /** Desktop: the apps menu below its button. */
   toggleApps?: () => void;
+  /** Desktop: ≡ before the brand folds the frame's sidebar or lays it over the page ("[" does the same). */
+  toggleSidebar?: (() => void) | undefined;
 }
 
 // --- Settings navigation ---
@@ -191,7 +199,7 @@ export interface AccountMenuValues {
   modeSeg: ModeSegment[];
   /** Languages like on the page Account › Language. */
   langSeg: LangSegment[];
-  /** "Manage account": Account's overview, and the app's navigation to it. */
+  /** "Manage account": Account's first page (Profile), and the app's navigation to it. */
   accountHref: string;
   openAccountSettings: () => void;
   /** "Administration" (only for administrators): its first page, and the app's navigation to it. */

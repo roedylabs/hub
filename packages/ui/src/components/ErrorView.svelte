@@ -1,26 +1,44 @@
 <!--
-  Error page: 404, 403, 500, the gateway's 502, 503 and 504, and offline from
-  `ERRS` with kicker, tile, title and text. With "Try again" (500, 502, 503,
-  504, offline: spins and shows "Loading", then `retry`, by default a reload)
-  and "Go to overview", otherwise "Go to overview" and "Back". Plus "Contact
-  support" when the organization provides an address. Desktop and mobile are
-  one component (`ui.isMobile`).
+  Error page in the look of the sign-in (canvas "Error pages", boards
+  `fehler-nicht-gefunden` and `fehler-gateway`): 404, 403, 500, the gateway's
+  502, 503 and 504, maintenance and offline from `ERRS`. Desktop: the
+  sign-in's card in the middle of the empty canvas with the deck tilted behind
+  it, its top row with the brand and the error's kicker. Under it the tile
+  (the error's icon, tilted like the logo: rose for what went wrong, the
+  accent for what is on purpose; a waiting one bobs gently), the heading, the
+  text and the administrators' note (maintenance mode); the main action as a
+  pill – "Try again" (500, 502, 503, 504, maintenance, offline: spins and
+  shows "Loading", then `retry`, by default a reload, which keeps it until
+  the new page is there), otherwise "Go to overview" – and a second one as
+  a quiet link: "Go to overview" (or "Sign out") beside "Try again",
+  otherwise "Back". "Contact support" only with the organization's address;
+  the organization's links in the footer under the card. Mobile
+  (`ui.isMobile`): brand and kicker in a bar on top, the card as the panel,
+  the main action in a bar at the bottom. No buttons for language and theme,
+  no notice bar. The heading gets the focus on entering; crossing the phone's
+  width keeps it where it was (the heading, an action, the support link).
 
-  "Go to overview" leads to the home page, the layout sends guests from there
-  to the sign-in; "Back" goes to the previous page, without one home.
+  Inside a layout's `main` (the settings' frame: "Access denied") only the
+  card's content, centred, the kicker above the tile: the frame has its own
+  brand and bars.
 
-  With `note`, a notice of the administrators below the text (maintenance
-  mode); with `signOut`, "Sign out" in place of "Go to overview" (the
-  maintenance page of a signed-in account: the overview is that page).
+  "Go to overview" leads to the home page with a full page load (the address
+  may be an app's behind the gateway), the layout sends guests from there to
+  the sign-in; "Back" goes to the previous page, without one home.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/ErrorView.svelte`)
-  without the developer log and "Copy details".
+  without the developer log and "Copy details"; the look is the hub's
+  sign-in's.
 -->
 <script lang="ts">
+  import { onMount, untrack } from 'svelte';
   import { scrollbar } from '../actions/scrollbar.ts';
   import Icon from './Icon.svelte';
-  import { ERRS, type ErrorCode } from '../errors.ts';
+  import Logo from './Logo.svelte';
+  import { ERRS, type ErrorCode, type ErrorPage } from '../errors.ts';
+  import type { IconName } from '../icons.ts';
   import { rootTag } from '../landmark.ts';
+  import type { LogoValues } from '../logo.ts';
   import { texts } from '../i18n.ts';
   import { ui } from '../state/ui.svelte.ts';
 
@@ -28,33 +46,50 @@
     en: {
       back: 'Back',
       doc_title: ({ title, app }: { title: string; app: string }) => `${title} – ${app}`,
+      help: 'Help',
       home: 'Go to overview',
+      imprint: 'Legal notice',
       mail_subject: ({ kicker, app }: { kicker: string; app: string }) => `${kicker} in ${app}`,
+      privacy: 'Privacy',
       retry: 'Try again',
       retrying: 'Loading',
       sign_out: 'Sign out',
       support: 'Contact support',
       support_question: 'Still having trouble?',
+      terms: 'Terms of use',
     },
     de: {
       back: 'Zurück',
       doc_title: ({ title, app }) => `${title} – ${app}`,
+      help: 'Hilfe',
       home: 'Zur Übersicht',
+      imprint: 'Impressum',
       mail_subject: ({ kicker, app }) => `${kicker} in ${app}`,
+      privacy: 'Datenschutz',
       retry: 'Erneut versuchen',
       retrying: 'Wird geladen',
       sign_out: 'Abmelden',
       support: 'Support kontaktieren',
       support_question: 'Besteht das Problem weiter?',
+      terms: 'Nutzungsbedingungen',
     },
   });
 
   interface Props {
     code: ErrorCode;
-    /** Name of the app (or of the hub) in the document title and the support mail's subject. */
+    /** The brand's name (the organization's or the app's): brand, document title and the support mail's subject. */
     appName: string;
-    /** Address for "Contact support"; without one the link has no recipient. */
+    /** The brand's logo (`mkLogo`); without it the Roedy mark. */
+    logo?: LogoValues | undefined;
+    /** Address for "Contact support"; without one the page does not offer it. */
     support?: string | null;
+    /** The organization's links in the footer (checked addresses); only those given show. */
+    legal?: {
+      help?: string | null;
+      imprint?: string | null;
+      privacy?: string | null;
+      terms?: string | null;
+    } | null;
     /** "Try again": runs until the promise is fulfilled; without it the page reloads. */
     retry?: () => unknown;
     /** A notice of the administrators below the text, such as the maintenance notice. */
@@ -63,21 +98,56 @@
     signOut?: () => unknown;
   }
 
-  let { code, appName, support = null, retry, note = null, signOut }: Props = $props();
+  let {
+    code,
+    appName,
+    logo = { isMark: true },
+    support = null,
+    legal = null,
+    retry,
+    note = null,
+    signOut,
+  }: Props = $props();
 
-  // Main landmark when the layout does not put one around the page.
+  // Main landmark when the layout does not put one around the page; inside one only the card's content.
   const tag = rootTag();
+  const framed = $derived(tag() === 'div');
+  const mobile = $derived(ui.isMobile);
 
   /** Minimum duration of "Loading" (at most 500 ms without animations). */
   const RETRY_MS = 900;
 
   let busy = $state(false);
-  let rot = $state(0);
+  let heading: HTMLElement | undefined = $state();
 
-  const page = $derived(ERRS[code]);
+  const page = $derived<ErrorPage>(ERRS[code]);
   const kicker = $derived(page.kicker());
   const mail = $derived(
     `mailto:${support ?? ''}?subject=${encodeURIComponent(t.mail_subject({ kicker, app: appName }))}`,
+  );
+
+  /** The second action: a quiet link under the main one. */
+  const second = $derived<{ icon: IconName; label: string; run: () => void }>(
+    page.retry
+      ? signOut
+        ? { icon: 'ti-logout', label: t.sign_out(), run: () => void signOut?.() }
+        : { icon: 'ti-home', label: t.home(), run: home }
+      : { icon: 'ti-arrow-left', label: t.back(), run: back },
+  );
+
+  /** The organization's links in the footer: help, legal notice, privacy policy and terms of use, those given. */
+  const links = $derived(
+    (
+      [
+        ['help', t.help()],
+        ['imprint', t.imprint()],
+        ['privacy', t.privacy()],
+        ['terms', t.terms()],
+      ] as const
+    ).flatMap(([key, label]) => {
+      const href = legal?.[key];
+      return href ? [{ href, label }] : [];
+    }),
   );
 
   /** Full page load: the home page may be another app's error page's address too. */
@@ -91,16 +161,60 @@
     else home();
   }
 
+  /** "Loading", then `retry`; without one the page loads again, and "Loading" stays until the new one is there. */
   async function run() {
     if (busy) return;
     busy = true;
-    rot += 720;
     await new Promise((done) => setTimeout(done, ui.motion ? RETRY_MS : Math.min(RETRY_MS, 500)));
+    if (!retry) {
+      location.reload();
+      return;
+    }
     try {
-      await (retry ? retry() : location.reload());
+      await retry();
     } finally {
       busy = false;
     }
+  }
+
+  // The heading gets the focus on entering (desktop without scrolling).
+  onMount(() => heading?.focus(mobile ? undefined : { preventScroll: true }));
+
+  /**
+   * Crossing the phone's width builds the card anew and moves the main action between the card and the bottom bar:
+   * what had the focus there (`data-focus`: the heading, an action, the support link) hands it on to its counterpart.
+   */
+  let root: HTMLElement | undefined = $state();
+  let handOver: { from: Element; key: string } | null = null;
+  $effect.pre(() => {
+    void mobile;
+    // Before the switch, while the element is still there.
+    const from = document.activeElement;
+    const key = from instanceof HTMLElement && untrack(() => root)?.contains(from) ? from.dataset.focus : undefined;
+    handOver = from && key ? { from, key } : null;
+  });
+  $effect(() => {
+    void mobile;
+    // After it, if the element is gone.
+    const pending = handOver;
+    handOver = null;
+    if (!pending || pending.from.isConnected) return;
+    const twin = untrack(() => root)?.querySelector<HTMLElement>(`[data-focus="${pending.key}"]`);
+    twin?.focus();
+  });
+
+  // Hover styles only while a mouse is in use (the last pointer), so a tapped button does not stay lifted.
+  const finePointer = (): 'mouse' | 'touch' => {
+    try {
+      return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'mouse' : 'touch';
+    } catch {
+      return 'mouse';
+    }
+  };
+  let input = $state<'mouse' | 'touch'>(finePointer());
+  function onPointer(e: PointerEvent) {
+    const kind = e.pointerType === 'mouse' ? 'mouse' : 'touch';
+    if (kind !== input) input = kind;
   }
 </script>
 
@@ -108,150 +222,388 @@
   <title>{t.doc_title({ title: page.title(), app: appName })}</title>
 </svelte:head>
 
-<svelte:element
-  this={tag()}
-  class="error no-scrollbar"
-  class:mobile={ui.isMobile}
-  class:framed={tag() === 'div'}
-  {@attach scrollbar}
->
-  <!-- Centered with `margin: auto`, so that content that is too tall is not cut off at the top -->
-  <div class="inner">
-    <span class="kicker">{kicker}</span>
-    <span class="tile"><Icon name={page.icon} /></span>
-    <h1>{page.title()}</h1>
+<svelte:window onpointerdown={onPointer} onpointerover={onPointer} />
+
+{#snippet brand(top: boolean)}
+  <div class="brand" class:top>
+    <span class="logo"><Logo {logo} /></span>
+    <span class="name">{appName}</span>
+  </div>
+{/snippet}
+
+{#snippet chip(top: boolean)}
+  <span class="kicker" class:top>{kicker}</span>
+{/snippet}
+
+<!-- The main action: in the card, or in the phone's bottom bar (`bar`) -->
+{#snippet primary(bar: boolean)}
+  {#if page.retry}
+    <button
+      type="button"
+      class="pill"
+      class:bar
+      data-focus="primary"
+      aria-disabled={busy ? 'true' : 'false'}
+      aria-busy={busy ? 'true' : 'false'}
+      onclick={() => void run()}
+    >
+      {#if busy}
+        <span class="spin"><Icon name="ti-loader-2" /></span><span class="ell">{t.retrying()}</span>
+      {:else}
+        <span class="ell">{t.retry()}</span><span class="bi"><Icon name="ti-refresh" /></span>
+      {/if}
+    </button>
+  {:else}
+    <button type="button" class="pill" class:bar data-focus="primary" onclick={home}>
+      <span class="ell">{t.home()}</span><span class="bi"><Icon name="ti-home" /></span>
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet body()}
+  <div class="body">
+    {#if framed}{@render chip(false)}{/if}
+    <div class="hero">
+      <span class="float" class:on={page.float}>
+        <span class="tile" class:acc={page.tone === 'acc'} aria-hidden="true"><Icon name={page.icon} /></span>
+      </span>
+    </div>
+    <h1 tabindex="-1" bind:this={heading} data-focus="heading">{page.title()}</h1>
     <p class="text">{page.text()}</p>
     {#if note}<p class="note">{note}</p>{/if}
-    <div class="actions">
-      {#if page.retry}
-        <button
-          type="button"
-          class="primary"
-          aria-disabled={busy ? 'true' : 'false'}
-          style:cursor={busy ? 'progress' : 'pointer'}
-          onclick={() => void run()}
-        >
-          <span class="spin" style:transform="rotate({rot}deg)">
-            <Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} />
-          </span>{busy ? t.retrying() : t.retry()}
-        </button>
-        {#if signOut}
-          <button type="button" class="secondary" onclick={() => void signOut()}>{t.sign_out()}</button>
-        {:else}
-          <button type="button" class="secondary" onclick={home}>{t.home()}</button>
-        {/if}
-      {:else}
-        <button type="button" class="primary lift" onclick={home}>
-          <span class="bi"><Icon name="ti-home" /></span>{t.home()}
-        </button>
-        <button type="button" class="secondary" onclick={back}>{t.back()}</button>
-      {/if}
+    {#if framed || !mobile}<div class="actions">{@render primary(false)}</div>{/if}
+    <div class="second">
+      <button type="button" class="link" data-focus="second" onclick={second.run}>
+        <span class="bi"><Icon name={second.icon} /></span><span>{second.label}</span>
+      </button>
     </div>
     {#if support}
       <p class="support">
         {t.support_question()}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- mailto: to the organization -->
-        <a href={mail}>{t.support()}</a>
+        <a href={mail} data-focus="support">{t.support()}</a>
       </p>
     {/if}
   </div>
-</svelte:element>
+{/snippet}
+
+{#if framed}
+  <div class="error framed" class:mobile data-input={input} bind:this={root}>
+    <div class="inner">{@render body()}</div>
+  </div>
+{:else}
+  <div
+    class="error page"
+    class:mobile
+    class:no-scrollbar={!mobile}
+    data-input={input}
+    bind:this={root}
+    {@attach !mobile && scrollbar}
+  >
+    {#if mobile}
+      <header class="topbar">{@render brand(true)}{@render chip(true)}</header>
+    {/if}
+    <main>
+      {#if mobile}
+        <div class="card">{@render body()}</div>
+      {:else}
+        <!-- The deck: a card in the accent's soft tone tilted behind the card, as large as it; it swings in once -->
+        <div class="deck-wrap">
+          <div class="deck" aria-hidden="true"></div>
+          <div class="card">
+            <div class="brand-row">{@render brand(false)}{@render chip(false)}</div>
+            {@render body()}
+          </div>
+        </div>
+      {/if}
+    </main>
+    {#if links.length}
+      <footer>
+        {#each links as link (link.label)}
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the organization's own pages -->
+          <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>
+        {/each}
+      </footer>
+    {/if}
+    {#if mobile}<div class="bottom">{@render primary(true)}</div>{/if}
+  </div>
+{/if}
 
 <style>
-  .error {
-    flex: 1;
-    min-height: 100dvh;
+  /* The page: as high as the window inside its insets; on the desktop it scrolls as a whole, on the phone the card */
+  .page {
+    position: relative;
+    height: calc(100dvh - var(--sat, 0px) - var(--sab, 0px));
+    min-width: 320px;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
     overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    padding: 48px 32px;
-    text-align: center;
+    background: var(--cnv);
+    color: var(--fg);
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+    transition:
+      background-color 300ms,
+      color 300ms;
   }
 
-  .inner {
-    margin: auto;
-    width: 100%;
+  .page.mobile {
+    overflow: hidden;
+  }
+
+  /* Touch: no tap highlight box (the pressed state replaces it), no double-tap zoom delay, no callout on long press */
+  .error,
+  .error :global(*) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .error :global(:is(a, button)) {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+
+  /* Mobile: brand and kicker in a bar on top */
+  .topbar {
+    flex-shrink: 0;
+    min-height: 64px;
     display: flex;
-    flex-direction: column;
     align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 16px 0 10px;
   }
 
-  .error.mobile {
-    padding: 28px 22px;
+  .brand {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 11px;
   }
 
-  /* Inside the shell's card or panel ("Access denied"): as tall as the card, not the window */
-  .error.framed {
-    min-height: 0;
+  .brand.top {
+    gap: 12px;
+    padding-left: 6px;
   }
 
+  .logo {
+    overflow: hidden;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: 13px;
+    background: var(--logo-bg, var(--acc));
+    color: var(--logo-ink, var(--accink));
+    display: grid;
+    place-items: center;
+    box-shadow: var(--sh-edge), var(--sh1);
+    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
+    transition: background-color 300ms;
+  }
+
+  .brand.top .logo {
+    width: 40px;
+    height: 40px;
+    border-radius: 14px;
+  }
+
+  .name {
+    min-width: 0;
+    font-family: var(--font-serif);
+    font-size: 20px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand.top .name {
+    font-size: 21px;
+  }
+
+  /* The error's kicker where the sign-in's card has its step bars */
   .kicker {
+    flex-shrink: 0;
+    align-self: flex-start;
     height: 30px;
     padding: 0 13px;
     border-radius: 9999px;
     background: var(--surface2);
     display: grid;
     place-items: center;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 12.5px;
     font-weight: 700;
+    line-height: 1;
     color: var(--mfg);
+    white-space: nowrap;
+    transition: background-color 300ms;
   }
 
-  .tile {
+  .brand-row .kicker,
+  .kicker.top {
+    align-self: center;
+  }
+
+  .kicker.top {
+    background: var(--surface);
+  }
+
+  main {
+    flex: 1 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 48px 24px;
+  }
+
+  .mobile main {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+    padding: 0 10px;
+  }
+
+  /* The deck and the card in one box as wide as the card: the deck takes the card's size */
+  .deck-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 452px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .deck {
+    position: absolute;
+    inset: 0;
+    border-radius: 34px;
+    background: color-mix(in oklab, var(--acc) 30%, var(--surface));
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh2);
+    transform: rotate(3.5deg) translate(10px, 6px);
+    animation: evDeck 700ms cubic-bezier(0.2, 1.2, 0.3, 1);
+    transition: background-color 300ms;
+  }
+
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 30px 36px 36px;
+    border-radius: 34px;
+    background: var(--surface);
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh3);
+    transition:
+      background-color 300ms,
+      box-shadow 300ms;
+  }
+
+  /* The phone: the card is the panel; it scrolls, its content in the middle */
+  .mobile .card {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    justify-content: safe center;
+    overflow-y: auto;
+    scrollbar-width: none;
+    padding: 26px 22px 24px;
+    border-radius: 30px;
+    box-shadow: none;
+  }
+
+  .mobile .card::-webkit-scrollbar {
+    display: none;
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 40px;
+  }
+
+  .body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    animation: evPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .hero {
+    margin-top: 26px;
+    display: flex;
+  }
+
+  .mobile .card .hero {
+    margin-top: 0;
+  }
+
+  .framed .hero {
     margin-top: 22px;
-    width: 96px;
-    height: 96px;
-    flex-shrink: 0;
-    border-radius: 32px;
-    background: var(--accsoft);
-    color: var(--deep);
+  }
+
+  /* The error's icon, tilted like the logo: rose for what went wrong, the accent for what is on purpose */
+  .tile {
+    width: 56px;
+    height: 56px;
+    border-radius: 19px;
     display: grid;
     place-items: center;
+    background: var(--errsoft);
+    color: var(--errfg);
+    font-size: 27px;
+    box-shadow: var(--sh-edge), var(--sh1);
     transform: rotate(-6deg);
-    box-shadow: var(--sh1);
-    font-size: 46px;
+    transition:
+      background-color 300ms,
+      color 300ms;
   }
 
-  .mobile .tile {
-    width: 84px;
-    height: 84px;
-    border-radius: 28px;
-    font-size: 40px;
+  .tile.acc {
+    background: var(--acc);
+    color: var(--accink);
+  }
+
+  /* A waiting page's tile bobs gently (reduced motion stops it, `@roedy/tokens`) */
+  .float {
+    display: inline-flex;
+  }
+
+  .float.on {
+    animation: evFloat 3.6s ease-in-out infinite;
   }
 
   h1 {
-    margin: 28px 0 0;
+    margin: 20px 0 0;
+    outline: none;
     font-family: var(--font-serif);
     font-weight: 400;
-    font-size: 38px;
-    line-height: 1.15;
+    font-size: 34px;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
     text-wrap: balance;
   }
 
   .mobile h1 {
-    margin-top: 24px;
     font-size: 30px;
   }
 
   .text {
     margin: 10px 0 0;
-    max-width: 440px;
-    font-size: 16px;
-    line-height: 1.55;
+    font-size: 15.5px;
+    line-height: 1.5;
     color: var(--mfg);
     text-wrap: pretty;
   }
 
-  .mobile .text {
-    font-size: 15px;
-  }
-
-  /* The administrators' own words, set apart from the page's text */
+  /* The administrators' own words (maintenance notice and expected end), set apart from the page's text */
   .note {
-    margin: 18px 0 0;
-    max-width: 440px;
-    padding: 14px 18px;
+    margin: 16px 0 0;
+    padding: 14px 16px;
     border-radius: 20px;
     background: var(--surface2);
     font-size: 15px;
@@ -259,90 +611,228 @@
     line-height: 1.5;
     white-space: pre-line;
     text-wrap: pretty;
+    transition: background-color 300ms;
   }
 
   .actions {
-    margin-top: 26px;
+    margin-top: 24px;
     display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
   }
 
   .mobile .actions {
-    margin-top: 24px;
-    width: 100%;
-    max-width: 340px;
-    flex-direction: column;
+    margin-top: 22px;
   }
 
-  button {
-    height: 44px;
+  /* The main action: the accent's pill */
+  .pill {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 54px;
     border-radius: 9999px;
-    white-space: nowrap;
-  }
-
-  .mobile button {
-    height: 48px;
-    font-size: 15px;
-  }
-
-  .primary {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 9px;
-    padding: 0 20px 0 16px;
-    background: var(--ink);
-    color: var(--inkfg);
-    font-size: 14.5px;
+    gap: 10px;
+    padding: 0 20px;
+    background: var(--acc);
+    color: var(--accink);
+    font-size: 16px;
     font-weight: 800;
-    /* fixed value (shadow of the dark button) */
-    box-shadow: 0 10px 24px -10px rgba(43, 34, 28, 0.5);
+    box-shadow: var(--sh-edge), var(--sh1);
+    transition:
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
+      box-shadow 220ms,
+      background-color 300ms,
+      opacity 220ms;
   }
 
-  .primary.lift {
-    gap: 8px;
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
+  .pill.bar {
+    height: 52px;
   }
 
-  .error:not(.mobile) .primary.lift:hover {
+  .pill[aria-busy='true'] {
+    opacity: 0.7;
+    cursor: progress;
+  }
+
+  .pill:not([aria-busy='true']):active {
+    transform: scale(0.98);
+  }
+
+  /* Lifted under a mouse; the lifted button keeps its hit area down to where it was */
+  [data-input='mouse'] .pill:not(.bar, [aria-busy='true']):hover {
     transform: translateY(-2px);
+    box-shadow: var(--sh-edge), var(--sh2);
   }
 
-  .mobile .primary {
-    width: 100%;
+  [data-input='mouse'] .pill:not(.bar, [aria-busy='true']):hover::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 -2px;
+    border-radius: inherit;
   }
 
-  .spin,
   .bi {
     display: grid;
-    font-size: 18px;
+    flex-shrink: 0;
+    font-size: 19px;
+  }
+
+  .ell {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .spin {
-    transition: transform calc(var(--dur, 220ms) * 6.4) cubic-bezier(0.45, 0, 0.2, 1);
+    display: grid;
+    flex-shrink: 0;
+    font-size: 20px;
+    animation: evSpin 800ms linear infinite;
   }
 
-  .secondary {
-    padding: 0 18px;
-    font-size: 14px;
-    font-weight: 700;
-    transition: background-color var(--dur, 220ms);
+  /* The second action: a quiet link in the accent's deep tone */
+  .second {
+    margin-top: 10px;
+    display: flex;
+    justify-content: center;
   }
 
-  .error:not(.mobile) .secondary:hover,
-  .mobile .secondary:active {
+  .link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border-radius: 9999px;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--deep);
+    transition: background-color 220ms;
+  }
+
+  .link .bi {
+    font-size: 17px;
+  }
+
+  [data-input='mouse'] .link:hover,
+  .link:active {
     background: var(--hov);
   }
 
   .support {
-    margin: 22px 0 0;
+    margin: 12px 0 0;
+    text-align: center;
     font-size: 14px;
+    line-height: 1.5;
     color: var(--mfg);
+    text-wrap: balance;
   }
 
   .support a {
+    font-weight: 800;
+    color: var(--deep);
+  }
+
+  /* The organization's links under the card */
+  footer {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 4px;
+    padding: 0 12px 6px;
+    font-size: 13px;
     font-weight: 700;
+    color: var(--mfg);
+  }
+
+  footer a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: 9999px;
+    color: inherit;
+  }
+
+  [data-input='mouse'] :is(footer a, .support a):hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 2px;
+  }
+
+  .support a,
+  footer a {
+    text-decoration: none;
+  }
+
+  /* Mobile: the main action in a bar at the bottom */
+  .bottom {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 10px 16px;
+  }
+
+  /* Inside a layout's panel: the card's content in the middle */
+  .framed {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 48px 24px;
+    font-size: 15px;
+  }
+
+  .framed.mobile {
+    padding: 8px 4px;
+  }
+
+  .inner {
+    width: 100%;
+    max-width: 380px;
+    margin: auto;
+  }
+
+  @keyframes evDeck {
+    from {
+      opacity: 0;
+      transform: rotate(0deg) translate(0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: rotate(3.5deg) translate(10px, 6px);
+    }
+  }
+
+  @keyframes evPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes evFloat {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-9px);
+    }
+  }
+
+  @keyframes evSpin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 </style>

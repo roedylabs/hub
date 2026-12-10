@@ -1,0 +1,62 @@
+// A card without a head: the box alone, named by the page's heading (the users' list), and a banner on its own.
+import { render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
+import { afterEach, describe, expect, it } from 'vitest';
+import { violations } from '../../testing/axe.ts';
+import SettingsCard from './SettingsCard.svelte';
+
+const html = (markup: string) => createRawSnippet(() => ({ render: () => markup }));
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('SettingsCard without a head', () => {
+  it('keeps its head by default, named by its title', () => {
+    const view = render(SettingsCard, { id: 'acc', title: 'Account', isMobile: false, children: html('<p>Rows</p>') });
+    expect(view.getByRole('region', { name: 'Account' })).toHaveClass('card');
+    expect(view.getByRole('heading', { level: 2, name: 'Account' })).toBeInTheDocument();
+  });
+
+  it('drops the head with `labelledby` and is named by the page’s heading', async () => {
+    document.body.insertAdjacentHTML('afterbegin', '<main><h1 id="st-h1">Users</h1></main>');
+    const view = render(SettingsCard, {
+      id: 'people',
+      labelledby: 'st-h1',
+      pad: 'none',
+      isMobile: false,
+      children: html('<ul aria-label="People"><li>Alex</li></ul>'),
+    });
+    const card = view.getByRole('region', { name: 'Users' });
+    expect(card.querySelector('.head')).toBeNull();
+    expect(view.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(card.querySelector('.box')).toHaveStyle({ padding: '0px' });
+    expect(view.getByRole('list', { name: 'People' })).toBeInTheDocument();
+    expect(await violations(view)).toEqual([]);
+  });
+
+  it('shows a banner on its own with `plain`, named by the banner’s title', async () => {
+    for (const isMobile of [false, true]) {
+      const view = render(SettingsCard, {
+        id: 'nomail',
+        plain: true,
+        banner: {
+          tone: 'info',
+          icon: 'ti-mail-off',
+          title: 'No system email',
+          text: 'Invitations are not sent.',
+          actions: html('<button type="button">Set up email</button>'),
+        },
+        isMobile,
+      });
+      const card = view.getByRole('region', { name: 'No system email' });
+      expect(card).toHaveClass('plain');
+      expect(card.querySelector('.head')).toBeNull();
+      expect(card.querySelector('.box')).toHaveStyle({ padding: '0px' });
+      expect(view.getByRole('status')).toHaveTextContent('Invitations are not sent.');
+      expect(view.getByRole('button', { name: 'Set up email' })).toBeInTheDocument();
+      expect(await violations(view)).toEqual([]);
+      view.unmount();
+    }
+  });
+});

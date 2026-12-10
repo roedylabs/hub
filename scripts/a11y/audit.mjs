@@ -1,7 +1,8 @@
 // Accessibility audit and screenshots of the hub's pages: axe-core in a headless
 // Chromium against the Vite dev server, every page state on desktop 1440 × 900
-// and mobile 390 × 844, each in the light and the dark theme. The API is
-// answered with made-up data (`mock` below); nothing reaches a server.
+// and mobile 390 × 844 (or in the views a scenario names: the narrow desktop
+// 820 × 1180, the laptop 1200 × 800), each in the light and the dark theme. The
+// API is answered with made-up data (`mock` below); nothing reaches a server.
 //
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
@@ -40,7 +41,13 @@ fs.mkdirSync(PHOTOS, { recursive: true });
 const VIEWS = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
+  // The narrow desktop (under NARROW, 1000 px: a tablet in portrait), for the scenarios that name it.
+  narrow: { width: 820, height: 1180 },
+  // A laptop (from NARROW to under COLS2, 1440 px): the full sidebar, a settings page's cards in one column.
+  laptop: { width: 1200, height: 800 },
 };
+/** The views a scenario runs in: those it names (`views`), otherwise the desktop and the phone. */
+const viewsOf = (scenario) => scenario.views ?? ['desktop', 'mobile'];
 const THEMES = ['light', 'dark'];
 
 // --- Made-up data (only against the mocked API) ---------------------------
@@ -188,48 +195,146 @@ async function setupStep(page, n) {
   throw new Error(`setup: step ${n} not reached`);
 }
 
-/** A rewritten page with the gateway's error code (`<meta name="roedy-error">`, `#lib/errors.ts`). */
-const gateway = (code) => ({ id: `gateway ${code}`, path: '/mail/', opts: mock(), gateway: code });
+/** An answer that never comes: the step stays busy. */
+const pending = () => new Promise(() => {});
+/** The visible element `selector` (desktop and mobile each have their own primary button). */
+const visible = (page, selector) => page.locator(selector).filter({ visible: true }).first().waitFor();
+/** The authenticator app's name and its code typed in (the sixth digit confirms). */
+async function typeCode(page) {
+  await fill(page, '#su-app', 'iPhone');
+  await fill(page, '#su-otp', '123456');
+}
+
+/** A state of the setup (canvas "Setup"): step `n`, then `act`, with `routes` answering over `setupApi`. */
+const setupState = (id, n, act = async () => {}, routes = {}) => ({
+  id: `setup ${id}`,
+  path: '/setup',
+  opts: mock({ setup: true, routes: { ...setupApi, ...routes } }),
+  prepare: async (page) => {
+    await setupStep(page, n);
+    await act(page);
+  },
+});
 
 const SCENARIOS = [
-  ...[1, 2, 3, 4, 5, 6].map((n) => ({
-    id: `setup step ${n}`,
-    path: '/setup',
-    opts: mock({ setup: true, routes: setupApi }),
-    prepare: (page) => setupStep(page, n),
-  })),
-  {
-    id: 'setup token invalid',
-    path: '/setup',
-    opts: mock({
-      setup: true,
-      routes: { 'POST setup/token': { status: 422, body: { error: 'invalid_token', remaining: 4 } } },
-    }),
-    prepare: async (page) => {
+  ...[1, 2, 3, 4, 5, 6].map((n) => setupState(`step ${n}`, n)),
+  setupState(
+    'token checking',
+    1,
+    async (page) => {
       await fill(page, '#su-token', 'ABCD-EFGH-JKLM');
       await submit(page);
-      await page.locator('#su-token-err').waitFor();
+      await visible(page, 'button[aria-busy="true"]');
     },
-  },
-  {
-    id: 'setup name invalid',
-    path: '/setup',
-    opts: mock({ setup: true, routes: setupApi }),
-    prepare: async (page) => {
-      await setupStep(page, 2);
-      await fill(page, '#su-name', 'Alex (2)');
-      await page.locator('#su-name-err').waitFor();
+    { 'POST setup/token': pending },
+  ),
+  ...[
+    ['token invalid', { status: 422, body: { error: 'invalid_token', remaining: 4 } }],
+    ['token locked', { status: 429, body: { error: 'rate_limited', retry_after: 30 } }],
+    ['token server error', { status: 500, body: { error: 'internal' } }],
+  ].map(([id, answer]) =>
+    setupState(
+      id,
+      1,
+      async (page) => {
+        await fill(page, '#su-token', 'ABCD-EFGH-JKLM');
+        await submit(page);
+        await page.locator('#su-token-err').waitFor();
+      },
+      { 'POST setup/token': answer },
+    ),
+  ),
+  setupState('token accepted', 2, async (page) => {
+    await button(page, 'Back');
+    await page.locator('#su-token-ok').waitFor();
+  }),
+  setupState('name invalid', 2, async (page) => {
+    await fill(page, '#su-name', 'Alex (2)');
+    await page.locator('#su-name-err').waitFor();
+  }),
+  setupState('name at limit', 2, async (page) => {
+    await fill(page, '#su-name', 'a'.repeat(100));
+    await page.locator('#su-name-count.full').waitFor();
+  }),
+  setupState('caps lock', 3, async (page) => {
+    await page.locator('#su-pw').focus();
+    await page.locator('#su-pw').dispatchEvent('keydown', { key: 'A', modifierCapsLock: true });
+    await page.locator('.plain.caps').waitFor();
+  }),
+  setupState(
+    'key loading',
+    4,
+    async (page) => {
+      await page.getByText('Creating the key …').first().waitFor();
     },
-  },
-  {
-    id: 'setup key not created',
-    path: '/setup',
-    opts: mock({ setup: true, routes: { ...setupApi, 'POST setup/totp': { status: 500, body: {} } } }),
-    prepare: async (page) => {
-      await setupStep(page, 4);
+    { 'POST setup/totp': pending },
+  ),
+  setupState(
+    'key not created',
+    4,
+    async (page) => {
       await page.locator('#su-key-alert').waitFor();
     },
-  },
+    { 'POST setup/totp': { status: 500, body: {} } },
+  ),
+  setupState(
+    'code checking',
+    4,
+    async (page) => {
+      await typeCode(page);
+      await visible(page, 'button[aria-busy="true"]');
+    },
+    { 'POST setup/totp/verify': pending },
+  ),
+  ...[
+    ['code invalid', { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
+    ['code locked', { status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
+    ['code server error', { status: 502, body: {} }],
+  ].map(([id, answer]) =>
+    setupState(
+      id,
+      4,
+      async (page) => {
+        await typeCode(page);
+        await page.locator('#su-code-alert').waitFor();
+      },
+      { 'POST setup/totp/verify': answer },
+    ),
+  ),
+  setupState('app name missing', 4, async (page) => {
+    await fill(page, '#su-otp', '123456');
+    await page.locator('#su-app-err').waitFor();
+  }),
+  setupState('app name invalid', 4, async (page) => {
+    await fill(page, '#su-app', 'iPhone (privat)');
+    await page.locator('#su-app-err').waitFor();
+  }),
+  setupState('app name at limit', 4, async (page) => {
+    await fill(page, '#su-app', 'x'.repeat(64));
+    await page.locator('#su-app-count.full').waitFor();
+  }),
+  setupState('codes not confirmed', 5, async (page) => {
+    await submit(page);
+    await page.locator('#su-saved-err').waitFor();
+  }),
+  setupState(
+    'finishing',
+    6,
+    async (page) => {
+      await submit(page);
+      await visible(page, 'button[aria-busy="true"]');
+    },
+    { 'POST setup/complete': pending },
+  ),
+  setupState(
+    'finish error',
+    6,
+    async (page) => {
+      await submit(page);
+      await page.locator('#su-finish-err').waitFor();
+    },
+    { 'POST setup/complete': { status: 500, body: {} } },
+  ),
   {
     id: 'setup no connection',
     path: '/setup',
@@ -356,16 +461,97 @@ const SCENARIOS = [
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },
   ...passwordReset(),
   ...invitation(),
-  { id: 'not found', path: '/does-not-exist/', opts: mock() },
-  gateway('no_app_access'),
-  gateway('app_unreachable'),
-  gateway('app_not_ready'),
-  gateway('app_timeout'),
+  ...errorPages(),
   { id: 'offline', path: '/', opts: { offline: true } },
   // The home page, account and administration: one module per page in `scenarios/`, each a function of the
   // shared helpers.
   ...(await pageScenarios()),
 ];
+
+/**
+ * The error pages (canvas boards `fehler-nicht-gefunden` and `fehler-gateway`), each in English and in German: the
+ * router's 404 and 500 (a page whose module does not load), the gateway's errors on a rewritten page
+ * (`<meta name="roedy-error">`, `#lib/errors.ts`) with maintenance mode's notice, the hub's maintenance page of a
+ * signed-in account without administrator rights, "Access denied" inside the settings' frame (not drawn) and "Try
+ * again" while it runs (500, 502).
+ */
+function errorPages() {
+  const maintenance = {
+    message: { en: 'New hardware for the mail server.', de: 'Neue Hardware für den Mailserver.' },
+    until: '2099-01-01T12:00:00Z',
+    manage: null,
+  };
+  const withMaintenance = { 'GET public/config': { body: { ...CONFIG, maintenance } } };
+  /** A signed-in account without administrator rights. */
+  const member = { ...SESSION, user: { ...USER, role: 'user' }, hub: { ...SESSION.hub, admin: null } };
+  const gateway = (code, extra = {}) => ({
+    id: `gateway ${code}`,
+    path: '/mail/',
+    opts: mock({ routes: code === 'maintenance' ? withMaintenance : {} }),
+    gateway: code,
+    ...extra,
+  });
+  /**
+   * "Try again" spins until the page has loaded again: the reload gets 204, so the browser stays on the page. The
+   * router has dropped the address's trailing slash by then (`/mail/` → `/mail`).
+   */
+  const retrying = (label, at) => async (page) => {
+    const bare = (path) => path.replace(/(.)\/$/, '$1');
+    await page.route(
+      (url) => bare(url.pathname) === bare(at),
+      (req) => req.fulfill({ status: 204 }),
+    );
+    await button(page, label);
+    await page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor();
+  };
+  const states = [
+    { id: 'not found', path: '/does-not-exist/', opts: mock() },
+    {
+      id: 'router error',
+      path: '/',
+      opts: mock(),
+      // The home page's module fails to load: the router shows its error page with 500.
+      before: (page) =>
+        page.route(
+          (url) => url.pathname === '/src/routes/+page.svelte',
+          (req) => req.fulfill({ contentType: 'text/javascript', body: 'throw new Error("audit: page not loaded");' }),
+        ),
+    },
+    gateway('no_app_access'),
+    gateway('origin_mismatch'),
+    gateway('app_unreachable'),
+    gateway('app_not_ready'),
+    gateway('app_disabled'),
+    gateway('maintenance'),
+    gateway('app_timeout'),
+    {
+      id: 'maintenance page',
+      path: '/',
+      opts: mock({ signedIn: true, routes: { ...withMaintenance, 'GET session': { body: member } } }),
+    },
+    // Not drawn: "Access denied" inside the settings' frame, the administration for an account without the rights.
+    {
+      id: 'access denied in the frame',
+      path: '/admin/users',
+      opts: mock({ signedIn: true, routes: { 'GET session': { body: member } } }),
+    },
+  ];
+  const busy = (id) => ({ ...states.find((s) => s.id === id), id: `${id}, trying again`, busy: true });
+  const all = [...states, busy('router error'), busy('gateway app_unreachable')];
+  const english = all.map(({ busy, ...s }) => ({ ...s, ...(busy ? { prepare: retrying('Try again', s.path) } : {}) }));
+  const german = all.map(({ busy, ...s }) => ({
+    ...s,
+    id: `${s.id} (German)`,
+    locale: 'de-DE',
+    // A signed-in account's language is its setting's.
+    opts: {
+      ...s.opts,
+      'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null, accent: null } } },
+    },
+    ...(busy ? { prepare: retrying('Erneut versuchen', s.path) } : {}),
+  }));
+  return [...english, ...german];
+}
 
 /** Scenarios of `scenarios/*.mjs` (sorted by file name); each module's default export returns a list. */
 async function pageScenarios() {
@@ -701,7 +887,7 @@ async function check(browser, scenario, view, theme) {
     viewport: VIEWS[view],
     colorScheme: theme,
     reducedMotion: 'reduce',
-    locale: 'en-US',
+    locale: scenario.locale ?? 'en-US',
     // The zone of the mocked settings: otherwise the web app reports the device's (an unmocked `PUT settings`).
     timezoneId: 'Europe/Berlin',
   });
@@ -709,6 +895,7 @@ async function check(browser, scenario, view, theme) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await route(page, scenario.opts);
+  if (scenario.before) await scenario.before(page);
   // Countdowns (such as "Resend") run on a clock the scenario moves on.
   if (scenario.clock) await page.clock.install();
   if (scenario.gateway) {
@@ -760,7 +947,7 @@ if (!chosen.length) {
   process.exit(2);
 }
 const browser = await chromium.launch();
-const runs = chosen.flatMap((s) => Object.keys(VIEWS).flatMap((view) => THEMES.map((theme) => [s, view, theme])));
+const runs = chosen.flatMap((s) => viewsOf(s).flatMap((view) => THEMES.map((theme) => [s, view, theme])));
 const results = [];
 const queue = [...runs];
 await Promise.all(
@@ -785,7 +972,7 @@ const failed = results.filter((r) => r.violations.length || r.problems.length ||
 const md = [
   '# Accessibility audit of the hub',
   '',
-  `${results.length} states (${SCENARIOS.length} scenarios × desktop/mobile × light/dark), axe tags ${AXE_TAGS.join(', ')}.`,
+  `${results.length} states (${SCENARIOS.length} scenarios × desktop/mobile or their views × light/dark), axe tags ${AXE_TAGS.join(', ')}.`,
   '',
   failed.length ? `**${failed.length} with findings:**` : '**No findings.**',
   '',
