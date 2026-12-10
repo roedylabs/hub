@@ -1,5 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/ErrorView.test.ts`).
 import { fireEvent, render, within } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRAND0 } from '../branding.ts';
 import type { ErrorCode } from '../errors.ts';
@@ -258,6 +259,37 @@ describe('error page', () => {
       expect(nav.reload).toHaveBeenCalledOnce();
     },
   );
+
+  it.each([false, true])('hands the focus on across the phone’s width (phone at first: %s)', (mobile) => {
+    phone(mobile);
+    const view = render(ErrorView, { code: '502', appName: 'Example Org', support: 'support@example.com' });
+    // The heading has it from entering, then each action; the main one moves between the card and the bottom bar.
+    const targets = [
+      () => view.getByRole('heading', { level: 1 }),
+      () => view.getByRole('button', { name: 'Try again' }),
+      () => view.getByRole('button', { name: 'Go to overview' }),
+      () => view.getByRole('link', { name: 'Contact support' }),
+    ];
+    for (const target of targets) {
+      target().focus();
+      for (const now of [!mobile, mobile]) {
+        const before = target();
+        phone(now);
+        flushSync();
+        // Built anew, with the focus.
+        expect(target()).not.toBe(before);
+        expect(target()).toHaveFocus();
+      }
+    }
+  });
+
+  it('takes no focus across the phone’s width that it did not have', () => {
+    render(ErrorView, { code: '502', appName: 'Example Org' });
+    (document.activeElement as HTMLElement).blur();
+    phone(true);
+    flushSync();
+    expect(document.body).toHaveFocus();
+  });
 
   it('runs its own "Try again" and offers it again afterwards', async () => {
     vi.useFakeTimers();

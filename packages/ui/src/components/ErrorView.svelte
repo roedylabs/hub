@@ -15,7 +15,8 @@
   the organization's links in the footer under the card. Mobile
   (`ui.isMobile`): brand and kicker in a bar on top, the card as the panel,
   the main action in a bar at the bottom. No buttons for language and theme,
-  no notice bar. The heading gets the focus on entering.
+  no notice bar. The heading gets the focus on entering; crossing the phone's
+  width keeps it where it was (the heading, an action, the support link).
 
   Inside a layout's `main` (the settings' frame: "Access denied") only the
   card's content, centred, the kicker above the tile: the frame has its own
@@ -30,7 +31,7 @@
   sign-in's.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { scrollbar } from '../actions/scrollbar.ts';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
@@ -179,6 +180,29 @@
   // The heading gets the focus on entering (desktop without scrolling).
   onMount(() => heading?.focus(mobile ? undefined : { preventScroll: true }));
 
+  /**
+   * Crossing the phone's width builds the card anew and moves the main action between the card and the bottom bar:
+   * what had the focus there (`data-focus`: the heading, an action, the support link) hands it on to its counterpart.
+   */
+  let root: HTMLElement | undefined = $state();
+  let handOver: { from: Element; key: string } | null = null;
+  $effect.pre(() => {
+    void mobile;
+    // Before the switch, while the element is still there.
+    const from = document.activeElement;
+    const key = from instanceof HTMLElement && untrack(() => root)?.contains(from) ? from.dataset.focus : undefined;
+    handOver = from && key ? { from, key } : null;
+  });
+  $effect(() => {
+    void mobile;
+    // After it, if the element is gone.
+    const pending = handOver;
+    handOver = null;
+    if (!pending || pending.from.isConnected) return;
+    const twin = untrack(() => root)?.querySelector<HTMLElement>(`[data-focus="${pending.key}"]`);
+    twin?.focus();
+  });
+
   // Hover styles only while a mouse is in use (the last pointer), so a tapped button does not stay lifted.
   const finePointer = (): 'mouse' | 'touch' => {
     try {
@@ -218,6 +242,7 @@
       type="button"
       class="pill"
       class:bar
+      data-focus="primary"
       aria-disabled={busy ? 'true' : 'false'}
       aria-busy={busy ? 'true' : 'false'}
       onclick={() => void run()}
@@ -229,7 +254,7 @@
       {/if}
     </button>
   {:else}
-    <button type="button" class="pill" class:bar onclick={home}>
+    <button type="button" class="pill" class:bar data-focus="primary" onclick={home}>
       <span class="ell">{t.home()}</span><span class="bi"><Icon name="ti-home" /></span>
     </button>
   {/if}
@@ -243,12 +268,12 @@
         <span class="tile" class:acc={page.tone === 'acc'} aria-hidden="true"><Icon name={page.icon} /></span>
       </span>
     </div>
-    <h1 tabindex="-1" bind:this={heading}>{page.title()}</h1>
+    <h1 tabindex="-1" bind:this={heading} data-focus="heading">{page.title()}</h1>
     <p class="text">{page.text()}</p>
     {#if note}<p class="note">{note}</p>{/if}
     {#if framed || !mobile}<div class="actions">{@render primary(false)}</div>{/if}
     <div class="second">
-      <button type="button" class="link" onclick={second.run}>
+      <button type="button" class="link" data-focus="second" onclick={second.run}>
         <span class="bi"><Icon name={second.icon} /></span><span>{second.label}</span>
       </button>
     </div>
@@ -256,18 +281,25 @@
       <p class="support">
         {t.support_question()}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- mailto: to the organization -->
-        <a href={mail}>{t.support()}</a>
+        <a href={mail} data-focus="support">{t.support()}</a>
       </p>
     {/if}
   </div>
 {/snippet}
 
 {#if framed}
-  <div class="error framed" class:mobile data-input={input}>
+  <div class="error framed" class:mobile data-input={input} bind:this={root}>
     <div class="inner">{@render body()}</div>
   </div>
 {:else}
-  <div class="error page" class:mobile class:no-scrollbar={!mobile} data-input={input} {@attach !mobile && scrollbar}>
+  <div
+    class="error page"
+    class:mobile
+    class:no-scrollbar={!mobile}
+    data-input={input}
+    bind:this={root}
+    {@attach !mobile && scrollbar}
+  >
     {#if mobile}
       <header class="topbar">{@render brand(true)}{@render chip(true)}</header>
     {/if}

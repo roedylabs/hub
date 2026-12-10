@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
-import { session } from '#lib/state/session.svelte.ts';
+import { CONFIG_WAIT_MS, session } from '#lib/state/session.svelte.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { resetSignedIn, TEST_CONFIG } from '#lib/test/signed-in.ts';
 import ErrorPage from './+error.svelte';
@@ -9,6 +9,7 @@ import ErrorPage from './+error.svelte';
 vi.mock('$app/state', () => ({ page }));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   resetSignedIn();
   document.head.querySelector('meta[name="roedy-error"]')?.remove();
 });
@@ -109,6 +110,30 @@ describe('error page of the gateway', () => {
     gateway('app_unreachable');
     page.status = 404;
     const view = render(ErrorPage);
+    expect(await view.findByRole('heading', { level: 1, name: 'App not reachable' })).toBeInTheDocument();
+    expectHub();
+  });
+
+  it('shows the hub’s own brand when the configuration stalls past its deadline', async () => {
+    // The configuration hangs until its deadline ends it.
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.stubGlobal(
+      'fetch',
+      (_: string, init: RequestInit = {}) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation timed out.', 'TimeoutError')),
+          ),
+        ),
+    );
+    gateway('app_unreachable');
+    page.status = 404;
+    const view = render(ErrorPage);
+    await Promise.resolve();
+    expect(timeout).toHaveBeenCalledWith(CONFIG_WAIT_MS);
+    expect(view.queryByRole('heading')).toBeNull();
+    deadline.abort();
     expect(await view.findByRole('heading', { level: 1, name: 'App not reachable' })).toBeInTheDocument();
     expectHub();
   });

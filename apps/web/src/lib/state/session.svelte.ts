@@ -76,6 +76,9 @@ export function initialsOf(name: string): string {
 /** `BroadcastChannel` between the tabs: sign-in and sign-out. */
 export const TAB_CHANNEL = 'roedy.hub.session';
 
+/** Longest wait of the gateway's error page for the configuration (`loadConfig`); then it shows the hub's own brand. */
+export const CONFIG_WAIT_MS = 5_000;
+
 export type SessionStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export class Session {
@@ -163,12 +166,14 @@ export class Session {
   /**
    * Loads the public configuration alone, for the gateway's error page, which shows without the session (the layout
    * loads nothing there): the organization's brand, links and support address, the maintenance notice. One that is
-   * there already stays; without an answer the page keeps the hub's own brand.
+   * there already stays; without an answer within `CONFIG_WAIT_MS` the page keeps the hub's own brand.
    */
   async loadConfig(): Promise<void> {
     if (this.config) return;
     try {
-      const config = await api<PublicConfig>('GET', 'public/config');
+      const config = await api<PublicConfig>('GET', 'public/config', undefined, {
+        signal: AbortSignal.timeout(CONFIG_WAIT_MS),
+      });
       this.config ??= config;
     } catch {
       // The page shows without it.

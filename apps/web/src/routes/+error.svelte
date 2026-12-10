@@ -8,7 +8,8 @@
   `GET public/config`, which the layout loads for the router's errors and the
   page itself for the gateway's (the layout loads nothing there, not even the
   session). The card shows once the configuration is there or could not be
-  loaded, so that the brand does not change under the eyes.
+  loaded, so that the brand does not change under the eyes; the gateway's
+  waits for it five seconds at most (`CONFIG_WAIT_MS`).
 -->
 <script lang="ts">
   import { untrack } from 'svelte';

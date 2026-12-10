@@ -2433,25 +2433,27 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        subject; the organization's help, legal notice, privacy policy and
        terms of use, those set, in the footer, each in a new tab. On the phone
        (`ui.isMobile`) brand and kicker in the bar on top, the card as the
-       panel and the main action in the bar at the bottom. No buttons for
-       language and theme, no notice bar. Question 24: the hub's error page
-       loads the public configuration for a gateway's error
-       (`session.loadConfig`, the session still not) and waits for the
-       layout's session for the router's, so that the brand does not change
-       under the eyes; without an answer the hub's own brand, without "Contact
-       support" and links. The session's failure page and the hub's
-       maintenance page pass brand, support and links too, and `legalLinksOf`
-       gives help and terms of use as well. The icons are the boards' "App:"
-       ones (`ti-plug-off`, `ti-clock-exclamation`). Not drawn, kept in the
-       new look: "Access denied" inside the settings' frame (only the card's
-       content, in the middle on the desktop, the kicker above the tile, both
-       actions in the panel on the phone too), the session's failure page
-       ("Something went wrong" with the layout's "Try again") and "No
-       connection" (`offline`, until 18.2 draws its own page). The Chromium
-       audit's error scenarios cover every state of both boards and "Access
-       denied" inside the settings' frame, each in English and in German,
-       "Trying again" of 500 and 502 included (the router's 500 by a page
-       whose module does not load).
+       panel and the main action in the bar at the bottom; crossing its width
+       keeps the focus where it was (the heading, an action, the support
+       link). No buttons for language and theme, no notice bar. Question 24:
+       the hub's error page loads the public configuration for a gateway's
+       error (`session.loadConfig`, the session still not; five seconds at
+       most, `CONFIG_WAIT_MS`) and waits for the layout's session for the
+       router's, so that the brand does not change under the eyes; without an
+       answer the hub's own brand, without "Contact support" and links. The
+       session's failure page and the hub's maintenance page pass brand,
+       support and links too, and `legalLinksOf` gives help and terms of use
+       as well. The icons are the boards' "App:" ones (`ti-plug-off`,
+       `ti-clock-exclamation`). Not drawn, kept in the new look: "Access
+       denied" inside the settings' frame (only the card's content, in the
+       middle on the desktop, the kicker above the tile, both actions in the
+       panel on the phone too), the session's failure page ("Something went
+       wrong" with the layout's "Try again") and "No connection" (`offline`,
+       until 18.2 draws its own page). The Chromium audit's error scenarios
+       cover every state of both boards and "Access denied" inside the
+       settings' frame, each in English and in German, "Trying again" of 500
+       and 502 included (the router's 500 by a page whose module does not
+       load).
     2. [ ] **Offline page** – `fehler-offline` ("Waiting", "Checking"): the
        kicker "Offline", the scene (device, broken line, server), the
        status with a bar that counts down; it waits 5, 10, 20 and from then
