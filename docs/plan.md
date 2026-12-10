@@ -251,22 +251,38 @@ confirmed with `invites/:token/totp/verify`; recovery codes; review with
 "Activate account", which creates the account with `invites/:token/accept`; no
 done screen; where the organization's requirement does not cover the invited
 role, step 4 offers "Set up later", which leaves out steps 4 and 5, and the
-review says "Later under Settings › Security") and, on the sign-in's frame,
+review says "Later under Account › Security") and, on the sign-in's frame,
 "Invitation expired" / "Request sent", "Invitation invalid" and "Invitation not
-loaded". The home page follows the canvas page "Startseite": the shell's
-header for every signed-in page – brand, the search across apps in the middle,
-the toolbar in one pill (the frame's bell, administration, settings, the apps
-menu with Roedy Hub first) and the avatar with its online dot and the account
-menu (appearance and language as segments); on the phone brand, bell and avatar
-and a tab bar (Home, Search, More) on the home page –, then the greeting, the
-pairing hint for administrators and the apps as tiles (a grid; two columns on
-the phone), shimmering placeholders, the load and empty cards and "No
-connection". The settings follow the canvas page "Settings › Account": one
-frame for every setting (`@roedy/ui`'s `Settings*` components: on the desktop
-the header, a sidebar with the groups Account and Display & language, the
-page in a panel with its cards in two columns; on the phone a
-bar with Back and the title over the list of settings – the account on top,
-each setting with what is set, the hub's version – or the page); Profile
+loaded". Account and Administration are entries of the hub, as Mail, Calendar
+and Contacts are entries of the webmail (decided on 2026-12-09): the hub's
+entries are Roedy Hub (the home page), Account (`/settings`) and, for
+administrators, Administration (`/admin`), and the gear of a header always
+opens the settings of the app that is open – the hub's pages have none. The
+home page follows the canvas page "Startseite": the shell's header for every
+signed-in page – on the desktop the entry that is open at its start (the
+brand on the home page; on Account's pages its plate, the user's picture or
+initials on the avatar's colour, tilted, with "Account"; on the
+administration's the shield on lavender with "Administration"), the search
+across apps in the middle, the toolbar in one pill (the frame's bell and the
+apps menu: the hub's entries – Roedy Hub, Account round as the avatar,
+Administration for administrators –, a line, then the apps, the open entry
+marked; no shield, no gear and no "," shortcut) and the avatar with its
+online dot and the account menu ("Manage account" to Account's overview,
+Administration for administrators, appearance and language as segments,
+sign-out; on the phone without a row of its own for the settings); on the
+phone brand, bell and avatar and a tab bar (Home, Search, More) on the home
+page –, then the greeting, the pairing hint for administrators and the apps
+as tiles (a grid; two columns on the phone), shimmering placeholders, the
+load and empty cards and "No connection". The frame's app switcher
+(`<roedy-app-switcher>`) shows the apps menu in every app in the same order.
+Account follows the canvas page "Account": one frame for every page of it
+(`@roedy/ui`'s `Settings*` components: on the desktop the header, a sidebar
+"Account" with the groups Personal and Display & language, the page in a
+panel with its cards in two columns, the document's title "{page} · Account ·
+{hub}"; on the phone a bar with Back and the title over the list of Account –
+the account on top, each page with what is set, the hub's version – or the
+page); the search lists its pages as "Account › …" and the administration's
+as "Administration › …", in the group "Account and administration"; Profile
 (hero with the profile picture or initials on a colour, the details as value
 tiles, access, security, privacy, delete), Security (a verdict banner,
 password, authenticator apps, recovery codes, devices, recent activity), Log
@@ -274,8 +290,8 @@ password, authenticator apps, recovery codes, devices, recent activity), Log
 channels bell, email and push, do not disturb with pause and quiet hours, a
 table per source, the newest notices) and Confirm email (on the sign-in's
 frame). Appearance, Language & region and General keep their current look in
-the new frame until milestone 16. So every guest page, the home page, the
-account's settings and the administration follow the canvas: the
+the new frame until milestone 16. So every guest page, the home page,
+Account and the administration follow the canvas: the
 administration runs in the settings' frame (sidebar "Administration", the
 phone's list of pages, the title bar, the dialogs, "No connection"), and its
 pages keep the content of the current Roedy Mail app inside it until their
@@ -1081,8 +1097,9 @@ The hub keeps:
 
 - **Frame served by the hub (run time):** web components under a versioned
   path of the hub, which every app loads with one script: the app switcher
-  (milestone 7, done), the notification bell (10.1, done) and the
-  notice bar for the banner and maintenance mode (11, done). They always match the
+  (milestone 7, done), the notification bell (10.1, done), the
+  notice bar for the banner and maintenance mode (11, done) and, planned, the
+  account menu (21.2, decided on 2026-12-09). They always match the
   running hub, and apps need no new build when the hub changes them. They read
   the design tokens' custom properties, which reach into the shadow DOM.
 - **Packages (build time),** built and tested in this repository and
@@ -1552,11 +1569,11 @@ merged. Each item is one PR; "API" and "pages" are separate PRs where named.
 ## 10. Alignment with the design canvas (planned on 2026-12-08)
 
 The design canvas "Roedy Hub" (a design artifact with 48 boards on the pages
-Setup, Sign-in, Password reset, Invitation, Home, Settings, Administration
-and Error pages; state of 2026-12-07) is the target, the repository after
-milestone 13 the starting point. Where the two differ, the canvas wins; what
-the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap:
-33 items, each one session with one PR.
+Setup, Sign-in, Password reset, Invitation, Home, Account – "Settings" until
+2026-12-09 –, Administration and Error pages; state of 2026-12-07) is the
+target, the repository after milestone 13 the starting point. Where the two
+differ, the canvas wins; what the canvas leaves open is in § 10.3. Milestones
+14–21 (§ 10.4) close the gap: 35 items, each one session with one PR.
 
 ### 10.1 How an item is worked on
 
@@ -1613,7 +1630,7 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 | Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). | 14.4, 17.3 |
 | Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.4 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
-| Settings (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
+| Account (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
 | Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | Functions and API are nearly complete, and nearly every state has a test, and the settings' frame is around them (15.1) – but every page has the old look inside it. Missing altogether: a person's page (`/admin/users/[id]`; today the row expands), the password link by an administrator (no route), several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
 | Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | `ErrorView` of `@roedy/ui` is a plain centred page; the canvas draws the sign-in's card for every error and its own offline page that retries by itself. | 18 |
 | The canvas' design system snapshot (`ds/roedy`, synced on 2026-11-05) | `@roedy/tokens` differs in `--dim` (both themes) and the dark `--pop`; the snapshot names layout values the package does not have. | 14.1 |
@@ -2171,7 +2188,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
         search or area.". Phone: filters, entries, retention. Main action
         "Export" (what is shown). 4 new texts; question 15.
         *Files:* about 9–12. *Needs:* 15.1.
-16. [ ] **Settings** – canvas page "Settings", one PR each:
+16. [ ] **Account** – canvas page "Account", one PR each:
     1. [ ] **Overview** – `/settings` on the desktop (`konto-uebersicht`:
        "Normal", "Needs attention", "Multi-factor required", "Load error").
        Two by two: the hero (picture or initials, no camera; chips for role,
@@ -2179,12 +2196,14 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        good", or "Needs attention" with its items (multi-factor required and
        missing → Set up; two or fewer recovery codes → New codes; an address
        waiting for confirmation → View; notifications paused or the bell off
-       → View) –, under them the areas "Account" (Profile, Security,
+       → View) –, under them the areas "Personal" (Profile, Security,
        Notifications, Log) and "Display & language" (Appearance, Language &
        region, General), each row a setting with what is set, as a link. The
-       frame: the Overview's row without a label on top of the sidebar; the
-       gear, the "," shortcut and "Settings" of the account menu open the
-       overview, "Manage account" keeps Profile; the phone keeps its list;
+       frame: the Overview's row without a label on top of the sidebar;
+       Account's plate in the header, its item in the apps menu and "Manage
+       account" open the overview – they lead to `/settings` since 21.1, which
+       the desktop sends on to Profile until this item; the hub's pages have
+       no gear and no "," (decided on 2026-12-09); the phone keeps its list;
        the heading takes the focus when a setting opens. "No connection"
        over the settings with their own words, as the `konto-*` boards draw
        it and the administration has it since 15.1 (question 18). Data:
@@ -2234,7 +2253,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        reach, creating with and without an authenticator app, a restore
        from a backup taken before a token was revoked.
        *Files:* about 11–16.
-    6. [ ] **Access tokens** (web) – Settings › Security, the last card on
+    6. [ ] **Access tokens** (web) – Account › Security, the last card on
        the right (`konto-sicherheit`: "New access token"): a tile per token
        (name, created, expires, last used; Revoke confirms inside the tile),
        the tile that adds one (name, current password and – with an
@@ -2251,7 +2270,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        (§ 4).
        *Tests:* the handlers', the expiry, another account's export is not
        reachable. *Files:* about 10–15.
-    8. [ ] **Download your data** (web) – Settings › Profile, the card "Your
+    8. [ ] **Download your data** (web) – Account › Profile, the card "Your
        data" (`konto-profil`: "Export being prepared", "Export ready"),
        always shown (only with a privacy policy today; the policy's row
        stays conditional): request, being prepared with Cancel, ready for
@@ -2447,6 +2466,56 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        end-to-end tests. Last, the canvas is read once more for changes
        since 2026-12-07: what changed becomes new items here.
        *Files:* up to 40. *Needs:* everything above.
+21. [ ] **Account and Administration as entries of the hub** – decided on
+    2026-12-09 in the canvas (page Home, the note "Account and
+    Administration · entries of the hub"; boards `startseite`, `konto-*`,
+    `verwaltung-*`): as Mail, Calendar and Contacts are entries of the
+    webmail, Roedy Hub, Account and Administration are the entries of the
+    hub, and the gear always opens the settings of the app that is open.
+    One PR each:
+    1. [x] **Header, apps menu, account menu and texts** – the hub's header,
+       its apps menu, the frame's app switcher and the account menu in the
+       new order; Account's texts; contract § 5.4 and § 5.5.
+       Done: `@roedy/ui`'s `Header` shows on the desktop the entry that is
+       open (`entry`): the brand, Account's plate (the user's picture or
+       initials on the avatar's soft colour, tilted, with "Account") or
+       Administration's (the shield on lavender, "Administration"); the
+       shield is gone from the toolbar, the gear shows only with
+       `settingsHref` (an app's own settings, `,` as its shortcut). Its
+       `AppsMenu` lists the hub's entries first – Roedy Hub, Account (round,
+       as the avatar), Administration for administrators –, a line, then the
+       apps; the open entry is marked and only closes the menu; ↑/↓ move by
+       rows across the line. `AccountMenu`: "Manage account" to Account's
+       overview, Administration for administrators, no "Settings" row (on
+       the phone either). The web app: Account's plate, its item and
+       "Manage account" lead to `/settings` (on the desktop still on to
+       Profile until 16.1), Administration to `/admin/users`; no ","
+       shortcut; "Access denied" keeps the brand. `<roedy-app-switcher>`
+       shows the same order: the hub's icon (`/branding/app-icon-192.png`)
+       and name, Account with the user's picture or initials on the avatar's
+       colour (`user` of `GET /api/v1/session`), the shield, a line, the
+       apps; a hub's entry is marked by the page's path. Texts: Account's
+       pages are "Account" in the sidebar, the phone's list and the
+       document's title ("{page} · Account · {hub}"), the sidebar's first
+       group "Personal", the search's group "Account and administration",
+       and the invitation's review and the multi-factor reset point to
+       "Account › Security"; the canvas took over the last two. Left out:
+       the route stays `/settings` (renaming it to `/account` is a PR of its
+       own, only on request); Roedy Webmail follows in its own repository.
+    2. [ ] **The account menu in the frame** – `<roedy-account-menu>` in
+       `GET /api/v1/frame.js` (contract § 5.5), decided on 2026-12-09 so that
+       every app offers appearance and language the same way: the avatar
+       (picture or initials on its colour, the online dot) and its menu as in
+       the hub's header – name and address, "Manage account" (`hub.account`),
+       Administration for administrators (`hub.admin`), appearance and
+       language as segments that change the shared settings (`PUT
+       /api/v1/settings`, § 6.1; the app follows them as it does today) and
+       sign-out (`POST /api/v1/auth/logout`, then the hub's sign-in); a sheet
+       on the phone. Plain DOM in a shadow root as the other parts of the
+       frame, keyboard and screen reader as `@roedy/ui`'s `AccountMenu`.
+       *Tests:* the element's (menu, segments, sign-out, signed out, no
+       connection, both languages and themes, axe), the end-to-end test of
+       the example app. *Files:* about 8–12. *Needs:* 21.1.
 
 ### 10.5 Order
 
@@ -2471,7 +2540,7 @@ row is one session per track. Within a track the order may change where the
 | 13 | 15.12 Updates | 16.6 Access tokens (web) |
 | 14 | 15.13 Audit log | 16.8 Download your data (web) |
 | 15 | 19.1 Home page | 17.3 Sign-in and password reset |
-| 16 | – | 17.4 Setup and invitation |
+| 16 | 21.2 The account menu in the frame | 17.4 Setup and invitation |
 | 17 | 20.1 Clean-up | – |
 
 The two layout changes of track B (16.1, and 18.1 where the hub's

@@ -19,6 +19,7 @@ import {
   type Branding,
   type HubPrefs,
 } from '@roedy/ui';
+import { initialsOf } from '#lib/initials.ts';
 import { legalLinksOf } from '#lib/links.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -53,7 +54,7 @@ export interface SessionInfo {
     name: string;
     role: 'admin' | 'user';
     locale: 'en' | 'de';
-    /** Photo and colour of the avatar (Settings › Profile). */
+    /** Photo and colour of the avatar (Account › Profile). */
     avatar: AvatarValues;
   };
   /** The shared settings for the apps; the hub's own pages use `GET settings` (`prefs`). */
@@ -65,13 +66,8 @@ export interface SessionInfo {
 /** The signed-in account as the pages use it. */
 export type Me = SessionInfo['user'];
 
-/** Initials: first and last word. */
-export function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const first = words[0] ?? '?';
-  const last = words.length > 1 ? (words.at(-1) ?? '') : '';
-  return (first.charAt(0) + last.charAt(0)).toUpperCase();
-}
+// Initials: first and last word (`#lib/initials.ts`, which the frame shares).
+export { initialsOf };
 
 /** `BroadcastChannel` between the tabs: sign-in and sign-out. */
 export const TAB_CHANNEL = 'roedy.hub.session';
@@ -101,7 +97,7 @@ export class Session {
   maintenance = $derived(this.config?.maintenance ?? null);
   userName = $derived(this.user?.name ?? '');
   initials = $derived(initialsOf(this.userName));
-  /** The avatar: a photo or the initials on a colour; changed on Settings › Profile (`setAvatar`). */
+  /** The avatar: a photo or the initials on a colour; changed on Account › Profile (`setAvatar`). */
   avatar = $derived<AvatarValues>(this.user?.avatar ?? { photo: null, color: null });
 
   /** Counts `load()`: only the most recent one writes its result (an older one may finish later). */
@@ -169,7 +165,7 @@ export class Session {
     this.#settle(info);
   }
 
-  /** The avatar after a change on Settings › Profile, at once in header, account menu and settings. */
+  /** The avatar after a change on Account › Profile, at once in header, account menu and settings. */
   setAvatar(avatar: AvatarValues): void {
     if (this.user) this.user = { ...this.user, avatar };
   }

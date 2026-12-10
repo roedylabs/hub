@@ -11,7 +11,7 @@
  * ("Welcome to ‹organisation›."). Where the organization does not require
  * multi-factor authentication for the invitation's role (`mfa_required`),
  * step 4 offers "Set up later": the review without steps 4 and 5 ("Not set
- * up", "Later under Settings › Security"), the account without an app. Should
+ * up", "Later under Account › Security"), the account without an app. Should
  * the requirement cover the account by "Activate account" (`totp_required`),
  * step 4 opens again, now without "Set up later".
  *

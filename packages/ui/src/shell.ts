@@ -23,7 +23,7 @@ const t = texts({
 // --- Header ---
 
 /**
- * A user's avatar (Settings › Profile): the photo's address, or the initials
+ * A user's avatar (Account › Profile): the photo's address, or the initials
  * on a colour of the palette (`null`: the accent).
  */
 export interface AvatarValues {
@@ -46,6 +46,12 @@ export function avatarColors(
   };
 }
 
+/**
+ * The hub's entries (decided on 2026-12-09), as Mail, Calendar and Contacts are entries of the webmail: the home
+ * page, Account (the user's settings) and, for administrators, Administration.
+ */
+export type HubEntryKey = 'home' | 'account' | 'admin';
+
 export interface HeaderValues {
   isMobile: boolean;
   /** Tablet (desktop layout on touch): 44 instead of 40 px buttons in the toolbar. */
@@ -59,15 +65,23 @@ export interface HeaderValues {
   avatarPhoto?: string | null | undefined;
   avatarSoft?: string | undefined;
   avatarSoftFg?: string | undefined;
-  /** Offer the administration (only for administrators) and whether it is open. */
-  showAdmin: boolean;
-  adminOn: boolean;
-  /** Settings (`/settings/…`) currently open. */
-  settingsOn: boolean;
-  /** Addresses of the administration and the settings: the toolbar's links. */
-  adminHref: string;
-  settingsHref: string;
-  /** Desktop: the apps menu (Roedy Hub first, then the user's apps) is open. */
+  /**
+   * The hub's entry that is open, on the desktop at the start of the header: the brand (`home`, the default),
+   * Account's plate (the user's picture or initials on the avatar's colour) or Administration's (the shield on
+   * lavender), each with its name; the apps menu marks it.
+   */
+  entry?: HubEntryKey;
+  /** Where Account leads (its overview): its plate and its item in the apps menu. */
+  accountHref: string;
+  /** Where Administration leads (its first page); `null` without administrator rights, which leaves it out. */
+  adminHref: string | null;
+  /**
+   * The gear: the settings of the app that is open, and whether they are open. Without an address there is none – the
+   * hub's own pages have no settings of their own.
+   */
+  settingsHref?: string | undefined;
+  settingsOn?: boolean;
+  /** Desktop: the apps menu (the hub's entries first, a line, then the user's apps) is open. */
   appsOpen?: boolean;
   /** The user's apps in the apps menu. */
   apps?: AppsMenuItem[];
@@ -91,9 +105,13 @@ export interface AppsMenuItem {
 }
 
 export interface HeaderActions {
-  /** The brand: to the home page. */
+  /** The brand and the apps menu's first item: to the home page. */
   goHome?: () => void;
+  /** Account's plate and item: to its overview. */
+  openAccount?: () => void;
+  /** Administration's plate and item: to its first page. */
   openAdmin?: () => void;
+  /** The gear (`settingsHref`). */
   openSettingsBtn?: () => void;
   /** Desktop: the account menu below the avatar. */
   toggleAccount?: () => void;
@@ -171,17 +189,14 @@ export interface AccountMenuValues {
   userName: string;
   userEmail: string;
   modeSeg: ModeSegment[];
-  /** Languages like on the page Settings › Language. */
+  /** Languages like on the page Account › Language. */
   langSeg: LangSegment[];
-  /** "Manage account": its address and the app's navigation to it. */
+  /** "Manage account": Account's overview, and the app's navigation to it. */
   accountHref: string;
   openAccountSettings: () => void;
-  /** "Administration" (only for administrators, on mobile where the header has no shield). */
-  adminHref?: string;
+  /** "Administration" (only for administrators): its first page, and the app's navigation to it. */
+  adminHref?: string | undefined;
   openAdmin?: (() => void) | undefined;
-  /** "Settings" (on mobile, where the header has no gear). */
-  settingsHref?: string;
-  openSettings?: (() => void) | undefined;
   logout: () => void;
 }
 

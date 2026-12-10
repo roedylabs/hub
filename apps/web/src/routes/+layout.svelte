@@ -6,20 +6,25 @@
   (`#lib/routes.ts`). Until the session is there the page stays empty; if it
   cannot be loaded, the error page shows ("offline" or 500) with "Try again".
 
-  Settings (`/settings/…`) and administration (`/admin/…`) share the settings'
-  frame (canvas "Settings › Account" and "Administration"): on the desktop
+  Account (`/settings/…`) and administration (`/admin/…`) share the settings'
+  frame (canvas "Account" and "Administration"): on the desktop
   the header, the area's sidebar and the panel with the page; on the phone a
   bar with Back, the title and the page's main action (`ui.pageAction`) over
   the area's list (on `/settings` and `/admin`) or the page. A sub-page
   (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
   leads there. A page that is not rebuilt on the frame's cards yet keeps its
   old column inside it (`isLegacy`, `#lib/settings-nav.ts`). The home page
-  gets the shell's header (brand, administration, settings, account menu; on
-  mobile brand and avatar) above the page, without sidebar and panel. On the
+  gets the shell's header (brand, bell, apps menu, account menu; on mobile
+  brand, bell and avatar) above the page, without sidebar and panel. Account
+  (`/settings`) and Administration (`/admin`) are entries of the hub (decided
+  on 2026-12-09): their header starts with their plate and name in place of
+  the brand, and no page of the hub has a gear – it opens the settings of the
+  app that is open, and the hub has none of its own. "Manage account", the
+  apps menu and Account's plate lead to `/settings`, its overview. On the
   desktop `/settings` and `/admin` lead on to their first page. A user who is
   no administrator sees "Access denied" in place of an administration page,
-  without the sidebar. Exactly one `main` per route: the shell's, otherwise
-  the page's own (`#lib/landmark.ts`).
+  without the sidebar, under the brand. Exactly one `main` per route: the
+  shell's, otherwise the page's own (`#lib/landmark.ts`).
 
   In the administration "No connection" covers the frame when the browser
   goes offline or a request gets no answer, and tries again by itself
@@ -65,6 +70,7 @@
     gatewayErrorIn,
     Header,
     type HeaderValues,
+    type HubEntryKey,
     network,
     NetworkError,
     PickerList,
@@ -291,7 +297,7 @@
     void reconcile();
   }
 
-  // ---- Settings and administration: the settings' frame (canvas "Settings › Account" and "Administration") ----
+  // ---- Account and administration: the settings' frame (canvas "Account" and "Administration") ----
 
   /** Area of the address (`/settings/…`, `/admin/…`); `null` for the other pages and the guest pages. */
   const section = $derived(sectionOf(path));
@@ -345,6 +351,13 @@
   }
 
   const HOME = resolve('/');
+  /**
+   * Account's overview: "Manage account", its plate and its item in the apps menu (on the desktop it leads on to its
+   * first page until the overview is built, plan 16.1).
+   */
+  const ACCOUNT = resolve(SECTION_HOME.account);
+  /** The administration's first page: its plate, its item in the apps menu and its row in the account menu. */
+  const ADMIN = resolve(FIRST_PAGE.admin);
   /** The page a sub-page belongs to (`/admin/apps/[slug]` → Apps); `null` on a page itself. */
   const parent = $derived(shell && !forbidden ? parentOf(path) : null);
   /** The phone's Back leads home: from the area's list and from "Access denied". */
@@ -468,6 +481,14 @@
   // Only when the layout goes.
   $effect(() => () => net.close());
 
+  /**
+   * The hub's entry that is open: Account on its pages, Administration on its own – for an account without the rights
+   * ("Access denied") the home page's brand.
+   */
+  const entry: HubEntryKey = $derived(
+    section === 'account' ? 'account' : section === 'admin' && !forbidden ? 'admin' : 'home',
+  );
+
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
@@ -479,11 +500,9 @@
     avatarPhoto: session.avatar.photo,
     avatarSoft: avatar.soft,
     avatarSoftFg: avatar.softFg,
-    showAdmin: session.isAdmin,
-    adminOn: section === 'admin',
-    settingsOn: section === 'account',
-    adminHref: resolve(FIRST_PAGE.admin),
-    settingsHref: resolve(FIRST_PAGE.account),
+    entry,
+    accountHref: ACCOUNT,
+    adminHref: session.isAdmin ? ADMIN : null,
     appsOpen: ui.menu === 'apps',
     apps: shownEntries(myApps.apps).map((e) => ({
       key: e.key,
@@ -521,7 +540,10 @@
 
   let searchInput = $state<HTMLInputElement | undefined>();
 
-  /** "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "," the settings. */
+  /**
+   * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen). No "," – it is
+   * the gear's, the settings of the app that is open, and the hub's pages have none.
+   */
   function onShortcut(event: KeyboardEvent) {
     if (!(shell || home) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
@@ -538,9 +560,6 @@
         ui.closeMenu();
         hubSearch.screen = true;
       }
-    } else if (event.key === ',') {
-      event.preventDefault();
-      go(resolve(FIRST_PAGE.account));
     }
   }
 
@@ -565,14 +584,12 @@
         if (prefs.values.mode !== mode) prefs.set({ mode });
       },
     })),
-    // The menu offers the codes only; "System" stays a choice under Settings › Language.
+    // The menu offers the codes only; "System" stays a choice under Account › Language.
     langSeg: langChoices(prefs.values.lang, prefs.browserLang, (patch) => prefs.set(patch)).filter((l) => l.code),
-    accountHref: resolve('/settings/profile'),
-    openAccountSettings: () => go(resolve('/settings/profile')),
-    adminHref: resolve(FIRST_PAGE.admin),
-    openAdmin: ui.isMobile && session.isAdmin ? () => go(resolve(FIRST_PAGE.admin)) : undefined,
-    settingsHref: resolve(FIRST_PAGE.account),
-    openSettings: ui.isMobile ? () => go(resolve(FIRST_PAGE.account)) : undefined,
+    accountHref: ACCOUNT,
+    openAccountSettings: () => go(ACCOUNT),
+    adminHref: session.isAdmin ? ADMIN : undefined,
+    openAdmin: session.isAdmin ? () => go(ADMIN) : undefined,
     logout: () => void logout(),
   });
 
@@ -698,7 +715,7 @@
   </div>
 {:else if shell}
   <!--
-    The settings' frame (canvas "Settings › Account" and "Administration"): on the desktop the header, the area's
+    The settings' frame (canvas "Account" and "Administration"): on the desktop the header, the area's
     sidebar and the panel with the page; on the phone a bar with Back, the title and the page's main action over the
     area's list or the page. One tree for both: the page stays mounted across the breakpoint (unsaved inputs stay).
     "Access denied" comes without the sidebar, Back leads home.
@@ -713,8 +730,8 @@
         tools={bell}
         homeHref={HOME}
         goHome={brandHome}
-        openAdmin={() => go(resolve(FIRST_PAGE.admin))}
-        openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
+        openAccount={() => go(ACCOUNT)}
+        openAdmin={() => go(ADMIN)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
       />
@@ -824,8 +841,8 @@
         tools={bell}
         homeHref={HOME}
         goHome={brandHome}
-        openAdmin={() => go(resolve(FIRST_PAGE.admin))}
-        openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
+        openAccount={() => go(ACCOUNT)}
+        openAdmin={() => go(ADMIN)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
       />

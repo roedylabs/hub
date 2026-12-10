@@ -26,7 +26,7 @@ function values(patch: Partial<AccountMenuValues> = {}): AccountMenuValues {
       { id: 'de', code: 'DE', name: 'Deutsch', label: 'DE Deutsch', on: true, onClick: () => {} },
       { id: 'en', code: 'EN', name: 'English', label: 'EN English', on: false, onClick: () => {} },
     ],
-    accountHref: '/settings/profile',
+    accountHref: '/settings',
     openAccountSettings: () => {},
     logout: () => {},
     ...patch,
@@ -69,40 +69,47 @@ describe('account menu', () => {
         .map((r) => r.getAttribute('aria-label')),
     ).toEqual(['DE Deutsch', 'EN English']);
     expect(getByText('Appearance')).toBeInTheDocument();
-    // "Manage account" is a link the app opens itself; a modifier click is the browser's.
+    // "Manage account" leads to Account's overview, a link the app opens itself; a modifier click is the browser's.
     const manage = getByRole('link', { name: 'Manage account' });
-    expect(manage).toHaveAttribute('href', '/settings/profile');
+    expect(manage).toHaveAttribute('href', '/settings');
     await fireEvent.click(manage, { ctrlKey: true });
     expect(openAccountSettings).not.toHaveBeenCalled();
     await fireEvent.click(manage);
     expect(openAccountSettings).toHaveBeenCalled();
-    // No administration or settings rows on the desktop: the header has them.
+    // Without administrator rights no administration; no settings of the hub's own (the gear is the open app's).
     expect(queryByRole('link', { name: 'Administration' })).toBeNull();
     expect(queryByRole('link', { name: 'Settings' })).toBeNull();
     await fireEvent.click(getByRole('button', { name: 'Sign out' }));
     expect(logout).toHaveBeenCalled();
   });
 
-  it('shows the content without a popover on mobile, with administration and settings first', async () => {
+  it('offers the administration to administrators, after “Manage account”', async () => {
     const openAdmin = vi.fn();
-    const openSettings = vi.fn();
+    const { getAllByRole, getByRole } = render(AccountMenu, values({ adminHref: '/admin/users', openAdmin }));
+    expect(getAllByRole('link').map((l) => l.textContent?.trim())).toEqual(['Manage account', 'Administration']);
+    const admin = getByRole('link', { name: 'Administration' });
+    expect(admin).toHaveAttribute('href', '/admin/users');
+    await fireEvent.click(admin);
+    expect(openAdmin).toHaveBeenCalled();
+  });
+
+  it('shows the content without a popover on mobile, without a row of its own for settings', async () => {
+    const openAdmin = vi.fn();
     const { queryByRole, getByRole, getAllByRole } = render(
       AccountMenu,
-      values({ isMobile: true, adminHref: '/admin/users', openAdmin, settingsHref: '/settings/profile', openSettings }),
+      values({ isMobile: true, adminHref: '/admin/users', openAdmin }),
     );
     expect(queryByRole('group', { name: 'Doe, Jane' })).toBeNull();
     expect(getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     const links = getAllByRole('link').map((l) => l.textContent?.trim());
-    expect(links).toEqual(['Manage account', 'Administration', 'Settings']);
+    expect(links).toEqual(['Manage account', 'Administration']);
     await fireEvent.click(getByRole('link', { name: 'Administration' }));
     expect(openAdmin).toHaveBeenCalled();
-    await fireEvent.click(getByRole('link', { name: 'Settings' }));
-    expect(openSettings).toHaveBeenCalled();
   });
 
   it('leaves the administration out for users', () => {
-    const { queryByRole } = render(AccountMenu, values({ isMobile: true, settingsHref: '/x', openSettings: () => {} }));
+    const { queryByRole } = render(AccountMenu, values({ isMobile: true }));
     expect(queryByRole('link', { name: 'Administration' })).toBeNull();
-    expect(queryByRole('link', { name: 'Settings' })).not.toBeNull();
+    expect(queryByRole('link', { name: 'Settings' })).toBeNull();
   });
 });

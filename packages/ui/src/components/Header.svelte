@@ -1,8 +1,13 @@
 <!--
-  Header of the shell: on the desktop the brand (logo and the hub's name, to
-  the home page), the search in the middle (`search`), the toolbar in one pill
-  (`tools` first – the frame's notification bell –, administration for
-  administrators, settings, the apps menu) and the avatar with its online dot
+  Header of the shell: on the desktop the entry that is open (`entry`; decided
+  on 2026-12-09, Account and Administration are entries of the hub as Mail,
+  Calendar and Contacts are entries of the webmail) – the brand (logo and the
+  hub's name, to the home page), Account's plate (the user's picture or
+  initials on the avatar's colour, to its overview) or Administration's (the
+  shield on lavender, to its first page), each tilted with its name –, the
+  search in the middle (`search`), the toolbar in one pill (`tools` first –
+  the frame's notification bell –, the gear only where the open app has
+  settings (`settingsHref`), the apps menu) and the avatar with its online dot
   and the account menu below it; on mobile the brand, `tools` in a bordered
   circle and the avatar, which opens the account menu as a sheet. Account and
   apps menu come as popovers and follow the disclosure and the menu button
@@ -11,7 +16,7 @@
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`)
   without the sidebar toggle, in the design of the hub's home page (canvas
-  "Startseite").
+  "Startseite") and of its entries (canvas "Account", "Administration").
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -26,11 +31,13 @@
 
   const t = texts({
     en: {
+      account: 'Account',
       admin: 'Administration',
       settings: 'Settings',
       apps: 'Apps',
     },
     de: {
+      account: 'Konto',
       admin: 'Administration',
       settings: 'Einstellungen',
       apps: 'Apps',
@@ -84,40 +91,50 @@
   </button>
 {/snippet}
 
+<!-- The entry that is open: Account's or Administration's plate with its name, a link; otherwise the brand. -->
+{#snippet entry()}
+  {#if props.entry === 'account'}
+    <a class="brand desk" href={props.accountHref} onclick={plainClick(props.openAccount)}>
+      <span class="plate me" style:background={props.avatarSoft} style:color={props.avatarSoftFg}>
+        {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true">
+            {props.initials}
+          </span>{/if}
+      </span>
+      <span class="name">{t.account()}</span>
+    </a>
+  {:else if props.entry === 'admin' && props.adminHref}
+    <a class="brand desk" href={props.adminHref} onclick={plainClick(props.openAdmin)}>
+      <span class="plate admin" aria-hidden="true"><Icon name="ti-shield" /></span>
+      <span class="name">{t.admin()}</span>
+    </a>
+  {:else}
+    {@render brand('desk')}
+  {/if}
+{/snippet}
+
 {#if !props.isMobile}
   <header class="desk" class:tablet={props.isTablet}>
-    <div class="start">{@render brand('desk')}</div>
+    <div class="start">{@render entry()}</div>
 
     {#if props.search}<div class="middle">{@render props.search()}</div>{/if}
 
     <div class="end">
       <div class="tools">
         {@render props.tools?.()}
-        {#if props.showAdmin}
+        {#if props.settingsHref}
           <a
             class="tool"
-            class:on={props.adminOn}
-            href={props.adminHref}
-            onclick={plainClick(props.openAdmin)}
-            aria-label={t.admin()}
-            aria-current={props.adminOn ? 'page' : undefined}
-            use:tooltip={t.admin()}
+            class:on={props.settingsOn}
+            href={props.settingsHref}
+            onclick={plainClick(props.openSettingsBtn)}
+            aria-label={t.settings()}
+            aria-current={props.settingsOn ? 'page' : undefined}
+            aria-keyshortcuts=","
+            use:tooltip={t.settings()}
           >
-            <Icon name="ti-shield" />
+            <Icon name="ti-settings" />
           </a>
         {/if}
-        <a
-          class="tool"
-          class:on={props.settingsOn}
-          href={props.settingsHref}
-          onclick={plainClick(props.openSettingsBtn)}
-          aria-label={t.settings()}
-          aria-current={props.settingsOn ? 'page' : undefined}
-          aria-keyshortcuts=","
-          use:tooltip={t.settings()}
-        >
-          <Icon name="ti-settings" />
-        </a>
         {#if props.apps}
           <div class="anchor" {@attach escapeToTrigger}>
             <button
@@ -140,8 +157,17 @@
                 appName={props.appName}
                 logo={props.logo}
                 apps={props.apps}
+                current={props.entry ?? 'home'}
                 homeHref={props.homeHref ?? '/'}
                 goHome={props.goHome}
+                accountHref={props.accountHref}
+                openAccount={props.openAccount}
+                adminHref={props.adminHref}
+                openAdmin={props.openAdmin}
+                initials={props.initials}
+                avatarPhoto={props.avatarPhoto}
+                avatarSoft={props.avatarSoft}
+                avatarSoftFg={props.avatarSoftFg}
                 close={() => props.toggleApps?.()}
               />
             {/if}
@@ -226,6 +252,8 @@
     display: flex;
     align-items: center;
     min-width: 0;
+    color: inherit;
+    text-decoration: none;
     text-align: left;
   }
 
@@ -245,20 +273,43 @@
     gap: 11px;
   }
 
-  .logo {
+  .logo,
+  .plate {
     overflow: hidden;
     width: 40px;
     height: 40px;
     border-radius: 14px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
     flex-shrink: 0;
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh1);
+  }
+
+  .logo {
+    background: var(--logo-bg, var(--acc));
+    color: var(--logo-ink, var(--accink));
     transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
+  }
+
+  /* The entries' plates, tilted like every plate: Account the user's picture or initials, Administration the shield */
+  .plate {
+    transform: rotate(-4deg);
+    transition: background-color 300ms;
+  }
+
+  .plate.me {
+    background: var(--accsoft);
+    color: var(--deep);
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .plate.admin {
+    background: var(--lavender);
+    color: var(--lavender-ink);
+    font-size: 22px;
   }
 
   .brand.mobile .logo {

@@ -1,22 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { avatarColors } from '@roedy/ui';
 import { violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import {
   APPS_URL,
+  HUB_ICON_URL,
   RoedyAppSwitcher,
   SESSION_URL,
   STALE_MS,
   TAG,
   currentEntry,
+  currentHubEntry,
   parseApps,
   parseLinks,
+  parseSession,
   typeahead,
   vertical,
 } from './app-switcher.ts';
 import { RoedyAppSwitcher as FromFrame } from './frame.ts';
 import { localeOf } from './messages.ts';
-import { CSS } from './styles.ts';
+import { CSS, accountVars } from './styles.ts';
 
 const APPS = {
   apps: [
@@ -76,7 +80,7 @@ const WITH_ENTRIES = {
   ],
 };
 const SESSION = {
-  user: { role: 'admin' },
+  user: { role: 'admin', name: 'Alex Example', avatar: { color: 'sage', photo: null } },
   hub: { name: 'Example Org', home: '/', account: '/settings', admin: '/admin' },
 };
 
@@ -108,6 +112,7 @@ const toggle = (element: RoedyAppSwitcher) => shadow(element).querySelector<HTML
 const items = (element: RoedyAppSwitcher) => [...shadow(element).querySelectorAll<HTMLElement>('[role="menuitem"]')];
 const focused = (element: RoedyAppSwitcher) => shadow(element).activeElement as HTMLElement | null;
 const label = (item: HTMLElement | null | undefined) => item?.dataset.label;
+const menuOf = (element: RoedyAppSwitcher) => shadow(element).querySelector<HTMLElement>('[role="menu"]')!;
 const key = (element: RoedyAppSwitcher, name: string, init: KeyboardEventInit = {}) =>
   (focused(element) ?? toggle(element)).dispatchEvent(
     new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true, cancelable: true, ...init }),
@@ -207,6 +212,45 @@ describe('parsing', () => {
     expect(parseLinks(null)).toEqual({ home: '/', account: '/settings', admin: null });
   });
 
+  it('takes the hub’s name and the user’s initials, picture and colour from the session', () => {
+    expect(parseSession(SESSION)).toEqual({
+      links: { home: '/', account: '/settings', admin: '/admin' },
+      name: 'Example Org',
+      user: { initials: 'AE', photo: null, color: 'sage' },
+    });
+    const photo = '/api/v1/users/01J/avatar?v=2';
+    expect(parseSession({ user: { name: 'Robin', avatar: { color: 'honey', photo } } }).user).toEqual({
+      initials: 'R',
+      photo,
+      color: 'honey',
+    });
+    // Only a picture on this origin, only a colour of the palette.
+    expect(
+      parseSession({ hub: { name: ' ' }, user: { name: 7, avatar: { color: 'toString', photo: '//evil.example/a' } } }),
+    ).toEqual({
+      links: { home: '/', account: '/settings', admin: null },
+      name: null,
+      user: { initials: '', photo: null, color: null },
+    });
+    expect(parseSession(null)).toEqual({
+      links: { home: '/', account: '/settings', admin: null },
+      name: null,
+      user: null,
+    });
+  });
+
+  it('finds the hub’s entry of a page: the home page itself, Account and Administration with their pages', () => {
+    const links = { home: '/', account: '/settings', admin: '/admin' };
+    expect(currentHubEntry(links, '/')).toBe('home');
+    expect(currentHubEntry(links, '/settings')).toBe('account');
+    expect(currentHubEntry(links, '/settings/profile')).toBe('account');
+    expect(currentHubEntry(links, '/admin/users')).toBe('admin');
+    expect(currentHubEntry(links, '/settingsx')).toBeNull();
+    expect(currentHubEntry(links, '/mail/')).toBeNull();
+    expect(currentHubEntry({ ...links, admin: null }, '/admin/users')).toBeNull();
+    expect(currentHubEntry({ ...links, account: '/' }, '/mail/')).toBeNull();
+  });
+
   it('picks German for every German tag, else English', () => {
     expect(localeOf('de')).toBe('de');
     expect(localeOf('de-AT')).toBe('de');
@@ -239,6 +283,16 @@ describe('frame', () => {
     // The rules use only the private names, never a page's token directly.
     const rules = CSS.replace(/--_[a-z0-9]+:var\(--[a-z0-9-]+,/g, '');
     expect(rules).not.toMatch(/var\(--(?!_)/);
+  });
+
+  it('colours Account’s tile as the header’s avatar', () => {
+    for (const dark of [false, true]) {
+      const { soft, softFg } = avatarColors('sage', dark);
+      expect(accountVars('sage', dark).replaceAll('--_', '--')).toBe(`--mebg:${soft};--mefg:${softFg};`);
+    }
+    expect(CSS).toContain(`.me.c-honey{${accountVars('honey', false)}}`);
+    expect(CSS).toContain(`.dark .me.c-honey{${accountVars('honey', true)}}`);
+    expect(CSS).toContain('--_sage:var(--sage,#94c48d)');
   });
 });
 
@@ -297,7 +351,7 @@ describe('navigation helpers', () => {
 });
 
 describe('<roedy-app-switcher>', () => {
-  it('lists the apps and the hub links, the current one marked', async () => {
+  it('lists the hub’s entries, a line, then the apps, the current one marked', async () => {
     mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
     const element = await mount();
     const button = toggle(element);
@@ -308,10 +362,26 @@ describe('<roedy-app-switcher>', () => {
     button.click();
     expect(element.open).toBe(true);
     expect(button).toHaveAttribute('aria-expanded', 'true');
-    const menu = shadow(element).querySelector('[role="menu"]')!;
+    const menu = menuOf(element);
     expect(menu).toHaveAccessibleName('Apps');
-    expect(items(element).map(label)).toEqual(['Mail', 'Contacts', 'Home', 'Manage account', 'Administration']);
-    const [mail, contacts, home, account, admin] = items(element);
+    expect(items(element).map(label)).toEqual(['Example Org', 'Account', 'Administration', 'Mail', 'Contacts']);
+    const [home, account, admin, mail, contacts] = items(element);
+    // Roedy Hub by its name with the hub's icon, Account with the initials on the avatar's colour, the shield.
+    expect(home).toHaveAccessibleName('Example Org');
+    expect(home?.querySelector('.tile.hub img')).toHaveAttribute('src', HUB_ICON_URL);
+    expect(account).toHaveAccessibleName('Account');
+    expect(account?.querySelector('.tile.me')).toHaveClass('c-sage');
+    expect(account?.querySelector('.tile.me')).toHaveTextContent('AE');
+    // Named by their content, the tile hidden: the initials are decoration, as on the header's avatar. A name by
+    // `aria-labelledby` would leave the visible initials out of it, which axe in Chromium reports (WCAG 2.5.3).
+    for (const entry of [home, account, admin]) expect(entry).not.toHaveAttribute('aria-labelledby');
+    expect(admin).toHaveAccessibleName('Administration');
+    expect(admin?.querySelector('.tile.glyph svg')).not.toBeNull();
+    for (const tile of menu.querySelectorAll('.tile')) expect(tile).toHaveAttribute('aria-hidden', 'true');
+    // The line between them, the hub's entries not marked in an app.
+    expect(menu.querySelector('.grid + [role="separator"] + .grid')).not.toBeNull();
+    expect(menu.querySelector('[role="separator"]')?.previousElementSibling).toContainElement(admin!);
+    for (const entry of [home, account, admin]) expect(entry).not.toHaveAttribute('aria-current');
     // The current app comes from the path (`/mail/…`).
     expect(mail).toHaveAttribute('aria-current', 'page');
     expect(mail).toHaveAttribute('href', '/mail/');
@@ -325,8 +395,41 @@ describe('<roedy-app-switcher>', () => {
     expect(account).toHaveAttribute('href', '/settings');
     expect(admin).toHaveAttribute('href', '/admin');
     // Focus on the first item; the items are reached with the arrow keys, not Tab.
-    expect(focused(element)).toBe(mail);
+    expect(focused(element)).toBe(home);
     expect(items(element).every((item) => item.tabIndex === -1)).toBe(true);
+  });
+
+  it('marks the hub’s entry of the page, shows the picture and falls back where an image fails', async () => {
+    const photo = '/api/v1/users/01J/avatar?v=2';
+    mockHub({
+      apps: { status: 200, body: APPS },
+      session: { status: 200, body: { ...SESSION, user: { ...SESSION.user, avatar: { color: null, photo } } } },
+    });
+    history.replaceState(null, '', '/settings/security');
+    const element = await mount();
+    toggle(element).click();
+    const [home, account] = items(element);
+    expect(account).toHaveAttribute('aria-current', 'page');
+    expect(items(element).filter((item) => item.hasAttribute('aria-current'))).toEqual([account]);
+    const tile = account!.querySelector('.tile.me')!;
+    expect(tile.className).toBe('tile me');
+    expect(tile.querySelector('img')).toHaveAttribute('src', photo);
+    // A picture that does not load gives way to the initials, the hub's icon to the house.
+    tile.querySelector('img')!.dispatchEvent(new Event('error'));
+    expect(tile).toHaveTextContent('AE');
+    home!.querySelector('img')!.dispatchEvent(new Event('error'));
+    expect(home!.querySelector('.tile')).toHaveClass('glyph');
+    expect(home!.querySelector('.tile svg')).not.toBeNull();
+  });
+
+  it('names Roedy Hub "Home" and shows the person on Account without a session', async () => {
+    mockHub({ apps: { status: 200, body: APPS }, session: { status: 500 } });
+    history.replaceState(null, '', '/');
+    const element = await mount();
+    toggle(element).click();
+    expect(items(element).map(label)).toEqual(['Home', 'Account', 'Mail', 'Contacts']);
+    expect(items(element)[0]).toHaveAttribute('aria-current', 'page');
+    expect(items(element)[1]?.querySelector('.tile.me svg')).not.toBeNull();
   });
 
   it('marks the app named in `current` and leaves out administration for users', async () => {
@@ -336,9 +439,9 @@ describe('<roedy-app-switcher>', () => {
     });
     const element = await mount({ current: 'contacts' });
     toggle(element).click();
-    expect(items(element).map(label)).toEqual(['Mail', 'Contacts', 'Home', 'Manage account']);
-    expect(items(element)[1]).toHaveAttribute('aria-current', 'page');
-    expect(items(element)[0]).not.toHaveAttribute('aria-current');
+    expect(items(element).map(label)).toEqual(['Example Org', 'Account', 'Mail', 'Contacts']);
+    expect(items(element)[3]).toHaveAttribute('aria-current', 'page');
+    expect(items(element)[2]).not.toHaveAttribute('aria-current');
   });
 
   it('shows the entries of an app in its place, the current one by the path, all offline with their app', async () => {
@@ -350,14 +453,14 @@ describe('<roedy-app-switcher>', () => {
     const element = await mount();
     toggle(element).click();
     expect(items(element).map(label)).toEqual([
+      'Example Org',
+      'Account',
+      'Administration',
       'Mail',
       'Notes',
       'Calendar',
-      'Home',
-      'Manage account',
-      'Administration',
     ]);
-    const [mail, notes, calendar] = items(element);
+    const [, , , mail, notes, calendar] = items(element);
     expect(mail).not.toHaveAttribute('aria-current');
     expect(notes).not.toHaveAttribute('aria-current');
     expect(calendar).toHaveAttribute('aria-current', 'page');
@@ -370,8 +473,8 @@ describe('<roedy-app-switcher>', () => {
     history.replaceState(null, '', '/work/settings');
     element.close();
     toggle(element).click();
-    expect(items(element)[1]).toHaveAttribute('aria-current', 'page');
-    expect(items(element)[2]).not.toHaveAttribute('aria-current');
+    expect(items(element)[4]).toHaveAttribute('aria-current', 'page');
+    expect(items(element)[5]).not.toHaveAttribute('aria-current');
   });
 
   it('works with the keyboard (menu button pattern)', async () => {
@@ -384,22 +487,22 @@ describe('<roedy-app-switcher>', () => {
     button.focus();
     key(element, 'ArrowUp');
     expect(element.open).toBe(true);
-    expect(label(focused(element))).toBe('Administration');
-    key(element, 'ArrowDown');
-    expect(label(focused(element))).toBe('Mail');
-    key(element, 'ArrowRight');
     expect(label(focused(element))).toBe('Contacts');
+    key(element, 'ArrowDown');
+    expect(label(focused(element))).toBe('Example Org');
+    key(element, 'ArrowRight');
+    expect(label(focused(element))).toBe('Account');
     key(element, 'ArrowLeft');
     key(element, 'ArrowLeft');
-    expect(label(focused(element))).toBe('Administration');
+    expect(label(focused(element))).toBe('Contacts');
     key(element, 'Home');
-    expect(label(focused(element))).toBe('Mail');
+    expect(label(focused(element))).toBe('Example Org');
     key(element, 'End');
+    expect(label(focused(element))).toBe('Contacts');
+    key(element, 'a');
+    expect(label(focused(element))).toBe('Account');
+    key(element, 'a');
     expect(label(focused(element))).toBe('Administration');
-    key(element, 'm');
-    expect(label(focused(element))).toBe('Mail');
-    key(element, 'm');
-    expect(label(focused(element))).toBe('Manage account');
 
     // Space activates the item like Enter.
     const clicked = vi.fn((event: Event) => event.preventDefault());
@@ -416,7 +519,7 @@ describe('<roedy-app-switcher>', () => {
 
     // ArrowDown on the button opens at the first item; Tab closes.
     key(element, 'ArrowDown');
-    expect(label(focused(element))).toBe('Mail');
+    expect(label(focused(element))).toBe('Example Org');
     key(element, 'Tab');
     expect(element.open).toBe(false);
   });
@@ -465,7 +568,7 @@ describe('<roedy-app-switcher>', () => {
     items(element)[0]!.click();
     expect(shadow(element).querySelector('[role="status"]')).toHaveTextContent('Loading apps …');
     await vi.waitFor(() => expect(items(element).map(label)).toContain('Mail'));
-    expect(label(focused(element))).toBe('Mail');
+    expect(label(focused(element))).toBe('Example Org');
 
     // Stale data is fetched again on opening; a failure keeps the apps.
     element.close();
@@ -482,8 +585,13 @@ describe('<roedy-app-switcher>', () => {
     mockHub({ apps: { status: 200, body: { apps: [] } }, session: { status: 200, body: SESSION } });
     const element = await mount();
     toggle(element).click();
-    expect(shadow(element).querySelector('[role="menu"]')).toHaveAccessibleDescription('No apps yet');
-    expect(items(element).map(label)).toEqual(['Home', 'Manage account', 'Administration']);
+    const menu = menuOf(element);
+    expect(menu).toHaveAccessibleDescription('No apps yet');
+    expect(items(element).map(label)).toEqual(['Example Org', 'Account', 'Administration']);
+    // The line and the message below the hub's entries, outside the menu.
+    expect(menu.querySelector('[role="separator"]')).toBeNull();
+    expect(menu.nextElementSibling).toHaveClass('sep');
+    expect(menu.nextElementSibling?.nextElementSibling).toHaveTextContent('No apps yet');
   });
 
   it('speaks the language of the page or its own lang', async () => {
@@ -491,12 +599,12 @@ describe('<roedy-app-switcher>', () => {
     document.documentElement.lang = 'de-DE';
     const element = await mount();
     toggle(element).click();
-    expect(items(element).map(label)).toEqual(['Mail', 'Contacts', 'Startseite', 'Konto verwalten', 'Administration']);
-    expect(items(element)[1]).toHaveAccessibleDescription('Offline');
+    expect(items(element).map(label)).toEqual(['Example Org', 'Konto', 'Administration', 'Mail', 'Contacts']);
+    expect(items(element)[4]).toHaveAccessibleDescription('Offline');
     expect(shadow(element).querySelector('.pop')).toHaveAttribute('lang', 'de');
 
     element.setAttribute('lang', 'en');
-    expect(items(element).map(label)).toContain('Home');
+    expect(items(element).map(label)).toContain('Account');
     expect(toggle(element)).toHaveAccessibleName('Apps');
   });
 

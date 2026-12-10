@@ -1,12 +1,12 @@
 <!--
-  The phone's list of settings (canvas "Settings › Account" and
-  "Administration"): on top the account card (avatar, name, address; opens
-  the profile; the administration's list has none), then the groups as
-  grouped lists – each setting with its symbol, its name and what is set right
-  now (a count as a badge, read as what it counts; a mark when it needs
-  attention) – and at the bottom the hub's version. A group may come without
-  a label (the administration's first). The heading is for screen readers;
-  the bar above says "Settings".
+  The phone's list of settings (canvas "Account" and "Administration"): on
+  top the account card (avatar, name, address; opens the profile; the
+  administration's list has none), then the groups as grouped lists – each
+  setting with its symbol, its name and what is set right now (a count as a
+  badge, read as what it counts; a mark when it needs attention) – and at the
+  bottom the hub's version. A group may come without a label (the
+  administration's first). The heading is for screen readers; the bar above
+  names the area ("Account", "Administration").
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';

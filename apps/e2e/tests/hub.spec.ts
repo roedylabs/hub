@@ -250,7 +250,7 @@ test('shared settings reach the example app and its backend', async ({ browser }
   );
   await page.goto('/example/');
   await expect(page.locator('#prefs')).toBeVisible();
-  // Time zone and clock changed in the hub (as Settings › Language & region does) …
+  // Time zone and clock changed in the hub (as Account › Language & region does) …
   const put = await page.evaluate(async () => {
     const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' };
     const { version } = (await (await fetch('/api/v1/settings')).json()) as { version: number };
@@ -301,7 +301,8 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await page.goto('/example/');
   await state(page, 'Example', 'example app with the switcher');
 
-  // The menu button opens with the keyboard, on the first item: the example, marked as the current app.
+  // The menu button opens with the keyboard, on the first item. The hub's entries first – Roedy Hub, Account,
+  // Administration –, a line, then the apps: the example, marked as the current app.
   const button = page.getByRole('button', { name: 'Apps' });
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.focus();
@@ -310,15 +311,24 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expect(menu).toBeVisible();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveText(['Example', 'Home', 'Manage account', 'Administration']);
+  await expect(items).toHaveCount(4);
+  for (const [index, name] of ['Roedy Hub', 'Account', 'Administration', 'Example'].entries()) {
+    await expect(items.nth(index)).toHaveAccessibleName(name);
+  }
+  await expect(menu.getByRole('separator')).toHaveCount(1);
+  const hub = menu.getByRole('menuitem', { name: 'Roedy Hub' });
+  await expect(hub).toBeFocused();
+  await expect(hub).toHaveAttribute('href', '/');
+  await expect(menu.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/settings');
   const example = menu.getByRole('menuitem', { name: 'Example' });
-  await expect(example).toBeFocused();
   await expect(example).toHaveAttribute('aria-current', 'page');
   await expect(example).toHaveAttribute('href', '/example/');
-  // Its icon from the hub, allowed by `img-src 'self'`.
-  await expect
-    .poll(() => example.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
-    .toBe(true);
+  // The example's icon and the hub's own from the hub, allowed by `img-src 'self'`.
+  for (const item of [example, hub]) {
+    await expect
+      .poll(() => item.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+      .toBe(true);
+  }
 
   // Styled by its constructed style sheet (no `style-src` on the page), in the system's dark mode.
   const pop = page.locator('roedy-app-switcher .pop');
@@ -327,20 +337,23 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expectAccessible(page, 'app switcher open');
 
   await page.keyboard.press('End');
-  await expect(menu.getByRole('menuitem', { name: 'Administration' })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
+  await expect(example).toBeFocused();
+  // Up by a row, across the line: the item above the example.
+  await page.keyboard.press('ArrowUp');
+  await expect(hub).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
   await expect(example).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
 
-  // A click outside closes it; "Home" leads to the hub.
+  // A click outside closes it; Roedy Hub leads to the hub's home page.
   await button.click();
   await expect(menu).toBeVisible();
   await page.getByRole('heading', { name: 'Example' }).click();
   await expect(menu).toBeHidden();
   await button.click();
-  await menu.getByRole('menuitem', { name: 'Home' }).click();
+  await menu.getByRole('menuitem', { name: 'Roedy Hub' }).click();
   await state(page, 'Hello, Alex', 'home page after the switcher');
   expect(blocked).toEqual([]);
 });
@@ -394,7 +407,7 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await expect(app).toHaveURL(/\/example\/$/);
   await expect.poll(() => unread(hubBell)).toBe(before);
 
-  // Settings › Notifications lists the example's topic.
+  // Account › Notifications lists the example's topic.
   await hub.goto('/settings/notifications');
   await state(hub, 'Notifications', 'notification settings');
   await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
@@ -542,7 +555,7 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   await state(page, 'All set?', 'invitation review');
   const details = page.getByRole('list', { name: 'Your details' });
   await expect(details).toContainText('Not set up');
-  await expect(details).toContainText('Later under Settings › Security');
+  await expect(details).toContainText('Later under Account › Security');
   await button(page, 'Activate account').click();
 
   // Signed in right away without apps; the example answers with the hub's 403 page.
@@ -626,7 +639,7 @@ test('the organization requires multi-factor: an account without an app sets one
   await expect(page).toHaveURL(`${env.url}/`);
   await state(page, 'Hello, Sam', 'home page after the required setup');
 
-  // Settings › Security says so, and the only app can't be removed.
+  // Account › Security says so, and the only app can't be removed.
   await page.goto('/settings/security');
   await expect(page.getByText('Required by your administrator')).toBeVisible();
   await expect(
@@ -862,7 +875,7 @@ async function authenticator(
   };
 }
 
-test('adding a passkey in Settings › Security with a virtual authenticator', async ({ browser }) => {
+test('adding a passkey in Account › Security with a virtual authenticator', async ({ browser }) => {
   // The passkey's relying party is the host of ROEDY_PUBLIC_URL: WebAuthn refuses an IP address there.
   expect(isIP(new URL(env.url).hostname.replace(/^\[|\]$/g, '')), 'RP ID of the e2e hub').toBe(0);
   const app = need(admin.app, 'authenticator app');
@@ -933,7 +946,7 @@ test('signing in with the passkey: autofill, a fresh sign-in and the button', as
   adminPasskey = (await second.credentials())[0];
 });
 
-test('removing the passkey in Settings › Security; it no longer signs in', async ({ browser }) => {
+test('removing the passkey in Account › Security; it no longer signs in', async ({ browser }) => {
   const app = need(admin.app, 'authenticator app');
   const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
   const page = await newPage(context);

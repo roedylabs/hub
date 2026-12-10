@@ -249,7 +249,7 @@ describe('Set up later: where the organization does not require the app', () => 
       'Change Authenticator app',
     ]);
     expect(within(rows[4]!).getByText('Not set up')).toBeInTheDocument();
-    expect(within(rows[4]!).getByText('Later under Settings › Security')).toHaveClass('wrap');
+    expect(within(rows[4]!).getByText('Later under Account › Security')).toHaveClass('wrap');
     // The organisation stays on one line.
     expect(within(rows[0]!).getByText('Example Org')).not.toHaveClass('wrap');
 
@@ -314,7 +314,7 @@ describe('Set up later: where the organization does not require the app', () => 
     const rows = within(view.getByRole('list', { name: 'Your details' })).getAllByRole('listitem');
     expect(within(rows[0]!).queryByText('Example Org')).toBeNull();
     // On a second line where it does not fit one (German on a phone), never cut off.
-    expect(within(rows[4]!).getByText('Later under Settings › Security')).toHaveClass('wrap');
+    expect(within(rows[4]!).getByText('Later under Account › Security')).toHaveClass('wrap');
   });
 
   it('speaks German', async () => {
@@ -333,7 +333,7 @@ describe('Set up later: where the organization does not require the app', () => 
     await fireEvent.click(await view.findByRole('button', { name: 'Später einrichten' }));
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Alles bereit?'));
     expect(view.getByText('Nicht eingerichtet')).toBeInTheDocument();
-    expect(view.getByText('Später unter Einstellungen › Sicherheit')).toBeInTheDocument();
+    expect(view.getByText('Später unter Konto › Sicherheit')).toBeInTheDocument();
   });
 });
 

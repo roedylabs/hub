@@ -14,7 +14,7 @@ describe('settings navigation', () => {
   it('structures settings and administration into groups and pages', () => {
     expect(panelGroups('account').map((g) => [g.label, g.pages.map((p) => [p.label, p.route, p.icon])])).toEqual([
       [
-        'Account',
+        'Personal',
         [
           ['Profile', '/settings/profile', 'ti-user'],
           ['Security', '/settings/security', 'ti-lock'],
@@ -77,7 +77,7 @@ describe('settings navigation', () => {
     expect(isSectionHome('/settings/profile')).toBe(false);
     expect(isSectionHome('/')).toBe(false);
     expect(FIRST_PAGE).toEqual({ account: '/settings/profile', admin: '/admin/users' });
-    expect(sectionName('account')).toBe('Settings');
+    expect(sectionName('account')).toBe('Account');
     expect(sectionName('admin')).toBe('Administration');
   });
 
