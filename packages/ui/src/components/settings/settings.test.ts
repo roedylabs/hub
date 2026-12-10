@@ -377,12 +377,11 @@ describe('SettingsSidebar', () => {
     const labels = [...view.container.querySelectorAll('.glabel')];
     expect(labels.map((l) => l.textContent?.trim())).toEqual(['System']);
     expect(labels[0]).not.toHaveClass('first');
-    expect(labels[0]).not.toHaveClass('after');
     expect(view.container.querySelector('.title')!.nextElementSibling).toHaveClass('rows');
     expect(view.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('puts the rows above the groups first and the first group’s label closer under them', () => {
+  it('puts the rows above the groups first and spaces the first group’s label as the next one', () => {
     const view = sidebar({
       label: 'Settings',
       top: [row('overview', 'Overview', { current: true })],
@@ -398,16 +397,14 @@ describe('SettingsSidebar', () => {
     expect(names).toEqual(['Overview', 'Profile', 'Appearance', 'Back to home']);
     expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
     const [account, display] = [...view.container.querySelectorAll('.glabel')];
-    expect(account).toHaveClass('after');
     expect(account).not.toHaveClass('first');
-    expect(display).not.toHaveClass('after');
+    expect(account!.className).toBe(display!.className);
   });
 
   it('keeps the first label’s place without rows above the groups', () => {
     const view = sidebar({ groups: [{ label: 'Account', rows: [row('profile', 'Profile')] }] });
     const label = view.container.querySelector('.glabel')!;
     expect(label).toHaveClass('first');
-    expect(label).not.toHaveClass('after');
   });
 });
 

@@ -1904,10 +1904,13 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `RS.SMALL_PHONE`; boards `konto-*`, `verwaltung-*`, `passwort-neu`,
        `einrichtung-3`, `einladung-3`) – a settings page's two columns only
        from 1440 px, the small phone under 427 px, the password strength on a
-       narrow phone and soft hyphens in long German words.
+       narrow phone and soft hyphens in long German words; and, added the
+       same day (canvas version `1796908125-f455`), the sidebar in the sizes
+       of Roedy Mail's settings navigation.
        *Tests:* the columns by window and prop, the banner's buttons on a
        small phone, the notification table on a small phone, the order of
-       the widths; a scenario per page in a laptop's window. *Files:* 15.
+       the widths, the sidebar's group labels; a scenario per page in a
+       laptop's window. *Files:* 16.
        Done: `COLS2` (1440) and `SMALL_PHONE` (427) of `@roedy/tokens` beside
        `NARROW`; `ui.isWide` (a window from 1440 px on) and `ui.isSmallPhone`
        (under 427 px) of `@roedy/ui` beside `ui.isNarrow`. `SettingsPage`
@@ -1931,7 +1934,22 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        is no text of the hub. The a11y run got the view "laptop"
        (1200 × 800); `scenarios/columns.mjs` audits Profile, Security,
        Notifications and a person's page there. Its phone's view (390 px) is
-       a small phone now. Left out, as parts of pages not rebuilt yet and
+       a small phone now. `SettingsSidebar` in the sizes of Roedy Mail's
+       settings navigation (before in brackets): rows of 44 px (52) with 3 px
+       between them (2), `--radius-item` (18 px) and a padding of 4px 12px 4px
+       6px (0 12px 0 8px), so that a row with a hint grows to about 45 px;
+       tiles of 32 px (36) with a radius of 11 px (12) and symbols of 18 px
+       (19), the warning mark 18 px (19); the group labels 20px 14px 9px, the
+       first one without rows above it 8px 14px 9px (22px 12px 8px, 4 px on
+       top of the first one, 16 px under the overview's rows); the title
+       16px 14px 14px (16px 12px 14px). In the rail the rows 0 10px (0 8px),
+       so the tile sits in its middle; the button on top 44 × 44 (52) with
+       `--radius-item` (18 px), a symbol of 21 px (22) and 4 px on its left,
+       in line with the tiles; the dot at 5 px from the top and 9 px from the
+       right (7 and 7), the count at 1 and 3 px (3 and 1). Unchanged: the
+       widths of 270 and 82 px, the 14.5 px of the rows, "Back to home" and
+       the phone's list. Without a token, so written as a number: the tiles'
+       radius of 11 px. Left out, as parts of pages not rebuilt yet and
        recorded there: the format preview in rows (16.3), the backups'
        buttons under the backup (15.11), the update chip with the version
        alone and the name's row that wraps (15.5).

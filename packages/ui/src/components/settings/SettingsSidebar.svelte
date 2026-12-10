@@ -10,7 +10,9 @@
   title directly, and so does a first group without a label (the
   administration's). At the bottom "Back to home" as a real button: the
   secondary pill over the bar's width with the arrow before the label; lifts
-  on hover, presses in.
+  on hover, presses in. Its sizes are those of Roedy Mail's settings
+  navigation: rows of 44 px with 3 px between them (a row with a hint grows),
+  tiles of 32 px, the group labels 14 px in from the edge.
 
   The narrow desktop (`isNarrow`, without it `ui.isNarrow`: a window under
   NARROW px; canvas notes "Settings · narrow desktop" and "Administration ·
@@ -160,9 +162,7 @@
     {/if}
     {#each groups as group, gi (gi)}
       {#if group.label}
-        <span class="glabel" class:first={gi === 0 && !top.length} class:after={gi === 0 && top.length > 0}>
-          {group.label}
-        </span>
+        <span class="glabel" class:first={gi === 0 && !top.length}>{group.label}</span>
       {/if}
       <div class="rows">
         {#each group.rows as row (row.id)}{@render item(row)}{/each}
@@ -295,7 +295,7 @@
   }
 
   .title {
-    padding: 16px 12px 14px;
+    padding: 16px 14px 14px;
     font-family: var(--font-serif);
     font-size: 26px;
     line-height: 1.2;
@@ -310,15 +310,17 @@
     padding: 8px 0 12px;
   }
 
+  /* In line with the rail's tiles: its middle over theirs */
   .toggle {
-    width: 52px;
-    height: 52px;
+    width: 44px;
+    height: 44px;
     flex-shrink: 0;
-    border-radius: 18px;
+    margin-left: 4px;
+    border-radius: var(--radius-item);
     display: grid;
     place-items: center;
     color: var(--fg);
-    font-size: 22px;
+    font-size: 21px;
     transition: background-color 220ms;
   }
 
@@ -343,7 +345,7 @@
   }
 
   .glabel {
-    padding: 22px 12px 8px;
+    padding: 20px 14px 9px;
     font-family: var(--font-serif);
     font-size: 15px;
     color: var(--mfg);
@@ -353,12 +355,7 @@
   }
 
   .glabel.first {
-    padding-top: 4px;
-  }
-
-  /* The first group under the rows above the groups */
-  .glabel.after {
-    padding-top: 16px;
+    padding-top: 8px;
   }
 
   /* The rail: the label keeps its place (the tiles stay where they are when the sidebar opens), a line instead */
@@ -373,18 +370,18 @@
   .rows {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
   }
 
   .item {
     --ring: var(--cnv);
     position: relative;
-    min-height: 52px;
+    min-height: 44px;
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 0 12px 0 8px;
-    border-radius: 18px;
+    padding: 4px 12px 4px 6px;
+    border-radius: var(--radius-item);
     color: var(--mfg);
     font-size: 14.5px;
     font-weight: 600;
@@ -395,9 +392,10 @@
       transform 220ms;
   }
 
+  /* The tile in the middle of the rail */
   .rail .item {
     gap: 0;
-    padding: 0 8px;
+    padding: 0 10px;
   }
 
   .item:hover {
@@ -413,13 +411,13 @@
   }
 
   .tile {
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     flex-shrink: 0;
-    border-radius: var(--radius-tile);
+    border-radius: 11px;
     display: grid;
     place-items: center;
-    font-size: 19px;
+    font-size: 18px;
     transition:
       background-color 220ms,
       color 220ms,
@@ -480,14 +478,14 @@
     display: grid;
     flex-shrink: 0;
     color: var(--errfg);
-    font-size: 19px;
+    font-size: 18px;
   }
 
   /* The rail's warning: a dot on the tile, ringed in the row's ground */
   .dot {
     position: absolute;
-    top: 7px;
-    right: 7px;
+    top: 5px;
+    right: 9px;
     width: 10px;
     height: 10px;
     border-radius: var(--radius-pill);
@@ -512,8 +510,8 @@
   /* The rail's count: on the tile, ringed in the row's ground */
   .rail .badge {
     position: absolute;
-    top: 3px;
-    right: 1px;
+    top: 1px;
+    right: 3px;
     min-width: 20px;
     height: 20px;
     padding: 0 6px;
