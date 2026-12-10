@@ -1,48 +1,50 @@
 /**
- * Administration › Users against the users API: list from `GET users` (users
- * and invitations), search, filter, sorting, selection with bulk actions
- * (`users/bulk`), inviting (`POST invites`) with a result notice and "Copy
- * link" (`GET invites/:id/link`), actions per row and the details of an
- * expanded user (`GET users/:id`: signed-in devices, recovery codes).
+ * Administration › Users against the users API: the list from `GET users` (users and invitations) with search,
+ * status filter, sorting and a selection with its bulk actions (`users/bulk`: the role from a list above the
+ * selection's bar, app access in a dialog, suspend, reactivate, remove), inviting in a dialog (`POST invites`) with
+ * its result – every address not sent by email with "Copy link" (`GET invites/:id/link`) –, and a person's page with
+ * the actions of one row and an account's details (`GET users/:id`: signed-in devices, recovery codes).
  *
- * The hub's toasts have no undo: role, lock, unlock, removing, revoking an
- * invitation and "Reset multi-factor" change the display immediately and go
- * to the server right away (removing, revoking and the reset after the
- * confirmation). If one fails, the rows return with the error toast. Local
- * changes the server does not know yet also apply to lists loaded in the
- * meantime (`#overlays`); after every action the list loads again. A row
+ * The hub's toasts have no undo: a role, reactivating and app access change
+ * the display immediately and go to the server right away; if one fails, the
+ * rows return with the error toast. What asks first – suspending, removing,
+ * revoking an invitation, "Reset multi-factor", for one person or the
+ * selection – keeps its confirmation busy until the server answers and only
+ * then shows the change. Local changes the server does not know yet also
+ * apply to lists loaded in the meantime (`#overlays`); after every action the
+ * list loads again. A row
  * that returns gets the values the server confirmed last in request order
  * (`#confirmed`, `#stamp`), never those of a change rejected meanwhile.
  *
  * Request sequencing: only the latest list load writes (`#seq`), and only the
- * latest details request for the row that is still open (`#detailSeq`); an
- * invitation response only closes its own form (`InviteForm.id`); nothing
+ * latest details request for the person still shown (`#detailSeq`); an
+ * invitation response only closes its own dialog (`InviteForm.id`); nothing
  * writes state after the page is left (`dispose`), only failed actions still
  * show their error toast. The search filters the loaded list locally.
  *
- * App access (`apps` of every row: slug → role): the expanded row and the
- * invitation form offer "No access" or a role per paired app
- * (`GET admin/apps`); a change in the row goes out at once (`PUT|DELETE
+ * App access (`apps` of every row: slug → role): a person's page and the
+ * invitation dialog offer "No access" or a role per paired app
+ * (`GET admin/apps`); a change on a person's page goes out at once (`PUT|DELETE
  * users/:id/apps/:slug`, for invitations `PATCH invites/:id` with `apps`)
  * and stays shown over lists loaded meanwhile until its response (`#access`);
- * the invitation form sends only the apps the administrator changed – the
- * others get their default when the invitation is accepted. The bulk action
+ * the invitation dialog sends only the apps the administrator changed – the
+ * others get their default when the invitation is accepted. The selection's
  * "App access" sends `users/bulk` with `access` once per changed app. A
  * pending app (409 `app_pending`), a role the app no longer has (422) or an
- * app removed meanwhile reload the apps and the list; in the invitation form
+ * app removed meanwhile reload the apps and the list; in the invitation dialog
  * they show at the app (`fields["apps.<slug>"]`).
  *
  * A person's page (`/admin/users/[id]`, `show`) uses the same state for one row: the list (the only source of an
- * invitation), the system mail and the apps load as on the list, the row stays open and an account's details load
- * once the list has it. Its confirmations wait for the server – the dialog stays busy – and only then show the
+ * invitation), the system mail and the apps load as on the list, and an account's details load once the list
+ * has it. Its confirmations wait for the server – the dialog stays busy – and only then show the
  * change: "Suspend", "Reset multi-factor", "Password link" (`POST users/:id/password-link`: sent, or without
  * system mail copied – a link the browser refuses to copy stays on the page, `pwKept`, to copy from there; 502
  * `mail_failed` is an error) and "Remove" or "Revoke invitation", which then go back to the list with their toast.
  * A row gone in the meantime needs no toast there: the page says so itself.
  *
  * Domain errors: `invalid` with `fields` (`emails.<i>`, `name`, `emails`
- * `too_many`), `rate_limited` with `retry_after` (inviting: the form locks with
- * the wait time), `mail_failed` on "Resend" (note in the row with "Copy
+ * `too_many`), `rate_limited` with `retry_after` (inviting: the dialog locks with
+ * the wait time), `mail_failed` on "Resend" (a note on the person's page with "Copy
  * link", for an expired invitation with "Extend"; `POST invites` reports
  * unsent mails per address instead), `last_admin`,
  * `mfa_disabled`, `not_found` (gone in the meantime: toast and reload; for
@@ -51,7 +53,7 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/users.svelte.ts`) without the
  * deferred actions with undo, the list kept for the session (`keptUsers`),
  * the search and invitation shortcuts of the shell and the time zone of the
- * settings; with the details of the expanded row, "Requested a new
+ * settings; with a person's page in place of the expanded row, "Requested a new
  * invitation" (`requested_at`) and the system mail from
  * `GET admin/system-mail` instead of `auth/me`.
  */
@@ -62,6 +64,7 @@ import {
   ago,
   api,
   ApiError,
+  avatarColors,
   failText,
   fieldsOf,
   type IconName,
@@ -70,6 +73,7 @@ import {
   loadFailText,
   Loading,
   retryAfter,
+  type SettingsFilterChip,
   ui,
   waitText,
 } from '@roedy/ui';
@@ -78,8 +82,8 @@ import {
   appName,
   defaultAccess,
   isPaired,
+  textIn,
   type AccessChoice,
-  type AccessOption,
   type AdminApp,
 } from '#lib/apps.ts';
 import { copyPending, copyText } from '#lib/clipboard.svelte.ts';
@@ -88,7 +92,6 @@ import { isEmail } from '#lib/email.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { pickList, type SelectValues } from '#lib/select.ts';
 import { initialsOf, session } from '#lib/state/session.svelte.ts';
 
 /** At most this many addresses at once (`POST invites`, `MAX_INVITES` of the server). */
@@ -161,7 +164,6 @@ interface InviteForm {
   name: string;
   list: string[];
   role: Role;
-  focus: boolean;
   busy: boolean;
   /** Name error of the server (`fields.name`) until the name changes. */
   nameErr: 'too_long' | 'invalid' | null;
@@ -176,6 +178,8 @@ export type AppError = 'not_found' | 'app_pending' | 'invalid';
 
 /** Bulk action "App access": the choice per app; `undefined` keeps it. */
 interface BulkAccess {
+  /** The accounts it was opened for: a reload adds none, and one of them gone closes the dialog (`#accessLost`). */
+  ids: string[];
   choices: Record<string, AccessChoice | undefined>;
   busy: boolean;
 }
@@ -190,19 +194,22 @@ function withApp(apps: Record<string, string> | undefined, slug: string, value: 
 
 /** Result after "Send invitation" if not all mails went out. */
 interface InviteResult {
-  /** Unsent invitations as `POST invites` returned them: shown even before the list has them. */
-  invites: { id: string; email: string }[];
+  /**
+   * Unsent invitations as `POST invites` returned them: shown even before the list has them. `off`: created without
+   * system mail; otherwise their mail failed. Each keeps its own when the next result joins.
+   */
+  invites: { id: string; email: string; off: boolean }[];
   n: number;
-  /** No system mail: invitations only created. */
-  off: boolean;
-  /** A list loaded since: an invitation missing from it was revoked or accepted. */
-  listed: boolean;
+  /** The invitations a list loaded since accounts for: one of them missing from it was revoked or accepted. */
+  listed: string[];
+  /** Invitations whose link was copied from the result ("Copied"). */
+  copied: string[];
 }
 
 /** Roles (order = sorting "Role"). */
 export const ROLES: readonly Role[] = ['admin', 'user'];
 const STATUS_ORDER: Record<UserStatus, number> = { active: 0, invited: 1, locked: 2 };
-const FILTERS: readonly UsersFilter[] = ['all', 'active', 'invited', 'locked'];
+const STATUSES: readonly UserStatus[] = ['active', 'invited', 'locked'];
 /** Fields that actions of the list change. */
 type RowPatch = Partial<Pick<ListedUser, 'role' | 'status' | 'mfa'>>;
 const patchKeys = (patch: Partial<Record<keyof RowPatch, unknown>>) => Object.keys(patch) as (keyof RowPatch)[];
@@ -258,10 +265,7 @@ export function atOf(u: ListedUser): number {
   return Date.parse(iso) || 0;
 }
 
-/**
- * Fixed avatar colour (fill, text) per key – the list's per address, a person's page per account ID – so it does
- * not shift when a row is removed.
- */
+/** Fixed avatar colour (fill, text) per account ID, so it does not shift when a row is removed. */
 export function avatarOf(key: string): readonly [string, string] {
   let h = 7;
   for (const ch of key.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -292,6 +296,12 @@ function goneIsDone(call: Promise<unknown>): Promise<unknown> {
 
 type ChipKind = 'ok' | 'bad' | 'dup';
 
+/** An address marked red in "Invite people": invalid, or taken by an account. */
+export interface BadChip {
+  email: string;
+  kind: Exclude<ChipKind, 'ok'>;
+}
+
 /** Key in a field (`#lib/keys.ts`). */
 export type { KeyInput };
 
@@ -300,6 +310,8 @@ export class UsersPage {
   status = $state<ListStatus>('loading');
   /** Reason the first load failed (text of the card). */
   failure = $state('');
+  /** The card's "Try again" is waiting for the list (`retryList`). */
+  retrying = $state(false);
   /** Skeleton only after the skeleton delay. */
   readonly loading = new Loading();
   /** System mail set up (`GET admin/system-mail`, `system_mail` of `POST invites`); until known: yes. */
@@ -309,9 +321,7 @@ export class UsersPage {
   filter = $state<UsersFilter>('all');
   sort = $state<SortKey>('name');
   dir = $state<1 | -1>(1);
-  /** Expanded row. */
-  open = $state<string | null>(null);
-  /** Details of the expanded user (`GET users/:id`). */
+  /** Details of the person's account on its page (`GET users/:id`). */
   details = $state<DetailsState | null>(null);
   selected = $state<string[]>([]);
   invite = $state<InviteForm | null>(null);
@@ -328,8 +338,8 @@ export class UsersPage {
   pwKept = $state<{ id: string; url: string } | null>(null);
   /** The latest password link asked for, unless a reload has listed its account as suspended since (see `load`). */
   #asked: { id: string } | null = null;
-  /** Marked role of the select list "Change role" (arrow keys). */
-  roleHi = $state<number | null>(null);
+  /** The selection's list of roles above its bar ("Change role"). */
+  rolesOpen = $state(false);
   /** Rows with a running request, and which (resend, extend). */
   readonly busy = new SvelteMap<string, 'resend' | 'extend'>();
   /** Lock of "Send invitation" after 429 (`invites.mail`); the wait time runs along. */
@@ -353,15 +363,13 @@ export class UsersPage {
   /** Counts changes and list requests in the order they go out (`Confirmed.at`). */
   #stamp = 0;
   #seq = 0;
+  /** The connection returned while "Try again" ran: if that try fails, the list loads once more. */
+  #againOnFail = false;
   #detailSeq = 0;
   #formId = 0;
   /** Counts mail states from `POST invites`: a `GET admin/system-mail` sent before writes nothing. */
   #mailRev = 0;
   #disposed = false;
-  /** Counts opening and closing rows by the admin (`#restorer`). */
-  #openRev = 0;
-  /** Counts changes of the selection by the admin (`#restorer`). */
-  #selRev = 0;
   #appsSeq = 0;
   /** Access changes on their way per row and app (`<id> <slug>`), shown over loaded lists until their response. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing renders it (like `#overlays`)
@@ -402,6 +410,11 @@ export class UsersPage {
   pickable = $derived(this.list.filter((u) => u.id !== this.me));
   /** Selected and visible. */
   chosen = $derived(this.pickable.filter((u) => this.selected.includes(u.id)));
+  /** The accounts of the open "App access" dialog that are still there (`BulkAccess.ids`). */
+  accessTargets = $derived.by(() => {
+    const ids = this.bulkAccess?.ids ?? [];
+    return this.rows.filter((u) => ids.includes(u.id));
+  });
 
   /** All addresses of the list, lower case. */
   #known = $derived(this.rows.map((u) => u.email.toLowerCase()));
@@ -409,20 +422,17 @@ export class UsersPage {
   /** Addresses in the form including the text in the field. */
   inviteCount = $derived(this.invite ? addAddresses(this.invite.list, [this.invite.email]).length : 0);
 
-  /** Addresses marked red; locks "Send invitation". */
-  chipError = $derived.by(() => {
-    const bad = (this.invite?.list ?? []).filter((e) => this.chipKind(e) !== 'ok');
-    const first = bad[0];
-    if (first === undefined) return '';
-    if (bad.length > 1) return m.users_invite_err_many({ n: bad.length });
-    return this.chipKind(first) === 'dup'
-      ? m.users_invite_err_taken({ email: first })
-      : m.users_invite_err_invalid({ email: first });
-  });
+  /** Addresses marked red, each with why (one line each under the field); they lock "Send invitation". */
+  badChips = $derived(
+    (this.invite?.list ?? []).flatMap((email): BadChip[] => {
+      const kind = this.chipKind(email);
+      return kind === 'ok' ? [] : [{ email, kind }];
+    }),
+  );
 
   /**
-   * Message below the form: more than 50 addresses, lock (429), name (only
-   * with one address), addresses marked red; locks "Send invitation".
+   * Message below the form, apart from the addresses marked red: more than 50 addresses, lock (429), name (only
+   * with one address), the apps; locks "Send invitation".
    */
   inviteError = $derived.by(() => {
     const form = this.invite;
@@ -432,7 +442,7 @@ export class UsersPage {
     const name = this.inviteCount <= 1 ? form.nameErr || nameError(form.name) : '';
     if (name) return nameErrorText(name);
     if (this.paired.some((a) => form.appErr[a.slug])) return m.users_invite_err_apps();
-    return this.chipError;
+    return '';
   });
 
   chipKind(email: string): ChipKind {
@@ -455,7 +465,6 @@ export class UsersPage {
   show(id: string, leave: () => void): void {
     this.#pinned = id;
     this.#leave = leave;
-    this.open = id;
     this.start();
   }
 
@@ -495,12 +504,17 @@ export class UsersPage {
       const suspended = (id: string | undefined) => this.rows.some((u) => u.id === id && u.status === 'locked');
       if (suspended(this.pwKept?.id)) this.#keep(null);
       if (suspended(this.#asked?.id)) this.#asked = null;
-      // Loads before the invitation write nothing any more (`#seq`): this list knows its invitations.
-      if (this.result && !this.result.listed) this.result = { ...this.result, listed: true };
+      // Loads before the invitation write nothing any more (`#seq`): this list knows the result's invitations.
+      const result = this.result;
+      if (result && result.listed.length < result.invites.length) {
+        this.result = { ...result, listed: result.invites.map((i) => i.id) };
+      }
       const ids = this.rows.map((u) => u.id);
       this.selected = this.selected.filter((id) => ids.includes(id));
+      this.#accessLost();
+      // Nothing selected is left (removed meanwhile): the bar goes with its list of roles and its dialog.
+      if (!this.chosen.length) this.#selectionGone();
       if (this.#pinned) this.#pinnedDetails();
-      else if (this.open && !ids.includes(this.open)) this.#close();
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
       // Without a session or role: reload the account, the layout then shows the sign-in or "Access denied".
@@ -579,10 +593,41 @@ export class UsersPage {
     };
   }
 
-  /** "Try again" of the card: skeleton again until the response. */
+  /** "Try again" on a person's page while the list failed: the page loads again (the frame's busy state). */
   async retry(): Promise<void> {
     this.status = 'loading';
     await this.load();
+  }
+
+  /**
+   * "Try again" of the list's card, as on the canvas: the card stays, its button busy, until the response; once more
+   * if the connection returned meanwhile and this try failed.
+   */
+  async retryList(): Promise<void> {
+    if (this.retrying || this.#disposed) return;
+    this.retrying = true;
+    try {
+      do {
+        this.#againOnFail = false;
+        await this.load();
+      } while (this.#againOnFail && this.status === 'failed' && !this.#disposed);
+    } finally {
+      this.retrying = false;
+      this.#againOnFail = false;
+    }
+  }
+
+  /**
+   * The connection is back (`network.onReturn`): list, system mail and apps load again; a list that failed to load
+   * keeps its card with the busy "Try again" until the response. While "Try again" runs, its try is not dropped
+   * for a new one: the list loads once more only if that try fails.
+   */
+  reload(): void {
+    if (this.#disposed) return;
+    if (this.retrying) this.#againOnFail = true;
+    else void (this.status === 'failed' ? this.retryList() : this.load());
+    void this.#loadMail();
+    void this.loadApps();
   }
 
   /** Leave the page: late responses write nothing any more; failed actions still show their toast. */
@@ -594,18 +639,23 @@ export class UsersPage {
 
   // Search, filter, sorting, selection
 
+  // Search and filter change who of the selection is shown: the list of roles above its bar closes.
+
   setQuery(value: string): void {
     this.q = value;
+    this.rolesOpen = false;
   }
 
   setFilter(filter: UsersFilter): void {
     this.filter = filter;
+    this.rolesOpen = false;
   }
 
   /** Reset filter and search. */
   resetFilter(): void {
     this.q = '';
     this.filter = 'all';
+    this.rolesOpen = false;
   }
 
   /** Sort by column; the same column again reverses the direction. */
@@ -614,34 +664,14 @@ export class UsersPage {
     this.sort = key;
   }
 
-  toggleOpen(id: string): void {
-    this.#openRev++;
-    this.sendFail = null;
-    ui.closeMenu();
-    if (this.open === id) {
-      this.#close();
-      return;
-    }
-    this.open = id;
-    const row = this.rows.find((u) => u.id === id);
-    if (row && row.status !== 'invited') void this.loadDetails(id);
-    else this.#dropDetails();
-  }
-
-  /** Close the expanded row; a details request still on its way no longer applies. */
-  #close(): void {
-    this.open = null;
-    this.#dropDetails();
-  }
-
   #dropDetails(): void {
     this.#detailSeq++;
     this.details = null;
   }
 
   /**
-   * Details of the expanded user: devices and recovery codes. Only the latest request writes, and only while
-   * its row is still open; known details stay visible while they load again.
+   * Details of the person's account: devices and recovery codes. Only the latest request writes, and only on
+   * its page; known details stay visible while they load again.
    */
   async loadDetails(id: string): Promise<void> {
     const seq = ++this.#detailSeq;
@@ -649,16 +679,14 @@ export class UsersPage {
     this.details = { id, status: 'loading', data: known };
     try {
       const res = await api<{ user: ListedUser & UserDetails }>('GET', `users/${id}`);
-      if (seq !== this.#detailSeq || this.#disposed || this.open !== id) return;
+      if (seq !== this.#detailSeq || this.#disposed || this.#pinned !== id) return;
       const { sessions, recovery_codes } = res.user;
       this.details = { id, status: 'ready', data: { sessions, recovery_codes } };
     } catch (error) {
-      if (seq !== this.#detailSeq || this.#disposed || this.open !== id) return;
+      if (seq !== this.#detailSeq || this.#disposed || this.#pinned !== id) return;
       if (isApiError(error, 404)) {
-        // Removed in the meantime (by another administrator): the reload closes the row; a person's page then
-        // says so itself.
+        // Removed in the meantime (by another administrator): after the reload the page says so itself.
         this.#dropDetails();
-        if (!this.#pinned) ui.toasts.error(m.users_gone());
         void this.load();
         return;
       }
@@ -666,9 +694,9 @@ export class UsersPage {
     }
   }
 
-  /** After a change of the expanded user: devices and codes may have changed (lock ends sessions, reset). */
+  /** After a change of the person's account: devices and codes may have changed (lock ends sessions, reset). */
   #refreshDetails(id: string): void {
-    if (this.#disposed || this.open !== id) return;
+    if (this.#disposed || this.#pinned !== id) return;
     const row = this.rows.find((u) => u.id === id);
     if (row && row.status !== 'invited') void this.loadDetails(id);
   }
@@ -687,24 +715,35 @@ export class UsersPage {
 
   toggleSelect(id: string): void {
     if (id === this.me) return;
-    this.#selRev++;
     this.selected = this.selected.includes(id) ? this.selected.filter((x) => x !== id) : [...this.selected, id];
-    if (!this.selected.length) this.bulkAccess = null;
+    if (!this.selected.length) this.#selectionGone();
   }
 
   /** Select all visible ones or, if all are already selected, none. */
   toggleAll(): void {
     const all = this.chosen.length > 0 && this.chosen.length === this.pickable.length;
-    this.#selRev++;
     this.selected = all ? [] : this.pickable.map((u) => u.id);
-    if (all) this.bulkAccess = null;
+    if (all) this.#selectionGone();
   }
 
   clearSelection(): void {
-    this.#selRev++;
     this.selected = [];
+    this.#selectionGone();
+  }
+
+  /** Nothing selected any more: the bar goes, and with it its list of roles and its dialog. */
+  #selectionGone(): void {
+    this.rolesOpen = false;
     this.bulkAccess = null;
-    ui.closeMenu();
+  }
+
+  /** "Change role": the list of roles above the selection's bar opens or closes. */
+  toggleRoles(): void {
+    this.rolesOpen = !this.rolesOpen && this.chosen.length > 0;
+  }
+
+  closeRoles(): void {
+    this.rolesOpen = false;
   }
 
   // Inviting
@@ -717,7 +756,6 @@ export class UsersPage {
       name: '',
       list: [],
       role: 'user',
-      focus: false,
       busy: false,
       nameErr: null,
       apps: {},
@@ -726,11 +764,7 @@ export class UsersPage {
     // What the server reported as taken may have changed since (e.g. a discarded email change).
     this.#taken.clear();
     this.#invalid.clear();
-    this.#openRev++;
-    this.#close();
-    this.#selRev++;
-    this.selected = [];
-    this.bulkAccess = null;
+    this.rolesOpen = false;
     this.result = null;
   }
 
@@ -761,7 +795,7 @@ export class UsersPage {
     if (form) this.#setForm({ list: addAddresses(form.list, splitAddresses(form.email)), email: '' });
   }
 
-  /** Enter takes over or sends, backspace in the empty field removes the last chip, Escape closes. */
+  /** Enter takes over or sends, backspace in the empty field removes the last chip (Escape closes the dialog). */
   inviteKey(event: KeyInput): void {
     const form = this.invite;
     if (!form) return;
@@ -771,19 +805,12 @@ export class UsersPage {
       else void this.sendInvites();
     } else if (event.key === 'Backspace' && !form.email && form.list.length) {
       this.#setForm({ list: form.list.slice(0, -1) });
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      this.closeInvite();
     }
   }
 
-  inviteFocus(): void {
-    this.#setForm({ focus: true });
-  }
-
+  /** Leaving the address field takes over its text as a chip. */
   inviteBlur(): void {
     this.#commitText();
-    this.#setForm({ focus: false });
   }
 
   inviteName(value: string): void {
@@ -813,7 +840,7 @@ export class UsersPage {
     if (!form || form.busy) return;
     const list = addAddresses(form.list, splitAddresses(form.email));
     this.#setForm({ list, email: '' });
-    if (!list.length || this.inviteError) return;
+    if (!list.length || this.inviteError || this.badChips.length) return;
     const name = list.length === 1 ? normalizeName(form.name) : '';
     // Only the apps still offered: one removed meanwhile is not sent.
     const apps = Object.fromEntries(
@@ -831,12 +858,23 @@ export class UsersPage {
       });
       if (this.#disposed) return;
       // `recorded: false`: sent, but the list still shows "Not sent" – no result notice for it.
-      const unsent = res.invites.filter((i) => !i.sent).map(({ id, email }) => ({ id, email }));
+      const unsent = res.invites.filter((i) => !i.sent).map(({ id, email }) => ({ id, email, off: !res.system_mail }));
       if (current()) this.invite = null;
       this.filter = 'all';
       this.#mailRev++;
       this.hasMail = res.system_mail;
-      this.result = unsent.length ? { invites: unsent, n: list.length, off: !res.system_mail, listed: false } : null;
+      // A result not dismissed yet – behind the form opened meanwhile, or still open – keeps its invitations: the
+      // new ones join it, so that every "Copy link" stays until the administrator closes the result. Each keeps its
+      // own kind (`off`) and what a list has said about it (`listed`).
+      const kept = this.result;
+      if (unsent.length) {
+        this.result = {
+          invites: [...(kept?.invites ?? []), ...unsent],
+          n: (kept?.n ?? 0) + list.length,
+          listed: kept?.listed ?? [],
+          copied: kept?.copied ?? [],
+        };
+      }
       if (!unsent.length) {
         ui.toasts.show(list.length === 1 ? m.users_invite_sent() : m.users_invite_sent_many({ n: list.length }));
       }
@@ -895,6 +933,15 @@ export class UsersPage {
     this.result = null;
   }
 
+  /** "Copy link" in the result: once copied, its button says so ("Copied"). */
+  async copyResultLink(invite: { id: string }): Promise<void> {
+    if (!(await this.copyLink(invite)) || this.#disposed) return;
+    // The result may have been replaced meanwhile (a list loaded): it still says so while it has the invitation.
+    const result = this.result;
+    if (!result?.invites.some((i) => i.id === invite.id) || result.copied.includes(invite.id)) return;
+    this.result = { ...result, copied: [...result.copied, invite.id] };
+  }
+
   // Actions per row
 
   /**
@@ -939,7 +986,6 @@ export class UsersPage {
     let rows = this.rows;
     this.rows = rows.filter((u) => !ids.includes(u.id));
     this.selected = this.selected.filter((id) => !ids.includes(id));
-    if (this.open && ids.includes(this.open)) this.#close();
     // Rows come back with their confirmed values: a change of them rejected meanwhile is not shown again.
     const undo = (now: ListedUser[], only: readonly string[]) => {
       const known = now.map((u) => u.id);
@@ -956,14 +1002,13 @@ export class UsersPage {
 
   /**
    * Sends a change shown already: on success the toast `done` (or what `done` makes of the response) and a
-   * reload; on an error the rows return (`restore`: also selection and expanded row) with the error toast.
+   * reload; on an error the rows return with the error toast.
    */
   async #send<T>(
     change: Change,
     call: () => Promise<T>,
     done: (res: T) => string | null,
     fail: (error: unknown) => string = () => m.error_act(),
-    restore?: () => void,
     confirmed?: (res: T) => readonly string[],
   ): Promise<void> {
     let res: T;
@@ -971,44 +1016,16 @@ export class UsersPage {
       res = await call();
     } catch (error) {
       change.revert();
-      if (!this.#disposed) restore?.();
       this.#failed(error, fail(error));
       return;
     }
-    const ids = confirmed?.(res);
-    change.settle(ids);
-    // Rows the server skipped are back: their selection and expanded row too.
-    if (ids && restore && !this.#disposed) restore();
+    change.settle(confirmed?.(res));
     const text = done(res);
     if (text) ui.toasts.show(text);
     if (!this.#disposed) void this.load();
   }
 
-  /**
-   * Selection and expanded row before a removal, for a failed call (each
-   * only if the admin has not changed it since).
-   */
-  #restorer(ids: readonly string[]): () => void {
-    const selected = this.selected.filter((id) => ids.includes(id));
-    const open = this.open !== null && ids.includes(this.open) ? this.open : null;
-    const rev = this.#openRev;
-    const selRev = this.#selRev;
-    return () => {
-      const known = this.rows.map((u) => u.id);
-      if (selRev === this.#selRev) {
-        this.selected = [
-          ...this.selected,
-          ...selected.filter((id) => known.includes(id) && !this.selected.includes(id)),
-        ];
-      }
-      if (open !== null && rev === this.#openRev && known.includes(open)) {
-        this.open = open;
-        this.#refreshDetails(open);
-      }
-    };
-  }
-
-  /** Role in the expanded row (`PATCH users/:id` or `invites/:id`). */
+  /** Role on a person's page (`PATCH users/:id` or `invites/:id`). */
   setRole(u: ListedUser, role: Role): void {
     if (u.id === this.me || u.role === role) return;
     const change = this.#patch([u.id], { role });
@@ -1021,7 +1038,7 @@ export class UsersPage {
     );
   }
 
-  /** "Suspend" with confirmation; on a person's page it waits for the server. */
+  /** "Suspend" on a person's page: the confirmation waits for the server. */
   lock(u: ListedUser): void {
     const name = displayName(u);
     ui.ask({
@@ -1030,67 +1047,51 @@ export class UsersPage {
       icon: 'ti-lock',
       ok: m.users_lock(),
       danger: true,
-      run: () => {
-        if (this.#pinned) {
-          return this.#awaited(
-            u.id,
-            () => api('POST', `users/${u.id}/lock`),
-            m.users_lock_failed(),
-            () => {
-              this.#shown(u.id, { status: 'locked' });
-              // Suspending discards the person's open links: a kept password link no longer works.
-              this.#dropKept(u.id);
-              ui.toasts.show(m.users_locked({ who: name }));
-            },
-          );
-        }
-        void this.#setStatus([u], 'locked', false);
-      },
+      run: () =>
+        this.#awaited(
+          u.id,
+          () => api('POST', `users/${u.id}/lock`),
+          m.users_lock_failed(),
+          () => {
+            this.#shown(u.id, { status: 'locked' });
+            // Suspending discards the person's open links: a kept password link no longer works.
+            this.#dropKept(u.id);
+            ui.toasts.show(m.users_locked({ who: name }));
+          },
+        ),
     });
   }
 
+  /** "Reactivate" on a person's page: at once. */
   unlock(u: ListedUser): void {
-    void this.#setStatus([u], 'active', false);
+    void this.#unlock([u], false);
   }
 
   /**
-   * Lock or unlock; the selection via `users/bulk`, a single row via its resource. The toast names the changed
-   * ones; the expanded row's details load again if it changed (locking ends its sessions).
+   * Reactivate at once; the selection via `users/bulk`, one person via its resource. The toast names the changed
+   * ones; a person's page loads its details again.
    */
-  async #setStatus(list: readonly ListedUser[], status: 'active' | 'locked', bulk: boolean) {
+  async #unlock(list: readonly ListedUser[], bulk: boolean): Promise<void> {
     const ids = list.map((u) => u.id);
-    const change = this.#patch(ids, { status });
-    const action = status === 'locked' ? 'lock' : 'unlock';
-    const text = (changed: readonly string[]) => {
-      const who = whoOf(list, changed);
-      return status === 'locked' ? m.users_locked({ who }) : m.users_unlocked({ who });
-    };
-    const many = ids.length > 1;
-    const failMsg =
-      status === 'locked'
-        ? many
-          ? m.users_lock_failed_many()
-          : m.users_lock_failed()
-        : many
-          ? m.users_unlock_failed_many()
-          : m.users_unlock_failed();
+    const change = this.#patch(ids, { status: 'active' });
+    const text = (changed: readonly string[]) => m.users_unlocked({ who: whoOf(list, changed) });
+    const fail = ids.length > 1 ? m.users_unlock_failed_many() : m.users_unlock_failed();
     if (bulk) {
-      const changed = await this.#sendBulk(change, { action, ids }, text, failMsg);
-      if (this.open && changed.includes(this.open)) this.#refreshDetails(this.open);
+      await this.#sendBulk(change, { action: 'unlock', ids }, text, fail);
       return;
     }
     const [one] = ids;
     await this.#send(
       change,
-      () => api('POST', `users/${one}/${action}`),
+      () => api('POST', `users/${one}/unlock`),
       () => text(ids),
-      () => failMsg,
+      () => fail,
     );
     if (one) this.#refreshDetails(one);
   }
 
   /**
-   * "Remove" or "Revoke invitation" after confirmation; on a person's page it waits for the server and then goes
+   * "Remove" or "Revoke invitation" on a person's page: the confirmation waits for the server, then the page goes
    * back to the list.
    */
   remove(u: ListedUser): void {
@@ -1099,26 +1100,14 @@ export class UsersPage {
     ui.ask({
       title: invited ? m.users_revoke_title() : m.users_remove_title({ who: name }),
       text: invited ? m.users_revoke_text({ email: u.email }) : m.users_remove_text({ name, app: session.appName }),
-      icon: invited && this.#pinned ? 'ti-link-off' : 'ti-user-minus',
+      icon: invited ? 'ti-link-off' : 'ti-user-minus',
       ok: invited ? m.users_revoke_ok() : m.users_remove(),
       danger: true,
-      run: () => {
-        if (this.#pinned) return this.#removeAndLeave(u, invited ? m.users_revoked() : m.users_removed({ who: name }));
-        const restore = this.#restorer([u.id]);
-        const change = this.#drop([u.id]);
-        const path = invited ? `invites/${u.id}` : `users/${u.id}`;
-        void this.#send(
-          change,
-          () => goneIsDone(api('DELETE', path)),
-          () => (invited ? m.users_revoked() : m.users_removed({ who: name })),
-          undefined,
-          restore,
-        );
-      },
+      run: () => this.#removeAndLeave(u, invited ? m.users_revoked() : m.users_removed({ who: name })),
     });
   }
 
-  /** "Reset multi-factor" after confirmation; on a person's page it waits for the server. */
+  /** "Reset multi-factor" on a person's page: the confirmation waits for the server. */
   resetMfa(u: ListedUser): void {
     const name = displayName(u);
     // No app any more (reset elsewhere in the meantime): the reload shows it.
@@ -1130,26 +1119,16 @@ export class UsersPage {
       icon: 'ti-shield-off',
       ok: m.users_mfa_ok(),
       danger: true,
-      run: () => {
-        if (this.#pinned) {
-          return this.#awaited(
-            u.id,
-            () => api('POST', `users/${u.id}/reset-mfa`),
-            fail,
-            () => {
-              this.#shown(u.id, { mfa: false });
-              ui.toasts.show(m.users_mfa_done({ name }));
-            },
-          );
-        }
-        const change = this.#patch([u.id], { mfa: false });
-        void this.#send(
-          change,
+      run: () =>
+        this.#awaited(
+          u.id,
           () => api('POST', `users/${u.id}/reset-mfa`),
-          () => m.users_mfa_done({ name }),
           fail,
-        ).then(() => this.#refreshDetails(u.id));
-      },
+          () => {
+            this.#shown(u.id, { mfa: false });
+            ui.toasts.show(m.users_mfa_done({ name }));
+          },
+        ),
     });
   }
 
@@ -1324,14 +1303,18 @@ export class UsersPage {
    * "Copy link": the link from the mail, even if it never went out. The link is requested within the click
    * gesture, otherwise Safari refuses the clipboard.
    */
-  async copyLink(u: Pick<ListedUser, 'id'>): Promise<void> {
+  async copyLink(u: Pick<ListedUser, 'id'>): Promise<boolean> {
     const link = api<{ url: string }>('GET', `invites/${u.id}/link`).then(({ url }) => url);
     try {
-      if (await copyPending(link)) ui.toasts.show(m.users_link_copied());
-      else ui.toasts.error(m.error_copy());
+      if (await copyPending(link)) {
+        ui.toasts.show(m.users_link_copied());
+        return true;
+      }
+      ui.toasts.error(m.error_copy());
     } catch (error) {
       this.#failed(error);
     }
+    return false;
   }
 
   // App access
@@ -1399,13 +1382,27 @@ export class UsersPage {
     this.#failed(error, m.users_access_failed());
   }
 
+  /** "App access" of the selection: its dialog, every app "Unchanged". */
   openBulkAccess(): void {
-    ui.closeMenu();
-    this.bulkAccess = this.bulkAccess ? null : { choices: {}, busy: false };
+    if (!this.chosen.length) return;
+    this.rolesOpen = false;
+    this.bulkAccess = { ids: this.chosen.map((u) => u.id), choices: {}, busy: false };
   }
 
   closeBulkAccess(): void {
     this.bulkAccess = null;
+  }
+
+  /**
+   * "App access" lost an account it was opened for (removed meanwhile): it closes with the notice its "Apply" shows
+   * when the server finds one gone, to be opened again for those left rather than apply to them unasked. Not while
+   * "Apply" runs: should it fail, it checks again before "Apply" is offered once more.
+   */
+  #accessLost(): void {
+    const access = this.bulkAccess;
+    if (!access || access.busy || this.accessTargets.length === access.ids.length) return;
+    this.bulkAccess = null;
+    ui.toasts.error(m.users_access_gone());
   }
 
   bulkChoose(slug: string, value: AccessChoice | undefined): void {
@@ -1413,14 +1410,19 @@ export class UsersPage {
     if (b && !b.busy) this.bulkAccess = { ...b, choices: { ...b.choices, [slug]: value } };
   }
 
-  /** "Apply": `users/bulk` with `access` per changed app, one after another; then the list loads again. */
+  /**
+   * "Apply": `users/bulk` with `access` per changed app, one after another, for the accounts the dialog was opened
+   * for; then the list loads again. Not while a chosen role has left its app (`roleGone`).
+   */
   async applyBulkAccess(): Promise<void> {
     const b = this.bulkAccess;
-    const ids = this.chosen.map((u) => u.id);
+    const targets = this.accessTargets;
+    const ids = targets.map((u) => u.id);
     const changes = Object.entries(b?.choices ?? {}).filter(
       (e): e is [string, AccessChoice] => e[1] !== undefined && this.paired.some((a) => a.slug === e[0]),
     );
-    if (!b || b.busy || !ids.length || !changes.length) return;
+    const gone = this.paired.some((a) => roleGone(a, b?.choices[a.slug]));
+    if (!b || b.busy || !ids.length || !changes.length || gone) return;
     this.bulkAccess = { ...b, busy: true };
     const changed: string[] = [];
     try {
@@ -1432,9 +1434,11 @@ export class UsersPage {
     } catch (error) {
       if (!this.#disposed && this.bulkAccess) this.bulkAccess = { ...this.bulkAccess, busy: false };
       this.#accessFailed(error);
+      // A reload while it ran lost one of its accounts: it closes rather than offer a retry for the rest.
+      if (!this.#disposed) this.#accessLost();
       return;
     }
-    if (changed.length) ui.toasts.show(m.users_access_changed_for({ who: whoOf(this.chosen, changed) }));
+    if (changed.length) ui.toasts.show(m.users_access_changed_for({ who: whoOf(targets, changed) }));
     else ui.toasts.error(m.users_bulk_none());
     if (this.#disposed) return;
     this.bulkAccess = null;
@@ -1450,10 +1454,9 @@ export class UsersPage {
    */
   async #sendBulk(
     change: Change,
-    body: { action: 'role' | 'lock' | 'unlock' | 'remove'; ids: string[]; role?: Role },
+    body: { action: 'role' | 'unlock'; ids: string[]; role?: Role },
     text: (changed: readonly string[]) => string,
     fail: string,
-    restore?: () => void,
   ): Promise<readonly string[]> {
     let changed: readonly string[] = [];
     await this.#send(
@@ -1465,16 +1468,14 @@ export class UsersPage {
         return null;
       },
       () => fail,
-      restore,
       (res) => (changed = res.changed),
     );
     return changed;
   }
 
-  /** Role for the selection; only rows with another role change. */
+  /** Role for the selection from the list above its bar; only rows with another role change. */
   bulkRole(role: Role): void {
-    ui.closeMenu();
-    this.roleHi = null;
+    this.rolesOpen = false;
     const list = this.chosen.filter((u) => u.role !== role);
     if (!list.length) return;
     const ids = list.map((u) => u.id);
@@ -1482,33 +1483,43 @@ export class UsersPage {
     void this.#sendBulk(
       change,
       { action: 'role', ids, role },
-      ({ length: n }) => (n === 1 ? m.users_role_changed() : m.users_role_changed_for({ who: people(n) })),
+      (changed) => m.users_role_changed_for({ who: whoOf(list, changed) }),
       m.users_role_failed(),
     );
   }
 
+  /** "Suspend" the selection's active accounts after confirmation, which waits for the server. */
   bulkLock(): void {
+    this.rolesOpen = false;
     const list = this.chosen.filter((u) => u.status === 'active');
     const [one] = list;
     if (!one) return;
-    const who = list.length === 1 ? displayName(one) : people(list.length);
+    const single = list.length === 1;
     ui.ask({
-      title: m.users_lock_title({ who }),
-      text: list.length === 1 ? m.users_bulk_lock_text_one({ name: displayName(one) }) : m.users_bulk_lock_text_many(),
+      title: m.users_lock_title({ who: single ? displayName(one) : people(list.length) }),
+      text: single ? m.users_bulk_lock_text_one({ name: displayName(one) }) : m.users_bulk_lock_text_many(),
       icon: 'ti-lock',
       ok: m.users_lock(),
       danger: true,
-      run: () => void this.#setStatus(list, 'locked', true),
+      run: () =>
+        this.#bulkAwaited(
+          { action: 'lock', ids: list.map((u) => u.id) },
+          (changed) => this.#patch(changed, { status: 'locked' }).settle(),
+          (changed) => m.users_locked({ who: whoOf(list, changed) }),
+          single ? m.users_lock_failed() : m.users_lock_failed_many(),
+        ),
     });
   }
 
   bulkUnlock(): void {
+    this.rolesOpen = false;
     const list = this.chosen.filter((u) => u.status === 'locked');
-    if (list.length) void this.#setStatus(list, 'active', true);
+    if (list.length) void this.#unlock(list, true);
   }
 
-  /** Remove the selection or revoke invitations after confirmation. */
+  /** Remove the selection or revoke invitations after confirmation, which waits for the server. */
   bulkRemove(): void {
+    this.rolesOpen = false;
     const list = this.chosen;
     const [one] = list;
     if (!one) return;
@@ -1525,97 +1536,196 @@ export class UsersPage {
       icon: 'ti-user-minus',
       ok: invited ? m.users_revoke_ok() : m.users_remove(),
       danger: true,
-      run: () => {
-        const ids = list.map((u) => u.id);
-        const restore = this.#restorer(ids);
-        const change = this.#drop(ids);
-        void this.#sendBulk(
-          change,
-          { action: 'remove', ids },
+      run: () =>
+        this.#bulkAwaited(
+          { action: 'remove', ids: list.map((u) => u.id) },
+          (changed) => this.#drop(changed).settle(),
           // The selection bar always says "removed", for a single invitation with the address.
           (changed) => m.users_removed({ who: whoOf(list, changed) }),
           m.error_act(),
-          restore,
-        );
-      },
+        ),
     });
+  }
+
+  /**
+   * A confirmed action of the selection waits for the server – the confirmation stays busy meanwhile –, then `show`
+   * shows what `users/bulk` changed, with its toast (or "Nothing was changed"), and the list loads again; an error
+   * closes the confirmation with its toast (`fail`).
+   */
+  async #bulkAwaited(
+    body: { action: 'lock' | 'remove'; ids: string[] },
+    show: (changed: string[]) => void,
+    text: (changed: readonly string[]) => string,
+    fail: string,
+  ): Promise<void> {
+    let changed: string[];
+    try {
+      ({ changed } = await api<{ changed: string[] }>('POST', 'users/bulk', body));
+    } catch (error) {
+      this.#failed(error, fail);
+      return;
+    }
+    if (changed.length) ui.toasts.show(text(changed));
+    else ui.toasts.error(m.users_bulk_none());
+    if (this.#disposed) return;
+    show(changed);
+    void this.load();
   }
 }
 
 // Values of the page
 
-/** Role as a card. */
+/** A role as a card of "Invite people" or an option of the selection's list of roles. */
 export interface RoleCard {
+  role: Role;
   label: string;
   desc: string;
   icon: IconName;
   on: boolean;
-  /** Own account: not changeable. */
-  dis: boolean;
-  onClick: () => void;
+  pick: () => void;
 }
 
+/** An address of "Invite people": red while it is invalid or taken (why: `InviteValues.errs`). */
 export interface Chip {
-  label: string;
-  /** Invalid or taken: red with icon. */
+  email: string;
   bad: boolean;
-  tip: string | undefined;
+  /** "Remove ‹address›". */
   rmLabel: string;
   remove: () => void;
 }
 
-export interface Pill {
-  label: string;
-  n: number;
-  on: boolean;
-  onClick: () => void;
+/** The status filter (`SettingsFilterChips`, one at a time): "All" and each status, with how many of the search's hits it holds. */
+export interface UsersFilterValues {
+  all: { label: string; icon: IconName; count: number; countLabel: string };
+  chips: SettingsFilterChip<UserStatus>[];
+  /** The status picked; none is "All". */
+  value: UserStatus[];
+  onchange: (value: UserStatus[]) => void;
 }
 
+/** A sortable column of the list's head. */
 export interface SortHead {
+  key: SortKey;
   label: string;
+  /** "Sort by ‹column›". */
   aria: string;
   on: boolean;
-  /** Descending (arrow rotated). */
-  desc: boolean;
-  onClick: () => void;
+  /** Sorted ascending: the arrow points up. */
+  asc: boolean;
+  sort: () => void;
 }
 
-/** Select list "Change role" without a value on the button. */
-export type RolePick = Omit<SelectValues, 'label' | 'disabled'>;
+/** A row's status as the list shows it: the colours of its chip. */
+export type RowState = 'active' | 'invited' | 'expired' | 'locked';
 
-/** Facts of the expanded user's details (`GET users/:id`). */
-export interface DetailValues {
-  /** Request running without earlier details. */
-  loading: boolean;
-  failed: boolean;
-  /** "Signed in on 2 devices · last active 5 min ago". */
-  devices: string;
-  /** Recovery codes (only with multi-factor): "8 of 10 recovery codes left". */
-  codes: string;
-  retry: () => void;
+/** The line under a row's status: quiet, or what stands out – active now, not sent, asked for again. */
+export type LastTone = 'quiet' | 'ok' | 'err' | 'deep';
+
+export interface UserRow {
+  id: string;
+  name: string;
+  /** The address; an invitation without a name: "Invitation pending". */
+  sub: string;
+  initials: string;
+  /** The own account's photo, if it has one. */
+  photo: string | null;
+  /** Avatar: fill and text colour. */
+  bg: string;
+  fg: string;
+  isMe: boolean;
+  /** The green dot on the avatar: only the own account is known to be online. */
+  online: boolean;
+  role: string;
+  roleIcon: IconName;
+  mfa: boolean;
+  state: RowState;
+  /** The status chip: "Active", "Invited", "Expired", "Suspended". */
+  st: string;
+  /** Under the chip: when last active, or what an invitation needs. */
+  last: string;
+  lastTone: LastTone;
+  /** The phone's line after "role · status": what an invitation needs ("Not sent"), in `lastTone`. */
+  extra: string;
+  sel: boolean;
+  /** "Select ‹name›", "Deselect ‹name›"; the own account can't be selected. */
+  ckLabel: string;
+  /** The name of the row's link: "name, address, role, status", multi-factor after the role where set up. */
+  aria: string;
+  togSel: () => void;
 }
 
-/** Access to one app: the choices with the current one checked. */
-export interface AccessRow {
+export interface AccessMenuOption {
+  value: string;
+  label: string;
+  sub?: string;
+}
+
+/** Access to one app in a dialog: a menu of "No access" and the app's roles ("Unchanged" first for the selection). */
+export interface AccessMenu {
   slug: string;
   name: string;
+  desc: string;
   icon: string | null;
-  /** Name of the group: "Access to Mail". */
-  label: string;
-  options: AccessOption[];
-  pick: (value: AccessChoice) => void;
-  /** Error at the app (invitation form), otherwise `''`. */
+  value: string;
+  options: AccessMenuOption[];
+  /** The value changes nothing ("Unchanged"): muted. */
+  muted: boolean;
+  /** The last of more than two opens upwards, so the dialog does not grow. */
+  up: boolean;
+  /** The server's error at the app ("Invite people"), otherwise `''`. */
   err: string;
+  pick: (value: string) => void;
 }
 
-/** Access to one app in the bulk action, with "Unchanged". */
-export interface BulkAccessRow extends AccessRow {
-  unchanged: { on: boolean; pick: () => void };
+/** "Invite people". */
+export interface InviteValues {
+  /** No system mail: the dialog creates the invitations, their links are copied afterwards. */
+  off: boolean;
+  text: string;
+  /** Text in the address field, not yet a chip. */
+  email: string;
+  chips: Chip[];
+  placeholder: string;
+  /** Under the field; the phone's is shorter while invitations go out by mail. */
+  hint: string;
+  hintMobile: string;
+  /** Why addresses are red, one line each. */
+  errs: string[];
+  name: string;
+  /** Several addresses: the name waits for a single one. */
+  nameOff: boolean;
+  namePlaceholder: string;
+  roles: RoleCard[];
+  access: AccessMenu[];
+  /** More than 50 addresses, the wait after too many invitations, the name, the apps; otherwise `''`. */
+  err: string;
+  ok: string;
+  okIcon: IconName;
+  disabled: boolean;
+  busy: boolean;
+  onEmail: (value: string) => void;
+  onName: (value: string) => void;
+  key: (event: KeyInput) => void;
+  blur: () => void;
+  send: () => void;
+  cancel: () => void;
 }
 
+/** The result after inviting, while invitations were not sent by email: each with "Copy link". */
+export interface ResultValues {
+  /** Without system mail: created, not sent (`ti-mail-off`, calm); a mail failed among them: the warning. */
+  off: boolean;
+  icon: IconName;
+  title: string;
+  text: string;
+  rows: { id: string; email: string; copied: boolean; copy: () => void }[];
+  close: () => void;
+}
+
+/** The selection's "App access": per app "Unchanged" or a choice. */
 export interface BulkAccessValues {
   title: string;
-  rows: BulkAccessRow[];
+  access: AccessMenu[];
   busy: boolean;
   /** Something to apply. */
   canApply: boolean;
@@ -1623,163 +1733,85 @@ export interface BulkAccessValues {
   cancel: () => void;
 }
 
-export interface UserRow {
-  id: string;
-  name: string;
-  email: string;
-  sub: string;
-  initials: string;
-  /** Avatar: background and text colour. */
-  av: readonly [string, string];
-  isMe: boolean;
-  notMe: boolean;
-  online: boolean;
-  role: string;
-  roleIcon: IconName;
-  mfa: boolean;
-  st: string;
-  status: UserStatus;
-  /** Invitation expired: status "Expired" in `--danger`. */
-  expired: boolean;
-  isLockedSt: boolean;
-  notLockedSt: boolean;
-  last: string;
-  lastLong: string;
-  sel: boolean;
-  isSel: boolean;
-  notSel: boolean;
-  ckLabel: string;
-  open: boolean;
-  sendErr: boolean;
-  noSendErr: boolean;
-  canResend: boolean;
-  /** "Copy link": valid invitations; expired ones only after "Extend" or "Resend". */
-  canCopy: boolean;
-  /** "Extend": only expired invitations, with and without system emails. */
-  canExtend: boolean;
-  /** Valid invitation: row "Valid until ‹date›". */
-  hasValid: boolean;
-  validUntil: string;
-  hasSendNote: boolean;
-  sendNote: string;
-  /** Expired invitation whose invitee asked for a new one. */
-  requested: boolean;
+/** The bar of the selection and its list of roles. */
+export interface SelectionValues {
+  count: number;
+  /** Anyone active: "Suspend"; anyone suspended: "Reactivate". */
+  canLock: boolean;
+  canUnlock: boolean;
+  /** Paired apps: "App access". */
+  canAccess: boolean;
+  rolesOpen: boolean;
+  /** "Role for ‹who›": the list's title and name. */
+  rolesTitle: string;
+  /** The options; one is chosen while every selected person has that role. */
   roles: RoleCard[];
-  isInvited: boolean;
-  isActive: boolean;
-  isLocked: boolean;
-  removeLabel: string;
-  canMfaReset: boolean;
-  /** Details of the expanded user; `null` for invitations and closed rows. */
-  details: DetailValues | null;
-  /** Access per paired app of the expanded row; empty for closed rows or without paired apps. */
-  access: AccessRow[];
-  /** Request running (resend, extend). */
-  busy: boolean;
-  togSel: () => void;
-  toggle: () => void;
-  editMe: () => void;
-  copyLink: () => void;
-  resend: () => void;
-  extend: () => void;
+  toggleRoles: () => void;
+  closeRoles: () => void;
+  access: () => void;
   lock: () => void;
   unlock: () => void;
-  mfaReset: () => void;
   remove: () => void;
-}
-
-export interface InviteResultValues {
-  show: boolean;
-  /** Without system mail (`ti-mail-off`, calm colours), otherwise a warning. */
-  off: boolean;
-  icon: IconName;
-  title: string;
-  text: string;
-  rows: { id: string; email: string; copy: () => void }[];
-  close: () => void;
+  clear: () => void;
 }
 
 export interface UsersValues {
-  uQ: string;
-  uHasQ: boolean;
-  onUQ: (value: string) => void;
-  clearUQ: () => void;
-  uNoMail: boolean;
-  uHasMail: boolean;
-  /** "Set up email": Administration › Email. */
-  uNoMailGo: () => void;
-  inviteOpen: boolean;
-  inviteClosed: boolean;
-  openInvite: () => void;
-  invEmail: string;
-  invName: string;
-  invNameDis: boolean;
-  invNamePh: string;
-  invNamePhM: string;
-  invPh: string;
-  invChips: Chip[];
-  invFocus: boolean;
-  invRoles: RoleCard[];
-  /** Access per paired app, preset from each app's default. */
-  invApps: AccessRow[];
-  invErr: string;
-  hasInvErr: boolean;
-  invBtn: { dis: boolean };
-  invBusy: boolean;
-  invSendLabel: string;
-  invSendShort: string;
-  onInvEmail: (value: string) => void;
-  onInvName: (value: string) => void;
-  invKey: (event: KeyInput) => void;
-  invNameKey: (event: KeyInput) => void;
-  onInvFocus: () => void;
-  onInvBlur: () => void;
-  invSend: () => void;
-  invCancel: () => void;
-  invRes: InviteResultValues;
-  uPills: Pill[];
-  uSelOn: boolean;
-  uSelOff: boolean;
-  uSelText: string;
-  uSelClear: () => void;
-  selBulkRole: RolePick;
-  uBulkCanLock: boolean;
-  uBulkCanUnlock: boolean;
-  uBulkLock: () => void;
-  uBulkUnlock: () => void;
-  uBulkRemove: () => void;
-  /** Paired apps exist: offer "App access". */
-  uCanBulkAccess: boolean;
-  uBulkAccessOpen: boolean;
-  uBulkAccessToggle: () => void;
-  uBulkAccess: BulkAccessValues | null;
-  uHasRows: boolean;
-  uAllCk: { on: boolean | 'mixed'; label: string; icon: IconName; vis: number; onClick: () => void };
-  uHdName: SortHead;
-  uHdRole: SortHead;
-  uHdStatus: SortHead;
-  uRows: UserRow[];
-  uEmpty: boolean;
-  uEmptyText: string;
-  uCanReset: boolean;
-  uReset: () => void;
+  /** No system mail: the hint above the list. */
+  noMail: boolean;
+  q: string;
+  setQuery: (value: string) => void;
+  filter: UsersFilterValues;
+  /** The head with "Select all" and the columns: only above rows. */
+  hasRows: boolean;
+  all: { on: boolean | 'mixed'; icon: IconName; disabled: boolean; toggle: () => void };
+  heads: SortHead[];
+  /** Nothing in this view: why, and whether a search or filter is to blame. */
+  empty: { query: boolean; title: string; text: string; canReset: boolean; reset: () => void } | null;
+  invite: InviteValues | null;
+  result: ResultValues | null;
+  selection: SelectionValues | null;
+  bulkAccess: BulkAccessValues | null;
 }
 
-export interface UsersContext {
-  /** "Edit your account": to Settings › Profile. */
-  editMe: () => void;
-  /** "Set up email": to Administration › Email. */
-  setupMail: () => void;
+/** The filter's icon per status. */
+const FILTER_ICON: Record<UsersFilter, IconName> = {
+  all: 'ti-users',
+  active: 'ti-circle-check',
+  invited: 'ti-mail-forward',
+  locked: 'ti-lock',
+};
+
+/** "Unchanged" in the selection's app access: no role ID starts with `*` (`docs/app-contract.md`), `''` is "No access". */
+const KEEP = '*';
+
+/** An avatar's look: the own one as everywhere (photo or its colour), an invitation without a name quiet, else by ID. */
+export function avatarFor(u: ListedUser, isMe: boolean): { photo: string | null; bg: string; fg: string } {
+  if (isMe) {
+    const colors = avatarColors(session.avatar.color, ui.dark);
+    return { photo: session.avatar.photo, bg: colors.bg, fg: colors.fg };
+  }
+  if (u.status === 'invited' && !u.name) return { photo: null, bg: 'var(--sunken)', fg: 'var(--mfg)' };
+  const [bg, fg] = avatarOf(u.id);
+  return { photo: null, bg, fg };
 }
 
-function roleCards(current: Role, disabled: boolean, choose: (role: Role) => void): RoleCard[] {
-  return ROLES.map((r) => ({
-    label: roleLabel(r),
-    desc: roleDesc(r),
-    icon: roleIcon(r),
-    on: r === current,
-    dis: disabled,
-    onClick: () => choose(r),
+/** "No access" (`''`) and the app's roles as a menu's options, the app's default marked. */
+export function accessMenuOptions(app: AdminApp): AccessMenuOption[] {
+  return accessOptions(app, null).map((o) => ({
+    value: o.value ?? '',
+    label: o.isDefault ? `${o.label} ${m.access_default_mark()}` : o.label,
+    ...(o.desc ? { sub: o.desc } : {}),
+  }));
+}
+
+function roleCards(current: Role | null, pick: (role: Role) => void): RoleCard[] {
+  return ROLES.map((role) => ({
+    role,
+    label: roleLabel(role),
+    desc: roleDesc(role),
+    icon: roleIcon(role),
+    on: role === current,
+    pick: () => pick(role),
   }));
 }
 
@@ -1791,17 +1823,44 @@ function appErrorText(code: AppError): string {
       : m.users_app_err_invalid();
 }
 
-function accessRow(app: AdminApp, current: AccessChoice, pick: (value: AccessChoice) => void, err = ''): AccessRow {
-  const name = appName(app);
+/**
+ * A role chosen in the selection's "App access" that its app no longer offers (its roles changed with a reload): the
+ * menu says so, and "Apply" waits for another choice.
+ */
+function roleGone(app: AdminApp, choice: AccessChoice | undefined): boolean {
+  return typeof choice === 'string' && !accessMenuOptions(app).some((o) => o.value === choice);
+}
+
+/** An app's menu in a dialog; `i` of `n`: the last of more than two opens upwards. */
+function accessMenu(
+  app: AdminApp,
+  value: string,
+  options: AccessMenuOption[],
+  pick: (value: string) => void,
+  i: number,
+  n: number,
+  err = '',
+): AccessMenu {
   return {
     slug: app.slug,
-    name,
+    name: appName(app),
+    desc: textIn(app.description),
     icon: app.icon,
-    label: m.users_access_to({ name }),
-    options: accessOptions(app, current),
-    pick,
+    value,
+    options,
+    muted: value === KEEP,
+    up: n > 2 && i === n - 1,
     err,
+    pick,
   };
+}
+
+/** Who is selected, for titles: one person by name, otherwise how many. */
+function selectionWho(p: UsersPage): string {
+  return whoOf(
+    p.chosen,
+    p.chosen.map((u) => u.id),
+  );
 }
 
 /** Day and month in words ("2 November") in the browser's time zone. */
@@ -1814,361 +1873,279 @@ export function expiryOf(u: ListedUser): number | null {
   return u.status === 'invited' && u.expires_at ? Date.parse(u.expires_at) : null;
 }
 
-function sendNoteOf(p: UsersPage, u: ListedUser, sendErr: boolean, expired: boolean, now: number): string {
-  if (u.status !== 'invited') return '';
-  // A failed "Resend" leaves an expired invitation expired: its link no longer works, "Extend" does.
-  if (expired && p.sendFail === u.id) return m.users_note_resend_failed_expired();
-  if (expired) {
-    if (u.requested_at) {
-      const when = ago(Date.parse(u.requested_at) || now, now);
-      return p.hasMail ? m.users_note_requested({ ago: when }) : m.users_note_requested_off({ ago: when });
-    }
-    return p.hasMail ? m.users_note_expired() : m.users_note_expired_off();
-  }
-  if (!p.hasMail && sendErr) return m.users_note_off();
-  if (p.sendFail === u.id) return m.users_note_resend_failed();
-  return sendErr ? m.users_note_failed() : '';
-}
-
-/** Devices and recovery codes of the expanded user. */
-function detailValues(p: UsersPage, u: ListedUser, now: number): DetailValues | null {
-  const d = p.details;
-  if (u.status === 'invited' || !d || d.id !== u.id) return null;
-  const data = d.data;
-  let devices = '';
-  let codes = '';
-  if (data) {
-    const n = data.sessions.length;
-    const last = Math.max(0, ...data.sessions.map((s) => Date.parse(s.last_seen_at ?? s.created_at) || 0));
-    devices =
-      n === 0
-        ? m.users_devices_none()
-        : n === 1
-          ? m.users_devices_one({ ago: ago(last, now) })
-          : m.users_devices_many({ n, ago: ago(last, now) });
-    const rc = data.recovery_codes;
-    if (u.mfa) codes = rc ? m.users_codes_left({ unused: rc.unused, total: rc.total }) : m.users_codes_none();
-  }
-  return {
-    loading: d.status === 'loading' && !data,
-    failed: d.status === 'failed',
-    devices,
-    codes,
-    retry: () => void p.loadDetails(u.id),
-  };
-}
-
-function rowValues(p: UsersPage, u: ListedUser, ctx: UsersContext, now: number): UserRow {
+function rowValues(p: UsersPage, u: ListedUser, now: number): UserRow {
   const isMe = u.id === p.me;
   const name = displayName(u);
   const sel = !isMe && p.selected.includes(u.id);
-  const open = p.open === u.id;
   const invited = u.status === 'invited';
-  const sendErr = invited && !u.mail_sent_at;
-  const when = ago(atOf(u), now);
   const exp = expiryOf(u);
   const expired = invited && (exp === null ? !!u.expired : exp <= now);
-  const until = exp === null ? '' : dayMonth(exp);
   const requested = expired && !!u.requested_at;
-  const mfa = !!u.mfa;
+  const unsent = invited && !expired && !u.mail_sent_at;
+  const when = ago(atOf(u), now);
+  const st = expired ? m.users_expired() : statusLabel(u.status);
+  const sub = u.name ? u.email : m.users_pending();
+  const role = roleLabel(u.role);
+  let last: string;
+  let lastTone: LastTone = 'quiet';
+  let extra = '';
+  if (u.status === 'locked') last = m.users_last_locked({ ago: when });
+  else if (expired) {
+    last = requested ? m.users_requested() : m.users_expired_on({ date: exp === null ? '' : dayMonth(exp) });
+    if (requested) [lastTone, extra] = ['deep', m.users_requested()];
+  } else if (invited) {
+    last = unsent ? m.users_unsent() : m.users_invited_long({ ago: when });
+    if (unsent) [lastTone, extra] = ['err', m.users_unsent()];
+  } else {
+    last = isMe ? m.users_last_now() : when;
+    if (isMe) lastTone = 'ok';
+  }
   return {
     id: u.id,
     name,
-    email: u.email,
-    sub: u.name ? u.email : m.users_pending(),
+    sub,
     initials: initialsOf(name),
-    av: avatarOf(u.email),
+    ...avatarFor(u, isMe),
     isMe,
-    notMe: !isMe,
     online: isMe,
-    role: roleLabel(u.role),
+    role,
     roleIcon: roleIcon(u.role),
-    mfa,
-    st: expired ? m.users_expired() : statusLabel(u.status),
-    status: u.status,
-    expired,
-    isLockedSt: u.status === 'locked',
-    notLockedSt: u.status !== 'locked',
-    last: isMe
-      ? m.users_last_now()
-      : requested
-        ? m.users_requested()
-        : expired
-          ? m.users_expired_on({ date: until })
-          : u.status === 'locked'
-            ? m.users_last_locked({ ago: when })
-            : when,
-    lastLong: isMe
-      ? m.users_last_now_long()
-      : expired
-        ? m.users_expired_long({ date: until })
-        : invited
-          ? m.users_invited_long({ ago: when })
-          : m.users_last_long({ ago: when }),
+    mfa: !!u.mfa,
+    state: expired ? 'expired' : u.status,
+    st,
+    last,
+    lastTone,
+    extra,
     sel,
-    isSel: sel,
-    notSel: !sel,
     ckLabel: isMe ? m.users_check_me() : sel ? m.users_check_deselect({ name }) : m.users_check_select({ name }),
-    open,
-    sendErr,
-    noSendErr: !sendErr,
-    canResend: invited && p.hasMail,
-    canCopy: invited && !expired,
-    canExtend: expired,
-    hasValid: invited && !expired && until !== '',
-    validUntil: invited && !expired && until !== '' ? m.users_valid_until({ date: until }) : '',
-    hasSendNote: invited && (expired || sendErr || p.sendFail === u.id),
-    sendNote: sendNoteOf(p, u, sendErr, expired, now),
-    requested,
-    roles: open ? roleCards(u.role, isMe, (r) => p.setRole(u, r)) : [],
-    isInvited: invited,
-    isActive: u.status === 'active' && !isMe,
-    isLocked: u.status === 'locked',
-    removeLabel: invited ? m.users_revoke() : m.users_remove(),
-    canMfaReset: mfa && !isMe && !invited,
-    details: open ? detailValues(p, u, now) : null,
-    access: open ? p.paired.map((a) => accessRow(a, u.apps?.[a.slug] ?? null, (v) => p.setAccess(u, a.slug, v))) : [],
-    busy: p.busy.has(u.id),
+    aria: [name, sub, role, ...(u.mfa ? [m.users_mfa_on()] : []), st].join(', '),
     togSel: () => p.toggleSelect(u.id),
-    toggle: () => p.toggleOpen(u.id),
-    editMe: ctx.editMe,
-    copyLink: () => void p.copyLink(u),
-    resend: () => void p.resend(u),
-    extend: () => void p.extend(u),
-    lock: () => p.lock(u),
-    unlock: () => p.unlock(u),
-    mfaReset: () => p.resetMfa(u),
-    remove: () => p.remove(u),
   };
 }
 
-function inviteResult(p: UsersPage): InviteResultValues {
+function inviteValues(p: UsersPage): InviteValues | null {
+  const form = p.invite;
+  if (!form) return null;
+  const n = p.inviteCount;
+  const many = n > 1;
+  const off = !p.hasMail;
+  const bad = new Set(p.badChips.map((c) => c.email));
+  const err = p.inviteError;
+  const apps = p.paired;
+  return {
+    off,
+    text: off ? m.users_invite_text_no_mail() : m.users_invite_text(),
+    email: form.email,
+    chips: form.list.map((email) => ({
+      email,
+      bad: bad.has(email),
+      rmLabel: m.users_chip_remove({ email }),
+      remove: () => p.removeChip(email),
+    })),
+    placeholder: form.list.length ? '' : m.users_invite_email_placeholder(),
+    hint: off ? m.users_invite_hint_no_mail() : m.users_invite_hint(),
+    hintMobile: off ? m.users_invite_hint_no_mail() : m.users_invite_hint_mobile(),
+    errs: p.badChips.map(({ email, kind }) =>
+      kind === 'dup' ? m.users_invite_err_taken({ email }) : m.users_invite_err_invalid({ email }),
+    ),
+    name: many ? '' : form.name,
+    nameOff: many,
+    namePlaceholder: many ? m.users_invite_name_placeholder_many() : m.users_invite_name_placeholder(),
+    roles: roleCards(form.role, (role) => p.inviteRole(role)),
+    access: apps.map((a, i) => {
+      const chosen = Object.hasOwn(form.apps, a.slug) ? (form.apps[a.slug] ?? null) : defaultAccess(a);
+      const code = form.appErr[a.slug];
+      const pick = (value: string) => p.inviteAccess(a.slug, value === '' ? null : value);
+      return accessMenu(a, chosen ?? '', accessMenuOptions(a), pick, i, apps.length, code ? appErrorText(code) : '');
+    }),
+    err,
+    ok: many
+      ? off
+        ? m.users_invite_create_many({ n })
+        : m.users_invite_send_many({ n })
+      : off
+        ? m.users_invite_create()
+        : m.users_invite_send(),
+    okIcon: off ? 'ti-link' : 'ti-send',
+    disabled: n === 0 || !!err || bad.size > 0,
+    busy: form.busy,
+    onEmail: (value) => p.inviteInput(value),
+    onName: (value) => p.inviteName(value),
+    key: (event) => p.inviteKey(event),
+    blur: () => p.inviteBlur(),
+    send: () => void p.sendInvites(),
+    cancel: () => p.closeInvite(),
+  };
+}
+
+function resultValues(p: UsersPage): ResultValues | null {
   const r = p.result;
+  if (!r) return null;
   // Rows disappear after a successful resend, revocation or acceptance; until a list has loaded since,
   // the invitations from `POST invites` stand for themselves.
-  const open = (r?.invites ?? []).filter((i) => {
+  const open = r.invites.filter((i) => {
     const u = p.rows.find((x) => x.id === i.id);
-    return u ? u.status === 'invited' && !u.mail_sent_at : !r?.listed;
+    return u ? u.status === 'invited' && !u.mail_sent_at : !r.listed.includes(i.id);
   });
-  const failed = r?.invites.length ?? 0;
-  const sent = r ? r.n - failed : 0;
+  if (!open.length) return null;
+  const failed = r.invites.length;
+  const sent = r.n - failed;
   const one = failed === 1;
-  let title = '';
-  let text = '';
-  if (r?.off) {
+  // Only created, without system mail; the others' mail failed.
+  const created = r.invites.filter((i) => i.off).length;
+  const lost = failed - created;
+  // Calm only while no mail failed among them: joined with invitations only created, the warning's text holds for
+  // both kinds (created; copy the links, or resend later), and a failed mail is never hidden.
+  const off = !lost;
+  let title: string;
+  let text: string;
+  if (off) {
     title = r.n === 1 ? m.users_res_created() : m.users_res_created_many({ n: r.n });
     text = one ? m.users_res_off_one() : m.users_res_off_many();
-  } else if (r) {
-    title = !sent
-      ? one
-        ? m.users_res_failed()
-        : m.users_res_failed_many({ n: failed })
-      : m.users_res_partial({
-          sent: sent === 1 ? m.users_res_sent_one() : m.users_res_sent_many({ n: sent }),
-          unsent: one ? m.users_res_unsent_one() : m.users_res_unsent_many({ n: failed }),
-        });
+  } else {
+    const sentPart = sent === 1 ? m.users_res_sent_one() : m.users_res_sent_many({ n: sent });
+    const lostPart = lost === 1 ? m.users_res_unsent_one() : m.users_res_unsent_many({ n: lost });
+    if (created) {
+      // Both kinds joined: each with its count, the sent ones first, as a partial success names them (question 31).
+      const createdPart = sent
+        ? m.users_res_created_short({ n: created })
+        : created === 1
+          ? m.users_res_created_one()
+          : m.users_res_created_many({ n: created });
+      const first = sent ? m.users_res_partial({ sent: sentPart, unsent: createdPart }) : createdPart;
+      title = m.users_res_partial({ sent: first, unsent: lostPart });
+    } else {
+      title = !sent
+        ? one
+          ? m.users_res_failed()
+          : m.users_res_failed_many({ n: failed })
+        : m.users_res_partial({ sent: sentPart, unsent: lostPart });
+    }
     text = one ? m.users_res_text_one() : m.users_res_text_many();
   }
   return {
-    show: open.length > 0,
-    off: !!r?.off,
-    icon: r?.off ? 'ti-mail-off' : 'ti-alert-triangle',
+    off,
+    icon: off ? 'ti-mail-off' : 'ti-alert-triangle',
     title,
     text,
-    rows: open.map((i) => ({ id: i.id, email: i.email, copy: () => void p.copyLink(i) })),
+    rows: open.map((i) => ({
+      id: i.id,
+      email: i.email,
+      copied: r.copied.includes(i.id),
+      copy: () => void p.copyResultLink(i),
+    })),
     close: () => p.closeResult(),
   };
 }
 
 function bulkAccessValues(p: UsersPage): BulkAccessValues | null {
   const b = p.bulkAccess;
-  if (!b) return null;
-  const rows = p.paired.map((a): BulkAccessRow => {
-    const choice = b.choices[a.slug];
-    return {
-      ...accessRow(a, choice ?? null, (v) => p.bulkChoose(a.slug, v)),
-      unchanged: { on: choice === undefined, pick: () => p.bulkChoose(a.slug, undefined) },
-    };
-  });
+  const targets = p.accessTargets;
+  if (!b || !targets.length) return null;
+  const apps = p.paired;
   return {
-    title: m.users_access_bulk_title({ who: people(p.chosen.length) }),
-    rows,
+    title: m.users_access_bulk_title({
+      who: whoOf(
+        targets,
+        targets.map((u) => u.id),
+      ),
+    }),
+    access: apps.map((a, i) => {
+      const choice = b.choices[a.slug];
+      const options = [{ value: KEEP, label: m.access_unchanged() }, ...accessMenuOptions(a)];
+      const pick = (value: string) => p.bulkChoose(a.slug, value === KEEP ? undefined : value === '' ? null : value);
+      // A role the app no longer has keeps its value, so that no option is the chosen one and any choice replaces it.
+      const err = roleGone(a, choice) ? appErrorText('invalid') : '';
+      return accessMenu(a, choice === undefined ? KEEP : (choice ?? ''), options, pick, i, apps.length, err);
+    }),
     busy: b.busy,
-    canApply: !b.busy && rows.some((r) => !r.unchanged.on),
+    canApply:
+      !b.busy && apps.some((a) => b.choices[a.slug] !== undefined) && !apps.some((a) => roleGone(a, b.choices[a.slug])),
     apply: () => void p.applyBulkAccess(),
     cancel: () => p.closeBulkAccess(),
   };
 }
 
-function rolePick(p: UsersPage): RolePick {
-  const n = p.chosen.length;
-  const first = p.chosen[0];
-  const common = first && p.chosen.every((u) => u.role === first.role) ? first.role : null;
-  const open = ui.menu === 'pick';
+function selectionValues(p: UsersPage): SelectionValues | null {
+  const list = p.chosen;
+  const [first] = list;
+  if (!first) return null;
+  const common = list.every((u) => u.role === first.role) ? first.role : null;
   return {
-    title: m.users_role_for({ who: people(n) }),
-    open,
-    toggle: () => {
-      if (n === 0) return;
-      p.roleHi = null;
-      ui.toggleMenu('pick');
-    },
-    ...pickList({
-      opts: ROLES.map((r) => ({ v: r, l: roleLabel(r), sub: roleDesc(r) })),
-      cur: common,
-      open,
-      hi: p.roleHi,
-      disabled: n === 0,
-      mark: (i) => {
-        p.roleHi = i;
-      },
-      show: () => {
-        ui.menu = 'pick';
-      },
-      hide: () => ui.closeMenu(),
-      choose: (role) => p.bulkRole(role),
-    }),
+    count: list.length,
+    canLock: list.some((u) => u.status === 'active'),
+    canUnlock: list.some((u) => u.status === 'locked'),
+    canAccess: p.paired.length > 0,
+    rolesOpen: p.rolesOpen,
+    rolesTitle: m.users_role_for({ who: selectionWho(p) }),
+    roles: roleCards(common, (role) => p.bulkRole(role)),
+    toggleRoles: () => p.toggleRoles(),
+    closeRoles: () => p.closeRoles(),
+    access: () => p.openBulkAccess(),
+    lock: () => p.bulkLock(),
+    unlock: () => p.bulkUnlock(),
+    remove: () => p.bulkRemove(),
+    clear: () => p.clearSelection(),
   };
 }
 
 function sortHead(p: UsersPage, key: SortKey, label: string): SortHead {
   const on = p.sort === key;
-  return {
-    label,
-    aria: m.users_sort_by({ label }),
-    on,
-    desc: on && p.dir === -1,
-    onClick: () => p.sortBy(key),
-  };
+  return { key, label, aria: m.users_sort_by({ label }), on, asc: on && p.dir === 1, sort: () => p.sortBy(key) };
 }
 
 /**
- * Rows of the list, derivable separately from the other values: they
- * do not depend on the form, the search in the field or the open menu.
+ * Rows of the list, derivable separately from the other values: they do not depend on the dialogs, the search in
+ * the field or the selection's bar.
  */
-export function rowsValues(p: UsersPage, ctx: UsersContext, now = Date.now()): UserRow[] {
-  return p.list.map((u) => rowValues(p, u, ctx, now));
+export function rowsValues(p: UsersPage, now = Date.now()): UserRow[] {
+  return p.list.map((u) => rowValues(p, u, now));
 }
 
-/** Values of the page from the state; `rows` from `rowsValues()` if already derived. */
-export function usersValues(
-  p: UsersPage,
-  ctx: UsersContext,
-  now = Date.now(),
-  rows: UserRow[] = rowsValues(p, ctx, now),
-): UsersValues {
-  const form = p.invite;
-  const n = p.inviteCount;
-  const many = n > 1;
-  const noMail = !p.hasMail;
-  const err = p.inviteError;
+/** Values of the page around its rows (`rowsValues`). */
+export function usersValues(p: UsersPage): UsersValues {
+  const q = p.q.trim();
   const nSel = p.chosen.length;
   const all: boolean | 'mixed' = nSel === 0 ? false : nSel === p.pickable.length ? true : 'mixed';
-  const q = p.q.trim();
-  const counts = (f: UsersFilter) => p.matched.filter((u) => f === 'all' || u.status === f).length;
+  const count = (f: UsersFilter) => p.matched.filter((u) => f === 'all' || u.status === f).length;
+  const chip = (f: UsersFilter, label: string) => {
+    const n = count(f);
+    return { label, icon: FILTER_ICON[f], count: n, countLabel: people(n) };
+  };
   return {
-    uQ: p.q,
-    uHasQ: p.q.length > 0,
-    onUQ: (value) => p.setQuery(value),
-    clearUQ: () => p.setQuery(''),
-    uNoMail: noMail,
-    uHasMail: !noMail,
-    uNoMailGo: ctx.setupMail,
-    inviteOpen: !!form,
-    inviteClosed: !form,
-    openInvite: () => p.openInvite(),
-    invEmail: form?.email ?? '',
-    invName: form && !many ? form.name : '',
-    invNameDis: many,
-    invNamePh: many ? m.users_invite_name_placeholder_many() : m.users_invite_name_placeholder(),
-    invNamePhM: many ? m.users_invite_name_placeholder_mobile_many() : m.users_invite_name_placeholder_mobile(),
-    invPh: form?.list.length ? '' : m.users_invite_email_placeholder(),
-    invChips: (form?.list ?? []).map((e) => {
-      const kind = p.chipKind(e);
-      return {
-        label: e,
-        bad: kind !== 'ok',
-        tip: kind === 'dup' ? m.users_chip_taken() : kind === 'bad' ? m.users_chip_invalid() : undefined,
-        rmLabel: m.users_chip_remove({ email: e }),
-        remove: () => p.removeChip(e),
-      };
-    }),
-    invFocus: !!form?.focus,
-    invRoles: roleCards(form?.role ?? 'user', false, (r) => p.inviteRole(r)),
-    invApps: form
-      ? p.paired.map((a) => {
-          const chosen = Object.hasOwn(form.apps, a.slug) ? (form.apps[a.slug] ?? null) : defaultAccess(a);
-          const err = form.appErr[a.slug];
-          return accessRow(a, chosen, (v) => p.inviteAccess(a.slug, v), err ? appErrorText(err) : '');
-        })
-      : [],
-    invErr: err,
-    hasInvErr: !!err,
-    invBtn: { dis: n === 0 || !!err || !!form?.busy },
-    invBusy: !!form?.busy,
-    invSendLabel: many
-      ? noMail
-        ? m.users_invite_create_many({ n })
-        : m.users_invite_send_many({ n })
-      : noMail
-        ? m.users_invite_create()
-        : m.users_invite_send(),
-    invSendShort: many
-      ? noMail
-        ? m.users_invite_create_short_many({ n })
-        : m.users_invite_send_short_many({ n })
-      : noMail
-        ? m.users_invite_create_short()
-        : m.users_invite_send_short(),
-    onInvEmail: (value) => p.inviteInput(value),
-    onInvName: (value) => p.inviteName(value),
-    invKey: (event) => p.inviteKey(event),
-    invNameKey: (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        void p.sendInvites();
-      }
+    noMail: !p.hasMail,
+    q: p.q,
+    setQuery: (value) => p.setQuery(value),
+    filter: {
+      all: chip('all', m.users_filter_all()),
+      chips: STATUSES.map((status) => ({ value: status, ...chip(status, statusLabel(status)) })),
+      value: p.filter === 'all' ? [] : [p.filter],
+      onchange: (value) => p.setFilter(value[0] ?? 'all'),
     },
-    onInvFocus: () => p.inviteFocus(),
-    onInvBlur: () => p.inviteBlur(),
-    invSend: () => void p.sendInvites(),
-    invCancel: () => p.closeInvite(),
-    invRes: inviteResult(p),
-    uPills: FILTERS.map((f) => ({
-      label: f === 'all' ? m.users_filter_all() : statusLabel(f),
-      n: counts(f),
-      on: p.filter === f,
-      onClick: () => p.setFilter(f),
-    })),
-    uSelOn: nSel > 0,
-    uSelOff: nSel === 0,
-    uSelText: m.users_sel_count({ n: nSel }),
-    uSelClear: () => p.clearSelection(),
-    selBulkRole: rolePick(p),
-    uBulkCanLock: p.chosen.some((u) => u.status === 'active'),
-    uBulkCanUnlock: p.chosen.some((u) => u.status === 'locked'),
-    uBulkLock: () => p.bulkLock(),
-    uBulkUnlock: () => p.bulkUnlock(),
-    uBulkRemove: () => p.bulkRemove(),
-    uCanBulkAccess: p.paired.length > 0,
-    uBulkAccessOpen: !!p.bulkAccess,
-    uBulkAccessToggle: () => p.openBulkAccess(),
-    uBulkAccess: nSel > 0 ? bulkAccessValues(p) : null,
-    uHasRows: p.list.length > 0,
-    uAllCk: {
+    hasRows: p.list.length > 0,
+    all: {
       on: all,
-      label: all === true ? m.users_sel_clear() : m.users_select_all(),
       icon: all === 'mixed' ? 'ti-minus' : 'ti-check',
-      vis: p.pickable.length ? 1 : 0.35,
-      onClick: () => p.toggleAll(),
+      disabled: !p.pickable.length,
+      toggle: () => p.toggleAll(),
     },
-    uHdName: sortHead(p, 'name', m.users_head_name()),
-    uHdRole: sortHead(p, 'role', m.users_head_role()),
-    uHdStatus: sortHead(p, 'status', m.users_head_status()),
-    uRows: rows,
-    uEmpty: p.list.length === 0,
-    uEmptyText: q ? m.users_empty_query({ q }) : m.users_empty(),
-    uCanReset: !!q || p.filter !== 'all',
-    uReset: () => p.resetFilter(),
+    heads: [
+      sortHead(p, 'name', m.users_head_name()),
+      sortHead(p, 'role', m.users_head_role()),
+      sortHead(p, 'status', m.users_head_status()),
+    ],
+    empty: p.list.length
+      ? null
+      : {
+          query: !!q,
+          title: q ? m.users_empty_query({ q }) : m.users_empty(),
+          text: q ? m.users_empty_query_text() : m.users_empty_text(),
+          canReset: !!q || p.filter !== 'all',
+          reset: () => p.resetFilter(),
+        },
+    invite: inviteValues(p),
+    result: resultValues(p),
+    selection: selectionValues(p),
+    bulkAccess: bulkAccessValues(p),
   };
 }

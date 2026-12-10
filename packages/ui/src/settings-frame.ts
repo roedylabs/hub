@@ -95,6 +95,11 @@ export interface SettingsRadio {
   id?: string;
   /** Picking asks first (a confirmation): the arrow keys only move the focus to it. */
   opensDialog?: boolean;
+  /**
+   * A card of its own instead of a row of the card's box (a form dialog's choice: the invitation's role): the sunken
+   * surface, while chosen the accent's soft tone with its ring.
+   */
+  card?: boolean;
   /** Picked while not chosen and not locked. */
   onpick: () => void;
 }
