@@ -1035,6 +1035,31 @@ describe('shell of settings and administration (narrow desktop)', () => {
     expect(profile).toHaveFocus();
   });
 
+  it('closes an open menu when "[" lays the sidebar over the page, so Escape leaves nothing open', async () => {
+    const { view } = await shellAt('/settings/profile');
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    const avatar = view.getByRole('button', { name: 'Alex Example' });
+    await fireEvent.click(avatar);
+    const manage = within(view.getByRole('group', { name: 'Alex Example' })).getByRole('link', {
+      name: 'Manage account',
+    });
+    manage.focus();
+    // The focus leaves the menu for the sidebar: the menu goes, as on a click on ≡.
+    await fireEvent.keyDown(manage, { key: '[' });
+    expect(side).toHaveClass('open');
+    expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
+    expect(avatar).toHaveAttribute('aria-expanded', 'false');
+    const profile = within(side).getByRole('link', { name: 'Profile' });
+    await vi.waitFor(() => expect(profile).toHaveFocus());
+    // Escape in the sidebar closes it, the focus on ≡ – and no menu stays behind.
+    await fireEvent.keyDown(profile, { key: 'Escape' });
+    expect(side).toHaveClass('rail');
+    expect(view.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
+    expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
+  });
+
   it('shows the administration as the rail with the count on the tile of "Updates"', async () => {
     const { view } = await shellAt('/admin/users', 'admin', false, {
       'GET admin/updates': [{ body: { available: 2 } }],

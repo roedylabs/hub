@@ -566,9 +566,13 @@
       event.preventDefault();
       ui.toggleSidebar();
       // Laid over the page (the narrow desktop), the sidebar takes the focus as Roedy Mail's drawer does (asked on
-      // 2026-12-10): it would stay on what the sidebar covers now. Folding from NARROW on, and ≡ (the focus stays on
-      // it), leave it where it is.
-      if (ui.isNarrow && ui.sidebarOpen) void tick().then(focusSidebar);
+      // 2026-12-10): it would stay on what the sidebar covers now. An open menu closes first, as on a click on ≡: the
+      // focus leaves it, and Escape in the sidebar closes only the sidebar. Folding from NARROW on, and ≡ (the focus
+      // stays on it), leave the focus where it is.
+      if (ui.isNarrow && ui.sidebarOpen) {
+        ui.closeMenu();
+        void tick().then(focusSidebar);
+      }
     }
   }
 
