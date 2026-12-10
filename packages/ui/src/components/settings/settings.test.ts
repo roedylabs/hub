@@ -18,7 +18,17 @@ import SettingsSegments from './SettingsSegments.svelte';
 import SettingsSelect from './SettingsSelect.svelte';
 import SettingsSidebar from './SettingsSidebar.svelte';
 
-afterEach(() => connectSettings({}));
+/** The window's width (jsdom: 1024 px, the desktop). */
+const jsdomWidth = window.innerWidth;
+function setWidth(width: number) {
+  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+  window.dispatchEvent(new Event('resize'));
+}
+
+afterEach(() => {
+  connectSettings({});
+  setWidth(jsdomWidth);
+});
 
 /** A row of the sidebar and of the phone's list. */
 const navRow = (id: string, label: string, extra = {}) => ({
@@ -501,8 +511,16 @@ describe('SettingsPage', () => {
   const card = createRawSnippet<[string]>((name) => ({ render: () => `<section data-card="${name()}"></section>` }));
   const slot = (key: string, col: SettingsCardSlot['col']): SettingsCardSlot => ({ key, col, card, arg: key });
   const cards = [slot('a', 'full'), slot('b', 'L'), slot('c', 'R'), slot('d', 'L')];
+  /** A wide desktop (two columns) unless the test says otherwise. */
   const page = (extra = {}) =>
-    render(SettingsPage, { title: 'Users', lead: 'People and invitations.', cards, isMobile: false, ...extra });
+    render(SettingsPage, {
+      title: 'Users',
+      lead: 'People and invitations.',
+      cards,
+      isMobile: false,
+      isWide: true,
+      ...extra,
+    });
   const spans = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('.stack')].map((stack) => [
       stack.style.gridColumn,
@@ -585,10 +603,41 @@ describe('SettingsPage', () => {
     expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
   });
 
+  it('stands in one column under COLS2 px beside the full sidebar, the pairs too', async () => {
+    const view = page({ isWide: false, isNarrow: false });
+    const root = view.container.querySelector('.page')!;
+    expect(root).toHaveClass('single');
+    // The desktop's room around it: not the narrow desktop's.
+    expect(root).not.toHaveClass('narrow');
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await view.rerender({ layout: 'pairs' });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    // From COLS2 px on: the two columns again.
+    await view.rerender({ isWide: true, layout: 'columns' });
+    expect(root).not.toHaveClass('single');
+    expect(spans(view.container)).toEqual([
+      ['1 / -1', 'a'],
+      ['1', 'bd'],
+      ['2', 'c'],
+    ]);
+  });
+
+  it('follows the window: one column under COLS2 px, two from there on', async () => {
+    setWidth(1200);
+    const view = page({ isWide: undefined });
+    const root = view.container.querySelector('.page')!;
+    expect(root).toHaveClass('single');
+    expect(root).not.toHaveClass('narrow');
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    setWidth(1440);
+    await vi.waitFor(() => expect(root).not.toHaveClass('single'));
+    expect(spans(view.container)[2]).toEqual(['2', 'c']);
+  });
+
   it('stands in one column on the narrow desktop, the pairs too', async () => {
     const view = page({ isNarrow: true });
     const root = view.container.querySelector('.page')!;
-    expect(root).toHaveClass('narrow');
+    expect(root).toHaveClass('narrow', 'single');
     expect(root).not.toHaveClass('mob');
     expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
     await view.rerender({ layout: 'pairs' });
@@ -599,6 +648,7 @@ describe('SettingsPage', () => {
     // The phone is not the narrow desktop.
     await view.rerender({ isMobile: true });
     expect(root).not.toHaveClass('narrow');
+    expect(root).not.toHaveClass('single');
     expect(root).toHaveClass('mob');
   });
 
@@ -858,6 +908,43 @@ describe('SettingsRow as a radio option', () => {
   it('marks an option that asks first', () => {
     const view = role({ opensDialog: true });
     expect(view.getByRole('radio')).toHaveAttribute('data-opens-dialog');
+  });
+});
+
+describe('SettingsCard’s banner', () => {
+  const actions = createRawSnippet(() => ({ render: () => '<button type="button">Manage users</button>' }));
+  const card = (extra = {}) =>
+    render(SettingsCard, {
+      id: 'del',
+      title: 'Delete account',
+      isMobile: true,
+      banner: {
+        tone: 'info',
+        icon: 'ti-shield',
+        title: 'You’re the only administrator',
+        text: 'Make someone else an administrator first.',
+        actions,
+      },
+      ...extra,
+    });
+  const buttons = (view: ReturnType<typeof card>) => view.getByRole('button', { name: 'Manage users' }).parentElement!;
+
+  it('starts its buttons under the symbol on a small phone, beside it on a larger one and the desktop', async () => {
+    const view = card({ isSmallPhone: true });
+    expect(view.getByRole('status')).toHaveTextContent('You’re the only administrator');
+    expect(buttons(view)).toHaveClass('bacts', 'under');
+    await view.rerender({ isSmallPhone: false });
+    expect(buttons(view)).not.toHaveClass('under');
+    await view.rerender({ isSmallPhone: true, isMobile: false });
+    expect(buttons(view)).not.toHaveClass('under');
+  });
+
+  it('follows the window: a small phone under SMALL_PHONE px', async () => {
+    setWidth(390);
+    const view = card();
+    expect(buttons(view)).toHaveClass('under');
+    setWidth(430);
+    await vi.waitFor(() => expect(buttons(view)).not.toHaveClass('under'));
   });
 });
 

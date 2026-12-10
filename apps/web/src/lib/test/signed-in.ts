@@ -81,8 +81,12 @@ export function renderSignedIn(component: Renderable, options: SignedInOptions =
   return { ...view, ...api, me };
 }
 
-/** Window widths of a phone (below `MOBILE_BP`) and of the narrow desktop (below `NARROW`: a tablet in portrait). */
+/**
+ * Window widths of a phone (below `MOBILE_BP`; below `SMALL_PHONE` too, as most phones), of a larger phone (from
+ * `SMALL_PHONE` on: the canvas' Pixel 10 Pro) and of the narrow desktop (below `NARROW`: a tablet in portrait).
+ */
 const PHONE = 393;
+const LARGE_PHONE = 427;
 const NARROW_DESKTOP = 800;
 /** The jsdom default (desktop) while the window is narrower. */
 let desktopWidth: number | null = null;
@@ -96,9 +100,14 @@ function setWidth(width: number | null): void {
   window.dispatchEvent(new Event('resize'));
 }
 
-/** Turns the window into a phone (`ui.isMobile`) or back into the desktop. */
+/** Turns the window into a phone (`ui.isMobile`, `ui.isSmallPhone`) or back into the desktop. */
 export function setPhone(on: boolean): void {
   setWidth(on ? PHONE : null);
+}
+
+/** Turns the window into a larger phone (`ui.isMobile` without `ui.isSmallPhone`) or back into the desktop. */
+export function setLargePhone(on: boolean): void {
+  setWidth(on ? LARGE_PHONE : null);
 }
 
 /** Turns the window into the narrow desktop (`ui.isNarrow`: the settings' sidebar a rail) or back into the desktop. */

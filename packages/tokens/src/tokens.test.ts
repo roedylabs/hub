@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   ACCENTS,
+  COLS2,
   DEFAULT_ACCENT,
   DEFAULT_MODE,
   derivedAccentVars,
@@ -11,10 +12,13 @@ import {
   FONT_MONO,
   INK_SHADOWS,
   LAYERS,
+  MOBILE_BP,
   MODES,
+  NARROW,
   RADII,
   renderTokensCss,
   SIZES,
+  SMALL_PHONE,
 } from './index.ts';
 
 /** The custom properties that the hub's web app and `@roedy/ui` read with `var(…)`, by the pattern of their names. */
@@ -212,5 +216,11 @@ describe('success text', () => {
 describe('constants', () => {
   it('have the same token names in both modes', () => {
     expect(Object.keys(MODES.dark)).toEqual(Object.keys(MODES.light));
+  });
+
+  it('order the window’s widths: a small phone is a phone, the two columns start above the narrow desktop', () => {
+    expect(SMALL_PHONE).toBeLessThan(MOBILE_BP);
+    expect(MOBILE_BP).toBeLessThan(NARROW);
+    expect(NARROW).toBeLessThan(COLS2);
   });
 });

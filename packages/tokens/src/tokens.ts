@@ -176,9 +176,16 @@ export const DENSITY = { compact: 40, normal: 46, comfortable: 52 } as const;
 export type DensityName = keyof typeof DENSITY;
 export const DEFAULT_DENSITY: DensityName = 'normal';
 
-/** Width in px below which the mobile variant applies (`MOBILE_BP`), and the narrow desktop view begins (`NARROW`). */
+/**
+ * Widths of the window in px where the layout changes: below `SMALL_PHONE` the small phone (what would be cut off
+ * or broken inside a word goes into rows or closes up), below `MOBILE_BP` the mobile variant, below `NARROW` the
+ * narrow desktop (the settings' sidebar a rail), and from `COLS2` on a settings page's cards in two columns – below
+ * it in one.
+ */
+export const SMALL_PHONE = 427;
 export const MOBILE_BP = 640;
 export const NARROW = 1000;
+export const COLS2 = 1440;
 
 /**
  * Sizes of the frame: a control's height (pill fields, select triggers,

@@ -14,7 +14,7 @@
  * connected settings (`connectSettings`, `connectHub`); `ask()` itself always
  * asks – the app skips it while `confirmDelete` is off.
  */
-import { MOBILE_BP, NARROW } from '@roedy/tokens';
+import { COLS2, MOBILE_BP, NARROW, SMALL_PHONE } from '@roedy/tokens';
 import type { Snippet } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
 import { innerHeight, innerWidth } from 'svelte/reactivity/window';
@@ -88,6 +88,16 @@ export class Ui {
    * settings' sidebar is the rail of its tiles there, a settings page one column (`SettingsSidebar`, `SettingsPage`).
    */
   isNarrow = $derived(!this.isMobile && this.width < NARROW);
+  /**
+   * A wide desktop: a window from `COLS2` px on. Only there a settings page lays its cards out in two columns; below
+   * it one column, beside the full sidebar from `NARROW` on (`SettingsPage`).
+   */
+  isWide = $derived(this.width >= COLS2);
+  /**
+   * A small phone: a window under `SMALL_PHONE` px (most phones). What would be cut off or broken inside a word
+   * there goes into rows or closes up: a banner's buttons start under its symbol (`SettingsCard`).
+   */
+  isSmallPhone = $derived(this.width < SMALL_PHONE);
   /** Dark mode of the operating system (`prefers-color-scheme`), for "System". */
   readonly systemDark = new MediaQuery('(prefers-color-scheme: dark)');
   /** Dark theme from the app's colour scheme (`connectSettings`) and the operating system. */

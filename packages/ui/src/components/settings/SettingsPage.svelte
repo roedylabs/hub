@@ -3,17 +3,20 @@
   "Administration"): on the desktop centred up to 1520 px – an optional way
   back to the parent (crumb), the heading (h1, focused when the page opens
   from the sidebar) and its lead, beside them the page's main action
-  (`action`; the phone shows it in its bar, `SettingsBar`) – then the cards in
-  two equal columns: each column a stack, so a short card never leaves a hole
-  beside a tall one; full-width cards before or after them (`settingsStacks`).
-  The overview lays its cards out in pairs instead (`layout="pairs"`): two to
-  a row, so the cards of a pair start on one line. On the phone one stack in
-  the page's order, the heading for screen readers only (the bar above names
-  the page). On the narrow desktop (`isNarrow`, without it `ui.isNarrow`: a
-  window under NARROW px, the sidebar a rail) the desktop's page in one
-  column up to `--panel-max`, the overview's pairs too. A card that moves
-  into another stack (another width) is built anew; the control that had
-  the focus in it takes it back.
+  (`action`; the phone shows it in its bar, `SettingsBar`) – then, on a wide
+  desktop (`isWide`, without it `ui.isWide`: a window from COLS2 px on), the
+  cards in two equal columns: each column a stack, so a short card never
+  leaves a hole beside a tall one; full-width cards before or after them
+  (`settingsStacks`). The overview lays its cards out in pairs instead
+  (`layout="pairs"`): two to a row, so the cards of a pair start on one line.
+  Below COLS2 px the desktop's page stands in one column up to
+  `--panel-max`, the overview's pairs too: beside the full sidebar, where two
+  columns would be too narrow for the cards' words, and on the narrow desktop
+  (`isNarrow`, without it `ui.isNarrow`: a window under NARROW px, the
+  sidebar a rail) with less room around it. On the phone one stack in the
+  page's order, the heading for screen readers only (the bar above names the
+  page). A card that moves into another stack (another width) is built anew;
+  the control that had the focus in it takes it back.
 
   A page whose first card is a hero that carries the name (a person, an app)
   keeps its heading for screen readers on the desktop too (`titleHidden`); the
@@ -56,6 +59,8 @@
     isMobile: boolean;
     /** The narrow desktop: one column. Without it `ui.isNarrow` (a window under `NARROW`). */
     isNarrow?: boolean | undefined;
+    /** The wide desktop: two columns. Without it `ui.isWide` (a window from `COLS2` on). */
+    isWide?: boolean | undefined;
   }
 
   let {
@@ -71,9 +76,12 @@
     layout = 'columns',
     isMobile,
     isNarrow,
+    isWide,
   }: Props = $props();
 
   const narrow = $derived(!isMobile && (isNarrow ?? ui.isNarrow));
+  /** One column on the desktop: the narrow desktop, and a window under `COLS2` beside the full sidebar. */
+  const single = $derived(!isMobile && (narrow || !(isWide ?? ui.isWide)));
 
   let h1 = $state<HTMLElement | undefined>();
   $effect(() => {
@@ -81,7 +89,7 @@
   });
 
   const stacks = $derived(
-    isMobile || narrow
+    isMobile || single
       ? [{ span: '1 / -1', cards }]
       : layout === 'pairs'
         ? settingsPairs(cards)
@@ -118,6 +126,7 @@
 <div
   class="page"
   class:mob={isMobile}
+  class:single
   class:narrow
   class:hero={titleHidden && !isMobile}
   class:bar={!!bar}
@@ -171,9 +180,13 @@
     flex-direction: column;
   }
 
-  /* The narrow desktop: one column, up to the panel's width */
-  .page.narrow {
+  /* One column, up to the panel's width: under COLS2 px … */
+  .page.single {
     max-width: var(--panel-max);
+  }
+
+  /* … and beside the rail with less room around it */
+  .page.narrow {
     padding: 32px 32px 120px;
   }
 
@@ -274,7 +287,7 @@
     align-items: start;
   }
 
-  .narrow .grid {
+  .single .grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

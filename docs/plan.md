@@ -264,12 +264,13 @@ the phone), shimmering placeholders, the load and empty cards and "No
 connection". The settings follow the canvas page "Settings › Account": one
 frame for every setting (`@roedy/ui`'s `Settings*` components: on the desktop
 the header, a sidebar with the groups Account and Display & language, the
-page in a panel with its cards in two columns – on the narrow desktop, a
-window from 640 to under 1000 px, the sidebar is the rail of its tiles, whose
-button lays the whole sidebar over the page, and the cards stand in one
-column; on the phone a
-bar with Back and the title over the list of settings – the account on top,
-each setting with what is set, the hub's version – or the page); Profile
+page in a panel with its cards in two columns from 1440 px on, below it in
+one column – on the narrow desktop, a window from 640 to under 1000 px, the
+sidebar is the rail of its tiles, whose button lays the whole sidebar over
+the page –; on the phone a bar with Back and the title over the list of
+settings – the account on top, each setting with what is set, the hub's
+version – or the page, where on a small phone, under 427 px, what would be
+cut off or broken inside a word goes into rows or closes up); Profile
 (hero with the profile picture or initials on a colour, the details as value
 tiles, access, security, privacy, delete), Security (a verdict banner,
 password, authenticator apps, recovery codes, devices, recent activity), Log
@@ -1561,7 +1562,8 @@ Setup, Sign-in, Password reset, Invitation, Home, Settings, Administration
 and Error pages; state of 2026-12-07) is the target, the repository after
 milestone 13 the starting point. Where the two differ, the canvas wins; what
 the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap:
-34 items (14.5 added on 2026-12-09), each one session with one PR.
+35 items (14.5 added on 2026-12-09, 14.6 on 2026-12-10), each one session
+with one PR.
 
 ### 10.1 How an item is worked on
 
@@ -1898,6 +1900,41 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        page 50). Left out: the users list's search and status filter in one
        row that wraps – 15.4 builds that card (recorded there); the current
        page has its filter under the search already.
+    6. [x] **Layout rules of 2026-12-10** (the canvas' `RS.COLS2` and
+       `RS.SMALL_PHONE`; boards `konto-*`, `verwaltung-*`, `passwort-neu`,
+       `einrichtung-3`, `einladung-3`) – a settings page's two columns only
+       from 1440 px, the small phone under 427 px, the password strength on a
+       narrow phone and soft hyphens in long German words.
+       *Tests:* the columns by window and prop, the banner's buttons on a
+       small phone, the notification table on a small phone, the order of
+       the widths; a scenario per page in a laptop's window. *Files:* 15.
+       Done: `COLS2` (1440) and `SMALL_PHONE` (427) of `@roedy/tokens` beside
+       `NARROW`; `ui.isWide` (a window from 1440 px on) and `ui.isSmallPhone`
+       (under 427 px) of `@roedy/ui` beside `ui.isNarrow`. `SettingsPage`
+       (`isWide`, otherwise `ui.isWide`) lays the cards out in two columns –
+       the overview's pairs too – only from 1440 px; from 1000 px to under
+       1440 px they stand in one column up to 780 px (`--panel-max`) beside
+       the full sidebar, with the desktop's padding (the narrow desktop keeps
+       its smaller one). `SettingsCard`'s banner (`isSmallPhone`, otherwise
+       `ui.isSmallPhone`) starts its buttons under its symbol on a small phone
+       and gives them its whole width (Profile's only administrator, a
+       person's page). Settings › Notifications on a small phone: the table's
+       check boxes 44 px wide without a gap (still 44 px to tap), so that the
+       topics keep their words whole. `PasswordCheck` (Password reset, Setup,
+       Invitation): label and word keep their column at `min-content`; on a
+       narrow phone the bars get narrower instead, down to 6 px each. Soft
+       hyphens (U+00AD) in `de.json` where the canvas has them:
+       `sec_low_title`, `prof_sec_low`, `sec_codes`, `prof_st_codes`,
+       `nt_min_title`, `nt_bell`, `nt_mail_desc`; `sec_codes_list` stays
+       without, as the canvas' name of the list (an `aria-label`); the
+       `texts()` of `@roedy/ui` have no such word, and "Geteilte Adressbücher"
+       is no text of the hub. The a11y run got the view "laptop"
+       (1200 × 800); `scenarios/columns.mjs` audits Profile, Security,
+       Notifications and a person's page there. Its phone's view (390 px) is
+       a small phone now. Left out, as parts of pages not rebuilt yet and
+       recorded there: the format preview in rows (16.3), the backups'
+       buttons under the backup (15.11), the update chip with the version
+       alone and the name's row that wraps (15.5).
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
     page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
     `SettingsRow` with the cards in the canvas' columns and order (the phone:
@@ -2112,8 +2149,11 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        detail, the switch, Move up and Move down as chevrons; after a move
        the row lights up and the focus stays. Main action "Add app", also as
        a button of the empty state; the form is a dialog that turns into the
-       app's pairing code once added. 3 new texts; the sample address per
-       question 16. Gone: the inline form and the inline pairing code.
+       app's pairing code once added. On a small phone (14.6) the update chip
+       shows the version alone – its title keeps "Update to {v} available" –
+       and the name's row wraps, the chip under the name where both do not
+       fit. 3 new texts; the sample address per question 16. Gone: the inline
+       form and the inline pairing code.
        *Needs:* 15.1.
     6. [ ] **An app's page** – `/admin/apps/[slug]` (`verwaltung-app-details`:
        "Paired", "Offline", "Waiting for pairing", "Not found", "New pairing
@@ -2191,8 +2231,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
         text"), the expected end. Backups: "Back up now" with "Last backup
         {ago}", the list (Download, Restore – a labelled button on the
         desktop, an icon on the phone, disabled outside maintenance mode –,
-        Delete with Undo), the quiet banner "Restore only in maintenance
-        mode" with its button. Schedule as a card of its own: automatic
+        Delete with Undo; on a small phone, 14.6, the three buttons under
+        the backup, its time and size keep their line), the quiet banner
+        "Restore only in maintenance mode" with its button. Schedule as a card of its own: automatic
         with "Next backup …", frequency and keep-for as segments, disabled
         while automatic is off; "Schedule saved". Storage: database, free
         space, backups, "Compact". Confirmations: mode on and Compact in
@@ -2232,7 +2273,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
 16. [ ] **Settings** – canvas page "Settings", one PR each:
     1. [ ] **Overview** – `/settings` on the desktop (`konto-uebersicht`:
        "Normal", "Needs attention", "Multi-factor required", "Load error").
-       Two by two: the hero (picture or initials, no camera; chips for role,
+       Two by two (from 1440 px on, 14.6; below it one column): the hero (picture or initials, no camera; chips for role,
        member since, multi-factor) beside the status – the verdict "All
        good", or "Needs attention" with its items (multi-factor required and
        missing → Set up; two or fewer recovery codes → New codes; an address
@@ -2265,7 +2306,8 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        (`konto-sprache`): Language (System with `ti-device-desktop`,
        Deutsch, English), Region (country, the automatic time zone, the
        time zone's menu disabled while automatic), Formats (preview tiles
-       for date, time and number; four menus, the time's options with a
+       for date, time and number – on a small phone, 14.6, three rows, each
+       value whole beside its name –; four menus, the time's options with a
        sample; a foot note); "Saved" as a toast. 6 texts change; questions 4
        (then also `WeekStart` on the server, contract § 6.1 and
        `WEEK_STARTS` of `@roedy/ui`) and 6.
