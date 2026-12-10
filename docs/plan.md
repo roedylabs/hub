@@ -1851,9 +1851,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        from `MOBILE_BP` (640 px) to under `NARROW` (1000 px): the sidebar as
        the rail of its tiles with a button that lays the whole sidebar over
        the page, the cards in one column, the bars over the panel.
-       *Tests:* the rail, its button, Escape and the choice of a page in
-       component and layout tests; scenarios of the rail, the sidebar over
-       the page and a bar over the panel. *Files:* 13.
+       *Tests:* the rail, its button, Escape, the choice of a page and the
+       focus of a card that changes its stack in component and layout tests;
+       scenarios of the rail, the sidebar over the page and a bar over the
+       panel. *Files:* 13.
        Done: `ui.isNarrow` of `@roedy/ui` (a window from 640 to under
        1000 px). `SettingsSidebar` (`isNarrow`, otherwise `ui.isNarrow`)
        becomes the rail of 82 px (`--rail-w`): the tiles alone, a page's
@@ -1878,19 +1879,21 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        it); the window losing the focus does not. `SettingsPage` (`isNarrow`,
        otherwise `ui.isNarrow`) puts the cards in one column up to 780 px
        (`--panel-max`) with a padding of 32 px and 120 px at the bottom, the
-       overview's pairs too. `SettingsSelectionBar` in the phone's form on
-       the desktop sits 10 px inside the panel's edges, as on the phone; the
-       pill and `DirtyBar` stay centred over the panel as before. The a11y
-       run got the view "narrow" (820 × 1180) for the scenarios that name
-       it in `views`; `scenarios/narrow.mjs` audits the rail (Security with
-       its dot, Updates with its count), the sidebar over the page and the
-       bar of unsaved changes there (no page shows `SettingsSelectionBar`
-       before 15.4; its component tests cover the phone's form on the
-       desktop). Without a token, so written as numbers:
-       the layers inside the frame's body (the scrim 49, the sidebar over
-       the page 50). Left out: the users list's search and status filter in
-       one row that wraps – 15.4 builds that card (recorded there); the
-       current page has its filter under the search already.
+       overview's pairs too; a card that moves into another stack there – the
+       window or the zoom crossing 1000 px – is built anew, and the control
+       that had the focus in it takes it back. `SettingsSelectionBar` in the
+       phone's form on the desktop sits 10 px inside the panel's edges, as on
+       the phone; the pill and `DirtyBar` stay centred over the panel as
+       before. The a11y run got the view "narrow" (820 × 1180) for the
+       scenarios that name it in `views`; `scenarios/narrow.mjs` audits the
+       rail (Security with its dot, Updates with its count), the sidebar over
+       the page and the bar of unsaved changes there (no page shows
+       `SettingsSelectionBar` before 15.4; its component tests cover the
+       phone's form on the desktop). Without a token, so written as numbers:
+       the layers inside the frame's body (the scrim 49, the sidebar over the
+       page 50). Left out: the users list's search and status filter in one
+       row that wraps – 15.4 builds that card (recorded there); the current
+       page has its filter under the search already.
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
     page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
     `SettingsRow` with the cards in the canvas' columns and order (the phone:

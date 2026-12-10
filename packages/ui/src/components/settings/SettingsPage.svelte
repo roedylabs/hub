@@ -11,7 +11,9 @@
   the page's order, the heading for screen readers only (the bar above names
   the page). On the narrow desktop (`isNarrow`, without it `ui.isNarrow`: a
   window under NARROW px, the sidebar a rail) the desktop's page in one
-  column up to `--panel-max`, the overview's pairs too.
+  column up to `--panel-max`, the overview's pairs too. A card that moves
+  into another stack (another width) is built anew; the control that had
+  the focus in it takes it back.
 
   A page whose first card is a hero that carries the name (a person, an app)
   keeps its heading for screen readers on the desktop too (`titleHidden`); the
@@ -21,6 +23,7 @@
   sits at the panel's bottom edge on a short page as well.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '../Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
   import {
@@ -84,6 +87,32 @@
         ? settingsPairs(cards)
         : settingsStacks(cards),
   );
+
+  let grid = $state<HTMLElement | undefined>();
+  /** The cards' cells in the stacks, each named by its card's key (`data-key`). */
+  const cellsOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(':scope > .stack > .cell')];
+
+  // Another width (the narrow desktop, the phone, the zoom) or a card coming or going can move a card into another
+  // stack, and Svelte builds a moved card anew: the control that had the focus is gone, the focus would fall back on
+  // the page. So before the stacks change, the focused element is noted by its card and its place among the card's
+  // elements of its kind; after the change, that place in the card built anew takes the focus back – unless the focus
+  // went on elsewhere.
+  $effect.pre(() => {
+    void stacks;
+    const active = document.activeElement;
+    const cell = grid && active ? cellsOf(grid).find((c) => c.contains(active)) : undefined;
+    if (!active || !cell) return;
+    const { key } = cell.dataset;
+    const tag = active.tagName;
+    const place = [...cell.getElementsByTagName(tag)].indexOf(active);
+    void tick().then(() => {
+      const now = document.activeElement;
+      if (now && now !== document.body && now.isConnected) return;
+      const rebuilt = grid && cellsOf(grid).find((c) => c.dataset.key === key);
+      const again = rebuilt?.getElementsByTagName(tag)[place];
+      if (again instanceof HTMLElement) again.focus();
+    });
+  });
 </script>
 
 <div
@@ -121,10 +150,12 @@
       </div>
     {/if}
   </div>
-  <div class="grid">
+  <div class="grid" bind:this={grid}>
     {#each stacks as stack, i (i)}
       <div class="stack" style:grid-column={stack.span}>
-        {#each stack.cards as slot (slot.key)}{@render slot.card(slot.arg)}{/each}
+        {#each stack.cards as slot (slot.key)}
+          <div class="cell" data-key={slot.key}>{@render slot.card(slot.arg)}</div>
+        {/each}
       </div>
     {/each}
   </div>
@@ -267,5 +298,10 @@
 
   .mob .stack {
     gap: 30px;
+  }
+
+  /* A card's cell only names it: the card lays itself out as the stack's own child. */
+  .cell {
+    display: contents;
   }
 </style>

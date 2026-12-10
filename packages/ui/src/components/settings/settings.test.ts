@@ -1,6 +1,6 @@
 // The settings' building blocks: keyboard and state details the pages rely on.
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import { settingsPairs, typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
@@ -600,6 +600,29 @@ describe('SettingsPage', () => {
     await view.rerender({ isMobile: true });
     expect(root).not.toHaveClass('narrow');
     expect(root).toHaveClass('mob');
+  });
+
+  it('gives the focus back to its control when a card changes its stack: another width', async () => {
+    const buttons = createRawSnippet<[string]>((name) => ({
+      render: () =>
+        `<section data-card="${name()}"><button>${name()} one</button><button>${name()} two</button></section>`,
+    }));
+    const view = page({ cards: cards.map((c) => ({ ...c, card: buttons })) });
+    view.getByRole('button', { name: 'c two' }).focus();
+    // One column: c leaves the right stack for the only one and is built anew there.
+    await view.rerender({ isNarrow: true });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c two' })));
+    // Two columns again: back into the right stack.
+    await view.rerender({ isNarrow: false });
+    expect(spans(view.container)[2]).toEqual(['2', 'c']);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c two' })));
+    // The focus outside the cards stays where it is.
+    const outside = view.getByRole('heading', { level: 1 });
+    outside.focus();
+    await view.rerender({ isNarrow: true });
+    await tick();
+    expect(document.activeElement).toBe(outside);
   });
 
   it('gives every card of a pair layout its own cell, left and right in turn', () => {
