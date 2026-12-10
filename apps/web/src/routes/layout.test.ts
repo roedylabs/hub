@@ -1015,15 +1015,24 @@ describe('shell of settings and administration (narrow desktop)', () => {
     expect(view.container.querySelector('.scrim')).toBeNull();
   });
 
-  it('lays the sidebar over the page with "[" too', async () => {
+  it('lays the sidebar over the page with "[" too, the focus going to the open page’s row', async () => {
     const { view } = await shellAt('/settings/profile');
     setNarrow(true);
     const side = view.getByRole('navigation', { name: 'Settings' });
     await vi.waitFor(() => expect(side).toHaveClass('rail'));
-    await fireEvent.keyDown(document.body, { key: '[' });
+    // The focus on a control the sidebar is about to cover: the sidebar takes it, as Roedy Mail's drawer.
+    const under = document.body.appendChild(document.createElement('button'));
+    onTestFinished(() => under.remove());
+    under.focus();
+    await fireEvent.keyDown(under, { key: '[' });
     expect(side).toHaveClass('open');
-    await fireEvent.keyDown(document.body, { key: '[' });
+    const profile = within(side).getByRole('link', { name: 'Profile' });
+    expect(profile).toHaveAttribute('aria-current', 'page');
+    await vi.waitFor(() => expect(profile).toHaveFocus());
+    // "[" again: the rail, the focus staying on the row's tile.
+    await fireEvent.keyDown(profile, { key: '[' });
     expect(side).toHaveClass('rail');
+    expect(profile).toHaveFocus();
   });
 
   it('shows the administration as the rail with the count on the tile of "Updates"', async () => {
@@ -1079,14 +1088,36 @@ describe('shell of settings and administration (≡ from 1000 px on)', () => {
     document.body.dispatchEvent(event);
     await vi.waitFor(() => expect(side).toHaveClass('rail'));
     expect(event.defaultPrevented).toBe(true);
-    expect(view.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
-    await fireEvent.keyDown(document.body, { key: '[' });
+    const toggle = view.getByRole('button', { name: 'Expand sidebar' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // Folding leaves the focus where it is: only the sidebar laid over the page (the narrow desktop) takes it.
+    toggle.focus();
+    await fireEvent.keyDown(toggle, { key: '[' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(side).not.toHaveClass('rail');
+    expect(toggle).toHaveFocus();
     // German keyboards type "[" with AltGr+8 (Windows: Ctrl+Alt) or Option+5 (macOS: Alt), as in Roedy Mail.
     await fireEvent.keyDown(document.body, { key: '[', ctrlKey: true, altKey: true });
     expect(side).toHaveClass('rail');
     await fireEvent.keyDown(document.body, { key: '[', altKey: true });
     expect(side).not.toHaveClass('rail');
+  });
+
+  it('leaves "[", "," and "/" alone with the keyboard shortcuts turned off – ≡ still folds the sidebar', async () => {
+    const { view } = await shellAt('/admin/users', 'admin');
+    prefs.values.shortcuts = false;
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    nav.goto.mockClear();
+    for (const key of ['[', ',', '/']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(side).not.toHaveClass('rail');
+    expect(nav.goto).not.toHaveBeenCalled();
+    expect(view.getByRole('combobox', { name: 'Search' })).not.toHaveFocus();
+    await fireEvent.click(view.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(side).toHaveClass('rail');
   });
 
   it('has no ≡ where there is no sidebar: the home page, "Access denied", the phone', async () => {

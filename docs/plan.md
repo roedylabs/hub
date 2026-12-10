@@ -1918,10 +1918,11 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        *Tests:* the columns by window and prop, the banner's buttons on a
        small phone, the notification table on a small phone, the order of the
        widths, the sidebar's group labels and its missing title, ≡ and "["
-       (folding, over the page, Escape, where there is none), the area's plate
-       (settings, administration, "Access denied", the phone); a scenario per
-       page in a laptop's window, the folded sidebar in the laptop's and the
-       desktop's. *Files:* 28.
+       (folding, over the page with the focus on the open page's row, Escape,
+       where there is none, the keyboard shortcuts turned off), the area's
+       plate (settings, administration, "Access denied", the phone); a
+       scenario per page in a laptop's window, the folded sidebar in the
+       laptop's and the desktop's. *Files:* 28.
        Done: `COLS2` (1440) and `SMALL_PHONE` (427) of `@roedy/tokens` beside
        `NARROW`; `ui.isWide` (a window from 1440 px on) and `ui.isSmallPhone`
        (under 427 px) of `@roedy/ui` beside `ui.isNarrow`. `SettingsPage`
@@ -1965,31 +1966,37 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        top, under the nav's 4 px – a first label with its 8 px, the
        administration's first row right there –, and the open rail shows its
        button alone (before with the title in 22 px beside it), so the rows
-       keep their places; the nav keeps the name for screen readers. Then
-       the button left the sidebar for the header, as in Roedy Mail: ≡
+       keep their places; the nav keeps the name for screen readers. Then the
+       button left the sidebar for the header, as in Roedy Mail: ≡
        (`ti-menu-2`, 44 px, round, `--mfg`, on hover `--hov` and `--fg`, 6 px
-       before the brand) on the desktop in every width, not on the phone,
-       with `aria-expanded`, `aria-controls` and `aria-keyshortcuts="["`,
-       named "Collapse sidebar" or "Expand sidebar" by what it does
-       (`Header`'s `toggleSidebar`, `sidebarExpanded`, `sidebarId`;
-       `data-sb-toggle` as Mail's). From 1000 px on ≡ or "[" fold the
-       sidebar into the rail and out again, the page moving with it
-       (`ui.sidebarFolded`, for the session as Mail's `ui.collapsed`; the
-       rail of the narrow desktop, the cards' columns still by the window).
-       Under 1000 px ≡ or "[" lay it over the page as the button did
-       (`ui.sidebarOpen`); the focus going to ≡ leaves it open (its click
-       closes it), and Escape closes it with the focus on ≡ too and puts the
-       focus there. "[" not in a field, with ⌘ or Ctrl alone, on the phone or
-       on "Access denied" – but with Alt or AltGr (Ctrl+Alt on Windows), as
-       Roedy Mail's shortcuts, "/" and "," too: German keyboards type "[" so
-       (AltGr+8, Option+5). The canvas blocks Alt there; asked on 2026-12-10,
-       answered: as Roedy Mail (the canvas is to follow). The sidebar has no
-       head any more: the rail starts with its first group as well. The bars
-       of unsaved changes and of a selection sit in the panel and stay centred
-       over it by themselves. The Overview is struck (16.1): the account's
-       first group is "Personal" ("Persönlich"; before "Account", "Konto"),
-       and what only the Overview used is gone – `SettingsSidebar`'s `top`,
-       `SettingsPage`'s `layout="pairs"` with `settingsPairs` and
+       before the brand) on the desktop in every width, not on the phone, with
+       `aria-expanded`, `aria-controls` and `aria-keyshortcuts="["`, named
+       "Collapse sidebar" or "Expand sidebar" by what it does (`Header`'s
+       `toggleSidebar`, `sidebarExpanded`, `sidebarId`; `data-sb-toggle` as
+       Mail's). From 1000 px on ≡ or "[" fold the sidebar into the rail and
+       out again, the page moving with it (`ui.sidebarFolded`, for the session
+       as Mail's `ui.collapsed`; the rail of the narrow desktop, the cards'
+       columns still by the window). Under 1000 px ≡ or "[" lay it over the
+       page as the button did (`ui.sidebarOpen`); the focus going to ≡ leaves
+       it open (its click closes it), and Escape closes it with the focus on ≡
+       too and puts the focus there. "[" not in a field, with ⌘ or Ctrl alone,
+       on the phone or on "Access denied" – but with Alt or AltGr (Ctrl+Alt on
+       Windows), as Roedy Mail's shortcuts, "/" and "," too: German keyboards
+       type "[" so (AltGr+8, Option+5). The canvas blocked Alt there; asked on
+       2026-12-10, answered: as Roedy Mail – the canvas followed
+       (`1796913793-70d8`). "/", "," and "[" only with the settings' keyboard
+       shortcuts on (`ui.shortcuts`; General: "Keys like / or Ctrl K trigger
+       commands in the apps"), as Roedy Mail's `gKeys`; ≡ and the search field
+       stay. Laid over the page by "[", the sidebar takes the focus on the
+       open page's row, as Roedy Mail's drawer does: it would stay on what the
+       sidebar covers (asked on 2026-12-10; the canvas is to follow); folding
+       from 1000 px on leaves it where it is, ≡ keeps it on ≡. The sidebar has
+       no head any more: the rail starts with its first group as well. The
+       bars of unsaved changes and of a selection sit in the panel and stay
+       centred over it by themselves. The Overview is struck (16.1): the
+       account's first group is "Personal" ("Persönlich"; before "Account",
+       "Konto"), and what only the Overview used is gone – `SettingsSidebar`'s
+       `top`, `SettingsPage`'s `layout="pairs"` with `settingsPairs` and
        `SettingsLayout`; the skeleton's `set="ueb"` stays (an app's page uses
        it). `scenarios/folded.mjs` audits Security, Updates and the bar of
        unsaved changes with the sidebar folded, in the laptop's and the
