@@ -282,12 +282,16 @@ account's settings and the administration follow the canvas: the
 administration runs in the settings' frame (sidebar "Administration", the
 phone's list of pages, the title bar, the dialogs, "No connection"), and its
 pages keep the content of the current Roedy Mail app inside it until their
-items of milestone 15. A person's page (`/admin/users/[id]`) already follows
-the canvas: the hero with who it is, the role and the app access, sign-in &
-security or the invitation, and the account; the list's rows still expand in
-place, and lead to the page, with 15.4. The error pages – the router's, the
-gateway's and the hub's maintenance page – are the sign-in's card in the
-organization's brand (18.1); the offline page follows with 18.2.
+items of milestone 15. Users (`/admin/users`) and a person's page
+(`/admin/users/[id]`) already follow the canvas: the list in one card (the
+search, the status filter, on the desktop a head with "Select all" and
+sortable columns, a row per person that opens the person's page), the
+selection's bar at the bottom, "Invite", its result and the selection's app
+access as form dialogs; the person's page with the hero with who it is, the
+role and the app access, sign-in & security or the invitation, and the
+account. The error pages – the router's, the gateway's and the hub's
+maintenance page – are the sign-in's card in the organization's brand
+(18.1); the offline page follows with 18.2.
 The canvas has since got its pages for the administration, the remaining
 settings, the settings' overview and the error pages: what differs from it
 today, and the milestones that close the gap, are in § 10.
@@ -1619,7 +1623,7 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 | Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.4 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
 | Settings (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
-| Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | Functions and API are nearly complete, and nearly every state has a test, and the settings' frame is around them (15.1) – but every page has the old look inside it. Missing altogether: a person's page (`/admin/users/[id]`; today the row expands), the password link by an administrator (no route), several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
+| Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | The settings' frame is around every page (15.1). Users and a person's page are built from the canvas (15.3, 15.4), with the password link by an administrator (15.2). The other pages have their functions, API and nearly every state's test, but the old look inside the frame. Missing altogether: several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
 | Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | Built from the canvas: every state of `fehler-nicht-gefunden` and `fehler-gateway` (18.1). Missing: the offline page that retries by itself; until then "No connection" is the other error pages' card. | 18.2 |
 | The canvas' design system snapshot (`ds/roedy`, synced on 2026-11-05) | `@roedy/tokens` differs in `--dim` (both themes) and the dark `--pop`; the snapshot names layout values the package does not have. | 14.1 |
 
@@ -1650,7 +1654,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 8 | A person's page for an unknown id is not drawn (the prototype falls back to the list). | **Answered on 2026-12-09:** as proposed – the empty state of the app's page: "User not found", "The account or invitation may have been removed in the meantime." and "Back to users"; the phone's bar shows the title. The board `verwaltung-benutzer` draws it now, as the state "User not found". (The proposal was: the empty state of the app's page, with "Back to users".) | 15.3 |
 | 9 | Password link: the existing reset mail, or one that says an administrator asked for it? Does it show in the person's own log? | **Answered on 2026-12-08:** its own mail (`password_link`) that names the administrator by display name, as "Multi-factor reset" does – "Anna Example sent you a link to set a new password for your … account", without a name "Your administrator" – and says that the new password signs the person out on every device. It shows in the audit log (area Users: "sent … a password link", or "created a password link for …" where the administrator got the link to pass on) and in the person's own log, there with one wording for both cases and without the administrator's name: "An administrator created a password link for you". Multi-factor stays untouched. (The proposal was: its own text that names the administrator's action; shown in the audit log and the own log; multi-factor stays untouched.) | 15.2 |
 | 10 | Audit log "{n} of {t} entries": is `t` every entry in the retention period, whatever the search? | Yes, delivered by the server as `total`. | 15.13 |
-| 11 | Users: the online dot shows on the own account only in the samples; the server knows no presence. | The own account only. | 15.4 |
+| 11 | Users: the online dot shows on the own account only in the samples; the server knows no presence. | **Answered on 2026-12-09:** as proposed – the own account only, as on the canvas: the dot and "Now" for the signed-in administrator; the server stays without presence. (The proposal was: the own account only.) | 15.4 |
 | 12 | Updates: the reason of a failed check per item and the missing feed link are not drawn. | Keep both in the new look. | 15.12 |
 | 13 | Maintenance: the canvas draws Download on the phone (left out there on purpose today); the "schedule not loaded" state is not drawn. | Download on the phone as drawn; the state stays. | 15.11 |
 | 14 | The "Search" badge of an entry on the app's page is not drawn. | Keep it as a chip of the entry's row. | 15.6 |
@@ -1664,6 +1668,13 @@ points of security in what the canvas does draw (21–23) were decided on
 | 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | **Decided on 2026-12-08:** the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
 | 23 | Security: a restore from a backup would bring back the access tokens revoked since the backup – the restore ends every session (but the restoring administrator's, if that account is active in the backup) and keeps an invitation only if it still exists, but would not know the tokens. | **Decided on 2026-12-08:** a token of the backup stays only if it still exists, as with invitations; one created since the backup goes with the restore. | 16.5 |
 | 24 | Error pages: the gateway's board draws the organization's brand and its links in the footer on every state, but says the gateway's error loads nothing (so "Contact support" only on the maintenance page, which loads the public configuration for its notice) – without the configuration the page knows neither the brand nor the links. | **Answered on 2026-12-09:** as proposed – the page loads the public configuration (not the session) for every gateway error, once, and shows the organization's brand, its links and "Contact support" with its address in every state; the card waits for the answer, and without one it shows the hub's own brand without "Contact support" and links. The board says so now. | 18.1 |
+| 25 | Users: the canvas draws the list and the note "Without system email" as cards without a head – the list named by the page's heading, the note a banner with its button on its own; `SettingsCard` always had a head with a heading of its own. | **Answered on 2026-12-09:** as proposed – `SettingsCard` of `@roedy/ui` gets both: no head, the card named by another element (`labelledby`, here the page's heading `st-h1`), and the banner on its own without the card's surface (`plain`). (The proposal was: extend `SettingsCard`; the other way was a box and banner of the page's own.) | 15.4 |
+| 26 | Users: "Name (optional)" in "Invite people", its "(optional)" set apart and the field locked for more than one address – `SettingsField` had neither. | **Answered on 2026-12-09:** as proposed – `SettingsField` gets `optional` ("(optional)" after the label, in its own texts) and `disabled`. (The proposal was: extend `SettingsField`; the other way was a field of the page's own.) | 15.4 |
+| 27 | Users: the role in "Invite people" is two cards side by side (one under the other on the phone), the radio row a row. | **Answered on 2026-12-09:** as proposed – a card look of the radio row (`SettingsRow` with `radio.card`): the sunken surface, while chosen the accent's soft tone with its ring; the keyboard is the radio group's. (The proposal was: the card look of the radio row; the others were rows as on a person's page, the canvas following, or cards of the page's own.) | 15.4 |
+| 28 | Users: "Remove" of the selection always asks "Remove {who}?" with the text for several people, for one person or one invitation too; the app named the person, or revoked the invitation, as on the person's page. | **Answered on 2026-12-09:** as proposed – the wording follows the selection: one person by name as on their page, one invitation "Revoke invitation?" with its address, several the canvas' text. The board `verwaltung-benutzer` draws it now. (The proposal was: the wording by the selection, the canvas following.) | 15.4 |
+| 29 | Users: the status filter is one choice at a time (radio chips, without icons on the phone and without a visible label); `SettingsFilterChips` holds several at once (check boxes). | **Answered on 2026-12-09:** as proposed – `SettingsFilterChips` gets `single`: a radio group with the keyboard of `radiogroup`, "All" one of its choices, the canvas' slightly larger chips (14 px, the count 26 px), no icons on the phone, named by `label`. (The proposal was: extend `SettingsFilterChips`; the other way kept a radio group of the page's own.) | 15.4 |
+| 30 | Users: the canvas draws the phone's rows as "role · status", without the shield for multi-factor that the desktop's rows show after the role. | **Answered on 2026-12-10:** as proposed – the shield after the role on the phone too, as on the desktop, with its text for screen readers ("Multi-factor enabled"), which the row's link names after the role as well, on the desktop too; the board `verwaltung-benutzer` draws it now. (The proposal was: the shield as on the desktop; the other way kept the line as drawn.) | 15.4 |
+| 31 | Users: the canvas draws the invitation result as "created" (without system mail) or as "couldn't be sent", never both; a result joins both kinds when system mail was set up or removed between two invitations while the first result was still open. | **Answered on 2026-12-10:** as proposed – the title names each kind with its count, as the title of a partial success does: "1 invitation created, 1 couldn't be sent", sent ones first ("1 invitation sent, 2 created, 1 couldn't be sent"); the warning's icon and text stay, which hold for both kinds. The board draws neither a partial nor a joined result and stays as it is. (The proposal was: the counts apart; the other way counted all of them as "couldn't be sent".) | 15.4 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -2082,7 +2093,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        phone, English and German) and the scenarios "person …" of
        `scripts/a11y/scenarios/users.mjs`, with "not found", "list failed"
        and the kept password link as well.
-    4. [ ] **Users** – `/admin/users` (`verwaltung-benutzer`: "List",
+    4. [x] **Users** – `/admin/users` (`verwaltung-benutzer`: "List",
        "Invite", "Invitation created", "Selection: change role", "Selection:
        app access", "Without system email", "Search without results", "Load
        error"). The notice without system email; one card with the search,
@@ -2103,6 +2114,72 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        bulk panel, the toolbar on top with its pick sheet,
        `AccessPicker.svelte`.
        *Files:* about 8–12. *Needs:* 15.3.
+       Done: the page is built on the settings' cards. Without system email
+       the note stands on its own above the list, with "Set up email"
+       (Administration › Email). The list's card: the search (Escape and its
+       button clear it), the status filter per question 29 (the counts follow
+       the search), on the desktop the head with "Select all" (mixed while
+       some are chosen, greyed out while nobody can be) and Name, Role and
+       Status to sort by (again reverses), then a row per person: the avatar
+       by the account's ID (`avatarFor`; the own account its own avatar,
+       with the online dot per question 11), "You", the role with the
+       multi-factor shield, the status and the line under it (last active;
+       "Not sent", "New invitation requested"). The whole row is the link to
+       the person's page, named by name, address, role, multi-factor and
+       status; the check box beside it, on the phone the avatar (a tick
+       while chosen) over the line "role · status", the shield after the
+       role there too per question 30. A suspended account's avatar is
+       grey, on the desktop also faded, as drawn (the phone's only grey:
+       faded it lost its contrast in the dark theme).
+       "Invite" is the page's action (`ui.pageAction`), not while the list
+       failed. The selection's bar: Change role with the list of roles
+       above it (arrows, Home and End; Escape goes back to the button; the
+       search, the filter, an empty selection or the focus going elsewhere
+       close it), App access (with paired apps; for the accounts it was
+       opened for: a reload adds none, and one of them gone closes it with
+       "This person or app no longer exists"), Suspend and Reactivate as the
+       selection holds active or suspended accounts, Remove per question 28;
+       Escape clears it; one person is named in titles and toasts ("Role for
+       Luke Walker").
+       Suspend and Remove keep their confirmation busy until the server
+       answers, the role and Reactivate apply at once; a person's own
+       actions (suspend, remove, revoke, reset multi-factor) are on the
+       person's page only, so the list's module lost their list paths.
+       "Invite people": the addresses as chips in one field (comma, space or
+       Enter; Backspace takes the last; leaving the field takes its text),
+       the marked ones listed in red under it, "Name (optional)" per question
+       26, the role per question 27, the access per app as a menu (preset
+       from the app's default; the last of more than two opens upwards), the
+       button "Send …" or, without system mail, "Create …", busy "Sending …".
+       Its result: "Invitation created" without system mail, "Invitation
+       couldn't be sent" where the mail failed, each address with "Copy
+       link" ("Copied"); a result not closed yet keeps its addresses, the
+       next one's join it, each with its own kind: a failed mail among them
+       keeps the warning, whose title then names each kind with its count
+       (question 31). The selection's app access: one menu per app,
+       "Unchanged" muted (`SettingsSelect`'s `muted`), "Apply" once something
+       changes, busy "Applying …"; a chosen role that has left its app says
+       so, and "Apply" waits for another choice. The load error: the card
+       with the reason and "Try again", busy ("Loading …") until the answer,
+       as drawn; when the connection returns the page loads again, a failed
+       list the same way (while "Try again" runs: once more if that try
+       fails). `@roedy/ui`: questions 25–27 and 29, the page's heading has the
+       ID `st-h1`, a form dialog's fields lie on the sunken surface. What
+       the canvas does not draw keeps its behaviour in the new look: a
+       partial result ("{sent}, {unsent}"), the name's error as a red line
+       in the dialog, more than 50 addresses, the rate limit's wait, an
+       app's error in the dialog (not paired, role gone), "Select all"
+       greyed out, sorting by status, the slow first load (the list's
+       skeleton, "Loading data …"). Left out: nothing of the item. 14 new
+       texts, 1 changed (the hint without system mail: "copy the invitation
+       link", no longer "from the list"), 18 gone with the old parts. Tests:
+       `lib/users.test.ts`, the route's `page.test.ts` and `a11y.test.ts`
+       (ten states, both themes, desktop and phone, English and German), the
+       scenarios "users …" of `scripts/a11y/scenarios/users.mjs` (list,
+       invite, invitation created, not sent, the selection's role and app
+       access, without system mail, empty search, load failed, no
+       connection) and the end-to-end invitation with its name field and the
+       access menu.
     5. [ ] **Apps** – `/admin/apps` (`verwaltung-apps`: "List", "Add app",
        "Add app: field errors", "Pairing code", "Switch off", "Empty", "Load
        error"). One card: the hint about the order, then a row per app – the
@@ -2227,7 +2304,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
         the value; under the last card the GeoIP credit and "Load more
         entries". Nothing found: a card with "Reset" and "Try another
         search or area.". Phone: filters, entries, retention. Main action
-        "Export" (what is shown). 4 new texts; question 15.
+        "Export" (what is shown). 4 new texts; question 15. The areas' chips
+        (`SettingsFilterChips`, several at once) are 13.5 px with a 24 px
+        count today; the canvas draws 14 px with 26 px, the size of the
+        component's `single` chips since 15.4 – align them here.
         *Files:* about 9–12. *Needs:* 15.1.
 16. [ ] **Settings** – canvas page "Settings", one PR each:
     1. [ ] **Overview** – `/settings` on the desktop (`konto-uebersicht`:

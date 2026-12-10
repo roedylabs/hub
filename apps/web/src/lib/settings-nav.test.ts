@@ -107,10 +107,9 @@ describe('settings navigation', () => {
         .flatMap((g) => g.pages)
         .filter((p) => p.legacy)
         .map((p) => p.id);
-    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log.
+    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users and a person's page.
     expect(flagged('account')).toEqual(['appearance', 'language', 'general']);
     expect(flagged('admin')).toEqual([
-      'users',
       'apps',
       'organization',
       'branding',
@@ -122,8 +121,8 @@ describe('settings navigation', () => {
     ]);
     expect(isLegacy('/settings/profile')).toBe(false);
     expect(isLegacy('/settings/general')).toBe(true);
-    expect(isLegacy('/admin/users')).toBe(true);
-    // A sub-page has its own flag: an app's page is flagged, a person's page will be built on the cards.
+    expect(isLegacy('/admin/users')).toBe(false);
+    // A sub-page has its own flag: an app's page is flagged, a person's page is built on the cards.
     expect(isLegacy('/admin/apps/mail')).toBe(true);
     expect(isLegacy('/admin/users/01J')).toBe(false);
     expect(isLegacy('/admin')).toBe(false);

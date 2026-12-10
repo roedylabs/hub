@@ -300,6 +300,8 @@
     min-height: 0;
     padding: 16px 26px 22px;
     scrollbar-width: none;
+    /* The form's fields lie on the sunken surface (`SettingsField`). */
+    --st-field-bg: var(--surface2);
   }
 
   .body.tight,

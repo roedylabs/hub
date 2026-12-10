@@ -1,4 +1,4 @@
-// Filter chips with counts: several at once, "All" clears, every one picked is "All" again.
+// Filter chips with counts: several at once, "All" clears, every one picked is "All" again; or one at a time.
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { SettingsFilterChip } from '../../settings-frame.ts';
@@ -94,5 +94,71 @@ describe('SettingsFilterChips', () => {
     const view = chips(['sec']);
     expect(await violations(document.body)).toEqual([]);
     view.label.remove();
+  });
+});
+
+describe('SettingsFilterChips one at a time', () => {
+  function single(value: Cat[] = [], isMobile = false) {
+    const onchange = vi.fn<(value: Cat[]) => void>();
+    const view = render(SettingsFilterChips<Cat>, {
+      single: true,
+      label: 'Filter by category',
+      all: { label: 'All', icon: 'ti-list', count: 4, countLabel: '4 entries' },
+      chips: CHIPS,
+      value,
+      onchange,
+      isMobile,
+    });
+    return { ...view, onchange };
+  }
+
+  it('is a radio group named by its label, "All" one of its choices', () => {
+    const view = single();
+    const group = view.getByRole('radiogroup', { name: 'Filter by category' });
+    const radios = view.getAllByRole('radio');
+    expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual([
+      'All, 4 entries',
+      'Sign-ins, 3 entries',
+      'Security, 1 entry',
+      'Profile, 0 entries',
+    ]);
+    expect(group).toContainElement(radios[0]!);
+    expect(group).toHaveClass('single');
+    expect(view.getByRole('radio', { name: 'All, 4 entries' })).toBeChecked();
+    expect(view.queryAllByRole('checkbox')).toEqual([]);
+  });
+
+  it('picks one, and "All" again', async () => {
+    const view = single(['in']);
+    expect(view.getByRole('radio', { name: 'All, 4 entries' })).not.toBeChecked();
+    expect(view.getByRole('radio', { name: 'Sign-ins, 3 entries' })).toBeChecked();
+    await fireEvent.click(view.getByRole('radio', { name: 'Security, 1 entry' }));
+    expect(view.onchange).toHaveBeenLastCalledWith(['sec']);
+    await fireEvent.click(view.getByRole('radio', { name: 'All, 4 entries' }));
+    expect(view.onchange).toHaveBeenLastCalledWith([]);
+  });
+
+  it('switches with the arrow keys, one tab stop on the chosen chip', async () => {
+    const view = single(['sec']);
+    const radios = view.getAllByRole('radio');
+    expect(radios.map((r) => r.getAttribute('tabindex'))).toEqual(['-1', '-1', '0', '-1']);
+    await fireEvent.keyDown(radios[2]!, { key: 'ArrowRight' });
+    expect(view.onchange).toHaveBeenLastCalledWith(['prof']);
+    expect(radios[3]).toHaveFocus();
+    await fireEvent.keyDown(radios[3]!, { key: 'ArrowRight' });
+    expect(view.onchange).toHaveBeenLastCalledWith([]);
+  });
+
+  it('shows its icons on the desktop only', async () => {
+    const view = single();
+    expect(view.container.querySelectorAll('.chip svg')).toHaveLength(4);
+    await view.rerender({ isMobile: true });
+    expect(view.container.querySelectorAll('.chip svg')).toHaveLength(0);
+    expect(view.container.querySelector('.chips')).toHaveClass('mob');
+  });
+
+  it('has no axe violations', async () => {
+    single(['in']);
+    expect(await violations(document.body)).toEqual([]);
   });
 });
