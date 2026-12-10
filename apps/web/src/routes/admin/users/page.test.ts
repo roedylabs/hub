@@ -3,6 +3,7 @@
 // (`DialogHost` renders `ui.pageDialog` as the layout does).
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
 import { network, ui } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { pairedApp, pendingApp } from '#lib/test/apps.ts';
@@ -225,6 +226,28 @@ describe('Administration › Users', () => {
     expect(view.queryByRole('listbox')).toBeNull();
     expect(toggle).toHaveFocus();
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Role changed for Alice Brown'));
+  });
+
+  it('closes the list of roles when the focus goes elsewhere, not to its own button', async () => {
+    const view = renderPage();
+    await view.findByText('Alice Brown');
+    await fireEvent.click(view.getByRole('checkbox', { name: 'Select Sophie Taylor' }));
+    await fireEvent.click(view.getByRole('checkbox', { name: 'Select Alice Brown' }));
+    const toggle = view.getByRole('button', { name: 'Change role' });
+    await fireEvent.click(toggle);
+    const roles = view.getByRole('listbox');
+    await vi.waitFor(() => expect(within(roles).getAllByRole('option')[0]).toHaveFocus());
+    // Its own button keeps it.
+    toggle.focus();
+    await tick();
+    expect(view.getByRole('listbox')).toBeInTheDocument();
+    // Shift+Tab into the bar: the list goes, and Escape is the bar's again.
+    const bar = view.getByRole('toolbar');
+    within(bar).getByRole('button', { name: 'Remove' }).focus();
+    await vi.waitFor(() => expect(view.queryByRole('listbox')).toBeNull());
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.keyDown(bar, { key: 'Escape' });
+    expect(view.queryByRole('toolbar')).toBeNull();
   });
 
   it('suspends and removes the selection after the confirmation, which waits for the server', async () => {

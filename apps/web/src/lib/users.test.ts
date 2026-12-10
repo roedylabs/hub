@@ -442,6 +442,39 @@ describe('List', () => {
     await vi.waitFor(() => expect(p.hasMail).toBe(false));
     expect(sent(calls)).toEqual(['GET users', 'GET users', 'GET admin/system-mail', 'GET admin/apps']);
   });
+
+  it('loads once more if the connection returns while "Try again" runs and that try fails', async () => {
+    const slow = held();
+    const { calls } = mockApi({
+      'GET users': [{ status: 500, body: { error: 'internal' } }, slow.reply, { body: { users: USERS } }],
+      'GET admin/system-mail': always({ body: { status: 'none' } }, 2),
+    });
+    const p = new UsersPage();
+    await p.load();
+    const retry = p.retryList();
+    p.reload();
+    expect(p).toMatchObject({ status: 'failed', retrying: true });
+    slow.release({ status: 500, body: { error: 'internal' } });
+    await retry;
+    expect(p).toMatchObject({ status: 'ready', retrying: false });
+    expect(sent(calls).filter((c) => c === 'GET users')).toHaveLength(3);
+  });
+
+  it('loads no more if the try that ran when the connection returned succeeds', async () => {
+    const slow = held();
+    const { calls } = mockApi({
+      'GET users': [{ status: 500, body: { error: 'internal' } }, slow.reply],
+      'GET admin/system-mail': always({ body: { status: 'none' } }, 2),
+    });
+    const p = new UsersPage();
+    await p.load();
+    const retry = p.retryList();
+    p.reload();
+    slow.release({ body: { users: USERS } });
+    await retry;
+    expect(p).toMatchObject({ status: 'ready', retrying: false });
+    expect(sent(calls).filter((c) => c === 'GET users')).toHaveLength(2);
+  });
 });
 
 describe('A person’s details', () => {
@@ -882,6 +915,43 @@ describe('Inviting', () => {
     server.users = [...USERS, invite('n1', 'eve@example.com'), { ...nina, mail_sent_at: before(0) }];
     await p.resend(listed(p, 'n2') as ListedUser);
     expect(v().result).toBeNull();
+  });
+
+  it('keeps a result that the next form hides until it is closed: the next result joins it', async () => {
+    const first = held();
+    const eve = invite('n1', 'eve@example.com', { mail_sent_at: null });
+    const tim = invite('n2', 'tim@example.com', { mail_sent_at: null });
+    const { p, v, server } = await loaded(
+      {
+        'POST invites': [
+          first.reply,
+          { status: 201, body: { invites: [{ id: 'n2', email: 'tim@example.com', sent: false }], system_mail: false } },
+        ],
+      },
+      USERS,
+      'none',
+    );
+    p.openInvite();
+    p.inviteInput('eve@example.com ');
+    const sending = p.sendInvites();
+    // Closed while it runs, and the next form opened.
+    p.closeInvite();
+    p.openInvite();
+    p.inviteInput('tim@example.com ');
+    server.users = [...USERS, eve];
+    first.release({
+      status: 201,
+      body: { invites: [{ id: 'n1', email: 'eve@example.com', sent: false }], system_mail: false },
+    });
+    await sending;
+    // The form stays as it is; the result waits behind it.
+    expect(v().invite).not.toBeNull();
+    expect(v().result?.rows.map((r) => r.email)).toEqual(['eve@example.com']);
+    server.users = [...USERS, eve, tim];
+    await p.sendInvites();
+    expect(v().invite).toBeNull();
+    expect(v().result?.title).toBe('2 invitations created');
+    expect(v().result?.rows.map((r) => r.email)).toEqual(['eve@example.com', 'tim@example.com']);
   });
 
   it('shows "created" without system mail and takes over `system_mail`', async () => {
@@ -1652,6 +1722,70 @@ describe('App access', () => {
       { action: 'access', ids: ['u2', 'u3'], slug: 'notes', access: false },
     ]);
     expect(v().bulkAccess).toBeNull();
+  });
+
+  it('keeps the accounts "App access" was opened for, whatever a reload brings', async () => {
+    const { p, v, server, calls } = await withAccess({ 'POST users/bulk': [{ body: { changed: ['u2'] } }] });
+    p.toggleSelect('u2');
+    p.toggleSelect('u3');
+    // Suspended, Sophie Hamilton is hidden by the filter: the selection acts on Luke Walker alone.
+    p.setFilter('active');
+    expect(p.chosen.map((u) => u.id)).toEqual(['u2']);
+    v().selection?.access();
+    const b = () => v().bulkAccess;
+    expect(b()?.title).toBe('App access for Luke Walker');
+    // A reload shows her reactivated elsewhere: visible and chosen now, but not in the open dialog.
+    server.users = ACCESS_USERS.map((u) => (u.id === 'u3' ? { ...u, status: 'active' as const } : u));
+    await p.load();
+    expect(p.chosen.map((u) => u.id)).toEqual(['u2', 'u3']);
+    expect(b()?.title).toBe('App access for Luke Walker');
+    b()?.access[0]?.pick('admin');
+    b()?.apply();
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('App access changed for Luke Walker'));
+    expect(calls.filter((c) => c.path === 'users/bulk').map((c) => c.body)).toEqual([
+      { action: 'access', ids: ['u2'], slug: 'mail', access: true, app_role: 'admin' },
+    ]);
+  });
+
+  it('closes "App access" once its accounts are gone, though the selection holds others', async () => {
+    const { p, v, server } = await withAccess();
+    p.toggleSelect('u2');
+    p.toggleSelect('u3');
+    p.setFilter('active');
+    p.openBulkAccess();
+    server.users = ACCESS_USERS.filter((u) => u.id !== 'u2').map((u) =>
+      u.id === 'u3' ? { ...u, status: 'active' as const } : u,
+    );
+    await p.load();
+    expect(p.chosen.map((u) => u.id)).toEqual(['u3']);
+    expect(p.bulkAccess).toBeNull();
+    expect(v().bulkAccess).toBeNull();
+  });
+
+  it('says so when a chosen role leaves its app, and applies only after another choice', async () => {
+    const { p, v, calls } = await withAccess();
+    p.toggleSelect('u2');
+    p.openBulkAccess();
+    const b = () => v().bulkAccess;
+    b()?.access[0]?.pick('admin');
+    expect(b()?.canApply).toBe(true);
+    // The apps load again: Mail has no "admin" any more. The menu says so, nothing goes out.
+    p.apps = p.apps.map((a) =>
+      a.slug === 'mail' ? { ...a, roles: (a.roles ?? []).filter((r) => r.id !== 'admin') } : a,
+    );
+    expect(b()?.access[0]).toMatchObject({
+      value: 'admin',
+      err: 'This role no longer exists in the app. Choose another one.',
+    });
+    expect(b()?.canApply).toBe(false);
+    b()?.apply();
+    expect(calls.some((c) => c.path === 'users/bulk')).toBe(false);
+    // "Unchanged" replaces it, and nothing is left to apply; a role of the app does.
+    b()?.access[0]?.pick('*');
+    expect(b()?.access[0]).toMatchObject({ value: '*', err: '' });
+    expect(b()?.canApply).toBe(false);
+    b()?.access[0]?.pick('user');
+    expect(b()?.canApply).toBe(true);
   });
 
   it('closes the bulk action with the selection and offers it only with paired apps', async () => {

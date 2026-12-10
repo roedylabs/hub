@@ -2130,10 +2130,12 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        "Invite" is the page's action (`ui.pageAction`), not while the list
        failed. The selection's bar: Change role with the list of roles
        above it (arrows, Home and End; Escape goes back to the button; the
-       search, the filter or an empty selection close it), App access (with
-       paired apps), Suspend and Reactivate as the selection holds active or
-       suspended accounts, Remove per question 28; Escape clears it; one
-       person is named in titles and toasts ("Role for Luke Walker").
+       search, the filter, an empty selection or the focus going elsewhere
+       close it), App access (with paired apps; for the accounts it was
+       opened for, whatever a reload brings), Suspend and Reactivate as the
+       selection holds active or suspended accounts, Remove per question 28;
+       Escape clears it; one person is named in titles and toasts ("Role for
+       Luke Walker").
        Suspend and Remove keep their confirmation busy until the server
        answers, the role and Reactivate apply at once; a person's own
        actions (suspend, remove, revoke, reset multi-factor) are on the
@@ -2146,12 +2148,15 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        button "Send …" or, without system mail, "Create …", busy "Sending …".
        Its result: "Invitation created" without system mail, "Invitation
        couldn't be sent" where the mail failed, each address with "Copy
-       link" ("Copied"). The selection's app access: one menu per app,
+       link" ("Copied"); a result not closed yet keeps its addresses, the
+       next one's join it. The selection's app access: one menu per app,
        "Unchanged" muted (`SettingsSelect`'s `muted`), "Apply" once something
-       changes, busy "Applying …". The load error: the card with the reason
-       and "Try again", busy ("Loading …") until the answer, as drawn; when
-       the connection returns the page loads again, a failed list the same
-       way. `@roedy/ui`: questions 25–27 and 29, the page's heading has the
+       changes, busy "Applying …"; a chosen role that has left its app says
+       so, and "Apply" waits for another choice. The load error: the card
+       with the reason and "Try again", busy ("Loading …") until the answer,
+       as drawn; when the connection returns the page loads again, a failed
+       list the same way (while "Try again" runs: once more if that try
+       fails). `@roedy/ui`: questions 25–27 and 29, the page's heading has the
        ID `st-h1`, a form dialog's fields lie on the sunken surface. What
        the canvas does not draw keeps its behaviour in the new look: a
        partial result ("{sent}, {unsent}"), the name's error as a red line

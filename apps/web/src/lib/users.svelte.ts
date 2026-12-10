@@ -178,6 +178,8 @@ export type AppError = 'not_found' | 'app_pending' | 'invalid';
 
 /** Bulk action "App access": the choice per app; `undefined` keeps it. */
 interface BulkAccess {
+  /** The accounts it was opened for: a reload neither adds any nor swaps them (as the confirmations' lists). */
+  ids: string[];
   choices: Record<string, AccessChoice | undefined>;
   busy: boolean;
 }
@@ -360,6 +362,8 @@ export class UsersPage {
   /** Counts changes and list requests in the order they go out (`Confirmed.at`). */
   #stamp = 0;
   #seq = 0;
+  /** The connection returned while "Try again" ran: if that try fails, the list loads once more. */
+  #againOnFail = false;
   #detailSeq = 0;
   #formId = 0;
   /** Counts mail states from `POST invites`: a `GET admin/system-mail` sent before writes nothing. */
@@ -405,6 +409,11 @@ export class UsersPage {
   pickable = $derived(this.list.filter((u) => u.id !== this.me));
   /** Selected and visible. */
   chosen = $derived(this.pickable.filter((u) => this.selected.includes(u.id)));
+  /** The accounts of the open "App access" dialog that are still there (`BulkAccess.ids`). */
+  accessTargets = $derived.by(() => {
+    const ids = this.bulkAccess?.ids ?? [];
+    return this.rows.filter((u) => ids.includes(u.id));
+  });
 
   /** All addresses of the list, lower case. */
   #known = $derived(this.rows.map((u) => u.email.toLowerCase()));
@@ -500,6 +509,7 @@ export class UsersPage {
       this.selected = this.selected.filter((id) => ids.includes(id));
       // Nothing selected is left (removed meanwhile): the bar goes with its list of roles and its dialog.
       if (!this.chosen.length) this.#selectionGone();
+      if (this.bulkAccess && !this.accessTargets.length) this.bulkAccess = null;
       if (this.#pinned) this.#pinnedDetails();
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
@@ -585,24 +595,33 @@ export class UsersPage {
     await this.load();
   }
 
-  /** "Try again" of the list's card, as on the canvas: the card stays, its button busy, until the response. */
+  /**
+   * "Try again" of the list's card, as on the canvas: the card stays, its button busy, until the response; once more
+   * if the connection returned meanwhile and this try failed.
+   */
   async retryList(): Promise<void> {
     if (this.retrying || this.#disposed) return;
     this.retrying = true;
     try {
-      await this.load();
+      do {
+        this.#againOnFail = false;
+        await this.load();
+      } while (this.#againOnFail && this.status === 'failed' && !this.#disposed);
     } finally {
       this.retrying = false;
+      this.#againOnFail = false;
     }
   }
 
   /**
    * The connection is back (`network.onReturn`): list, system mail and apps load again; a list that failed to load
-   * keeps its card with the busy "Try again" until the response.
+   * keeps its card with the busy "Try again" until the response. While "Try again" runs, its try is not dropped
+   * for a new one: the list loads once more only if that try fails.
    */
   reload(): void {
     if (this.#disposed) return;
-    void (this.status === 'failed' ? this.retryList() : this.load());
+    if (this.retrying) this.#againOnFail = true;
+    else void (this.status === 'failed' ? this.retryList() : this.load());
     void this.#loadMail();
     void this.loadApps();
   }
@@ -840,9 +859,18 @@ export class UsersPage {
       this.filter = 'all';
       this.#mailRev++;
       this.hasMail = res.system_mail;
-      this.result = unsent.length
-        ? { invites: unsent, n: list.length, off: !res.system_mail, listed: false, copied: [] }
-        : null;
+      // A result not dismissed yet – behind the form opened meanwhile, or still open – keeps its invitations: the
+      // new ones join it, so that every "Copy link" stays until the administrator closes the result.
+      const kept = this.result;
+      if (unsent.length) {
+        this.result = {
+          invites: [...(kept?.invites ?? []), ...unsent],
+          n: (kept?.n ?? 0) + list.length,
+          off: !res.system_mail,
+          listed: false,
+          copied: kept?.copied ?? [],
+        };
+      }
       if (!unsent.length) {
         ui.toasts.show(list.length === 1 ? m.users_invite_sent() : m.users_invite_sent_many({ n: list.length }));
       }
@@ -1354,7 +1382,7 @@ export class UsersPage {
   openBulkAccess(): void {
     if (!this.chosen.length) return;
     this.rolesOpen = false;
-    this.bulkAccess = { choices: {}, busy: false };
+    this.bulkAccess = { ids: this.chosen.map((u) => u.id), choices: {}, busy: false };
   }
 
   closeBulkAccess(): void {
@@ -1366,14 +1394,19 @@ export class UsersPage {
     if (b && !b.busy) this.bulkAccess = { ...b, choices: { ...b.choices, [slug]: value } };
   }
 
-  /** "Apply": `users/bulk` with `access` per changed app, one after another; then the list loads again. */
+  /**
+   * "Apply": `users/bulk` with `access` per changed app, one after another, for the accounts the dialog was opened
+   * for; then the list loads again. Not while a chosen role has left its app (`roleGone`).
+   */
   async applyBulkAccess(): Promise<void> {
     const b = this.bulkAccess;
-    const ids = this.chosen.map((u) => u.id);
+    const targets = this.accessTargets;
+    const ids = targets.map((u) => u.id);
     const changes = Object.entries(b?.choices ?? {}).filter(
       (e): e is [string, AccessChoice] => e[1] !== undefined && this.paired.some((a) => a.slug === e[0]),
     );
-    if (!b || b.busy || !ids.length || !changes.length) return;
+    const gone = this.paired.some((a) => roleGone(a, b?.choices[a.slug]));
+    if (!b || b.busy || !ids.length || !changes.length || gone) return;
     this.bulkAccess = { ...b, busy: true };
     const changed: string[] = [];
     try {
@@ -1387,7 +1420,7 @@ export class UsersPage {
       this.#accessFailed(error);
       return;
     }
-    if (changed.length) ui.toasts.show(m.users_access_changed_for({ who: whoOf(this.chosen, changed) }));
+    if (changed.length) ui.toasts.show(m.users_access_changed_for({ who: whoOf(targets, changed) }));
     else ui.toasts.error(m.users_bulk_none());
     if (this.#disposed) return;
     this.bulkAccess = null;
@@ -1772,6 +1805,14 @@ function appErrorText(code: AppError): string {
       : m.users_app_err_invalid();
 }
 
+/**
+ * A role chosen in the selection's "App access" that its app no longer offers (its roles changed with a reload): the
+ * menu says so, and "Apply" waits for another choice.
+ */
+function roleGone(app: AdminApp, choice: AccessChoice | undefined): boolean {
+  return typeof choice === 'string' && !accessMenuOptions(app).some((o) => o.value === choice);
+}
+
 /** An app's menu in a dialog; `i` of `n`: the last of more than two opens upwards. */
 function accessMenu(
   app: AdminApp,
@@ -1965,18 +2006,27 @@ function resultValues(p: UsersPage): ResultValues | null {
 
 function bulkAccessValues(p: UsersPage): BulkAccessValues | null {
   const b = p.bulkAccess;
-  if (!b || !p.chosen.length) return null;
+  const targets = p.accessTargets;
+  if (!b || !targets.length) return null;
   const apps = p.paired;
   return {
-    title: m.users_access_bulk_title({ who: selectionWho(p) }),
+    title: m.users_access_bulk_title({
+      who: whoOf(
+        targets,
+        targets.map((u) => u.id),
+      ),
+    }),
     access: apps.map((a, i) => {
       const choice = b.choices[a.slug];
       const options = [{ value: KEEP, label: m.access_unchanged() }, ...accessMenuOptions(a)];
       const pick = (value: string) => p.bulkChoose(a.slug, value === KEEP ? undefined : value === '' ? null : value);
-      return accessMenu(a, choice === undefined ? KEEP : (choice ?? ''), options, pick, i, apps.length);
+      // A role the app no longer has keeps its value, so that no option is the chosen one and any choice replaces it.
+      const err = roleGone(a, choice) ? appErrorText('invalid') : '';
+      return accessMenu(a, choice === undefined ? KEEP : (choice ?? ''), options, pick, i, apps.length, err);
     }),
     busy: b.busy,
-    canApply: !b.busy && apps.some((a) => b.choices[a.slug] !== undefined),
+    canApply:
+      !b.busy && apps.some((a) => b.choices[a.slug] !== undefined) && !apps.some((a) => roleGone(a, b.choices[a.slug])),
     apply: () => void p.applyBulkAccess(),
     cancel: () => p.closeBulkAccess(),
   };

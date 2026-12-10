@@ -187,15 +187,20 @@
     return () => clearTimeout(timer);
   });
 
-  // A click elsewhere closes it; its own button toggles it.
+  // A click elsewhere closes it, and so does the focus going elsewhere (Tab, Shift+Tab: Escape would no longer reach
+  // the list, and the bar leaves Escape to it); its own button toggles it. The window losing the focus does not.
   $effect(() => {
     if (!sel?.rolesOpen) return;
-    const down = (event: PointerEvent) => {
+    const away = (event: Event) => {
       if (event.target instanceof Element && event.target.closest('#ad-roles, #ad-sel-role')) return;
       p.closeRoles();
     };
-    document.addEventListener('pointerdown', down, true);
-    return () => document.removeEventListener('pointerdown', down, true);
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('focusin', away, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      document.removeEventListener('focusin', away, true);
+    };
   });
 
   function pickRole(role: RoleCard) {
