@@ -178,7 +178,7 @@ export type AppError = 'not_found' | 'app_pending' | 'invalid';
 
 /** Bulk action "App access": the choice per app; `undefined` keeps it. */
 interface BulkAccess {
-  /** The accounts it was opened for: a reload adds none, and one of them gone closes the dialog (`load`). */
+  /** The accounts it was opened for: a reload adds none, and one of them gone closes the dialog (`#accessLost`). */
   ids: string[];
   choices: Record<string, AccessChoice | undefined>;
   busy: boolean;
@@ -507,13 +507,7 @@ export class UsersPage {
       if (this.result && !this.result.listed) this.result = { ...this.result, listed: true };
       const ids = this.rows.map((u) => u.id);
       this.selected = this.selected.filter((id) => ids.includes(id));
-      // "App access" lost an account it was opened for (removed meanwhile): it closes with the notice its "Apply" shows
-      // when the server finds one gone, to be opened again for those left rather than apply to them unasked.
-      const access = this.bulkAccess;
-      if (access && !access.busy && this.accessTargets.length < access.ids.length) {
-        this.bulkAccess = null;
-        ui.toasts.error(m.users_access_gone());
-      }
+      this.#accessLost();
       // Nothing selected is left (removed meanwhile): the bar goes with its list of roles and its dialog.
       if (!this.chosen.length) this.#selectionGone();
       if (this.#pinned) this.#pinnedDetails();
@@ -1395,6 +1389,18 @@ export class UsersPage {
     this.bulkAccess = null;
   }
 
+  /**
+   * "App access" lost an account it was opened for (removed meanwhile): it closes with the notice its "Apply" shows
+   * when the server finds one gone, to be opened again for those left rather than apply to them unasked. Not while
+   * "Apply" runs: should it fail, it checks again before "Apply" is offered once more.
+   */
+  #accessLost(): void {
+    const access = this.bulkAccess;
+    if (!access || access.busy || this.accessTargets.length === access.ids.length) return;
+    this.bulkAccess = null;
+    ui.toasts.error(m.users_access_gone());
+  }
+
   bulkChoose(slug: string, value: AccessChoice | undefined): void {
     const b = this.bulkAccess;
     if (b && !b.busy) this.bulkAccess = { ...b, choices: { ...b.choices, [slug]: value } };
@@ -1424,6 +1430,8 @@ export class UsersPage {
     } catch (error) {
       if (!this.#disposed && this.bulkAccess) this.bulkAccess = { ...this.bulkAccess, busy: false };
       this.#accessFailed(error);
+      // A reload while it ran lost one of its accounts: it closes rather than offer a retry for the rest.
+      if (!this.#disposed) this.#accessLost();
       return;
     }
     if (changed.length) ui.toasts.show(m.users_access_changed_for({ who: whoOf(targets, changed) }));

@@ -1784,6 +1784,35 @@ describe('App access', () => {
     expect(b()?.canApply).toBe(false);
   });
 
+  it('closes "App access" rather than offer a retry for the others when one of its accounts went while it applied', async () => {
+    const bulk = held();
+    let users = ACCESS_USERS;
+    let hang = false;
+    const { p, v, calls } = await withAccess({
+      // The list as the server has it; once `hang` is set, the reload after the error takes its time.
+      'GET users': always(() => (hang ? new Promise<never>(() => {}) : { body: { users } })),
+      'POST users/bulk': [bulk.reply, { body: { changed: ['u2'] } }],
+    });
+    p.toggleSelect('u2');
+    p.toggleSelect('u3');
+    v().selection?.access();
+    const b = () => v().bulkAccess;
+    b()?.access[0]?.pick('admin');
+    b()?.apply();
+    // Sophie Hamilton is removed while it runs: the dialog stays busy until the answer.
+    users = ACCESS_USERS.filter((u) => u.id !== 'u3');
+    await p.load();
+    expect(p.bulkAccess?.busy).toBe(true);
+    // The request fails. Rather than offer "Apply" again for Luke Walker alone until the reload, it closes and says so.
+    hang = true;
+    bulk.release({ status: 500, body: { error: 'internal' } });
+    await vi.waitFor(() => expect(p.bulkAccess?.busy).not.toBe(true));
+    expect(b()).toBeNull();
+    expect(ui.toast).toMatchObject({ text: 'This person or app no longer exists. The list was updated.', error: true });
+    b()?.apply();
+    expect(calls.filter((c) => c.path === 'users/bulk')).toHaveLength(1);
+  });
+
   it('says so when a chosen role leaves its app, and applies only after another choice', async () => {
     const { p, v, calls } = await withAccess();
     p.toggleSelect('u2');
