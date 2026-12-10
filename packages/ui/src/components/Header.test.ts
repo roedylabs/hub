@@ -1,9 +1,12 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Header.test.ts`), trimmed to the hub's header.
 import { fireEvent, render } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Header from './Header.svelte';
+import { connectSettings } from '../settings.svelte.ts';
 import type { HeaderValues } from '../shell.ts';
+
+afterEach(() => connectSettings({}));
 
 function values(patch: Partial<HeaderValues> = {}): HeaderValues {
   return {
@@ -45,9 +48,42 @@ describe('header', () => {
     expect(getByText('DJ')).toHaveAttribute('aria-hidden', 'true');
     // The online dot is decoration.
     expect(avatar.querySelector('.online')).toHaveAttribute('aria-hidden', 'true');
-    // Without apps no apps menu, without a search snippet no search.
+    // Without apps no apps menu, without a search snippet no search, without a sidebar no ≡.
     expect(document.querySelector('[aria-haspopup="menu"]')).toBeNull();
     expect(document.querySelector('.middle')).toBeNull();
+    expect(document.querySelector('[data-sb-toggle]')).toBeNull();
+  });
+
+  it('puts ≡ of the sidebar before the brand: named by what it does, "[" as its shortcut', async () => {
+    const toggleSidebar = vi.fn();
+    const view = render(Header, {
+      ...values({ sidebarExpanded: true, sidebarId: 'settings-sidebar' }),
+      toggleSidebar,
+    });
+    const toggle = view.getByRole('button', { name: 'Collapse sidebar' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-controls', 'settings-sidebar');
+    expect(toggle).toHaveAttribute('aria-keyshortcuts', '[');
+    expect(toggle).toHaveAttribute('data-sb-toggle');
+    // Before the brand, in the header's start.
+    const start = toggle.parentElement!;
+    expect(start).toHaveClass('start');
+    expect(start.firstElementChild).toBe(toggle);
+    expect(toggle.nextElementSibling).toBe(view.getByRole('button', { name: 'Example Org' }));
+    await fireEvent.click(toggle);
+    expect(toggleSidebar).toHaveBeenCalledOnce();
+    // Folded (or the rail closed): "Expand sidebar".
+    await view.rerender({ ...values({ sidebarExpanded: false, sidebarId: 'settings-sidebar' }), toggleSidebar });
+    expect(toggle).toHaveAccessibleName('Expand sidebar');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('names ≡ in German', async () => {
+    connectSettings({ lang: () => 'de' });
+    const view = render(Header, { ...values({ sidebarExpanded: false }), toggleSidebar: vi.fn() });
+    expect(view.getByRole('button', { name: 'Seitenleiste ausklappen' })).toBeInTheDocument();
+    await view.rerender({ ...values({ sidebarExpanded: true }), toggleSidebar: vi.fn() });
+    expect(view.getByRole('button', { name: 'Seitenleiste einklappen' })).toBeInTheDocument();
   });
 
   it('connects the avatar with its popup (disclosure pattern)', async () => {
@@ -105,9 +141,16 @@ describe('header', () => {
   it('shows only the brand and the avatar on mobile, which opens the account sheet', async () => {
     const openAccountSheet = vi.fn();
     const goHome = vi.fn();
-    const { getByRole, queryByRole } = render(Header, { ...values({ isMobile: true }), openAccountSheet, goHome });
+    const { getByRole, queryByRole } = render(Header, {
+      ...values({ isMobile: true }),
+      openAccountSheet,
+      goHome,
+      toggleSidebar: vi.fn(),
+    });
     expect(queryByRole('link', { name: 'Administration' })).toBeNull();
     expect(queryByRole('link', { name: 'Settings' })).toBeNull();
+    // The phone has no sidebar: no ≡.
+    expect(queryByRole('button', { name: /sidebar/ })).toBeNull();
     await fireEvent.click(getByRole('button', { name: 'Example Org' }));
     expect(goHome).toHaveBeenCalled();
     const avatar = getByRole('button', { name: 'Doe, Jane' });

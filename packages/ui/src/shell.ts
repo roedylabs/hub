@@ -71,6 +71,12 @@ export interface HeaderValues {
   appsOpen?: boolean;
   /** The user's apps in the apps menu. */
   apps?: AppsMenuItem[];
+  /**
+   * Desktop, a frame with a sidebar (`toggleSidebar`): whether it shows whole – ≡'s `aria-expanded` and its name,
+   * "Collapse sidebar" or "Expand sidebar" – and the id of the sidebar (`aria-controls`).
+   */
+  sidebarExpanded?: boolean | undefined;
+  sidebarId?: string | undefined;
 }
 
 /**
@@ -101,6 +107,8 @@ export interface HeaderActions {
   openAccountSheet?: () => void;
   /** Desktop: the apps menu below its button. */
   toggleApps?: () => void;
+  /** Desktop: ≡ before the brand folds the frame's sidebar or lays it over the page ("[" does the same). */
+  toggleSidebar?: (() => void) | undefined;
 }
 
 // --- Settings navigation ---

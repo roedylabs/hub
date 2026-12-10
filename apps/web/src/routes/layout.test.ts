@@ -940,11 +940,16 @@ describe('shell across the breakpoint', () => {
 });
 
 describe('shell of settings and administration (narrow desktop)', () => {
-  it('shrinks the sidebar to the rail beside the panel; its button lays it over the page until a page is chosen', async () => {
+  it('shrinks the sidebar to the rail beside the panel; ≡ lays it over the page until a page is chosen', async () => {
     const { view } = await shellAt('/settings/security');
     setNarrow(true);
     const side = view.getByRole('navigation', { name: 'Settings' });
-    const toggle = await within(side).findByRole('button', { name: 'Expand sidebar' });
+    // ≡ in the header, before the brand: it controls the sidebar.
+    const toggle = await view.findByRole('button', { name: 'Expand sidebar' });
+    expect(view.getByRole('banner').contains(toggle)).toBe(true);
+    expect(toggle).toHaveAttribute('aria-controls', side.id);
+    expect(toggle).toHaveAttribute('aria-keyshortcuts', '[');
+    expect(within(side).queryByRole('button')).toBeNull();
     expect(side).toHaveClass('rail');
     expect(within(side).getByRole('link', { name: 'Security' })).toHaveAttribute('aria-current', 'page');
     // The page stays in its panel, in the one main.
@@ -953,6 +958,7 @@ describe('shell of settings and administration (narrow desktop)', () => {
 
     await fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAccessibleName('Collapse sidebar');
     // The scrim lies over the frame's body, under the header.
     const scrim = view.container.querySelector('.body > .scrim');
     expect(scrim).not.toBeNull();
@@ -961,21 +967,40 @@ describe('shell of settings and administration (narrow desktop)', () => {
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/appearance');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
-    // Escape closes it, the focus back on its button.
+    // Escape in it closes it, the focus back on ≡.
     await fireEvent.click(toggle);
     const profile = within(side).getByRole('link', { name: 'Profile' });
     profile.focus();
     await fireEvent.keyDown(profile, { key: 'Escape' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveFocus();
+    // Escape with the focus on ≡ closes it too.
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await fireEvent.keyDown(toggle, { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveFocus();
+    expect(side).toHaveClass('rail');
 
     // Wider than the narrow desktop: the whole sidebar in its place again.
     await fireEvent.click(toggle);
     setNarrow(false);
     await vi.waitFor(() => expect(side).not.toHaveClass('rail'));
     expect(side).not.toHaveClass('open');
-    expect(within(side).queryByRole('button', { name: /sidebar/ })).toBeNull();
+    expect(toggle).toHaveAccessibleName('Collapse sidebar');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(view.container.querySelector('.scrim')).toBeNull();
+  });
+
+  it('lays the sidebar over the page with "[" too', async () => {
+    const { view } = await shellAt('/settings/profile');
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(side).toHaveClass('open');
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(side).toHaveClass('rail');
   });
 
   it('shows the administration as the rail with the count on the tile of "Updates"', async () => {
@@ -988,6 +1013,71 @@ describe('shell of settings and administration (narrow desktop)', () => {
     const updates = await within(side).findByRole('link', { name: 'Updates 2 updates available' });
     expect(updates.querySelector('.badge')).toHaveTextContent('2');
     expect(within(side).getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+  });
+});
+
+describe('shell of settings and administration (≡ from 1000 px on)', () => {
+  it('folds the sidebar into the rail and out again with ≡, the page moving with it', async () => {
+    const { view } = await shellAt('/settings/security');
+    const side = view.getByRole('navigation', { name: 'Settings' });
+    const toggle = view.getByRole('button', { name: 'Collapse sidebar' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(side).not.toHaveClass('rail');
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Expand sidebar');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(side).toHaveClass('rail');
+    expect(side.closest('.slot')).toHaveClass('folded');
+    // Nothing lies over the page: no scrim, the page in its panel beside the rail.
+    expect(view.container.querySelector('.scrim')).toBeNull();
+    expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
+    // Another page keeps it folded (for the session).
+    await fireEvent.click(within(side).getByRole('link', { name: 'Appearance' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/appearance');
+    expect(side).toHaveClass('rail');
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Collapse sidebar');
+    expect(side).not.toHaveClass('rail');
+    expect(side.closest('.slot')).not.toHaveClass('folded');
+  });
+
+  it('folds it with "[" – not while typing in a field, not with Ctrl, Meta or Alt', async () => {
+    const { view } = await shellAt('/admin/users', 'admin');
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    const field = document.body.appendChild(document.createElement('input'));
+    onTestFinished(() => field.remove());
+    await fireEvent.keyDown(field, { key: '[' });
+    for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) {
+      await fireEvent.keyDown(document.body, { key: '[', [modifier]: true });
+    }
+    expect(side).not.toHaveClass('rail');
+    const event = new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    expect(event.defaultPrevented).toBe(true);
+    expect(view.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(side).not.toHaveClass('rail');
+  });
+
+  it('has no ≡ where there is no sidebar: the home page, "Access denied", the phone', async () => {
+    const home = await homeAt(false);
+    expect(home.view.getByRole('banner')).toBeInTheDocument();
+    expect(home.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
+    home.view.unmount();
+    const denied = await shellAt('/admin/users', 'user');
+    expect(await denied.view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
+    expect(denied.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
+    // "[" does nothing there either.
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(ui.sidebarFolded).toBe(false);
+    denied.view.unmount();
+    const phone = await shellAt('/settings/profile', 'admin', true);
+    expect(phone.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(ui.sidebarFolded).toBe(false);
   });
 });
 

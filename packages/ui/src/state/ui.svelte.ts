@@ -132,6 +132,30 @@ export class Ui {
   /** Dragging sheets and dialogs down to close them: on mobile and tablet. */
   swipeOn = $derived(this.isMobile || this.isTablet);
 
+  /**
+   * The settings' sidebar folded into the rail of its tiles from `NARROW` on (≡ in the header or "["), the page
+   * moving with it: for the session, as Roedy Mail's `ui.collapsed`, and not saved. The narrow desktop has the rail
+   * anyway (`SettingsSidebar`).
+   */
+  sidebarFolded = $state(false);
+  /** The narrow desktop: the whole settings' sidebar lies over the page (≡ or "["); `SettingsSidebar` closes it. */
+  sidebarOpen = $state(false);
+
+  /** Whether the settings' sidebar shows whole – over the page on the narrow desktop, unfolded from `NARROW` on (≡). */
+  get sidebarExpanded(): boolean {
+    return this.isNarrow ? this.sidebarOpen : !this.sidebarFolded;
+  }
+
+  /**
+   * ≡ or "[" (desktop): on the narrow desktop lays the whole sidebar over the page or closes it again, from `NARROW` on
+   * folds it into the rail and out again.
+   */
+  toggleSidebar(): void {
+    if (this.isMobile) return;
+    if (this.isNarrow) this.sidebarOpen = !this.sidebarOpen;
+    else this.sidebarFolded = !this.sidebarFolded;
+  }
+
   /** Open menu or sheet of the shell (`MenuKey`). */
   menu = $state<MenuKey | null>(null);
   /** Values of the open select list (`pick`) for the mobile sheet; the page sets them. */
@@ -264,10 +288,13 @@ export class Ui {
   }
 
   /**
-   * Discards the session state (sign-out): menus, dialogs, confirmation, toast. A pending action with undo is
-   * reverted locally and not sent (`toasts.discard()`); whoever wants it sent awaits `toasts.flush()` first.
+   * Discards the session state (sign-out): the sidebar's state, menus, dialogs, confirmation, toast. A pending action
+   * with undo is reverted locally and not sent (`toasts.discard()`); whoever wants it sent awaits `toasts.flush()`
+   * first.
    */
   reset(): void {
+    this.sidebarFolded = false;
+    this.sidebarOpen = false;
     this.menu = null;
     this.pick = null;
     this.pageDialog = null;

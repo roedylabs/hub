@@ -14,7 +14,7 @@ describe('settings navigation', () => {
   it('structures settings and administration into groups and pages', () => {
     expect(panelGroups('account').map((g) => [g.label, g.pages.map((p) => [p.label, p.route, p.icon])])).toEqual([
       [
-        'Account',
+        'Personal',
         [
           ['Profile', '/settings/profile', 'ti-user'],
           ['Security', '/settings/security', 'ti-lock'],

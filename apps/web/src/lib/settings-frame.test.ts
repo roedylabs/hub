@@ -62,7 +62,7 @@ describe('settings hints', () => {
     const open: string[] = [];
     const args = { subs: {}, href: (route: string) => route, open: (route: string) => void open.push(route) };
     const groups = settingsGroups({ path: '/settings/appearance', list: false, ...args });
-    expect(groups.map((g) => g.label)).toEqual(['Account', 'Display & language']);
+    expect(groups.map((g) => g.label)).toEqual(['Personal', 'Display & language']);
     const rows = groups.flatMap((g) => g.rows);
     expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['appearance']);
     expect(rows.find((r) => r.id === 'security')).toMatchObject({ href: '/settings/security' });

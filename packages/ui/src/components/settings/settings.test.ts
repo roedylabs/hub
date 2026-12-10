@@ -3,7 +3,7 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
-import { settingsPairs, typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
+import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { violations } from '../../testing/axe.ts';
 import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
@@ -384,12 +384,11 @@ describe('SettingsSidebar', () => {
     expect(view.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('puts the rows above the groups first and spaces the first group’s label as the next one', () => {
+  it('starts with the first group’s label at the top, the next one spaced as a group’s', () => {
     const view = sidebar({
       label: 'Settings',
-      top: [row('overview', 'Overview', { current: true })],
       groups: [
-        { label: 'Account', rows: [row('profile', 'Profile')] },
+        { label: 'Personal', rows: [row('profile', 'Profile', { current: true })] },
         { label: 'Display & language', rows: [row('appearance', 'Appearance')] },
       ],
     });
@@ -397,17 +396,11 @@ describe('SettingsSidebar', () => {
     const names = within(nav)
       .getAllByRole('link')
       .map((l) => l.textContent?.trim());
-    expect(names).toEqual(['Overview', 'Profile', 'Appearance', 'Back to home']);
-    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
-    const [account, display] = [...view.container.querySelectorAll('.glabel')];
-    expect(account).not.toHaveClass('first');
-    expect(account!.className).toBe(display!.className);
-  });
-
-  it('keeps the first label’s place without rows above the groups', () => {
-    const view = sidebar({ groups: [{ label: 'Account', rows: [row('profile', 'Profile')] }] });
-    const label = view.container.querySelector('.glabel')!;
-    expect(label).toHaveClass('first');
+    expect(names).toEqual(['Profile', 'Appearance', 'Back to home']);
+    const [personal, display] = [...view.container.querySelectorAll('.glabel')];
+    expect(nav.firstElementChild).toBe(personal);
+    expect(personal).toHaveClass('first');
+    expect(display).not.toHaveClass('first');
   });
 });
 
@@ -590,30 +583,15 @@ describe('SettingsPage', () => {
     expect(root).not.toHaveClass('sel');
   });
 
-  it('lays the cards out in pairs that share a row: the overview', async () => {
-    const view = page({ layout: 'pairs' });
-    expect(spans(view.container)).toEqual([
-      ['1', 'a'],
-      ['2', 'b'],
-      ['1', 'c'],
-      ['2', 'd'],
-    ]);
-    // The phone keeps one stack in the page's order.
-    await view.rerender({ isMobile: true });
-    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
-  });
-
-  it('stands in one column under COLS2 px beside the full sidebar, the pairs too', async () => {
+  it('stands in one column under COLS2 px beside the full sidebar', async () => {
     const view = page({ isWide: false, isNarrow: false });
     const root = view.container.querySelector('.page')!;
     expect(root).toHaveClass('single');
     // The desktop's room around it: not the narrow desktop's.
     expect(root).not.toHaveClass('narrow');
     expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
-    await view.rerender({ layout: 'pairs' });
-    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
     // From COLS2 px on: the two columns again.
-    await view.rerender({ isWide: true, layout: 'columns' });
+    await view.rerender({ isWide: true });
     expect(root).not.toHaveClass('single');
     expect(spans(view.container)).toEqual([
       ['1 / -1', 'a'],
@@ -634,13 +612,11 @@ describe('SettingsPage', () => {
     expect(spans(view.container)[2]).toEqual(['2', 'c']);
   });
 
-  it('stands in one column on the narrow desktop, the pairs too', async () => {
+  it('stands in one column on the narrow desktop', async () => {
     const view = page({ isNarrow: true });
     const root = view.container.querySelector('.page')!;
     expect(root).toHaveClass('narrow', 'single');
     expect(root).not.toHaveClass('mob');
-    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
-    await view.rerender({ layout: 'pairs' });
     expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
     // The desktop's head stays: the title beside the main action.
     await view.rerender({ action: invite() });
@@ -673,16 +649,6 @@ describe('SettingsPage', () => {
     await view.rerender({ isNarrow: true });
     await tick();
     expect(document.activeElement).toBe(outside);
-  });
-
-  it('gives every card of a pair layout its own cell, left and right in turn', () => {
-    expect(settingsPairs(cards).map((cell) => [cell.span, cell.cards.map((c) => c.key)])).toEqual([
-      ['1', ['a']],
-      ['2', ['b']],
-      ['1', ['c']],
-      ['2', ['d']],
-    ]);
-    expect(settingsPairs([])).toEqual([]);
   });
 });
 

@@ -7,13 +7,12 @@
   desktop (`isWide`, without it `ui.isWide`: a window from COLS2 px on), the
   cards in two equal columns: each column a stack, so a short card never
   leaves a hole beside a tall one; full-width cards before or after them
-  (`settingsStacks`). The overview lays its cards out in pairs instead
-  (`layout="pairs"`): two to a row, so the cards of a pair start on one line.
-  Below COLS2 px the desktop's page stands in one column up to
-  `--panel-max`, the overview's pairs too: beside the full sidebar, where two
-  columns would be too narrow for the cards' words, and on the narrow desktop
-  (`isNarrow`, without it `ui.isNarrow`: a window under NARROW px, the
-  sidebar a rail) with less room around it. On the phone one stack in the
+  (`settingsStacks`). Below COLS2 px the desktop's page stands in one column
+  up to `--panel-max`: beside the full sidebar, where two columns would be too
+  narrow for the cards' words – the window decides, so a folded sidebar
+  changes nothing here –, and on the narrow desktop (`isNarrow`, without it
+  `ui.isNarrow`: a window under NARROW px, the sidebar a rail) with less room
+  around it. On the phone one stack in the
   page's order, the heading for screen readers only (the bar above names the
   page). A card that moves into another stack (another width) is built anew;
   the control that had the focus in it takes it back.
@@ -30,12 +29,10 @@
   import Icon from '../Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
   import {
-    settingsPairs,
     settingsStacks,
     type SettingsAction,
     type SettingsBottomBar,
     type SettingsCardSlot,
-    type SettingsLayout,
   } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
 
@@ -54,8 +51,6 @@
     titleHidden?: boolean | undefined;
     /** A bar lies over the page's bottom: more room under the cards on the phone. */
     bar?: SettingsBottomBar | null | undefined;
-    /** The desktop's layout of the cards: two columns of stacks (default) or pairs. */
-    layout?: SettingsLayout | undefined;
     isMobile: boolean;
     /** The narrow desktop: one column. Without it `ui.isNarrow` (a window under `NARROW`). */
     isNarrow?: boolean | undefined;
@@ -73,7 +68,6 @@
     action = null,
     titleHidden = false,
     bar = null,
-    layout = 'columns',
     isMobile,
     isNarrow,
     isWide,
@@ -88,13 +82,7 @@
     if (focusTitle && h1 && !isMobile) h1.focus({ preventScroll: true });
   });
 
-  const stacks = $derived(
-    isMobile || single
-      ? [{ span: '1 / -1', cards }]
-      : layout === 'pairs'
-        ? settingsPairs(cards)
-        : settingsStacks(cards),
-  );
+  const stacks = $derived(isMobile || single ? [{ span: '1 / -1', cards }] : settingsStacks(cards));
 
   let grid = $state<HTMLElement | undefined>();
   /** The cards' cells in the stacks, each named by its card's key (`data-key`). */

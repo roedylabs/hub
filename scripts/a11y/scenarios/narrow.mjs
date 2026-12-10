@@ -4,9 +4,8 @@ import updates from './updates.mjs';
 
 // The settings' frame on the narrow desktop (canvas notes "Settings · narrow desktop" and "Administration · narrow
 // desktop"), a tablet in portrait: the sidebar as the rail of its tiles – with the dot of Security's codes running
-// low, the count of the updates available on the tile of Updates –, the whole sidebar laid over the page by the
-// button on top of the rail, and the bar of unsaved changes over the page's one column. Only in the narrow view
-// (`views`).
+// low, the count of the updates available on the tile of Updates –, the whole sidebar laid over the page by ≡ in the
+// header, and the bar of unsaved changes over the page's one column. Only in the narrow view (`views`).
 export default (helpers) => {
   const pick = (list, id) => {
     const found = list.find((s) => s.id === id);
@@ -16,7 +15,7 @@ export default (helpers) => {
   const low = pick(security(helpers), 'security codes running low');
   const available = pick(updates(helpers), 'updates available');
   const unsaved = pick(organization(helpers), 'organization unsaved');
-  /** The button on top of the rail lays the whole sidebar over the page. */
+  /** ≡ in the header lays the whole sidebar over the page. */
   const expand = (base) => async (page) => {
     await base.prepare(page);
     await page.getByRole('button', { name: 'Expand sidebar' }).click();

@@ -1,6 +1,9 @@
 <!--
   Header of the shell: on the desktop the brand (logo and the hub's name, to
-  the home page), the search in the middle (`search`), the toolbar in one pill
+  the home page) – in a frame with a sidebar (`toggleSidebar`) after ≡, which
+  folds the sidebar or lays it over the page (`aria-expanded`,
+  `aria-controls`, "[" as its shortcut) –, the search in the middle
+  (`search`), the toolbar in one pill
   (`tools` first – the frame's notification bell –, administration for
   administrators, settings, the apps menu) and the avatar with its online dot
   and the account menu below it; on mobile the brand, `tools` in a bordered
@@ -9,9 +12,9 @@
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
   the toggle before the layout closes it.
 
-  Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`)
-  without the sidebar toggle, in the design of the hub's home page (canvas
-  "Startseite").
+  Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
+  its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
+  that), in the design of the hub's home page (canvas "Startseite").
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -29,11 +32,15 @@
       admin: 'Administration',
       settings: 'Settings',
       apps: 'Apps',
+      expand: 'Expand sidebar',
+      collapse: 'Collapse sidebar',
     },
     de: {
       admin: 'Administration',
       settings: 'Einstellungen',
       apps: 'Apps',
+      expand: 'Seitenleiste ausklappen',
+      collapse: 'Seitenleiste einklappen',
     },
   });
 
@@ -86,7 +93,25 @@
 
 {#if !props.isMobile}
   <header class="desk" class:tablet={props.isTablet}>
-    <div class="start">{@render brand('desk')}</div>
+    <div class="start">
+      {#if props.toggleSidebar}
+        {@const sidebarName = props.sidebarExpanded ? t.collapse() : t.expand()}
+        <button
+          type="button"
+          class="sb-toggle"
+          data-sb-toggle
+          onclick={props.toggleSidebar}
+          aria-expanded={!!props.sidebarExpanded}
+          aria-controls={props.sidebarId}
+          aria-keyshortcuts="["
+          aria-label={sidebarName}
+          use:tooltip={sidebarName}
+        >
+          <Icon name="ti-menu-2" />
+        </button>
+      {/if}
+      {@render brand('desk')}
+    </div>
 
     {#if props.search}<div class="middle">{@render props.search()}</div>{/if}
 
@@ -210,7 +235,30 @@
     flex: 1 1 0;
     display: flex;
     align-items: center;
+    gap: 6px;
     min-width: max-content;
+  }
+
+  /* ≡ of the sidebar: round, in the muted ink as the toolbar's buttons, 44 px in every width (Roedy Mail's toggle) */
+  .sb-toggle {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    color: var(--mfg);
+    font-size: 21px;
+    transition:
+      background-color var(--dur, 220ms),
+      color var(--dur, 220ms);
+  }
+
+  @media (hover: hover) {
+    .sb-toggle:hover {
+      background: var(--hov);
+      color: var(--fg);
+    }
   }
 
   /* The search: up to 640 px between brand and toolbar */

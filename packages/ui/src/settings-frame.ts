@@ -130,12 +130,6 @@ export interface SettingsSelectionAction {
 export type SettingsColumn = 'L' | 'R' | 'full';
 
 /**
- * How the desktop lays out a page's cards: two columns of stacks (`settingsStacks`), or pairs – every card its own
- * cell, two to a row, so the cards of a pair start on one line (the overview).
- */
-export type SettingsLayout = 'columns' | 'pairs';
-
-/**
  * A card of a settings page with its column; the phone shows the cards in this order. `card` is rendered with
  * `arg` (a card of a list, e.g. one period of the log).
  */
@@ -169,11 +163,6 @@ export function settingsStacks(cards: SettingsCardSlot[]): { span: string; cards
     { span: '2', cards: right },
     { span: '1 / -1', cards: bottom },
   ].filter((stack) => stack.cards.length > 0);
-}
-
-/** The cells of the desktop's pairs (`SettingsLayout`): the cards in the page's order, left and right in turn. */
-export function settingsPairs(cards: SettingsCardSlot[]): { span: string; cards: SettingsCardSlot[] }[] {
-  return cards.map((card, i) => ({ span: i % 2 ? '2' : '1', cards: [card] }));
 }
 
 /** An authenticator app the code of a second step can come from (`SettingsCode`). */

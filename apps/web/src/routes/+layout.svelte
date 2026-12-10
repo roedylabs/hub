@@ -8,9 +8,11 @@
 
   Settings (`/settings/…`) and administration (`/admin/…`) share the settings'
   frame (canvas "Settings › Account" and "Administration"): on the desktop
-  the header, the area's sidebar and the panel with the page – on the narrow
-  desktop (a window under 1000 px, `ui.isNarrow`) the sidebar is the rail of
-  its tiles, whose button lays it over the page; on the phone a
+  the header, the area's sidebar and the panel with the page. ≡ in the header
+  or "[" (`ui.toggleSidebar`) folds the sidebar into the rail of its tiles and
+  out again, the page moving with it; on the narrow desktop (a window under
+  1000 px, `ui.isNarrow`) it is the rail anyway, and ≡ or "[" lay it over the
+  page – Escape closes it, wherever the focus is. On the phone a
   bar with Back, the title and the page's main action (`ui.pageAction`) over
   the area's list (on `/settings` and `/admin`) or the page. A sub-page
   (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
@@ -347,6 +349,8 @@
   }
 
   const HOME = resolve('/');
+  /** The sidebar's id: ≡ in the header controls it (`aria-controls`). */
+  const SIDEBAR_ID = 'settings-sidebar';
   /** The page a sub-page belongs to (`/admin/apps/[slug]` → Apps); `null` on a page itself. */
   const parent = $derived(shell && !forbidden ? parentOf(path) : null);
   /** The phone's Back leads home: from the area's list and from "Access denied". */
@@ -439,7 +443,7 @@
       open: (route) => go(resolve(route as '/settings/profile')),
     }),
   );
-  /** The area's name: the sidebar's title, the list's heading and its bar. */
+  /** The area's name: the sidebar's for screen readers, the list's heading and its bar. */
   const areaName = $derived(sectionName(section ?? 'account'));
   /**
    * Phone: the bar's title – the area on its list (and over "Access denied"), otherwise the open page; a sub-page
@@ -523,7 +527,10 @@
 
   let searchInput = $state<HTMLInputElement | undefined>();
 
-  /** "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "," the settings. */
+  /**
+   * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "," the
+   * settings; "[" the settings' sidebar (desktop, as ≡).
+   */
   function onShortcut(event: KeyboardEvent) {
     if (!(shell || home) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
@@ -543,6 +550,9 @@
     } else if (event.key === ',') {
       event.preventDefault();
       go(resolve(FIRST_PAGE.account));
+    } else if (event.key === '[' && shell && !forbidden && !ui.isMobile) {
+      event.preventDefault();
+      ui.toggleSidebar();
     }
   }
 
@@ -591,8 +601,9 @@
   }
 
   /**
-   * Escape closes the topmost open thing: the confirmation, the page's dialog, the open menu. A popover has
-   * already put the focus back on its toggle (`Header`), a sheet closes itself.
+   * Escape closes the topmost open thing: the confirmation, the page's dialog, the open menu, the sidebar laid over
+   * the page (the focus on ≡; with the focus in it, the sidebar has closed itself). A popover has already put the
+   * focus back on its toggle (`Header`), a sheet closes itself.
    */
   function onKey(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
@@ -602,6 +613,10 @@
     } else if (event.defaultPrevented) return;
     else if (pageDialog) pageDialog.close();
     else if (ui.menu) ui.closeMenu();
+    else if (ui.sidebarOpen) {
+      ui.sidebarOpen = false;
+      document.querySelector<HTMLElement>('[data-sb-toggle]')?.focus();
+    }
   }
 
   /** The content card (desktop) and the panel (mobile) start at the top on every other page or list. */
@@ -725,6 +740,9 @@
         openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
+        toggleSidebar={forbidden ? undefined : () => ui.toggleSidebar()}
+        sidebarExpanded={ui.sidebarExpanded}
+        sidebarId={SIDEBAR_ID}
       />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
@@ -741,6 +759,7 @@
         />
       {:else if !forbidden}
         <SettingsSidebar
+          id={SIDEBAR_ID}
           label={areaName}
           backLabel={m.shell_back_home()}
           homeHref={HOME}

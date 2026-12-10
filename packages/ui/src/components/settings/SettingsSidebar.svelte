@@ -7,96 +7,101 @@
   tilted (`aria-current`); hovering another tilts its tile. A row's hint (what
   needs a look, e.g. "Paused until 08:00") sits under its label, in the error
   colour with a mark when it needs attention; a count (updates available) is
-  a badge at the row's end, read as what it counts. Rows above the groups
-  (`top`: the overview) start at the top, and so does a first group without
-  a label (the administration's). At the bottom "Back to home" as a real
-  button: the secondary pill over the bar's width with the arrow before the
-  label; lifts on hover, presses in. Its sizes are those of Roedy Mail's
-  settings navigation: rows of 44 px with 3 px between them (a row with a
-  hint grows), tiles of 32 px, the group labels 14 px in from the edge.
+  a badge at the row's end, read as what it counts. A first group without a
+  label (the administration's) starts at the top. At the bottom "Back to
+  home" as a real button: the secondary pill over the bar's width with the
+  arrow before the label; lifts on hover, presses in. Its sizes are those of
+  Roedy Mail's settings navigation: rows of 44 px with 3 px between them (a
+  row with a hint grows), tiles of 32 px, the group labels 14 px in from the
+  edge.
 
-  The narrow desktop (`isNarrow`, without it `ui.isNarrow`: a window under
-  NARROW px; canvas notes "Settings · narrow desktop" and "Administration ·
-  narrow desktop") shrinks it to the rail of its tiles (`--rail-w`): a page's
-  name – with its hint, "Name · hint" – in the tooltip and for screen readers,
-  no group labels but a line between the groups, a warning as a dot and a
-  count on the tile, "Back to home" a round button with its tooltip. On top of
-  the rail a button lays the whole sidebar over the page – the button alone
-  there, so the rows keep their places – on the canvas colour, with a scrim
+  ≡ in the header (`Header` with `toggleSidebar`, `ui.toggleSidebar`) or "["
+  folds it into the rail of its tiles (`--rail-w`) from `NARROW` on and out
+  again, the page moving with it (`ui.sidebarFolded`, for the session; canvas
+  note of 2026-12-10, as in Roedy Mail). The narrow desktop (`isNarrow`,
+  without it `ui.isNarrow`: a window under NARROW px; canvas notes "Settings ·
+  narrow desktop" and "Administration · narrow desktop") has the rail anyway.
+  The rail: a page's name – with its hint, "Name · hint" – in the tooltip and
+  for screen readers, no group labels but a line between the groups, a
+  warning as a dot and a count on the tile, "Back to home" a round button
+  with its tooltip. On the narrow desktop ≡ or "[" lay the whole sidebar over
+  the page instead (`ui.sidebarOpen`) – on the canvas colour, with a scrim
   behind it over the sidebar's positioned parent (the frame's body, under the
   header). The rail keeps its place, so the page does not move. Choosing a
-  page (or another page opening), Escape (the focus back on the button), a
-  click on the scrim, the focus going on outside it and leaving the narrow
-  desktop close it again.
+  page (or another page opening), Escape (the focus back on ≡), a click on
+  the scrim, the focus going on outside it – but to ≡, whose click closes it
+  – and leaving the narrow desktop close it again.
 -->
 <script lang="ts">
   import { tooltip } from '../../actions/tooltip.ts';
-  import { texts } from '../../i18n.ts';
   import type { SettingsNavGroup, SettingsNavRow } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
   import Icon from '../Icon.svelte';
-
-  const t = texts({
-    en: { expand: 'Expand sidebar', collapse: 'Collapse sidebar' },
-    de: { expand: 'Seitenleiste ausklappen', collapse: 'Seitenleiste einklappen' },
-  });
 
   interface Props {
     label: string;
     backLabel: string;
     homeHref: string;
     goHome?: ((event: MouseEvent) => void) | undefined;
-    /** Rows above the groups (the overview). */
-    top?: SettingsNavRow[] | undefined;
     groups: SettingsNavGroup[];
+    /** The nav's id, for the header's ≡ (`aria-controls`); without it one of its own. */
+    id?: string | undefined;
     /** The narrow desktop: the rail of the tiles. Without it `ui.isNarrow` (a window under `NARROW`). */
     isNarrow?: boolean | undefined;
   }
 
-  let { label, backLabel, homeHref, goHome, top = [], groups, isNarrow }: Props = $props();
+  let { label, backLabel, homeHref, goHome, groups, id, isNarrow }: Props = $props();
 
-  const navId = $props.id();
+  const ownId = $props.id();
+  const navId = $derived(id ?? ownId);
   const narrow = $derived(isNarrow ?? ui.isNarrow);
-  /** The whole sidebar lies over the page (the narrow desktop only). */
-  let open = $state(false);
+  /** The whole sidebar lies over the page (the narrow desktop only; ≡ or "["). */
+  const open = $derived(narrow && ui.sidebarOpen);
+  /** Folded into the rail from `NARROW` on (≡ or "["): the page moves with it. */
+  const folded = $derived(!narrow && ui.sidebarFolded);
   /** The rail: the tiles alone. */
-  const rail = $derived(narrow && !open);
-  let toggle = $state<HTMLButtonElement>();
+  const rail = $derived((narrow && !open) || folded);
 
   /** The open page's row: another one (chosen here, in the header or with the browser's Back) closes the sidebar. */
-  const current = $derived([...top, ...groups.flatMap((group) => group.rows)].find((row) => row.current)?.id ?? null);
+  const current = $derived(groups.flatMap((group) => group.rows).find((row) => row.current)?.id ?? null);
   // Another page, and leaving the narrow desktop (or coming to it), close it.
   $effect(() => {
     void current;
     void narrow;
-    open = false;
+    ui.sidebarOpen = false;
   });
+
+  function close() {
+    ui.sidebarOpen = false;
+  }
 
   /** The rail's tooltip: the name, with the hint after it. */
   const tipOf = (row: SettingsNavRow) => (row.hint ? `${row.label} · ${row.hint}` : row.label);
 
   function choose(row: SettingsNavRow, event: MouseEvent) {
-    open = false;
+    close();
     row.onclick?.(event);
   }
 
-  /** Escape closes the sidebar laid over the page and puts the focus back on its button. */
+  /** Escape closes the sidebar laid over the page and puts the focus back on ≡ (the header's `data-sb-toggle`). */
   function keydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || !open || event.defaultPrevented) return;
     // The layout leaves an Escape that is handled alone.
     event.preventDefault();
-    open = false;
-    toggle?.focus();
+    close();
+    document.querySelector<HTMLElement>('[data-sb-toggle]')?.focus();
   }
 
   /**
    * The focus going on outside it – Tab past "Back to home" into the page under it, Shift+Tab into the header – closes
    * the sidebar laid over the page as a click beside it does: nothing focused lies hidden under it. Not the window
-   * losing the focus, which leaves no target.
+   * losing the focus, which leaves no target, nor the focus going to ≡, whose click closes it itself (and would open
+   * it again).
    */
   function focusout(event: FocusEvent & { currentTarget: HTMLElement }) {
     const next = event.relatedTarget;
-    if (open && next instanceof Node && !event.currentTarget.contains(next)) open = false;
+    if (!open || !(next instanceof Element) || event.currentTarget.contains(next)) return;
+    if (!next.closest('[data-sb-toggle]')) close();
   }
 </script>
 
@@ -127,7 +132,7 @@
   </a>
 {/snippet}
 
-<div class="slot" class:narrow class:open>
+<div class="slot" class:narrow class:folded class:open>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape anywhere in it closes the sidebar laid over the page) -->
   <nav
     id={navId}
@@ -138,30 +143,9 @@
     onkeydown={keydown}
     onfocusout={focusout}
   >
-    {#if narrow}
-      <div class="head">
-        <button
-          bind:this={toggle}
-          type="button"
-          class="toggle"
-          aria-expanded={open}
-          aria-controls={navId}
-          aria-label={open ? t.collapse() : t.expand()}
-          use:tooltip={{ text: open ? t.collapse() : t.expand(), side: 'right' }}
-          onclick={() => (open = !open)}
-        >
-          <Icon name="ti-layout-sidebar" />
-        </button>
-      </div>
-    {/if}
-    {#if top.length}
-      <div class="rows">
-        {#each top as row (row.id)}{@render item(row)}{/each}
-      </div>
-    {/if}
     {#each groups as group, gi (gi)}
       {#if group.label}
-        <span class="glabel" class:first={gi === 0 && !top.length}>{group.label}</span>
+        <span class="glabel" class:first={gi === 0}>{group.label}</span>
       {/if}
       <div class="rows">
         {#each group.rows as row (row.id)}{@render item(row)}{/each}
@@ -181,7 +165,7 @@
 </div>
 {#if open}
   <!-- A click beside the sidebar closes it; the keyboard has Escape and the focus going on outside it. -->
-  <button type="button" class="scrim" tabindex="-1" aria-hidden="true" onclick={() => (open = false)}></button>
+  <button type="button" class="scrim" tabindex="-1" aria-hidden="true" onclick={close}></button>
 {/if}
 
 <style>
@@ -193,7 +177,8 @@
     transition: width 220ms var(--ease-layout);
   }
 
-  .slot.narrow {
+  .slot.narrow,
+  .slot.folded {
     width: var(--rail-w);
   }
 
@@ -291,38 +276,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  /* The narrow desktop: the button that lays the sidebar over the page */
-  .head {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    padding: 8px 0 12px;
-  }
-
-  /* In line with the rail's tiles: its middle over theirs */
-  .toggle {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    margin-left: 4px;
-    border-radius: var(--radius-item);
-    display: grid;
-    place-items: center;
-    color: var(--fg);
-    font-size: 21px;
-    transition: background-color 220ms;
-  }
-
-  @media (hover: hover) {
-    .toggle:hover {
-      background: var(--hov);
-    }
-  }
-
-  .toggle:active {
-    background: var(--hov);
   }
 
   .glabel {
