@@ -91,13 +91,16 @@
   // Another width (the narrow desktop, the phone, the zoom) or a card coming or going can move a card into another
   // stack, and Svelte builds a moved card anew: the control that had the focus is gone, the focus would fall back on
   // the page. So before the stacks change, the focused element is noted by its card and its place among the card's
-  // elements of its kind; after the change, that place in the card built anew takes the focus back – unless the focus
-  // went on elsewhere.
+  // elements of its kind – an option of an open list (`SettingsSelect`, `SettingsCode`) by the list's button, since the
+  // card built anew starts with its lists closed; after the change, that place in the card built anew takes the focus
+  // back – unless the focus went on elsewhere.
   $effect.pre(() => {
     void stacks;
-    const active = document.activeElement;
-    const cell = grid && active ? cellsOf(grid).find((c) => c.contains(active)) : undefined;
-    if (!active || !cell) return;
+    const focused = document.activeElement;
+    const cell = grid && focused ? cellsOf(grid).find((c) => c.contains(focused)) : undefined;
+    if (!focused || !cell) return;
+    const list = focused.closest('[role="listbox"]');
+    const active = list?.parentElement?.querySelector(':scope > [aria-haspopup]') ?? focused;
     const { key } = cell.dataset;
     const tag = active.tagName;
     const place = [...cell.getElementsByTagName(tag)].indexOf(active);

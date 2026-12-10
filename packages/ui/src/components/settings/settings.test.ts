@@ -650,6 +650,31 @@ describe('SettingsPage', () => {
     await tick();
     expect(document.activeElement).toBe(outside);
   });
+
+  it('gives the focus to the button of an open list when its focused option goes with the card', async () => {
+    // A select as `SettingsSelect` draws it: the button, its list while open, then the card's next control.
+    let listOpen = true;
+    const select = createRawSnippet<[string]>((name) => ({
+      render: () =>
+        `<section data-card="${name()}"><div class="pick" data-pop>` +
+        `<button aria-haspopup="listbox" aria-expanded="${listOpen}">${name()} pick</button>` +
+        (listOpen
+          ? `<div role="listbox"><button role="option">${name()} x</button><button role="option">${name()} y</button></div>`
+          : '') +
+        `</div><button>${name()} after</button></section>`,
+    }));
+    const view = page({ cards: cards.map((c) => ({ ...c, card: select })) });
+    view.getByRole('option', { name: 'c x' }).focus();
+    // One column: c is built anew with its list closed – by its place the focus would go to "c after".
+    listOpen = false;
+    await view.rerender({ isNarrow: true });
+    expect(spans(view.container)).toEqual([['1 / -1', 'abcd']]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c pick' })));
+    expect(view.queryByRole('option', { name: 'c x' })).toBeNull();
+    // The list's button itself keeps its place as before.
+    await view.rerender({ isNarrow: false });
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c pick' })));
+  });
 });
 
 describe('SettingsSegments', () => {
