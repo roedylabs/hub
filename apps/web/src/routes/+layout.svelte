@@ -305,6 +305,11 @@
   );
   /** An administration page for an account without administrator rights: "Access denied" (the server says 403 too). */
   const forbidden = $derived(shell && section === 'admin' && !session.isAdmin);
+  /**
+   * The header's plate in the frame: the area's – "Roedy Account" to Profile, "Roedy Admin" to Users. "Access denied"
+   * keeps the hub's brand (asked on 2026-12-10: the canvas does not draw it).
+   */
+  const area = $derived(shell && !forbidden && section ? section : undefined);
   /** The administration's badge next to "Updates": loaded on entering the administration. */
   const inAdmin = $derived(shell && section === 'admin' && session.isAdmin);
   $effect(() => {
@@ -745,6 +750,9 @@
         toggleSidebar={forbidden ? undefined : () => ui.toggleSidebar()}
         sidebarExpanded={ui.sidebarExpanded}
         sidebarId={SIDEBAR_ID}
+        {area}
+        areaHref={area && resolve(FIRST_PAGE[area])}
+        openArea={area && (() => go(resolve(FIRST_PAGE[area])))}
       />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>

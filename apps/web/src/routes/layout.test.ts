@@ -414,9 +414,32 @@ describe('shell of settings and administration (desktop)', () => {
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
     await fireEvent.click(within(side).getByRole('link', { name: 'Back to home' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
-    await fireEvent.click(view.getByRole('button', { name: 'Example Org' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/');
+    // The header names the area in place of the hub's brand: its plate leads to Profile.
+    const banner = view.getByRole('banner');
+    expect(within(banner).queryByRole('button', { name: 'Example Org' })).toBeNull();
+    const plate = within(banner).getByRole('link', { name: 'Roedy Account' });
+    expect(plate).toHaveAttribute('href', '/settings/profile');
+    await fireEvent.click(plate);
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings/profile');
     await vi.waitFor(() => expect(document.title).toBe('Security · Settings · Example Org'));
+  });
+
+  it('names the administration in the header, and keeps the hub’s brand on "Access denied"', async () => {
+    const admin = await shellAt('/admin/organization');
+    const plate = within(admin.view.getByRole('banner')).getByRole('link', { name: 'Roedy Admin' });
+    expect(plate).toHaveAttribute('href', '/admin/users');
+    await fireEvent.click(plate);
+    expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
+    // The sidebar keeps its own name: no second "Roedy Admin" for screen readers.
+    expect(admin.view.getByRole('navigation', { name: 'Administration' })).toBeInTheDocument();
+    expect(admin.view.getAllByText('Roedy Admin')).toHaveLength(1);
+    admin.view.unmount();
+    const denied = await shellAt('/admin/users', 'user');
+    expect(await denied.view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
+    const banner = denied.view.getByRole('banner');
+    expect(within(banner).queryByRole('link', { name: /^Roedy / })).toBeNull();
+    await fireEvent.click(within(banner).getByRole('button', { name: 'Example Org' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/');
   });
 
   it('shows on the sidebar what needs a look', async () => {

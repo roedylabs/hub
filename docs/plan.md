@@ -1913,13 +1913,15 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        same day, the sidebar in the sizes of Roedy Mail's settings navigation
        (canvas version `1796908125-f455`), without its title
        (`1796908481-c047`), folded by ≡ in the header and without the
-       Overview (`1796909730-1ef5`).
+       Overview (`1796909730-1ef5`), and the area's plate in the header
+       (`1796911865-eef2`).
        *Tests:* the columns by window and prop, the banner's buttons on a
-       small phone, the notification table on a small phone, the order of
-       the widths, the sidebar's group labels and its missing title, ≡ and
-       "[" (folding, over the page, Escape, where there is none); a scenario
-       per page in a laptop's window, the folded sidebar in the laptop's and
-       the desktop's. *Files:* 28.
+       small phone, the notification table on a small phone, the order of the
+       widths, the sidebar's group labels and its missing title, ≡ and "["
+       (folding, over the page, Escape, where there is none), the area's plate
+       (settings, administration, "Access denied", the phone); a scenario per
+       page in a laptop's window, the folded sidebar in the laptop's and the
+       desktop's. *Files:* 28.
        Done: `COLS2` (1440) and `SMALL_PHONE` (427) of `@roedy/tokens` beside
        `NARROW`; `ui.isWide` (a window from 1440 px on) and `ui.isSmallPhone`
        (under 427 px) of `@roedy/ui` beside `ui.isNarrow`. `SettingsPage`
@@ -1991,15 +1993,30 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        `SettingsLayout`; the skeleton's `set="ueb"` stays (an app's page uses
        it). `scenarios/folded.mjs` audits Security, Updates and the bar of
        unsaved changes with the sidebar folded, in the laptop's and the
-       desktop's view. On the canvas the header names the area beside the logo
-       instead ("Roedy Account", "Roedy Admin", without the gear), and its
-       plate and the apps menu's "Account" lead to Profile; the app's header
-       still shows the organization and the gear, and its apps menu has no
-       "Account" – not part of this item and not yet in the plan. Left out, as
-       parts of pages not rebuilt yet and recorded there: the format preview
-       in rows (16.3), the backups' buttons under the backup (15.11), the
-       update chip with the version alone and the name's row that wraps
-       (15.5).
+       desktop's view. The header names the area in place of the hub's brand,
+       as on the canvas (version `1796911865-eef2`): after ≡ the area's plate
+       and name – in the settings the user's picture or initials on the
+       avatar's colour and "Roedy Account", to Profile; in the administration
+       the shield on lavender (`--lavender`, the snapshot's `--lavendel`) and
+       "Roedy Admin", to Users – the plate 40 px with 14 px corners, tilted by
+       4°, the name in the serif at 21 px, the link round with `--hov` under
+       the pointer (`Header`'s `area`, `areaHref`, `openArea`). The link is
+       named by the area alone, the plate is decoration; the sidebar keeps its
+       own name ("Settings", "Administration"), as on the canvas. The header's
+       own sizes sat on `.desk` and `.mobile`, which the brand carries as its
+       size too: on the desktop the brand took the header's 76 px (its pill
+       under the pointer as tall as the header), on the phone its padding (the
+       logo at 32 px instead of 16) – now on `header` alone, as on the canvas
+       (`startseite`, `konto-*`, `verwaltung-*`). "Access denied" keeps the
+       hub's brand (asked on 2026-12-10: the canvas does not draw it); on the
+       phone the frame's bar stands in place of the header, as on the canvas.
+       Still different from the canvas, not part of this item and not yet in
+       the plan: the toolbar (on the canvas the bell and the apps menu,
+       without the administration's shield and the gear) and the apps menu's
+       entries "Account" and "Admin". Left out, as parts of pages not rebuilt
+       yet and recorded there: the format preview in rows (16.3), the backups'
+       buttons under the backup (15.11), the update chip with the version
+       alone and the name's row that wraps (15.5).
 15. [ ] **Administration** – canvas page "Administration", one PR each. A
     page's item rebuilds the page on `SettingsPage`, `SettingsCard` and
     `SettingsRow` with the cards in the canvas' columns and order (the phone:
@@ -2340,10 +2357,10 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
     1. ~~**Overview**~~ – struck on 2026-12-10: the canvas dropped the page
        (`konto-uebersicht`, `/settings` on the desktop) and with it the row
        above the sidebar's groups. `/settings` keeps leading to Profile on
-       the desktop, the phone keeps its list; "Manage account", the gear and
-       "," open Profile (on the canvas the apps menu's "Account" and the
-       header's plate "Roedy Account" too – the app's header does not have
-       them yet, 14.6). What `@roedy/ui` had for it only is gone with 14.6
+       the desktop, the phone keeps its list; "Manage account", the gear,
+       "," and the header's plate "Roedy Account" (14.6) open Profile (on the
+       canvas the apps menu's "Account" too – the app's apps menu does not
+       have it yet). What `@roedy/ui` had for it only is gone with 14.6
        (`SettingsSidebar`'s `top`, `SettingsPage`'s `layout="pairs"`); the
        skeleton `set="ueb"` stays, an app's page uses it. "No connection" over
        the settings (question 18) moves to 16.2.
