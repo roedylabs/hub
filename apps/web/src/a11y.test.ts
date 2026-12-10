@@ -643,7 +643,13 @@ const SETUP: Case[] = [
   ['setup: password', setupAfter(3, (view) => setupType(view, /^Password$/, 'Safe-enough1'))],
   [
     'setup: password, Caps Lock',
-    setupAfter(3, (view) => fireEvent.keyDown(view.getByLabelText(/^Password$/), { key: 'A', modifierCapsLock: true })),
+    setupAfter(3, async (view) => {
+      // The hint shows at the focused field: the step focuses it a moment after entering.
+      const pw = view.getByLabelText(/^Password$/);
+      await vi.waitFor(() => expect(pw).toHaveFocus());
+      await fireEvent.keyDown(pw, { key: 'A', modifierCapsLock: true });
+      await vi.waitFor(() => expect(view.container.querySelector('.plain.caps')).toHaveTextContent('Caps Lock is on.'));
+    }),
   ],
   ['setup: authenticator app', () => setupStep(4)],
   ['setup: authenticator app, creating the key', () => setupStep(4, { 'POST setup/totp': [pending] })],
