@@ -76,6 +76,9 @@ export function initialsOf(name: string): string {
 /** `BroadcastChannel` between the tabs: sign-in and sign-out. */
 export const TAB_CHANNEL = 'roedy.hub.session';
 
+/** Longest wait of the gateway's error page for the configuration (`loadConfig`); then it shows the hub's own brand. */
+export const CONFIG_WAIT_MS = 5_000;
+
 export type SessionStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export class Session {
@@ -92,7 +95,7 @@ export class Session {
   appName = $derived(this.config?.name || m.app_name());
   branding = $derived(this.config?.branding ?? BRAND0);
   logo = $derived(mkLogo(this.branding, this.appName));
-  /** Privacy policy and imprint of the organization for the footers of sign-in, invitation and "Confirm email". */
+  /** The organization's help, legal notice, privacy policy and terms of use (checked addresses) for the footers. */
   legal = $derived(legalLinksOf(this.config?.org));
   authed = $derived(this.user !== null);
   isAdmin = $derived(this.user?.role === 'admin');
@@ -157,6 +160,23 @@ export class Session {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Loads the public configuration alone, for the gateway's error page, which shows without the session (the layout
+   * loads nothing there): the organization's brand, links and support address, the maintenance notice. One that is
+   * there already stays; without an answer within `CONFIG_WAIT_MS` the page keeps the hub's own brand.
+   */
+  async loadConfig(): Promise<void> {
+    if (this.config) return;
+    try {
+      const config = await api<PublicConfig>('GET', 'public/config', undefined, {
+        signal: AbortSignal.timeout(CONFIG_WAIT_MS),
+      });
+      this.config ??= config;
+    } catch {
+      // The page shows without it.
     }
   }
 

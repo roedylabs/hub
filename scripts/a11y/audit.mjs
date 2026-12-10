@@ -188,9 +188,6 @@ async function setupStep(page, n) {
   throw new Error(`setup: step ${n} not reached`);
 }
 
-/** A rewritten page with the gateway's error code (`<meta name="roedy-error">`, `#lib/errors.ts`). */
-const gateway = (code) => ({ id: `gateway ${code}`, path: '/mail/', opts: mock(), gateway: code });
-
 const SCENARIOS = [
   ...[1, 2, 3, 4, 5, 6].map((n) => ({
     id: `setup step ${n}`,
@@ -356,16 +353,97 @@ const SCENARIOS = [
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },
   ...passwordReset(),
   ...invitation(),
-  { id: 'not found', path: '/does-not-exist/', opts: mock() },
-  gateway('no_app_access'),
-  gateway('app_unreachable'),
-  gateway('app_not_ready'),
-  gateway('app_timeout'),
+  ...errorPages(),
   { id: 'offline', path: '/', opts: { offline: true } },
   // The home page, account and administration: one module per page in `scenarios/`, each a function of the
   // shared helpers.
   ...(await pageScenarios()),
 ];
+
+/**
+ * The error pages (canvas boards `fehler-nicht-gefunden` and `fehler-gateway`), each in English and in German: the
+ * router's 404 and 500 (a page whose module does not load), the gateway's errors on a rewritten page
+ * (`<meta name="roedy-error">`, `#lib/errors.ts`) with maintenance mode's notice, the hub's maintenance page of a
+ * signed-in account without administrator rights, "Access denied" inside the settings' frame (not drawn) and "Try
+ * again" while it runs (500, 502).
+ */
+function errorPages() {
+  const maintenance = {
+    message: { en: 'New hardware for the mail server.', de: 'Neue Hardware für den Mailserver.' },
+    until: '2099-01-01T12:00:00Z',
+    manage: null,
+  };
+  const withMaintenance = { 'GET public/config': { body: { ...CONFIG, maintenance } } };
+  /** A signed-in account without administrator rights. */
+  const member = { ...SESSION, user: { ...USER, role: 'user' }, hub: { ...SESSION.hub, admin: null } };
+  const gateway = (code, extra = {}) => ({
+    id: `gateway ${code}`,
+    path: '/mail/',
+    opts: mock({ routes: code === 'maintenance' ? withMaintenance : {} }),
+    gateway: code,
+    ...extra,
+  });
+  /**
+   * "Try again" spins until the page has loaded again: the reload gets 204, so the browser stays on the page. The
+   * router has dropped the address's trailing slash by then (`/mail/` → `/mail`).
+   */
+  const retrying = (label, at) => async (page) => {
+    const bare = (path) => path.replace(/(.)\/$/, '$1');
+    await page.route(
+      (url) => bare(url.pathname) === bare(at),
+      (req) => req.fulfill({ status: 204 }),
+    );
+    await button(page, label);
+    await page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor();
+  };
+  const states = [
+    { id: 'not found', path: '/does-not-exist/', opts: mock() },
+    {
+      id: 'router error',
+      path: '/',
+      opts: mock(),
+      // The home page's module fails to load: the router shows its error page with 500.
+      before: (page) =>
+        page.route(
+          (url) => url.pathname === '/src/routes/+page.svelte',
+          (req) => req.fulfill({ contentType: 'text/javascript', body: 'throw new Error("audit: page not loaded");' }),
+        ),
+    },
+    gateway('no_app_access'),
+    gateway('origin_mismatch'),
+    gateway('app_unreachable'),
+    gateway('app_not_ready'),
+    gateway('app_disabled'),
+    gateway('maintenance'),
+    gateway('app_timeout'),
+    {
+      id: 'maintenance page',
+      path: '/',
+      opts: mock({ signedIn: true, routes: { ...withMaintenance, 'GET session': { body: member } } }),
+    },
+    // Not drawn: "Access denied" inside the settings' frame, the administration for an account without the rights.
+    {
+      id: 'access denied in the frame',
+      path: '/admin/users',
+      opts: mock({ signedIn: true, routes: { 'GET session': { body: member } } }),
+    },
+  ];
+  const busy = (id) => ({ ...states.find((s) => s.id === id), id: `${id}, trying again`, busy: true });
+  const all = [...states, busy('router error'), busy('gateway app_unreachable')];
+  const english = all.map(({ busy, ...s }) => ({ ...s, ...(busy ? { prepare: retrying('Try again', s.path) } : {}) }));
+  const german = all.map(({ busy, ...s }) => ({
+    ...s,
+    id: `${s.id} (German)`,
+    locale: 'de-DE',
+    // A signed-in account's language is its setting's.
+    opts: {
+      ...s.opts,
+      'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null, accent: null } } },
+    },
+    ...(busy ? { prepare: retrying('Erneut versuchen', s.path) } : {}),
+  }));
+  return [...english, ...german];
+}
 
 /** Scenarios of `scenarios/*.mjs` (sorted by file name); each module's default export returns a list. */
 async function pageScenarios() {
@@ -701,7 +779,7 @@ async function check(browser, scenario, view, theme) {
     viewport: VIEWS[view],
     colorScheme: theme,
     reducedMotion: 'reduce',
-    locale: 'en-US',
+    locale: scenario.locale ?? 'en-US',
     // The zone of the mocked settings: otherwise the web app reports the device's (an unmocked `PUT settings`).
     timezoneId: 'Europe/Berlin',
   });
@@ -709,6 +787,7 @@ async function check(browser, scenario, view, theme) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await route(page, scenario.opts);
+  if (scenario.before) await scenario.before(page);
   // Countdowns (such as "Resend") run on a clock the scenario moves on.
   if (scenario.clock) await page.clock.install();
   if (scenario.gateway) {

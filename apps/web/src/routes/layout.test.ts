@@ -205,10 +205,22 @@ describe('root layout', () => {
       until: null,
       manage: null,
     };
-    const { view } = renderAt('/settings/profile', true, { maintenance });
+    const org = { ...CONFIG.org, email: 'support@example.com', privacy: 'https://example.com/privacy' };
+    const { view } = renderAt('/settings/profile', true, { maintenance, org });
     expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
     expect(view.getByText('Moving to a new server.')).toBeInTheDocument();
+    // The organization's brand beside the kicker, "Contact support" and its links; "Sign out" beside "Try again".
+    const card = view.getByRole('main');
+    expect(within(card).getByText('Example Org')).toHaveClass('name');
+    expect(within(card).getByText('Maintenance')).toHaveClass('kicker');
+    expect(within(card).getByRole('link', { name: 'Contact support' })).toBeInTheDocument();
+    expect(within(view.getByRole('contentinfo')).getByRole('link', { name: 'Privacy' })).toHaveAttribute(
+      'href',
+      'https://example.com/privacy',
+    );
+    expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(view.queryByRole('button', { name: 'Go to overview' })).toBeNull();
     expect(view.queryByText('Page content')).toBeNull();
     // Not twice: the page says it, the bar is not there.
     expect(view.container.querySelector('roedy-notice-bar')).toBeNull();
@@ -265,6 +277,8 @@ describe('root layout', () => {
     const view = render(Layout, { children: content });
     expect(await view.findByRole('heading', { level: 1, name: 'No connection' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    // Without the configuration in the hub's own brand.
+    expect(within(view.getByRole('main')).getByText('Roedy Hub')).toHaveClass('name');
     expect(view.queryByText('Page content')).toBeNull();
   });
 
@@ -449,6 +463,12 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.queryByRole('link', { name: 'Administration' })).toBeNull();
     expect(view.getByRole('main')).toHaveClass('st-panel', 'wide');
+    // Only the card's content in the panel: the kicker above the tile and both actions, no brand or links of its own.
+    const panel = view.getByRole('main');
+    expect(within(panel).getByText('Error 403')).toHaveClass('kicker');
+    expect(within(panel).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
+    expect(within(panel).getByRole('button', { name: 'Back' })).toHaveClass('link');
+    expect(panel.querySelector('.deck, .brand')).toBeNull();
     await vi.waitFor(() => expect(document.title).toBe('Access denied – Example Org'));
     // No way on to the first page either.
     nav.goto.mockClear();
@@ -835,6 +855,8 @@ describe('shell of settings and administration (mobile)', () => {
     const { view } = await shellAt('/admin', 'user', true);
     expect(await view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
     expect(view.getAllByRole('main')).toHaveLength(1);
+    // The frame has the bars: the main action stays in the panel.
+    expect(within(view.getByRole('main')).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
     expect(view.getByRole('banner')).toHaveTextContent('Administration');
     // Neither the list of pages nor a way to one.
     expect(view.queryByRole('link', { name: /^Users/ })).toBeNull();

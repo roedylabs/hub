@@ -679,18 +679,24 @@
 {/snippet}
 
 {#if session.status === 'error' && !gatewayError && !page.error}
-  <ErrorView
-    code={session.failure ?? '500'}
-    appName={session.appName}
-    support={session.config?.org.email ?? null}
-    retry={start}
-  />
+  <div class="page">
+    <ErrorView
+      code={session.failure ?? '500'}
+      appName={session.appName}
+      logo={session.logo}
+      support={session.config?.org.email ?? null}
+      legal={session.legal}
+      retry={start}
+    />
+  </div>
 {:else if maintenancePage}
   <div class="page">
     <ErrorView
       code="maintenance"
       appName={session.appName}
+      logo={session.logo}
       support={session.config?.org.email ?? null}
+      legal={session.legal}
       note={maintenanceNote(session.maintenance, prefs.lang)}
       retry={start}
       signOut={logout}

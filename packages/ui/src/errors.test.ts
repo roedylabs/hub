@@ -14,6 +14,7 @@ import {
   layoutOf,
   loadFailText,
   type ErrorEnv,
+  type ErrorPage,
 } from './errors.ts';
 
 describe('errorCodeOf', () => {
@@ -36,6 +37,25 @@ describe('ERRS', () => {
     expect(ERRS['500'].retry).toBe(true);
     expect(ERRS['503'].title()).toBe('App not ready yet');
     expect(ERRS['403'].retry).toBe(false);
+  });
+
+  it('shows what went wrong in rose and what is on purpose in the accent, a waiting page bobbing', () => {
+    const pages: Record<string, ErrorPage> = ERRS;
+    const tiles = Object.fromEntries(
+      Object.entries(pages).map(([code, page]) => [code, page.float ? `${page.tone} float` : page.tone]),
+    );
+    expect(tiles).toEqual({
+      '404': 'bad',
+      '403': 'bad',
+      app: 'bad',
+      '500': 'bad',
+      '502': 'bad',
+      '503': 'acc float',
+      off: 'acc',
+      maintenance: 'acc float',
+      '504': 'bad',
+      offline: 'bad',
+    });
   });
 });
 
