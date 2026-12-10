@@ -286,7 +286,9 @@ sortable columns, a row per person that opens the person's page), the
 selection's bar at the bottom, "Invite", its result and the selection's app
 access as form dialogs; the person's page with the hero with who it is, the
 role and the app access, sign-in & security or the invitation, and the
-account.
+account. The error pages – the router's, the gateway's and the hub's
+maintenance page – are the sign-in's card in the organization's brand
+(18.1); the offline page follows with 18.2.
 The canvas has since got its pages for the administration, the remaining
 settings, the settings' overview and the error pages: what differs from it
 today, and the milestones that close the gap, are in § 10.
@@ -1619,15 +1621,16 @@ the canvas leaves open is in § 10.3. Milestones 14–20 (§ 10.4) close the gap
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
 | Settings (`konto-uebersicht`, `-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas. Missing: the Overview (`/settings` redirects to Profile on the desktop); Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
 | Administration (`verwaltung-benutzer`, `-apps`, `-app-details`, `-email`, `-organisation`, `-branding`, `-banner`, `-wartung`, `-updates`, `-protokoll`) | The settings' frame is around every page (15.1). Users and a person's page are built from the canvas (15.3, 15.4), with the password link by an administrator (15.2). The other pages have their functions, API and nearly every state's test, but the old look inside the frame. Missing altogether: several areas at once in the audit log (the server takes one), the security card's banner and confirmation, "How to update". Of the administration's texts 633 are identical, about 49 new and about 20 changed. | 14.2, 14.3, 15 |
-| Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | `ErrorView` of `@roedy/ui` is a plain centred page; the canvas draws the sign-in's card for every error and its own offline page that retries by itself. | 18 |
+| Error pages (`fehler-nicht-gefunden`, `-gateway`, `-offline`) | Built from the canvas: every state of `fehler-nicht-gefunden` and `fehler-gateway` (18.1). Missing: the offline page that retries by itself; until then "No connection" is the other error pages' card. | 18.2 |
 | The canvas' design system snapshot (`ds/roedy`, synced on 2026-11-05) | `@roedy/tokens` differs in `--dim` (both themes) and the dark `--pop`; the snapshot names layout values the package does not have. | 14.1 |
 
 The Chromium scenarios of the home page, the settings and the administration
 are files in `scripts/a11y/scenarios`; those of the guest and error pages
-(setup, sign-in, password reset, invitation, the gateway's errors, not found,
-offline) are defined in `scripts/a11y/audit.mjs` itself and cover the main
-states. Items 17.3, 17.4, 18.1 and 18.2 extend these to every state of their
-boards – or move them into `scenarios` – instead of writing a second set.
+(setup, sign-in, password reset, invitation, the error pages, offline) are
+defined in `scripts/a11y/audit.mjs` itself and cover the main states, the
+error pages every state in English and German (18.1). Items 17.3, 17.4 and
+18.2 extend these to every state of their boards – or move them into
+`scenarios` – instead of writing a second set.
 
 ### 10.3 Open questions
 
@@ -1661,6 +1664,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 21 | Security: without system mail the canvas applies a new address at once after the password and the code – without proof that the address belongs to the person. Once system mail is set up, reset links and notices would go to it. | **Decided on 2026-12-08:** not as drawn. The new address is kept as unconfirmed and Profile shows it so; once system mail is set up Profile offers to confirm it by mail, the only mail that goes to it. Until then the account's address stays the last confirmed one – for signing in, "Forgot password", every mail (notices, notifications, reset links, the administrator's password link) and the `email` the apps get. | 14.4 |
 | 22 | Security: the canvas creates an access token with the name and the current password only. With multi-factor on, a credential valid for 90 days would come without the second factor – adding a passkey asks for the password and the code. | **Decided on 2026-12-08:** the code too where the account has an authenticator app, as when a passkey is added. | 16.5 |
 | 23 | Security: a restore from a backup would bring back the access tokens revoked since the backup – the restore ends every session (but the restoring administrator's, if that account is active in the backup) and keeps an invitation only if it still exists, but would not know the tokens. | **Decided on 2026-12-08:** a token of the backup stays only if it still exists, as with invitations; one created since the backup goes with the restore. | 16.5 |
+| 24 | Error pages: the gateway's board draws the organization's brand and its links in the footer on every state, but says the gateway's error loads nothing (so "Contact support" only on the maintenance page, which loads the public configuration for its notice) – without the configuration the page knows neither the brand nor the links. | **Answered on 2026-12-09:** as proposed – the page loads the public configuration (not the session) for every gateway error, once, and shows the organization's brand, its links and "Contact support" with its address in every state; the card waits for the answer, and without one it shows the hub's own brand without "Contact support" and links. The board says so now. | 18.1 |
 | 25 | Users: the canvas draws the list and the note "Without system email" as cards without a head – the list named by the page's heading, the note a banner with its button on its own; `SettingsCard` always had a head with a heading of its own. | **Answered on 2026-12-09:** as proposed – `SettingsCard` of `@roedy/ui` gets both: no head, the card named by another element (`labelledby`, here the page's heading `st-h1`), and the banner on its own without the card's surface (`plain`). (The proposal was: extend `SettingsCard`; the other way was a box and banner of the page's own.) | 15.4 |
 | 26 | Users: "Name (optional)" in "Invite people", its "(optional)" set apart and the field locked for more than one address – `SettingsField` had neither. | **Answered on 2026-12-09:** as proposed – `SettingsField` gets `optional` ("(optional)" after the label, in its own texts) and `disabled`. (The proposal was: extend `SettingsField`; the other way was a field of the page's own.) | 15.4 |
 | 27 | Users: the role in "Invite people" is two cards side by side (one under the other on the phone), the radio row a row. | **Answered on 2026-12-09:** as proposed – a card look of the radio row (`SettingsRow` with `radio.card`): the sunken surface, while chosen the accent's soft tone with its ring; the keyboard is the radio group's. (The proposal was: the card look of the radio row; the others were rows as on a person's page, the canvas following, or cards of the page's own.) | 15.4 |
@@ -2464,7 +2468,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        state.
        *Files:* up to 25. *Needs:* 14.4, 17.2, 17.3 (shared components).
 18. [ ] **Error pages** – canvas page "Error pages", one PR each:
-    1. [ ] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
+    1. [x] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
        page in the look of the sign-in (`fehler-nicht-gefunden`: "Page not
        found", "Something went wrong", "Trying again"; `fehler-gateway`:
        "No access" (403 `no_app_access`), "Access denied" (403
@@ -2488,6 +2492,42 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        gateway's and not-found scenarios of `scripts/a11y/audit.mjs` for
        every state.
        *Files:* about 12–18.
+       Done: `ErrorView` draws the sign-in's card as on the boards: on the
+       desktop the card with the deck tilted behind it, brand (logo and name)
+       and kicker in its top row; the tile rose for what went wrong (404, 403,
+       500, 502, 504) and in the accent for what is on purpose (`ERRS` got the
+       tone, `ErrorPage`; not ready and maintenance bob gently); heading (it
+       takes the focus), text and the administrators' note; "Try again" as the
+       accent's pill, which spins with "Loading" for at least 900 ms (500
+       without animations) before it runs the layout's `retry` or reloads the
+       page – then until the new page is there, which for a gateway's 504 may
+       take a while –, otherwise "Go to overview"; the second action as a
+       quiet link ("Go to overview", "Sign out" on the hub's maintenance page,
+       "Back"); "Contact support" with the error's kicker as the mail's
+       subject; the organization's help, legal notice, privacy policy and
+       terms of use, those set, in the footer, each in a new tab. On the phone
+       (`ui.isMobile`) brand and kicker in the bar on top, the card as the
+       panel and the main action in the bar at the bottom; crossing its width
+       keeps the focus where it was (the heading, an action, the support
+       link). No buttons for language and theme, no notice bar. Question 24:
+       the hub's error page loads the public configuration for a gateway's
+       error (`session.loadConfig`, the session still not; five seconds at
+       most, `CONFIG_WAIT_MS`) and waits for the layout's session for the
+       router's, so that the brand does not change under the eyes; without an
+       answer the hub's own brand, without "Contact support" and links. The
+       session's failure page and the hub's maintenance page pass brand,
+       support and links too, and `legalLinksOf` gives help and terms of use
+       as well. The icons are the boards' "App:" ones (`ti-plug-off`,
+       `ti-clock-exclamation`). Not drawn, kept in the new look: "Access
+       denied" inside the settings' frame (only the card's content, in the
+       middle on the desktop, the kicker above the tile, both actions in the
+       panel on the phone too), the session's failure page ("Something went
+       wrong" with the layout's "Try again") and "No connection" (`offline`,
+       until 18.2 draws its own page). The Chromium audit's error scenarios
+       cover every state of both boards and "Access denied" inside the
+       settings' frame, each in English and in German, "Trying again" of 500
+       and 502 included (the router's 500 by a page whose module does not
+       load).
     2. [ ] **Offline page** – `fehler-offline` ("Waiting", "Checking"): the
        kicker "Offline", the scene (device, broken line, server), the
        status with a bar that counts down; it waits 5, 10, 20 and from then

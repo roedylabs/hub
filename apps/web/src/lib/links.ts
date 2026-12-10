@@ -1,7 +1,7 @@
 /**
  * Links of the organisation (`org` from `public/config`): check and short form
- * for the footers of sign-in, invitation and "Confirm
- * email". The backend only accepts `http(s)://` addresses with a host; the check
+ * for the footers (the error pages' links, the privacy policy on Settings ›
+ * Profile). The backend only accepts `http(s)://` addresses with a host; the check
  * here also keeps unexpected values away from foreign schemes.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/links.ts`).
@@ -43,16 +43,16 @@ export function isAddress(value: string): boolean {
   return /^[^\s?@\p{Cc}]+@[^\s?@\p{Cc}]+$/u.test(value);
 }
 
-/** Privacy policy and legal notice for the footers (`href`, otherwise `null`). */
+/** Help center, legal notice, privacy policy and terms of use for the footers (`href`, otherwise `null`). */
 export interface LegalLinks {
-  privacy: string | null;
+  help: string | null;
   imprint: string | null;
+  privacy: string | null;
+  terms: string | null;
 }
 
-/** Footers of sign-in, invitation and "Confirm email": only checked links of the organisation. */
-export function legalLinksOf(org: { privacy: string | null; imprint: string | null } | null | undefined): LegalLinks {
-  return {
-    privacy: org?.privacy ? linkHref(org.privacy) : null,
-    imprint: org?.imprint ? linkHref(org.imprint) : null,
-  };
+/** Footers: only checked links of the organisation. */
+export function legalLinksOf(org: Partial<Record<keyof LegalLinks, string | null>> | null | undefined): LegalLinks {
+  const href = (value: string | null | undefined) => (value ? linkHref(value) : null);
+  return { help: href(org?.help), imprint: href(org?.imprint), privacy: href(org?.privacy), terms: href(org?.terms) };
 }
