@@ -2,7 +2,9 @@
   Sign-in, code step: "Authenticator app", which of the account's apps the
   code comes from (canvas "Sign-in", board "Multi-factor authentication").
   Several apps: a button with the chosen app (its name and when it was last
-  used) that opens a menu (listbox) under the field, the chosen app ticked;
+  used, both part of the button's name after the label: what is visible is
+  in the name, WCAG 2.5.3) that opens a menu (listbox) under the field, the
+  chosen app ticked;
   opening focuses it, ↑/↓ move round, Home and End jump to the ends, Enter
   (or a click) chooses, Escape closes back to the button, Tab or a click
   elsewhere closes it. One app: the app as a fixed value. Locked (a running
@@ -133,7 +135,7 @@
         class:open
         aria-haspopup="listbox"
         aria-expanded={open ? 'true' : 'false'}
-        aria-labelledby="si-app-l si-app-v"
+        aria-labelledby="si-app-l si-app-v si-app-s"
         aria-disabled={busy ? 'true' : undefined}
         disabled={locked}
         onclick={() => (open ? closeMenu(true) : void openMenu())}
@@ -142,7 +144,7 @@
         <span class="tile" aria-hidden="true"><Icon name="ti-device-mobile" /></span>
         <span class="text">
           <span id="si-app-v" class="name">{current?.name}</span>
-          <span class="sub">{current?.sub}</span>
+          <span id="si-app-s" class="sub">{current?.sub}</span>
         </span>
         <span class="sel" aria-hidden="true"><Icon name="ti-selector" /></span>
       </button>

@@ -50,6 +50,8 @@
     hidden?: boolean | undefined;
     /** "Back" (desktop: left of the primary button; mobile: in the top bar); locked while a request runs. */
     back?: (() => void) | undefined;
+    /** Its label when it is not "Back" (the fresh sign-in's "Cancel"). */
+    backLabel?: string | undefined;
     /** Desktop without "Back" beside the primary button (mobile keeps it in the top bar). */
     deskBack?: boolean | undefined;
     /**
@@ -97,6 +99,7 @@
     tile,
     hidden = false,
     back,
+    backLabel,
     deskBack = true,
     primary,
     form: hasForm = true,
@@ -160,6 +163,8 @@
     form.requestSubmit();
   }
 
+  /** "Back", or the screen's own label for it; read on every render, so it follows the language button. */
+  const backText = $derived(backLabel ?? m.login_back_short());
   const goBack = () => {
     if (back && !busy) back();
   };
@@ -241,7 +246,7 @@
           <div class="actions">
             {#if back && deskBack}
               <button type="button" class="back" aria-disabled={busy ? 'true' : undefined} onclick={goBack}>
-                <span class="bi"><Icon name="ti-arrow-left" /></span><span class="ell">{m.login_back_short()}</span>
+                <span class="bi"><Icon name="ti-arrow-left" /></span><span class="ell">{backText}</span>
               </button>
             {/if}
             {@render primaryBtn(false)}
@@ -268,7 +273,7 @@
   themeToggle
   langToggle
   compact
-  topBack={back ? { label: m.login_back_short(), onclick: goBack, disabled: busy } : undefined}
+  topBack={back ? { label: backText, onclick: goBack, disabled: busy } : undefined}
   {center}
   {hidden}
   {reg}

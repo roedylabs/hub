@@ -151,6 +151,64 @@ describe('page sign-in, email', () => {
   });
 });
 
+describe('page sign-in, footer', () => {
+  const ORG = { ...CONFIG.org, help: 'https://help.example.com', imprint: 'example.com/imprint', terms: null };
+
+  it("links the organization's help, legal notice, privacy policy and terms of use, those set, in new tabs", async () => {
+    const view = show({ kind: 'login' }, { org: { ...ORG, privacy: 'https://example.com/privacy' } });
+    const footer = view.container.querySelector('footer')!;
+    const links = Array.from(footer.querySelectorAll('a'));
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Help', 'https://help.example.com/'],
+      ['Legal notice', 'https://example.com/imprint'],
+      ['Privacy', 'https://example.com/privacy'],
+    ]);
+    for (const a of links) {
+      expect(a).toHaveAttribute('target', '_blank');
+      expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    // Under the card, on every step.
+    expect(footer.compareDocumentPosition(view.container.querySelector('main')!)).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    await toPassword(view);
+    expect(view.container.querySelectorAll('footer a')).toHaveLength(3);
+    await fireEvent.click(view.getByRole('button', { name: 'EN Auf Deutsch umstellen' }));
+    await vi.waitFor(() =>
+      expect(Array.from(view.container.querySelectorAll('footer a'), (link) => link.textContent)).toEqual([
+        'Hilfe',
+        'Impressum',
+        'Datenschutz',
+      ]),
+    );
+  });
+
+  it('names them in German, the terms of use too', () => {
+    prefs.set({ lang: 'de' });
+    const view = show({ kind: 'login' }, { org: { ...ORG, terms: 'https://example.com/terms' } });
+    expect(Array.from(view.container.querySelectorAll('footer a'), (a) => a.textContent)).toEqual([
+      'Hilfe',
+      'Impressum',
+      'Nutzungsbedingungen',
+    ]);
+  });
+
+  it('sits between the panel and the bottom bar on mobile', async () => {
+    await onPhone(async () => {
+      const view = show({ kind: 'login' }, { org: ORG });
+      const footer = view.container.querySelector('footer')!;
+      expect(footer.previousElementSibling?.tagName).toBe('MAIN');
+      expect(footer.nextElementSibling).toHaveClass('bottom');
+      await Promise.resolve();
+    });
+  });
+
+  it('is left out without a link', () => {
+    const view = show();
+    expect(view.container.querySelector('footer')).toBeNull();
+  });
+});
+
 describe('page sign-in, passkey', () => {
   const OPTIONS = { publicKey: { challenge: 'AAEC', timeout: 300_000, userVerification: 'required' } };
 
@@ -530,6 +588,32 @@ describe('page sign-in, password', () => {
     expect(view.container.querySelector('.acct')).toHaveTextContent('max@example.net');
   });
 
+  it('keeps the account of a fresh sign-in (no "Change"); "Cancel" in place of "Back" leads back to `next`', async () => {
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
+    session.user = SESSION.user;
+    const view = show();
+    expect(view.queryByRole('button', { name: 'Change' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Back' })).toBeNull();
+    // The label follows the language button, as the links under the card do.
+    await fireEvent.click(view.getByRole('button', { name: 'EN Auf Deutsch umstellen' }));
+    expect(await view.findByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('button', { name: 'DE Switch to English' }));
+    await fireEvent.click(await view.findByRole('button', { name: 'Cancel' }));
+    expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true });
+    // Nothing leads to the address step.
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Enter your password');
+    view.unmount();
+    nav.goto.mockClear();
+    // Mobile: "Cancel" in the top bar.
+    await onPhone(async () => {
+      const phone = show();
+      const cancel = phone.getByRole('button', { name: 'Cancel' });
+      expect(cancel).toHaveClass('top-back');
+      await fireEvent.click(cancel);
+      expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true });
+    });
+  });
+
   it('starts with the address without a signed-in account, also with reauth=1', () => {
     page.url = new URL('http://localhost/login?reauth=1');
     const view = show();
@@ -785,7 +869,8 @@ describe('page code step, authenticator app', () => {
     expect(
       view.getByText('Choose your authenticator app and enter the 6-digit code it shows right now.'),
     ).toBeInTheDocument();
-    const button = view.getByRole('button', { name: 'Authenticator app Tablet' });
+    // The name holds everything the button shows (WCAG 2.5.3): the label, the app and when it was last used.
+    const button = view.getByRole('button', { name: 'Authenticator app Tablet Last used yesterday' });
     expect(button).toHaveAttribute('aria-haspopup', 'listbox');
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(button).toHaveTextContent('Last used yesterday');
@@ -817,10 +902,10 @@ describe('page code step, authenticator app', () => {
       apps(),
     );
     await type('Code from your app', '123');
-    await fireEvent.click(view.getByRole('button', { name: 'Authenticator app Tablet' }));
+    await fireEvent.click(view.getByRole('button', { name: /^Authenticator app Tablet / }));
     await fireEvent.click(view.getByRole('option', { name: /^Phone/ }));
     expect(view.queryByRole('listbox')).toBeNull();
-    const button = view.getByRole('button', { name: 'Authenticator app Phone' });
+    const button = view.getByRole('button', { name: /^Authenticator app Phone / });
     expect(button).toHaveAttribute('aria-expanded', 'false');
     const field = view.getByLabelText('Code from your app');
     expect(field).toHaveValue('');
@@ -833,7 +918,7 @@ describe('page code step, authenticator app', () => {
 
   it('closes the menu with Escape back to the button, opens it with the arrows, closes it on Tab', async () => {
     const view = await atCode({}, apps());
-    const button = view.getByRole('button', { name: 'Authenticator app Tablet' });
+    const button = view.getByRole('button', { name: /^Authenticator app Tablet / });
     await fireEvent.click(button);
     const list = view.getByRole('listbox');
     await fireEvent.keyDown(list, { key: 'Escape' });
@@ -843,12 +928,12 @@ describe('page code step, authenticator app', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('option', { name: /^Tablet/ })));
     await fireEvent.keyDown(view.getByRole('listbox'), { key: 'Tab' });
     expect(view.queryByRole('listbox')).toBeNull();
-    expect(view.getByRole('button', { name: 'Authenticator app Tablet' })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: /^Authenticator app Tablet / })).toBeInTheDocument();
   });
 
   it('closes the menu when the focus leaves it', async () => {
     const view = await atCode({}, apps());
-    await fireEvent.click(view.getByRole('button', { name: 'Authenticator app Tablet' }));
+    await fireEvent.click(view.getByRole('button', { name: /^Authenticator app Tablet / }));
     await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('option', { name: /^Tablet/ })));
     view.getByLabelText('Code from your app').focus();
     await vi.waitFor(() => expect(view.queryByRole('listbox')).toBeNull());
@@ -857,9 +942,9 @@ describe('page code step, authenticator app', () => {
   it('keeps the focus on the field after choosing on mobile, so the keyboard stays shut', async () => {
     await onPhone(async () => {
       const view = await atCode({}, apps());
-      await fireEvent.click(view.getByRole('button', { name: 'Authenticator app Tablet' }));
+      await fireEvent.click(view.getByRole('button', { name: /^Authenticator app Tablet / }));
       await fireEvent.click(view.getByRole('option', { name: /^Phone/ }));
-      const button = view.getByRole('button', { name: 'Authenticator app Phone' });
+      const button = view.getByRole('button', { name: /^Authenticator app Phone / });
       await vi.waitFor(() => expect(document.activeElement).toBe(button));
     });
   });
@@ -872,7 +957,7 @@ describe('page code step, authenticator app', () => {
     await type('Code from your app', '123456');
     await fireEvent.click(view.getByRole('button', { name: 'Verify' }));
     await shown(view, '#si-otp-err');
-    const button = view.getByRole('button', { name: 'Authenticator app Tablet' });
+    const button = view.getByRole('button', { name: /^Authenticator app Tablet / });
     expect(button).toBeDisabled();
     await fireEvent.click(button);
     expect(view.queryByRole('listbox')).toBeNull();

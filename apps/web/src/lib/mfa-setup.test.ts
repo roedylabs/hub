@@ -67,7 +67,7 @@ describe('MfaSetupFlow', () => {
     expect(frame.bars).toEqual({ n: 2, total: 3, label: 'Step 2 of 3' });
     expect(frame.overview).toEqual({
       label: 'Sign-in steps',
-      items: ['Password', 'Multi-factor authentication', 'Recovery codes'],
+      items: ['Sign-in', 'Multi-factor authentication', 'Recovery codes'],
       current: 2,
     });
     expect(frame.back?.label).toBe('Back');

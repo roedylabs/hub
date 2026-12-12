@@ -15,7 +15,9 @@
   The sign-in's frame (`compact`): one narrow card with a hairline and, on
   desktop, a card in the accent's soft tone tilted behind it (the deck,
   swinging in once); on mobile the top bar shows "Back" (`topBack`) in place
-  of the brand on the later steps.
+  of the brand on the later steps; under the card the organization's links
+  (help, legal notice, privacy policy, terms of use, those set), each in a
+  new tab, on mobile between the panel and the bottom bar.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthFrame.svelte`).
 -->
@@ -231,6 +233,23 @@
   const barsInRow = $derived(!panel || (!mobile && !look.two));
   const barsBelow = $derived(panel && mobile && !!bars);
 
+  /** The sign-in's frame: the organization's links under the card, those set (Administration › Organization). */
+  const legalLinks = $derived(
+    compact
+      ? (
+          [
+            ['help', m.legal_help()],
+            ['imprint', m.legal_imprint()],
+            ['privacy', m.legal_privacy()],
+            ['terms', m.legal_terms()],
+          ] as const
+        ).flatMap(([key, label]) => {
+          const href = session.legal[key];
+          return href ? [{ key, href, label }] : [];
+        })
+      : [],
+  );
+
   /** Duration of the switch of an inline editor (slide of "Back", the card's height); 0 with motion off. */
   const switchMs = $derived(ui.motion ? FOLD_MS : 0);
 </script>
@@ -373,6 +392,15 @@
           {@render cardBox()}
         {/if}
       </main>
+
+      {#if legalLinks.length}
+        <footer>
+          {#each legalLinks as link (link.key)}
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the organization's own pages -->
+            <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>
+          {/each}
+        </footer>
+      {/if}
 
       {#if mobile && bottom}{@render bottom()}{/if}
     </div>
@@ -786,6 +814,35 @@
       opacity: 1;
       transform: rotate(3.5deg) translate(10px, 6px);
     }
+  }
+
+  /* The organization's links under the card (as on the error pages, `ErrorView` of `@roedy/ui`) */
+  footer {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 4px;
+    padding: 0 12px 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--mfg);
+  }
+
+  footer a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: 9999px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  [data-input='mouse'] footer a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 2px;
   }
 
   /* Mobile top bar of the later sign-in steps: "Back" in place of the brand */

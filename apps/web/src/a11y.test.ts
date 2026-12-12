@@ -737,8 +737,332 @@ const SETUP: Case[] = [
   ],
 ];
 
+/** Answers that lead the sign-in through its steps; a case replaces the one it is about. */
+const SIGN_IN_ROUTES: Record<string, Reply[]> = {
+  'POST auth/login': [{ body: { status: 'totp_required', devices: [PHONE] } }],
+  'POST auth/totp': [{ status: 422, body: { error: 'invalid_code', remaining: 4 } }],
+  'POST auth/recovery': [{ status: 422, body: { error: 'invalid_code', remaining: 4 } }],
+  'POST auth/passkey/options': [{ body: { publicKey: { challenge: 'AAEC', userVerification: 'required' } } }],
+  'POST auth/passkey': [{ status: 422, body: { error: 'passkey_unknown' } }],
+  'POST auth/totp/setup': [
+    { body: { id: 'k1', secret: SETUP_SECRET, uri: `otpauth://totp/Hub:max?secret=${SETUP_SECRET}` } },
+  ],
+  'POST auth/totp/setup/verify': [
+    {
+      body: {
+        status: 'ok',
+        user: { id: '01J', email: 'max@example.com' },
+        recovery_codes: Array.from({ length: 10 }, (_, i) => `ABCD-${1000 + i}`),
+      },
+    },
+  ],
+};
+const SETUP_REQUIRED: Record<string, Reply[]> = { 'POST auth/login': [{ body: { status: 'totp_setup_required' } }] };
+const LOCKED: Reply = { status: 429, body: { error: 'rate_limited', retry_after: 900 } };
+const SERVER_ERROR: Reply = { status: 500, body: { error: 'internal' } };
+const MAINTENANCE: Reply = { status: 503, body: { error: 'maintenance' } };
+
+type SignInView = RenderResult<never> & { texts: { locale: 'en' | 'de' } };
+type SignInStep = 'email' | 'password' | 'otp' | 'bc' | 'app' | 'codes';
+interface SignInOpts {
+  phone?: boolean;
+  german?: boolean;
+  /** A browser with passkeys (`stubSignIn`); without it the page offers none. */
+  passkeys?: Parameters<typeof stubSignIn>[0];
+}
+
+const signInClick = (view: SignInView, name: string) => fireEvent.click(view.getByRole('button', { name }));
+const signInType = (view: SignInView, label: string, value: string) =>
+  fireEvent.input(view.getByLabelText(label), { target: { value } });
+/** The message with the id `id` is there (the answer of an attempt). */
+const signInMsg = (view: SignInView, id: string) =>
+  vi.waitFor(() => expect(view.container.querySelector(id)).not.toBeNull());
+/** The password typed and "Sign in". */
+async function signInPassword(view: SignInView) {
+  await signInType(view, m.login_pw_label({}, view.texts), 'Safe-enough1');
+  await signInClick(view, m.login_submit({}, view.texts));
+}
+/** A code typed on the open code step and "Verify". */
+async function signInCode(view: SignInView, rc = false) {
+  const label = rc ? m.login_bc_label({}, view.texts) : m.login_otp_label({}, view.texts);
+  await signInType(view, label, rc ? 'ABCD-EFGH' : '123456');
+  await signInClick(view, m.login_verify({}, view.texts));
+}
+/** The app's name and a code on the required setup's step for the app (a complete code is sent by itself). */
+async function signInApp(view: SignInView, name = 'iPhone') {
+  await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+  if (name) await signInType(view, 'Name', name);
+  await signInType(view, 'Verification code', '123456');
+}
+
+/**
+ * The sign-in at `step` (the required setup's `app` and `codes` too) with the answers `routes`, then `act`: a field
+ * typed into, a button clicked, an answer awaited. On the phone and in German where `opts` says so.
+ */
+function signInAt(
+  step: SignInStep,
+  routes: Record<string, Reply[]> = {},
+  act?: (view: SignInView) => Promise<unknown>,
+  opts: SignInOpts = {},
+) {
+  return async (): Promise<RenderResult<never>> => {
+    const texts = { locale: opts.german ? 'de' : 'en' } as const;
+    setPhone(opts.phone ?? false);
+    prefs.set({ lang: texts.locale });
+    if (opts.passkeys) stubSignIn(opts.passkeys);
+    const setup: Record<string, Reply[]> = step === 'app' || step === 'codes' ? SETUP_REQUIRED : {};
+    // Copies of the queues: the mock takes the answers out of them, and every case runs twice (light and dark).
+    mockApi(
+      Object.fromEntries(Object.entries({ ...SIGN_IN_ROUTES, ...setup, ...routes }).map(([k, v]) => [k, [...v]])),
+    );
+    const view: SignInView = Object.assign(login({ kind: 'login' }), { texts });
+    if (step !== 'email') {
+      await signInType(view, m.login_email_label({}, texts), 'max@example.com');
+      await signInClick(view, m.login_continue({}, texts));
+      await view.findByLabelText(m.login_pw_label({}, texts));
+    }
+    if (step === 'otp' || step === 'bc') {
+      await signInPassword(view);
+      await view.findByLabelText(m.login_otp_label({}, texts));
+      if (step === 'bc') await signInClick(view, m.login_use_bc({}, texts));
+    }
+    if (step === 'app' || step === 'codes') {
+      await signInPassword(view);
+      await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(/^Multi-factor/));
+    }
+    if (step === 'codes') {
+      await signInApp(view);
+      await view.findByRole('checkbox', { name: 'I’ve saved the codes in a safe place' });
+    }
+    await act?.(view);
+    return view;
+  };
+}
+
+/** The passkey's button clicked, then what shows under it (`#si-pk-msg`) or the busy button. */
+const viaPasskey = (step: 'email' | 'password', wait: 'msg' | 'busy') => async (view: SignInView) => {
+  await signInClick(view, step === 'email' ? 'Sign in with a passkey' : 'Use a passkey instead');
+  if (wait === 'msg') await signInMsg(view, '#si-pk-msg');
+  else await view.findByRole('button', { name: 'Waiting for your passkey …' });
+};
+/** A dialog of the browser that stays open. */
+const DIALOG_OPEN = { autofill: false, answers: [() => new Promise<never>(() => {})] };
+const DIALOG = { autofill: false };
+
+/**
+ * The states of the sign-in's boards (canvas "Sign-in": `Main`, `anmelden-erneut`, `anmelden-code`,
+ * `anmelden-backup`, `anmelden-pflicht-1` and `-2`) the cases further down do not show.
+ */
+const SIGN_IN: Case[] = [
+  ['sign-in: email, empty', signInAt('email', {}, (view) => signInClick(view, 'Continue'))],
+  ['sign-in: email (mobile)', signInAt('email', {}, undefined, { phone: true })],
+  ['sign-in: email (German)', signInAt('email', {}, undefined, { german: true })],
+  ['sign-in: email (mobile, German)', signInAt('email', {}, undefined, { phone: true, german: true })],
+  ['sign-in: passkey, autofill', signInAt('email', {}, undefined, { passkeys: { autofill: true } })],
+  ['sign-in: passkey, waiting', signInAt('email', {}, viaPasskey('email', 'busy'), { passkeys: DIALOG_OPEN })],
+  [
+    'sign-in: passkey, waiting (mobile)',
+    signInAt('email', {}, viaPasskey('email', 'busy'), { passkeys: DIALOG_OPEN, phone: true }),
+  ],
+  [
+    'sign-in: passkey, failed',
+    signInAt(
+      'email',
+      { 'POST auth/passkey': [{ status: 422, body: { error: 'passkey_invalid' } }] },
+      viaPasskey('email', 'msg'),
+      { passkeys: DIALOG },
+    ),
+  ],
+  [
+    'sign-in: passkey, maintenance',
+    signInAt('email', { 'POST auth/passkey': [MAINTENANCE] }, viaPasskey('email', 'msg'), { passkeys: DIALOG }),
+  ],
+  ['sign-in: password (mobile)', signInAt('password', {}, undefined, { phone: true })],
+  ['sign-in: password (German)', signInAt('password', {}, undefined, { german: true })],
+  [
+    'sign-in: password, signing in',
+    signInAt('password', { 'POST auth/login': [pending] }, async (view) => {
+      await signInPassword(view);
+      await view.findByRole('button', { name: 'Signing in …' });
+    }),
+  ],
+  [
+    'sign-in: password, server error',
+    signInAt('password', { 'POST auth/login': [SERVER_ERROR] }, async (view) => {
+      await signInPassword(view);
+      await signInMsg(view, '#si-form-msg');
+    }),
+  ],
+  [
+    'sign-in: password, maintenance',
+    signInAt('password', { 'POST auth/login': [MAINTENANCE] }, async (view) => {
+      await signInPassword(view);
+      await signInMsg(view, '#si-form-msg');
+    }),
+  ],
+  [
+    'sign-in: password, Caps Lock',
+    signInAt('password', {}, async (view) => {
+      const pw = view.getByLabelText('Password');
+      pw.focus();
+      await fireEvent.keyDown(pw, { key: 'A', modifierCapsLock: true });
+      await vi.waitFor(() => expect(view.getAllByText('Caps Lock is on.').length).toBeGreaterThan(0));
+    }),
+  ],
+  [
+    'sign-in: password, sign-in expired',
+    signInAt('otp', { 'POST auth/totp': [{ status: 422, body: { error: 'login_expired' } }] }, async (view) => {
+      await signInCode(view);
+      await view.findByText('Sign-in expired – enter your password again.');
+    }),
+  ],
+  [
+    'sign-in: password, waiting for the passkey',
+    signInAt('password', {}, viaPasskey('password', 'busy'), { passkeys: DIALOG_OPEN }),
+  ],
+  ['sign-in: password, passkey unknown', signInAt('password', {}, viaPasskey('password', 'msg'), { passkeys: DIALOG })],
+  [
+    'sign-in: password, passkey unknown (mobile)',
+    signInAt('password', {}, viaPasskey('password', 'msg'), { passkeys: DIALOG, phone: true }),
+  ],
+  [
+    'sign-in again (reauth, mobile)',
+    () => {
+      setPhone(true);
+      session.user = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' }).user;
+      return Promise.resolve(login({ kind: 'login' }, 'http://localhost/login?reauth=1&next=%2Fmail%2F'));
+    },
+  ],
+  ['sign-in: code (mobile)', signInAt('otp', {}, undefined, { phone: true })],
+  ['sign-in: code (German)', signInAt('otp', {}, undefined, { german: true })],
+  [
+    'sign-in: code, already used',
+    signInAt('otp', { 'POST auth/totp': [{ status: 422, body: { error: 'code_used' } }] }, async (view) => {
+      await signInCode(view);
+      await signInMsg(view, '#si-otp-err');
+    }),
+  ],
+  [
+    'sign-in: code, checking',
+    signInAt('otp', { 'POST auth/totp': [pending] }, async (view) => {
+      await signInCode(view);
+      await view.findByRole('button', { name: 'Checking …' });
+    }),
+  ],
+  [
+    'sign-in: code, server error',
+    signInAt('otp', { 'POST auth/totp': [SERVER_ERROR] }, async (view) => {
+      await signInCode(view);
+      await signInMsg(view, '#si-otp-err');
+    }),
+  ],
+  ['sign-in: recovery code (mobile, German)', signInAt('bc', {}, undefined, { phone: true, german: true })],
+  [
+    'sign-in: recovery code, invalid',
+    signInAt('bc', {}, async (view) => {
+      await signInCode(view, true);
+      await signInMsg(view, '#si-otp-err');
+    }),
+  ],
+  [
+    'sign-in: recovery code, checking',
+    signInAt('bc', { 'POST auth/recovery': [pending] }, async (view) => {
+      await signInCode(view, true);
+      await view.findByRole('button', { name: 'Checking …' });
+    }),
+  ],
+  [
+    'sign-in: recovery code, locked',
+    signInAt('bc', { 'POST auth/recovery': [LOCKED] }, async (view) => {
+      await signInCode(view, true);
+      await signInMsg(view, '#si-otp-err');
+    }),
+  ],
+  [
+    'sign-in: recovery code, server error',
+    signInAt('bc', { 'POST auth/recovery': [SERVER_ERROR] }, async (view) => {
+      await signInCode(view, true);
+      await signInMsg(view, '#si-otp-err');
+    }),
+  ],
+  ['sign-in: required authenticator app (mobile)', signInAt('app', {}, undefined, { phone: true })],
+  ['sign-in: required authenticator app, creating the key', signInAt('app', { 'POST auth/totp/setup': [pending] })],
+  [
+    'sign-in: required authenticator app, key not created',
+    signInAt('app', { 'POST auth/totp/setup': [SERVER_ERROR] }, (view) =>
+      view.findByRole('button', { name: 'Try again' }),
+    ),
+  ],
+  [
+    'sign-in: required authenticator app, key locked',
+    signInAt(
+      'app',
+      { 'POST auth/totp/setup': [{ status: 429, body: { error: 'rate_limited', retry_after: 360 } }] },
+      (view) => view.findByRole('alert'),
+    ),
+  ],
+  [
+    'sign-in: required authenticator app, checking',
+    signInAt('app', { 'POST auth/totp/setup/verify': [pending] }, async (view) => {
+      await signInApp(view);
+      await view.findByRole('button', { name: 'Checking …' });
+    }),
+  ],
+  [
+    'sign-in: required authenticator app, too many codes',
+    signInAt('app', { 'POST auth/totp/setup/verify': [LOCKED] }, async (view) => {
+      await signInApp(view);
+      await view.findByRole('alert');
+    }),
+  ],
+  [
+    'sign-in: required authenticator app, server error',
+    signInAt('app', { 'POST auth/totp/setup/verify': [{ status: 502, body: {} }] }, async (view) => {
+      await signInApp(view);
+      await view.findByRole('alert');
+    }),
+  ],
+  [
+    'sign-in: required authenticator app, name missing',
+    signInAt('app', {}, async (view) => {
+      await signInApp(view, '');
+      await view.findByRole('alert');
+    }),
+  ],
+  [
+    'sign-in: required authenticator app, invalid name',
+    signInAt('app', {}, async (view) => {
+      await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+      await signInType(view, 'Name', 'iPhone (privat)');
+    }),
+  ],
+  [
+    'sign-in: required authenticator app, name at the limit',
+    signInAt('app', {}, async (view) => {
+      await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+      await signInType(view, 'Name', 'x'.repeat(64));
+    }),
+  ],
+  ['sign-in: required recovery codes (mobile)', signInAt('codes', {}, undefined, { phone: true })],
+  [
+    'sign-in: required recovery codes, not confirmed',
+    signInAt('codes', {}, async (view) => {
+      await signInClick(view, 'Continue');
+      await view.findByRole('alert');
+    }),
+  ],
+  [
+    'sign-in: required authenticator app, no connection',
+    signInAt('app', {}, async (view) => {
+      window.dispatchEvent(new Event('offline'));
+      await view.findByRole('alertdialog');
+    }),
+  ],
+];
+
 const CASES: Case[] = [
   ...SETUP,
+  ...SIGN_IN,
   ['sign-in: email', () => Promise.resolve(login({ kind: 'login' }))],
   ['sign-in: email, invalid', () => signIn('email-error')],
   ['sign-in: password', () => signIn('password')],
