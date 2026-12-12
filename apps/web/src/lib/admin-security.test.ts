@@ -13,7 +13,7 @@ import {
   withoutApp,
   type MfaRequired,
   type SecurityAccount,
-} from './admin-security.svelte.ts';
+} from '#lib/admin-security.svelte.ts';
 
 afterEach(() => {
   prefs.set({ lang: 'en' });
@@ -135,6 +135,38 @@ describe('AdminSecurity', () => {
     expect(ui.confirm).toBeNull();
     expect(p.mfa).toBe('none');
     expect(api.calls).toEqual([]);
+  });
+
+  it('closes its question when the page is left before confirming; that question saves nothing', async () => {
+    const p = await loaded();
+    const api = mockApi({});
+    p.pick('all');
+    const question = ui.confirm;
+    p.dispose();
+    expect(ui.confirm).toBeNull();
+    // Even run by a confirmation kept elsewhere, the page left starts no save.
+    void question?.run();
+    expect(api.calls).toEqual([]);
+    // A question asked after it stays open.
+    const q = await loaded();
+    q.pick('all');
+    ui.ask({ title: 'Something else', text: '', run: () => {} });
+    q.dispose();
+    expect(ui.confirm?.title).toBe('Something else');
+  });
+
+  it('keeps a confirmed save on its way when the page is left', async () => {
+    const p = await loaded();
+    const save = later();
+    const api = mockApi({ 'PUT admin/security': [save.reply] });
+    p.pick('all');
+    ui.confirmOk();
+    p.dispose();
+    expect(ui.confirmBusy).toBe(true);
+    save.answer({ body: { mfa_required: 'all' } });
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    expect(api.calls).toMatchObject([{ method: 'PUT', path: 'admin/security', body: { mfa_required: 'all' } }]);
+    expect(ui.toast?.text).toBe('Requirement saved');
   });
 
   it('brings the choice before back with the error when saving fails', async () => {

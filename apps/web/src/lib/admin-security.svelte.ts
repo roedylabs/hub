@@ -62,6 +62,8 @@ export class AdminSecurity {
   #seq = 0;
   /** The choice the server last confirmed (loaded or saved): what a failed save brings back. */
   #saved: MfaRequired | null = null;
+  /** The question "Everyone" asked, as the shell keeps it: it goes with the page unless its save has started. */
+  #asked: typeof ui.confirm = null;
   #disposed = false;
 
   /**
@@ -108,8 +110,10 @@ export class AdminSecurity {
       text: everyoneText(withoutApp(this.users, 'all').length),
       icon: 'ti-shield-lock',
       ok: m.adsec_all_ok(),
-      run: () => this.#save('all'),
+      // A page left meanwhile saves nothing: the page shown then would not know of it.
+      run: () => (this.#disposed ? undefined : this.#save('all')),
     });
+    this.#asked = ui.confirm;
   }
 
   async #save(value: MfaRequired): Promise<void> {
@@ -125,7 +129,10 @@ export class AdminSecurity {
     }
   }
 
+  /** Leaving the page: its open question closes (navigation keeps the shell's confirmation); saves on their way go on. */
   dispose(): void {
     this.#disposed = true;
+    if (this.#asked && ui.confirm === this.#asked && !ui.confirmBusy) ui.confirmCancel();
+    this.#asked = null;
   }
 }
