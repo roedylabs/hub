@@ -306,7 +306,7 @@ export class BrandingPage {
   edits = $state.raw<Partial<BrandingDraft>>({});
   draft = $derived<BrandingDraft>({ ...this.saved, ...this.edits });
   dirty = $derived(differs(this.draft, this.saved));
-  notDefault = $derived(differs(this.draft, defaultDraft()));
+  notDefault = $derived(differs(this.draft, this.#defaults()));
   /** Logo error (`brErr`). */
   error = $state<string | null>(null);
   /** File over the drop zone (`brDrag`). */
@@ -323,6 +323,11 @@ export class BrandingPage {
 
   constructor(ctx: BrandingContext) {
     this.#ctx = ctx;
+  }
+
+  /** The default as a draft with `userAccent` as loaded: the page no longer shows or sets it. */
+  #defaults(): BrandingDraft {
+    return { ...defaultDraft(), userAccent: this.saved.userAccent };
   }
 
   /** Saved state as a draft: `session` and the file details if they belong to its logo. */
@@ -432,7 +437,7 @@ export class BrandingPage {
   /** "Restore defaults" (`brReset`): default as a draft, saved only with "Save". */
   reset(): void {
     this.#read++;
-    this.edits = defaultDraft();
+    this.edits = this.#defaults();
     this.error = null;
   }
 

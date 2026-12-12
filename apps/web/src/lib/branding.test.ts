@@ -371,6 +371,25 @@ describe('BrandingPage', () => {
     expect(api.calls).toEqual([]);
   });
 
+  it('keeps the loaded userAccent: "Restore defaults" leaves it, and alone it offers no restore', async () => {
+    const DEFAULTS: AdminBranding = { ...BRAND0, imageName: '', imageMeta: '', userAccent: false };
+    const api = mockApi({
+      'GET admin/branding': [{ body: DEFAULTS }, { body: { ...SAVED, userAccent: false } }],
+      'PUT admin/branding': [{ body: DEFAULTS }],
+    });
+    const p = new BrandingPage(ctx);
+    await p.load();
+    expect(p.notDefault).toBe(false);
+
+    await p.load();
+    expect(p.notDefault).toBe(true);
+    p.reset();
+    expect(p.draft.userAccent).toBe(false);
+    expect(p.notDefault).toBe(false);
+    await p.save();
+    expect(api.calls.at(-1)?.body).not.toHaveProperty('userAccent');
+  });
+
   it('sends the changed fields and takes the response over into the session', async () => {
     const api = mockApi({
       'PUT admin/branding': [
