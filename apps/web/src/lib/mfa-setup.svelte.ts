@@ -100,7 +100,7 @@ export class MfaSetupFlow extends WizardFlow {
   override readonly copy: WizardCopy = {
     step: (n) => m.login_setup_step({ n }),
     stepsLabel: () => m.login_setup_steps_label(),
-    steps: () => [m.setup_step_password(), m.setup_step_mfa(), m.setup_step_codes()],
+    steps: () => [m.login_setup_step_signin(), m.setup_step_mfa(), m.setup_step_codes()],
     heads: () => mfaSetupHeads(),
     docTitle: (step) => m.login_setup_doc_title({ step }),
     // No password or review step here.

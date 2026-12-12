@@ -11,9 +11,10 @@
   that the account is suspended and whom to contact (after the right
   password; the organization's support address, else the administrator). A
   fresh sign-in (`reauth=1`) starts here with the signed-in account and its
-  own intro. Under the buttons "Use a passkey instead" signs in with a
-  passkey alone (`SignInPasskey`); on a fresh sign-in a passkey of the same
-  account confirms it.
+  own intro: the address cannot be changed (no "Change"), and "Back" is
+  "Cancel", back to `next`. Under the buttons "Use a passkey instead" signs
+  in with a passkey alone (`SignInPasskey`); on a fresh sign-in a passkey of
+  the same account confirms it.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInPassword.svelte`),
   split from the address.
@@ -35,8 +36,16 @@
     flow,
     targets,
     reauth = false,
+    oncancel,
     hidden = false,
-  }: { flow: LoginFlow; targets: SignInTargets; reauth?: boolean; hidden?: boolean } = $props();
+  }: {
+    flow: LoginFlow;
+    targets: SignInTargets;
+    reauth?: boolean;
+    /** The fresh sign-in's "Cancel": back to where it was asked for (`next`). */
+    oncancel?: (() => void) | undefined;
+    hidden?: boolean;
+  } = $props();
 
   let pwInput: HTMLInputElement | undefined = $state();
   $effect(() => targets.hold('pw', pwInput));
@@ -47,6 +56,15 @@
   const initial = $derived((Array.from(ident)[0] ?? '').toUpperCase() || '?');
   const locked = $derived(flow.pwLocked);
   const note = $derived(flow.pwNoteText);
+
+  /**
+   * The fresh sign-in's "Cancel". Like "Back" (`flow.toEmail`) it waits while a request runs or the browser asks
+   * for the passkey: leaving then would discard the answer, and the flow signs out a session whose answer it no
+   * longer shows – here the session the person came with.
+   */
+  function cancel() {
+    if (!flow.busy) oncancel?.();
+  }
 
   function toForgot(event: MouseEvent) {
     event.preventDefault();
@@ -66,7 +84,8 @@
   intro={reauth ? m.login_pw_intro_reauth() : m.login_pw_intro()}
   tile={locked ? { icon: 'ti-lock', bad: true } : { icon: 'ti-key' }}
   {hidden}
-  back={() => flow.toEmail()}
+  back={reauth ? cancel : () => flow.toEmail()}
+  backLabel={reauth ? m.login_cancel() : undefined}
   primary={{ label: m.login_submit(), busyLabel: m.login_submitting(), busy: flow.loading, off: locked }}
   onsubmit={() => void flow.submit()}
   reg={targets.reg}
@@ -77,14 +96,16 @@
     <div class="acct" style:margin-top={mobile ? '22px' : '24px'}>
       <span class="initial" aria-hidden="true">{initial}</span>
       <span class="addr">{ident}</span>
-      <button
-        type="button"
-        class="change"
-        onclick={() => flow.toEmail()}
-        aria-disabled={flow.busy ? 'true' : undefined}
-      >
-        {m.login_change()}
-      </button>
+      {#if !reauth}
+        <button
+          type="button"
+          class="change"
+          onclick={() => flow.toEmail()}
+          aria-disabled={flow.busy ? 'true' : undefined}
+        >
+          {m.login_change()}
+        </button>
+      {/if}
     </div>
   {/snippet}
   {#snippet fields()}

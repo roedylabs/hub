@@ -561,7 +561,22 @@ async function pageScenarios() {
     .readdirSync(dir)
     .filter((f) => f.endsWith('.mjs'))
     .sort();
-  const helpers = { mock, fill, submit, button, USER, SESSION, CONFIG, BRANDING, ORG, ENROLL, CODES, PASSWORD };
+  const helpers = {
+    mock,
+    fill,
+    submit,
+    button,
+    toPassword,
+    pending,
+    USER,
+    SESSION,
+    CONFIG,
+    BRANDING,
+    ORG,
+    ENROLL,
+    CODES,
+    PASSWORD,
+  };
   const lists = await Promise.all(files.map(async (f) => (await import(path.join(dir, f))).default(helpers)));
   return lists.flat();
 }
