@@ -709,12 +709,10 @@ describe('brandingValues', () => {
     v.brKindOpts[1]?.onClick();
     v.brPlateOpts[2]?.onClick();
     v.tgBrTilt.onClick();
-    v.tgBrUserAcc.onClick();
     v = brandingValues(p, ctx);
     expect(v.brIsInit).toBe(true);
     expect(v.brPrev).toMatchObject({ bg: '#2b221c', ink: '#fffaf3', tilt: 'none' });
     expect(v.brPrev.logo).toMatchObject({ isInit: true, text: 'E' });
-    expect(v.tgBrUserAcc.on).toBe(false);
     expect(v.brDirty).toBe(true);
     expect(v.brNotDefault).toBe(true);
 

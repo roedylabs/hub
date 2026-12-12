@@ -1,7 +1,7 @@
 /**
  * Administration › Branding against `GET/PUT admin/branding`: logo (kind,
- * initial, icon, image with upload, fit, plate, tilt), brand colour with
- * `userAccent`, preview (`brPrev`) and the bar "Unsaved changes" (`brDirty`,
+ * initial, icon, image with upload, fit, plate, tilt), brand colour
+ * (`userAccent` is kept as loaded: nobody picks an accent), preview (`brPrev`) and the bar "Unsaved changes" (`brDirty`,
  * `brSave`, `brDiscard`, `brReset`).
  *
  * One source counts as saved: `branding` in `session.config` (from
@@ -572,7 +572,6 @@ export interface BrandingValues {
   brPlateOpts: SegOption<PlateName>[];
   tgBrTilt: Toggle;
   brColors: BrandingColor[];
-  tgBrUserAcc: Toggle;
   brDirty: boolean;
   brSaving: boolean;
   brNotDefault: boolean;
@@ -638,7 +637,6 @@ export function brandingValues(p: BrandingPage, ctx: BrandingContext): BrandingV
       on: d.color === color,
       onClick: () => p.set('color', color),
     })),
-    tgBrUserAcc: { on: d.userAccent, onClick: () => p.set('userAccent', !p.draft.userAccent) },
     brDirty: p.dirty,
     brSaving: p.saving,
     brNotDefault: p.notDefault,

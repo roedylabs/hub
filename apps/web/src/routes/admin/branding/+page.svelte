@@ -1,7 +1,7 @@
 <!--
   Administration › Branding: preview (header, app icon), logo (kind, initial,
-  icon, image with upload, size, plate, tilt), brand colour with "Allow custom
-  accent color", "Restore defaults" and the "Unsaved changes" bar
+  icon, image with upload, size, plate, tilt), brand colour (the emails' and the
+  app icon's; the accent is the area's), "Restore defaults" and the "Unsaved changes" bar
   (`DirtyBar`). Flow, checking and reading the file, toasts in
   `#lib/branding.svelte.ts`. The page holds the file field and the drop zone's
   events; it derives the style classes (segments, switches, icon grid, colour
@@ -370,9 +370,6 @@
           <span class="color-label">{a.label}</span>
         </button>
       {/each}
-    </div>
-    <div class="box">
-      {@render switchRow(v.tgBrUserAcc, m.branding_user_accent(), m.branding_user_accent_desc())}
     </div>
   </section>
 
