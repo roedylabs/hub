@@ -1707,6 +1707,7 @@ points of security in what the canvas does draw (21–23) were decided on
 | 35 | Sign-in, required setup (`anmelden-pflicht-1`, `-2`), "No connection": the two boards carried the invitation's sentence ("You can carry on as soon as you're back online."), the sign-in's other boards and the app say "Sign-in continues as soon as you're back online." | **Answered on 2026-12-10:** as proposed – the sign-in's sentence on both steps, one sentence for the whole sign-in; the two boards say it now. (The proposal was: the sign-in's sentence, as the app; the other way was the invitation's as drawn.) | 17.3 |
 | 36 | Sign-in, required setup (`anmelden-pflicht-2`): Copy and Download drawn as pills of 40 px without the 44 px hit area that `einrichtung-5` got with question 32; the step is the same component in the app. | **Answered on 2026-12-10:** as proposed – 44 px here too, and the board draws them now (`t-hit-2`). (The proposal was: as question 32; the other way was 40 px for the sign-in alone.) | 17.3 |
 | 37 | Sign-in, code step with several apps (`anmelden-code`, "Two apps"): the menu's button was named by its label and the app ("Authenticator app Pixel 10 Pro"), but it also shows when the app was last used – the visible text was not part of the name (WCAG 2.5.3, found by the Chromium audit), on the board and in the app. | **Answered on 2026-12-11:** as proposed – the name holds everything the button shows ("Authenticator app Pixel 10 Pro Last used yesterday"); the board follows. Nothing looks different. (The proposal was: the second line in the name; the other way kept the name and excepted the rule in the audit.) | 17.3 |
+| 38 | Sign-in, fresh sign-in (`anmelden-erneut`): the board draws "Fresh sign-in" and "Server error" as two states, not together. When the hub accepted the password or passkey and only the account did not load, "Something went wrong" shows and `auth_time` is already new: does "Cancel" stay there (found by the review of 17.3)? | **Answered on 2026-12-12:** as proposed – "Cancel" stays and leads back to `next`; the person has confirmed and is not held on a page whose only way on just failed. `docs/app-contract.md` § 5.2 says that only `auth_time` tells whether the sign-in was confirmed. Nothing to draw. (The proposal was: it stays; the other way hid "Cancel" in that state.) | 17.3 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -2681,7 +2682,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        that only `auth_time` tells whether the sign-in was confirmed); like
        "Back" it waits while a request runs or the passkey is asked. Fixed
        in the required setup: the overview's first step is "Sign-in", not
-       "Password". Asked on 2026-12-10 and 2026-12-11 (§ 10.3, 34–37): a
+       "Password". Asked on 2026-12-10 and 2026-12-11 (§ 10.3, 34–37; 38 on
+       2026-12-12, after the review: "Cancel" stays once the hub accepted the
+       fresh sign-in and only the account did not load): a
        rejected code clears the boxes on both code steps, the required setup
        says the sign-in's "No connection" sentence, and Copy and Download
        keep their 44 px hit area there – in these three the app stayed as it
