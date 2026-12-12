@@ -897,6 +897,9 @@ async function runAxe(page) {
   }, AXE_TAGS);
 }
 
+/** The colours of the hub's areas (`APP_COLORS` and `ACCENTS` of `@roedy/tokens`), as `--acc` computes in both themes. */
+const ACCENT_BASE = { apricot: '#f5a06e', orchid: '#da98d9', lavender: '#b0a2f2' };
+
 async function check(browser, scenario, view, theme) {
   const context = await browser.newContext({
     viewport: VIEWS[view],
@@ -939,9 +942,15 @@ async function check(browser, scenario, view, theme) {
     if (!lang) problems.push('no lang on <html>');
     if (h1 !== 1) problems.push(`${h1} h1`);
     if (main !== 1) problems.push(`${main} main landmarks`);
-    // The fixed colour of the area, where the scenario names it (`accent`).
-    const accent = await page.evaluate(() => document.documentElement.dataset.accent);
-    if (scenario.accent && accent !== scenario.accent) problems.push(`accent ${accent}, not ${scenario.accent}`);
+    // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
+    if (scenario.accent) {
+      const [accent, acc] = await page.evaluate(() => [
+        document.documentElement.dataset.accent,
+        getComputedStyle(document.documentElement).getPropertyValue('--acc').trim().toLowerCase(),
+      ]);
+      if (accent !== scenario.accent) problems.push(`accent ${accent}, not ${scenario.accent}`);
+      if (acc !== ACCENT_BASE[scenario.accent]) problems.push(`--acc ${acc}, not ${ACCENT_BASE[scenario.accent]}`);
+    }
     const name = `${scenario.id.replaceAll(/[^a-z0-9]+/gi, '-')}-${view}-${theme}.png`;
     if (shots) await page.screenshot({ path: path.join(PHOTOS, name), fullPage: true });
     return { id: scenario.id, view, theme, title, violations, problems, errors };
