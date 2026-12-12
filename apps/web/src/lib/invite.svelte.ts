@@ -70,7 +70,7 @@ export interface InviteInfo {
   expires_at: string;
   expired: boolean;
   /**
-   * The organization requires multi-factor authentication for the role (Administration › Organization › Security);
+   * The organization requires multi-factor authentication for the role (Administration › Security);
    * otherwise step 4 offers "Set up later".
    */
   mfa_required: boolean;

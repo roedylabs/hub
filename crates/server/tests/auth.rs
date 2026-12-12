@@ -700,6 +700,27 @@ async fn sign_in_needs_the_csrf_header() {
     assert_eq!(env.count("sessions").await, 0);
 }
 
+/// A new installation requires multi-factor for administrators: one without
+/// an app sets it up at sign-in, a user signs in with the password.
+#[tokio::test]
+async fn a_new_installation_requires_an_app_of_administrators() {
+    let env = env().await;
+    env.as_installed().await;
+    env.add_user("ada@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::User).await;
+    let admin = env.login("ada@example.com", PASSWORD).await;
+    assert_eq!(
+        admin.json()["status"],
+        "totp_setup_required",
+        "{}",
+        admin.body
+    );
+    assert!(admin.cookie(session::COOKIE).is_none());
+    let user = env.login("max@example.com", PASSWORD).await;
+    assert_eq!(user.json()["status"], "ok", "{}", user.body);
+    assert_eq!(env.count("sessions").await, 1);
+}
+
 /// The organization requires multi-factor (`auth::policy`): an account
 /// without an app sets one up at sign-in – the key with the setup step's
 /// cookie, no session before the code –, gets its recovery codes once and is

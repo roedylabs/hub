@@ -369,6 +369,7 @@ describe('shell of settings and administration (desktop)', () => {
       'Apps',
       'Organization',
       'Branding',
+      'Security',
       'Email',
       'Maintenance',
       'Updates',
@@ -823,10 +824,13 @@ describe('shell of settings and administration (mobile)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(main.querySelector('.acct')).toBeNull();
     expect(within(main).queryByRole('link', { name: /Alex Example/ })).toBeNull();
-    expect(within(main).getAllByRole('link')).toHaveLength(9);
+    expect(within(main).getAllByRole('link')).toHaveLength(10);
     expect(within(main).getByRole('link', { name: /^Users/ })).toHaveTextContent('Create, edit, and suspend accounts.');
     expect(within(main).getByRole('link', { name: /^Organization/ })).toHaveTextContent(
-      'Company details, support, legal, and security.',
+      'Company details, support, and legal.',
+    );
+    expect(within(main).getByRole('link', { name: /^Security/ })).toHaveTextContent(
+      'Sign-in rules that apply to every account.',
     );
     expect(await within(main).findByRole('link', { name: /^Updates.*1 update available$/ })).toBeInTheDocument();
     // No row is the current one, and no redirect to the first page on the phone.

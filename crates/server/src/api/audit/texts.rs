@@ -377,7 +377,7 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         },
         // Settings
         "org.update" => plain("ti-building"),
-        "org.security" => Line::new("ti-shield-lock", act(Some(p.text("to")?), &[])),
+        "security.mfa_required" => Line::new("ti-shield-lock", act(Some(p.text("to")?), &[])),
         "branding.update" => plain("ti-brush"),
         "banner.enable" | "banner.disable" | "banner.update" => {
             plain("ti-speakerphone").meta(p.text("title").map(str::to_owned))
@@ -525,7 +525,7 @@ mod tests {
             ("apps.access_revoke", Apps),
             ("apps.invite_access", Apps),
             ("org.update", Settings),
-            ("org.security", Settings),
+            ("security.mfa_required", Settings),
             ("branding.update", Settings),
             ("banner.enable", Settings),
             ("banner.disable", Settings),

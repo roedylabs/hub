@@ -7,11 +7,6 @@
 //!   hub's name (`GET session` › `hub.name`, mails, authenticator apps, the
 //!   logo's initial – a new name redraws the logo).
 //!
-//! - `GET admin/org/security`, `PUT admin/org/security`
-//!   (`{mfa_required: none|admins|all}`): who must use multi-factor
-//!   authentication (`auth::policy`); its own choice on the page, saved at
-//!   once, recorded as `org.security` with the old and the new value.
-//!
 //! It lives in `app_settings` and in the in-memory store (`crate::instance`),
 //! which `GET session`, `public/config` and the mails read; changes are
 //! recorded in the audit log (category settings) with the names of the
@@ -23,16 +18,12 @@
 use std::collections::BTreeMap;
 
 use axum::{Json, Router, extract::State, routing::get};
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{ApiError, FieldErrors, JsonBody, invites::admin_holds};
 use crate::{
     app::AppState,
-    auth::{
-        AdminUser, AuthUser,
-        policy::{self, MfaRequired},
-    },
+    auth::{AdminUser, AuthUser},
     client_ip::ClientIp,
     db::{
         self,
@@ -51,9 +42,7 @@ const MAX_LINK: usize = 2048;
 const MAX_EMAIL: usize = 254;
 
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/admin/org", get(get_org).put(put_org))
-        .route("/admin/org/security", get(get_security).put(put_security))
+    Router::new().route("/admin/org", get(get_org).put(put_org))
 }
 
 /// A single-line text without control characters with at most `max`
@@ -175,51 +164,6 @@ async fn put_org(
     })
     .await??;
     Ok(Json(org))
-}
-
-/// Who must use multi-factor authentication.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Security {
-    mfa_required: MfaRequired,
-}
-
-async fn get_security(
-    State(state): State<AppState>,
-    _: AdminUser,
-) -> Result<Json<Security>, ApiError> {
-    let mfa_required = db::call(&state.db, |conn| policy::load(conn)).await?;
-    Ok(Json(Security { mfa_required }))
-}
-
-/// The choice under Security; the audit log records the old and the new
-/// value (`org.security`), without a change nothing.
-async fn put_security(
-    State(state): State<AppState>,
-    AdminUser(user): AdminUser,
-    ip: ClientIp,
-    JsonBody(body): JsonBody<Security>,
-) -> Result<Json<Security>, ApiError> {
-    let new = body.mfa_required;
-    db::call(&state.db, move |conn| {
-        let tx = conn.transaction()?;
-        if let Err(error) = admin_holds(&tx, &user)? {
-            return Ok(Err(error));
-        }
-        let old = policy::load(&tx)?;
-        if old != new {
-            policy::store(&tx, new)?;
-            audit_log::insert(
-                &tx,
-                &entry("org.security", &user, ip)
-                    .details(json!({ "from": old.as_str(), "to": new.as_str() })),
-            )?;
-            tx.commit()?;
-        }
-        Ok(Ok(()))
-    })
-    .await??;
-    Ok(Json(Security { mfa_required: new }))
 }
 
 #[cfg(test)]

@@ -33,13 +33,14 @@ describe('settings navigation', () => {
     ]);
     expect(panelGroups('admin').map((g) => [g.label, g.pages.map((p) => p.id)])).toEqual([
       [null, ['users', 'apps', 'organization', 'branding']],
-      ['System', ['email', 'maintenance', 'updates', 'banner', 'audit-log']],
+      ['System', ['security', 'email', 'maintenance', 'updates', 'banner', 'audit-log']],
     ]);
     expect(panelGroups('admin').flatMap((g) => g.pages.map((p) => p.icon))).toEqual([
       'ti-users',
       'ti-grid-dots',
       'ti-building',
       'ti-brush',
+      'ti-shield-lock',
       'ti-mail',
       'ti-tool',
       'ti-cloud-download',
@@ -86,7 +87,8 @@ describe('settings navigation', () => {
       panelGroups('admin')
         .flatMap((g) => g.pages)
         .find((p) => p.id === id)?.desc;
-    expect(desc('organization')).toBe('Company details, support, legal, and security.');
+    expect(desc('organization')).toBe('Company details, support, and legal.');
+    expect(desc('security')).toBe('Sign-in rules that apply to every account.');
     expect(desc('maintenance')).toBe('Maintenance mode, backups, and storage.');
   });
 
@@ -107,7 +109,7 @@ describe('settings navigation', () => {
         .flatMap((g) => g.pages)
         .filter((p) => p.legacy)
         .map((p) => p.id);
-    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users and a person's page.
+    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users, a person's page and Security.
     expect(flagged('account')).toEqual(['appearance', 'language', 'general']);
     expect(flagged('admin')).toEqual([
       'apps',

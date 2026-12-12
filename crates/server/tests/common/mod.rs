@@ -19,6 +19,7 @@ use roedy_hub_server::{
     auth::{
         challenge,
         password::{Hasher, Params},
+        policy::{self, MfaRequired},
         session, totp,
     },
     config::Config,
@@ -49,9 +50,13 @@ pub fn fast_hasher() -> Arc<Hasher> {
     Arc::new(Hasher::with_params(Params::new(64, 1, 1, None).unwrap()))
 }
 
+/// A hub whose accounts sign in with the password alone: nobody must use
+/// multi-factor authentication. A new installation requires it for
+/// administrators ([`Env::as_installed`]).
 pub async fn env() -> Env {
     let tmp = tempfile::tempdir().unwrap();
     let conn = db::open(tmp.path()).unwrap();
+    policy::store(&conn, MfaRequired::None).unwrap();
     // The data directory is the database's: backups go there too.
     let config = Config {
         data_dir: tmp.path().to_owned(),
@@ -70,6 +75,13 @@ pub async fn env() -> Env {
 }
 
 impl Env {
+    /// Forgets who must use multi-factor authentication, as on a new
+    /// installation: the server's own choice applies.
+    pub async fn as_installed(&self) {
+        self.sql(|c| c.execute("DELETE FROM app_settings WHERE key = ?1", [policy::KEY]))
+            .await;
+    }
+
     pub async fn add_user(&self, email: &str, role: Role) -> String {
         let hash = self.state.hasher.hash(PASSWORD).await.unwrap();
         let email = email.to_owned();
