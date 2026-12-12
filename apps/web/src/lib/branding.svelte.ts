@@ -44,7 +44,7 @@ import {
   type PlateName,
   ui,
 } from '@roedy/ui';
-import { accentLabel, type SegOption, type Toggle } from '#lib/appearance.ts';
+import { ACCENT_CHOICES, accentLabel, type SegOption, type Toggle } from '#lib/appearance.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
@@ -617,7 +617,7 @@ export function brandingValues(p: BrandingPage, ctx: BrandingContext): BrandingV
     brFitOpts: seg(FITS, d.fit, FIT_LABELS, (v) => p.set('fit', v)),
     brPlateOpts: seg(Object.keys(PLATES) as PlateName[], d.plate, PLATE_LABELS, (v) => p.set('plate', v)),
     tgBrTilt: { on: d.tilt, onClick: () => p.set('tilt', !p.draft.tilt) },
-    brColors: (Object.keys(ACCENTS) as AccentName[]).map((color) => ({
+    brColors: ACCENT_CHOICES.map((color) => ({
       name: color,
       label: accentLabel(color),
       base: ACCENTS[color].base,

@@ -114,7 +114,14 @@ export function modeLabel(mode: ModeName): string {
   return { light: m.appearance_mode_light, dark: m.appearance_mode_dark, system: m.appearance_mode_system }[mode]();
 }
 
-export function accentLabel(name: AccentName): string {
+/**
+ * The accents a person or the branding can choose, the ones the server accepts. The other accents of `@roedy/tokens`
+ * are fixed colours of apps (`APP_COLORS`) and nobody's choice.
+ */
+export const ACCENT_CHOICES = ['apricot', 'sage', 'lavender', 'sky', 'rose'] as const satisfies readonly AccentName[];
+export type AccentChoiceName = (typeof ACCENT_CHOICES)[number];
+
+export function accentLabel(name: AccentChoiceName): string {
   return {
     apricot: m.appearance_accent_apricot,
     sage: m.appearance_accent_sage,
@@ -156,7 +163,7 @@ export function appearanceValues(input: AppearanceInput, ctx: AppearanceContext)
       ...MODE_PREV[name],
       onClick: () => ctx.set({ mode: name }),
     })),
-    accentOpts: (Object.keys(ACCENTS) as AccentName[]).map((name) => ({
+    accentOpts: ACCENT_CHOICES.map((name) => ({
       name,
       label: accentLabel(name),
       ...ACCENTS[name],

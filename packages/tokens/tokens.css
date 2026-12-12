@@ -4,7 +4,7 @@
  *
  * Controlled by attributes on <html>:
  *   data-mode       light | dark | system   (no attribute: dark)
- *   data-accent     apricot | sage | lavender | sky | rose   (none: apricot)
+ *   data-accent     apricot | sage | lavender | sky | rose | teal | orchid   (none: apricot)
  *   data-density    compact | normal | comfortable   (none: normal)
  *   data-font-size  small | medium | large   (none: browser default)
  *   data-animations off   (also prefers-reduced-motion: reduce)
@@ -22,7 +22,8 @@
   --sidebar-w: 270px;
   --rail-w: 82px;
   --shell-gap: 16px;
-  --panel-max: 780px;
+  --panel-max: 1520px;
+  --panel-col: 780px;
   --radius-pill: 9999px;
   --radius-shell: 32px;
   --radius-sheet: 30px;
@@ -63,6 +64,8 @@
   --rose-ink: #4a0f20;
   --honey: #f2c46b;
   --honey-ink: #3d2a00;
+  --teal: #64c9c6;
+  --teal-ink: #032e2e;
   --orchid: #da98d9;
   --orchid-ink: #3d103e;
 }
@@ -211,6 +214,16 @@
 :root[data-accent='rose'] {
   --acc: #f097ad;
   --accink: #4a0f20;
+}
+
+:root[data-accent='teal'] {
+  --acc: #64c9c6;
+  --accink: #032e2e;
+}
+
+:root[data-accent='orchid'] {
+  --acc: #da98d9;
+  --accink: #3d103e;
 }
 
 :root[data-density='compact'] {

@@ -33,7 +33,7 @@ every mode, density and font size:
 
 | Constant | Custom properties | For |
 |---|---|---|
-| `SIZES` | `--control-h` (44 px), `--control-h-l` (56 px), `--header-h` (76 px), `--header-h-mobile` (60 px), `--sidebar-w` (270 px), `--rail-w` (82 px), `--shell-gap` (16 px), `--panel-max` (780 px) | Controls, the header, the sidebar, the main card |
+| `SIZES` | `--control-h` (44 px), `--control-h-l` (56 px), `--header-h` (76 px), `--header-h-mobile` (60 px), `--sidebar-w` (270 px), `--rail-w` (82 px), `--shell-gap` (16 px), `--panel-max` (1520 px), `--panel-col` (780 px) | Controls, the header, the sidebar, the main card, a settings page in two columns and in one |
 | `RADII` | `--radius-pill`, `--radius-shell` (32 px), `-sheet` (30), `-box` (26), `-pop` (24), `-row` (22), `-field` (18), `-item` (16), `-option` (14), `-tile` (12), `-check` (8), `-plate` (a third of the edge) | Corners, named after what they round |
 | `EASINGS` | `--ease-spring`, `--ease-pop`, `--ease-sheet`, `--ease-layout` | Transitions, together with `--dur` |
 | `LAYERS` | `--z-header` (40), `--z-pop` (60), `--z-sync` (70), `--z-scrim` (90), `--z-sheet` (91), `--z-toast` (95), `--z-dialog` (98), `--z-splash` (150), `--z-tip` (200) | `z-index`, from the bottom up |
@@ -46,11 +46,39 @@ Use a token where a component would write the number:
 `border-radius: var(--radius-box)`, `z-index: var(--z-dialog)`,
 `transition: transform var(--dur) var(--ease-spring)`.
 
+## Colours
+
+`PALETTE` names the colours, the same in light and dark; `tokens.css` sets
+each as `--<name>` with `--<name>-ink` for what stands on it:
+
+| Name | Fill | Ink | Accent | App |
+|---|---|---|---|---|
+| `apricot` | `#f5a06e` | `#3a1b06` | yes (the default) | Hub |
+| `sage` | `#94c48d` | `#13300f` | yes | Calendar |
+| `lavender` | `#b0a2f2` | `#21134d` | yes | Admin |
+| `sky` | `#82bbec` | `#0b2a47` | yes | Contacts |
+| `rose` | `#f097ad` | `#4a0f20` | yes | |
+| `honey` | `#f2c46b` | `#3d2a00` | no | |
+| `teal` | `#64c9c6` | `#032e2e` | yes | Mail |
+| `orchid` | `#da98d9` | `#3d103e` | yes | Account |
+
+An accent (`ACCENTS`, `data-accent="<name>"` on `<html>`) is a colour of the
+palette as `--acc` with its ink as `--accink`. The tones around it are the
+same formulas for every accent, per mode: `--accsoft` (the accent-tinted
+surface), `--deep` (accent text on a surface) and `--toastacc` (on the
+`--ink` pill). Tests keep each of them at 4.5:1 on what it stands on, for
+every accent in both modes.
+
+Every app has one colour, fixed and the same for everyone: `APP_COLORS` maps
+`hub`, `account`, `admin`, `mail`, `calendar` and `contacts` to it. An app
+sets it as its accent and carries it on its logo's plate; no colour is used
+twice.
+
 ## Logos
 
 `APP_ICONS` holds the logos of the hub's entries – Roedy Account on
-`--orchid`, Roedy Admin on `--lavender` –, each as its plate's colour of the
-palette and the shapes of its mark on a 48 × 48 grid, by layer
+`--orchid`, Roedy Admin on `--lavender` –, each as its plate's colour
+(from `APP_COLORS`) and the shapes of its mark on a 48 × 48 grid, by layer
 (`AppIconShape`). `AppIcon` of `@roedy/ui` draws them; the hub's frame, which
 is plain DOM, builds the same from the constant.
 
@@ -74,11 +102,17 @@ needs it, and the snapshot was changed to it:
 - **The light `--deep`** mixes 52 % of the accent, not 55 %: only so Sage
   reaches 4.5:1 on `--accsoft`.
 
+The page's widths follow the snapshot: `--panel-max` is the widest a
+settings page gets (1520 px, its cards in two columns), and `--panel-col`
+(780 px) the width of the page in one column, which the snapshot took over
+from here.
+
 What stays different, and why:
 
-- **English names:** `--apricot`, `--sage`, `--lavender`, `--sky`, `--honey`
-  where the snapshot has `--aprikose`, `--salbei`, `--lavendel`, `--himmel`,
-  `--honig`. The repository is English throughout.
+- **English names only:** `--apricot`, `--sage`, `--lavender`, `--sky`,
+  `--honey`; the snapshot also keeps the older `--aprikose`, `--salbei`,
+  `--lavendel`, `--himmel`, `--honig` as aliases. The repository is English
+  throughout.
 - **`data-mode`, not `data-theme`,** and a third value: `system` follows
   `prefers-color-scheme`.
 - **One `--rowh`,** switched by `data-density`; no `--rowh-kompakt` and
@@ -90,9 +124,11 @@ What stays different, and why:
 - **Colours derived from the accent stay formulas:** `--accsoft`, `--deep`,
   `--toastacc` and `--errsoft` are `color-mix()` over the accent in use. The
   snapshot gives the colours they yield for Apricot.
-- **`--star` and `--okfg`** are tokens here and not in the snapshot: the
-  canvas' boards set `--okfg` themselves, to the same values, and `--star` is
-  the flag of Mail's lists.
+- **The accents have selectors here** (`data-accent`); the snapshot sets
+  Apricot only and names the other colours in its palette.
+- **`--shim` and `--spin`** (the skeleton's and the spinner's animation,
+  off without animations) are tokens here and not in the snapshot, which
+  has `--dur` alone.
 - **No type classes and no `@font-face`:** the snapshot's `.page-title`,
   `.row-label` … describe the type for the canvas; the components of
   `@roedy/ui` set their own, and each app bundles the fonts that

@@ -8,7 +8,7 @@
   cards in two equal columns: each column a stack, so a short card never
   leaves a hole beside a tall one; full-width cards before or after them
   (`settingsStacks`). Below COLS2 px the desktop's page stands in one column
-  up to `--panel-max`: beside the full sidebar, where two columns would be too
+  up to `--panel-col`: beside the full sidebar, where two columns would be too
   narrow for the cards' words – the window decides, so a folded sidebar
   changes nothing here –, and on the narrow desktop (`isNarrow`, without it
   `ui.isNarrow`: a window under NARROW px, the sidebar a rail) with less room
@@ -170,16 +170,16 @@
 <style>
   .page {
     width: 100%;
-    max-width: 1520px;
+    max-width: var(--panel-max);
     margin: 0 auto;
     padding: 40px 48px 120px;
     display: flex;
     flex-direction: column;
   }
 
-  /* One column, up to the panel's width: under COLS2 px … */
+  /* One column, up to a column's width: under COLS2 px … */
   .page.single {
-    max-width: var(--panel-max);
+    max-width: var(--panel-col);
   }
 
   /* … and beside the rail with less room around it */

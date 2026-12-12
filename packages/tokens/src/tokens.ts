@@ -90,16 +90,6 @@ export const MODES = {
   },
 } as const satisfies Record<ModeName, CssVars>;
 
-/** Accent colours; `base` becomes `--acc`, `ink` becomes `--accink`. */
-export const ACCENTS = {
-  apricot: { base: '#f5a06e', ink: '#3a1b06' },
-  sage: { base: '#94c48d', ink: '#13300f' },
-  lavender: { base: '#b0a2f2', ink: '#21134d' },
-  sky: { base: '#82bbec', ink: '#0b2a47' },
-  rose: { base: '#f097ad', ink: '#4a0f20' },
-} as const;
-export type AccentName = keyof typeof ACCENTS;
-
 /**
  * The palette by name, the same in light and dark: `--<name>` is the fill,
  * `--<name>-ink` the text on it (tiles of the settings' cards, avatar colours, the plates of the logos).
@@ -111,9 +101,41 @@ export const PALETTE = {
   sky: ['#82bbec', '#0b2a47'],
   rose: ['#f097ad', '#4a0f20'],
   honey: ['#f2c46b', '#3d2a00'],
+  teal: ['#64c9c6', '#032e2e'],
   orchid: ['#da98d9', '#3d103e'],
 } as const;
 export type PaletteName = keyof typeof PALETTE;
+
+const accent = <Name extends PaletteName>(name: Name) => ({ base: PALETTE[name][0], ink: PALETTE[name][1] });
+
+/**
+ * Accent colours, each a colour of the palette: `base` becomes `--acc`, `ink` becomes `--accink`; the tones a mode
+ * derives from the accent (`derivedAccentVars()`) follow it.
+ */
+export const ACCENTS = {
+  apricot: accent('apricot'),
+  sage: accent('sage'),
+  lavender: accent('lavender'),
+  sky: accent('sky'),
+  rose: accent('rose'),
+  teal: accent('teal'),
+  orchid: accent('orchid'),
+} as const;
+export type AccentName = keyof typeof ACCENTS;
+
+/**
+ * The colour of each app, fixed and the same for everyone: its accent (`data-accent`) and the plate of its logo
+ * (`APP_ICONS`). No colour is used twice.
+ */
+export const APP_COLORS = {
+  hub: 'apricot',
+  account: 'orchid',
+  admin: 'lavender',
+  mail: 'teal',
+  calendar: 'sage',
+  contacts: 'sky',
+} as const satisfies Record<string, AccentName>;
+export type AppColorName = keyof typeof APP_COLORS;
 
 /**
  * A shape of a logo's mark, a path on a 48 × 48 grid, by its layer: `back` is the ink at 55 %, `fill` the full ink,
@@ -128,13 +150,13 @@ export interface AppIconShape {
 
 /**
  * The logos of the hub's entries (canvas "Roedy Hub", 2026-12-11: every product has a logo of its own): a plate in
- * the product's colour of the palette (`plate`, the ink on it for the mark) with a mark in two layers, drawn in the
+ * the product's colour (`plate`, from `APP_COLORS`; the ink on it for the mark) with a mark in two layers, drawn in the
  * order given. `AppIcon` of `@roedy/ui` and the hub's frame draw them.
  */
 export const APP_ICONS = {
   /** Roedy Account, on orchid: a person in front of a card. */
   account: {
-    plate: 'orchid',
+    plate: APP_COLORS.account,
     mark: [
       { layer: 'back', d: 'M19 7h19a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V11a4 4 0 0 1 4-4z' },
       { layer: 'line', d: 'M31 15h6.5M31 21.5h4.5', width: 2.8 },
@@ -148,7 +170,7 @@ export const APP_ICONS = {
   },
   /** Roedy Admin, on lavender: a shield with a tick in front of three tiles. */
   admin: {
-    plate: 'lavender',
+    plate: APP_COLORS.admin,
     mark: [
       { layer: 'back', d: 'M23 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
       { layer: 'back', d: 'M35 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
@@ -241,7 +263,8 @@ export const COLS2 = 1440;
  * action buttons, the header's round button) and the large one of the guest
  * pages, the header on the desktop and every top bar on the phone, the
  * sidebar open and collapsed to a rail, the main card's distance to the
- * window and the sidebar, and the widest a settings page's content gets.
+ * window and the sidebar, the widest a settings page gets (its cards in two
+ * columns) and the widest it gets in one column.
  */
 export const SIZES = {
   '--control-h': '44px',
@@ -251,7 +274,8 @@ export const SIZES = {
   '--sidebar-w': '270px',
   '--rail-w': '82px',
   '--shell-gap': '16px',
-  '--panel-max': '780px',
+  '--panel-max': '1520px',
+  '--panel-col': '780px',
 } as const satisfies CssVars;
 
 /**

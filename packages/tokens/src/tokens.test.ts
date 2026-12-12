@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   ACCENTS,
+  APP_COLORS,
   APP_ICONS,
   COLS2,
   DEFAULT_ACCENT,
@@ -45,6 +46,10 @@ describe("the logos of the hub's entries", () => {
     expect(Object.keys(APP_ICONS)).toEqual(['account', 'admin']);
     expect(APP_ICONS.account.plate).toBe('orchid');
     expect(APP_ICONS.admin.plate).toBe('lavender');
+    // One source: a logo's plate is its app's colour.
+    for (const [app, { plate }] of Object.entries(APP_ICONS)) {
+      expect(plate, app).toBe(APP_COLORS[app as keyof typeof APP_ICONS]);
+    }
     for (const { plate, mark } of Object.values(APP_ICONS)) {
       // The plate is a colour of the palette, which tokens.css carries with its ink.
       const [fill, ink] = PALETTE[plate];
@@ -59,6 +64,49 @@ describe("the logos of the hub's entries", () => {
         expect('width' in shape).toBe(shape.layer === 'line');
       }
     }
+  });
+});
+
+describe('the colours of the apps', () => {
+  it('names the palette and the accents', () => {
+    expect(Object.keys(PALETTE)).toEqual(['apricot', 'sage', 'lavender', 'sky', 'rose', 'honey', 'teal', 'orchid']);
+    expect(Object.keys(ACCENTS)).toEqual(['apricot', 'sage', 'lavender', 'sky', 'rose', 'teal', 'orchid']);
+    expect(PALETTE.teal).toEqual(['#64c9c6', '#032e2e']);
+    expect(PALETTE.orchid).toEqual(['#da98d9', '#3d103e']);
+  });
+
+  it('takes every accent from the palette: its fill and the ink on it', () => {
+    for (const [name, { base, ink }] of Object.entries(ACCENTS)) {
+      expect([base, ink], name).toEqual(PALETTE[name as keyof typeof ACCENTS]);
+    }
+  });
+
+  it('gives every app its own colour, an accent', () => {
+    expect(APP_COLORS).toEqual({
+      hub: 'apricot',
+      account: 'orchid',
+      admin: 'lavender',
+      mail: 'teal',
+      calendar: 'sage',
+      contacts: 'sky',
+    });
+    expect(new Set(Object.values(APP_COLORS)).size).toBe(Object.keys(APP_COLORS).length);
+    for (const [app, colour] of Object.entries(APP_COLORS)) expect(ACCENTS, app).toHaveProperty([colour]);
+    // The hub's colour is the one without an attribute on <html>.
+    expect(APP_COLORS.hub).toBe(DEFAULT_ACCENT);
+  });
+
+  it('writes every colour of the palette and a selector per accent into tokens.css', () => {
+    const css = renderTokensCss();
+    for (const [name, [fill, ink]] of Object.entries(PALETTE)) {
+      expect(css).toContain(`  --${name}: ${fill};\n  --${name}-ink: ${ink};`);
+    }
+    for (const [name, { base, ink }] of Object.entries(ACCENTS)) {
+      expect(css).toContain(`:root[data-accent='${name}'] {\n  --acc: ${base};\n  --accink: ${ink};\n}`);
+    }
+    expect(css).toContain(
+      ' *   data-accent     apricot | sage | lavender | sky | rose | teal | orchid   (none: apricot)',
+    );
   });
 });
 
@@ -186,6 +234,15 @@ describe('layout tokens', () => {
     expect(px(pill)).toBeGreaterThan(px(SIZES['--control-h-l']));
     // A third of the plate's edge: 48 px gives 16, 96 px gives 32.
     expect(plate).toBe('33.333%');
+  });
+
+  it('gives a page two columns up to --panel-max and one up to --panel-col, which fits beside the sidebar', () => {
+    expect(SIZES['--panel-max']).toBe('1520px');
+    expect(SIZES['--panel-col']).toBe('780px');
+    // Two columns are never narrower than one: half the widest page is about a column.
+    expect(px(SIZES['--panel-col'])).toBeGreaterThanOrEqual(px(SIZES['--panel-max']) / 2);
+    // Where the two columns start, the one column still fits beside the full sidebar.
+    expect(px(SIZES['--panel-col'])).toBeLessThan(COLS2 - px(SIZES['--sidebar-w']) - px(SIZES['--shell-gap']));
   });
 
   it('keeps the phone’s bars lower than the desktop header and the rail narrower than the sidebar', () => {
