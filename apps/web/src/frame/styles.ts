@@ -18,6 +18,7 @@ import {
   FONT_SERIF,
   KEYFRAMES,
   MODES,
+  PALETTE,
   derivedAccentVars,
   type ModeName,
 } from '@roedy/tokens';
@@ -31,6 +32,7 @@ const USED = [
   '--fg',
   '--mfg',
   '--hov',
+  '--bd',
   '--danger',
   '--sh1',
   '--sh3',
@@ -53,10 +55,32 @@ export function modeVars(mode: ModeName, used: readonly (keyof (typeof MODES)[Mo
   return vars.map(([name, value]) => `${own(name)}:var(${name},${value});`).join('');
 }
 
+/** The palette's fills (avatar colours), the page's where it sets them: `--_sage:var(--sage,#94c48d)` … */
+const paletteVars = (): string =>
+  Object.entries(PALETTE)
+    .map(([name, [fill]]) => `${own(`--${name}`)}:var(--${name},${fill});`)
+    .join('');
+
+/**
+ * Account's tile on a colour of the palette: its soft tone and the ink on it, mixed as the header's avatar
+ * (`avatarColors` of `@roedy/ui`), as `--_mebg` and `--_mefg`.
+ */
+export function accountVars(name: string, dark: boolean): string {
+  const fill = `var(${own(`--${name}`)})`;
+  const soft = `color-mix(in oklab, ${fill} ${dark ? 22 : 26}%, var(--_surface))`;
+  const ink = dark ? `color-mix(in oklab, ${fill} 80%, white)` : `color-mix(in oklab, ${fill} 52%, #2b1405)`;
+  return `--_mebg:${soft};--_mefg:${ink};`;
+}
+
+const accountColors = (): string =>
+  Object.keys(PALETTE)
+    .map((name) => `.me.c-${name}{${accountVars(name, false)}}.dark .me.c-${name}{${accountVars(name, true)}}`)
+    .join('\n');
+
 export const CSS = `
 :host{display:inline-block;vertical-align:middle;line-height:normal}
 :host([hidden]){display:none}
-.root{${modeVars('light')}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_dur:var(--dur,220ms);--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
+.root{${modeVars('light')}${paletteVars()}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_tilt:var(--logo-tilt,1);--_dur:var(--dur,220ms);--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
 .root.dark{${modeVars('dark')}color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -75,8 +99,9 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 
 .title{font-family:var(--_serif);font-size:18px;line-height:1.3;padding:0 4px 14px}
 .msg{margin:0;padding:6px 4px 16px;font-size:14px;line-height:1.45;color:var(--_mfg)}
-.apps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.sep{height:1px;margin:12px 4px;background:var(--_sunken)}
+.sep + .msg{padding-bottom:4px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sep{height:1.5px;margin:10px 6px;border-radius:2px;background:var(--_bd)}
 
 .app,.row{outline-offset:-2px}
 .app{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:8px;border-radius:20px;padding:14px 4px 12px;transition:background-color var(--_dur)}
@@ -86,6 +111,12 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 .tile{width:44px;height:44px;flex-shrink:0;border-radius:15px;display:grid;place-items:center;background:var(--_surface);box-shadow:var(--_sh1)}
 .tile img{display:block;width:66%;height:66%}
 .offline .tile img{opacity:.5}
+.tile.hub{overflow:hidden;background:none;transform:rotate(calc(var(--_tilt) * -4deg))}
+.tile.hub img,.tile.me img{width:100%;height:100%}
+.tile.me{overflow:hidden;border-radius:50%;background:var(--_mebg,var(--_accsoft));color:var(--_mefg,var(--_deep));font-size:15px;font-weight:800}
+.tile.me img{object-fit:cover}
+.tile.glyph{font-size:22px;color:var(--_fg)}
+${accountColors()}
 .text{min-width:0;max-width:100%;display:flex;flex-direction:column;align-items:center;gap:2px}
 .name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:700}
 .badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:var(--_danger)}

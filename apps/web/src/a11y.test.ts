@@ -17,6 +17,7 @@ import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { violations } from '@roedy/ui/testing';
@@ -27,6 +28,7 @@ import { stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 import ConfirmEmail from './routes/confirm-email/+page.svelte';
 import Invite from './routes/invite/[token]/+page.svelte';
 import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
+import { homeApp } from '#lib/test/apps.ts';
 import Layout from './routes/+layout.svelte';
 import Home from './routes/+page.svelte';
 import Setup from './routes/setup/+page.svelte';
@@ -65,6 +67,7 @@ afterEach(() => {
   localStorage.clear();
   prefs.reset();
   ui.reset();
+  myApps.reset();
   // What the requests of a case showed about the connection does not carry over to the next.
   network.epoch++;
   network.reached = new Map();
@@ -469,6 +472,17 @@ const SHELL: Case[] = [
     'shell: account menu open (desktop)',
     () => shell('/admin/users', { then: () => (ui.menu = 'account'), sees: '[role="group"] .manage' }),
   ],
+  [
+    'shell: apps menu open with the hub’s entries (desktop)',
+    () =>
+      shell('/settings/profile', {
+        then: () => {
+          myApps.set([homeApp()]);
+          ui.menu = 'apps';
+        },
+        sees: '[role="menu"] .sep',
+      }),
+  ],
   ['shell: confirmation (desktop)', () => shell('/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
   ['shell: access denied (desktop)', () => shell('/admin/users', { role: 'user', sees: 'main .error' })],
   [
@@ -499,11 +513,8 @@ const SHELL: Case[] = [
           accountOpen: false,
           userName: 'Alex Example',
           initials: 'AE',
-          showAdmin: true,
-          adminOn: false,
-          settingsOn: false,
+          accountHref: '/settings/profile',
           adminHref: '/admin/users',
-          settingsHref: '/settings/profile',
         }) as RenderResult<never>,
       );
     },
