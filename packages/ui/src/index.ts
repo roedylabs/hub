@@ -7,6 +7,7 @@
 
 // Components
 export { default as AccountMenu } from './components/AccountMenu.svelte';
+export { default as AppIcon } from './components/AppIcon.svelte';
 export { default as AppsMenu } from './components/AppsMenu.svelte';
 export { default as ColorEditor } from './components/ColorEditor.svelte';
 export { default as CommandPalette } from './components/CommandPalette.svelte';

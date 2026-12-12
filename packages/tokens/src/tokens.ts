@@ -102,7 +102,7 @@ export type AccentName = keyof typeof ACCENTS;
 
 /**
  * The palette by name, the same in light and dark: `--<name>` is the fill,
- * `--<name>-ink` the text on it (tiles of the settings' cards, avatar colours).
+ * `--<name>-ink` the text on it (tiles of the settings' cards, avatar colours, the plates of the logos).
  */
 export const PALETTE = {
   apricot: ['#f5a06e', '#3a1b06'],
@@ -111,8 +111,57 @@ export const PALETTE = {
   sky: ['#82bbec', '#0b2a47'],
   rose: ['#f097ad', '#4a0f20'],
   honey: ['#f2c46b', '#3d2a00'],
+  orchid: ['#da98d9', '#3d103e'],
 } as const;
 export type PaletteName = keyof typeof PALETTE;
+
+/**
+ * A shape of a logo's mark, a path on a 48 × 48 grid, by its layer: `back` is the ink at 55 %, `fill` the full ink,
+ * `front` the full ink with a rim in the plate's colour that sets it off from what lies behind it, `outline` that
+ * rim alone (3 wide), `line` a stroke in the plate's colour with round ends, `width` wide.
+ */
+export interface AppIconShape {
+  layer: 'back' | 'fill' | 'front' | 'outline' | 'line';
+  d: string;
+  width?: number;
+}
+
+/**
+ * The logos of the hub's entries (canvas "Roedy Hub", 2026-12-11: every product has a logo of its own): a plate in
+ * the product's colour of the palette (`plate`, the ink on it for the mark) with a mark in two layers, drawn in the
+ * order given. `AppIcon` of `@roedy/ui` and the hub's frame draw them.
+ */
+export const APP_ICONS = {
+  /** Roedy Account, on orchid: a person in front of a card. */
+  account: {
+    plate: 'orchid',
+    mark: [
+      { layer: 'back', d: 'M19 7h19a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V11a4 4 0 0 1 4-4z' },
+      { layer: 'line', d: 'M31 15h6.5M31 21.5h4.5', width: 2.8 },
+      {
+        layer: 'outline',
+        d: 'M7 41c0-7.5 5.4-12 12-12s12 4.5 12 12M19 12.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z',
+      },
+      { layer: 'fill', d: 'M7 41c0-7.5 5.4-12 12-12s12 4.5 12 12z' },
+      { layer: 'fill', d: 'M19 12.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z' },
+    ],
+  },
+  /** Roedy Admin, on lavender: a shield with a tick in front of three tiles. */
+  admin: {
+    plate: 'lavender',
+    mark: [
+      { layer: 'back', d: 'M23 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
+      { layer: 'back', d: 'M35 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
+      { layer: 'back', d: 'M35 18h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3z' },
+      {
+        layer: 'front',
+        d: 'M19 14.5l10.2 3.6a2.6 2.6 0 0 1 1.8 2.5v6.6c0 6.6-4.6 11.2-12 13.8-7.4-2.6-12-7.2-12-13.8v-6.6a2.6 2.6 0 0 1 1.8-2.5z',
+      },
+      { layer: 'line', d: 'M13.6 27.6l3.9 3.9 7-8', width: 3 },
+    ],
+  },
+} as const satisfies Record<string, { plate: PaletteName; mark: readonly AppIconShape[] }>;
+export type AppIconName = keyof typeof APP_ICONS;
 
 /** Default when neither the user nor the branding sets an accent colour. */
 export const DEFAULT_ACCENT: AccentName = 'apricot';

@@ -379,19 +379,22 @@ async function shell(
   opts: {
     role?: 'admin' | 'user';
     phone?: boolean;
+    german?: boolean;
     then?: () => unknown;
     sees?: string;
     routes?: Parameters<typeof mockApi>[0];
   } = {},
 ) {
   const mode = document.documentElement.dataset.mode;
+  const lang = opts.german ? 'de' : 'en';
   setPhone(opts.phone ?? false);
+  prefs.set({ lang });
   page.url = new URL(`http://localhost${path}`);
   const user = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role: opts.role ?? 'admin' });
   mockApi({
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: user }],
-    'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode, accent: null } } }],
+    'GET settings': [{ body: { version: 1, settings: { lang, mode, accent: null } } }],
     ...opts.routes,
   });
   const view = render(Layout, { children: pageHead }) as RenderResult<never>;
@@ -422,6 +425,12 @@ const mainAction = () =>
   (ui.pageAction = () => ({ label: 'Invite', icon: 'ti-user-plus', id: 'ad-invite', onclick: () => {} }));
 
 const UPDATES = { 'GET admin/updates': [{ body: { available: 2 } }] };
+
+/** The header's apps menu, open: the hub's entries, a line, an app. */
+const appsMenu = () => {
+  myApps.set([homeApp()]);
+  ui.menu = 'apps';
+};
 
 const SHELL: Case[] = [
   ['shell: page (desktop)', () => shell('/settings/profile')],
@@ -476,12 +485,30 @@ const SHELL: Case[] = [
     'shell: apps menu open with the hub’s entries (desktop)',
     () =>
       shell('/settings/profile', {
-        then: () => {
-          myApps.set([homeApp()]);
-          ui.menu = 'apps';
-        },
-        sees: '[role="menu"] .sep',
+        then: appsMenu,
+        sees: '[role="menu"] [aria-current="page"] [data-app="account"]',
       }),
+  ],
+  [
+    'shell: apps menu open in the administration, Admin tilted (desktop)',
+    () => shell('/admin/users', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="admin"]' }),
+  ],
+  [
+    'shell: apps menu open in the administration (desktop, German)',
+    () => shell('/admin/users', { german: true, then: appsMenu, sees: '[role="menu"] .sep' }),
+  ],
+  [
+    'shell: apps menu open for a user, without Admin (desktop)',
+    () => shell('/settings/profile', { role: 'user', then: appsMenu, sees: '[role="menu"] .sep' }),
+  ],
+  [
+    'shell: home page with "Roedy Hub" and the apps menu, Hub tilted (desktop)',
+    () => shell('/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] .hub-tile' }),
+  ],
+  ['shell: home page with "Roedy Hub" (mobile)', () => shell('/', { phone: true, sees: 'header.mobile .brand' })],
+  [
+    'shell: home page with "Roedy Hub" (mobile, German)',
+    () => shell('/', { phone: true, german: true, sees: 'header.mobile .brand' }),
   ],
   ['shell: confirmation (desktop)', () => shell('/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
   ['shell: access denied (desktop)', () => shell('/admin/users', { role: 'user', sees: 'main .error' })],

@@ -351,7 +351,7 @@ describe('shell of settings and administration (desktop)', () => {
     // The entry that is open: Administration's plate in place of the brand, and neither shield nor gear in the
     // toolbar – administrators reach it through the menus, and the hub has no settings of its own.
     expect(within(header).getByRole('link', { name: 'Roedy Admin' })).toHaveAttribute('href', '/admin/users');
-    expect(within(header).queryByRole('button', { name: 'Example Org' })).toBeNull();
+    expect(within(header).queryByRole('button', { name: 'Roedy Hub' })).toBeNull();
     expect(within(header).queryByRole('link', { name: 'Administration' })).toBeNull();
     expect(within(header).queryByRole('link', { name: 'Settings' })).toBeNull();
     await vi.waitFor(() => expect(document.title).toBe('Users · Administration · Example Org'));
@@ -417,8 +417,9 @@ describe('shell of settings and administration (desktop)', () => {
     // Account's plate in place of the hub's brand leads to Profile (there is no overview), the account menu's row to
     // the administration.
     const header = view.getByRole('banner');
-    expect(within(header).queryByRole('button', { name: 'Example Org' })).toBeNull();
+    expect(within(header).queryByRole('button', { name: 'Roedy Hub' })).toBeNull();
     const plate = within(header).getByRole('link', { name: 'Roedy Account' });
+    expect(plate.querySelector('.app-icon')).toHaveAttribute('data-app', 'account');
     expect(plate).toHaveAttribute('href', '/settings/profile');
     await fireEvent.click(plate);
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/profile');
@@ -444,12 +445,12 @@ describe('shell of settings and administration (desktop)', () => {
     expect(await denied.view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
     const banner = denied.view.getByRole('banner');
     expect(within(banner).queryByRole('link', { name: /^Roedy / })).toBeNull();
-    await fireEvent.click(within(banner).getByRole('button', { name: 'Example Org' }));
+    await fireEvent.click(within(banner).getByRole('button', { name: 'Roedy Hub' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
-    // None of the hub's entries is open: the apps menu marks none, and its Roedy Hub leads home too.
+    // None of the hub's entries is open: the apps menu marks none, and its Hub leads home too.
     nav.goto.mockClear();
     await fireEvent.click(within(banner).getByRole('button', { name: 'Apps' }));
-    const hub = await denied.view.findByRole('menuitem', { name: 'Example Org' });
+    const hub = await denied.view.findByRole('menuitem', { name: 'Hub' });
     expect(denied.view.getByRole('menu').querySelector('[aria-current]')).toBeNull();
     await fireEvent.click(hub);
     expect(nav.goto).toHaveBeenLastCalledWith('/');
@@ -508,7 +509,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(panel.querySelector('.deck, .brand')).toBeNull();
     await vi.waitFor(() => expect(document.title).toBe('Access denied – Example Org'));
     // The header keeps the brand, which leads home.
-    await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Example Org' }));
+    await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
     // No way on to the first page either.
     nav.goto.mockClear();
@@ -543,8 +544,10 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.getByRole('main')).toHaveTextContent('Page content');
     expect(view.queryByRole('navigation')).toBeNull();
-    // A user: the brand, no gear (the hub has no settings of its own), no administration.
-    expect(view.getByRole('button', { name: 'Example Org' })).toBeInTheDocument();
+    // A user: the brand – the hub's logo and "Roedy Hub", not the organization's name (that is the guest pages') –,
+    // no gear (the hub has no settings of its own), no administration.
+    expect(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' })).toBeInTheDocument();
+    expect(within(view.getByRole('banner')).queryByText('Example Org')).toBeNull();
     expect(view.queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(view.queryByRole('link', { name: 'Administration' })).toBeNull();
     // The account menu with "Sign out" opens from the avatar.
@@ -1304,9 +1307,12 @@ describe('header of the home page', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Apps' }));
     await vi.waitFor(() => expect(view.getAllByRole('menuitem')).toHaveLength(3));
     const items = view.getAllByRole('menuitem');
-    // A user: Roedy Hub (the open entry) and Account, no Administration.
-    expect(items.map((i) => i.querySelector('.name')?.textContent?.trim())).toEqual(['Example Org', 'Account', 'Mail']);
+    // A user: Hub (the open entry) and Account by their short names, no Admin.
+    expect(items.map((i) => i.querySelector('.name')?.textContent?.trim())).toEqual(['Hub', 'Account', 'Mail']);
     expect(items[0]).toHaveAttribute('aria-current', 'page');
+    // Account's logo in the shape of every tile, not the user's initials.
+    expect(items[1]!.querySelector('.tile .app-icon')).toHaveAttribute('data-app', 'account');
+    expect(items[1]!.querySelector('.tile')).not.toHaveTextContent('AE');
     expect(items[1]).toHaveAttribute('href', '/settings/profile');
     expect(view.getByRole('menu').querySelectorAll('[role="separator"]')).toHaveLength(1);
     await fireEvent.keyDown(items[0]!, { key: 'Escape' });
@@ -1321,7 +1327,7 @@ describe('header of the home page', () => {
     await vi.waitFor(() => expect(view.getAllByRole('menuitem')).toHaveLength(6));
     const items = view.getAllByRole('menuitem');
     expect(items.map((i) => i.querySelector('.name')?.textContent?.trim())).toEqual([
-      'Example Org',
+      'Hub',
       'Account',
       'Mail',
       'Mail',

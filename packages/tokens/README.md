@@ -46,6 +46,14 @@ Use a token where a component would write the number:
 `border-radius: var(--radius-box)`, `z-index: var(--z-dialog)`,
 `transition: transform var(--dur) var(--ease-spring)`.
 
+## Logos
+
+`APP_ICONS` holds the logos of the hub's entries – Roedy Account on
+`--orchid`, Roedy Admin on `--lavender` –, each as its plate's colour of the
+palette and the shapes of its mark on a 48 × 48 grid, by layer
+(`AppIconShape`). `AppIcon` of `@roedy/ui` draws them; the hub's frame, which
+is plain DOM, builds the same from the constant.
+
 ## The design canvas' snapshot
 
 The design canvas "Roedy Hub" carries a snapshot of the design system

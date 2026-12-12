@@ -1,11 +1,12 @@
 <!--
   The apps menu of the header (desktop), the same in every Roedy app (decided
-  on 2026-12-09): "Apps" over the hub's entries – Roedy Hub (its logo, to the
-  home page), Account (the user's picture or initials, round, as on the
-  avatar) and, for administrators, Administration (the shield) –, a line, then
-  the apps the user can open – of an app with entries its entries in its place
-  – each with its icon on a neutral plate and its name; an offline app is
-  pale. Three columns. The entry that is open is marked (`aria-current="page"`)
+  on 2026-12-09): "Apps" over the hub's entries – Hub (the hub's logo, to the
+  home page), Account and, for administrators, Admin (their logos, `AppIcon`;
+  since 2026-12-11), each by its short name without "Roedy", the same in every
+  language –, a line, then the apps the user can open – of an app with entries
+  its entries in its place – each with its icon on a neutral plate and its
+  name; an offline app is pale. Three columns. The entry that is open is
+  marked (`aria-current="page"`), it alone is tilted (2026-12-10),
   and only closes the menu, the focus back on its button (`dismiss`); the
   others run their navigation (`goHome`, `openAccount`, `openAdmin`; without
   one the browser follows the link), an app opens its address in this tab.
@@ -22,7 +23,7 @@
 -->
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
-  import Icon from './Icon.svelte';
+  import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
   import { texts } from '../i18n.ts';
   import type { LogoValues } from '../logo.ts';
@@ -30,13 +31,14 @@
   import { plainClick } from '../links.ts';
 
   const t = texts({
-    en: { title: 'Apps', offline: 'Offline', account: 'Account', admin: 'Administration' },
-    de: { title: 'Apps', offline: 'Offline', account: 'Konto', admin: 'Administration' },
+    // The entries' names are names: Hub, Account and Admin in German too.
+    en: { title: 'Apps', offline: 'Offline', hub: 'Hub', account: 'Account', admin: 'Admin' },
+    de: { title: 'Apps', offline: 'Offline', hub: 'Hub', account: 'Account', admin: 'Admin' },
   });
 
   interface Props {
     id: string;
-    appName: string;
+    /** The hub's logo, on Hub's tile. */
     logo: LogoValues;
     apps: AppsMenuItem[];
     /** The hub's entry that is open: marked, and it only closes the menu; `null` where none of them is. */
@@ -49,11 +51,6 @@
     /** Administration: its first page; `null` without administrator rights. */
     adminHref: string | null;
     openAdmin?: (() => void) | undefined;
-    /** Account's plate: the user's picture, or the initials on the avatar's soft colour (`avatarColors`). */
-    initials: string;
-    avatarPhoto?: string | null | undefined;
-    avatarSoft?: string | undefined;
-    avatarSoftFg?: string | undefined;
     close: () => void;
     /** Closes the menu and puts the focus back on its button: the open entry leads nowhere, the focus would be lost. */
     dismiss: () => void;
@@ -67,7 +64,7 @@
   /** The hub's entries in their order, with where they lead and their navigation. */
   const hub = $derived(
     [
-      { key: 'home' as const, name: props.appName, href: props.homeHref, open: props.goHome },
+      { key: 'home' as const, name: t.hub(), href: props.homeHref, open: props.goHome },
       { key: 'account' as const, name: t.account(), href: props.accountHref, open: props.openAccount },
       ...(props.adminHref
         ? [{ key: 'admin' as const, name: t.admin(), href: props.adminHref, open: props.openAdmin }]
@@ -155,17 +152,8 @@
         >
           {#if entry.key === 'home'}
             <span class="tile hub-tile" aria-hidden="true"><Logo logo={props.logo} /></span>
-          {:else if entry.key === 'account'}
-            <span
-              class="tile me"
-              aria-hidden="true"
-              style:background={props.avatarSoft}
-              style:color={props.avatarSoftFg}
-            >
-              {#if props.avatarPhoto}<img src={props.avatarPhoto} alt="" />{:else}{props.initials}{/if}
-            </span>
           {:else}
-            <span class="tile admin" aria-hidden="true"><Icon name="ti-shield" /></span>
+            <span class="tile entry-tile" aria-hidden="true"><AppIcon app={entry.key} /></span>
           {/if}
           <span class="name">{entry.name}</span>
         </a>
@@ -290,27 +278,25 @@
     height: 100%;
   }
 
+  /* Hub: the hub's logo on its plate, with the plate's edge as the entries' logos have it */
   .hub-tile {
     background: var(--logo-bg, var(--acc));
     color: var(--logo-ink, var(--accink));
+    box-shadow: var(--sh-edge), var(--sh1);
+  }
+
+  /* Account and Admin: the logo is the tile (`AppIcon`) */
+  .entry-tile {
+    background: none;
+  }
+
+  /* Only the open entry is tilted, as its plate in the header; the hub's logo as the organization's allows */
+  [aria-current='page'] .tile {
+    transform: rotate(-4deg);
+  }
+
+  [aria-current='page'] .hub-tile {
     transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
-  }
-
-  /* Account: round, as the avatar */
-  .tile.me {
-    border-radius: 50%;
-    background: var(--accsoft);
-    color: var(--deep);
-    font-size: 15px;
-    font-weight: 800;
-  }
-
-  .tile.me img {
-    object-fit: cover;
-  }
-
-  .tile.admin {
-    font-size: 22px;
   }
 
   .offline .tile {

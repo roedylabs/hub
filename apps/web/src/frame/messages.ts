@@ -45,6 +45,7 @@ import {
   switcher_empty as enEmpty,
   switcher_failed as enFailed,
   switcher_home as enHome,
+  switcher_hub as enHub,
   switcher_loading as enLoading,
   switcher_offline as enOffline,
   switcher_retry as enRetry,
@@ -94,6 +95,7 @@ import {
   switcher_empty as deEmpty,
   switcher_failed as deFailed,
   switcher_home as deHome,
+  switcher_hub as deHub,
   switcher_loading as deLoading,
   switcher_offline as deOffline,
   switcher_retry as deRetry,
@@ -110,6 +112,8 @@ export interface Messages {
   empty: string;
   failed: string;
   home: string;
+  /** Hub's tile: the home page by its short name, the same in every language. */
+  hub: string;
   loading: string;
   offline: string;
   retry: string;
@@ -263,6 +267,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     empty: enEmpty,
     failed: enFailed,
     home: enHome,
+    hub: enHub,
     loading: enLoading,
     offline: enOffline,
     retry: enRetry,
@@ -276,6 +281,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     empty: deEmpty,
     failed: deFailed,
     home: deHome,
+    hub: deHub,
     loading: deLoading,
     offline: deOffline,
     retry: deRetry,
