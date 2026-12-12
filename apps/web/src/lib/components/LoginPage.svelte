@@ -13,7 +13,7 @@
   the password (`SignInSetup`, on the setup's frame). After it the step stays busy until
   `next` (`#lib/next.ts`) shows; with `reauth=1` it starts at the password of
   the signed-in account and keeps the session (docs/app-contract.md ›
-  Signing in and out).
+  Signing in and out); "Cancel" there leads back to `next`.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/LoginPage.svelte`)
   with `next` and `reauth`, without the branding's own sign-in texts.
@@ -161,7 +161,13 @@
 {#if flow.view === 'email'}
   <SignInEmail {flow} {targets} hidden={net.open} />
 {:else if flow.view === 'login'}
-  <SignInPassword {flow} {targets} reauth={reauth && session.authed} hidden={net.open} />
+  <SignInPassword
+    {flow}
+    {targets}
+    reauth={reauth && session.authed}
+    oncancel={() => leaveTo(nextOf(page.url))}
+    hidden={net.open}
+  />
 {:else if flow.view === 'otp'}
   <SignInCode {flow} {targets} kind="otp" hidden={net.open} />
 {:else if flow.view === 'backup'}

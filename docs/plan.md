@@ -216,7 +216,10 @@ of `totp_required`), checked against that app only (`code_app` of
 with a tilted card behind it, language and theme in the card; plain messages
 with the attempts left (`remaining` of `auth/login`, `auth/totp`,
 `auth/recovery`), no "Hello" screen – the step stays busy until the target
-page shows; `reauth=1` starts at the password). A suspended account is told
+page shows; `reauth=1` starts at the password of the signed-in account,
+which cannot be changed there, with "Cancel" back to `next`; under the card
+the organization's help, legal notice, privacy policy and terms of use, those
+set). A suspended account is told
 so once its password or passkey was right ("Your account is suspended. Please
 contact ‹support›.", the organization's support address or else "your
 administrator"; 422 `account_suspended`, before any code is asked for) –
@@ -1585,10 +1588,10 @@ Setup, Sign-in, Password reset, Invitation, Home, Account – "Settings" until
 2026-12-09 –, Administration and Error pages; state of 2026-12-07) is the
 target, the repository after milestone 13 the starting point. Where the two
 differ, the canvas wins; what the canvas leaves open is in § 10.3. Milestones
-14–21 (§ 10.4) close the gap: 38 items (14.5 and milestone 21 with its first
+14–21 (§ 10.4) close the gap: 39 items (14.5 and milestone 21 with its first
 two added on 2026-12-09, 14.6 on 2026-12-10, 16.1 struck the same day, 17.5
-split off 17.4 the same day, 21.3 added on 2026-12-12), each one session with
-one PR.
+split off 17.4 and 17.6 off 17.3 the same day, 21.3 added on 2026-12-12), each
+one session with one PR.
 
 ### 10.1 How an item is worked on
 
@@ -1641,8 +1644,8 @@ one PR.
 | Canvas page (boards) | Repository | Items |
 |---|---|---|
 | Setup (`einrichtung-1` … `-6`) | Built from the canvas, every state of its boards (17.4). | 17.4 |
-| Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas, the state "Account suspended" included (17.1). Open: every other state against its board. | 17.3 |
-| Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). | 14.4, 17.3 |
+| Sign-in (`Main`, `anmelden-erneut`, `-code`, `-backup`, `-pflicht-1`, `-pflicht-2`) | Built from the canvas, every state of its boards (17.3), the state "Account suspended" included (17.1). | 17.3 |
+| Password reset (`passwort-vergessen`, `-link-gesendet`, `-neu`, `-geaendert`, `-link-ungueltig`) | Built from the canvas. Missing: the state "Without system email" (nothing tells a signed-out browser whether system mail is set up). Open: every other state against its board. | 14.4, 17.6 |
 | Invitation (`einladung-1` … `-6`, `-abgelaufen`, `-ladefehler`) | Built from the canvas, multi-factor authentication only where the organization requires it ("Set up later") included (17.2). Missing: the answer "Without system email". | 14.4, 17.5 |
 | Home (`startseite`) | Built from the canvas; every text is there. The sections the canvas keeps switched off are not built. | 19.1 |
 | Account (`konto-profil`, `-sicherheit`, `-benachrichtigungen`, `-protokoll`, `-darstellung`, `-sprache`, `-allgemein`, `-email-bestaetigen`) | The frame, Profile, Security, Notifications, Log and Confirm email are built from the canvas; `/settings` leads to Profile on the desktop (the canvas' Overview, `konto-uebersicht`, is gone since 2026-12-10). Missing: Appearance, Language & region and General are the old pages inside the new frame; access tokens and the download of the own data exist nowhere (no server part either); the states "Without system email" of Profile and Notifications; page tests of the Log. | 14.2–14.4, 16 |
@@ -1655,9 +1658,10 @@ are files in `scripts/a11y/scenarios`; those of the guest and error pages
 (setup, sign-in, password reset, invitation, the error pages, offline) are
 defined in `scripts/a11y/audit.mjs` itself and cover the main states, the
 error pages every state in English and German (18.1) and the setup every
-state of its boards (17.4). Items 17.3, 17.5 and 18.2 extend these to every
-state of their boards – or move them into `scenarios` – instead of writing a
-second set.
+state of its boards (17.4); the sign-in's cover every state of its boards
+too (17.3), those added for it in `scenarios/sign-in.mjs`. Items 17.5, 17.6
+and 18.2 extend these to every state of their boards – or move them into
+`scenarios` – instead of writing a second set.
 
 ### 10.3 Open questions
 
@@ -1701,6 +1705,11 @@ points of security in what the canvas does draw (21–23) were decided on
 | 31 | Users: the canvas draws the invitation result as "created" (without system mail) or as "couldn't be sent", never both; a result joins both kinds when system mail was set up or removed between two invitations while the first result was still open. | **Answered on 2026-12-10:** as proposed – the title names each kind with its count, as the title of a partial success does: "1 invitation created, 1 couldn't be sent", sent ones first ("1 invitation sent, 2 created, 1 couldn't be sent"); the warning's icon and text stay, which hold for both kinds. The board draws neither a partial nor a joined result and stays as it is. (The proposal was: the counts apart; the other way counted all of them as "couldn't be sent".) | 15.4 |
 | 32 | Recovery codes (`einrichtung-5`): Copy and Download are pills of 40 px, drawn without a larger hit area; the app gives them 44 px, as every other control. | **Answered on 2026-12-10:** as proposed – the app keeps the 44 px, and the board draws them now (`t-hit-2`). (The proposal was: keep 44 px.) | 17.4 |
 | 33 | Review (`einrichtung-6`, `einladung-6`): under the summary a note on what comes next ("Next, add your apps. …", the invitation's "Then you're in. …"), shown at the roomy levels only – on most phones not at all. | **Decided on 2026-12-10:** the note goes, in the setup and in the invitation, on the desktop and the phone, on the boards and in the app; a server error shows right under the summary. (The question came from the review of the board: "not on the phone either".) | 17.4 |
+| 34 | Sign-in, code steps (`anmelden-code`, `anmelden-backup`, "Invalid code"): the boards kept the rejected code in the red boxes (000000, AAAA-AAAA); the app clears the field, as the setup's step for the app does on its boards (`einrichtung-4`, `anmelden-pflicht-1`) and as "Code already used" does on the same board. | **Answered on 2026-12-10:** as proposed – a rejected code clears the boxes (empty red boxes, the focus in the first, ready for the next code); the two boards draw it now. (The proposal was: clear, as the app; the other ways kept the code as drawn, or kept only the recovery code.) | 17.3 |
+| 35 | Sign-in, required setup (`anmelden-pflicht-1`, `-2`), "No connection": the two boards carried the invitation's sentence ("You can carry on as soon as you're back online."), the sign-in's other boards and the app say "Sign-in continues as soon as you're back online." | **Answered on 2026-12-10:** as proposed – the sign-in's sentence on both steps, one sentence for the whole sign-in; the two boards say it now. (The proposal was: the sign-in's sentence, as the app; the other way was the invitation's as drawn.) | 17.3 |
+| 36 | Sign-in, required setup (`anmelden-pflicht-2`): Copy and Download drawn as pills of 40 px without the 44 px hit area that `einrichtung-5` got with question 32; the step is the same component in the app. | **Answered on 2026-12-10:** as proposed – 44 px here too, and the board draws them now (`t-hit-2`). (The proposal was: as question 32; the other way was 40 px for the sign-in alone.) | 17.3 |
+| 37 | Sign-in, code step with several apps (`anmelden-code`, "Two apps"): the menu's button was named by its label and the app ("Authenticator app Pixel 10 Pro"), but it also shows when the app was last used – the visible text was not part of the name (WCAG 2.5.3, found by the Chromium audit), on the board and in the app. | **Answered on 2026-12-11:** as proposed – the name holds everything the button shows ("Authenticator app Pixel 10 Pro Last used yesterday"); the board follows. Nothing looks different. (The proposal was: the second line in the name; the other way kept the name and excepted the rule in the audit.) | 17.3 |
+| 38 | Sign-in, fresh sign-in (`anmelden-erneut`): the board draws "Fresh sign-in" and "Server error" as two states, not together. When the hub accepted the password or passkey and only the account did not load, "Something went wrong" shows and `auth_time` is already new: does "Cancel" stay there (found by the review of 17.3)? | **Answered on 2026-12-12:** as proposed – "Cancel" stays and leads back to `next`; the person has confirmed and is not held on a page whose only way on just failed. `docs/app-contract.md` § 5.2 says that only `auth_time` tells whether the sign-in was confirmed. Nothing to draw. (The proposal was: it stays; the other way hid "Cancel" in that state.) | 17.3 |
 
 Two things the canvas does decide reverse earlier decisions and are named in
 their items: a suspended account is told so after the right password (17.1),
@@ -2642,10 +2651,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        account is really one without an app (no reset of its second factor
        first); the way with the app stays with the server's and the page's
        tests. `docs/app-contract.md` is not affected.
-    3. [ ] **Sign-in and password reset, state by state** – `Main` (Normal,
-       Empty, Invalid email, Passkey autofill, Waiting for passkey, Passkey
-       not recognized, Passkey failed, No passkey support, Maintenance,
-       Account suspended),
+    3. [x] **Sign-in, state by state** – `Main` (Normal, Empty, Invalid
+       email, Passkey autofill, Waiting for passkey, Passkey not recognized,
+       Passkey failed, No passkey support, Maintenance, Account suspended),
        `anmelden-erneut` (Normal, Wrong password, Signing in, Too many
        attempts, Server error, Caps Lock, Fresh sign-in, Sign-in expired,
        Maintenance, Account suspended, Waiting for passkey, Passkey not
@@ -2655,16 +2663,62 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        attempts, Server error), `anmelden-pflicht-1` (Normal, Checking,
        Invalid code, Too many incorrect codes, Server error, Loading key,
        Key failed, Key locked, Name missing, Invalid name, Name at limit),
-       `anmelden-pflicht-2` (Normal, Not confirmed), `passwort-vergessen`
-       (Normal, Invalid email, Sending, Server error, Locked, Without system
-       email, Signed in), `passwort-link-gesendet` (Normal, Can resend, Sent
-       again, Resend locked, Resend error, Signed in), `passwort-neu`
-       (Normal, Caps Lock, Mismatch, Saving, Server error, Locked),
-       `passwort-geaendert`, `passwort-link-ungueltig`. What differs is
-       fixed (known: "Please check the email address."), every state
-       without a test gets one, and the sign-in's and the password reset's
-       scenarios in `scripts/a11y/audit.mjs` grow to every state.
-       *Files:* up to 25. *Needs:* 14.4, 17.1.
+       `anmelden-pflicht-2` (Normal, Not confirmed), and "No connection".
+       What differs is fixed, every state without a test gets one, and the
+       sign-in's scenarios in `scripts/a11y/audit.mjs` grow to every state.
+       (The password reset was split off as 17.6 on 2026-12-10.)
+       *Files:* up to 25. *Needs:* 17.1.
+       Done: every state compared with its board, on the desktop (Desktop,
+       Notebook and Auto of the device tweak) and the phone, light and dark,
+       English and German, with the organization's links, the branding and
+       the banner. Fixed in the sign-in's frame (`AuthFrame` with `compact`,
+       so for the password reset, the invitation's pages beside its steps
+       and "Confirm email" too, whose boards draw it as well): the
+       organization's links under
+       the card – help, legal notice, privacy policy and terms of use, those
+       set, each in a new tab, on the phone between the panel and the bottom
+       bar; without a link there is no footer. Fixed on the password step: a
+       fresh sign-in (`reauth=1`) keeps its account – no "Change" – and
+       "Back" is "Cancel" there, on the desktop and in the phone's top bar,
+       leading back to `next` (`docs/app-contract.md` § 5.2 says so, and
+       that only `auth_time` tells whether the sign-in was confirmed); like
+       "Back" it waits while a request runs or the passkey is asked. Fixed
+       in the required setup: the overview's first step is "Sign-in", not
+       "Password". Asked on 2026-12-10 and 2026-12-11 (§ 10.3, 34–37; 38 on
+       2026-12-12, after the review: "Cancel" stays once the hub accepted the
+       fresh sign-in and only the account did not load): a
+       rejected code clears the boxes on both code steps, the required setup
+       says the sign-in's "No connection" sentence, and Copy and Download
+       keep their 44 px hit area there – in these three the app stayed as it
+       was; the menu of several authenticator apps is named with everything
+       its button shows, the line on the last use too (WCAG 2.5.3, found by
+       the new Chromium scenarios), in the app and on the board. The boards
+       `anmelden-code`, `anmelden-backup`, `anmelden-pflicht-1` and `-2`
+       follow (canvas version `1796944562-9b8a`). The texts match the
+       boards; the wording named before ("Please check the email address.")
+       is gone from both. Not drawn and kept: the passkey's button greyed
+       while another request runs or a lock counts down, its lock's sentence
+       (429) and "Something went wrong" under it; "Signing in …" on the
+       required setup's "Continue" until the page shows, and a session that
+       did not load tried again there; the eye locked with the field; "too
+       long" under the password; the code step of a fresh sign-in, with
+       "Back" to its password. The banner is the layout's notice bar above
+       the page, as before. Tests: the page's for the links (those set, new
+       tabs, German, the phone's place, none), for "Cancel" without "Change"
+       on the desktop and the phone, and the overview's first step;
+       `a11y.test.ts` for every state above (74 cases, light and dark, the
+       steps on the phone and in German too); the Chromium scenarios of the
+       sign-in cover every state (70: the 17 of `audit.mjs` and 53 in
+       `scenarios/sign-in.mjs` – the email step empty, with every link and
+       without one, the passkey in the autofill list, waiting, unknown,
+       failed, during maintenance, of a suspended account and without
+       WebAuthn on both steps, the password's server error and Caps Lock,
+       one app, two apps and their menu, "Checking …", server error and the
+       lock of both code steps, and the required setup with its key loading,
+       not created and locked, the code checking, invalid, locked and with a
+       server error, the name missing, invalid and at its limit, the codes
+       and "not confirmed", "No connection"; German and the laptop for each
+       step).
     4. [x] **Setup, state by state** – `einrichtung-1` (Normal, Invalid
        token, Token locked, Checking, Token accepted, Server error), `-2`
        (Normal, Invalid name, Name at limit), `-3` (Normal, Caps Lock), `-4`
@@ -2727,6 +2781,17 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        one, and the invitation's scenarios in `scripts/a11y/audit.mjs` grow
        to every state. The shared parts of the setup (17.4) stay as they are
        unless a board of the invitation differs.
+       *Files:* up to 25. *Needs:* 14.4, 17.3.
+    6. [ ] **Password reset, state by state** – `passwort-vergessen`
+       (Normal, Invalid email, Sending, Server error, Locked, Without system
+       email, Signed in), `passwort-link-gesendet` (Normal, Can resend, Sent
+       again, Resend locked, Resend error, Signed in), `passwort-neu`
+       (Normal, Caps Lock, Mismatch, Saving, Server error, Locked),
+       `passwort-geaendert`, `passwort-link-ungueltig`. What differs is
+       fixed, every state without a test gets one, and the password reset's
+       scenarios in `scripts/a11y/audit.mjs` grow to every state. The
+       sign-in's frame and shell (17.3) stay as they are unless a board of
+       the password reset differs.
        *Files:* up to 25. *Needs:* 14.4, 17.3.
 18. [ ] **Error pages** – canvas page "Error pages", one PR each:
     1. [x] **Error pages** – `ErrorView` of `@roedy/ui` and the hub's error
@@ -2932,8 +2997,8 @@ row is one session per track. Within a track the order may change where the
 | 11 | 15.10 Email | 16.4 General |
 | 12 | 15.11 Maintenance | 16.6 Access tokens (web) |
 | 13 | 15.12 Updates | 16.8 Download your data (web) |
-| 14 | 15.13 Audit log | 17.3 Sign-in and password reset |
-| 15 | 19.1 Home page | 17.4 Setup, 17.5 Invitation |
+| 14 | 15.13 Audit log | 17.3 Sign-in |
+| 15 | 19.1 Home page | 17.4 Setup, 17.5 Invitation, 17.6 Password reset |
 | 16 | 21.2 The account menu in the frame | – |
 | 17 | 20.1 Clean-up | – |
 
