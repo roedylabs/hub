@@ -149,7 +149,7 @@ describe('Setup page', () => {
     // Background and program colour come from the stylesheet (--surface2, --deep), not from the dark terminal.
     expect(term.style.getPropertyValue('--t-bg')).toBe('');
     expect(term.style.getPropertyValue('--t-prog')).toBe('');
-    expect(term.style.getPropertyValue('--sage-deep')).toBe('#636a46');
+    expect(term.style.getPropertyValue('--sage-deep')).toBe('color-mix(in oklab, #94c48d 52%, #2b1405)');
   });
 
   it('keeps the log lines in English in German', () => {

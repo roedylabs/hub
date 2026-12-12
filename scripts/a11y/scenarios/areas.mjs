@@ -37,8 +37,8 @@ export default ({ mock, SESSION, CONFIG, BRANDING }) => {
         'GET admin/banner': {
           body: {
             on: true,
-            title: { en: 'Calendar is here', de: 'Der Kalender ist da' },
-            text: { en: 'Plan meetings with your team.', de: 'Termine mit dem Team planen.' },
+            title: { en: 'Calendar is here', de: 'Calendar is here' },
+            text: { en: 'Plan meetings with your team.', de: 'Plan meetings with your team.' },
             link: 'https://example.com/calendar',
             link_label: { en: '', de: '' },
             tone: 'accent',
