@@ -1,4 +1,4 @@
-//! Apps for the browser and access per user (milestone 5): `GET
+//! Apps for the browser and access per user: `GET
 //! /api/v1/apps`, the icons, the administration of apps (status, order,
 //! access default, users), access and roles per user and in invitations,
 //! with the `access.changed` events and audit entries they write – and who

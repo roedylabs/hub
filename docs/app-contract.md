@@ -1633,7 +1633,7 @@ It SHOULD:
 - **Incompatible changes** get version 2 (`/internal/v2`, `"contract": 2`);
   the hub then supports both versions for at least one minor release.
 - **Planned platform services:** the hub is becoming the shared platform for
-  all Roedy apps ([`plan.md`](plan.md) § 9): what several apps need is built
+  all Roedy apps: what several apps need is built
   in the hub, and an app should not build its own. Part of this document are
   the shared settings and the directory ([§ 6.1](#61-shared-settings),
   [`GET /api/v1/directory`](#get-apiv1directory)), the app switcher

@@ -1,8 +1,9 @@
 /**
  * The app's own service worker from the page's view: registration at start,
  * also for guests, and detection of new builds. Every app registers its own
- * worker under its prefix (docs/plan.md § 9.2). Long-open tabs and installed
- * apps never reload by themselves, so they check for a new build regularly
+ * worker under its prefix (docs/app-contract.md › Namespaces in the
+ * browser). Long-open tabs and installed apps never reload by themselves, so
+ * they check for a new build regularly
  * (SvelteKit: `updated.check()`, which polls `_app/version.json`) and reload
  * after the next navigation (`releaseWaiting`).
  *

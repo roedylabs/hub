@@ -455,7 +455,7 @@ describe('--dim (chevrons, separators, what is disabled) at 3:1 on every surface
   }
 
   it('needs these values: the ones an older style sheet of the design system had miss 3:1', () => {
-    // docs/plan.md § 10.3, question 1: light on --sunken, dark on the --pop that stands out from --surface2.
+    // Light on --sunken, dark on the --pop that stands out from --surface2.
     expect(exact.contrast(exact.hex('#a29384'), exact.hex(MODES.light['--sunken']))).toBeLessThan(NON_TEXT);
     expect(exact.contrast(exact.hex('#7f7266'), exact.hex(MODES.dark['--pop']))).toBeLessThan(NON_TEXT);
     expect(MODES.dark['--pop']).not.toBe(MODES.dark['--surface2']);

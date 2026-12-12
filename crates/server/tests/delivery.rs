@@ -1,4 +1,4 @@
-//! Notifications by email and web push (milestone 10.2) against a push
+//! Notifications by email and web push against a push
 //! service and a mail server in the test: the push API (VAPID key,
 //! subscriptions per session, the test message, the end with the session),
 //! a notification of an app on every channel, the bell switched off, quiet

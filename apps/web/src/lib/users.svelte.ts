@@ -2006,7 +2006,7 @@ function resultValues(p: UsersPage): ResultValues | null {
     const sentPart = sent === 1 ? m.users_res_sent_one() : m.users_res_sent_many({ n: sent });
     const lostPart = lost === 1 ? m.users_res_unsent_one() : m.users_res_unsent_many({ n: lost });
     if (created) {
-      // Both kinds joined: each with its count, the sent ones first, as a partial success names them (question 31).
+      // Both kinds joined: each with its count, the sent ones first, as a partial success names them.
       const createdPart = sent
         ? m.users_res_created_short({ n: created })
         : created === 1

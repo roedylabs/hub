@@ -83,7 +83,7 @@ function ready(config: Partial<PublicConfig> = {}) {
 
 type Case = [name: string, show: () => Promise<RenderResult<never>>];
 
-/** The error pages of the boards `fehler-nicht-gefunden` and `fehler-gateway` (offline: 18.2). */
+/** The error pages of the boards `fehler-nicht-gefunden` and `fehler-gateway` and the offline page. */
 const ERROR_CODES = ['404', '500', 'app', '403', '502', '503', 'off', 'maintenance', '504', 'offline'] as const;
 
 /**

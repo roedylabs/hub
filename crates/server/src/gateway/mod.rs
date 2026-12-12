@@ -1,4 +1,4 @@
-//! The gateway (docs/plan.md › Gateway, docs/app-contract.md › Routing):
+//! The gateway (docs/app-contract.md › Routing):
 //! every request whose first path segment is an app's slug goes to that
 //! app's internal address, path and query unchanged.
 //!

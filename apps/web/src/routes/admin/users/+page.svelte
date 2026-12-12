@@ -1302,7 +1302,7 @@
     text-overflow: ellipsis;
   }
 
-  /* The shield for multi-factor after the role, as on the desktop (question 30); beneath the row's link, which
+  /* The shield for multi-factor after the role, as on the desktop; beneath the row's link, which
      takes the tap. */
   .mmfa {
     position: relative;

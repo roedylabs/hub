@@ -174,7 +174,7 @@ jobs:
       - name: cargo package
         run: scripts/packages.sh crates
 
-  # Container image and its budgets (docs/plan.md): the amd64 image from
+  # Container image and its budgets (docs/ops.md › Budgets): the amd64 image from
   # `just dist`, ≤ 25 MB, and the smoke test with idle memory ≤ 40 MB with TLS
   # off and on (scripts/image-smoke.sh), then deploy/compose.yml with the
   # built-in TLS and the example app (scripts/compose-smoke.sh). The release

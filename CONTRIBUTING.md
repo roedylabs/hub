@@ -107,7 +107,7 @@ warns. Check it with `gh api orgs/roedylabs/packages/container/hub --jq .visibil
 
 ### Packages and crates
 
-The hub publishes what the Roedy apps share (`docs/plan.md` § 9.4) with every release, after the image and the GitHub
+The hub publishes what the Roedy apps share with every release, after the image and the GitHub
 release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on npm with provenance,
 `roedy-hub-contract` and `roedy-jmap` on crates.io.
 
@@ -150,7 +150,7 @@ release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on np
 | `apps/e2e` | End-to-end suite (Playwright with axe) against the hub and the example app |
 | `packages/tokens` | `@roedy/tokens`: design tokens as CSS and TypeScript constants, the source for all Roedy apps ([README](packages/tokens/README.md)) |
 | `packages/ui` | `@roedy/ui`: Svelte 5 components, actions and helpers that every Roedy app shares, with their own English and German texts ([README](packages/ui/README.md)) |
-| `docs/` | App contract, plan, operator documentation ([`ops.md`](docs/ops.md)) |
+| `docs/` | App contract, operator documentation ([`ops.md`](docs/ops.md)) |
 | `deploy/` | Docker Compose setup (`compose.yml`, `.env.example`; the hub with built-in TLS, no proxy), `restore.sh` for backups, the test override with the example app and TLS from a test certificate |
 | `Dockerfile` | The image: packages `dist/<arch>/roedy-hub` on `scratch` |
 | `scripts/` | Git hooks, smoke tests of the image and the Compose setup, release and package scripts (`packages/consumer`: the app that checks the packed packages) and developer tooling |
@@ -163,6 +163,7 @@ release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on np
 - **Database:** until the first release the schema is one migration, `crates/server/src/db/migrations/0001_init.sql`; change it in place and delete your development database (`ROEDY_DATA_DIR`) afterwards. From the first release on, released migrations are never edited; every change is a new migration. Nothing before the first release needs a migration path or compatibility code.
 - **Dependencies:** keep the hub lightweight (image ≤ 25 MB, idle memory ≤ 40 MB). Justify new dependencies in the PR. Libraries that end up in the browser bundle belong in `dependencies`, build and test tools in `devDependencies`.
 - **Pinning:** GitHub Actions by full commit SHA, Docker images in Dockerfiles by tag and digest; Dependabot keeps them current. `scripts/action-pins.test.mjs` and `scripts/docker-pins.test.mjs` check it in `pnpm test`.
+- **Plans and work notes:** they stay outside the repository; do not add planning documents, and do not cite plan items or their numbers in code, docs, commits or pull requests: say what the code does, not when it was built.
 - **Origin of code:** code from [Roedy Mail](https://github.com/roedylabs/mail) (same project, same licence) may be taken over and adapted; say so in the module comment. Do not copy code from other projects.
 
 ## Commits and pull requests

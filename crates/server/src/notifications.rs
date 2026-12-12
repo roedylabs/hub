@@ -1,5 +1,4 @@
-//! Notifications (docs/app-contract.md › Notifications, plan § 9.6
-//! milestone 10).
+//! Notifications (docs/app-contract.md › Notifications).
 //!
 //! - **Topics:** the apps declare theirs in the manifest
 //!   (`notifications.topics`, with default channels); the hub has its own

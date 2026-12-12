@@ -2,8 +2,7 @@
 
 **One address for all Roedy apps: gateway, central sign-in and home page.**
 
-> **Status:** early development (0.x); the first release is still to come. The plan is in
-> [`docs/plan.md`](docs/plan.md).
+> **Status:** early development (0.x); the first release is still to come.
 
 ```text
 https://app.example.com/            → Roedy Hub: home page with all installed apps
@@ -62,7 +61,6 @@ built for `linux/amd64` and `linux/arm64`, signed with cosign and stays below 25
 
 - [Operations](docs/ops.md): installation, built-in TLS, configuration, own proxy, backup, updates, pairing, health
 - [App contract](docs/app-contract.md): how an app connects to the hub
-- [Implementation plan](docs/plan.md): architecture and milestones
 - [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md)
 
 ## Development

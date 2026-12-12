@@ -1,4 +1,4 @@
-//! Notifications (milestone 10.1): the internal endpoint for the apps
+//! Notifications: the internal endpoint for the apps
 //! (secret, access, topics, texts, link, key, limits, switched off), the
 //! browser API (list in the user's language, read, remove, hidden without
 //! access), the stream (first count, a new notification, the end with the
