@@ -79,7 +79,7 @@ describe('Branding page', () => {
     expect(within(header).getByText('Example Org')).toBeInTheDocument();
     const tile = header.querySelector('.brand-tile') as HTMLElement;
     expect(tile).toHaveStyle({ backgroundColor: '#f5a06e', color: '#3a1b06', transform: 'rotate(-4deg)' });
-    expect(tile.querySelectorAll('svg.mark rect')).toHaveLength(4);
+    expect(tile.querySelectorAll('svg.mark path')).toHaveLength(4);
     expect(within(stage('App icon')).getByText('Example Org')).toBeInTheDocument();
 
     // Logo: kinds, plate, switch; default without an extra row.
