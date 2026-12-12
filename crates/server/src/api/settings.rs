@@ -95,7 +95,7 @@ async fn put_settings(
     let outcome = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Revoked meanwhile (e.g. "Sign out all others" on another device).
-        if !sessions::is_valid(&tx, &user.id, &user.session_id)? {
+        if !sessions::holds(&tx, &user.id, &user.session_id)? {
             return Ok(Outcome::SessionEnded);
         }
         let current = settings::load(&tx, &user.id)?;

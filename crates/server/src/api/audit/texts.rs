@@ -247,6 +247,14 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         "auth.totp_remove" => with("ti-shield-minus", "name", &p.text("name")?),
         "auth.passkey_add" => with("ti-fingerprint", "name", &p.text("name")?),
         "auth.passkey_remove" => with("ti-fingerprint-off", "name", &p.text("name")?),
+        "auth.token_create" => with("ti-terminal-2", "name", &p.text("name")?),
+        "auth.token_revoke" => Line::new(
+            "ti-trash",
+            act(
+                p.flag("expired").unwrap_or(false).then_some("expired"),
+                &[("name", &p.text("name")?)],
+            ),
+        ),
         // Users
         "users.invite" => Line::new(
             "ti-user-plus",
@@ -471,7 +479,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 79] = {
+    const ACTIONS: [(&str, Category); 82] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -493,6 +501,8 @@ mod tests {
             ("auth.totp_remove", Login),
             ("auth.passkey_add", Login),
             ("auth.passkey_remove", Login),
+            ("auth.token_create", Login),
+            ("auth.token_revoke", Login),
             ("auth.avatar_change", Login),
             ("auth.avatar_remove", Login),
             ("settings.change", Settings),
@@ -554,6 +564,7 @@ mod tests {
             // Keys with a variant per detail, once more for the other branch.
             ("auth.login", Login),
             ("auth.reauth", Login),
+            ("auth.token_revoke", Login),
         ]
     };
 
@@ -567,7 +578,7 @@ mod tests {
             "access_default": "all", "app_role": "user",
             "domain": "hub.example.com", "error": "the CA answered 429 (rateLimited)",
             "size": 1_288_490, "at": "2026-11-27T03:00:00Z",
-            "from": "none", "to": "admins", "sent": true,
+            "from": "none", "to": "admins", "sent": true, "expired": false,
         })
     }
 
@@ -581,7 +592,7 @@ mod tests {
             "access_default": "selected", "app_role": "editor",
             "domain": "app.example.com", "error": "connection refused",
             "size": 512, "at": "2026-11-28T18:30:00Z",
-            "from": "admins", "to": "none", "sent": false,
+            "from": "admins", "to": "none", "sent": false, "expired": true,
         })
     }
 
@@ -651,6 +662,24 @@ mod tests {
                 Login,
                 json!({ "name": "Pixel" }),
                 " added the authenticator app “Pixel”",
+            ),
+            (
+                "auth.token_create",
+                Login,
+                json!({ "name": "Home Assistant" }),
+                " created the access token “Home Assistant”",
+            ),
+            (
+                "auth.token_revoke",
+                Login,
+                json!({ "name": "Home Assistant" }),
+                " revoked the access token “Home Assistant”",
+            ),
+            (
+                "auth.token_revoke",
+                Login,
+                json!({ "name": "Grafana", "expired": true }),
+                " removed the expired access token “Grafana”",
             ),
             (
                 "users.invite",

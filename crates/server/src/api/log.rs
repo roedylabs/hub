@@ -69,6 +69,7 @@ const DETAIL_KEYS: &[&str] = &[
     "keys",
     "role",
     "device",
+    "expired",
 ];
 
 fn details_of(row: &OwnRow) -> Value {
@@ -173,6 +174,8 @@ mod tests {
     fn categories_follow_the_action() {
         assert_eq!(category("auth.login_failed"), "in");
         assert_eq!(category("auth.totp_add"), "sec");
+        assert_eq!(category("auth.token_create"), "sec");
+        assert_eq!(category("auth.token_revoke"), "sec");
         assert_eq!(category("users.mfa_reset"), "sec");
         assert_eq!(category("users.password_link"), "sec");
         assert_eq!(category("auth.email_change_confirm"), "prof");

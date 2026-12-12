@@ -1,0 +1,276 @@
+//! Personal access tokens (Account › Security › Access tokens): `rh_pat_`
+//! and 43 characters `0-9A-Za-z` (256 random bits), shown once when created;
+//! only their SHA-256 is stored (`db::repo::access_tokens`). They expire 90
+//! days after creation.
+//!
+//! A request with `Authorization: Bearer rh_pat_…` is the token's account
+//! and nothing else: the session cookie neither counts nor is renewed or
+//! cleared (`auth::extract::resolve`), and the request needs no
+//! `X-Requested-With` – a foreign page can set neither header without a CORS
+//! preflight, which the API does not allow. Other `Authorization` values
+//! (say a proxy's Basic authentication) leave the request to the cookie.
+//!
+//! What a token reaches is [`REACH`], checked before any handler runs:
+//! the hub's own API, without signing in and the steps of guests, without
+//! the account's credentials (password, authenticator apps, recovery codes,
+//! passkeys, signed-in devices, the tokens themselves), without changing
+//! name or address or deleting the account, and without what belongs to a
+//! browser's session (`GET session`, push). Everything else – routes added
+//! later too – answers 403 `token_not_allowed`. The handlers check the role
+//! as for a session. The apps behind the gateway never see a token: the
+//! gateway reads only the session cookie.
+
+use axum::http::{HeaderMap, Method, header};
+use sha2::{Digest as _, Sha256};
+
+use crate::random;
+
+/// Start of every token: tells the hub's tokens apart, also for secret
+/// scanners.
+pub const PREFIX: &str = "rh_pat_";
+/// Characters after the prefix: 43 × log2(62) ≈ 256 bits.
+const LEN: usize = 43;
+const ALPHABET: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/// A token in this server's format. Only the hash goes to the database.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    /// New token from the random source.
+    pub fn generate() -> anyhow::Result<Self> {
+        let mut token = String::with_capacity(PREFIX.len() + LEN);
+        token.push_str(PREFIX);
+        let mut missing = LEN;
+        while missing > 0 {
+            for b in random::bytes::<64>()? {
+                // Below 4 × 62 every character is equally likely.
+                if missing > 0 && b < 248 {
+                    token.push(char::from(ALPHABET[usize::from(b % 62)]));
+                    missing -= 1;
+                }
+            }
+        }
+        Ok(Self(token))
+    }
+
+    /// Checks the format; anything else is certainly not a valid token
+    /// (saves the database query).
+    pub fn parse(value: &str) -> Option<Self> {
+        let rest = value.strip_prefix(PREFIX)?;
+        let well_formed = rest.len() == LEN && rest.bytes().all(|b| b.is_ascii_alphanumeric());
+        well_formed.then(|| Self(value.to_owned()))
+    }
+
+    /// The token, for the one answer that shows it.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// SHA-256 for `access_tokens.token_hash`.
+    pub fn hash(&self) -> [u8; 32] {
+        Sha256::digest(self.0.as_bytes()).into()
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+/// The token of `Authorization: Bearer rh_pat_…`, not yet checked; `None`
+/// for a request without one.
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.trim().split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && token.starts_with(PREFIX)).then_some(token)
+}
+
+/// Method and path under `/api/v1` a token reaches; `*` stands for one
+/// segment, a final `**` for one or more, method `*` for any.
+pub const REACH: &[(&str, &str)] = &[
+    // The own account: read it, its log, the avatar.
+    ("GET", "/auth/me"),
+    ("GET", "/auth/log"),
+    ("PUT", "/auth/me/avatar"),
+    ("DELETE", "/auth/me/avatar"),
+    ("PUT", "/auth/me/avatar/color"),
+    // Preferences and notifications.
+    ("GET", "/settings"),
+    ("PUT", "/settings"),
+    ("GET", "/notifications"),
+    ("POST", "/notifications/read"),
+    ("GET", "/notifications/stream"),
+    ("GET", "/notifications/settings"),
+    ("PUT", "/notifications/settings"),
+    ("POST", "/notifications/test-email"),
+    ("DELETE", "/notifications/*"),
+    // The hub's home.
+    ("GET", "/apps"),
+    ("GET", "/directory"),
+    ("GET", "/search/*"),
+    ("GET", "/notices"),
+    ("GET", "/public/config"),
+    // Administration (the handlers answer 403 to users).
+    ("*", "/admin/**"),
+    ("*", "/users"),
+    ("*", "/users/**"),
+    ("GET", "/invites"),
+    ("POST", "/invites"),
+    ("PATCH", "/invites/*"),
+    ("DELETE", "/invites/*"),
+    ("POST", "/invites/*/resend"),
+    ("POST", "/invites/*/renew"),
+    ("GET", "/invites/*/link"),
+];
+
+/// Whether a token reaches `method` on `path` (under `/api/v1`, with its
+/// leading `/`). `HEAD` counts as `GET`.
+pub fn reaches(method: &Method, path: &str) -> bool {
+    let method = if method == Method::HEAD {
+        "GET"
+    } else {
+        method.as_str()
+    };
+    REACH
+        .iter()
+        .any(|(m, pattern)| (*m == "*" || *m == method) && matches(pattern, path))
+}
+
+fn matches(pattern: &str, path: &str) -> bool {
+    let (Some(pattern), Some(path)) = (pattern.strip_prefix('/'), path.strip_prefix('/')) else {
+        return false;
+    };
+    let mut want = pattern.split('/');
+    let mut have = path.split('/');
+    loop {
+        match (want.next(), have.next()) {
+            (None, None) => return true,
+            (Some("**"), Some(first)) => {
+                return !first.is_empty() && have.all(|segment| !segment.is_empty());
+            }
+            (Some("*"), Some(segment)) if !segment.is_empty() => {}
+            (Some(literal), Some(segment)) if literal == segment => {}
+            _ => return false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderValue;
+
+    use super::*;
+
+    #[test]
+    fn tokens_are_random_base62_with_the_prefix() {
+        let a = Secret::generate().unwrap();
+        let b = Secret::generate().unwrap();
+        assert_ne!(a, b);
+        assert_eq!(a.as_str().len(), PREFIX.len() + LEN);
+        assert_eq!(Secret::parse(a.as_str()).as_ref(), Some(&a));
+        assert_ne!(a.hash(), b.hash());
+        let rest = &a.as_str()[PREFIX.len()..];
+        for bad in [
+            String::new(),
+            rest.to_owned(),
+            format!("rh_pat_{}", &rest[1..]),
+            format!("{}0", a.as_str()),
+            format!("rh_pat_-{}", &rest[1..]),
+            format!("RH_PAT_{rest}"),
+        ] {
+            assert_eq!(Secret::parse(&bad), None, "{bad}");
+        }
+        assert_eq!(format!("{a:?}"), "Secret(***)");
+    }
+
+    #[test]
+    fn only_bearer_tokens_of_the_hub_count() {
+        let with = |value: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::AUTHORIZATION, HeaderValue::from_static(value));
+            bearer(&headers).map(str::to_owned)
+        };
+        assert_eq!(bearer(&HeaderMap::new()), None);
+        assert_eq!(with("Bearer rh_pat_abc").as_deref(), Some("rh_pat_abc"));
+        assert_eq!(with("bearer  rh_pat_abc ").as_deref(), Some("rh_pat_abc"));
+        // A proxy's credentials stay with it; the cookie decides.
+        assert_eq!(with("Basic dXNlcjpwYXNz"), None);
+        assert_eq!(with("Bearer eyJhbGciOiJIUzI1NiJ9"), None);
+        assert_eq!(with("rh_pat_abc"), None);
+    }
+
+    #[test]
+    fn the_reach_leaves_out_credentials_and_sign_in() {
+        let (get, put, post, patch, delete) = (
+            Method::GET,
+            Method::PUT,
+            Method::POST,
+            Method::PATCH,
+            Method::DELETE,
+        );
+        for (method, path) in [
+            (&get, "/auth/me"),
+            (&Method::HEAD, "/auth/me"),
+            (&get, "/auth/log"),
+            (&put, "/auth/me/avatar/color"),
+            (&put, "/settings"),
+            (&get, "/notifications/stream"),
+            (&delete, "/notifications/01JF0000000000000000000000"),
+            (&get, "/search/mail"),
+            (&get, "/users/u1/avatar"),
+            (&get, "/users"),
+            (&post, "/users/u1/lock"),
+            (&put, "/admin/security"),
+            (&get, "/admin/backups/b1/download"),
+            (&post, "/admin/backups/b1/restore"),
+            (&post, "/invites"),
+            (&patch, "/invites/i1"),
+            (&get, "/invites/i1/link"),
+        ] {
+            assert!(reaches(method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            // Sign-in, guests and the session of a browser.
+            (&post, "/auth/login"),
+            (&post, "/auth/logout"),
+            (&post, "/auth/totp/setup/confirm"),
+            (&post, "/setup/complete"),
+            (&post, "/auth/password/forgot"),
+            (&get, "/auth/password/reset/abc"),
+            (&post, "/auth/email/confirm"),
+            (&get, "/invites/abc"),
+            (&post, "/invites/abc/accept"),
+            (&post, "/invites/abc/totp/verify"),
+            (&get, "/session"),
+            (&post, "/push/subscriptions"),
+            // Credentials and the account itself.
+            (&put, "/auth/password"),
+            (&patch, "/auth/me"),
+            (&delete, "/auth/me"),
+            (&delete, "/auth/me/email"),
+            (&get, "/auth/totp/devices"),
+            (&post, "/auth/recovery-codes"),
+            (&get, "/auth/passkeys"),
+            (&get, "/auth/sessions"),
+            (&post, "/auth/sessions/revoke-others"),
+            (&get, "/auth/tokens"),
+            (&post, "/auth/tokens"),
+            (&delete, "/auth/tokens/t1"),
+            // Paths no route has, and odd spellings.
+            (&get, "/"),
+            (&get, ""),
+            (&get, "/admin"),
+            (&get, "/admin/"),
+            (&get, "/settings/"),
+            (&get, "/auth//me"),
+            (&get, "auth/me"),
+            (&get, "/users//avatar"),
+            (&delete, "/notifications/"),
+        ] {
+            assert!(!reaches(method, path), "{method} {path}");
+        }
+    }
+}

@@ -10,8 +10,8 @@
 //!   it says at once when it has expired, was used or is unknown (422
 //!   `invalid_token`, unknown ones count towards the limit per IP).
 //! - `POST auth/password/reset/:token` (`{password}`): new password
-//!   according to the policy. Ends all sessions, discards open links from
-//!   mails and triggers "Password changed" (event and mail
+//!   according to the policy. Ends all sessions and access tokens, discards
+//!   open links from mails and triggers "Password changed" (event and mail
 //!   `security_password`). It does not sign in – afterwards sign in with the
 //!   new password and, with multi-factor, a code; a sign-in lockout after
 //!   wrong passwords is lifted.
@@ -44,7 +44,7 @@ use crate::{
     db::{
         self,
         repo::{
-            self,
+            self, access_tokens,
             audit_log::{self, Category, Entry},
             events::Reason,
             password_resets::{self, Lookup},
@@ -272,6 +272,8 @@ async fn reset(
             };
             users::set_password(&tx, &user.id, &new_hash)?;
             let ended = sessions::delete_for_user(&tx, &user.id, None, Reason::PasswordChanged)?;
+            // A reset may follow a takeover: the account's tokens end too.
+            let tokens = access_tokens::delete_for_user(&tx, &user.id)?;
             repo::discard_links(&tx, &user.id)?;
             let mut outbox = Outbox::default();
             let event = Security::PasswordChanged {
@@ -285,7 +287,7 @@ async fn reset(
                     .actor_profile(&user)
                     .target(&user.id)
                     .ip(ip.0)
-                    .details(json!({ "sessions_ended": ended })),
+                    .details(json!({ "sessions_ended": ended, "tokens_ended": tokens })),
             )?;
             tx.commit()?;
             outbox.send(&mailer);
