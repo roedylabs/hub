@@ -27,11 +27,9 @@ async function show(state: State) {
     api: {
       'GET admin/org': [{ body: { ...TEST_CONFIG.org, help: 'https://example.com/help' } }],
       'PUT admin/org': [() => new Promise(() => {})],
-      'GET admin/org/security': [{ body: { mfa_required: 'admins' } }],
     },
   });
   await vi.waitFor(() => expect(field('Help center')).toHaveValue('https://example.com/help'));
-  await screen.findByRole('radiogroup', { name: 'Multi-factor authentication' });
   if (state === 'dirty' || state === 'saving')
     await fireEvent.input(field('Name'), { target: { value: 'Example Inc' } });
   if (state === 'errors') {

@@ -60,3 +60,24 @@ describe('SettingsCard without a head', () => {
     }
   });
 });
+
+describe('SettingsCard banner', () => {
+  it('leaves 4 px under the banner, 8 px before tiles and 6 px before a card’s options', () => {
+    const banner = { tone: 'quiet' as const, icon: 'ti-shield-check' as const, title: 'Everyone’s set', text: 'Done.' };
+    for (const [spaced, cls] of [
+      [undefined, []],
+      [true, ['spaced']],
+      ['rows', ['rows']],
+    ] as const) {
+      const view = render(SettingsCard, {
+        id: 'sec',
+        title: 'Security',
+        banner: { ...banner, spaced },
+        isMobile: false,
+      });
+      const note = view.getByRole('note');
+      expect(['spaced', 'rows'].filter((c) => note.classList.contains(c))).toEqual(cls);
+      view.unmount();
+    }
+  });
+});

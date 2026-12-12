@@ -333,6 +333,12 @@ account; the audit log records it. With several administrators, choose one with 
 operator never learns it; the old password stops working right away. Run it next to the server with the same
 `ROEDY_DATA_DIR`, for example in its container.
 
+**Multi-factor authentication:** administrators must use an authenticator app unless Administration › Security says
+otherwise (nobody, administrators, everyone). An account the rule covers that has no app sets one up at its next
+sign-in, before it gets a session – also an administrator after `reset-admin` – and cannot remove its last app; an
+invitation the rule covers sets one up when it is accepted. A passkey does not replace the app. A change applies at
+once, signs nobody out and is recorded in the audit log.
+
 **Cleanup:** the server deletes expired sessions and links from mails every hour, audit log entries older than the
 retention chosen under Administration › Audit log (30, 90 or 365 days, default 90), events for the apps older
 than 30 days ([Events](#events)) and notifications older than 90 days (at most the newest 200 per user) once a day.
