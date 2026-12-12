@@ -68,9 +68,10 @@ export interface HeaderValues {
   /**
    * The hub's entry that is open, on the desktop at the start of the header: the brand (`home`, the default),
    * Account's plate (the user's picture or initials on the avatar's colour) with "Roedy Account" or Administration's
-   * (the shield on lavender) with "Roedy Admin"; the apps menu marks it.
+   * (the shield on lavender) with "Roedy Admin"; the apps menu marks it. `null` where none of them is open ("Access
+   * denied"): the brand, and the apps menu marks none, so that its Roedy Hub leads home.
    */
-  entry?: HubEntryKey;
+  entry?: HubEntryKey | null;
   /** Where Account leads (its first page, Profile): its plate and its item in the apps menu. */
   accountHref: string;
   /** Where Administration leads (its first page); `null` without administrator rights, which leaves it out. */

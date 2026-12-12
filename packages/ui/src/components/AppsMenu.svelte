@@ -6,9 +6,11 @@
   the apps the user can open – of an app with entries its entries in its place
   – each with its icon on a neutral plate and its name; an offline app is
   pale. Three columns. The entry that is open is marked (`aria-current="page"`)
-  and only closes the menu; the others run their navigation (`goHome`,
-  `openAccount`, `openAdmin`; without one the browser follows the link), an
-  app opens its address in this tab.
+  and only closes the menu, the focus back on its button (`dismiss`); the
+  others run their navigation (`goHome`, `openAccount`, `openAdmin`; without
+  one the browser follows the link), an app opens its address in this tab.
+  Where none of the entries is open (`current: null`, "Access denied") none is
+  marked and each one navigates.
 
   Menu pattern (WAI-ARIA APG): the first item takes the focus when the menu
   opens; ←/→ move by one item, ↑/↓ by a row (across the line too), Home/End
@@ -37,8 +39,8 @@
     appName: string;
     logo: LogoValues;
     apps: AppsMenuItem[];
-    /** The hub's entry that is open: marked, and it only closes the menu. */
-    current: HubEntryKey;
+    /** The hub's entry that is open: marked, and it only closes the menu; `null` where none of them is. */
+    current: HubEntryKey | null;
     homeHref: string;
     goHome?: (() => void) | undefined;
     /** Account: its first page (Profile). */
@@ -53,6 +55,8 @@
     avatarSoft?: string | undefined;
     avatarSoftFg?: string | undefined;
     close: () => void;
+    /** Closes the menu and puts the focus back on its button: the open entry leads nowhere, the focus would be lost. */
+    dismiss: () => void;
   }
 
   let props: Props = $props();
@@ -70,9 +74,9 @@
         : []),
     ].map(({ open, ...entry }) => {
       const current = entry.key === props.current;
-      // The open entry only closes the menu; another one closes it and runs its navigation.
+      // The open entry only closes the menu (focus back on its button); another one closes it and runs its navigation.
       const run = current
-        ? props.close
+        ? props.dismiss
         : open &&
           (() => {
             props.close();

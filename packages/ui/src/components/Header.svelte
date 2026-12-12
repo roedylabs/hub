@@ -67,6 +67,7 @@
   const uid = $props.id();
   const accountId = `${uid}-account`;
   const appsId = `${uid}-apps`;
+  let appsButton = $state<HTMLButtonElement>();
 
   /**
    * Escape in an open popup: focus first back to its toggle, then the
@@ -95,7 +96,7 @@
 <!--
   The entry that is open (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): Account's or
   Administration's plate with its name, a link named by the entry alone; otherwise the brand – on the home page, and
-  where the administration is not the user's.
+  where none of the entries is open (`null`: the administration is not the user's).
 -->
 {#snippet entry()}
   {#if props.entry === 'account'}
@@ -172,6 +173,7 @@
               class="tool"
               class:on={props.appsOpen}
               data-pop="1"
+              bind:this={appsButton}
               onclick={props.toggleApps}
               aria-label={t.apps()}
               aria-haspopup="menu"
@@ -187,7 +189,7 @@
                 appName={props.appName}
                 logo={props.logo}
                 apps={props.apps}
-                current={props.entry ?? 'home'}
+                current={props.entry === undefined ? 'home' : props.entry}
                 homeHref={props.homeHref ?? '/'}
                 goHome={props.goHome}
                 accountHref={props.accountHref}
@@ -199,6 +201,11 @@
                 avatarSoft={props.avatarSoft}
                 avatarSoftFg={props.avatarSoftFg}
                 close={() => props.toggleApps?.()}
+                dismiss={() => {
+                  // Focus first, as with Escape: it would fall to `body` with the menu.
+                  appsButton?.focus();
+                  props.toggleApps?.();
+                }}
               />
             {/if}
           </div>

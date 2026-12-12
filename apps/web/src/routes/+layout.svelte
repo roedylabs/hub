@@ -493,10 +493,11 @@
   /**
    * The hub's entry that is open, the header's plate on the desktop: Account on its pages ("Roedy Account", to
    * Profile), Administration on its own ("Roedy Admin", to Users) – for an account without the rights ("Access
-   * denied") the hub's brand (asked on 2026-12-10: the canvas does not draw it).
+   * denied") the hub's brand (asked on 2026-12-10: the canvas does not draw it) and no entry at all (`null`): the
+   * apps menu marks none, its Roedy Hub leads home.
    */
-  const entry: HubEntryKey = $derived(
-    section === 'account' ? 'account' : section === 'admin' && !forbidden ? 'admin' : 'home',
+  const entry: HubEntryKey | null = $derived(
+    section === 'account' ? 'account' : section === 'admin' ? (forbidden ? null : 'admin') : 'home',
   );
 
   const header: HeaderValues = $derived({

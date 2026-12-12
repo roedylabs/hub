@@ -446,6 +446,14 @@ describe('shell of settings and administration (desktop)', () => {
     expect(within(banner).queryByRole('link', { name: /^Roedy / })).toBeNull();
     await fireEvent.click(within(banner).getByRole('button', { name: 'Example Org' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
+    // None of the hub's entries is open: the apps menu marks none, and its Roedy Hub leads home too.
+    nav.goto.mockClear();
+    await fireEvent.click(within(banner).getByRole('button', { name: 'Apps' }));
+    const hub = await denied.view.findByRole('menuitem', { name: 'Example Org' });
+    expect(denied.view.getByRole('menu').querySelector('[aria-current]')).toBeNull();
+    await fireEvent.click(hub);
+    expect(nav.goto).toHaveBeenLastCalledWith('/');
+    expect(denied.view.queryByRole('menu')).toBeNull();
   });
 
   it('shows on the sidebar what needs a look', async () => {

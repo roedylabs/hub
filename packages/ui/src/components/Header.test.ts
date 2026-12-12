@@ -265,14 +265,21 @@ describe('header', () => {
     expect(items[4]).toHaveFocus();
     await fireEvent.keyDown(items[4]!, { key: 'Home' });
     expect(items[0]).toHaveFocus();
-    // The open entry only closes the menu.
+    // Tab closes the menu and leaves the focus to the browser.
+    await fireEvent.keyDown(items[0]!, { key: 'Tab' });
+    expect(toggleApps).toHaveBeenCalledTimes(2);
+    expect(items[0]).toHaveFocus();
+    // The open entry only closes the menu: the focus goes back to the button, it would be lost with the item.
     await fireEvent.click(items[0]!);
     expect(goHome).not.toHaveBeenCalled();
-    expect(toggleApps).toHaveBeenCalledTimes(2);
-    // Another entry closes it and opens its page.
+    expect(toggleApps).toHaveBeenCalledTimes(3);
+    expect(button).toHaveFocus();
+    // Another entry closes it and opens its page; the focus is the navigation's.
+    items[1]!.focus();
     await fireEvent.click(items[1]!);
     expect(openAccount).toHaveBeenCalled();
-    expect(toggleApps).toHaveBeenCalledTimes(3);
+    expect(toggleApps).toHaveBeenCalledTimes(4);
+    expect(button).not.toHaveFocus();
     // Escape: focus back on the button (the layout closes).
     items[3]!.focus();
     await fireEvent.keyDown(items[3]!, { key: 'Escape' });
@@ -296,6 +303,24 @@ describe('header', () => {
     await fireEvent.click(items[0]!);
     expect(goHome).toHaveBeenCalled();
     expect(toggleApps).toHaveBeenCalled();
+  });
+
+  it('marks no entry where none is open: the brand stays, and the hub’s item leads home', async () => {
+    const goHome = vi.fn();
+    const toggleApps = vi.fn();
+    const { getByRole, getAllByRole, queryByRole } = render(Header, {
+      ...values({ apps: [], appsOpen: true, entry: null, adminHref: null }),
+      goHome,
+      toggleApps,
+    });
+    expect(getByRole('button', { name: 'Example Org' })).toBeInTheDocument();
+    expect(queryByRole('link', { name: /^Roedy / })).toBeNull();
+    const items = getAllByRole('menuitem');
+    expect(items.map((i) => i.querySelector('.name')?.textContent)).toEqual(['Example Org', 'Account']);
+    for (const item of items) expect(item).not.toHaveAttribute('aria-current');
+    await fireEvent.click(items[0]!);
+    expect(goHome).toHaveBeenCalledTimes(1);
+    expect(toggleApps).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the hub’s item to the browser without goHome', async () => {
