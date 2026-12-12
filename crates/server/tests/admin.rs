@@ -91,10 +91,10 @@ async fn administration_needs_an_administrator() {
             "/admin/org".into(),
             Some(json!({ "name": "X" })),
         ),
-        (Method::GET, "/admin/org/security".into(), None),
+        (Method::GET, "/admin/security".into(), None),
         (
             Method::PUT,
-            "/admin/org/security".into(),
+            "/admin/security".into(),
             Some(json!({ "mfa_required": "all" })),
         ),
         (Method::GET, "/admin/branding".into(), None),
@@ -1336,26 +1336,32 @@ async fn storage_and_compact() {
     assert_eq!(actions.last().map(String::as_str), Some("storage.compact"));
 }
 
-/// Administration › Organization › Security: who must use multi-factor,
-/// saved at once and recorded with the old and the new value.
+/// Administration › Security: who must use multi-factor – administrators
+/// until it is changed –, saved at once and recorded with the old and the
+/// new value.
 #[tokio::test]
-async fn organization_requires_multi_factor() {
+async fn the_hub_requires_multi_factor() {
     let t = team().await;
-    let reply = t.admin(Method::GET, "/admin/org/security", None).await;
-    assert_eq!(reply.json(), json!({ "mfa_required": "none" }));
+    t.env.as_installed().await;
+    let reply = t.admin(Method::GET, "/admin/security", None).await;
+    assert_eq!(reply.json(), json!({ "mfa_required": "admins" }));
+    let me = t.env.as_user(&t.admin, Method::GET, "/auth/me", None).await;
+    assert_eq!(me.json()["mfa_required"], true);
+    let me = t.env.as_user(&t.user, Method::GET, "/auth/me", None).await;
+    assert_eq!(me.json()["mfa_required"], false);
     let reply = t
         .admin(
             Method::PUT,
-            "/admin/org/security",
+            "/admin/security",
             Some(json!({ "mfa_required": "sometimes" })),
         )
         .await;
     assert!(reply.status.is_client_error(), "{}", reply.body);
-    for value in ["admins", "admins", "all"] {
+    for value in ["none", "none", "admins", "all"] {
         let reply = t
             .admin(
                 Method::PUT,
-                "/admin/org/security",
+                "/admin/security",
                 Some(json!({ "mfa_required": value })),
             )
             .await;
@@ -1366,32 +1372,36 @@ async fn organization_requires_multi_factor() {
             reply.body
         );
     }
-    let reply = t.admin(Method::GET, "/admin/org/security", None).await;
+    let reply = t.admin(Method::GET, "/admin/security", None).await;
     assert_eq!(reply.json(), json!({ "mfa_required": "all" }));
     let me = t.env.as_user(&t.user, Method::GET, "/auth/me", None).await;
     assert_eq!(me.json()["mfa_required"], true);
     // Without a change no entry.
     assert_eq!(
-        audit_rows(&t.env, "org.security").await,
+        audit_rows(&t.env, "security.mfa_required").await,
         [
             (
-                "org.security".to_owned(),
+                "security.mfa_required".to_owned(),
+                r#"{"from":"admins","to":"none"}"#.to_owned()
+            ),
+            (
+                "security.mfa_required".to_owned(),
                 r#"{"from":"none","to":"admins"}"#.to_owned()
             ),
             (
-                "org.security".to_owned(),
+                "security.mfa_required".to_owned(),
                 r#"{"from":"admins","to":"all"}"#.to_owned()
             ),
         ]
     );
 }
 
-/// Administration › Organization › Security set to `who`.
+/// Administration › Security set to `who`.
 async fn require_mfa(t: &Team, who: &str) {
     let reply = t
         .admin(
             Method::PUT,
-            "/admin/org/security",
+            "/admin/security",
             Some(json!({ "mfa_required": who })),
         )
         .await;

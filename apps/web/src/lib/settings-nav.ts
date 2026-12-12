@@ -29,6 +29,7 @@ export type PanelRoute =
   | '/admin/apps'
   | '/admin/organization'
   | '/admin/branding'
+  | '/admin/security'
   | '/admin/email'
   | '/admin/maintenance'
   | '/admin/updates'
@@ -116,6 +117,7 @@ function adminGroups(): PanelGroup[] {
     {
       label: m.nav_group_system(),
       pages: [
+        page('security', '/admin/security', m.nav_security(), 'ti-shield-lock', m.nav_admin_security_desc()),
         page('email', '/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc(), OLD),
         page('maintenance', '/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc(), OLD),
         page('updates', '/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc(), OLD),

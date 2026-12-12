@@ -139,6 +139,7 @@
             tone="quiet"
             grow={!isMobile}
             height={isMobile ? 52 : 48}
+            fontSize={15}
             {isMobile}
             disabled={busy}
             onclick={oncancel}
@@ -152,6 +153,7 @@
         {icon}
         grow={!isMobile}
         height={isMobile ? 52 : 48}
+        fontSize={15}
         disabled={!ready}
         {busy}
         busyLabel={busyLabel ?? t.working()}

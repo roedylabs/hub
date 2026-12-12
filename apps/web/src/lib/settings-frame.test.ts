@@ -91,7 +91,7 @@ describe('the administration’s groups', () => {
     const groups = settingsGroups({ ...args, path: '/admin/users' });
     expect(groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
       [undefined, ['users', 'apps', 'organization', 'branding']],
-      ['System', ['email', 'maintenance', 'updates', 'banner', 'audit-log']],
+      ['System', ['security', 'email', 'maintenance', 'updates', 'banner', 'audit-log']],
     ]);
     expect('label' in groups[0]!).toBe(false);
     const rows = groups.flatMap((g) => g.rows);

@@ -4,8 +4,8 @@
 // → its tile on the home page opens it through the gateway with the identity
 // → SSE and WebSocket through the browser → an invitation that leaves the
 // authenticator app for later, a user without access gets the 403 page → the
-// organization requires multi-factor, that account without an app sets one up
-// at sign-in → switching the example off (503 page) and on
+// administrator requires multi-factor of everyone, that account without an app
+// sets one up at sign-in → switching the example off (503 page) and on
 // again → every page state in desktop and mobile, light and dark → adding a
 // passkey with Chromium's virtual authenticator, signing in with it (button,
 // fresh sign-in, autofill) and removing it → sign-out closes the streams and
@@ -571,8 +571,8 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   expect(link).toMatch(new RegExp(`^${env.url}/invite/`));
   member.link = link;
 
-  // The invitation on a phone, in the setup's steps. The organization requires no multi-factor authentication yet
-  // (the server's default), so the member leaves the authenticator app for later and steps 4 and 5 are left out (the
+  // The invitation on a phone, in the setup's steps. The hub requires multi-factor authentication of administrators
+  // only (the server's default), so the member leaves the authenticator app for later and steps 4 and 5 are left out (the
   // way with the app: `crates/server/tests/mail.rs`, the page's tests).
   const context = await newContext(browser, { view: 'mobile', theme: 'light' });
   const page = await newPage(context);
@@ -613,20 +613,24 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   member.state = await context.storageState();
 });
 
-test('the organization requires multi-factor: an account without an app sets one up at sign-in', async ({
-  browser,
-}) => {
+test('multi-factor required of everyone: an account without an app sets one up at sign-in', async ({ browser }) => {
   // The administrator requires multi-factor for everyone; the member left the app for later with the invitation.
   const adminPage = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
-  await adminPage.goto('/admin/organization');
-  await state(adminPage, 'Organization');
-  const required = adminPage.getByRole('radiogroup', { name: 'Multi-factor authentication' });
+  await adminPage.goto('/admin/security');
+  await state(adminPage, 'Security');
+  const required = adminPage.getByRole('radiogroup', { name: 'Security' });
+  await expect(required.getByRole('radio', { name: 'Administrators' })).toHaveAttribute('aria-checked', 'true');
   await required.getByRole('radio', { name: 'Everyone' }).click();
-  await expect(adminPage.getByText('Changes saved')).toBeVisible();
+  const question = adminPage.getByRole('alertdialog', { name: 'Require it for everyone?' });
+  await expect(question).toContainText('Nobody is signed out.');
+  await expectAccessible(adminPage, 'require multi-factor for everyone');
+  await question.getByRole('button', { name: 'Require for everyone' }).click();
+  await expect(adminPage.getByText('Requirement saved')).toBeVisible();
   await expect(required.getByRole('radio', { name: 'Everyone' })).toHaveAttribute('aria-checked', 'true');
-  await expectAccessible(adminPage, 'organization security');
+  await expect(required.getByRole('status')).toContainText('At the next sign-in');
+  await expectAccessible(adminPage, 'administration security');
 
   // The member signs in: after the password the app is set up (step 2 of 3), then the recovery codes.
   const context = await newContext(browser, { view: 'mobile', theme: 'dark' });
@@ -696,7 +700,7 @@ test('the organization requires multi-factor: an account without an app sets one
   // Back to nobody for the tests that follow.
   await required.getByRole('radio', { name: 'Nobody' }).click();
   await expect(required.getByRole('radio', { name: 'Nobody' })).toHaveAttribute('aria-checked', 'true');
-  await expect(adminPage.getByText('Changes saved')).toBeVisible();
+  await expect(adminPage.getByText('Requirement saved')).toBeVisible();
 });
 
 test('switching the example off answers 503, on again it is back', async ({ browser }) => {
@@ -854,6 +858,7 @@ for (const look of LOOKS) {
       ['/admin/apps', 'Apps'],
       ['/admin/apps/example', 'Example'],
       ['/admin/users', 'Users'],
+      ['/admin/security', 'Security'],
       ['/settings/appearance', 'Appearance'],
       ['/settings/language', 'Language & region'],
       ['/settings/general', 'General'],

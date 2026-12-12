@@ -1503,6 +1503,8 @@ mod tests {
     #[test]
     fn only_administrators_sign_in_during_maintenance() {
         let mut conn = conn();
+        // The administrator signs in with the password alone here.
+        policy::store(&conn, policy::MfaRequired::None).unwrap();
         let user = add(&conn, "max@example.com", Role::User);
         let admin = add(&conn, "ada@example.com", Role::Admin);
         let mut outbox = Outbox::default();

@@ -35,7 +35,7 @@
 //!
 //! - `GET`: address, name, role, inviter, expiry (`expired`) and whether the
 //!   organization requires multi-factor authentication for the role as of
-//!   now (`mfa_required`; Administration › Organization › Security,
+//!   now (`mfa_required`; Administration › Security,
 //!   `auth::policy`). Without it the page offers "Set up later".
 //! - `POST …/totp`: a new key for the "Multi-factor" step (secret and ten
 //!   recovery codes, in place of an earlier key and its confirmation);

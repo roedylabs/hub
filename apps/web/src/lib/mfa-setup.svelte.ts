@@ -1,6 +1,6 @@
 /**
  * The sign-in's required second step: the organization requires multi-factor
- * authentication for the account (Administration › Organization › Security)
+ * authentication for the account (Administration › Security)
  * and it has no authenticator app yet, so the password answered
  * `totp_setup_required` (the intermediate step in its cookie, no session
  * yet). Before the hub opens, the sign-in continues on the setup's frame with
