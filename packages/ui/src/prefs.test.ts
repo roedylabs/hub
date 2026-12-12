@@ -83,7 +83,7 @@ describe('shared settings', () => {
       number_format: '1’234.56',
       developer: true,
     });
-    expect(knownPrefs({ time_zone: 'Mars/Olympus', region: 'BR', accent: 'teal' })).toEqual({});
+    expect(knownPrefs({ time_zone: 'Mars/Olympus', region: 'BR', accent: 'neon' })).toEqual({});
     expect(knownPrefs(null)).toEqual({});
     expect(knownPrefs([1])).toEqual({});
   });
