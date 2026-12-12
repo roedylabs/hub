@@ -105,6 +105,7 @@
   import '../frame/bell.ts';
   import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
   import { shownEntries } from '#lib/apps.ts';
+  import { areaAccent } from '#lib/area.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
@@ -231,19 +232,13 @@
   });
 
   $effect(() => {
-    applyTheme(document.documentElement, themeOf(prefs.values, session.branding, ui.systemDark.current));
+    applyTheme(document.documentElement, themeOf(prefs.values, session.branding, ui.systemDark.current, accent));
   });
 
   // Font size, density and animations on `<html>` (`@roedy/tokens`).
   $effect(() => {
     const { font_size, density, animations } = prefs.values;
     applyDisplay(document.documentElement, { fontSize: font_size, density, animations });
-  });
-
-  // The accent the apps get depends on the branding (`userAccent`): renew the shared preferences when it changes.
-  $effect(() => {
-    void session.branding.userAccent;
-    if (untrack(() => prefs.remote)) untrack(() => prefs.share());
   });
 
   // Language on `<html lang>` (WCAG 3.1.1).
@@ -315,6 +310,15 @@
   );
   /** An administration page for an account without administrator rights: "Access denied" (the server says 403 too). */
   const forbidden = $derived(shell && section === 'admin' && !session.isAdmin);
+  /**
+   * The accent: the fixed colour of the area – Account orchid, Administration lavender, everything else the hub's
+   * apricot, as are the pages shown in place of the one at the address (errors, "Access denied", maintenance).
+   */
+  const accent = $derived(
+    areaAccent(path, !!gatewayError || !!page.error || session.status === 'error' || maintenancePage || forbidden),
+  );
+  // Already now, before the first paint: the effect that applies the theme runs only once the layout is mounted.
+  document.documentElement.dataset.accent = untrack(() => accent);
   /** The administration's badge next to "Updates": loaded on entering the administration. */
   const inAdmin = $derived(shell && section === 'admin' && session.isAdmin);
   $effect(() => {

@@ -10,6 +10,7 @@
  * across apps is the hub's own, `apps/web`). The palette's commands and the shortcut list come from the app; the
  * palette's keyboard (`paletteKey`) is Mail's `onPalKey` from its layout.
  */
+import { APP_COLORS } from '@roedy/tokens';
 import { texts } from './i18n.ts';
 import type { IconName } from './icons.ts';
 import type { KeyInput } from './keys.ts';
@@ -24,23 +25,28 @@ const t = texts({
 
 /**
  * A user's avatar (Account › Profile): the photo's address, or the initials
- * on a colour of the palette (`null`: the accent).
+ * on a colour of the palette (`null`: none picked, `AVATAR_DEFAULT`).
  */
 export interface AvatarValues {
   photo: string | null;
   color: string | null;
 }
 
+/**
+ * The avatar's colour until one is picked: the hub's, in every app and area alike, so that a person looks the same
+ * everywhere (the accent differs from app to app).
+ */
+export const AVATAR_DEFAULT = APP_COLORS.hub;
+
 /** The avatar's colours: its fill and ink, and the soft tone and its ink the header's round avatar takes. */
 export function avatarColors(
   color: string | null | undefined,
   dark: boolean,
 ): { bg: string; fg: string; soft: string; softFg: string } {
-  if (!color) return { bg: 'var(--acc)', fg: 'var(--accink)', soft: 'var(--accsoft)', softFg: 'var(--deep)' };
-  const bg = `var(--${color})`;
+  const bg = `var(--${color || AVATAR_DEFAULT})`;
   return {
     bg,
-    fg: `var(--${color}-ink)`,
+    fg: `var(--${color || AVATAR_DEFAULT}-ink)`,
     soft: `color-mix(in oklab, ${bg} ${dark ? 22 : 26}%, var(--surface))`,
     softFg: dark ? `color-mix(in oklab, ${bg} 80%, white)` : `color-mix(in oklab, ${bg} 52%, #2b1405)`,
   };

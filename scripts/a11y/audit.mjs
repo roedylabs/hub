@@ -939,6 +939,9 @@ async function check(browser, scenario, view, theme) {
     if (!lang) problems.push('no lang on <html>');
     if (h1 !== 1) problems.push(`${h1} h1`);
     if (main !== 1) problems.push(`${main} main landmarks`);
+    // The fixed colour of the area, where the scenario names it (`accent`).
+    const accent = await page.evaluate(() => document.documentElement.dataset.accent);
+    if (scenario.accent && accent !== scenario.accent) problems.push(`accent ${accent}, not ${scenario.accent}`);
     const name = `${scenario.id.replaceAll(/[^a-z0-9]+/gi, '-')}-${view}-${theme}.png`;
     if (shots) await page.screenshot({ path: path.join(PHOTOS, name), fullPage: true });
     return { id: scenario.id, view, theme, title, violations, problems, errors };

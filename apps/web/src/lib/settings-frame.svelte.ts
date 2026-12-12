@@ -9,7 +9,7 @@
  * settings.
  */
 import { api, type SettingsNavBadge, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
-import { accentLabel, modeLabel } from '#lib/appearance.ts';
+import { modeLabel } from '#lib/appearance.ts';
 import { langName } from '#lib/language.ts';
 import { pauseText } from '#lib/notifications-page.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -131,14 +131,12 @@ export function settingsSubs(input: SubInput): Record<string, string> {
       : v.quiet_hours
         ? `${m.settings_sub_bell_on()} · ${m.settings_sub_quiet()}`
         : m.settings_sub_bell_on());
-  const accent =
-    v.accent && !v.accent.startsWith('#') ? accentLabel(v.accent as Parameters<typeof accentLabel>[0]) : '';
   return {
     profile: `${input.name} · ${input.email}`,
     security: input.mfa === null ? '' : input.mfa ? m.settings_sub_mfa_on() : m.settings_sub_mfa_off(),
     notifications,
     log: m.settings_sub_log(),
-    appearance: [modeLabel(v.mode ?? 'system'), accent].filter(Boolean).join(' · '),
+    appearance: modeLabel(v.mode ?? 'system'),
     language: `${v.lang === 'system' ? m.appearance_mode_system() : langName(v.lang)} · ${zoneLabel(v.time_zone)}`,
     general: m.settings_sub_undo({ s: v.undo_delay }),
   };

@@ -2,7 +2,6 @@
 import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
-import { accentLabel } from '#lib/appearance.ts';
 import type { ProfileApp, ProfileMe } from '#lib/profile.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
@@ -195,8 +194,10 @@ describe('Profile page', () => {
       'PUT auth/me/avatar/color': [{ body: { avatar: { photo: null, color: 'sky' } } }],
     });
     await loaded(view);
-    const sky = view.getByRole('radio', { name: accentLabel('sky') });
+    const sky = view.getByRole('radio', { name: 'Sky' });
     expect(sky).toHaveAttribute('aria-checked', 'false');
+    // Until a colour is picked the avatar is apricot, in Account's orchid too: that swatch carries the ring.
+    expect(view.getByRole('radio', { name: 'Apricot' })).toHaveAttribute('aria-checked', 'true');
     await fireEvent.click(sky);
     expect(sky).toHaveAttribute('aria-checked', 'true');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));

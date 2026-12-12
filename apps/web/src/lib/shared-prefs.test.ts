@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0, DEFAULT_PREFS } from '@roedy/ui';
+import { DEFAULT_PREFS } from '@roedy/ui';
 import { readSharedPrefs, sharedPrefsOf, trimSharedPrefs, writeSharedPrefs } from '#lib/shared-prefs.ts';
 import { RESET0 } from '#lib/state/prefs.svelte.ts';
 
@@ -12,19 +12,17 @@ afterEach(() => {
 });
 
 describe('shared preferences (docs/app-contract.md › Namespaces in the browser)', () => {
-  it('hands the apps the settings with resolved formats and the accent they may use', () => {
-    expect(sharedPrefsOf(RESET0, 'en', BRAND0)).toEqual(DEFAULT_PREFS);
+  it('hands the apps the settings with resolved formats, and no accent', () => {
+    expect(sharedPrefsOf(RESET0, 'en')).toEqual(DEFAULT_PREFS);
     const values = {
       ...RESET0,
       mode: 'dark',
-      accent: 'rose',
       lang: 'system',
       region: 'AT',
       time_format: '12h',
     } as const;
-    expect(sharedPrefsOf(values, 'de', BRAND0)).toMatchObject({
+    expect(sharedPrefsOf(values, 'de')).toMatchObject({
       theme: 'dark',
-      accent: 'rose',
       language: 'system',
       region: 'AT',
       date_format: 'de',
@@ -32,8 +30,9 @@ describe('shared preferences (docs/app-contract.md › Namespaces in the browser
       week_start: 'monday',
       number_format: '1.234,56',
     });
-    // The branding sets the accent: the apps show the brand colour, as the hub does.
-    expect(sharedPrefsOf(values, 'de', { ...BRAND0, userAccent: false }).accent).toBeNull();
+    // Every app has its own fixed colour: nothing about an accent, also not one an earlier version stored.
+    expect(Object.keys(sharedPrefsOf(values, 'de'))).not.toContain('accent');
+    expect(Object.keys(sharedPrefsOf({ ...values, accent: 'rose' } as typeof values, 'de'))).not.toContain('accent');
   });
 
   it('stores the whole object under `roedy.hub.prefs`; sign-out keeps what the guest pages use', () => {

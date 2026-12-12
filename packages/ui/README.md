@@ -39,7 +39,8 @@ then on the package's texts follow the language, `ui.dark` the colour scheme,
 `ui.shortcuts` and `ui.developer` follow the settings, and `formatDate`,
 `formatShortDate`, `formatTime`, `formatNumber` and `firstDayOfWeek` use the
 user's formats and time zone (with "automatic" the device's). `hubPrefs()`
-returns the values, e.g. the accent for `applyTheme()` or the region. The app
+returns the values, e.g. the region. The accent is not a setting: an app passes
+its own colour (`APP_COLORS` of `@roedy/tokens`) to `themeOf()`. The app
 still decides what the settings mean for its own features: it skips `ask()`
 while `ui.confirmDelete` is off, ignores its shortcuts while `ui.shortcuts`
 is off and shows its developer page only with `ui.developer`.
@@ -62,11 +63,11 @@ fonts and motion, in light and dark.
 
 | Area | Modules |
 |---|---|
-| Components | `AccountMenu`, `AppIcon` (every Roedy logo – `app`: `hub`, `home`, `account`, `admin`, `webmail` – and with `src` a paired app's icon), `ColorEditor`, `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `Logo`, `PickerList`, `SettingsNav`, `Sheet`, `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo" and swiping), `Tooltip` |
+| Components | `AccountMenu`, `AppIcon` (every Roedy logo – `app`: `hub`, `home`, `account`, `admin`, `webmail` – and with `src` a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `Logo`, `PickerList`, `SettingsNav`, `Sheet`, `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo" and swiping), `Tooltip` |
 | Actions | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `dialogDrag` and the swipe gestures (`swipe.ts`) |
 | Shell state | `ui` (layout, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state, `appFetch`, `pollVisible`), `devLog` (developer log) |
 | Shared settings | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`) |
-| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `theme` (`applyTheme`), `color` and the colour editor's values, `errors` (error pages, the gateway's codes), `keys`, `landmark`, `logo`, `branding`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
+| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `theme` (`themeOf`, `applyTheme`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `logo`, `branding`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()` |
 | Testing (`@roedy/ui/testing`) | `pointer`/`swipe` gestures in jsdom, WCAG contrast, axe-core (`violations()`, needs `axe-core`) |
 

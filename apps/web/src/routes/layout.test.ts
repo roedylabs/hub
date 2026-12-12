@@ -168,7 +168,8 @@ describe('root layout', () => {
     const { view, calls } = renderAt('/', true);
     expect(await view.findByText('Page content')).toBeInTheDocument();
     await vi.waitFor(() => expect(document.documentElement.dataset.mode).toBe('dark'));
-    expect(document.documentElement.dataset.accent).toBe('sage');
+    // The stored accent of the account (`sage`) is not read: the home page is the hub's apricot.
+    expect(document.documentElement.dataset.accent).toBe('apricot');
     expect(document.documentElement.lang).toBe('en');
     // The notice bar and the bell ask for themselves.
     expect(calls.map((c) => c.path).filter((path) => path !== 'notices' && !path.startsWith('notifications'))).toEqual([
@@ -178,13 +179,10 @@ describe('root layout', () => {
     ]);
     expect(document.title).toBe('Example Org');
     // The apps read the shared settings before their first request.
-    expect(JSON.parse(localStorage.getItem('roedy.hub.prefs') ?? '{}')).toMatchObject({
-      theme: 'dark',
-      accent: 'sage',
-      language: 'en',
-      font_size: 'medium',
-      date_format: 'iso',
-    });
+    const shared = JSON.parse(localStorage.getItem('roedy.hub.prefs') ?? '{}') as Record<string, unknown>;
+    expect(shared).toMatchObject({ theme: 'dark', language: 'en', font_size: 'medium', date_format: 'iso' });
+    // No accent among them: every app has its own colour.
+    expect(Object.keys(shared)).not.toContain('accent');
     // Font size, density and animations on `<html>`.
     expect(document.documentElement.dataset).toMatchObject({ fontSize: 'medium', density: 'normal' });
   });
@@ -1369,5 +1367,94 @@ describe('header of the home page', () => {
     expect(within(sheet).getByRole('link', { name: 'Manage account' })).toHaveAttribute('href', '/settings/profile');
     expect(within(sheet).queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(within(sheet).queryByRole('link', { name: 'Administration' })).toBeNull();
+  });
+});
+
+describe('accent of the area', () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.accent;
+  });
+
+  it.each([
+    ['/', true, 'apricot'],
+    ['/login', false, 'apricot'],
+    ['/login/reset', false, 'apricot'],
+    ['/invite/abc', false, 'apricot'],
+    ['/confirm-email', false, 'apricot'],
+    ['/settings/profile', true, 'orchid'],
+    ['/settings/appearance', true, 'orchid'],
+    ['/admin/users', 'admin', 'lavender'],
+  ] as const)('gives %s its fixed colour, whatever the account stored', async (path, signedIn, accent) => {
+    const { view } = renderAt(path, signedIn);
+    // Set with the layout itself, before anything is loaded or painted.
+    expect(document.documentElement.dataset.accent).toBe(accent);
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    await prefs.settled();
+    // The account's stored accent (`sage`) changes nothing.
+    expect(document.documentElement.dataset.accent).toBe(accent);
+    expect(document.documentElement.style.getPropertyValue('--acc')).toBe('');
+  });
+
+  it('is apricot on the setup', async () => {
+    renderAt('/setup', false, { setup_required: true });
+    expect(document.documentElement.dataset.accent).toBe('apricot');
+    await vi.waitFor(() => expect(session.status).toBe('ready'));
+    expect(document.documentElement.dataset.accent).toBe('apricot');
+  });
+
+  it('takes no accent from the copy of the settings in the browser, before the first paint or later', async () => {
+    // What an earlier version stored: a named accent or a custom colour.
+    for (const stored of ['rose', '#3a7bd5']) {
+      localStorage.setItem('roedy.hub.prefs', JSON.stringify({ theme: 'dark', accent: stored }));
+      prefs.reset();
+      const { view } = renderAt('/login', false);
+      expect(document.documentElement.dataset.accent).toBe('apricot');
+      expect(await view.findByText('Page content')).toBeInTheDocument();
+      expect(document.documentElement.dataset).toMatchObject({ mode: 'dark', accent: 'apricot' });
+      expect(document.documentElement.style.getPropertyValue('--acc')).toBe('');
+      expect(Object.hasOwn(prefs.values, 'accent')).toBe(false);
+      view.unmount();
+    }
+  });
+
+  it('ignores the colour of the branding', async () => {
+    const branding = { ...BRAND0, color: 'rose', userAccent: false } as const;
+    const { view } = renderAt('/settings/profile', true, { branding });
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    await vi.waitFor(() => expect(session.branding.color).toBe('rose'));
+    expect(document.documentElement.dataset.accent).toBe('orchid');
+  });
+
+  it('follows the address from area to area', async () => {
+    const { view } = renderAt('/', 'admin');
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    expect(document.documentElement.dataset.accent).toBe('apricot');
+    page.url = new URL('http://localhost/settings/profile');
+    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('orchid'));
+    page.url = new URL('http://localhost/admin/users');
+    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('lavender'));
+    page.url = new URL('http://localhost/');
+    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('apricot'));
+  });
+
+  it('shows the pages in place of an area’s page in the hub’s apricot: "Access denied", an error, maintenance', async () => {
+    const denied = renderAt('/admin/users', true);
+    expect(await denied.view.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('apricot'));
+    denied.view.unmount();
+
+    page.status = 404;
+    page.error = { message: 'Not Found' };
+    const missing = renderAt('/settings/nowhere', true);
+    await vi.waitFor(() => expect(session.status).toBe('ready'));
+    expect(document.documentElement.dataset.accent).toBe('apricot');
+    missing.view.unmount();
+    page.status = 200;
+    page.error = null;
+
+    const down = renderAt('/settings/profile', true, {}, { 'GET public/config': [{ status: 503, body: {} }] });
+    await vi.waitFor(() => expect(session.status).toBe('error'));
+    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('apricot'));
+    down.view.unmount();
   });
 });

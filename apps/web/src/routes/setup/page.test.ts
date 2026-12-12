@@ -1,7 +1,5 @@
 // Taken over from Roedy Mail (`apps/web/src/routes/setup/page.test.ts`).
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
-import { ACCENTS } from '@roedy/tokens';
-import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -131,30 +129,20 @@ describe('Setup page', () => {
     expect(view.getByRole('button', { name: /^Copied:/ })).toBeInTheDocument();
   });
 
-  it('shows a dark terminal in the dark theme, programs lightened for dark custom accents', async () => {
+  it('shows a dark terminal in the dark theme, programs in the accent of the stylesheet', () => {
     sessionStorage.setItem('roedy.hub.setup.dark', '1');
-    prefs.set({ accent: '#1e3a8a' });
     const view = render(Page);
     const term = view.container.querySelector<HTMLElement>('.term')!;
     expect(term).not.toHaveClass('light');
     expect(term.style.getPropertyValue('--t-bg')).toBe('#1b1612');
-    expect(term.style.getPropertyValue('--t-prog')).toBe('#6880b6');
+    // The accent reaches 4.5 : 1 on the terminal as it is: nothing computed on the element.
+    expect(term.style.getPropertyValue('--t-prog')).toBe('');
     const progs = [...view.container.querySelectorAll('.cmd-parts .prog')].map((p) => p.textContent);
     expect(progs).toEqual(['docker', 'grep']);
-    view.unmount();
-
-    // A named accent stays as it is.
-    prefs.set({ accent: 'sky' });
-    const named = render(Page);
-    await tick();
-    expect(named.container.querySelector<HTMLElement>('.term')!.style.getPropertyValue('--t-prog')).toBe(
-      ACCENTS.sky.base,
-    );
   });
 
   it('shows a light card in the light theme, programs in --deep and "Setup-Token" in Sage’s --deep', () => {
     sessionStorage.setItem('roedy.hub.setup.dark', '0');
-    prefs.set({ accent: '#1e3a8a' });
     const view = render(Page);
     const term = view.container.querySelector<HTMLElement>('.term')!;
     expect(term).toHaveClass('light');

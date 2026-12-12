@@ -14,6 +14,7 @@
   import { page } from '$app/state';
   import {
     AppIcon,
+    AVATAR_DEFAULT,
     avatarColors,
     SettingsButton,
     SettingsCard,
@@ -35,7 +36,6 @@
   import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { initialsOf, session } from '#lib/state/session.svelte.ts';
-  import { accentLabel } from '#lib/appearance.ts';
 
   const p = new ProfilePage();
   onMount(() => {
@@ -93,12 +93,12 @@
   const codeApps = $derived((p.apps ?? []).map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
 
   const COLOR_NAMES: Record<AvatarColor, () => string> = {
-    apricot: () => accentLabel('apricot'),
-    sage: () => accentLabel('sage'),
-    lavender: () => accentLabel('lavender'),
-    sky: () => accentLabel('sky'),
-    rose: () => accentLabel('rose'),
-    honey: () => m.prof_color_honey(),
+    apricot: m.appearance_accent_apricot,
+    sage: m.appearance_accent_sage,
+    lavender: m.appearance_accent_lavender,
+    sky: m.appearance_accent_sky,
+    rose: m.appearance_accent_rose,
+    honey: m.prof_color_honey,
   };
 
   // The security summary.
@@ -158,15 +158,11 @@
   ]);
 
   const privacy = $derived(session.legal.privacy);
-  /** Until a colour is picked the avatar follows the accent: its swatch carries the ring. */
-  const accentNow = $derived(
-    typeof prefs.values.accent === 'string' && !prefs.values.accent.startsWith('#')
-      ? prefs.values.accent
-      : session.branding.color,
-  );
+  /** Until a colour is picked the avatar is the hub's apricot in every area: its swatch carries the ring. */
+  const colorNow = $derived((me?.avatar.color ?? AVATAR_DEFAULT) as AvatarColor);
 
   /** The colour swatch in the tab order: the chosen one, else the first. */
-  const colorAt = $derived(Math.max(0, AVATAR_COLORS.indexOf((me?.avatar.color ?? accentNow) as AvatarColor)));
+  const colorAt = $derived(Math.max(0, AVATAR_COLORS.indexOf(colorNow)));
   function colorKey(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (!step) return;
@@ -321,7 +317,7 @@
           <!-- One tab stop; the arrow keys move and choose, as in a radio group. -->
           <div class="swatches" role="radiogroup" aria-labelledby="st-l-avcol" tabindex="-1" onkeydown={colorKey}>
             {#each AVATAR_COLORS as c, i (c)}
-              {@const on = (me?.avatar.color ?? accentNow) === c}
+              {@const on = colorNow === c}
               <button
                 type="button"
                 class="sw"

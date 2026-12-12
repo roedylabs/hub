@@ -140,7 +140,7 @@ describe('toast', () => {
       expect(pill).toBe('--ink');
       expect(text).toBe('--toastacc');
       expect(hover).toBe('8');
-      // Custom accents compute "Undo" for the same hover surface (`accentText()`).
+      // The contrast tests of the accents use the same hover surface.
       expect(Number(hover) / 100).toBe(TOAST_HOVER);
       expect(rule('.mobile .undo')).not.toMatch(/color:/);
     });

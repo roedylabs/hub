@@ -1,35 +1,22 @@
-// Settings › Appearance: defaults, a custom accent, the accent locked by the branding and the colour editor open.
-export default ({ mock, CONFIG, BRANDING }) => {
+// Settings › Appearance: defaults and text and layout changed. There is no accent to choose: the page is in
+// Account's orchid, also for an account that stored an accent earlier.
+export default ({ mock }) => {
   const settings = (patch) => ({
-    'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null, accent: null, ...patch } } },
+    'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null, ...patch } } },
   });
+  const path = '/settings/appearance';
+  const ready = (page) => page.getByRole('radiogroup', { name: 'Color scheme' }).first().waitFor();
   return [
-    { id: 'appearance', path: '/settings/appearance', opts: mock({ signedIn: true }) },
+    { id: 'appearance', path, accent: 'orchid', opts: mock({ signedIn: true }), prepare: ready },
     {
-      id: 'appearance custom accent',
-      path: '/settings/appearance',
-      opts: mock({ signedIn: true, routes: settings({ accent: '#3a7bd5' }) }),
-      prepare: (page) => page.getByRole('radio', { name: 'Custom #3A7BD5' }).first().waitFor(),
-    },
-    {
-      id: 'appearance accent locked',
-      path: '/settings/appearance',
+      id: 'appearance large compact',
+      path,
+      accent: 'orchid',
       opts: mock({
         signedIn: true,
-        routes: {
-          'GET public/config': { body: { ...CONFIG, branding: { ...BRANDING, userAccent: false, color: 'sage' } } },
-        },
+        routes: settings({ accent: 'sage', font_size: 'large', density: 'compact', animations: false }),
       }),
-      prepare: (page) => page.getByText('Set by your administrator').first().waitFor(),
-    },
-    {
-      id: 'appearance colour editor',
-      path: '/settings/appearance',
-      opts: mock({ signedIn: true }),
-      prepare: async (page) => {
-        await page.getByRole('radio', { name: 'More', exact: true }).first().dispatchEvent('click');
-        await page.getByRole('dialog', { name: 'More colors' }).first().waitFor();
-      },
+      prepare: (page) => page.getByRole('radio', { name: 'Large', checked: true }).first().waitFor(),
     },
   ];
 };

@@ -8,15 +8,7 @@
  * sign-in read colour scheme, language, font size and animations from it. On
  * sign-out only these four stay. Apps only read it.
  */
-import {
-  accentOf,
-  type Branding,
-  browserStorage,
-  type HubPrefs,
-  PREFS_KEY,
-  readHubPrefs,
-  resolveFormats,
-} from '@roedy/ui';
+import { browserStorage, type HubPrefs, PREFS_KEY, readHubPrefs, resolveFormats } from '@roedy/ui';
 import type { Lang } from '#lib/locale.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
 
@@ -31,14 +23,13 @@ export function readSharedPrefs(storage: Pick<Storage, 'getItem'> | undefined = 
 }
 
 /**
- * The shared settings of `values` as the apps get them: formats resolved with the UI language `lang`, the accent
- * only if the branding lets users choose it.
+ * The shared settings of `values` as the apps get them: formats resolved with the UI language `lang`. No accent:
+ * every app has its own fixed colour.
  */
-export function sharedPrefsOf(values: Settings, lang: Lang, brand: Pick<Branding, 'userAccent' | 'color'>): HubPrefs {
+export function sharedPrefsOf(values: Settings, lang: Lang): HubPrefs {
   const auto = resolveFormats(values.region, lang);
   return {
     theme: values.mode ?? 'system',
-    accent: brand.userAccent && values.accent !== null ? accentOf(values, brand) : null,
     font_size: values.font_size,
     density: values.density,
     animations: values.animations,

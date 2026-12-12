@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { confirmValues, overlayClose, pickKeys, skeletonValues, type PickKeysInput } from './shell.ts';
+import {
+  AVATAR_DEFAULT,
+  avatarColors,
+  confirmValues,
+  overlayClose,
+  pickKeys,
+  skeletonValues,
+  type PickKeysInput,
+} from './shell.ts';
 
 describe('confirmValues', () => {
   it('fills in the defaults: question mark, "Confirm", with "Cancel", without a word', () => {
@@ -104,5 +112,26 @@ describe('skeletonValues', () => {
       ['280ms', true],
     ]);
     expect(skeletonValues('ueb')).toMatchObject({ skSetList: false, skSetUeb: true });
+  });
+});
+
+describe('avatarColors', () => {
+  it('takes the picked colour of the palette, with its soft tone per theme', () => {
+    expect(avatarColors('sage', false)).toEqual({
+      bg: 'var(--sage)',
+      fg: 'var(--sage-ink)',
+      soft: 'color-mix(in oklab, var(--sage) 26%, var(--surface))',
+      softFg: 'color-mix(in oklab, var(--sage) 52%, #2b1405)',
+    });
+    expect(avatarColors('sage', true).soft).toBe('color-mix(in oklab, var(--sage) 22%, var(--surface))');
+  });
+
+  it('is the hub’s apricot until a colour is picked, whatever the accent of the page', () => {
+    expect(AVATAR_DEFAULT).toBe('apricot');
+    for (const none of [null, undefined, '']) {
+      expect(avatarColors(none, false)).toEqual(avatarColors('apricot', false));
+      expect(avatarColors(none, true)).toEqual(avatarColors('apricot', true));
+    }
+    expect(JSON.stringify(avatarColors(null, false))).not.toContain('--acc');
   });
 });
