@@ -424,10 +424,14 @@ irreversibly), the app compares `auth_time` with the current time. If it is
 too old (the app's choice, e.g. 10 minutes), it navigates to
 `/login?reauth=1&next=…`; the hub asks for the password and the second factor
 (or a passkey) again and returns with a new `auth_time`. The person can
-cancel there: the hub then returns to `next` with the `auth_time` unchanged,
-so the app compares it again before it acts. While the session is still valid,
-it stays the same, with the same `sid`; if it ended in the meantime (expired,
-revoked), the sign-in starts a new session with a new `sid`.
+cancel there: the hub then returns to `next` as well, so the app compares
+`auth_time` again before it acts. Only `auth_time` says whether the sign-in
+was confirmed: it is unchanged when the person cancelled before the hub
+accepted the password or passkey, and new once the hub accepted it – also
+when the person left afterwards, because the hub's page did not go on. While
+the session is still valid, it stays the same, with the same `sid`; if it
+ended in the meantime (expired, revoked), the sign-in starts a new session
+with a new `sid`.
 
 ### 5.3 Signing out
 

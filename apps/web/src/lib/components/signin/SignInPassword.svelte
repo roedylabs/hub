@@ -57,6 +57,15 @@
   const locked = $derived(flow.pwLocked);
   const note = $derived(flow.pwNoteText);
 
+  /**
+   * The fresh sign-in's "Cancel". Like "Back" (`flow.toEmail`) it waits while a request runs or the browser asks
+   * for the passkey: leaving then would discard the answer, and the flow signs out a session whose answer it no
+   * longer shows – here the session the person came with.
+   */
+  function cancel() {
+    if (!flow.busy) oncancel?.();
+  }
+
   function toForgot(event: MouseEvent) {
     event.preventDefault();
     flow.openForgot();
@@ -75,7 +84,7 @@
   intro={reauth ? m.login_pw_intro_reauth() : m.login_pw_intro()}
   tile={locked ? { icon: 'ti-lock', bad: true } : { icon: 'ti-key' }}
   {hidden}
-  back={reauth ? () => oncancel?.() : () => flow.toEmail()}
+  back={reauth ? cancel : () => flow.toEmail()}
   backLabel={reauth ? m.login_cancel() : undefined}
   primary={{ label: m.login_submit(), busyLabel: m.login_submitting(), busy: flow.loading, off: locked }}
   onsubmit={() => void flow.submit()}

@@ -209,9 +209,10 @@ describe('page sign-in, footer', () => {
   });
 });
 
-describe('page sign-in, passkey', () => {
-  const OPTIONS = { publicKey: { challenge: 'AAEC', timeout: 300_000, userVerification: 'required' } };
+/** The server's options for a sign-in with a passkey (`POST auth/passkey/options`). */
+const OPTIONS = { publicKey: { challenge: 'AAEC', timeout: 300_000, userVerification: 'required' } };
 
+describe('page sign-in, passkey', () => {
   it('hides the passkey where the browser has no WebAuthn', async () => {
     const view = show();
     expect(view.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
@@ -649,6 +650,48 @@ describe('page sign-in, password', () => {
     await type('Password', 'Secure-enough1');
     await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true }));
+  });
+
+  it('makes "Cancel" of a fresh sign-in wait while the passkey is checked: the session it came with stays', async () => {
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
+    session.user = SESSION.user;
+    stubSignIn({ autofill: false });
+    let answer: (reply: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'POST auth/passkey/options': [{ body: OPTIONS }],
+      'POST auth/passkey': [() => new Promise((resolve) => (answer = resolve))],
+      'GET settings': [{ body: { version: 1, settings: RESET0 } }],
+      'GET session': [{ body: SESSION }],
+    });
+    const view = show();
+    await fireEvent.click(view.getByRole('button', { name: 'Use a passkey instead' }));
+    await vi.waitFor(() => expect(calls.some((c) => c.path === 'auth/passkey')).toBe(true));
+    // Leaving now would discard the answer, and the flow signs out a session whose answer it no longer shows.
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    expect(nav.goto).not.toHaveBeenCalled();
+    answer({ body: { status: 'ok', user: ME } });
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true }));
+    expect(calls.some((c) => c.path === 'auth/logout')).toBe(false);
+  });
+
+  it('keeps "Cancel" after an accepted password whose account did not load: back to `next`, nothing sent', async () => {
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
+    session.user = SESSION.user;
+    const { calls } = mockApi({
+      'POST auth/login': [{ body: { status: 'ok', user: ME } }],
+      'GET settings': [{ body: { version: 1, settings: RESET0 } }],
+      'GET session': [{ status: 500, body: { error: 'internal' } }],
+    });
+    const view = show();
+    await type('Password', 'Secure-enough1');
+    await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+    expect(await view.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    // The hub has accepted the password (`auth_time` is new, `docs/app-contract.md` § 5.2): the person is not held
+    // on the page, and the app at `next` compares the time itself.
+    const sent = calls.length;
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true });
+    expect(calls).toHaveLength(sent);
   });
 
   it('leads a fresh sign-in to an app with a full page load, never to another site', async () => {

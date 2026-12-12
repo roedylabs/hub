@@ -2677,7 +2677,9 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        bar; without a link there is no footer. Fixed on the password step: a
        fresh sign-in (`reauth=1`) keeps its account – no "Change" – and
        "Back" is "Cancel" there, on the desktop and in the phone's top bar,
-       leading back to `next` (`docs/app-contract.md` § 5.2 says so). Fixed
+       leading back to `next` (`docs/app-contract.md` § 5.2 says so, and
+       that only `auth_time` tells whether the sign-in was confirmed); like
+       "Back" it waits while a request runs or the passkey is asked. Fixed
        in the required setup: the overview's first step is "Sign-in", not
        "Password". Asked on 2026-12-10 and 2026-12-11 (§ 10.3, 34–37): a
        rejected code clears the boxes on both code steps, the required setup
