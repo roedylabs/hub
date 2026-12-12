@@ -914,7 +914,7 @@ async function check(browser, scenario, view, theme) {
   // Countdowns (such as "Resend") run on a clock the scenario moves on.
   if (scenario.clock) await page.clock.install();
   if (scenario.gateway) {
-    // The gateway serves the hub's page with the error code (milestone 4).
+    // The gateway serves the hub's page with the error code.
     await page.route(`${BASE}${scenario.path}`, async (req) => {
       const res = await req.fetch();
       const html = (await res.text()).replace(

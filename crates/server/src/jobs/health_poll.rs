@@ -1,5 +1,6 @@
-//! Health of the paired apps that are switched on (every 30 s; docs/plan.md
-//! › Keys and events; a switched-off app's container may well be stopped):
+//! Health of the paired apps that are switched on (every 30 s;
+//! docs/app-contract.md › Pairing; a switched-off app's container may well be
+//! stopped):
 //! `GET /<slug>/readyz` at each app's internal address, all at once, stored
 //! in `apps.health` and `health_at` and in the app table. A change between
 //! online and offline is logged. An app that is online again gets its event

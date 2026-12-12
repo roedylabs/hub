@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The packages and crates the hub publishes for the Roedy apps (docs/plan.md
-# § 9.4): `@roedy/tokens` and `@roedy/ui` on npm,
+# The packages and crates the hub publishes for the Roedy apps
+# (CONTRIBUTING.md › Packages and crates): `@roedy/tokens` and `@roedy/ui` on npm,
 # `roedy-hub-contract` and `roedy-jmap` on crates.io, all under the hub's
 # version (package.json; scripts/release.sh sets it everywhere).
 #

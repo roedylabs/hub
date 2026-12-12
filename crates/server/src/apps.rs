@@ -1,7 +1,7 @@
 //! Apps behind the gateway (docs/app-contract.md › Pairing, Manifest):
 //!
 //! - [`AppTable`]: every app by slug in memory, reloaded from the database
-//!   after every change, so that the gateway (milestone 4.3) finds an app
+//!   after every change, so that the gateway finds an app
 //!   without a database round trip.
 //! - The rules for what an administrator enters: [`check_slug`] (format and
 //!   reserved names) and [`internal_origin`] (scheme, host and port).

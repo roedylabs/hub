@@ -2,8 +2,8 @@
 
 Gateway, central sign-in, home page and shared platform for the Roedy apps (Mail, Calendar, Contacts …) under one
 origin: everything several apps need is built here, the apps (separate containers and repositories) keep only what is
-specific to them (`docs/plan.md` § 9). Backend: Rust (axum, SQLite) in `crates/server`, binary `roedy-hub`. Web app:
-Svelte 5 / SvelteKit SPA in `apps/web`. Packages the hub publishes for the apps (`docs/plan.md` § 9.4), used by the web
+specific to them. Backend: Rust (axum, SQLite) in `crates/server`, binary `roedy-hub`. Web app:
+Svelte 5 / SvelteKit SPA in `apps/web`. Packages the hub publishes for the apps, used by the web
 app from the workspace: `packages/tokens` (`@roedy/tokens`, design tokens, the source), `packages/ui` (`@roedy/ui`,
 shared Svelte components, actions and helpers with their own en/de texts). Toolchain: Node 26, pnpm 12, Rust stable.
 `../mail` is the archived standalone Roedy Mail (`mail-standalone`): a reference only, read-only from here.
@@ -13,7 +13,7 @@ shared Svelte components, actions and helpers with their own en/de texts). Toolc
 - `docs/app-contract.md`: the contract apps implement without reading the hub's code. Keep it and the code in sync;
   until the first release it may change freely (still version 1), afterwards changes stay backwards compatible within
   version 1.
-- `docs/plan.md`: architecture, milestones (one PR each) and open points.
+- `docs/ops.md`: operator documentation.
 
 ## Commands
 
@@ -37,10 +37,11 @@ shared Svelte components, actions and helpers with their own en/de texts). Toolc
   the first release, never edit a released migration; add a new one.
 - Stay lightweight (image ≤ 25 MB, idle ≤ 40 MB); justify new dependencies.
 - Code may be taken from Roedy Mail (same project and licence) with a note of origin; never from other projects.
-- Design: the canvas "Roedy Hub" is the specification (`docs/plan.md` § 10) for sign-in, setup, invitation, home page,
-  settings and the administration, which runs in the settings' frame; a page not yet rebuilt (milestones 15 and 16)
-  keeps the look of the current Roedy Mail app inside that frame. Ask before deviating from the canvas and before
-  finalising the home page design.
+- Design: the design canvas "Roedy Hub" is the specification for every page of the hub: sign-in, setup, invitation,
+  password reset, the hub's home, account, administration and the error pages. A page not yet rebuilt keeps its current
+  look inside the settings' frame. Ask before deviating from the canvas.
+- Plans and work notes stay outside the repository: do not add planning documents, and do not cite plan items or
+  their numbers in code, docs, commits or PRs.
 
 ## Git
 

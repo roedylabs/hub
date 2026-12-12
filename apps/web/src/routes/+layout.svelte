@@ -361,7 +361,7 @@
   const HOME = resolve('/');
   /**
    * Account's first page, Profile: "Manage account", Account's plate and its item in the apps menu, as on the canvas
-   * (it has no overview: plan 16.1 was struck on 2026-12-10).
+   * (it has no overview).
    */
   const ACCOUNT = resolve(FIRST_PAGE.account);
   /** The administration's first page: its plate, its item in the apps menu and its row in the account menu. */

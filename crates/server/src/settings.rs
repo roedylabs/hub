@@ -1,6 +1,6 @@
 //! Per-user settings: appearance, language and region and the shared
 //! behaviour of every Roedy app, as one JSON document in `user_settings` with
-//! a version (docs/plan.md § 9.2, milestone 9).
+//! a version (docs/app-contract.md › Shared settings).
 //!
 //! - [`Settings`] knows every field with the values the web app offers.
 //!   Without a row and for missing fields the default applies.
@@ -16,7 +16,7 @@
 //!
 //! Taken over from Roedy Mail (`crates/server/src/settings.rs`) with the
 //! fields every app applies and the delivery of notifications (digest and
-//! quiet hours, milestone 10.2, not handed to the apps); Mail's own settings
+//! quiet hours, not handed to the apps); Mail's own settings
 //! (list design, swipe actions, external content, start page) stay in
 //! Mail. The field names follow the hub's API (snake case), the
 //! formats are automatic (`null`: the region's, without one the language's).

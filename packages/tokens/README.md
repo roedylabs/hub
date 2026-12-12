@@ -3,7 +3,7 @@
 Design tokens of the Roedy apps (colours, accents, fonts, sizes, radii, layers,
 motion) as TypeScript constants and CSS custom properties. This package is their source:
 the hub's web app and `@roedy/ui` use it from the workspace, the apps (Mail,
-Calendar, Contacts …) as a published package (`docs/plan.md` § 9.4). Change the
+Calendar, Contacts …) as a published package. Change the
 tokens here, never in an app.
 
 `tokens.css` is generated from `src/tokens.ts`: `pnpm --filter @roedy/tokens build`.
@@ -57,10 +57,10 @@ is plain DOM, builds the same from the constant.
 ## The design canvas' snapshot
 
 The design canvas "Roedy Hub" carries a snapshot of the design system
-(`ds/roedy/tokens.css` and `tokens.json`). This package is the source
-(`docs/plan.md` § 9.4): the snapshot follows it, not the other way round.
+(`ds/roedy/tokens.css` and `tokens.json`). This package is the source:
+the snapshot follows it, not the other way round.
 Where the two differed in a value, the package kept its own because a contrast
-needs it, and the snapshot was changed to it (§ 10.3, question 1):
+needs it, and the snapshot was changed to it:
 
 - **`--dim`** `#918375` (light) and `#807366` (dark) reach 3:1 on every
   surface – 3.0:1 on the light `--sunken` and on the dark `--pop` – for

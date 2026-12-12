@@ -1,6 +1,6 @@
 //! HTTP server: routers, state and lifecycle of `roedy-hub serve`.
 //!
-//! Two listeners (docs/plan.md › Server design):
+//! Two listeners:
 //!
 //! - **public** (`ROEDY_LISTEN`): the web app, `/api/v1`, `/healthz` and
 //!   `/readyz`, and the gateway for every app's path (`gateway`).

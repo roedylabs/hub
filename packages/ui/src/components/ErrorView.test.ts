@@ -63,7 +63,7 @@ interface State {
   retry?: boolean;
 }
 
-/** The states of the boards `fehler-nicht-gefunden` and `fehler-gateway` (and offline, 18.2), in English and German. */
+/** The states of the boards `fehler-nicht-gefunden` and `fehler-gateway` and the offline state, in English and German. */
 const STATES: State[] = [
   {
     code: '404',

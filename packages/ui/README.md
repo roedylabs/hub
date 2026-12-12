@@ -4,7 +4,7 @@ Svelte 5 components, actions and helpers that every Roedy app (the hub, Mail,
 Calendar, Contacts …) shares, so that they look and behave the same. The
 package brings its own English and German texts: apps need no message keys
 for it. The hub's web app uses it from the workspace; the apps get it from npm,
-published with every hub release under the hub's version (`docs/plan.md` § 9.4).
+published with every hub release under the hub's version.
 
 ```sh
 npm install @roedy/ui @roedy/tokens

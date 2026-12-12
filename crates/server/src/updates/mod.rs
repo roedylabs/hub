@@ -17,7 +17,7 @@
 //!
 //! Taken over in parts from Roedy Mail (`crates/server/src/updates`): the
 //! GitHub query; without the schedule, the token, the notices for everyone
-//! and the notifications (milestone 10).
+//! and the notifications.
 
 pub mod feed;
 pub mod github;

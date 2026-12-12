@@ -14,7 +14,7 @@ publish = true
 include = ["/src", "/README.md"]
 
 # No JWT library: the JWS is small on top of these, which keeps `alg`
-# handling strict (docs/plan.md › New dependencies).
+# handling strict.
 [dependencies]
 # Base64url of the JWS segments and JWK coordinates; already used by the server.
 base64 = "0.23.1"

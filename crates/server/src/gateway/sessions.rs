@@ -1,4 +1,4 @@
-//! Sessions as the gateway sees them (docs/plan.md › Gateway):
+//! Sessions as the gateway sees them:
 //!
 //! - [`SessionCache`]: the signed-in user of a session cookie with their
 //!   language and roles in the apps, kept for [`TTL`], so that the requests

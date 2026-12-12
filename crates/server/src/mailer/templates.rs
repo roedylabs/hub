@@ -1659,8 +1659,7 @@ pub(super) mod tests {
     }
 
     /// The password link in German as well (`password_link.de.txt`): its
-    /// wording was agreed in both languages (`docs/plan.md` § 10.3,
-    /// question 9).
+    /// wording was agreed in both languages.
     #[test]
     fn password_link_in_german() {
         let brand = brand();

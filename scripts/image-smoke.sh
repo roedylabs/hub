@@ -17,7 +17,7 @@
 #
 #   scripts/image-smoke.sh <image> [<version>]
 #
-# Budgets (docs/plan.md): idle RSS ≤ 40 MB here, in both modes; image size
+# Budgets (docs/ops.md › Budgets): idle RSS ≤ 40 MB here, in both modes; image size
 # ≤ 25 MB in the workflows. MB = 10^6 bytes.
 set -eu
 

@@ -29,7 +29,7 @@
 //!     is, in both directions (contract § 11). The administration grants or
 //!     removes it per user (`users`).
 //!   - `enabled`: switches the app off (`false`) or on again (`true`;
-//!     docs/plan.md § 9.1). Off, the gateway answers `503 app_disabled`,
+//!     contract § 3.7). Off, the gateway answers `503 app_disabled`,
 //!     `GET apps` leaves it out, its open streams and WebSockets close, its
 //!     events wait in the outbox and its health is not checked; pairing,
 //!     access, settings and its data stay, and its internal API keeps
