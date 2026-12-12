@@ -17,7 +17,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { Icon, type IconName, LoadCard, radiogroup, Skeleton, ui } from '@roedy/ui';
+  import { AppIcon, Icon, type IconName, LoadCard, radiogroup, Skeleton, ui } from '@roedy/ui';
   import { AppPage } from '#lib/admin-apps.svelte.ts';
   import {
     appName,
@@ -29,7 +29,6 @@
     type AccessDefault,
     type AdminApp,
   } from '#lib/apps.ts';
-  import AppIcon from '#lib/components/AppIcon.svelte';
   import PairingCode from '#lib/components/PairingCode.svelte';
   import { intlLocale } from '#lib/locale.ts';
   import { m } from '#lib/paraglide/messages.js';

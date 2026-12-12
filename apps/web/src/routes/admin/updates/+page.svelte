@@ -16,10 +16,9 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ago, FirstLoad, Icon, Logo, ui } from '@roedy/ui';
+  import { AppIcon, ago, FirstLoad, Icon, Logo, ui } from '@roedy/ui';
   import { intervalText, itemState, nextText, statusOf, UpdatesPage } from '#lib/admin-updates.svelte.ts';
   import { textIn } from '#lib/apps.ts';
-  import AppIcon from '#lib/components/AppIcon.svelte';
   import { whenText } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { openSection } from '#lib/sections.ts';

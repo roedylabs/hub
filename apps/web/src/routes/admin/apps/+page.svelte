@@ -14,10 +14,9 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { focusback } from '#lib/actions/focusback.ts';
-  import { FirstLoad, Icon, LoadCard, tooltip, ui } from '@roedy/ui';
+  import { AppIcon, FirstLoad, Icon, LoadCard, tooltip, ui } from '@roedy/ui';
   import { AppsPage, slugErrorText, urlErrorText } from '#lib/admin-apps.svelte.ts';
   import { appName, appStatus, eventsProblem } from '#lib/apps.ts';
-  import AppIcon from '#lib/components/AppIcon.svelte';
   import PairingCode from '#lib/components/PairingCode.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { pageOf } from '#lib/settings-nav.ts';

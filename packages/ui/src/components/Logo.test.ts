@@ -1,5 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Logo.test.ts`).
 import { render } from '@testing-library/svelte';
+import { APP_ICONS } from '@roedy/tokens';
 import { describe, expect, it } from 'vitest';
 import Logo from './Logo.svelte';
 
@@ -10,13 +11,10 @@ describe('Logo', () => {
     expect(svg).toHaveAttribute('viewBox', '0 0 48 48');
     expect(svg).toHaveAttribute('fill', 'currentColor');
     expect(svg).toHaveAttribute('aria-hidden', 'true');
-    const tiles = [...container.querySelectorAll('svg.mark > rect')];
-    expect(tiles.map((t) => [t.getAttribute('x'), t.getAttribute('y'), t.getAttribute('opacity')])).toEqual([
-      ['8', '8', null],
-      ['26', '8', '.55'],
-      ['8', '26', '.55'],
-      ['26', '26', '.55'],
-    ]);
+    // One geometry: the hub's logo as `AppIcon` draws it, the first tile in full ink.
+    const tiles = [...container.querySelectorAll('svg.mark > path')];
+    expect(tiles.map((tile) => tile.getAttribute('d'))).toEqual(APP_ICONS.hub.mark.map((shape) => shape.d));
+    expect(tiles.map((tile) => tile.getAttribute('opacity'))).toEqual([null, '.55', '.55', '.55']);
     // Mail's letters with their masks are gone.
     expect(container.querySelector('mask')).toBeNull();
   });

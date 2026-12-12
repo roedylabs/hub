@@ -140,20 +140,56 @@ export type AppColorName = keyof typeof APP_COLORS;
 /**
  * A shape of a logo's mark, a path on a 48 × 48 grid, by its layer: `back` is the ink at 55 %, `fill` the full ink,
  * `front` the full ink with a rim in the plate's colour that sets it off from what lies behind it, `outline` that
- * rim alone (3 wide), `line` a stroke in the plate's colour with round ends, `width` wide.
+ * rim alone (3 wide), `cut` a shape in the plate's colour cut into the ink, `line` a stroke in the plate's colour
+ * with round ends, `width` wide.
  */
 export interface AppIconShape {
-  layer: 'back' | 'fill' | 'front' | 'outline' | 'line';
+  layer: 'back' | 'fill' | 'front' | 'outline' | 'cut' | 'line';
   d: string;
   width?: number;
 }
 
 /**
- * The logos of the hub's entries (canvas "Roedy Hub", 2026-12-11: every product has a logo of its own): a plate in
- * the product's colour (`plate`, from `APP_COLORS`; the ink on it for the mark) with a mark in two layers, drawn in the
- * order given. `AppIcon` of `@roedy/ui` and the hub's frame draw them.
+ * The Roedy logos: a plate in the product's colour (`plate`, a colour of the palette; the ink on it for the mark)
+ * with a mark in two layers, drawn in the order given. The plate of an app that has a colour is that colour
+ * (`APP_COLORS`); Roedy Home and Roedy Webmail, which are not apps with an accent of their own, name theirs here.
+ * `AppIcon` of `@roedy/ui` and the hub's frame draw them.
  */
 export const APP_ICONS = {
+  /** Roedy Hub, on apricot: four app tiles, the first in full ink. */
+  hub: {
+    plate: APP_COLORS.hub,
+    mark: [
+      {
+        layer: 'fill',
+        d: 'M10.5 6h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
+      },
+      {
+        layer: 'back',
+        d: 'M30.5 6h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
+      },
+      {
+        layer: 'back',
+        d: 'M10.5 26h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
+      },
+      {
+        layer: 'back',
+        d: 'M30.5 26h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
+      },
+    ],
+  },
+  /** Roedy Home, on honey: a house with its door in front of the sun. The name is kept for a later app. */
+  home: {
+    plate: 'honey',
+    mark: [
+      { layer: 'back', d: 'M32 5.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19z' },
+      {
+        layer: 'front',
+        d: 'M9 41h22a4 4 0 0 0 4-4V26.6a4 4 0 0 0-1.5-3.1L22.5 14.1a4 4 0 0 0-5 0L6.5 23.5A4 4 0 0 0 5 26.6V37a4 4 0 0 0 4 4z',
+      },
+      { layer: 'cut', d: 'M16.2 41v-7.5a3.8 3.8 0 0 1 7.6 0V41z' },
+    ],
+  },
   /** Roedy Account, on orchid: a person in front of a card. */
   account: {
     plate: APP_COLORS.account,
@@ -180,6 +216,19 @@ export const APP_ICONS = {
         d: 'M19 14.5l10.2 3.6a2.6 2.6 0 0 1 1.8 2.5v6.6c0 6.6-4.6 11.2-12 13.8-7.4-2.6-12-7.2-12-13.8v-6.6a2.6 2.6 0 0 1 1.8-2.5z',
       },
       { layer: 'line', d: 'M13.6 27.6l3.9 3.9 7-8', width: 3 },
+    ],
+  },
+  /** Roedy Webmail, on rose: an envelope in front of a globe. */
+  webmail: {
+    plate: 'rose',
+    mark: [
+      { layer: 'back', d: 'M31 5.5a11.5 11.5 0 1 1 0 23 11.5 11.5 0 0 1 0-23z' },
+      // The globe's equator and meridian. The equator ends on the globe's edge, where a round end shows as little
+      // as a flat one: plate on plate.
+      { layer: 'line', d: 'M19.5 17h23', width: 2.2 },
+      { layer: 'line', d: 'M26 17a5 11.5 0 1 0 10 0 5 11.5 0 1 0-10 0z', width: 2.2 },
+      { layer: 'front', d: 'M10 20h22a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V24a4 4 0 0 1 4-4z' },
+      { layer: 'line', d: 'M8.5 23.5 21 32.5 33.5 23.5', width: 2.8 },
     ],
   },
 } as const satisfies Record<string, { plate: PaletteName; mark: readonly AppIconShape[] }>;

@@ -13,6 +13,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import {
+    AppIcon,
     avatarColors,
     SettingsButton,
     SettingsCard,
@@ -29,7 +30,6 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { shownEntries } from '#lib/apps.ts';
-  import AppIcon from '#lib/components/AppIcon.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { AVATAR_COLORS, ProfilePage, daysSince, type AvatarColor } from '#lib/profile.svelte.ts';
   import { myApps } from '#lib/state/my-apps.svelte.ts';

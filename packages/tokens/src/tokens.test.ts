@@ -41,15 +41,26 @@ function usedVars(names: string): Set<string> {
   return used;
 }
 
-describe("the logos of the hub's entries", () => {
-  it('draws Account on orchid and Admin on lavender, each mark from its layers', () => {
-    expect(Object.keys(APP_ICONS)).toEqual(['account', 'admin']);
-    expect(APP_ICONS.account.plate).toBe('orchid');
-    expect(APP_ICONS.admin.plate).toBe('lavender');
-    // One source: a logo's plate is its app's colour.
+describe('the Roedy logos', () => {
+  it('names every logo with its plate: an app\u2019s colour, honey for Home, rose for Webmail', () => {
+    expect(Object.fromEntries(Object.entries(APP_ICONS).map(([app, { plate }]) => [app, plate]))).toEqual({
+      hub: 'apricot',
+      home: 'honey',
+      account: 'orchid',
+      admin: 'lavender',
+      webmail: 'rose',
+    });
+    // One source: the plate of an app that has a colour is that colour.
     for (const [app, { plate }] of Object.entries(APP_ICONS)) {
-      expect(plate, app).toBe(APP_COLORS[app as keyof typeof APP_ICONS]);
+      if (app in APP_COLORS) expect(plate, app).toBe(APP_COLORS[app as keyof typeof APP_COLORS]);
     }
+    // No plate twice, and none of an app that has no logo here (Mail, Calendar, Contacts).
+    const plates = Object.values(APP_ICONS).map(({ plate }) => plate);
+    expect(new Set(plates).size).toBe(plates.length);
+    for (const app of ['mail', 'calendar', 'contacts'] as const) expect(plates).not.toContain(APP_COLORS[app]);
+  });
+
+  it('draws each mark from its layers, as paths of the 48 × 48 grid', () => {
     for (const { plate, mark } of Object.values(APP_ICONS)) {
       // The plate is a colour of the palette, which tokens.css carries with its ink.
       const [fill, ink] = PALETTE[plate];
@@ -57,13 +68,35 @@ describe("the logos of the hub's entries", () => {
       expect(renderTokensCss()).toContain(`--${plate}-ink: ${ink};`);
       expect(mark.length).toBeGreaterThan(0);
       for (const shape of mark) {
-        expect(['back', 'fill', 'front', 'outline', 'line']).toContain(shape.layer);
+        expect(['back', 'fill', 'front', 'outline', 'cut', 'line']).toContain(shape.layer);
         // A path of the 48 × 48 view box: starts with a move, nothing but path data.
         expect(shape.d).toMatch(/^M[\dMmLlHhVvCcSsAaZz .-]+$/);
         // Only a line brings its own width.
         expect('width' in shape).toBe(shape.layer === 'line');
       }
     }
+  });
+
+  it('draws the hub as four tiles of 16 with corners of 4.5, 4 apart, the first in full ink', () => {
+    const tile = (x: number, y: number) =>
+      `M${x + 4.5} ${y}h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z`;
+    expect(APP_ICONS.hub.mark).toEqual([
+      { layer: 'fill', d: tile(6, 6) },
+      { layer: 'back', d: tile(26, 6) },
+      { layer: 'back', d: tile(6, 26) },
+      { layer: 'back', d: tile(26, 26) },
+    ]);
+  });
+
+  it('cuts the door into Home\u2019s house and draws Webmail\u2019s envelope in front of the globe', () => {
+    expect(APP_ICONS.home.mark.map((shape) => shape.layer)).toEqual(['back', 'front', 'cut']);
+    expect(APP_ICONS.webmail.mark.map((shape) => [shape.layer, 'width' in shape ? shape.width : null])).toEqual([
+      ['back', null],
+      ['line', 2.2],
+      ['line', 2.2],
+      ['front', null],
+      ['line', 2.8],
+    ]);
   });
 });
 

@@ -76,11 +76,20 @@ twice.
 
 ## Logos
 
-`APP_ICONS` holds the logos of the hub's entries – Roedy Account on
-`--orchid`, Roedy Admin on `--lavender` –, each as its plate's colour
-(from `APP_COLORS`) and the shapes of its mark on a 48 × 48 grid, by layer
-(`AppIconShape`). `AppIcon` of `@roedy/ui` draws them; the hub's frame, which
-is plain DOM, builds the same from the constant.
+`APP_ICONS` holds the Roedy logos, each as its plate's colour and the shapes
+of its mark on a 48 × 48 grid, by layer (`AppIconShape`):
+
+| Logo | Plate | Mark |
+|---|---|---|
+| `hub` | `--apricot` | four app tiles, the first in full ink |
+| `home` | `--honey` | a house in front of the sun (kept for a later app) |
+| `account` | `--orchid` | a person in front of a card |
+| `admin` | `--lavender` | a shield with a tick in front of three tiles |
+| `webmail` | `--rose` | an envelope in front of a globe |
+
+The plate of an app that has a colour comes from `APP_COLORS`. `AppIcon` of
+`@roedy/ui` draws them; the hub's frame, which is plain DOM, builds the same
+from the constant.
 
 ## The design canvas' snapshot
 
