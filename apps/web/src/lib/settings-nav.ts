@@ -71,11 +71,11 @@ const page = (
 /** A page that still draws its own heading (`PanelPage.legacy`). */
 const OLD = { legacy: true } as const;
 
-/** Settings (canvas "Settings › Account"): the account, then how the hub looks and speaks. */
+/** Account (canvas "Account"): the personal settings, then how the hub looks and speaks. */
 function accountGroups(): PanelGroup[] {
   return [
     {
-      label: m.nav_group_account(),
+      label: m.nav_group_personal(),
       pages: [
         page('profile', '/settings/profile', m.nav_profile(), 'ti-user', m.nav_profile_desc()),
         page('security', '/settings/security', m.nav_security(), 'ti-lock', m.nav_security_desc()),
@@ -160,9 +160,9 @@ export function isSectionHome(path: string): boolean {
   return p === SECTION_HOME.account || p === SECTION_HOME.admin;
 }
 
-/** Name of an area: heading of its list on mobile and of its navigation. */
+/** Name of an area – Account or Administration, entries of the hub: heading of its list on mobile and of its navigation. */
 export function sectionName(section: PanelSection): string {
-  return section === 'admin' ? m.shell_admin() : m.shell_settings();
+  return section === 'admin' ? m.shell_admin() : m.shell_account();
 }
 
 /** Page for the address, also for subpages (`/admin/users/…`); `null` outside the pages. */

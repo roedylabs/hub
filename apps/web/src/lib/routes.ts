@@ -82,8 +82,8 @@ export function pageTitle(input: {
 }): string {
   if (input.error) return [ERRS[input.error].title(), input.appName].join(SEP);
   if (input.auth) return input.auth;
-  // The settings and the administration as in their design: "Profile · Settings · Roedy Hub", the list
-  // "Settings · Roedy Hub"; a sub-page takes the page it belongs to ("Apps · Administration · Roedy Hub").
+  // Account and the administration as in their design: "Profile · Account · Roedy Hub", the list
+  // "Account · Roedy Hub"; a sub-page takes the page it belongs to ("Apps · Administration · Roedy Hub").
   const section = sectionOf(input.path);
   if (section) {
     const page = pageOf(input.path);

@@ -1,14 +1,16 @@
 <!--
-  Header of the shell: on the desktop the brand (logo and the hub's name, to
-  the home page) – in the settings' frame the area's plate and name instead
-  (`area`: the user's picture or initials and "Roedy Account", or the shield
-  and "Roedy Admin", to `areaHref`; the link is named by the area alone), and
-  in a frame with a sidebar (`toggleSidebar`) after ≡, which folds the
-  sidebar or lays it over the page (`aria-expanded`, `aria-controls`, "[" as
-  its shortcut) –, the search in the middle
-  (`search`), the toolbar in one pill
-  (`tools` first – the frame's notification bell –, administration for
-  administrators, settings, the apps menu) and the avatar with its online dot
+  Header of the shell: on the desktop the entry that is open (`entry`; decided
+  on 2026-12-09, Account and Administration are entries of the hub as Mail,
+  Calendar and Contacts are entries of the webmail) – the brand (logo and the
+  hub's name, to the home page), Account's plate and name (the user's picture
+  or initials on the avatar's colour and "Roedy Account", to `accountHref`) or
+  Administration's (the shield on lavender and "Roedy Admin", to `adminHref`),
+  each plate tilted, the link named by the entry alone –, in a frame with a
+  sidebar (`toggleSidebar`) after ≡, which folds the sidebar or lays it over
+  the page (`aria-expanded`, `aria-controls`, "[" as its shortcut); the search
+  in the middle (`search`), the toolbar in one pill (`tools` first – the
+  frame's notification bell –, the gear only where the open app has settings
+  (`settingsHref`), the apps menu) and the avatar with its online dot
   and the account menu below it; on mobile the brand, `tools` in a bordered
   circle and the avatar, which opens the account menu as a sheet. Account and
   apps menu come as popovers and follow the disclosure and the menu button
@@ -17,7 +19,8 @@
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
   its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
-  that), in the design of the hub's home page (canvas "Startseite").
+  that), in the design of the hub's home page (canvas "Startseite") and of its
+  entries (canvas "Account", "Administration").
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -32,22 +35,20 @@
 
   const t = texts({
     en: {
-      admin: 'Administration',
       settings: 'Settings',
       apps: 'Apps',
       expand: 'Expand sidebar',
       collapse: 'Collapse sidebar',
       account: 'Roedy Account',
-      adminArea: 'Roedy Admin',
+      admin: 'Roedy Admin',
     },
     de: {
-      admin: 'Administration',
       settings: 'Einstellungen',
       apps: 'Apps',
       expand: 'Seitenleiste ausklappen',
       collapse: 'Seitenleiste einklappen',
       account: 'Roedy Account',
-      adminArea: 'Roedy Admin',
+      admin: 'Roedy Admin',
     },
   });
 
@@ -66,6 +67,7 @@
   const uid = $props.id();
   const accountId = `${uid}-account`;
   const appsId = `${uid}-apps`;
+  let appsButton = $state<HTMLButtonElement>();
 
   /**
    * Escape in an open popup: focus first back to its toggle, then the
@@ -91,20 +93,29 @@
     </span>{/if}<span class="sr-only">{props.userName}</span><span class="online" aria-hidden="true"></span>
 {/snippet}
 
-<!-- The area's plate (canvas "Roedy Hub", the header of konto-* and verwaltung-*): the link is named by the area alone. -->
-{#snippet areaBrand(area: 'account' | 'admin')}
-  <a class="brand desk" href={props.areaHref} onclick={plainClick(props.openArea)}>
-    {#if area === 'account'}
+<!--
+  The entry that is open (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): Account's or
+  Administration's plate with its name, a link named by the entry alone; otherwise the brand – on the home page, and
+  where none of the entries is open (`null`: the administration is not the user's).
+-->
+{#snippet entry()}
+  {#if props.entry === 'account'}
+    <a class="brand desk" href={props.accountHref} onclick={plainClick(props.openAccount)}>
       <span class="logo plate" style:background={props.avatarSoft} style:color={props.avatarSoftFg}>
         {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true">
             {props.initials}
           </span>{/if}
       </span>
-    {:else}
+      <span class="name">{t.account()}</span>
+    </a>
+  {:else if props.entry === 'admin' && props.adminHref}
+    <a class="brand desk" href={props.adminHref} onclick={plainClick(props.openAdmin)}>
       <span class="logo plate admin"><Icon name="ti-shield" /></span>
-    {/if}
-    <span class="name">{area === 'account' ? t.account() : t.adminArea()}</span>
-  </a>
+      <span class="name">{t.admin()}</span>
+    </a>
+  {:else}
+    {@render brand('desk')}
+  {/if}
 {/snippet}
 
 {#snippet brand(size: 'desk' | 'mobile')}
@@ -133,7 +144,7 @@
           <Icon name="ti-menu-2" />
         </button>
       {/if}
-      {#if props.area}{@render areaBrand(props.area)}{:else}{@render brand('desk')}{/if}
+      {@render entry()}
     </div>
 
     {#if props.search}<div class="middle">{@render props.search()}</div>{/if}
@@ -141,31 +152,20 @@
     <div class="end">
       <div class="tools">
         {@render props.tools?.()}
-        {#if props.showAdmin}
+        {#if props.settingsHref}
           <a
             class="tool"
-            class:on={props.adminOn}
-            href={props.adminHref}
-            onclick={plainClick(props.openAdmin)}
-            aria-label={t.admin()}
-            aria-current={props.adminOn ? 'page' : undefined}
-            use:tooltip={t.admin()}
+            class:on={props.settingsOn}
+            href={props.settingsHref}
+            onclick={plainClick(props.openSettingsBtn)}
+            aria-label={t.settings()}
+            aria-current={props.settingsOn ? 'page' : undefined}
+            aria-keyshortcuts=","
+            use:tooltip={t.settings()}
           >
-            <Icon name="ti-shield" />
+            <Icon name="ti-settings" />
           </a>
         {/if}
-        <a
-          class="tool"
-          class:on={props.settingsOn}
-          href={props.settingsHref}
-          onclick={plainClick(props.openSettingsBtn)}
-          aria-label={t.settings()}
-          aria-current={props.settingsOn ? 'page' : undefined}
-          aria-keyshortcuts=","
-          use:tooltip={t.settings()}
-        >
-          <Icon name="ti-settings" />
-        </a>
         {#if props.apps}
           <div class="anchor" {@attach escapeToTrigger}>
             <button
@@ -173,6 +173,7 @@
               class="tool"
               class:on={props.appsOpen}
               data-pop="1"
+              bind:this={appsButton}
               onclick={props.toggleApps}
               aria-label={t.apps()}
               aria-haspopup="menu"
@@ -188,9 +189,23 @@
                 appName={props.appName}
                 logo={props.logo}
                 apps={props.apps}
+                current={props.entry === undefined ? 'home' : props.entry}
                 homeHref={props.homeHref ?? '/'}
                 goHome={props.goHome}
+                accountHref={props.accountHref}
+                openAccount={props.openAccount}
+                adminHref={props.adminHref}
+                openAdmin={props.openAdmin}
+                initials={props.initials}
+                avatarPhoto={props.avatarPhoto}
+                avatarSoft={props.avatarSoft}
+                avatarSoftFg={props.avatarSoftFg}
                 close={() => props.toggleApps?.()}
+                dismiss={() => {
+                  // Focus first, as with Escape: it would fall to `body` with the menu.
+                  appsButton?.focus();
+                  props.toggleApps?.();
+                }}
               />
             {/if}
           </div>
@@ -339,14 +354,14 @@
     border-radius: 13px;
   }
 
-  /* The area's link: the header's ink, no underline (the page's links have both) */
+  /* An entry's link: the header's ink, no underline (the page's links have both) */
   a.brand,
   a.brand:hover {
     color: inherit;
     text-decoration: none;
   }
 
-  /* The area's plate: tilted as every plate, whatever the organization's logo does; the initials as on the avatar */
+  /* An entry's plate: tilted as every plate, whatever the organization's logo does; the initials as on the avatar */
   .plate {
     transform: rotate(-4deg);
     font-size: 15px;

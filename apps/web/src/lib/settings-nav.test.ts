@@ -77,7 +77,7 @@ describe('settings navigation', () => {
     expect(isSectionHome('/settings/profile')).toBe(false);
     expect(isSectionHome('/')).toBe(false);
     expect(FIRST_PAGE).toEqual({ account: '/settings/profile', admin: '/admin/users' });
-    expect(sectionName('account')).toBe('Settings');
+    expect(sectionName('account')).toBe('Account');
     expect(sectionName('admin')).toBe('Administration');
   });
 

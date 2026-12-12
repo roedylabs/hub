@@ -16,11 +16,8 @@ function values(patch: Partial<HeaderValues> = {}): HeaderValues {
     accountOpen: false,
     userName: 'Doe, Jane',
     initials: 'DJ',
-    showAdmin: true,
-    adminOn: false,
-    settingsOn: false,
+    accountHref: '/settings/profile',
     adminHref: '/admin/users',
-    settingsHref: '/settings/profile',
     ...patch,
   };
 }
@@ -28,20 +25,12 @@ function values(patch: Partial<HeaderValues> = {}): HeaderValues {
 describe('header', () => {
   it('shows brand, toolbar and avatar on the desktop', async () => {
     const goHome = vi.fn();
-    const openAdmin = vi.fn();
-    const openSettingsBtn = vi.fn();
-    const { getByRole, getByText } = render(Header, { ...values(), goHome, openAdmin, openSettingsBtn });
+    const { getByRole, getByText, queryByRole } = render(Header, { ...values(), goHome });
     await fireEvent.click(getByRole('button', { name: 'Example Org' }));
     expect(goHome).toHaveBeenCalled();
-    // Administration and settings are links the app opens itself.
-    const admin = getByRole('link', { name: 'Administration' });
-    expect(admin).toHaveAttribute('href', '/admin/users');
-    await fireEvent.click(admin);
-    expect(openAdmin).toHaveBeenCalled();
-    const settings = getByRole('link', { name: 'Settings' });
-    expect(settings).toHaveAttribute('aria-keyshortcuts', ',');
-    await fireEvent.click(settings);
-    expect(openSettingsBtn).toHaveBeenCalled();
+    // The home page has no settings of its own, and administrators reach the administration through the menus.
+    expect(queryByRole('link', { name: 'Settings' })).toBeNull();
+    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
     // Initials as decoration, the name only for screen readers (WCAG 2.5.3).
     const avatar = getByRole('button', { name: 'Doe, Jane' });
     expect(avatar).not.toHaveAttribute('aria-label');
@@ -86,18 +75,18 @@ describe('header', () => {
     expect(view.getByRole('button', { name: 'Seitenleiste einklappen' })).toBeInTheDocument();
   });
 
-  it('shows the area’s plate in place of the brand: the user’s initials and "Roedy Account", to its address', async () => {
-    const openArea = vi.fn();
+  it('shows Account’s plate in place of the brand: the user’s initials and "Roedy Account", to its address', async () => {
+    const openAccount = vi.fn();
     const goHome = vi.fn();
-    const area = { area: 'account', areaHref: '/settings/profile' } as const;
+    const entry = { entry: 'account' } as const;
     const view = render(Header, {
-      ...values({ ...area, sidebarExpanded: false, avatarSoft: 'rgb(1, 2, 3)', avatarSoftFg: 'rgb(4, 5, 6)' }),
+      ...values({ ...entry, sidebarExpanded: false, avatarSoft: 'rgb(1, 2, 3)', avatarSoftFg: 'rgb(4, 5, 6)' }),
       toggleSidebar: vi.fn(),
-      openArea,
+      openAccount,
       goHome,
     });
     expect(view.queryByRole('button', { name: 'Example Org' })).toBeNull();
-    // After ≡; the plate is decoration, the link is named by the area alone (the avatar names the user).
+    // After ≡; the plate is decoration, the link is named by the entry alone (the avatar names the user).
     const plate = view.getByRole('link', { name: 'Roedy Account' });
     expect(plate).toHaveAttribute('href', '/settings/profile');
     expect(view.getByRole('button', { name: 'Expand sidebar' }).nextElementSibling).toBe(plate);
@@ -107,27 +96,32 @@ describe('header', () => {
     expect(within(tile).getByText('DJ')).toHaveAttribute('aria-hidden', 'true');
     // A plain click is the app's, a click with a modifier the browser's (a new tab).
     await fireEvent.click(plate);
-    expect(openArea).toHaveBeenCalledOnce();
+    expect(openAccount).toHaveBeenCalledOnce();
     await fireEvent.click(plate, { ctrlKey: true });
-    expect(openArea).toHaveBeenCalledOnce();
+    expect(openAccount).toHaveBeenCalledOnce();
     expect(goHome).not.toHaveBeenCalled();
     // With a picture: the picture, without words of its own.
-    await view.rerender({ ...values({ ...area, avatarPhoto: '/me.png' }), openArea });
+    await view.rerender({ ...values({ ...entry, avatarPhoto: '/api/v1/users/1/avatar?v=2' }), openAccount });
+    expect(plate.querySelector('img')).toHaveAttribute('src', '/api/v1/users/1/avatar?v=2');
     expect(plate.querySelector('img')).toHaveAttribute('alt', '');
     expect(plate).toHaveAccessibleName('Roedy Account');
   });
 
-  it('shows the administration’s plate: the shield and "Roedy Admin", in German too', () => {
+  it('shows Administration’s plate: the shield and "Roedy Admin", in German too, to its first page', async () => {
     connectSettings({ lang: () => 'de' });
-    const view = render(Header, { ...values({ area: 'admin', areaHref: '/admin/users' }), openArea: vi.fn() });
+    const openAdmin = vi.fn();
+    const view = render(Header, { ...values({ entry: 'admin' }), openAdmin });
+    expect(view.queryByRole('button', { name: 'Example Org' })).toBeNull();
     const plate = view.getByRole('link', { name: 'Roedy Admin' });
     expect(plate).toHaveAttribute('href', '/admin/users');
     const tile = plate.querySelector('.plate');
     expect(tile).toHaveClass('admin');
     expect(tile?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    await fireEvent.click(plate);
+    expect(openAdmin).toHaveBeenCalledOnce();
     // On the phone the frame shows its own bar: the header keeps the brand.
     view.unmount();
-    const phone = render(Header, { ...values({ isMobile: true, area: 'account', areaHref: '/settings/profile' }) });
+    const phone = render(Header, { ...values({ isMobile: true, entry: 'account' }) });
     expect(phone.queryByRole('link', { name: /^Roedy / })).toBeNull();
     expect(phone.getByRole('button', { name: 'Example Org' })).toBeInTheDocument();
   });
@@ -170,31 +164,39 @@ describe('header', () => {
     }
   });
 
-  it('hides the administration for users without administrator rights', () => {
-    const { queryByRole } = render(Header, values({ showAdmin: false }));
-    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
+  it('keeps the brand where the administration is not the user’s', () => {
+    const { getByRole, queryByRole } = render(Header, values({ entry: 'admin', adminHref: null }));
+    expect(getByRole('button', { name: 'Example Org' })).toBeInTheDocument();
+    expect(queryByRole('link', { name: 'Roedy Admin' })).toBeNull();
   });
 
-  it('marks the open area', async () => {
-    const { getByRole, rerender } = render(Header, values({ settingsOn: true }));
+  it('offers the gear only for an app with settings of its own', async () => {
+    const openSettingsBtn = vi.fn();
+    const { getByRole, rerender } = render(Header, {
+      ...values({ settingsHref: '/mail/settings' }),
+      openSettingsBtn,
+    });
+    const settings = getByRole('link', { name: 'Settings' });
+    expect(settings).toHaveAttribute('href', '/mail/settings');
+    expect(settings).toHaveAttribute('aria-keyshortcuts', ',');
+    expect(settings).not.toHaveAttribute('aria-current');
+    await fireEvent.click(settings);
+    expect(openSettingsBtn).toHaveBeenCalled();
+    await rerender({ ...values({ settingsHref: '/mail/settings', settingsOn: true }), openSettingsBtn });
     expect(getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
-    expect(getByRole('link', { name: 'Administration' })).not.toHaveAttribute('aria-current');
-    await rerender(values({ adminOn: true }));
-    expect(getByRole('link', { name: 'Administration' })).toHaveAttribute('aria-current', 'page');
-    expect(getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
   });
 
   it('shows only the brand and the avatar on mobile, which opens the account sheet', async () => {
     const openAccountSheet = vi.fn();
     const goHome = vi.fn();
     const { getByRole, queryByRole } = render(Header, {
-      ...values({ isMobile: true }),
+      ...values({ isMobile: true, entry: 'account', settingsHref: '/mail/settings' }),
       openAccountSheet,
       goHome,
       toggleSidebar: vi.fn(),
     });
-    expect(queryByRole('link', { name: 'Administration' })).toBeNull();
-    expect(queryByRole('link', { name: 'Settings' })).toBeNull();
+    // No plate, no gear.
+    expect(queryByRole('link')).toBeNull();
     // The phone has no sidebar: no ≡.
     expect(queryByRole('button', { name: /sidebar/ })).toBeNull();
     await fireEvent.click(getByRole('button', { name: 'Example Org' }));
@@ -205,9 +207,10 @@ describe('header', () => {
     expect(openAccountSheet).toHaveBeenCalled();
   });
 
-  it('opens the apps menu: Roedy Hub first and current, then the apps; arrow keys move', async () => {
+  it('opens the apps menu: the hub’s entries, a line, then the apps; arrow keys move', async () => {
     const toggleApps = vi.fn();
     const goHome = vi.fn();
+    const openAccount = vi.fn();
     const apps = [
       { key: 'mail', slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false },
       {
@@ -219,35 +222,105 @@ describe('header', () => {
         offline: true,
       },
     ];
-    const { getByRole, getAllByRole, rerender } = render(Header, { ...values({ apps }), toggleApps, goHome });
+    const actions = { toggleApps, goHome, openAccount };
+    const { getByRole, getAllByRole, rerender } = render(Header, { ...values({ apps }), ...actions });
     const button = getByRole('button', { name: 'Apps' });
     expect(button).toHaveAttribute('aria-haspopup', 'menu');
     expect(button).toHaveAttribute('aria-expanded', 'false');
     await fireEvent.click(button);
     expect(toggleApps).toHaveBeenCalledTimes(1);
-    await rerender({ ...values({ apps, appsOpen: true }), toggleApps, goHome });
+    await rerender({ ...values({ apps, appsOpen: true }), ...actions });
+    const menu = getByRole('menu', { name: 'Apps' });
     const items = getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent?.trim())).toEqual(['Example Org', 'Mail', 'Calendar']);
-    expect(items[0]).toHaveAttribute('aria-current', 'true');
-    expect(items[1]).toHaveAttribute('href', '/mail/');
-    expect(items[2]).toHaveAttribute('href', '/webmail/calendar/');
-    expect(items[2]).toHaveAccessibleDescription('Offline');
+    // Their names: Account's initials are decoration.
+    expect(items.map((i) => i.querySelector('.name')?.textContent)).toEqual([
+      'Example Org',
+      'Account',
+      'Administration',
+      'Mail',
+      'Calendar',
+    ]);
+    // The home page is open: its entry is marked.
+    expect(items[0]).toHaveAttribute('aria-current', 'page');
+    expect(items[1]).not.toHaveAttribute('aria-current');
+    expect(items[1]).toHaveAttribute('href', '/settings/profile');
+    expect(items[2]).toHaveAttribute('href', '/admin/users');
+    expect(items[3]).toHaveAttribute('href', '/mail/');
+    expect(items[4]).toHaveAttribute('href', '/webmail/calendar/');
+    expect(items[4]).toHaveAccessibleDescription('Offline');
+    // Account: the initials on its round plate; the line between the hub's entries and the apps.
+    expect(items[1]!.querySelector('.tile.me')).toHaveTextContent('DJ');
+    expect(getByRole('separator')).toBeInTheDocument();
+    expect(menu).toContainElement(getByRole('separator'));
     expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toContainElement(items[0]!);
     expect(items[0]).toHaveFocus();
     await fireEvent.keyDown(items[0]!, { key: 'ArrowRight' });
     expect(items[1]).toHaveFocus();
+    // A row down, across the line: under Account the second app.
+    await fireEvent.keyDown(items[1]!, { key: 'ArrowDown' });
+    expect(items[4]).toHaveFocus();
+    await fireEvent.keyDown(items[4]!, { key: 'ArrowUp' });
+    expect(items[1]).toHaveFocus();
     await fireEvent.keyDown(items[1]!, { key: 'End' });
-    expect(items[2]).toHaveFocus();
-    await fireEvent.keyDown(items[2]!, { key: 'Home' });
+    expect(items[4]).toHaveFocus();
+    await fireEvent.keyDown(items[4]!, { key: 'Home' });
     expect(items[0]).toHaveFocus();
-    // Roedy Hub: home, and the menu closes.
+    // Tab closes the menu and leaves the focus to the browser.
+    await fireEvent.keyDown(items[0]!, { key: 'Tab' });
+    expect(toggleApps).toHaveBeenCalledTimes(2);
+    expect(items[0]).toHaveFocus();
+    // The open entry only closes the menu: the focus goes back to the button, it would be lost with the item.
+    await fireEvent.click(items[0]!);
+    expect(goHome).not.toHaveBeenCalled();
+    expect(toggleApps).toHaveBeenCalledTimes(3);
+    expect(button).toHaveFocus();
+    // Another entry closes it and opens its page; the focus is the navigation's.
+    items[1]!.focus();
+    await fireEvent.click(items[1]!);
+    expect(openAccount).toHaveBeenCalled();
+    expect(toggleApps).toHaveBeenCalledTimes(4);
+    expect(button).not.toHaveFocus();
+    // Escape: focus back on the button (the layout closes).
+    items[3]!.focus();
+    await fireEvent.keyDown(items[3]!, { key: 'Escape' });
+    expect(button).toHaveFocus();
+  });
+
+  it('marks the open entry, leaves Administration out for users and the line without apps', async () => {
+    const goHome = vi.fn();
+    const toggleApps = vi.fn();
+    const { getAllByRole, queryByRole } = render(Header, {
+      ...values({ apps: [], appsOpen: true, entry: 'account', adminHref: null }),
+      goHome,
+      toggleApps,
+    });
+    const items = getAllByRole('menuitem');
+    expect(items.map((i) => i.querySelector('.name')?.textContent)).toEqual(['Example Org', 'Account']);
+    expect(items[1]).toHaveAccessibleName('Account');
+    expect(items[1]).toHaveAttribute('aria-current', 'page');
+    expect(items[0]).not.toHaveAttribute('aria-current');
+    expect(queryByRole('separator')).toBeNull();
     await fireEvent.click(items[0]!);
     expect(goHome).toHaveBeenCalled();
-    expect(toggleApps).toHaveBeenCalledTimes(2);
-    // Escape: focus back on the button (the layout closes).
-    items[1]!.focus();
-    await fireEvent.keyDown(items[1]!, { key: 'Escape' });
-    expect(button).toHaveFocus();
+    expect(toggleApps).toHaveBeenCalled();
+  });
+
+  it('marks no entry where none is open: the brand stays, and the hub’s item leads home', async () => {
+    const goHome = vi.fn();
+    const toggleApps = vi.fn();
+    const { getByRole, getAllByRole, queryByRole } = render(Header, {
+      ...values({ apps: [], appsOpen: true, entry: null, adminHref: null }),
+      goHome,
+      toggleApps,
+    });
+    expect(getByRole('button', { name: 'Example Org' })).toBeInTheDocument();
+    expect(queryByRole('link', { name: /^Roedy / })).toBeNull();
+    const items = getAllByRole('menuitem');
+    expect(items.map((i) => i.querySelector('.name')?.textContent)).toEqual(['Example Org', 'Account']);
+    for (const item of items) expect(item).not.toHaveAttribute('aria-current');
+    await fireEvent.click(items[0]!);
+    expect(goHome).toHaveBeenCalledTimes(1);
+    expect(toggleApps).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the hub’s item to the browser without goHome', async () => {
@@ -255,7 +328,7 @@ describe('header', () => {
       { key: 'mail', slug: 'mail', name: 'Mail', url: '/mail/', icon: '/api/v1/apps/mail/icon.svg', offline: false },
     ];
     const { getAllByRole } = render(Header, {
-      ...values({ apps, appsOpen: true }),
+      ...values({ apps, appsOpen: true, entry: 'admin' }),
       homeHref: '/',
       toggleApps: vi.fn(),
     });

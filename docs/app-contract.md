@@ -210,7 +210,7 @@ Apps MUST NOT write any key outside their namespace.
 
 **The hub's service worker.** For web push the hub registers its own
 service worker, `/service-worker.js` with the scope `/`, once the user turns
-push on for a browser (Settings › Notifications). It shows the notifications
+push on for a browser (Account › Notifications). It shows the notifications
 of the hub and of every app ([§ 7.1](#71-notifications-for-a-user)) and opens
 their link on a click; apps do not subscribe to push for hub notifications
 themselves. It has **no `fetch` handler** and does not claim open pages: an
@@ -449,12 +449,23 @@ client-side storage being cleared at sign-out.
 The app MUST show a visible link to the hub's home page `/` in its main
 navigation. It SHOULD offer the app switcher of the hub's
 frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
-`GET /api/v1/apps` ([§ 6](#6-browser-api-of-the-hub)). Other links into the hub:
+`GET /api/v1/apps` ([§ 6](#6-browser-api-of-the-hub)).
+
+The hub's pages are the hub's entries, as an app's pages are its own:
+Roedy Hub (the home page), Account (the user's profile, security,
+notifications, appearance and language) and, for administrators,
+Administration. They have no settings of their own. An app's gear – and
+its shortcut `,`, if it has one – SHOULD open the settings of that app,
+never Account; an app without settings of its own shows no gear. Account
+is reached through the app switcher and the account menu behind the
+avatar ("Manage account", `hub.account` of `GET /api/v1/session`), which
+also leads administrators to the administration (`hub.admin`). Other links
+into the hub:
 
 | Purpose | Link |
 |---|---|
 | Home page with all apps | `/` |
-| The settings: profile, security, notifications, appearance, language | `/settings` |
+| Account: profile, security, notifications, appearance, language | `/settings` |
 | Name, email address, profile picture | `/settings/profile` |
 | Password, two-factor authentication, signed-in devices | `/settings/security` |
 | Which notifications come where, quiet hours, pause | `/settings/notifications` |
@@ -481,7 +492,8 @@ For the frame as a whole:
 
 - **CSP:** it needs `script-src 'self'`, `connect-src 'self'` (it reads the
   endpoints of [§ 6](#6-browser-api-of-the-hub) with the session cookie) and
-  `img-src 'self'` (the apps' icons). It has no inline script or style and
+  `img-src 'self'` (the apps' icons, the hub's icon and the user's profile
+  picture). It has no inline script or style and
   needs no `style-src` (its styles are constructed style sheets in shadow
   roots) and no `font-src`; it makes no request to another origin. This is
   the policy of the example app:
@@ -501,18 +513,24 @@ For the frame as a whole:
 
 #### App switcher: `<roedy-app-switcher>`
 
-A 40 × 40 px button that opens a menu with the apps the user can open – of
-an app with entries, its entries in its place – (icon and name, the current
-one marked, `Offline` for an app whose health check failed, with all its
-entries) and the links of [§ 5.4](#54-links-to-the-hub) to the home page, the
-account and, for administrators, the administration. Signed out, it offers
-`/login?next=<the current page>`; when the hub cannot be reached, a retry.
+A 40 × 40 px button that opens a menu that is the same in every app and in
+the hub's own header. First come the hub's entries
+([§ 5.4](#54-links-to-the-hub)): Roedy Hub (the hub's icon and name, to the
+home page), Account (the user's profile picture or initials on the avatar's
+colour, round, to `hub.account`) and, for administrators, Administration
+(a shield, to `hub.admin`). Then a line, then the apps the user can open –
+of an app with entries, its entries in its place – (icon and name,
+`Offline` for an app whose health check failed, with all its entries); with
+no apps, "No apps yet" under the line. The entry that is open is marked:
+the current app's (see `current`) or the hub's entry the page belongs to.
+Signed out, it offers `/login?next=<the current page>`; when the hub cannot
+be reached, a retry; both with a link to the home page.
 
 - **Attributes,** all optional:
 
   | Attribute | Meaning |
   |---|---|
-  | `current` | Slug of the current app; default the first segment of the page's path. Of an app with entries, the entry whose `url` is the longest prefix of the page's path is marked, else its first. |
+  | `current` | Slug of the current app; default the first segment of the page's path. Of an app with entries, the entry whose `url` is the longest prefix of the page's path is marked, else its first. A hub's entry is marked by the page's path alone. |
   | `theme` | `light` or `dark` for the tokens the page does not set; default `prefers-color-scheme`. |
   | `lang` | Language of its texts (see above). |
   | `align` | `end` (default) or `start`: the edge of the button the menu lines up with. |
@@ -523,8 +541,9 @@ account and, for administrators, the administration. Signed out, it offers
   event `toggle` (does not bubble) when the menu opens or closes.
 - **Parts:** `button` and `menu`.
 - **Behaviour:** the menu button pattern of WAI-ARIA: Enter, Space or ↓ open
-  the menu on its first item, ↑ on its last; in the menu the arrow keys move
-  (↑/↓ by row, ←/→ one by one), Home and End go to the ends, a letter to the
+  the menu on its first item (Roedy Hub), ↑ on its last; in the menu the
+  arrow keys move (↑/↓ by row, across the line too; ←/→ one by one), Home
+  and End go to the ends, a letter to the
   next item starting with it, Escape closes it and puts focus back on the
   button, Tab or a click outside closes it.
 
@@ -560,7 +579,7 @@ text wraps below the title.
 
 A 40 × 40 px button with the number of the user's unread notifications
 ([§ 6.2](#62-notifications)) that opens a panel: the title with the number
-of new ones, "Mark all as read", a link to Settings › Notifications
+of new ones, "Mark all as read", a link to Account › Notifications
 (`/settings/notifications`), and the notifications newest first, grouped by
 "Today" and "Earlier" – each with the sending app's icon and name (the
 hub's own with the icon of their topic), title, text and time, unread ones
@@ -642,8 +661,9 @@ the hub.
 ```
 
 `hub.name` is the organization's name from the hub's administration
-(`"Roedy Hub"` while none is set); `hub.admin` is `"/admin"` for
-administrators, else `null`. `user.locale` is the language the hub writes in
+(`"Roedy Hub"` while none is set); `hub.account` is the address of Account,
+the user's own settings, and `hub.admin` is `"/admin"` for
+administrators, else `null` ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the hub writes in
 (as in the identity); `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
@@ -905,7 +925,7 @@ locking) and in maintenance mode, like the gateway's streams
 ([§ 3.5](#35-streaming-and-websocket)).
 
 The hub keeps notifications 90 days and at most the newest 200 per user.
-Users choose per topic under Settings › Notifications whether it reaches the
+Users choose per topic under Account › Notifications whether it reaches the
 bell, comes by email and by push ([§ 7.1](#71-notifications-for-a-user));
 the hub's `security` topic is always on at the bell and by email.
 
@@ -1030,14 +1050,14 @@ as given and does not format them.
 **Response:** `201 {"id": "01JDX9…", "channels": ["app"]}` for a new
 notification; `200` with the same fields for a `key` used before (with the
 channels the user has now, possibly none). If no channel is left for the
-user – the topic turned off on every channel under Settings › Notifications,
+user – the topic turned off on every channel under Account › Notifications,
 or only `push` on without a subscribed browser – nothing is stored:
 `200 {"id": null, "channels": []}` – not an error. `channels` names where the
 notification goes: `app` (the bell), `email` and `push`.
 
 **Delivery.** The hub stores a notification once, also when the user only
 gets the topic by email or push (then it is not on the bell, and its `key`
-still answers). With the bell turned off under Settings › Notifications
+still answers). With the bell turned off under Account › Notifications
 `app` is left out of `channels`. `email` goes out as the user chose there:
 each notification as its own email, or a digest every day or every Monday
 at 07:00 in the user's time zone (each row linking to the notification's
@@ -1181,7 +1201,7 @@ administration, the notification bell and updates:
 | `icon` | SVG document as a string, up to 64 KiB, square `viewBox`. The hub sanitizes it (no scripts, no event handlers, no external references, no `foreignObject`) and only ever shows it as an image. An SVG it cannot sanitize is rejected. |
 | `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`; with `entries`, each entry's tile to its own `home`, and the hub's administration still links to this one. |
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
-| `notifications` | Optional object: what the app notifies its users about ([§ 7.1](#71-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.1](#71-notifications-for-a-user). Users see the topics under Settings › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
+| `notifications` | Optional object: what the app notifies its users about ([§ 7.1](#71-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.1](#71-notifications-for-a-user). Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
 
 | `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.2](#72-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. Not together with `entries`: there each entry names its own. |

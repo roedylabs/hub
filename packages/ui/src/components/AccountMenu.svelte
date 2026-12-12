@@ -1,8 +1,9 @@
 <!--
-  Menu behind the avatar: the card with avatar, name, email and "Manage
-  account"; on mobile then "Administration" (administrators) and "Settings",
-  which the desktop has in the header; appearance (light, dark) and language
-  (the codes) as segments; sign-out. On desktop as a popover below the
+  Menu behind the avatar, the same in every Roedy app (decided on
+  2026-12-09): the card with avatar, name, email and "Manage account"
+  (to Account's Profile); "Administration" for administrators; appearance
+  (light, dark) and language (the codes) as segments, which change the
+  user's shared settings; sign-out. On desktop as a popover below the
   avatar, on mobile as the content of the sheet. Not a menu in the ARIA sense
   (it contains radio groups), but a named group behind a toggle with
   `aria-expanded` (disclosure pattern).
@@ -25,7 +26,6 @@
       logout: 'Sign out',
       manage: 'Manage account',
       admin: 'Administration',
-      settings: 'Settings',
     },
     de: {
       design: 'Design',
@@ -33,7 +33,6 @@
       logout: 'Abmelden',
       manage: 'Konto verwalten',
       admin: 'Administration',
-      settings: 'Einstellungen',
     },
   });
 
@@ -56,8 +55,6 @@
     openAccountSettings,
     adminHref,
     openAdmin,
-    settingsHref,
-    openSettings,
     logout,
     id,
   }: Props = $props();
@@ -73,15 +70,9 @@
     <a class="manage" href={accountHref} onclick={plainClick(openAccountSettings)}>{t.manage()}</a>
   </div>
   <div class="rows">
-    {#if isMobile && openAdmin && adminHref}
+    {#if adminHref}
       <a class="row link" href={adminHref} onclick={plainClick(openAdmin)}>
         <span class="icon"><Icon name="ti-shield" /></span><span class="label">{t.admin()}</span>
-        <span class="chev"><Icon name="ti-chevron-right" /></span>
-      </a>
-    {/if}
-    {#if isMobile && openSettings && settingsHref}
-      <a class="row link" href={settingsHref} onclick={plainClick(openSettings)}>
-        <span class="icon"><Icon name="ti-settings" /></span><span class="label">{t.settings()}</span>
         <span class="chev"><Icon name="ti-chevron-right" /></span>
       </a>
     {/if}
@@ -279,9 +270,15 @@
     font-weight: 700;
   }
 
+  /* A row that leads somewhere (Administration): the label in bold, the chevron at the end */
+  .row.link {
+    padding: 0 14px;
+    font-weight: 700;
+    transition: background-color var(--dur, 220ms);
+  }
+
   .mobile .row.link {
     min-height: 54px;
-    padding: 0 14px;
   }
 
   .icon {
@@ -300,8 +297,12 @@
 
   .chev {
     display: grid;
-    font-size: 19px;
+    font-size: 18px;
     color: var(--dim);
+  }
+
+  .mobile .chev {
+    font-size: 19px;
   }
 
   .seg {
@@ -371,7 +372,8 @@
   }
 
   @media (hover: hover) {
-    .pop .logout:hover {
+    .pop .logout:hover,
+    .pop .row.link:hover {
       background: var(--hov);
     }
   }

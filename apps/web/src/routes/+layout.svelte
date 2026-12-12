@@ -6,26 +6,32 @@
   (`#lib/routes.ts`). Until the session is there the page stays empty; if it
   cannot be loaded, the error page shows ("offline" or 500) with "Try again".
 
-  Settings (`/settings/…`) and administration (`/admin/…`) share the settings'
-  frame (canvas "Settings › Account" and "Administration"): on the desktop
+  Account (`/settings/…`) and administration (`/admin/…`) share the settings'
+  frame (canvas "Account" and "Administration"): on the desktop
   the header, the area's sidebar and the panel with the page. ≡ in the header
   or "[" (`ui.toggleSidebar`) folds the sidebar into the rail of its tiles and
   out again, the page moving with it; on the narrow desktop (a window under
   1000 px, `ui.isNarrow`) it is the rail anyway, and ≡ or "[" lay it over the
   page – "[" with the focus on the open page's row – and Escape closes it,
-  wherever the focus is. The shortcuts ("/", ",", "[") only with the
+  wherever the focus is. The shortcuts ("/", "[") only with the
   settings' keyboard shortcuts on (`ui.shortcuts`). On the phone a
   bar with Back, the title and the page's main action (`ui.pageAction`) over
   the area's list (on `/settings` and `/admin`) or the page. A sub-page
   (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
   leads there. A page that is not rebuilt on the frame's cards yet keeps its
   old column inside it (`isLegacy`, `#lib/settings-nav.ts`). The home page
-  gets the shell's header (brand, administration, settings, account menu; on
-  mobile brand and avatar) above the page, without sidebar and panel. On the
+  gets the shell's header (brand, bell, apps menu, account menu; on mobile
+  brand, bell and avatar) above the page, without sidebar and panel. Account
+  (`/settings`) and Administration (`/admin`) are entries of the hub (decided
+  on 2026-12-09): their header starts, after ≡, with their plate and name
+  ("Roedy Account", "Roedy Admin") in place of the brand, and no page of the
+  hub has a gear – it opens the settings of the app that is open, and the hub
+  has none of its own. "Manage account", the apps menu and Account's plate
+  lead to Profile, Account's first page (it has no overview). On the
   desktop `/settings` and `/admin` lead on to their first page. A user who is
   no administrator sees "Access denied" in place of an administration page,
-  without the sidebar. Exactly one `main` per route: the shell's, otherwise
-  the page's own (`#lib/landmark.ts`).
+  without the sidebar, under the brand. Exactly one `main` per route: the
+  shell's, otherwise the page's own (`#lib/landmark.ts`).
 
   In the administration "No connection" covers the frame when the browser
   goes offline or a request gets no answer, and tries again by itself
@@ -71,6 +77,7 @@
     gatewayErrorIn,
     Header,
     type HeaderValues,
+    type HubEntryKey,
     network,
     NetworkError,
     PickerList,
@@ -297,7 +304,7 @@
     void reconcile();
   }
 
-  // ---- Settings and administration: the settings' frame (canvas "Settings › Account" and "Administration") ----
+  // ---- Account and administration: the settings' frame (canvas "Account" and "Administration") ----
 
   /** Area of the address (`/settings/…`, `/admin/…`); `null` for the other pages and the guest pages. */
   const section = $derived(sectionOf(path));
@@ -307,11 +314,6 @@
   );
   /** An administration page for an account without administrator rights: "Access denied" (the server says 403 too). */
   const forbidden = $derived(shell && section === 'admin' && !session.isAdmin);
-  /**
-   * The header's plate in the frame: the area's – "Roedy Account" to Profile, "Roedy Admin" to Users. "Access denied"
-   * keeps the hub's brand (asked on 2026-12-10: the canvas does not draw it).
-   */
-  const area = $derived(shell && !forbidden && section ? section : undefined);
   /** The administration's badge next to "Updates": loaded on entering the administration. */
   const inAdmin = $derived(shell && section === 'admin' && session.isAdmin);
   $effect(() => {
@@ -356,6 +358,13 @@
   }
 
   const HOME = resolve('/');
+  /**
+   * Account's first page, Profile: "Manage account", Account's plate and its item in the apps menu, as on the canvas
+   * (it has no overview: plan 16.1 was struck on 2026-12-10).
+   */
+  const ACCOUNT = resolve(FIRST_PAGE.account);
+  /** The administration's first page: its plate, its item in the apps menu and its row in the account menu. */
+  const ADMIN = resolve(FIRST_PAGE.admin);
   /** The sidebar's id: ≡ in the header controls it (`aria-controls`). */
   const SIDEBAR_ID = 'settings-sidebar';
   /** The page a sub-page belongs to (`/admin/apps/[slug]` → Apps); `null` on a page itself. */
@@ -481,6 +490,16 @@
   // Only when the layout goes.
   $effect(() => () => net.close());
 
+  /**
+   * The hub's entry that is open, the header's plate on the desktop: Account on its pages ("Roedy Account", to
+   * Profile), Administration on its own ("Roedy Admin", to Users) – for an account without the rights ("Access
+   * denied") the hub's brand (asked on 2026-12-10: the canvas does not draw it) and no entry at all (`null`): the
+   * apps menu marks none, its Roedy Hub leads home.
+   */
+  const entry: HubEntryKey | null = $derived(
+    section === 'account' ? 'account' : section === 'admin' ? (forbidden ? null : 'admin') : 'home',
+  );
+
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
@@ -492,11 +511,9 @@
     avatarPhoto: session.avatar.photo,
     avatarSoft: avatar.soft,
     avatarSoftFg: avatar.softFg,
-    showAdmin: session.isAdmin,
-    adminOn: section === 'admin',
-    settingsOn: section === 'account',
-    adminHref: resolve(FIRST_PAGE.admin),
-    settingsHref: resolve(FIRST_PAGE.account),
+    entry,
+    accountHref: ACCOUNT,
+    adminHref: session.isAdmin ? ADMIN : null,
     appsOpen: ui.menu === 'apps',
     apps: shownEntries(myApps.apps).map((e) => ({
       key: e.key,
@@ -535,11 +552,12 @@
   let searchInput = $state<HTMLInputElement | undefined>();
 
   /**
-   * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "," the
-   * settings; "[" the settings' sidebar (desktop, as ≡). Only with the keyboard shortcuts of the settings on
-   * (`ui.shortcuts`, General: "Keys like / or Ctrl K trigger commands in the apps"), as Roedy Mail's `gKeys`; the
-   * buttons and the search field stay. Not with ⌘ or Ctrl alone, but with Alt or AltGr (Ctrl+Alt on Windows): German
-   * keyboards type "[" so (AltGr+8, Option+5) – as Roedy Mail's shortcuts (`keys.ts`).
+   * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "[" the
+   * settings' sidebar (desktop, as ≡). No "," – it is the gear's, the settings of the app that is open, and the hub's
+   * pages have none. Only with the keyboard shortcuts of the settings on (`ui.shortcuts`, General: "Keys like / or
+   * Ctrl K trigger commands in the apps"), as Roedy Mail's `gKeys`; the buttons and the search field stay. Not with ⌘
+   * or Ctrl alone, but with Alt or AltGr (Ctrl+Alt on Windows): German keyboards type "[" so (AltGr+8, Option+5) – as
+   * Roedy Mail's shortcuts (`keys.ts`).
    */
   function onShortcut(event: KeyboardEvent) {
     const altGr = (event.ctrlKey && event.altKey) || event.getModifierState('AltGraph');
@@ -559,9 +577,6 @@
         ui.closeMenu();
         hubSearch.screen = true;
       }
-    } else if (event.key === ',') {
-      event.preventDefault();
-      go(resolve(FIRST_PAGE.account));
     } else if (event.key === '[' && shell && !forbidden && !ui.isMobile) {
       event.preventDefault();
       ui.toggleSidebar();
@@ -603,14 +618,12 @@
         if (prefs.values.mode !== mode) prefs.set({ mode });
       },
     })),
-    // The menu offers the codes only; "System" stays a choice under Settings › Language.
+    // The menu offers the codes only; "System" stays a choice under Account › Language.
     langSeg: langChoices(prefs.values.lang, prefs.browserLang, (patch) => prefs.set(patch)).filter((l) => l.code),
-    accountHref: resolve('/settings/profile'),
-    openAccountSettings: () => go(resolve('/settings/profile')),
-    adminHref: resolve(FIRST_PAGE.admin),
-    openAdmin: ui.isMobile && session.isAdmin ? () => go(resolve(FIRST_PAGE.admin)) : undefined,
-    settingsHref: resolve(FIRST_PAGE.account),
-    openSettings: ui.isMobile ? () => go(resolve(FIRST_PAGE.account)) : undefined,
+    accountHref: ACCOUNT,
+    openAccountSettings: () => go(ACCOUNT),
+    adminHref: session.isAdmin ? ADMIN : undefined,
+    openAdmin: session.isAdmin ? () => go(ADMIN) : undefined,
     logout: () => void logout(),
   });
 
@@ -747,7 +760,7 @@
   </div>
 {:else if shell}
   <!--
-    The settings' frame (canvas "Settings › Account" and "Administration"): on the desktop the header, the area's
+    The settings' frame (canvas "Account" and "Administration"): on the desktop the header, the area's
     sidebar and the panel with the page; on the phone a bar with Back, the title and the page's main action over the
     area's list or the page. One tree for both: the page stays mounted across the breakpoint (unsaved inputs stay).
     "Access denied" comes without the sidebar, Back leads home.
@@ -762,16 +775,13 @@
         tools={bell}
         homeHref={HOME}
         goHome={brandHome}
-        openAdmin={() => go(resolve(FIRST_PAGE.admin))}
-        openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
+        openAccount={() => go(ACCOUNT)}
+        openAdmin={() => go(ADMIN)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
         toggleSidebar={forbidden ? undefined : () => ui.toggleSidebar()}
         sidebarExpanded={ui.sidebarExpanded}
         sidebarId={SIDEBAR_ID}
-        {area}
-        areaHref={area && resolve(FIRST_PAGE[area])}
-        openArea={area && (() => go(resolve(FIRST_PAGE[area])))}
       />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
@@ -880,8 +890,8 @@
         tools={bell}
         homeHref={HOME}
         goHome={brandHome}
-        openAdmin={() => go(resolve(FIRST_PAGE.admin))}
-        openSettingsBtn={() => go(resolve(FIRST_PAGE.account))}
+        openAccount={() => go(ACCOUNT)}
+        openAdmin={() => go(ADMIN)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
       />
