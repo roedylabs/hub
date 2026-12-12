@@ -20,8 +20,9 @@
   (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
   leads there. A page that is not rebuilt on the frame's cards yet keeps its
   old column inside it (`isLegacy`, `#lib/settings-nav.ts`). The home page
-  gets the shell's header (brand, bell, apps menu, account menu; on mobile
-  brand, bell and avatar) above the page, without sidebar and panel. Account
+  gets the shell's header (the hub's logo and "Roedy Hub", bell, apps menu,
+  account menu; on mobile brand, bell and avatar) above the page, without
+  sidebar and panel. Account
   (`/settings`) and Administration (`/admin`) are entries of the hub (decided
   on 2026-12-09): their header starts, after ≡, with their plate and name
   ("Roedy Account", "Roedy Admin") in place of the brand, and no page of the
@@ -494,7 +495,7 @@
    * The hub's entry that is open, the header's plate on the desktop: Account on its pages ("Roedy Account", to
    * Profile), Administration on its own ("Roedy Admin", to Users) – for an account without the rights ("Access
    * denied") the hub's brand (asked on 2026-12-10: the canvas does not draw it) and no entry at all (`null`): the
-   * apps menu marks none, its Roedy Hub leads home.
+   * apps menu marks none, its Hub leads home.
    */
   const entry: HubEntryKey | null = $derived(
     section === 'account' ? 'account' : section === 'admin' ? (forbidden ? null : 'admin') : 'home',
@@ -503,7 +504,9 @@
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
-    appName: session.appName,
+    // The entry's name, as "Roedy Account" and "Roedy Admin": the product's, in every language (canvas, 2026-12-10:
+    // the organization's name only on the guest pages).
+    appName: m.app_name(),
     logo: session.logo,
     accountOpen: ui.menu === 'account',
     userName: session.userName,

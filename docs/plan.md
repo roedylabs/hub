@@ -263,13 +263,14 @@ administrators, Administration (`/admin`), and the gear of a header always
 opens the settings of the app that is open – the hub's pages have none. The
 home page follows the canvas page "Startseite": the shell's header for every
 signed-in page – on the desktop the entry that is open at its start (the
-brand on the home page; on Account's pages, after ≡ of the sidebar, its
-plate, the user's picture or initials on the avatar's colour, tilted, with
-"Roedy Account"; on the administration's the shield on lavender with "Roedy
+hub's logo with "Roedy Hub" on the home page; on Account's pages, after ≡ of
+the sidebar, its plate, Account's logo on orchid, tilted, with "Roedy
+Account"; on the administration's Admin's logo on lavender with "Roedy
 Admin"), the search across apps in the middle, the toolbar in one pill (the
-frame's bell and the apps menu: the hub's entries – Roedy Hub, Account round
-as the avatar, Administration for administrators –, a line, then the apps,
-the open entry marked; no shield, no gear and no "," shortcut) and the avatar
+frame's bell and the apps menu: the hub's entries by their short names – Hub,
+Account, Admin for administrators, each with its logo –, a line, then the
+apps, the open entry marked and alone tilted; no shield, no gear and no ","
+shortcut) and the avatar
 with its online dot and the account menu ("Manage account" to Account's
 Profile, Administration for administrators, appearance and language as
 segments, sign-out; on the phone without a row of its own for the settings);
@@ -1587,9 +1588,10 @@ Setup, Sign-in, Password reset, Invitation, Home, Account – "Settings" until
 2026-12-09 –, Administration and Error pages; state of 2026-12-07) is the
 target, the repository after milestone 13 the starting point. Where the two
 differ, the canvas wins; what the canvas leaves open is in § 10.3. Milestones
-14–21 (§ 10.4) close the gap: 38 items (14.5 and milestone 21 with its two
-added on 2026-12-09, 14.6 on 2026-12-10, 16.1 struck the same day, 17.5 split
-off 17.4 and 17.6 off 17.3 the same day), each one session with one PR.
+14–21 (§ 10.4) close the gap: 39 items (14.5 and milestone 21 with its first
+two added on 2026-12-09, 14.6 on 2026-12-10, 16.1 struck the same day, 17.5
+split off 17.4 and 17.6 off 17.3 the same day, 21.3 added on 2026-12-12), each
+one session with one PR.
 
 ### 10.1 How an item is worked on
 
@@ -2919,12 +2921,7 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        "Account › Security"; the canvas took over the last two. Left out:
        the route stays `/settings` (renaming it to `/account` is a PR of its
        own, only on request); Roedy Webmail follows in its own repository.
-       Different from the canvas since 2026-12-10, changed there after this
-       item, not part of it and not yet in the plan: the home page's brand
-       "Roedy Home" in place of the organization's name, the entries' short
-       names in the apps menu and the switcher (Home, Account, Admin, in
-       German too), Account's tile in the shape of the others, Admin's
-       shield on lavender and only the open entry tilted.
+       The entries' look and names changed in the canvas afterwards: 21.3.
     2. [ ] **The account menu in the frame** – `<roedy-account-menu>` in
        `GET /api/v1/frame.js` (contract § 5.5), decided on 2026-12-09 so that
        every app offers appearance and language the same way: the avatar
@@ -2939,6 +2936,45 @@ Each item is one PR. "Files" is the estimate of changed files (§ 10.1),
        *Tests:* the element's (menu, segments, sign-out, signed out, no
        connection, both languages and themes, axe), the end-to-end test of
        the example app. *Files:* about 8–12. *Needs:* 21.1.
+    3. [x] **The hub's entries as on the canvas** – added on 2026-12-12: the
+       canvas changed the entries after 21.1 (2026-12-10 and 2026-12-11;
+       boards `startseite`, `konto-*`, `verwaltung-*`, read in the version
+       `1797045272-90d4`).
+       Done: the home page's header shows the hub's logo with "Roedy Hub" –
+       the product's name, the same in every language, no longer the
+       organization's (that one stays in the document's title, the search's
+       placeholder, the greeting's line and the guest pages). Account and
+       Administration have logos of their own, the same for everyone:
+       `@roedy/ui`'s new `AppIcon` draws the mark on its plate – Account's
+       person in front of a card on orchid (a new colour of the palette,
+       `--orchid` / `--orchid-ink`), Admin's shield in front of three tiles
+       on lavender; the marks' geometry is the canvas's and lives in
+       `@roedy/tokens` (`APP_ICONS`), so that the frame draws the same.
+       `Header`: Account's and Admin's plate is the logo, tilted, with "Roedy
+       Account" / "Roedy Admin" – no longer the user's picture or initials
+       (the avatar at the header's end shows those) nor a shield glyph.
+       `AppsMenu` and `<roedy-app-switcher>`: the hub's entries by their
+       short names Hub, Account and Admin, in German too; every tile in the
+       same shape (Account no longer round), Account and Admin with their
+       logos; only the open entry of the hub is tilted – in an app none is,
+       and an app's own tile never (as in the Mail canvas). The switcher no
+       longer reads `user` or `hub.name` of `GET /api/v1/session`; contract
+       § 5.5 says so. Asked on 2026-12-12, because the brief still named the
+       state of 2026-12-10 ("Roedy Home"; Home, Account, Admin; Admin's
+       shield glyph on lavender): build the canvas of 2026-12-11 with the
+       logos – answered "as on the canvas of today, with the logos". The
+       canvas was not changed. Kept where the canvas draws nothing: the
+       hub's tile is the organization's logo where the branding sets one
+       (`Logo`, in the switcher `/branding/app-icon-192.png`), and the
+       switcher's row "Home" while its list loads, fails or the user is
+       signed out. Still different from the canvas of 2026-12-11, not part
+       of this item and not yet in the plan: every app in its own primary
+       colour and the branding without one; the hub's pages under `/hub/`;
+       Hub with a sidebar and a page Notifications of its own; the entries'
+       logos on the home page, in the search's groups and in the lists (app
+       access, audit log); the phone's overview boards of Account and Admin;
+       no "Back to home" in the sidebar; and the hub's own mark, whose
+       squares the canvas draws slightly larger than `Logo` does.
 
 ### 10.5 Order
 
@@ -2966,7 +3002,8 @@ row is one session per track. Within a track the order may change where the
 | 16 | 21.2 The account menu in the frame | – |
 | 17 | 20.1 Clean-up | – |
 
-16.1 Overview is struck (2026-12-10). The two layout changes of track B
+16.1 Overview is struck (2026-12-10); 21.3 was worked on right after 21.1,
+outside the tracks. The two layout changes of track B
 (16.2's "No connection", and 18.1 where the hub's maintenance page sits in
 the layout) start only after 15.1 is merged, and 14.4 only after 15.3; the
 table respects both.

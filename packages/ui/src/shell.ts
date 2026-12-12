@@ -56,6 +56,7 @@ export interface HeaderValues {
   isMobile: boolean;
   /** Tablet (desktop layout on touch): 44 instead of 40 px buttons in the toolbar. */
   isTablet?: boolean;
+  /** The brand's name beside the logo: the product's ("Roedy Hub"), the same in every language. */
   appName: string;
   logo: LogoValues;
   accountOpen: boolean;
@@ -67,9 +68,9 @@ export interface HeaderValues {
   avatarSoftFg?: string | undefined;
   /**
    * The hub's entry that is open, on the desktop at the start of the header: the brand (`home`, the default),
-   * Account's plate (the user's picture or initials on the avatar's colour) with "Roedy Account" or Administration's
-   * (the shield on lavender) with "Roedy Admin"; the apps menu marks it. `null` where none of them is open ("Access
-   * denied"): the brand, and the apps menu marks none, so that its Roedy Hub leads home.
+   * Account's plate (its logo on orchid) with "Roedy Account" or Administration's (its logo on lavender) with "Roedy
+   * Admin"; the apps menu marks it and tilts its tile. `null` where none of them is open ("Access denied"): the
+   * brand, and the apps menu marks none, so that its Hub leads home.
    */
   entry?: HubEntryKey | null;
   /** Where Account leads (its first page, Profile): its plate and its item in the apps menu. */

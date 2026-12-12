@@ -301,8 +301,8 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await page.goto('/example/');
   await state(page, 'Example', 'example app with the switcher');
 
-  // The menu button opens with the keyboard, on the first item. The hub's entries first – Roedy Hub, Account,
-  // Administration –, a line, then the apps: the example, marked as the current app.
+  // The menu button opens with the keyboard, on the first item. The hub's entries first, by their short names – Hub,
+  // Account, Admin –, a line, then the apps: the example, marked as the current app.
   const button = page.getByRole('button', { name: 'Apps' });
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.focus();
@@ -312,11 +312,11 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitem');
   await expect(items).toHaveCount(4);
-  for (const [index, name] of ['Roedy Hub', 'Account', 'Administration', 'Example'].entries()) {
+  for (const [index, name] of ['Hub', 'Account', 'Admin', 'Example'].entries()) {
     await expect(items.nth(index)).toHaveAccessibleName(name);
   }
   await expect(menu.getByRole('separator')).toHaveCount(1);
-  const hub = menu.getByRole('menuitem', { name: 'Roedy Hub' });
+  const hub = menu.getByRole('menuitem', { name: 'Hub' });
   await expect(hub).toBeFocused();
   await expect(hub).toHaveAttribute('href', '/');
   await expect(menu.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/settings');
@@ -334,6 +334,14 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   const pop = page.locator('roedy-app-switcher .pop');
   await expect(pop).toHaveCSS('border-radius', '28px');
   await expect(pop).toHaveCSS('background-color', 'rgb(50, 43, 37)');
+  // Account's and Admin's logos: the mark on the plate in its colour – orchid, lavender –, the same for everyone.
+  const accountLogo = pop.locator('.tile.logo.account');
+  await expect(accountLogo).toHaveCSS('background-color', 'rgb(218, 152, 217)');
+  await expect(accountLogo.locator('svg path')).toHaveCount(5);
+  await expect(accountLogo.locator('path.back')).toHaveCSS('opacity', '0.55');
+  await expect(pop.locator('.tile.logo.admin')).toHaveCSS('background-color', 'rgb(176, 162, 242)');
+  // In an app none of the hub's entries is open: none of their tiles is tilted, and the app's never is.
+  for (const tile of await pop.locator('.tile').all()) await expect(tile).toHaveCSS('transform', 'none');
   await expectAccessible(page, 'app switcher open');
 
   await page.keyboard.press('End');
@@ -347,15 +355,51 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
 
-  // A click outside closes it; Roedy Hub leads to the hub's home page.
+  // A click outside closes it; Hub leads to the hub's home page.
   await button.click();
   await expect(menu).toBeVisible();
   await page.getByRole('heading', { name: 'Example' }).click();
   await expect(menu).toBeHidden();
   await button.click();
-  await menu.getByRole('menuitem', { name: 'Roedy Hub' }).click();
+  await menu.getByRole('menuitem', { name: 'Hub' }).click();
   await state(page, 'Hello, Alex', 'home page after the switcher');
   expect(blocked).toEqual([]);
+
+  // The hub's own header shows the same entries. The home page: the hub's logo with "Roedy Hub", and in the apps
+  // menu Hub is the open entry – marked, and it alone tilted.
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('button', { name: 'Roedy Hub' })).toBeVisible();
+  await banner.getByRole('button', { name: 'Apps' }).click();
+  const own = page.getByRole('menu', { name: 'Apps' });
+  for (const [index, name] of ['Hub', 'Account', 'Admin', 'Example'].entries()) {
+    await expect(own.getByRole('menuitem').nth(index)).toHaveAccessibleName(name);
+  }
+  const tileOf = (name: string) => own.getByRole('menuitem', { name }).locator('.tile');
+  await expect(own.getByRole('menuitem', { name: 'Hub' })).toHaveAttribute('aria-current', 'page');
+  await expect(tileOf('Hub')).not.toHaveCSS('transform', 'none');
+  for (const name of ['Account', 'Admin', 'Example']) await expect(tileOf(name)).toHaveCSS('transform', 'none');
+  await expect(tileOf('Account').locator('.app-icon')).toHaveCSS('background-color', 'rgb(218, 152, 217)');
+  await expect(tileOf('Admin').locator('.app-icon')).toHaveCSS('background-color', 'rgb(176, 162, 242)');
+  await expectAccessible(page, 'apps menu on the home page');
+
+  // Account: its logo as the header's plate with "Roedy Account", and its tile the tilted one.
+  await own.getByRole('menuitem', { name: 'Account' }).click();
+  await state(page, 'Profile', 'profile after the apps menu');
+  const plate = banner.getByRole('link', { name: 'Roedy Account' });
+  await expect(plate.locator('.app-icon')).toHaveCSS('background-color', 'rgb(218, 152, 217)');
+  await banner.getByRole('button', { name: 'Apps' }).click();
+  await expect(own.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('aria-current', 'page');
+  await expect(tileOf('Account')).not.toHaveCSS('transform', 'none');
+  for (const name of ['Hub', 'Admin', 'Example']) await expect(tileOf(name)).toHaveCSS('transform', 'none');
+  await expectAccessible(page, 'apps menu on Account');
+
+  // Admin: its logo on lavender with "Roedy Admin".
+  await own.getByRole('menuitem', { name: 'Admin' }).click();
+  await state(page, 'Users', 'users after the apps menu');
+  await expect(banner.getByRole('link', { name: 'Roedy Admin' }).locator('.app-icon')).toHaveCSS(
+    'background-color',
+    'rgb(176, 162, 242)',
+  );
 });
 
 test('the example app sends a notification; the bell shows it live in every tab', async ({ browser }) => {

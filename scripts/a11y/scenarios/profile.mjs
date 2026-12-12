@@ -59,6 +59,20 @@ export default ({ mock, button, USER, CONFIG, ORG }) => {
   const loaded = (page) => page.getByText('Personal details').first().waitFor();
   return [
     { id: 'profile', path, opts: api(), prepare: loaded },
+    {
+      // The header's plate – Account's logo with "Roedy Account" – and the apps menu with Account as the open entry.
+      id: 'profile apps menu',
+      path,
+      opts: api(),
+      prepare: async (page) => {
+        await loaded(page);
+        // The phone has no apps menu and its own bar in place of the header.
+        if ((page.viewportSize()?.width ?? 1440) < 768) return;
+        await page.getByRole('banner').getByRole('link', { name: 'Roedy Account' }).waitFor();
+        await page.getByRole('button', { name: 'Apps' }).click();
+        await page.getByRole('menuitem', { name: 'Account', exact: true }).waitFor();
+      },
+    },
     { id: 'profile with photo', path, opts: api({ ...ME, avatar: { photo: PHOTO, color: null } }), prepare: loaded },
     {
       id: 'profile photo error',

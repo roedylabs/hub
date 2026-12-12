@@ -4,7 +4,7 @@
 // the list. A person's page (`/admin/users/<id>`): an account, the own one, a suspended one,
 // a password link kept after the browser refused to copy it, invitations pending, requested again, expired, not sent
 // and without system mail, the devices loading and failed, an unknown ID and the list failed.
-import { ADMIN_APPS, ICONS } from '../apps-data.mjs';
+import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 export default ({ mock, button, USER }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
@@ -151,6 +151,20 @@ export default ({ mock, button, USER }) => {
   });
 
   return [
+    {
+      // The header's plate – Admin's logo with "Roedy Admin" – and the apps menu with Admin as the open entry.
+      id: 'users apps menu',
+      path,
+      opts: api({ 'GET apps': { body: { apps: HOME_APPS } } }),
+      prepare: async (page) => {
+        await loaded(page);
+        // The phone has no apps menu and its own bar in place of the header.
+        if ((page.viewportSize()?.width ?? 1440) < 768) return;
+        await page.getByRole('banner').getByRole('link', { name: 'Roedy Admin' }).waitFor();
+        await page.getByRole('button', { name: 'Apps' }).click();
+        await page.getByRole('menuitem', { name: 'Admin', exact: true }).waitFor();
+      },
+    },
     { id: 'users list', path, opts: api(), prepare: loaded },
     {
       id: 'users invite',

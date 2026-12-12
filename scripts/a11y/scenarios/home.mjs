@@ -1,7 +1,9 @@
 // The home page (canvas "Startseite"): tiles with an offline app and the hint for apps waiting for pairing
 // (administrator), the placeholders while loading, the empty state of a user and of an administrator, a failed load
 // and "Try again" running, "No connection"; the header's search (recent searches, hits with an app that does not
-// answer, no hits), the apps menu (desktop) and the account menu (desktop: popover, phone: sheet from "More").
+// answer, no hits), the apps menu (desktop: Hub, Account and Admin with their logos, Hub tilted as the open entry;
+// in German too, where the entries keep their names) and the account menu (desktop: popover, phone: sheet from
+// "More"). The header's brand is the hub's logo with "Roedy Hub".
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 const hit = (title, detail, path, icon, initials) => ({ title, detail, url: path, icon, initials: initials ?? null });
@@ -173,6 +175,26 @@ export default ({ mock, SESSION }) => {
         if (phone(page)) return;
         await page.getByRole('button', { name: 'Apps' }).click();
         await page.getByRole('menuitem', { name: 'Calendar' }).waitFor();
+      },
+    },
+    {
+      id: 'home apps menu german',
+      path: '/',
+      opts: mock({
+        signedIn: true,
+        routes: {
+          ...home,
+          'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null, accent: null } } },
+        },
+      }),
+      prepare: async (page) => {
+        await page.getByRole('banner').getByRole('button', { name: 'Roedy Hub' }).waitFor();
+        await tiles(page);
+        if (phone(page)) return;
+        await page.getByRole('button', { name: 'Apps' }).click();
+        // Names, not translated: Hub, Account and Admin; the apps in German.
+        for (const name of ['Hub', 'Account', 'Admin'])
+          await page.getByRole('menuitem', { name, exact: true }).waitFor();
       },
     },
     {

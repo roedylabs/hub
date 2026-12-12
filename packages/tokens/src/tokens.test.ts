@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   ACCENTS,
+  APP_ICONS,
   COLS2,
   DEFAULT_ACCENT,
   DEFAULT_MODE,
@@ -15,6 +16,7 @@ import {
   MOBILE_BP,
   MODES,
   NARROW,
+  PALETTE,
   RADII,
   renderTokensCss,
   SIZES,
@@ -37,6 +39,28 @@ function usedVars(names: string): Set<string> {
   }
   return used;
 }
+
+describe("the logos of the hub's entries", () => {
+  it('draws Account on orchid and Admin on lavender, each mark from its layers', () => {
+    expect(Object.keys(APP_ICONS)).toEqual(['account', 'admin']);
+    expect(APP_ICONS.account.plate).toBe('orchid');
+    expect(APP_ICONS.admin.plate).toBe('lavender');
+    for (const { plate, mark } of Object.values(APP_ICONS)) {
+      // The plate is a colour of the palette, which tokens.css carries with its ink.
+      const [fill, ink] = PALETTE[plate];
+      expect(renderTokensCss()).toContain(`--${plate}: ${fill};`);
+      expect(renderTokensCss()).toContain(`--${plate}-ink: ${ink};`);
+      expect(mark.length).toBeGreaterThan(0);
+      for (const shape of mark) {
+        expect(['back', 'fill', 'front', 'outline', 'line']).toContain(shape.layer);
+        // A path of the 48 × 48 view box: starts with a move, nothing but path data.
+        expect(shape.d).toMatch(/^M[\dMmLlHhVvCcSsAaZz .-]+$/);
+        // Only a line brings its own width.
+        expect('width' in shape).toBe(shape.layer === 'line');
+      }
+    }
+  });
+});
 
 describe('tokens.css', () => {
   it('matches the TypeScript constants (otherwise: pnpm --filter @roedy/tokens build)', () => {

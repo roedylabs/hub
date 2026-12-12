@@ -11,12 +11,14 @@
  * A button with a menu that is the same in every Roedy app and in the hub's
  * header (decided on 2026-12-09: Account and Administration are entries of
  * the hub, as Mail, Calendar and Contacts are entries of the webmail): first
- * the hub's entries – Roedy Hub (the hub's icon and name, to its home page),
- * Account (the user's picture or initials, round as the avatar, to its
- * address `hub.account`) and, for administrators, Administration (the shield) –, a line,
- * then the apps the signed-in user can open (`GET /api/v1/apps`), of an app
- * with entries its entries in its place. The entry that is open is marked.
- * The hub's links, its name and the user come from `GET /api/v1/session`.
+ * the hub's entries – Hub (the hub's icon, to its home page), Account (its
+ * logo on orchid, to its address `hub.account`) and, for administrators, Admin
+ * (its logo on lavender; the logos since 2026-12-11, `APP_ICONS` of
+ * `@roedy/tokens`), each by its short name, the same in every language –, a
+ * line, then the apps the signed-in user can open (`GET /api/v1/apps`), of an
+ * app with entries its entries in its place. The entry that is open is
+ * marked, and of the hub's entries it alone is tilted. The hub's links come
+ * from `GET /api/v1/session`.
  * Plain DOM in a shadow root without dependencies, with a constructed style
  * sheet and no inline script or style, so that it works under an app's
  * strict CSP (`script-src 'self'`, no `style-src` needed). Only same-origin
@@ -37,8 +39,7 @@
  * lines up with). Property `open`, methods `close()` and `refresh()`, event
  * `toggle` (does not bubble) when the menu opens or closes.
  */
-import { PALETTE, type PaletteName } from '@roedy/tokens';
-import { initialsOf } from '#lib/initials.ts';
+import { APP_ICONS, type AppIconName } from '@roedy/tokens';
 import { icon, type IconName } from './icons.ts';
 import { MESSAGES, localeOf, type Locale, type Messages } from './messages.ts';
 import { CSS } from './styles.ts';
@@ -46,13 +47,14 @@ import { CSS } from './styles.ts';
 export const TAG = 'roedy-app-switcher';
 export const APPS_URL = '/api/v1/apps';
 export const SESSION_URL = '/api/v1/session';
-/** The hub's icon, drawn from its branding with round corners: Roedy Hub's tile. */
+/** The hub's icon, drawn from its branding with round corners: Hub's tile. */
 export const HUB_ICON_URL = '/branding/app-icon-192.png';
 /** Data older than this is fetched again when the menu opens. */
 export const STALE_MS = 30_000;
 /** Distance of the menu from the button and from the edge of the window, in px. */
 const GAP = 10;
 const EDGE = 12;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** An app of `GET /api/v1/apps` (contract § 6). */
 export interface HubApp {
@@ -85,24 +87,6 @@ export interface HubLinks {
 
 export const DEFAULT_LINKS: HubLinks = { home: '/', account: '/settings', admin: null };
 
-/** Who is signed in, for Account's tile (`user` of `GET /api/v1/session`). */
-export interface HubUser {
-  /** The name's initials, shown without a picture. */
-  initials: string;
-  /** The picture's address on this origin; `null` without one. */
-  photo: string | null;
-  /** The avatar's colour, a name of the palette; `null`: the accent. */
-  color: PaletteName | null;
-}
-
-/** What the menu takes from `GET /api/v1/session`: the hub's links and name, and who is signed in. */
-export interface HubSession {
-  links: HubLinks;
-  /** The hub's name, on Roedy Hub's tile; `null` when unknown. */
-  name: string | null;
-  user: HubUser | null;
-}
-
 /** The hub's entries, in the menu's order. */
 export type HubEntryKey = 'home' | 'account' | 'admin';
 
@@ -110,7 +94,7 @@ export type View =
   | { kind: 'loading' }
   | { kind: 'failed' }
   | { kind: 'signed-out' }
-  | { kind: 'ready'; apps: HubApp[]; hub: HubSession };
+  | { kind: 'ready'; apps: HubApp[]; links: HubLinks };
 
 /**
  * A path on this origin, else `null`: one leading `/`, no `\` and no control
@@ -204,28 +188,6 @@ export function parseLinks(body: unknown): HubLinks {
   };
 }
 
-/** The hub's links, its name and the user of a `GET /api/v1/session` body; what is missing is left out. */
-export function parseSession(body: unknown): HubSession {
-  const data = body as { hub?: Record<string, unknown> | null; user?: Record<string, unknown> | null } | null;
-  const name = data?.hub?.name;
-  const user = data?.user;
-  let parsed: HubUser | null = null;
-  if (user && typeof user === 'object') {
-    const avatar = user.avatar && typeof user.avatar === 'object' ? (user.avatar as Record<string, unknown>) : null;
-    const color = avatar?.color;
-    parsed = {
-      initials: typeof user.name === 'string' && user.name.trim() ? initialsOf(user.name) : '',
-      photo: localPath(avatar?.photo),
-      color: typeof color === 'string' && Object.hasOwn(PALETTE, color) ? (color as PaletteName) : null,
-    };
-  }
-  return {
-    links: parseLinks(body),
-    name: typeof name === 'string' && name.trim() ? name : null,
-    user: parsed,
-  };
-}
-
 /**
  * The hub's entry the page at `path` belongs to: the home page itself, or a page of Account or of Administration
  * (its address or one below it); else `null`. Compared as serialized paths.
@@ -260,7 +222,7 @@ export async function loadView(): Promise<View> {
     if (apps.status === 401) return { kind: 'signed-out' };
     const parsed = parseApps(apps.body);
     if (!parsed) return { kind: 'failed' };
-    return { kind: 'ready', apps: parsed, hub: parseSession(session?.body) };
+    return { kind: 'ready', apps: parsed, links: parseLinks(session?.body) };
   } catch {
     return { kind: 'failed' };
   }
@@ -470,7 +432,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     const parts: Node[] = [title];
 
     if (view.kind === 'ready') {
-      menu.append(this.#hubEntries(view.hub, t));
+      menu.append(this.#hubEntries(view.links, t));
       if (view.apps.length > 0) {
         const apps = doc.createElement('div');
         apps.className = 'grid';
@@ -533,28 +495,27 @@ export class RoedyAppSwitcher extends HTMLElement {
     return line;
   }
 
-  /** The hub's entries: Roedy Hub, Account and, for administrators, Administration; the open one marked. */
-  #hubEntries(hub: HubSession, t: Messages): HTMLElement {
+  /** The hub's entries: Hub, Account and, for administrators, Admin; the open one marked (and its tile tilted). */
+  #hubEntries(links: HubLinks, t: Messages): HTMLElement {
     const doc = this.ownerDocument;
     const grid = doc.createElement('div');
-    grid.className = 'grid';
+    grid.className = 'grid hub-entries';
     grid.setAttribute('role', 'none');
-    const open = currentHubEntry(hub.links, doc.location.pathname);
+    const open = currentHubEntry(links, doc.location.pathname);
     grid.append(
-      this.#item('home', hub.name ?? t.home, hub.links.home, open === 'home', this.#hubTile()).item,
-      this.#item('account', t.account, hub.links.account, open === 'account', this.#accountTile(hub.user)).item,
+      this.#item('home', t.hub, links.home, open === 'home', this.#hubTile()).item,
+      this.#item('account', t.account, links.account, open === 'account', this.#logoTile('account')).item,
     );
-    if (hub.links.admin) {
-      const admin = this.#item('admin', t.admin, hub.links.admin, open === 'admin', this.#glyphTile('admin'));
-      grid.append(admin.item);
+    if (links.admin) {
+      grid.append(this.#item('admin', t.admin, links.admin, open === 'admin', this.#logoTile('admin')).item);
     }
     return grid;
   }
 
   /**
-   * An item of the menu's grids: its tile and its name. Named by its content, as the header's avatar: the tile is
-   * decoration hidden from screen readers – Account's initials too. A name by `aria-labelledby` would leave visible text
-   * out of it, which axe in Chromium reports (WCAG 2.5.3).
+   * An item of the menu's grids: its tile and its name. Named by its content: the tile is decoration hidden from
+   * screen readers. A name by `aria-labelledby` would leave visible text out of it, which axe in Chromium reports
+   * (WCAG 2.5.3).
    */
   #item(key: string, label: string, href: string, current: boolean, tile: HTMLElement) {
     const doc = this.ownerDocument;
@@ -613,15 +574,29 @@ export class RoedyAppSwitcher extends HTMLElement {
     return tile;
   }
 
-  /** A tile with a glyph: Administration's shield, or the house where the hub's icon cannot be loaded. */
-  #glyphTile(glyph: IconName): HTMLElement {
-    const tile = this.ownerDocument.createElement('span');
-    tile.className = 'tile glyph';
-    tile.append(icon(this.ownerDocument, glyph));
+  /**
+   * A tile with an entry's logo (`APP_ICONS`): the plate in its colour and the mark's shapes, each with its layer as
+   * its class; the styles draw the layers.
+   */
+  #logoTile(app: AppIconName): HTMLElement {
+    const doc = this.ownerDocument;
+    const tile = doc.createElement('span');
+    tile.className = `tile logo ${app}`;
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('focusable', 'false');
+    for (const shape of APP_ICONS[app].mark) {
+      const path = doc.createElementNS(SVG_NS, 'path');
+      path.setAttribute('class', shape.layer);
+      path.setAttribute('d', shape.d);
+      if ('width' in shape) path.setAttribute('stroke-width', String(shape.width));
+      svg.append(path);
+    }
+    tile.append(svg);
     return tile;
   }
 
-  /** Roedy Hub's tile: the hub's icon, tilted as its logo (`--logo-tilt`); the house without it. */
+  /** Hub's tile: the hub's icon (tilted as its logo, `--logo-tilt`, while it is the open entry); the house without it. */
   #hubTile(): HTMLElement {
     const tile = this.#imageTile(HUB_ICON_URL);
     tile.classList.add('hub');
@@ -633,27 +608,6 @@ export class RoedyAppSwitcher extends HTMLElement {
       },
       { once: true },
     );
-    return tile;
-  }
-
-  /**
-   * Account's tile, round as the avatar: the user's picture, else the initials on the avatar's soft colour (the
-   * accent's without one); the person without a user.
-   */
-  #accountTile(user: HubUser | null): HTMLElement {
-    const doc = this.ownerDocument;
-    const tile = doc.createElement('span');
-    tile.className = 'tile me';
-    if (user?.color) tile.classList.add(`c-${user.color}`);
-    const initials = () => (user?.initials ? doc.createTextNode(user.initials) : icon(doc, 'account'));
-    if (user?.photo) {
-      const img = doc.createElement('img');
-      img.src = user.photo;
-      img.alt = '';
-      img.decoding = 'async';
-      img.addEventListener('error', () => tile.replaceChildren(initials()), { once: true });
-      tile.append(img);
-    } else tile.append(initials());
     return tile;
   }
 

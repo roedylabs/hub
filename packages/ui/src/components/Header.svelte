@@ -2,10 +2,11 @@
   Header of the shell: on the desktop the entry that is open (`entry`; decided
   on 2026-12-09, Account and Administration are entries of the hub as Mail,
   Calendar and Contacts are entries of the webmail) – the brand (logo and the
-  hub's name, to the home page), Account's plate and name (the user's picture
-  or initials on the avatar's colour and "Roedy Account", to `accountHref`) or
-  Administration's (the shield on lavender and "Roedy Admin", to `adminHref`),
-  each plate tilted, the link named by the entry alone –, in a frame with a
+  product's name, "Roedy Hub", to the home page), Account's plate and name
+  (its logo on orchid and "Roedy Account", to `accountHref`) or
+  Administration's (its logo on lavender and "Roedy Admin", to `adminHref`;
+  the logos since 2026-12-11, `AppIcon`), each plate tilted, the link named by
+  the entry alone –, in a frame with a
   sidebar (`toggleSidebar`) after ≡, which folds the sidebar or lays it over
   the page (`aria-expanded`, `aria-controls`, "[" as its shortcut); the search
   in the middle (`search`), the toolbar in one pill (`tools` first – the
@@ -26,6 +27,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { tooltip } from '../actions/tooltip.ts';
+  import AppIcon from './AppIcon.svelte';
   import AppsMenu from './AppsMenu.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
@@ -59,7 +61,7 @@
     tools?: Snippet;
     /** Desktop: the search between the brand and the toolbar. */
     search?: Snippet;
-    /** Address of the home page (the apps menu's Roedy Hub). */
+    /** Address of the home page (the apps menu's Hub). */
     homeHref?: string;
   }
 
@@ -95,22 +97,18 @@
 
 <!--
   The entry that is open (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): Account's or
-  Administration's plate with its name, a link named by the entry alone; otherwise the brand – on the home page, and
-  where none of the entries is open (`null`: the administration is not the user's).
+  Administration's plate – its logo, which is decoration – with its name, a link named by the entry alone; otherwise
+  the brand – on the home page, and where none of the entries is open (`null`: the administration is not the user's).
 -->
 {#snippet entry()}
   {#if props.entry === 'account'}
     <a class="brand desk" href={props.accountHref} onclick={plainClick(props.openAccount)}>
-      <span class="logo plate" style:background={props.avatarSoft} style:color={props.avatarSoftFg}>
-        {#if props.avatarPhoto}<img class="photo" src={props.avatarPhoto} alt="" />{:else}<span aria-hidden="true">
-            {props.initials}
-          </span>{/if}
-      </span>
+      <span class="logo plate"><AppIcon app="account" fill /></span>
       <span class="name">{t.account()}</span>
     </a>
   {:else if props.entry === 'admin' && props.adminHref}
     <a class="brand desk" href={props.adminHref} onclick={plainClick(props.openAdmin)}>
-      <span class="logo plate admin"><Icon name="ti-shield" /></span>
+      <span class="logo plate"><AppIcon app="admin" fill /></span>
       <span class="name">{t.admin()}</span>
     </a>
   {:else}
@@ -186,7 +184,6 @@
             {#if props.appsOpen}
               <AppsMenu
                 id={appsId}
-                appName={props.appName}
                 logo={props.logo}
                 apps={props.apps}
                 current={props.entry === undefined ? 'home' : props.entry}
@@ -196,10 +193,6 @@
                 openAccount={props.openAccount}
                 adminHref={props.adminHref}
                 openAdmin={props.openAdmin}
-                initials={props.initials}
-                avatarPhoto={props.avatarPhoto}
-                avatarSoft={props.avatarSoft}
-                avatarSoftFg={props.avatarSoftFg}
                 close={() => props.toggleApps?.()}
                 dismiss={() => {
                   // Focus first, as with Escape: it would fall to `body` with the menu.
@@ -361,18 +354,10 @@
     text-decoration: none;
   }
 
-  /* An entry's plate: tilted as every plate, whatever the organization's logo does; the initials as on the avatar */
+  /* An entry's plate: its logo fills it (`AppIcon`), tilted as every plate, whatever the organization's logo does */
   .plate {
+    background: none;
     transform: rotate(-4deg);
-    font-size: 15px;
-    font-weight: 800;
-    transition: background-color 300ms;
-  }
-
-  .plate.admin {
-    background: var(--lavender);
-    color: var(--lavender-ink);
-    font-size: 22px;
   }
 
   .name {
