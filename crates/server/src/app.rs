@@ -47,6 +47,7 @@ use crate::{
     backups::Backups,
     config::{Config, TrustProxy},
     crypto::SecretKey,
+    data_export::Exports,
     db::{self, Db},
     events::{self, Events},
     gateway,
@@ -138,11 +139,26 @@ pub struct AppState {
     /// The backups in the data directory and the lock that lets one backup
     /// or restore run at a time (`backups`).
     pub backups: Arc<Backups>,
+    /// The copies of the accounts' data in the data directory
+    /// (`data_export`).
+    pub exports: Arc<Exports>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
     /// Places of client IPs (`geoip`); `None` while off. Set by `serve`.
     pub geoip: Option<Arc<GeoIp>>,
     pub background: Background,
+}
+
+/// At shutdown, once the listeners and jobs have stopped: lets the database
+/// work that has started run to its end – a cancelled request's or job's
+/// work still commits and may hand mails to the background
+/// (`notices::Outbox::send`) – and then waits briefly for the background
+/// tasks ([`Background::finish`]).
+async fn wind_down(db: &Db, background: &Background) {
+    // The database thread runs its work in order: once this empty call has
+    // run, so has everything queued before it.
+    let _ = db::call(db, |_| Ok(())).await;
+    background.finish(BACKGROUND_GRACE).await;
 }
 
 /// Tasks that keep running after the response. On shutdown `serve` waits
@@ -230,6 +246,7 @@ impl AppState {
             updates: Arc::new(Updates::new(config)?),
             push: Arc::new(Push::new()?),
             backups: Arc::new(Backups::new(&config.data_dir)),
+            exports: Arc::new(Exports::new(&config.data_dir)),
             tls: None,
             geoip: None,
             background: Background::default(),
@@ -426,7 +443,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         scheduler.shutdown().await;
         delivery.shutdown().await;
         // Before closing the database: audit entries after the last responses.
-        background.finish(BACKGROUND_GRACE).await;
+        wind_down(&db, &background).await;
         served
     }
     .await;
@@ -739,6 +756,33 @@ pub(crate) mod tests {
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(done.load(Ordering::SeqCst), 1, "dropped after shutdown");
         background.finish(Duration::from_secs(5)).await;
+    }
+
+    /// Database work that started before the shutdown, whose caller has been
+    /// cancelled since, still hands its task to the background before
+    /// admission closes.
+    #[tokio::test]
+    async fn shutdown_waits_for_started_database_work() {
+        let (state, _tmp) = state().await;
+        let background = Background::default();
+        let done = Arc::new(AtomicUsize::new(0));
+        let (started, has_started) = tokio::sync::oneshot::channel();
+        let (db, worker, count) = (state.db.clone(), background.clone(), done.clone());
+        let caller = tokio::spawn(async move {
+            db::call(&db, move |_| {
+                let _ = started.send(());
+                std::thread::sleep(Duration::from_millis(50));
+                worker.spawn(async move {
+                    count.fetch_add(1, Ordering::SeqCst);
+                });
+                Ok(())
+            })
+            .await
+        });
+        has_started.await.unwrap();
+        caller.abort();
+        wind_down(&state.db, &background).await;
+        assert_eq!(done.load(Ordering::SeqCst), 1);
     }
 
     /// The database thread has no runtime context; its tasks still run.

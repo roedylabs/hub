@@ -8,6 +8,7 @@ pub mod apps;
 pub mod assets;
 pub mod audit_log;
 pub mod avatars;
+pub mod data_exports;
 pub mod deleted_users;
 pub mod email_changes;
 pub mod events;

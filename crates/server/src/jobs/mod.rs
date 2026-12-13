@@ -6,13 +6,14 @@
 //! health checks of the apps, the end of the streams of ended sessions, the
 //! retention of the events, the renewal of the TLS certificate, the
 //! retention of the notifications and their delivery by email and web push,
-//! the update check, the scheduled backups and the GeoIP database's
-//! updates. The event delivery itself runs apart from these
-//! (`events::start`).
+//! the update check, the scheduled backups, the GeoIP database's updates
+//! and the copies of the accounts' data. The event delivery itself runs
+//! apart from these (`events::start`).
 
 pub mod audit_retention;
 pub mod backup;
 pub mod certificate_renewal;
+pub mod data_export;
 pub mod event_retention;
 pub mod gateway_streams;
 pub mod geoip_reload;
@@ -46,6 +47,7 @@ pub fn start(state: &AppState) -> Scheduler {
             update_check::job(),
             backup::job(),
             geoip_reload::job(),
+            data_export::job(),
         ],
     )
 }

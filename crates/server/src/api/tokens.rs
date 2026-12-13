@@ -77,7 +77,9 @@ fn token_json(token: &Listed) -> Value {
     })
 }
 
-fn overview(conn: &Connection, user_id: &str) -> rusqlite::Result<Value> {
+/// The tokens as `GET auth/tokens` lists them (also in the copy of the
+/// account's data).
+pub(crate) fn overview(conn: &Connection, user_id: &str) -> rusqlite::Result<Value> {
     let tokens: Vec<Value> = access_tokens::list(conn, user_id)?
         .iter()
         .map(token_json)

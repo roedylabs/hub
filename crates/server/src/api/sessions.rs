@@ -53,7 +53,9 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/sessions/revoke-others", post(revoke_others))
 }
 
-fn session_json(listed: &sessions::Listed, current: bool, lang: Language) -> Value {
+/// A signed-in device as `GET auth/sessions` lists it (also in the copy of
+/// the account's data, there without `current`).
+pub(crate) fn session_json(listed: &sessions::Listed, current: bool, lang: Language) -> Value {
     let device = Device::parse(listed.user_agent.as_deref());
     let ip = listed
         .ip

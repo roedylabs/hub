@@ -15,8 +15,9 @@
 //! and the steps of guests, without the account's credentials (password,
 //! authenticator apps, recovery codes, passkeys, signed-in devices, the
 //! tokens themselves), without changing name or address or deleting the
-//! account, and without what belongs to a browser's session (`GET session`,
-//! push). Everything else – routes added later too – answers 403
+//! account, without the copy of the account's data (it lists what a token
+//! may not read), and without what belongs to a browser's session (`GET
+//! session`, push). Everything else – routes added later too – answers 403
 //! `token_not_allowed`. The handlers check the role as for a session. The
 //! apps behind the gateway never see a token: the gateway reads only the
 //! session cookie.
