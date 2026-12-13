@@ -474,8 +474,8 @@ const SCENARIOS = [
  * router's 404 and 500 (a page whose module does not load), the gateway's errors on a rewritten page
  * (`<meta name="roedy-error">`, `#lib/errors.ts`) with maintenance mode's notice, the hub's maintenance page of a
  * signed-in account without administrator rights, "Access denied" inside the settings' frame (not drawn) and "Try
- * again" while it runs (500, 502). The notice bar sits above each (the boards' tweak "Banner"): the banner on the 404
- * and a gateway's error, maintenance mode's row on the gateway's maintenance page.
+ * again" while it runs (500, 502). The notice bar sits above each (the boards' tweak "Banner"): the banner on the 404,
+ * a gateway's error and both maintenance pages, whose bar leaves maintenance mode out (their card has the notice).
  */
 function errorPages() {
   const maintenance = {
@@ -483,31 +483,40 @@ function errorPages() {
     until: '2099-01-01T12:00:00Z',
     manage: null,
   };
+  /** The banner of Administration › Banner as the notice bar fetches it. */
+  const banner = {
+    revision: 1,
+    title: { en: 'New: Calendar', de: 'Neu: Kalender' },
+    text: { en: 'Plan together with your team.', de: 'Planen Sie gemeinsam im Team.' },
+    link: 'https://example.com/calendar',
+    link_label: null,
+    tone: 'soft',
+    icon: 'ti-calendar-event',
+    closable: true,
+    ends_at: null,
+  };
   const withMaintenance = {
     'GET public/config': { body: { ...CONFIG, maintenance } },
     'GET notices': { body: { maintenance, banner: null } },
   };
-  /** The banner of Administration › Banner as the notice bar fetches it. */
-  const withBanner = {
-    'GET notices': {
-      body: {
-        maintenance: null,
-        banner: {
-          revision: 1,
-          title: { en: 'New: Calendar', de: 'Neu: Kalender' },
-          text: { en: 'Plan together with your team.', de: 'Planen Sie gemeinsam im Team.' },
-          link: 'https://example.com/calendar',
-          link_label: null,
-          tone: 'soft',
-          icon: 'ti-calendar-event',
-          closable: true,
-          ends_at: null,
-        },
-      },
-    },
+  const withBanner = { 'GET notices': { body: { maintenance: null, banner } } };
+  const withBoth = { ...withMaintenance, 'GET notices': { body: { maintenance, banner } } };
+  /** The notice bar has fetched its notices (the banner's title), and the page takes only what it leaves of the window. */
+  const bar = async (page) => {
+    await page
+      .locator('roedy-notice-bar')
+      .getByText(/^(New: Calendar|Neu: Kalender)$/)
+      .first()
+      .waitFor();
+    const over = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+    if (over > 0) throw new Error(`the page ${over} px taller than the window under the notice bar`);
   };
-  /** The notice bar has fetched its notices: the banner's title, or maintenance mode's row. */
-  const bar = (text) => (page) => page.locator('roedy-notice-bar').getByText(text).first().waitFor();
+  /** On the maintenance pages the bar shows the banner alone: maintenance mode is the card's. */
+  const bannerAlone = async (page) => {
+    await bar(page);
+    if (await page.locator('roedy-notice-bar [data-notice="maintenance"]').count())
+      throw new Error('maintenance mode in the notice bar above the maintenance page');
+  };
   /** A signed-in account without administrator rights. */
   const member = { ...SESSION, user: { ...USER, role: 'user' }, hub: { ...SESSION.hub, admin: null } };
   const gateway = (code, extra = {}) => ({
@@ -536,7 +545,7 @@ function errorPages() {
       id: 'not found with the banner',
       path: '/does-not-exist/',
       opts: mock({ routes: withBanner }),
-      prepare: bar(/^(New: Calendar|Neu: Kalender)$/),
+      prepare: bar,
     },
     {
       id: 'router error',
@@ -554,17 +563,28 @@ function errorPages() {
     gateway('app_unreachable'),
     gateway('app_not_ready'),
     gateway('app_disabled'),
-    gateway('maintenance', { prepare: bar(/^(Maintenance|Wartung)/) }),
+    gateway('maintenance'),
+    gateway('maintenance', {
+      id: 'gateway maintenance with the banner',
+      opts: mock({ routes: withBoth }),
+      prepare: bannerAlone,
+    }),
     gateway('app_timeout'),
     gateway('app_unreachable', {
       id: 'gateway app_unreachable with the banner',
       opts: mock({ routes: withBanner }),
-      prepare: bar(/^(New: Calendar|Neu: Kalender)$/),
+      prepare: bar,
     }),
     {
       id: 'maintenance page',
       path: '/',
       opts: mock({ signedIn: true, routes: { ...withMaintenance, 'GET session': { body: member } } }),
+    },
+    {
+      id: 'maintenance page with the banner',
+      path: '/',
+      opts: mock({ signedIn: true, routes: { ...withBoth, 'GET session': { body: member } } }),
+      prepare: bannerAlone,
     },
     // Not drawn: "Access denied" inside the settings' frame, the administration for an account without the rights.
     {

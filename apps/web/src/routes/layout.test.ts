@@ -82,6 +82,23 @@ function renderAt(
   return { view: render(Layout, { children: content }), ...api };
 }
 
+/** A banner of Administration › Banner as `GET notices` sends it. */
+const NOTICE_BANNER = {
+  revision: 1,
+  title: { en: 'New: Calendar', de: 'Neu: Kalender' },
+  text: null,
+  link: null,
+  link_label: null,
+  tone: 'soft',
+  icon: 'ti-calendar-event',
+  closable: false,
+  ends_at: null,
+};
+
+/** The notices a notice bar shows, by their rows. */
+const noticesIn = (bar: Element) =>
+  [...(bar.shadowRoot?.querySelectorAll<HTMLElement>('[part="notice"]') ?? [])].map((row) => row.dataset.notice);
+
 describe('root layout', () => {
   it('sends everything to the setup while no administrator exists', async () => {
     const { view, calls } = renderAt('/login', false, { setup_required: true });
@@ -205,7 +222,12 @@ describe('root layout', () => {
       manage: null,
     };
     const org = { ...CONFIG.org, email: 'support@example.com', privacy: 'https://example.com/privacy' };
-    const { view } = renderAt('/settings/profile', true, { maintenance, org });
+    const { view, calls } = renderAt(
+      '/settings/profile',
+      true,
+      { maintenance, org },
+      { 'GET notices': [{ body: { maintenance, banner: NOTICE_BANNER } }] },
+    );
     expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
     expect(view.getByText('Moving to a new server.')).toBeInTheDocument();
     // The hub's brand beside the kicker, never the organization's, and "Contact support" with its address – no links
@@ -224,10 +246,14 @@ describe('root layout', () => {
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Go to overview' })).toBeNull();
     expect(view.queryByText('Page content')).toBeNull();
-    // The notice bar above the card, as on every page: its maintenance row over the maintenance card.
-    const bar = view.container.querySelector('roedy-notice-bar');
-    expect(bar).not.toBeNull();
-    expect(bar!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The notice bar above the card, as on every page, with the banner: maintenance mode is the card's.
+    const bar = view.container.querySelector('roedy-notice-bar')!;
+    expect(bar.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar).toHaveAttribute('omit', 'maintenance');
+    await vi.waitFor(() => expect(noticesIn(bar)).toEqual(['banner']));
+    // So what the bar shows says nothing about maintenance mode: the configuration is not loaded again.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(1);
   });
 
   it('loads the configuration again when the bar shows maintenance mode and it does not, until that works', async () => {
@@ -319,6 +345,9 @@ describe('root layout', () => {
     expect(view.getByText('Router error')).toBeInTheDocument();
     const bar = view.container.querySelector('roedy-notice-bar')!;
     expect(bar.compareDocumentPosition(view.getByText('Router error')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Above any other error than maintenance the bar shows maintenance mode too.
+    expect(bar).not.toHaveAttribute('omit');
+    await vi.waitFor(() => expect(noticesIn(bar)).toEqual(['maintenance']));
     // The bar asks for its notices; the layout loads nothing – not even when the bar shows maintenance mode, which
     // the session it does not have cannot differ from.
     await vi.waitFor(() => expect(calls.map((c) => c.path)).toEqual(['notices']));
@@ -326,6 +355,26 @@ describe('root layout', () => {
     await Promise.resolve();
     expect(calls.map((c) => c.path)).toEqual(['notices']);
     expect(nav.goto).not.toHaveBeenCalled();
+  });
+
+  it('leaves maintenance mode out of the notice bar above the gateway’s maintenance page', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'roedy-error';
+    meta.content = 'maintenance';
+    document.head.append(meta);
+    page.url = new URL('http://localhost/mail/');
+    page.status = 404;
+    page.error = { message: 'Not Found' };
+    const maintenance = { message: { en: 'New disks.', de: 'Neue Platten.' }, until: null, manage: null };
+    mockApi({ 'GET notices': [{ body: { maintenance, banner: NOTICE_BANNER } }] });
+    const error = createRawSnippet(() => ({ render: () => '<p>Maintenance card</p>' }));
+    const view = render(Layout, { children: error });
+    const bar = view.container.querySelector('roedy-notice-bar')!;
+    expect(
+      bar.compareDocumentPosition(view.getByText('Maintenance card')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(bar).toHaveAttribute('omit', 'maintenance');
+    await vi.waitFor(() => expect(noticesIn(bar)).toEqual(['banner']));
   });
 
   it('puts the notice bar above the router’s error page', async () => {

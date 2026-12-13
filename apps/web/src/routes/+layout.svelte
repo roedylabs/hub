@@ -42,9 +42,12 @@
   at the top of every page, the error pages included. In maintenance mode a
   signed-in account without administrator rights sees the maintenance page in
   place of everything else, with the administrators' notice, "Try again" and
-  "Sign out". When the bar shows maintenance mode and the loaded configuration
-  does not (or the other way round), the configuration is loaded again, every
-  30 s until both agree; the maintenance page also asks every minute.
+  "Sign out". On the maintenance pages, the hub's and the gateway's, the bar
+  leaves maintenance mode out (`omit`): the card shows the notice; a banner
+  still shows. When the bar shows maintenance mode and the loaded
+  configuration does not (or the other way round), the configuration is
+  loaded again, every 30 s until both agree; the maintenance page asks every
+  minute itself.
 
   Toasts, the confirmation (`ui.ask`: the settings' dialog in the danger tone
   or, for what is not dangerous, the accent; it stays open and busy while an
@@ -258,6 +261,11 @@
   const maintenancePage = $derived(
     !gatewayError && !page.error && ready && session.authed && !session.isAdmin && session.maintenance !== null,
   );
+  /**
+   * The maintenance pages, the hub's and the gateway's: their card shows the administrators' notice, so the notice bar
+   * above leaves maintenance mode out (a banner still shows).
+   */
+  const maintenanceCard = $derived(maintenancePage || gatewayError === 'maintenance');
   /** Every so often on the maintenance page: whether maintenance mode has ended (sooner than the notice bar asks). */
   const MAINTENANCE_POLL_MS = 60_000;
   $effect(() => {
@@ -291,10 +299,13 @@
     if (reconcileTimer) clearTimeout(reconcileTimer);
   });
 
-  /** The notice bar fetched other notices (`change`, `detail.maintenance`). */
+  /**
+   * The notice bar fetched other notices (`change`, `detail.maintenance`). Not on the maintenance pages: the bar leaves
+   * maintenance mode out there, so what it shows says nothing about it.
+   */
   function onNoticesChange(event: Event) {
     if (!(event instanceof CustomEvent) || !(event.target instanceof Element)) return;
-    if (event.target.localName !== 'roedy-notice-bar') return;
+    if (event.target.localName !== 'roedy-notice-bar' || maintenanceCard) return;
     barMaintenance = (event.detail as { maintenance?: unknown } | null)?.maintenance === true;
     void reconcile();
   }
@@ -699,7 +710,10 @@
     />{:else}{@render children()}{/if}
 {/snippet}
 
-{#snippet notices()}<roedy-notice-bar theme={ui.dark ? 'dark' : 'light'}></roedy-notice-bar>{/snippet}
+{#snippet notices()}<roedy-notice-bar
+    theme={ui.dark ? 'dark' : 'light'}
+    omit={maintenanceCard ? 'maintenance' : undefined}
+  ></roedy-notice-bar>{/snippet}
 
 {#snippet search()}<HubSearchField s={hubSearch} bind:input={searchInput} />{/snippet}
 

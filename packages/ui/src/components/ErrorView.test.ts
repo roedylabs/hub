@@ -171,14 +171,14 @@ describe.each([
     const [main, second] = state.retry ? [a.retry, a.home] : [a.home, a.back];
     for (const mobile of [false, true]) {
       phone(mobile);
-      const view = render(ErrorView, { code: state.code, appName: 'Example Org' });
+      const view = render(ErrorView, { code: state.code, appName: 'Roedy Hub' });
       const card = view.getByRole('main');
       expect(within(card).getByRole('heading', { level: 1, name: state.title[i] })).toBeInTheDocument();
       expect(within(card).getByText(state.text[i])).toBeInTheDocument();
-      expect(document.title).toBe(`${state.title[i]} – Example Org`);
+      expect(document.title).toBe(`${state.title[i]} – Roedy Hub`);
       // Brand and kicker: in the card's top row on the desktop, in the bar on top on the phone.
       const top = mobile ? view.getByRole('banner') : card.querySelector<HTMLElement>('.brand-row')!;
-      expect(within(top).getByText('Example Org')).toBeInTheDocument();
+      expect(within(top).getByText('Roedy Hub')).toBeInTheDocument();
       expect(within(top).getByText(state.kicker[i])).toBeInTheDocument();
       // The tile: rose for what went wrong, the accent for what is on purpose; a waiting one bobs.
       const tile = card.querySelector('.tile')!;
@@ -252,7 +252,7 @@ describe('error page', () => {
 
   it.each([false, true])('hands the focus on across the phone’s width (phone at first: %s)', (mobile) => {
     phone(mobile);
-    const view = render(ErrorView, { code: '502', appName: 'Example Org', support: 'support@example.com' });
+    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub', support: 'support@example.com' });
     // The heading has it from entering, then each action; the main one moves between the card and the bottom bar.
     const targets = [
       () => view.getByRole('heading', { level: 1 }),
@@ -274,7 +274,7 @@ describe('error page', () => {
   });
 
   it('takes no focus across the phone’s width that it did not have', () => {
-    render(ErrorView, { code: '502', appName: 'Example Org' });
+    render(ErrorView, { code: '502', appName: 'Roedy Hub' });
     (document.activeElement as HTMLElement).blur();
     phone(true);
     flushSync();
@@ -308,14 +308,14 @@ describe('error page', () => {
   });
 
   it('offers support only with an organization address', () => {
-    const view = render(ErrorView, { code: '502', appName: 'Example Org', support: 'support@example.com' });
+    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub', support: 'support@example.com' });
     expect(view.getByText(/Still having trouble\?/)).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
       'href',
-      'mailto:support@example.com?subject=Error%20502%20in%20Example%20Org',
+      'mailto:support@example.com?subject=Error%20502%20in%20Roedy%20Hub',
     );
     view.unmount();
-    const plain = render(ErrorView, { code: '502', appName: 'Example Org' });
+    const plain = render(ErrorView, { code: '502', appName: 'Roedy Hub' });
     expect(plain.queryByText(/Still having trouble\?/)).toBeNull();
   });
 
@@ -357,14 +357,14 @@ describe('error page', () => {
     phone(mobile);
     const view = render(ErrorView, {
       code: '403',
-      appName: 'Example Org',
+      appName: 'Roedy Hub',
       support: 'support@example.com',
     });
     // The frame has its own brand, bars and landmarks.
     expect(view.queryByRole('main')).toBeNull();
     expect(view.queryByRole('banner')).toBeNull();
     expect(view.queryByRole('contentinfo')).toBeNull();
-    expect(view.queryByText('Example Org')).toBeNull();
+    expect(view.queryByText('Roedy Hub')).toBeNull();
     expect(view.container.querySelector('.deck')).toBeNull();
     // The kicker above the tile; both actions in the content, also on the phone.
     const tile = view.container.querySelector('.tile')!;

@@ -281,10 +281,13 @@
 {/if}
 
 <style>
-  /* The page: as high as the window inside its insets; on the desktop it scrolls as a whole, on the phone the card */
+  /* The page: as high as the window inside its insets; on the desktop it scrolls as a whole, on the phone the card.
+     In a flex column – the hub's layout, with the notice bar above it – only what the bar leaves of the window */
   .page {
     position: relative;
     height: calc(100dvh - var(--sat, 0px) - var(--sab, 0px));
+    flex: 1 1 0;
+    min-height: 0;
     min-width: 320px;
     display: flex;
     flex-direction: column;

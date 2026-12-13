@@ -175,6 +175,15 @@ describe('rows', () => {
     expect(keys).toEqual(['maintenance', 'banner']);
   });
 
+  it('leaves out the notices in omit', () => {
+    const both = notices({ maintenance: MAINTENANCE, banner: BANNER });
+    const keys = (...omit: string[]) => rowsOf(both, { ...ctx, omit: new Set(omit) }, t).map((row) => row.key);
+    expect(keys('maintenance')).toEqual(['banner']);
+    expect(keys('banner')).toEqual(['maintenance']);
+    expect(keys('maintenance', 'banner')).toEqual([]);
+    expect(keys()).toEqual(['maintenance', 'banner']);
+  });
+
   it('writes the time, with the date when it is not today', () => {
     // In local time, so that the day does not depend on the time zone of the machine.
     const morning = new Date(2026, 10, 28, 9, 0).getTime();
@@ -382,6 +391,21 @@ describe('<roedy-notice-bar>', () => {
     await element.refresh();
     expect((changed.mock.calls[2]?.[0] as CustomEvent).detail).toEqual({ maintenance: true, banner: false });
     reopenBanner();
+    document.removeEventListener('change', changed);
+  });
+
+  it('leaves out the notices its attribute omit names, and tells the page what it shows', async () => {
+    mockNotices({ body: { maintenance: MAINTENANCE, banner: BANNER } });
+    const changed = vi.fn();
+    document.addEventListener('change', changed);
+    const element = await mount({ omit: 'maintenance' });
+    expect(rows(element).map((row) => row.dataset.notice)).toEqual(['banner']);
+    expect((changed.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ maintenance: false, banner: true });
+    element.removeAttribute('omit');
+    expect(rows(element).map((row) => row.dataset.notice)).toEqual(['maintenance', 'banner']);
+    element.setAttribute('omit', ' banner  maintenance ');
+    expect(rows(element)).toEqual([]);
+    expect(region(element).hidden).toBe(true);
     document.removeEventListener('change', changed);
   });
 

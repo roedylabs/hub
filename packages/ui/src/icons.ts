@@ -544,7 +544,7 @@ export const icons = registry({
 
 export type IconName = keyof typeof icons;
 
-/** Checks names from data (e.g. the audit log's entries) before they go to `<Icon>`. */
+/** Checks names from data (e.g. branding) before they go to `<Icon>`. */
 export function isIconName(name: string): name is IconName {
   return Object.hasOwn(icons, name);
 }
