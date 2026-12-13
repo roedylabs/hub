@@ -1,5 +1,6 @@
-//! Delete expired sessions, links from mails and pairing codes (hourly), and
-//! tell the administrators about invitations that expired meanwhile
+//! Delete expired sessions, links from mails and pairing codes and access
+//! tokens expired for longer than they stay listed (hourly), and tell the
+//! administrators about invitations that expired meanwhile
 //! (`notifications::invite_expired`). They are no longer
 //! valid anyway (`sessions::authenticate` and the links check the expiry);
 //! the cleanup keeps the tables small and removes IP addresses nobody needs
@@ -14,7 +15,7 @@ use super::Job;
 use crate::{
     app::AppState,
     db,
-    db::repo::{apps, email_changes, invitations, password_resets, sessions},
+    db::repo::{access_tokens, apps, email_changes, invitations, password_resets, sessions},
     notifications,
 };
 
@@ -28,13 +29,14 @@ pub fn job() -> Job<AppState> {
     }
 }
 
-/// One run; returns the number of deleted sessions and links.
+/// One run; returns the number of deleted sessions and of the rest.
 pub async fn run(state: &AppState) -> anyhow::Result<(usize, usize)> {
     let (deleted, links, told) = db::call(&state.db, |conn| {
         let deleted = sessions::delete_expired(conn)?;
         let links = password_resets::delete_expired(conn)?
             + email_changes::delete_stale(conn)?
-            + apps::delete_expired_codes(conn)?;
+            + apps::delete_expired_codes(conn)?
+            + access_tokens::delete_stale(conn)?;
         let tx = conn.transaction()?;
         let mut told = Vec::new();
         for email in invitations::newly_expired(&tx)? {
@@ -51,7 +53,10 @@ pub async fn run(state: &AppState) -> anyhow::Result<(usize, usize)> {
         tracing::info!(deleted, "expired sessions deleted");
     }
     if links > 0 {
-        tracing::info!(deleted = links, "expired links and pairing codes deleted");
+        tracing::info!(
+            deleted = links,
+            "expired links, pairing codes and access tokens deleted"
+        );
     }
     Ok((deleted, links))
 }
@@ -88,12 +93,24 @@ mod tests {
                 &format!("UPDATE password_resets SET expires_at = {past}"),
                 [],
             )?;
+            // An expired token stays listed for a while, a long expired one goes.
+            let recent = access_tokens::insert(conn, &max, "Recent", &[4; 32])?;
+            let old = access_tokens::insert(conn, &max, "Old", &[5; 32])?;
+            conn.execute(
+                "UPDATE access_tokens SET expires_at = \
+                   strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 days') WHERE id = ?1",
+                [&recent],
+            )?;
+            conn.execute(
+                &format!("UPDATE access_tokens SET expires_at = {past} WHERE id = ?1"),
+                [&old],
+            )?;
             Ok(())
         })
         .await
         .unwrap();
 
-        assert_eq!(run(&state).await.unwrap(), (1, 1));
+        assert_eq!(run(&state).await.unwrap(), (1, 2));
         assert_eq!(run(&state).await.unwrap(), (0, 0), "nothing left");
         let left = db::call(&state.db, |conn| {
             let count = |table: &str| -> rusqlite::Result<i64> {
@@ -103,10 +120,15 @@ mod tests {
                 count("sessions")?,
                 count("password_resets")?,
                 count("email_changes")?,
+                count("access_tokens")?,
             ))
         })
         .await
         .unwrap();
-        assert_eq!(left, (1, 0, 1), "the open email change stays");
+        assert_eq!(
+            left,
+            (1, 0, 1, 1),
+            "the open email change and the recent token stay"
+        );
     }
 }

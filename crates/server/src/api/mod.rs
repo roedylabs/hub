@@ -37,6 +37,7 @@ pub mod sessions;
 pub mod settings;
 pub mod setup;
 pub mod system_mail;
+pub mod tokens;
 pub mod updates;
 pub mod users;
 
@@ -52,7 +53,10 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use error::{ApiError, FieldErrors};
 
-use crate::{app::AppState, auth::extract};
+use crate::{
+    app::AppState,
+    auth::{access_token, extract},
+};
 
 /// Path under which [`router`] is mounted.
 pub const PREFIX: &str = "/api/v1";
@@ -94,6 +98,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(mfa::routes())
         .merge(passkeys::routes())
         .merge(sessions::routes())
+        .merge(tokens::routes())
         .merge(settings::routes());
     with_middleware(routes, state)
 }
@@ -127,8 +132,13 @@ pub async fn not_found() -> ApiError {
 /// reading ones the browser loads as an image, stylesheet, font or the like:
 /// a page of an app on the same origin could otherwise embed
 /// `<img src="/api/v1/…">` and send the hub's cookie. The web app calls the
-/// API only via `fetch` (`empty`) and follows links as a `document`.
+/// API only via `fetch` (`empty`) and follows links as a `document`. A
+/// request with an access token needs neither: it never counts as the
+/// cookie's session (`auth::access_token`).
 pub async fn require_csrf_header(request: Request, next: Next) -> Response {
+    if access_token::bearer(request.headers()).is_some() {
+        return next.run(request).await;
+    }
     let safe = matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
@@ -147,9 +157,10 @@ pub async fn require_csrf_header(request: Request, next: Next) -> Response {
 /// towards a limit: requires `X-Requested-With` like modifying requests
 /// (otherwise 403 `csrf`). A foreign `<img>` or a navigation from a foreign
 /// page sends the cookie (`SameSite=Lax`), but never this header. Call before
-/// any limit.
+/// any limit. A request with an access token passes, as in
+/// [`require_csrf_header`].
 pub fn require_requested_with(headers: &HeaderMap) -> Result<(), ApiError> {
-    if has_csrf_header(headers) {
+    if has_csrf_header(headers) || access_token::bearer(headers).is_some() {
         Ok(())
     } else {
         Err(ApiError::Csrf)
@@ -348,5 +359,17 @@ mod tests {
         assert!(require_requested_with(&headers).is_err());
         headers.insert(CSRF_HEADER, HeaderValue::from_static("fetch"));
         assert!(require_requested_with(&headers).is_ok());
+        // An access token never counts as the cookie's session.
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer rh_pat_x"),
+        );
+        assert!(require_requested_with(&headers).is_ok());
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Basic dXNlcjpwYXNz"),
+        );
+        assert!(require_requested_with(&headers).is_err());
     }
 }

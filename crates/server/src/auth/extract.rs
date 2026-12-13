@@ -15,22 +15,43 @@
 //! sign-out ends it, and `auth/totp/setup/confirm` makes it a full session.
 //! It is not extended, so its cookie is not renewed either.
 //!
+//! A request with `Authorization: Bearer rh_pat_…` is the access token's
+//! account instead (`auth::access_token`): the cookie is ignored, an
+//! unknown, expired or revoked token or a locked account is 401, a route
+//! outside the tokens' reach 403 `token_not_allowed` – before any handler.
+//!
 //! Taken over from Roedy Mail (`crates/server/src/auth/extract.rs`).
 
 use std::convert::Infallible;
 
 use axum::{
-    extract::{FromRequestParts, OptionalFromRequestParts, Request, State},
-    http::{StatusCode, header, request::Parts},
+    extract::{FromRequestParts, MatchedPath, OptionalFromRequestParts, Request, State},
+    http::{HeaderValue, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse as _, Response},
 };
 
-use super::session::{self, AuthUser, Token};
-use crate::{api::ApiError, app::AppState, db, db::repo::sessions};
+use super::{
+    access_token::{self, Secret},
+    session::{self, AuthUser, Token},
+};
+use crate::{
+    api::{self, ApiError},
+    app::AppState,
+    db,
+    db::repo::{access_tokens, sessions},
+};
 
-/// Middleware: resolve the session from the cookie.
+/// Middleware: resolve the session from the cookie, or the account of an
+/// access token.
 pub async fn resolve(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    if let Some(value) = access_token::bearer(request.headers()) {
+        return match with_token(&state, value.to_owned(), &mut request).await {
+            Ok(()) => next.run(request).await,
+            Err(ApiError::Unauthorized) => invalid_token(),
+            Err(error) => error.into_response(),
+        };
+    }
     let mut renew = None;
     let mut clear = false;
     if let Some(value) = session::cookie_value(request.headers()) {
@@ -73,6 +94,57 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
         }
     }
     response
+}
+
+/// Puts the account of the access token `value` into the request's
+/// extensions. 401 `unauthorized` if the token is unknown, expired or revoked
+/// or its account locked; 403 `token_not_allowed` if it does not reach the
+/// request's route.
+async fn with_token(
+    state: &AppState,
+    value: String,
+    request: &mut Request,
+) -> Result<(), ApiError> {
+    let found = match Secret::parse(&value) {
+        Some(secret) => {
+            let hash = secret.hash();
+            db::call(&state.db, move |conn| {
+                Ok(access_tokens::authenticate(conn, &hash)?)
+            })
+            .await?
+        }
+        None => None,
+    };
+    let user = found.ok_or(ApiError::Unauthorized)?;
+    // The route the router matched (it routes before this middleware runs),
+    // not the path: no value in it is taken for another route. Without one –
+    // no route, the API's fallback – nothing is reached.
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .and_then(|matched| matched.as_str().strip_prefix(api::PREFIX));
+    if !route.is_some_and(|route| access_token::reaches(request.method(), route)) {
+        return Err(token_not_allowed());
+    }
+    request.extensions_mut().insert(user);
+    Ok(())
+}
+
+/// 401 `unauthorized` for a bearer token that is not (or no longer) valid,
+/// with the challenge of RFC 6750.
+fn invalid_token() -> Response {
+    let mut response = ApiError::Unauthorized.into_response();
+    response.headers_mut().insert(
+        header::WWW_AUTHENTICATE,
+        HeaderValue::from_static("Bearer error=\"invalid_token\""),
+    );
+    response
+}
+
+/// 403 `token_not_allowed`: outside the reach of access tokens
+/// (`auth::access_token::REACH`).
+pub fn token_not_allowed() -> ApiError {
+    ApiError::rejected(StatusCode::FORBIDDEN, "token_not_allowed")
 }
 
 /// The user of a session whose recovery codes are unconfirmed (see the

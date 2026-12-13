@@ -267,7 +267,7 @@ async fn live(
     let changes = state.notifier.subscribe(id);
     let (user_id, sid) = (id.clone(), session_id.clone());
     let valid = db::call(&state.db, move |conn| {
-        Ok(sessions::is_valid(conn, &user_id, &sid)?)
+        Ok(sessions::holds(conn, &user_id, &sid)?)
     })
     .await?;
     if !valid || session.has_ended() {

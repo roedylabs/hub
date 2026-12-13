@@ -216,14 +216,15 @@ pub(super) fn revoke_invite(
     Ok(true)
 }
 
-/// Whether the acting administrator may still act: their session exists, the
-/// account is active and has the administrator role (otherwise 401 or 403
-/// like before the request). Taken over from Roedy Mail (`api::users`).
+/// Whether the acting administrator may still act: their session (or the
+/// access token of the request) exists, the account is active and has the
+/// administrator role (otherwise 401 or 403 like before the request). Taken
+/// over from Roedy Mail (`api::users`).
 pub(crate) fn admin_holds(
     conn: &Connection,
     admin: &AuthUser,
 ) -> rusqlite::Result<Result<(), ApiError>> {
-    if !sessions::is_valid(conn, &admin.id, &admin.session_id)? {
+    if !sessions::holds(conn, &admin.id, &admin.session_id)? {
         return Ok(Err(ApiError::Unauthorized));
     }
     Ok(match users::credentials_by_id(conn, &admin.id)? {

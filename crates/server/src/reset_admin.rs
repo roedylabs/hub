@@ -1,11 +1,11 @@
 //! `roedy-hub reset-admin`: restores an administrator's access, e.g. after a
 //! lost password and a lost authenticator app. Sets a new random password,
-//! removes authenticator apps, recovery codes and passkeys, ends all sessions,
-//! discards open links from mails and unlocks the account. With `--link`
-//! the new password stays unknown and the command prints a password reset
-//! link instead (valid for an hour), so the operator never learns the
-//! password. Whoever can run the command has access to the container and
-//! the database anyway.
+//! removes authenticator apps, recovery codes and passkeys, ends all sessions
+//! and access tokens, discards open links from mails and unlocks the account.
+//! With `--link` the new password stays unknown and the command prints a
+//! password reset link instead (valid for an hour), so the operator never
+//! learns the password. Whoever can run the command has access to the
+//! container and the database anyway.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/reset_admin.rs`) plus the
 //! reset link.
@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::{
     auth::{password, session::Token},
     db::repo::{
-        self,
+        self, access_tokens,
         audit_log::{self, Category, Entry},
         events::Reason,
         passkeys, password_resets, recovery_codes, sessions, totp_devices,
@@ -124,7 +124,9 @@ pub fn reset(
     recovery_codes::delete_all(&tx, id)?;
     let passkeys = passkeys::delete_all(&tx, id)?;
     let sessions = sessions::delete_for_user(&tx, id, None, Reason::PasswordChanged)?;
-    // Like "reset password": open links from mails are no longer valid.
+    // Like "reset password": the access tokens end and open links from mails
+    // are no longer valid.
+    let tokens = access_tokens::delete_for_user(&tx, id)?;
     repo::discard_links(&tx, id)?;
     if let Secret::Link(token) = &secret {
         password_resets::insert(&tx, id, &token.hash())?;
@@ -138,6 +140,7 @@ pub fn reset(
             "devices": devices,
             "passkeys": passkeys,
             "sessions": sessions,
+            "tokens": tokens,
             "unlocked": unlocked,
             "link": matches!(secret, Secret::Link(_)),
         }));
