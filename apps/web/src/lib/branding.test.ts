@@ -390,6 +390,23 @@ describe('BrandingPage', () => {
     expect(api.calls.at(-1)?.body).not.toHaveProperty('userAccent');
   });
 
+  it('lets a load that ends after "Restore defaults" bring a newer userAccent', async () => {
+    session.config = { ...session.config!, branding: { ...BRAND0, color: 'sky', userAccent: false } };
+    const slow = later<AdminBranding>({ ...BRAND0, imageName: '', imageMeta: '', color: 'sky', userAccent: true });
+    const api = mockApi({
+      'GET admin/branding': [slow.reply],
+      'PUT admin/branding': [{ body: { ...BRAND0, imageName: '', imageMeta: '' } }],
+    });
+    const p = new BrandingPage(ctx);
+    const loading = p.load();
+    p.reset();
+    slow.release();
+    await loading;
+    expect(p.draft.userAccent).toBe(true);
+    await p.save();
+    expect(api.calls.at(-1)?.body).toEqual({ color: BRAND0.color });
+  });
+
   it('sends the changed fields and takes the response over into the session', async () => {
     const api = mockApi({
       'PUT admin/branding': [

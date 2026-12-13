@@ -434,10 +434,15 @@ export class BrandingPage {
     this.error = null;
   }
 
-  /** "Restore defaults" (`brReset`): default as a draft, saved only with "Save". */
+  /**
+   * "Restore defaults" (`brReset`): default as a draft, saved only with "Save". `userAccent` is no edit: it keeps
+   * following the saved state, also when a load ends afterwards.
+   */
   reset(): void {
     this.#read++;
-    this.edits = this.#defaults();
+    const edits: Partial<BrandingDraft> = defaultDraft();
+    delete edits.userAccent;
+    this.edits = edits;
     this.error = null;
   }
 
