@@ -31,15 +31,14 @@ describe('settings navigation', () => {
         ],
       ],
     ]);
+    // The canvas's groups and order: "Directory" with people and apps, then "System".
     expect(panelGroups('admin').map((g) => [g.label, g.pages.map((p) => p.id)])).toEqual([
-      [null, ['users', 'apps', 'organization', 'branding']],
+      ['Directory', ['users', 'apps']],
       ['System', ['security', 'email', 'maintenance', 'updates', 'banner', 'audit-log']],
     ]);
     expect(panelGroups('admin').flatMap((g) => g.pages.map((p) => p.icon))).toEqual([
       'ti-users',
       'ti-grid-dots',
-      'ti-building',
-      'ti-brush',
       'ti-shield-lock',
       'ti-mail',
       'ti-tool',
@@ -87,7 +86,6 @@ describe('settings navigation', () => {
       panelGroups('admin')
         .flatMap((g) => g.pages)
         .find((p) => p.id === id)?.desc;
-    expect(desc('organization')).toBe('Company details, support, and legal.');
     expect(desc('security')).toBe('Sign-in rules that apply to every account.');
     expect(desc('maintenance')).toBe('Maintenance mode, backups, and storage.');
   });
@@ -111,16 +109,7 @@ describe('settings navigation', () => {
         .map((p) => p.id);
     // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users, a person's page and Security.
     expect(flagged('account')).toEqual(['appearance', 'language', 'general']);
-    expect(flagged('admin')).toEqual([
-      'apps',
-      'organization',
-      'branding',
-      'email',
-      'maintenance',
-      'updates',
-      'banner',
-      'audit-log',
-    ]);
+    expect(flagged('admin')).toEqual(['apps', 'email', 'maintenance', 'updates', 'banner', 'audit-log']);
     expect(isLegacy('/settings/profile')).toBe(false);
     expect(isLegacy('/settings/general')).toBe(true);
     expect(isLegacy('/admin/users')).toBe(false);

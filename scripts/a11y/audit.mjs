@@ -876,8 +876,8 @@ async function route(page, opts) {
       body: answer.raw ?? (answer.body === undefined ? '' : JSON.stringify(answer.body)),
     });
   });
-  // Branding files of the server: none in the audit. Matched on the path's start only: Vite serves the page
-  // module of `/admin/branding` as `/src/routes/admin/branding/+page.svelte`, which must still load.
+  // Branding files of the server: none in the audit. Matched on the path's start only: a module Vite serves under
+  // `/src/` must still load.
   await page.route(
     (url) => /^\/(branding\/|manifest\.webmanifest$)/.test(url.pathname),
     (req) => req.fulfill({ status: 404, body: '' }),

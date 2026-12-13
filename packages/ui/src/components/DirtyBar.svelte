@@ -1,7 +1,7 @@
 <!--
-  Bar "Unsaved changes" for the account profile and the administration pages
-  (organization, branding, email): text, "Discard" and "Save", the same on
-  all pages (one text set `dirty_*`). It sticks to the bottom of the content
+  Bar "Unsaved changes" for the administration pages (email, maintenance,
+  banner): text, "Discard" and "Save", the same on all pages (one text set
+  `dirty_*`). It sticks to the bottom of the content
   (`position: sticky`) and registers with `unsavedBar` so that toasts sit
   above it. On mobile without text, the buttons split the width into equal
   halves. `text` only when the visible text differs from the region's name.
