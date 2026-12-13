@@ -47,6 +47,7 @@ use crate::{
     backups::Backups,
     config::{Config, TrustProxy},
     crypto::SecretKey,
+    data_export::Exports,
     db::{self, Db},
     events::{self, Events},
     gateway,
@@ -138,6 +139,9 @@ pub struct AppState {
     /// The backups in the data directory and the lock that lets one backup
     /// or restore run at a time (`backups`).
     pub backups: Arc<Backups>,
+    /// The copies of the accounts' data in the data directory
+    /// (`data_export`).
+    pub exports: Arc<Exports>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
     /// Places of client IPs (`geoip`); `None` while off. Set by `serve`.
@@ -230,6 +234,7 @@ impl AppState {
             updates: Arc::new(Updates::new(config)?),
             push: Arc::new(Push::new()?),
             backups: Arc::new(Backups::new(&config.data_dir)),
+            exports: Arc::new(Exports::new(&config.data_dir)),
             tls: None,
             geoip: None,
             background: Background::default(),

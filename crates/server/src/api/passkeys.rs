@@ -58,9 +58,10 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/passkeys/{id}", delete(remove))
 }
 
-/// The user's passkeys: `provider` names the password manager or platform
+/// The user's passkeys as `GET auth/passkeys` lists them (also in the copy
+/// of the account's data): `provider` names the password manager or platform
 /// when known, `synced` whether it is backed up there.
-fn overview(conn: &Connection, user_id: &str) -> anyhow::Result<Value> {
+pub(crate) fn overview(conn: &Connection, user_id: &str) -> anyhow::Result<Value> {
     let passkeys: Vec<Value> = passkeys::list(conn, user_id)?
         .into_iter()
         .map(|p| {

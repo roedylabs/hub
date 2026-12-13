@@ -19,6 +19,7 @@
 use std::collections::HashSet;
 
 use axum::{Json, Router, extract::State, routing::get};
+use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
 use super::ApiError;
@@ -53,6 +54,10 @@ fn category(action: &str) -> &'static str {
         | "auth.email_change_resend"
         | "auth.email_change_confirm"
         | "auth.email_change_discard"
+        | "auth.export_request"
+        | "auth.export_cancel"
+        | "auth.export_download"
+        | "auth.export_delete"
         | "users.invite_accept" => "prof",
         "settings.change" => "set",
         _ => "sec",
@@ -130,23 +135,26 @@ pub fn entries_json(rows: &[OwnRow], user_id: &str, lang: Language) -> Vec<Value
         .collect()
 }
 
+/// The own log as `GET auth/log` answers it (also in the copy of the
+/// account's data).
+pub(crate) fn log_json(conn: &Connection, user_id: &str) -> anyhow::Result<Value> {
+    let lang = settings::lang_of(conn, user_id)?;
+    let days = audit_log::keep_days(conn)?.min(DAYS);
+    let mut rows = audit_log::own(conn, user_id, days, LIMIT + 1)?;
+    let more = rows.len() > LIMIT;
+    rows.truncate(LIMIT);
+    Ok(json!({
+        "days": days,
+        "more": more,
+        "entries": entries_json(&rows, user_id, lang),
+    }))
+}
+
 async fn list(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> Result<Json<Value>, ApiError> {
-    let body = db::call(&state.db, move |conn| {
-        let lang = settings::lang_of(conn, &user.id)?;
-        let days = audit_log::keep_days(conn)?.min(DAYS);
-        let mut rows = audit_log::own(conn, &user.id, days, LIMIT + 1)?;
-        let more = rows.len() > LIMIT;
-        rows.truncate(LIMIT);
-        Ok(json!({
-            "days": days,
-            "more": more,
-            "entries": entries_json(&rows, &user.id, lang),
-        }))
-    })
-    .await?;
+    let body = db::call(&state.db, move |conn| log_json(conn, &user.id)).await?;
     Ok(Json(body))
 }
 

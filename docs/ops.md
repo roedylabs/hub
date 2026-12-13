@@ -484,6 +484,7 @@ directory `0700`, files `0600`:
 | `roedy.sqlite3-wal`, `roedy.sqlite3-shm` | Part of the database while it is open (WAL mode). Never delete or copy them individually while the hub is running. |
 | `secret.key` | [Instance key](#instance-key), only without `ROEDY_SECRET_KEY` and `ROEDY_SECRET_KEY_FILE` |
 | `backups/` | The hub's [backups](#backup-and-restore) (`roedy-hub-<time>-<auto\|manual>-<id>.tar.gz`), directory `0700`, files `0600` |
+| `exports/` | The [copies of account data](#copies-of-account-data) people asked for (`<id>.zip`, at most one per account, kept 7 days), directory `0700`, files `0600` |
 | `geoip/` | With `ROEDY_GEOIP=country` or `city`: DB-IP's database of the month (`dbip-<edition>-lite-<YYYY-MM>.mmdb`, [Places from GeoIP](#places-from-geoip)); may be deleted, the hub downloads it again |
 
 SQLite's temporary files go to `/tmp` (a `tmpfs` in `compose.yml`). A copy of the files while the hub is running is
@@ -506,6 +507,31 @@ different key the hub starts, but authenticator apps, open invitations, the send
 work, and it replaces the signing keys (the apps fetch the new ones on their own) and, with `ROEDY_TLS=acme`, gets a
 new ACME account and certificate. There is no command to change the key.
 
+### Copies of account data
+
+Under Account › Profile › Download your data everyone can ask for a copy of their own account's data: a ZIP file with
+the profile (and its picture), the settings and chosen notification channels, the authenticator apps, recovery codes
+(how many, not the codes), passkeys, access tokens and signed-in devices as their pages list them, the own log and the
+notifications, as JSON. Passwords, hashes, secrets, codes, links from mails, invitations, other people's data and the
+apps' data stay out; each app offers its own.
+
+- The job `data_export` builds the copy right after the request (and looks for work every 10 minutes): it collects
+  the data in one database transaction, packs it in memory and writes it to `exports/` under a work name, renamed when
+  complete. The file is named after a random ID (128 bits) that no request carries: the download finds the copy by
+  the signed-in account, so nobody reaches another account's copy. Access tokens can neither request nor download
+  one (`403 token_not_allowed`): only a session can.
+- When it is ready, the hub says so under the topic Security, which cannot be turned off: at the bell and, with a
+  [system mail](#notifications-by-email-and-push), by email right away.
+- A copy is kept for 7 days, then the job deletes it. There is at most one per account: a new request replaces the
+  ready copy, cancelling or deleting removes it at once, and a locked or removed account loses it (unlocking does not
+  bring it back). Each account may ask for 5 new copies an hour (`429 rate_limited`).
+- Requesting, cancelling, downloading and deleting are in the audit log (`auth.export_request`, `.export_cancel`,
+  `.export_download`, `.export_delete`) and in the account's own log; the expiry is not.
+
+[Backups](#backup-and-restore) do not include the copies: they are short-lived, and their owners can ask again. At the
+start of each run the job matches the database and the directory: a ready copy whose file is missing is forgotten (its
+owner sees no copy and can ask again), and a file without its copy is deleted, as is a work file a crash left behind.
+
 ## Backup and restore
 
 The hub backs up its own database under Administration › Maintenance › Backups: users and their settings and factors,
@@ -514,7 +540,8 @@ invitations, apps and access, organization, branding, banner, notifications and 
 a backup cannot read the secrets in it ([Instance key](#instance-key)). Nor the GeoIP database: with
 `ROEDY_GEOIP=country` or `city` the hub downloads it again, but an own file (`ROEDY_GEOIP_DB`) you back up or
 provide again yourself before the restored hub starts – without it the start stops
-([Places from GeoIP](#places-from-geoip)). Each app backs up its own data (for Roedy
+([Places from GeoIP](#places-from-geoip)). Nor the [copies of account data](#copies-of-account-data) in
+`exports/`. Each app backs up its own data (for Roedy
 Mail see its `docs/ops.md`); the mail, events and contacts are Stalwart's to back up.
 
 - **Automatic:** daily (or weekly) from the first start after the setup, one minute after the start and then at the
@@ -544,8 +571,10 @@ then nothing changes. Afterwards:
   so one revoked since the backup stays revoked, and one created since is gone).
 - Kept from the running installation: the audit log (with the restore as its newest entry), maintenance mode and the
   backup schedule, the signing keys and the TLS account and certificate and the pairing of apps that exist in both
-  (the running app has the newer secret). A user deleted since the backup stays deleted, and a user created since then counts as deleted for
-  the apps (`410 user_deleted`); an app paired since the backup has to pair again.
+  (the running app has the newer secret), and the copies of account data (and requests for them) of the accounts
+  active in the backup; the others' copies go with their files. A user deleted since the backup stays deleted, and a
+  user created since then counts as deleted for the apps (`410 user_deleted`); an app paired since the backup has to
+  pair again.
 - Each paired app's event stream jumps past the highest number given out (also to an app removed since) and
   continues with `hub.restored`, followed by `session.revoked` for every session the restore ended whose user still
   exists, and for the session ends the app had not acknowledged yet (users deleted by the restore get no further
@@ -558,16 +587,19 @@ Check the restored data, then turn maintenance mode off.
 **Restore with the hub stopped** – for a new host, or when the hub does not start: a downloaded backup is also an
 archive [`deploy/restore.sh`](../deploy/restore.sh) restores (it ignores `manifest.json` and keeps `/data/backups`).
 This path checks only the database's integrity, not the HMAC, and resets nothing: sessions, access tokens and links
-from mails of that time are valid again, and the apps keep their event position (see below). Prefer the restore in the
-app whenever the hub runs.
+from mails of that time are valid again, and the apps keep their event position (see below). The copies of account
+data the database names have no files then (a volume archive may bring old ones): the hub's job forgets the copies
+without a file and deletes the files without a copy. Prefer the restore in the app whenever the hub runs.
 
 Without the hub's backups, back up the data volume with the hub stopped for a few seconds; the hub's address does not
-answer meanwhile. Without `secret.key`, which you keep separately, and without the backups directory:
+answer meanwhile. Without `secret.key`, which you keep separately, and without the backups directory and the copies of
+account data:
 
 ```sh
 docker compose stop roedy-hub
 docker run --rm -v roedy_roedy-hub-data:/data:ro -v "$PWD":/backup alpine:3.24 \
-  tar -czf "/backup/roedy-hub-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C /data --exclude=./secret.key --exclude=./backups .
+  tar -czf "/backup/roedy-hub-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C /data --exclude=./secret.key --exclude=./backups \
+  --exclude=./exports .
 docker compose start roedy-hub
 ```
 

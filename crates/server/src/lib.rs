@@ -11,6 +11,7 @@ pub mod cli;
 pub mod client_ip;
 pub mod config;
 pub mod crypto;
+pub mod data_export;
 pub mod db;
 pub mod events;
 pub mod gateway;
