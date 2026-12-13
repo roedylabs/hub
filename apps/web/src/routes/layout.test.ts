@@ -99,6 +99,17 @@ const NOTICE_BANNER = {
 const noticesIn = (bar: Element) =>
   [...(bar.shadowRoot?.querySelectorAll<HTMLElement>('[part="notice"]') ?? [])].map((row) => row.dataset.notice);
 
+/** The layout over the router's error page (404 at `/nowhere`), with these answers. */
+function routerErrorAt(routes: Parameters<typeof mockApi>[0]) {
+  page.url = new URL('http://localhost/nowhere');
+  page.status = 404;
+  page.error = { message: 'Not Found' };
+  const api = mockApi(routes);
+  vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
+  const error = createRawSnippet(() => ({ render: () => '<p>Router error</p>' }));
+  return { view: render(Layout, { children: error }), ...api };
+}
+
 describe('root layout', () => {
   it('sends everything to the setup while no administrator exists', async () => {
     const { view, calls } = renderAt('/login', false, { setup_required: true });
@@ -292,6 +303,83 @@ describe('root layout', () => {
     vi.useRealTimers();
   });
 
+  it('compares only what the bar there now showed', async () => {
+    // An administrator, who keeps working in maintenance mode.
+    const { view, calls } = renderAt(
+      '/',
+      'admin',
+      {},
+      {
+        'GET public/config': [{ body: CONFIG }, { status: 503, body: { error: 'busy' } }, { body: CONFIG }],
+        'GET notices': [{ body: { maintenance: null, banner: null } }, { body: { maintenance: null, banner: null } }],
+      },
+    );
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    const configs = () => calls.filter((c) => c.path === 'public/config').length;
+    const home = view.container.querySelector('roedy-notice-bar')!;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // The home page's bar shows maintenance mode and loading the configuration fails: again in 30 s …
+    home.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance: true, banner: false } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(configs()).toBe(2);
+    // … but not once the settings show their own bar, which has shown nothing of the kind.
+    page.url = new URL('http://localhost/settings/profile');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(home.isConnected).toBe(false);
+    expect(view.container.querySelector('roedy-notice-bar')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(configs()).toBe(2);
+    vi.useRealTimers();
+  });
+
+  it('compares what the bar showed before the session came once it is there', async () => {
+    const maintenance = { message: null, until: null, manage: null };
+    // The router's error page shows at once: its bar shows maintenance mode while the session is still on its way.
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const { view, calls } = routerErrorAt({
+      // From before maintenance mode began, then from after.
+      'GET public/config': [{ body: CONFIG }, { body: { ...CONFIG, maintenance } }],
+      'GET session': [() => reply.promise],
+      'GET notices': [{ body: { maintenance, banner: null } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+    });
+    const configs = () => calls.filter((c) => c.path === 'public/config').length;
+    const bar = view.container.querySelector('roedy-notice-bar')!;
+    await vi.waitFor(() => expect(noticesIn(bar)).toEqual(['maintenance']));
+    expect(configs()).toBe(1);
+    reply.resolve({ body: SESSION });
+    await vi.waitFor(() => expect(session.maintenance).not.toBeNull());
+    expect(configs()).toBe(2);
+  });
+
+  it('ends a retry when the maintenance page opens, whose bar says nothing about maintenance mode', async () => {
+    const maintenance = { message: null, until: null, manage: null };
+    const { view, calls } = routerErrorAt({
+      'GET public/config': [1, 2, 3].map(() => ({ body: { ...CONFIG, maintenance } })),
+      'GET session': [{ body: SESSION }],
+      'GET notices': [1, 2].map(() => ({ body: { maintenance, banner: null } })),
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+    });
+    const configs = () => calls.filter((c) => c.path === 'public/config').length;
+    const bar = view.container.querySelector('roedy-notice-bar')!;
+    await vi.waitFor(() => expect(noticesIn(bar)).toEqual(['maintenance']));
+    await vi.waitFor(() => expect(session.status).toBe('ready'));
+    expect(configs()).toBe(1);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // An answer of the bar from before maintenance mode began: the configuration again, and again in 30 s …
+    bar.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance: false, banner: false } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(configs()).toBe(2);
+    // … unless the maintenance page opens meanwhile, here on the way to the home page.
+    page.error = null;
+    page.status = 200;
+    page.url = new URL('http://localhost/');
+    expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(configs()).toBe(2);
+    vi.useRealTimers();
+  });
+
   it('lets administrators work in maintenance mode, and guests reach the sign-in', async () => {
     const maintenance = { message: null, until: null, manage: '/admin/maintenance' };
     const admin = renderAt('/settings/profile', 'admin', { maintenance });
@@ -378,18 +466,12 @@ describe('root layout', () => {
   });
 
   it('puts the notice bar above the router’s error page', async () => {
-    page.url = new URL('http://localhost/nowhere');
-    page.status = 404;
-    page.error = { message: 'Not Found' };
-    mockApi({
+    const { view } = routerErrorAt({
       'GET public/config': [{ body: CONFIG }],
       'GET session': [{ body: SESSION }],
       'GET notices': [{ body: { maintenance: null, banner: null } }],
       'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
     });
-    vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
-    const error = createRawSnippet(() => ({ render: () => '<p>Router error</p>' }));
-    const view = render(Layout, { children: error });
     await vi.waitFor(() => expect(session.status).toBe('ready'));
     const bar = view.container.querySelector('roedy-notice-bar');
     expect(bar).not.toBeNull();

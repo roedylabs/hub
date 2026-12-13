@@ -275,12 +275,14 @@
   });
 
   /**
-   * Whether the notice bar last showed maintenance mode (`null` before its first fetch). When it differs from the
-   * configuration – maintenance mode began or ended, also before the bar's first fetch – the configuration is loaded
-   * again, every 30 s until both agree. Only with the session loaded: the error pages without it (the gateway's, a
-   * failed start) keep what they have.
+   * Whether the notice bar showed maintenance mode at its last fetch, and which bar it was (`null` before the first
+   * one). When it differs from the configuration – maintenance mode began or ended, also before the bar's first fetch
+   * – the configuration is loaded again, every 30 s until both agree. Only with the session loaded: the error pages
+   * without it (the gateway's, a failed start) keep what they have, and what the bar showed before the session came
+   * counts once it is there. Only while that bar is there (another part of the layout has its own), and not on the
+   * maintenance pages: their bar leaves maintenance mode out, and the hub's asks every minute itself.
    */
-  let barMaintenance: boolean | null = null;
+  let barShown: { bar: Element; maintenance: boolean } | null = null;
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
   const RECONCILE_RETRY_MS = 30_000;
 
@@ -288,12 +290,20 @@
     if (reconcileTimer) clearTimeout(reconcileTimer);
     reconcileTimer = null;
     const agrees = () =>
-      session.status !== 'ready' || barMaintenance === null || barMaintenance === (session.maintenance !== null);
+      session.status !== 'ready' ||
+      maintenanceCard ||
+      !barShown?.bar.isConnected ||
+      barShown.maintenance === (session.maintenance !== null);
     if (agrees()) return;
     await session.refreshConfig();
     // Failed, or answered before the mode switched once more: again until both agree.
     if (!agrees() && !reconcileTimer) reconcileTimer = setTimeout(() => void reconcile(), RECONCILE_RETRY_MS);
   }
+
+  // The session is there: the router's error pages show before it, and their bar may have fetched already.
+  $effect(() => {
+    if (ready) untrack(() => void reconcile());
+  });
 
   $effect(() => () => {
     if (reconcileTimer) clearTimeout(reconcileTimer);
@@ -306,7 +316,8 @@
   function onNoticesChange(event: Event) {
     if (!(event instanceof CustomEvent) || !(event.target instanceof Element)) return;
     if (event.target.localName !== 'roedy-notice-bar' || maintenanceCard) return;
-    barMaintenance = (event.detail as { maintenance?: unknown } | null)?.maintenance === true;
+    const maintenance = (event.detail as { maintenance?: unknown } | null)?.maintenance === true;
+    barShown = { bar: event.target, maintenance };
     void reconcile();
   }
 
