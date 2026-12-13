@@ -8,7 +8,7 @@
  * codes and the review. "Activate account" (`POST …/accept`) creates the
  * account with its authenticator app and recovery codes and signs it in;
  * there is no done screen: "Activating …" stays until the home page shows
- * ("Welcome to ‹organisation›."). Where the organization does not require
+ * ("Welcome to Roedy Hub."). Where the organization does not require
  * multi-factor authentication for the invitation's role (`mfa_required`),
  * step 4 offers "Set up later": the review without steps 4 and 5 ("Not set
  * up", "Later under Account › Security"), the account without an app. Should
@@ -83,7 +83,7 @@ export interface InviteHooks extends WizardHooks {
    */
   accepted?: (left: boolean) => void;
   /**
-   * After "Activate account": load settings and account, open the home page with "Welcome to ‹organisation›."
+   * After "Activate account": load settings and account, open the home page with "Welcome to Roedy Hub."
    * ("Activating …" stays until then); `false` if the account is not signed in afterwards.
    */
   signedIn?: () => Promise<boolean>;
@@ -164,7 +164,7 @@ export class InviteFlow extends WizardFlow {
 
   /** The inviter's name, or "Your administrator" (their account is deleted). */
   inviter = $derived(this.info?.inviter || m.invite_from_fallback_subject());
-  /** Initials of the inviter; without one the first letter of the organisation's name. */
+  /** Initials of the inviter; without one the first letter of the hub's name ("R"). */
   inviterInitials = $derived(
     this.info?.inviter ? initials(this.info.inviter) : ([...session.appName.trim()][0] ?? 'A').toUpperCase(),
   );
@@ -179,7 +179,7 @@ export class InviteFlow extends WizardFlow {
   accountReady = $derived(!!normalizeName(this.name) && !nameError(this.name));
 
   /**
-   * Summary of step 6, one row per entry in the order of the steps: who invited (with the organisation; can't be
+   * Summary of step 6, one row per entry in the order of the steps: who invited (with "Roedy Hub"; can't be
    * changed), name (initials), email (from the invitation; can't be changed), password (never shown), authenticator
    * app (its name), recovery codes. "Change" leads to the entry's step. After "Set up later" the app's row says it is
    * not set up and where to add it (always whole: the only place that says so), and there is no row for the recovery

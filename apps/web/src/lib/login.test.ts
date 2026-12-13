@@ -1,6 +1,5 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/login.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0 } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { LoginFlow, appUsedText, formatOtp, formatRecovery, lockTime, type Field } from '#lib/login.svelte.ts';
@@ -258,22 +257,8 @@ describe('step password', () => {
     expect(flow.view).toBe('login');
     expect(h.fail).toHaveBeenLastCalledWith();
     expect(h.signedIn).not.toHaveBeenCalled();
-    // The support address from Administration › Organization, as the public configuration carries it.
-    session.config = {
-      name: 'Example Org',
-      branding: BRAND0,
-      org: {
-        name: 'Example Org',
-        website: null,
-        help: null,
-        email: 'support@example.com',
-        imprint: null,
-        privacy: null,
-        terms: null,
-        source: null,
-      },
-      setup_required: false,
-    };
+    // The organization's support address, as the public configuration carries it.
+    session.config = { org: { email: 'support@example.com', privacy: null }, setup_required: false };
     expect(flow.pwNoteText).toBe('Your account is suspended. Please contact support@example.com.');
     // Editing the password takes the sentence away.
     flow.editPw('Safe-enough12');

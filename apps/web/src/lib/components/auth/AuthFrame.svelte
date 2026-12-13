@@ -1,11 +1,11 @@
 <!--
   Frame shared by `AuthShell` (form screens) and `AuthResult` (result
   screens) of the guest pages (`#lib/auth-layout.ts`). Desktop (≥ 520 px): an
-  empty background and a centred card whose top row holds the brand, the
-  step bars and the light/dark button; mobile: a top bar with the same, the
-  card as a scrolling panel and the screen's bottom bar. The card steps down
-  through denser height levels until it fits (`AuthFit`). There is no swipe
-  back: going back is the "Back" button's job.
+  empty background and a centred card whose top row holds the brand (the hub's
+  logo and "Roedy Hub"), the step bars and the light/dark button; mobile: a
+  top bar with the same, the card as a scrolling panel and the screen's bottom
+  bar. The card steps down through denser height levels until it fits
+  (`AuthFit`). There is no swipe back: going back is the "Back" button's job.
 
   The setup's frame (`panel`, `langToggle`): a language button (DE/EN) next
   to light/dark; in two columns a tinted panel behind the left column (the
@@ -15,16 +15,14 @@
   The sign-in's frame (`compact`): one narrow card with a hairline and, on
   desktop, a card in the accent's soft tone tilted behind it (the deck,
   swinging in once); on mobile the top bar shows "Back" (`topBack`) in place
-  of the brand on the later steps; under the card the organization's links
-  (help, legal notice, privacy policy, terms of use, those set), each in a
-  new tab, on mobile between the panel and the bottom bar.
+  of the brand on the later steps.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthFrame.svelte`).
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { errorTones, Icon, Logo, ui } from '@roedy/ui';
+  import { AppIcon, errorTones, Icon, ui } from '@roedy/ui';
   import { AuthFit } from '#lib/auth-fit.svelte.ts';
   import type { Bars } from '#lib/components/auth/types.ts';
   import type { Look } from '#lib/auth-layout.ts';
@@ -233,30 +231,13 @@
   const barsInRow = $derived(!panel || (!mobile && !look.two));
   const barsBelow = $derived(panel && mobile && !!bars);
 
-  /** The sign-in's frame: the organization's links under the card, those set (Administration › Organization). */
-  const legalLinks = $derived(
-    compact
-      ? (
-          [
-            ['help', m.legal_help()],
-            ['imprint', m.legal_imprint()],
-            ['privacy', m.legal_privacy()],
-            ['terms', m.legal_terms()],
-          ] as const
-        ).flatMap(([key, label]) => {
-          const href = session.legal[key];
-          return href ? [{ key, href, label }] : [];
-        })
-      : [],
-  );
-
   /** Duration of the switch of an inline editor (slide of "Back", the card's height); 0 with motion off. */
   const switchMs = $derived(ui.motion ? FOLD_MS : 0);
 </script>
 
 {#snippet brand(top: boolean)}
   <div class="brand" class:top>
-    <span class="logo"><Logo logo={session.logo} /></span>
+    <span class="logo"><AppIcon app="hub" fill /></span>
     <span class="name">{session.appName}</span>
   </div>
 {/snippet}
@@ -393,15 +374,6 @@
         {/if}
       </main>
 
-      {#if legalLinks.length}
-        <footer>
-          {#each legalLinks as link (link.key)}
-            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the organization's own pages -->
-            <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>
-          {/each}
-        </footer>
-      {/if}
-
       {#if mobile && bottom}{@render bottom()}{/if}
     </div>
   </div>
@@ -529,16 +501,13 @@
     height: 36px;
     flex-shrink: 0;
     border-radius: 13px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
     /* fixed value (tile edge) */
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh1);
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
-    transition: background-color 300ms;
+    transform: rotate(-4deg);
   }
 
   .brand.top .logo {
@@ -814,35 +783,6 @@
       opacity: 1;
       transform: rotate(3.5deg) translate(10px, 6px);
     }
-  }
-
-  /* The organization's links under the card (as on the error pages, `ErrorView` of `@roedy/ui`) */
-  footer {
-    flex-shrink: 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0 4px;
-    padding: 0 12px 6px;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--mfg);
-  }
-
-  footer a {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    padding: 0 8px;
-    border-radius: 9999px;
-    color: inherit;
-    text-decoration: none;
-  }
-
-  [data-input='mouse'] footer a:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    text-decoration-thickness: 2px;
   }
 
   /* Mobile top bar of the later sign-in steps: "Back" in place of the brand */

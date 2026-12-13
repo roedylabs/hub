@@ -70,7 +70,7 @@ export interface ReviewRow {
   ini: string;
   label: string;
   value: string;
-  /** A second, quieter line (the invitation's organisation; where to add an app left for later). */
+  /** A second, quieter line ("Roedy Hub" under who invited; where to add an app left for later). */
   sub?: string | undefined;
   /**
    * The second line always shows whole: at every height level, not only at the roomier ones, and on more lines where

@@ -1,9 +1,9 @@
 <!--
   The apps menu of the header (desktop), the same in every Roedy app (decided
-  on 2026-12-09): "Apps" over the hub's entries – Hub (the hub's logo, to the
-  home page), Account and, for administrators, Admin (their logos, `AppIcon`;
-  since 2026-12-11), each by its short name without "Roedy", the same in every
-  language –, a line, then the apps the user can open – of an app with entries
+  on 2026-12-09): "Apps" over the hub's entries – Hub (to the home page),
+  Account and, for administrators, Admin, each with its logo (`AppIcon`) and
+  by its short name without "Roedy", the same in every language –, a line,
+  then the apps the user can open – of an app with entries
   its entries in its place – each with its icon on a neutral plate and its
   name; an offline app is pale. Three columns. The entry that is open is
   marked (`aria-current="page"`), it alone is tilted (2026-12-10),
@@ -24,9 +24,7 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
   import AppIcon from './AppIcon.svelte';
-  import Logo from './Logo.svelte';
   import { texts } from '../i18n.ts';
-  import type { LogoValues } from '../logo.ts';
   import type { AppsMenuItem, HubEntryKey } from '../shell.ts';
   import { plainClick } from '../links.ts';
 
@@ -38,8 +36,6 @@
 
   interface Props {
     id: string;
-    /** The hub's logo, on Hub's tile. */
-    logo: LogoValues;
     apps: AppsMenuItem[];
     /** The hub's entry that is open: marked, and it only closes the menu; `null` where none of them is. */
     current: HubEntryKey | null;
@@ -150,11 +146,9 @@
           aria-current={entry.current ? 'page' : undefined}
           onclick={entry.onclick}
         >
-          {#if entry.key === 'home'}
-            <span class="tile hub-tile" aria-hidden="true"><Logo logo={props.logo} /></span>
-          {:else}
-            <span class="tile entry-tile" aria-hidden="true"><AppIcon app={entry.key} /></span>
-          {/if}
+          <span class="tile entry-tile" aria-hidden="true">
+            <AppIcon app={entry.key === 'home' ? 'hub' : entry.key} />
+          </span>
           <span class="name">{entry.name}</span>
         </a>
       {/each}
@@ -278,25 +272,14 @@
     height: 100%;
   }
 
-  /* Hub: the hub's logo on its plate, with the plate's edge as the entries' logos have it */
-  .hub-tile {
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
-    box-shadow: var(--sh-edge), var(--sh1);
-  }
-
-  /* Account and Admin: the logo is the tile (`AppIcon`) */
+  /* The hub's entries: the logo is the tile (`AppIcon`) */
   .entry-tile {
     background: none;
   }
 
-  /* Only the open entry is tilted, as its plate in the header; the hub's logo as the organization's allows */
+  /* Only the open entry is tilted, as its plate in the header */
   [aria-current='page'] .tile {
     transform: rotate(-4deg);
-  }
-
-  [aria-current='page'] .hub-tile {
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
   }
 
   .offline .tile {

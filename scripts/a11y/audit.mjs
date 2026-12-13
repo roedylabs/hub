@@ -73,6 +73,7 @@ const ORG = {
   terms: null,
   source: null,
 };
+// The public configuration as the server sends it: the pages leave its name and branding aside (`check`).
 const CONFIG = { name: 'Example Org', branding: BRANDING, org: ORG, setup_required: false };
 const USER = {
   id: '01JUSER',
@@ -473,7 +474,8 @@ const SCENARIOS = [
  * router's 404 and 500 (a page whose module does not load), the gateway's errors on a rewritten page
  * (`<meta name="roedy-error">`, `#lib/errors.ts`) with maintenance mode's notice, the hub's maintenance page of a
  * signed-in account without administrator rights, "Access denied" inside the settings' frame (not drawn) and "Try
- * again" while it runs (500, 502).
+ * again" while it runs (500, 502). The notice bar sits above each (the boards' tweak "Banner"): the banner on the 404,
+ * a gateway's error and both maintenance pages, whose bar leaves maintenance mode out (their card has the notice).
  */
 function errorPages() {
   const maintenance = {
@@ -481,7 +483,36 @@ function errorPages() {
     until: '2099-01-01T12:00:00Z',
     manage: null,
   };
-  const withMaintenance = { 'GET public/config': { body: { ...CONFIG, maintenance } } };
+  /** The banner of Administration › Banner as the notice bar fetches it. */
+  const banner = {
+    revision: 1,
+    title: { en: 'New: Calendar', de: 'New: Calendar' },
+    text: { en: 'Plan together with your team.', de: 'Plan together with your team.' },
+    link: 'https://example.com/calendar',
+    link_label: null,
+    tone: 'soft',
+    icon: 'ti-calendar-event',
+    closable: true,
+    ends_at: null,
+  };
+  const withMaintenance = {
+    'GET public/config': { body: { ...CONFIG, maintenance } },
+    'GET notices': { body: { maintenance, banner: null } },
+  };
+  const withBanner = { 'GET notices': { body: { maintenance: null, banner } } };
+  const withBoth = { ...withMaintenance, 'GET notices': { body: { maintenance, banner } } };
+  /** The notice bar has fetched its notices (the banner's title), and the page takes only what it leaves of the window. */
+  const bar = async (page) => {
+    await page.locator('roedy-notice-bar').getByText('New: Calendar', { exact: true }).first().waitFor();
+    const over = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+    if (over > 0) throw new Error(`the page ${over} px taller than the window under the notice bar`);
+  };
+  /** On the maintenance pages the bar shows the banner alone: maintenance mode is the card's. */
+  const bannerAlone = async (page) => {
+    await bar(page);
+    if (await page.locator('roedy-notice-bar [data-notice="maintenance"]').count())
+      throw new Error('maintenance mode in the notice bar above the maintenance page');
+  };
   /** A signed-in account without administrator rights. */
   const member = { ...SESSION, user: { ...USER, role: 'user' }, hub: { ...SESSION.hub, admin: null } };
   const gateway = (code, extra = {}) => ({
@@ -507,6 +538,12 @@ function errorPages() {
   const states = [
     { id: 'not found', path: '/does-not-exist/', opts: mock() },
     {
+      id: 'not found with the banner',
+      path: '/does-not-exist/',
+      opts: mock({ routes: withBanner }),
+      prepare: bar,
+    },
+    {
       id: 'router error',
       path: '/',
       opts: mock(),
@@ -523,11 +560,27 @@ function errorPages() {
     gateway('app_not_ready'),
     gateway('app_disabled'),
     gateway('maintenance'),
+    gateway('maintenance', {
+      id: 'gateway maintenance with the banner',
+      opts: mock({ routes: withBoth }),
+      prepare: bannerAlone,
+    }),
     gateway('app_timeout'),
+    gateway('app_unreachable', {
+      id: 'gateway app_unreachable with the banner',
+      opts: mock({ routes: withBanner }),
+      prepare: bar,
+    }),
     {
       id: 'maintenance page',
       path: '/',
       opts: mock({ signedIn: true, routes: { ...withMaintenance, 'GET session': { body: member } } }),
+    },
+    {
+      id: 'maintenance page with the banner',
+      path: '/',
+      opts: mock({ signedIn: true, routes: { ...withBoth, 'GET session': { body: member } } }),
+      prepare: bannerAlone,
     },
     // Not drawn: "Access denied" inside the settings' frame, the administration for an account without the rights.
     {
@@ -943,6 +996,21 @@ async function check(browser, scenario, view, theme) {
     if (h1 !== 1) problems.push(`${h1} h1`);
     if (main !== 1) problems.push(`${main} main landmarks`);
     // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
+    // The hub's brand wherever one shows – its logo and "Roedy Hub" –, never the organization's name the server sends
+    // (Account's and Administration's plates are theirs).
+    const brands = await page.evaluate(() =>
+      [...document.querySelectorAll('.brand')]
+        .filter((el) => el.getClientRects().length && !el.querySelector('[data-app="account"], [data-app="admin"]'))
+        .map((el) => ({
+          hub: !!el.querySelector('.app-icon[data-app="hub"]'),
+          name: el.querySelector('.name')?.textContent.trim() ?? '',
+        })),
+    );
+    for (const brand of brands) {
+      if (!brand.hub) problems.push('a brand without the hub’s logo');
+      if (brand.name !== 'Roedy Hub') problems.push(`the brand "${brand.name}", not "Roedy Hub"`);
+    }
+    if (title.includes(CONFIG.name)) problems.push(`the organization’s name in the title: ${title}`);
     if (scenario.accent) {
       const [accent, acc] = await page.evaluate(() => [
         document.documentElement.dataset.accent,

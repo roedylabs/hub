@@ -14,7 +14,6 @@ import { APP_COLORS } from '@roedy/tokens';
 import { texts } from './i18n.ts';
 import type { IconName } from './icons.ts';
 import type { KeyInput } from './keys.ts';
-import type { LogoValues } from './logo.ts';
 
 const t = texts({
   en: { ok: 'Confirm' },
@@ -62,9 +61,8 @@ export interface HeaderValues {
   isMobile: boolean;
   /** Tablet (desktop layout on touch): 44 instead of 40 px buttons in the toolbar. */
   isTablet?: boolean;
-  /** The brand's name beside the logo: the product's ("Roedy Hub"), the same in every language. */
+  /** The brand's name beside the hub's logo: the product's ("Roedy Hub"), the same in every language. */
   appName: string;
-  logo: LogoValues;
   accountOpen: boolean;
   userName: string;
   initials: string;
@@ -164,7 +162,6 @@ export interface NavGroupValues {
 export interface SettingsNavValues {
   isMobile: boolean;
   appName: string;
-  logo: LogoValues;
   backLabel: string;
   /** "Back to home" of the desktop bar. */
   panelBack: () => void;

@@ -45,7 +45,7 @@ describe('Confirm email address page', () => {
     expect(calls.map((c) => [c.path, c.body])).toEqual([['auth/email/check', { token: 'tok' }]]);
     answer({ body: VALID });
     expect(await view.findByText('new@example.com')).toBeInTheDocument();
-    expect(view.getByText(/^Your Example Org account then uses this address/)).toBeInTheDocument();
+    expect(view.getByText(/^Your Roedy Hub account then uses this address/)).toBeInTheDocument();
     expect(view.getByText('alex@example.com').tagName).toBe('S');
     expect(view.getByText(/^Didn’t request this change\?/)).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Confirm email address' })).not.toHaveAttribute('aria-disabled');
@@ -63,7 +63,7 @@ describe('Confirm email address page', () => {
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Email address confirmed'));
     expect(heading()).toHaveFocus();
     expect(view.getByText('Your account now uses new@example.com. Sign in with it from now on.')).toBeInTheDocument();
-    await fireEvent.click(view.getByRole('button', { name: 'Continue to Example Org' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Continue to Roedy Hub' }));
     expect(nav.goto).toHaveBeenCalledWith('/');
     expect(calls.map((c) => c.path)).toEqual(['auth/email/check', 'auth/email/confirm']);
   });
@@ -118,7 +118,7 @@ describe('Confirm email address page', () => {
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Already confirmed'));
     expect(again.getByText(/^new@example.com is already your account’s address\./)).toBeInTheDocument();
     expect(again.queryByRole('link', { name: 'Back to sign-in' })).toBeNull();
-    expect(again.getByRole('button', { name: 'Continue to Example Org' })).toBeInTheDocument();
+    expect(again.getByRole('button', { name: 'Continue to Roedy Hub' })).toBeInTheDocument();
   });
 
   it('checks a new link when the address changes', async () => {

@@ -2,7 +2,7 @@
   Step 2 of the invitation: the account. A live preview of the new account
   above the name field (avatar with the initials, the name, the invitation's
   address – it can't be changed, so it has no field –, the role as a chip and,
-  at the roomier levels, the organisation and who invited). The name comes
+  at the roomier levels, "Roedy Hub" and who invited). The name comes
   from the invitation or what was typed before in this tab and is checked
   while typing (`NameField`). Continue stays greyed out until the name is
   valid; Enter then moves to the field or shows its messages

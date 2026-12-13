@@ -63,16 +63,16 @@ fonts and motion, in light and dark.
 
 | Area | Modules |
 |---|---|
-| Components | `AccountMenu`, `AppIcon` (every Roedy logo – `app`: `hub`, `home`, `account`, `admin`, `webmail` – and with `src` a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `Logo`, `PickerList`, `SettingsNav`, `Sheet`, `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo" and swiping), `Tooltip` |
+| Components | `AccountMenu`, `AppIcon` (every Roedy logo – `app`: `hub`, `home`, `account`, `admin`, `webmail` – and with `src` a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `PickerList`, `SettingsNav`, `Sheet`, `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo" and swiping), `Tooltip` |
 | Actions | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `dialogDrag` and the swipe gestures (`swipe.ts`) |
 | Shell state | `ui` (layout, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state, `appFetch`, `pollVisible`), `devLog` (developer log) |
 | Shared settings | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`) |
-| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `theme` (`themeOf`, `applyTheme`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `logo`, `branding`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
+| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `theme` (`themeOf`, `applyTheme`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()` |
 | Testing (`@roedy/ui/testing`) | `pointer`/`swipe` gestures in jsdom, WCAG contrast, axe-core (`violations()`, needs `axe-core`) |
 
 `Icon` takes the name of a registered icon (`ti-…`, `icons.ts`: names in data –
-branding, the apps' manifests, the audit log – mean the same icon everywhere) or
+the apps' manifests, the audit log – mean the same icon everywhere) or
 a Tabler component for an app's own icons.
 
 ## Texts

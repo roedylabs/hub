@@ -161,7 +161,7 @@ describe('Language & region page', () => {
     await fireEvent.click(system);
     expect(prefs.values.lang).toBe('system');
     expect(group('Language').getAllByRole('radio', { checked: true })).toEqual([system]);
-    expect(view.getByText('Emails from Example Org use the language of your last sign-in.')).toBeInTheDocument();
+    expect(view.getByText('Emails from Roedy Hub use the language of your last sign-in.')).toBeInTheDocument();
     // A new browser language applies at once: the interface and the second line follow.
     browserLanguages(['de-DE']);
     await vi.waitFor(() =>
@@ -169,7 +169,7 @@ describe('Language & region page', () => {
     );
     const cards = group(m.region_tab_lang({}, german)).getAllByRole('radio');
     expect(cards[0]).toHaveTextContent('Browser: Deutsch');
-    expect(view.getByText(m.region_lang_system_mail({ app: 'Example Org' }, german))).toBeInTheDocument();
+    expect(view.getByText(m.region_lang_system_mail({ app: 'Roedy Hub' }, german))).toBeInTheDocument();
   });
 
   it('moves with the arrow keys without choosing; Space and Enter choose', async () => {

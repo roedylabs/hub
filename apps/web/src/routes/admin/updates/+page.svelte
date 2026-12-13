@@ -16,14 +16,13 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AppIcon, ago, FirstLoad, Icon, Logo, ui } from '@roedy/ui';
+  import { AppIcon, ago, FirstLoad, Icon, ui } from '@roedy/ui';
   import { intervalText, itemState, nextText, statusOf, UpdatesPage } from '#lib/admin-updates.svelte.ts';
   import { textIn } from '#lib/apps.ts';
   import { whenText } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { openSection } from '#lib/sections.ts';
   import { pageOf } from '#lib/settings-nav.ts';
-  import { session } from '#lib/state/session.svelte.ts';
 
   const p = new UpdatesPage();
   const uid = $props.id();
@@ -132,7 +131,7 @@
             {@const item = row.item}
             <li class="item">
               {#if item.kind === 'hub'}
-                <span class="hub-logo" aria-hidden="true"><Logo logo={session.logo} /></span>
+                <AppIcon app="hub" size={isMobile ? 40 : 44} />
               {:else}
                 <AppIcon src={item.icon} size={isMobile ? 40 : 44} />
               {/if}
@@ -476,19 +475,6 @@
   .mobile .item {
     gap: 12px;
     padding: 10px 14px 10px 10px;
-  }
-
-  .hub-logo {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    display: grid;
-    place-items: center;
-  }
-
-  .mobile .hub-logo {
-    width: 40px;
-    height: 40px;
   }
 
   .item-text {

@@ -188,7 +188,7 @@ describe('draft, connection and body', () => {
     expect(reasonText('auth_locked', { wait: 900 })).toBe('Too many failed attempts. Try again in 15 minutes.');
     expect(reasonText('auth_locked')).toBe('Too many failed attempts. Try again later.');
     expect(reasonText('throttled')).toBe(
-      'The mail server is throttling requests from Example Org. Test again in a few minutes.',
+      'The mail server is throttling requests from Roedy Hub. Test again in a few minutes.',
     );
     expect(reasonText('no_mailbox', { role: 'sent' })).toMatch(/“Sent” mailbox/);
     expect(reasonText('no_mailbox')).toMatch(/“Drafts” mailbox/);

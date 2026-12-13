@@ -54,7 +54,7 @@ describe('Settings › Notifications', () => {
     expect(view.getByRole('radio', { name: 'Daily at 07:00' })).toHaveAttribute('aria-checked', 'true');
     // jsdom has no service worker and no `PushManager`.
     expect(view.getByText('This browser can’t show push notifications')).toBeInTheDocument();
-    expect(view.getByRole('heading', { level: 2, name: 'Example Org' })).toBeInTheDocument();
+    expect(view.getByRole('heading', { level: 2, name: 'Roedy Hub' })).toBeInTheDocument();
     expect(view.queryByRole('heading', { level: 2, name: 'Administration' })).toBeNull();
     // Security stays on at the bell and by email.
     expect(box(view, 'Bell: Security')).toHaveAttribute('aria-disabled', 'true');

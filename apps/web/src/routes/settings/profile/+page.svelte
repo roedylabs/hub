@@ -157,7 +157,7 @@
     },
   ]);
 
-  const privacy = $derived(session.legal.privacy);
+  const privacy = $derived(session.privacy);
   /** Until a colour is picked the avatar is the hub's apricot in every area: its swatch carries the ring. */
   const colorNow = $derived((me?.avatar.color ?? AVATAR_DEFAULT) as AvatarColor);
 

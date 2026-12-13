@@ -13,24 +13,13 @@ import { vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type Me, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { BRAND0, ui } from '@roedy/ui';
+import { ui } from '@roedy/ui';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 
-/** Public configuration of the tests: the organization "Example Org" with support address and legal links. */
+/** Public configuration of the tests: the organization's support address and privacy policy. */
 export const TEST_CONFIG: PublicConfig = {
-  name: 'Example Org',
-  branding: BRAND0,
-  org: {
-    name: 'Example Org',
-    website: null,
-    help: null,
-    email: 'support@example.com',
-    imprint: 'https://example.com/imprint',
-    privacy: 'https://example.com/privacy',
-    terms: null,
-    source: null,
-  },
+  org: { email: 'support@example.com', privacy: 'https://example.com/privacy' },
   setup_required: false,
 };
 

@@ -42,9 +42,9 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
  * `fetch` with `keepalive` only accepts bodies up to 64 KiB (Fetch Standard,
- * together with other pending ones), otherwise it fails at once. Larger ones –
- * such as a new logo in the branding – go without `keepalive`: when the
- * page is hidden they arrive, when the tab is closed they may get lost.
+ * together with other pending ones), otherwise it fails at once. Larger ones
+ * go without `keepalive`: when the page is hidden they arrive, when the tab
+ * is closed they may get lost.
  */
 export const KEEPALIVE_MAX = 60_000;
 

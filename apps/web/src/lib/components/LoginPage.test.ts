@@ -1,5 +1,5 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/LoginPage.test.ts`).
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -8,26 +8,12 @@ import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { RESET0, prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { BRAND0, ui } from '@roedy/ui';
+import { ui } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { ASSERTION, stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 
-const CONFIG: PublicConfig = {
-  name: 'Roedy Hub',
-  branding: BRAND0,
-  org: {
-    name: null,
-    website: null,
-    help: null,
-    email: null,
-    imprint: null,
-    privacy: null,
-    terms: null,
-    source: null,
-  },
-  setup_required: false,
-};
+const CONFIG: PublicConfig = { org: { email: null, privacy: null }, setup_required: false };
 
 /** User of the sign-in response (`api::auth::user_json`). */
 const ME = { id: '01J', email: 'max@example.net', display_name: 'Jane Doe', role: 'user' };
@@ -151,61 +137,45 @@ describe('page sign-in, email', () => {
   });
 });
 
-describe('page sign-in, footer', () => {
-  const ORG = { ...CONFIG.org, help: 'https://help.example.com', imprint: 'example.com/imprint', terms: null };
+describe('page sign-in, brand', () => {
+  /** The public configuration as the server still sends it: with the organization's name, branding and links. */
+  const SERVER = {
+    ...CONFIG,
+    name: 'Example Org',
+    branding: { kind: 'initial', letter: 'E', color: 'rose' },
+    org: {
+      email: 'support@example.com',
+      privacy: 'https://example.com/privacy',
+      help: 'https://help.example.com',
+      imprint: 'https://example.com/imprint',
+    },
+  } as PublicConfig;
 
-  it("links the organization's help, legal notice, privacy policy and terms of use, those set, in new tabs", async () => {
-    const view = show({ kind: 'login' }, { org: { ...ORG, privacy: 'https://example.com/privacy' } });
-    const footer = view.container.querySelector('footer')!;
-    const links = Array.from(footer.querySelectorAll('a'));
-    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Help', 'https://help.example.com/'],
-      ['Legal notice', 'https://example.com/imprint'],
-      ['Privacy', 'https://example.com/privacy'],
-    ]);
-    for (const a of links) {
-      expect(a).toHaveAttribute('target', '_blank');
-      expect(a).toHaveAttribute('rel', 'noopener noreferrer');
-    }
-    // Under the card, on every step.
-    expect(footer.compareDocumentPosition(view.container.querySelector('main')!)).toBe(
-      Node.DOCUMENT_POSITION_PRECEDING,
-    );
+  it('shows the hub’s logo and "Roedy Hub", never the organization’s name, logo or links', async () => {
+    const view = show({ kind: 'login' }, SERVER);
+    const brand = view.container.querySelector<HTMLElement>('.brand')!;
+    expect(within(brand).getByText('Roedy Hub')).toHaveClass('name');
+    const logo = brand.querySelector<HTMLElement>('.logo .app-icon')!;
+    expect(logo).toHaveAttribute('data-app', 'hub');
+    expect(logo).toHaveAttribute('aria-hidden', 'true');
+    expect(view.queryByText('Example Org')).toBeNull();
+    // No links under the card.
+    expect(view.container.querySelector('footer')).toBeNull();
+    expect(view.queryAllByRole('link')).toEqual([]);
     await toPassword(view);
-    expect(view.container.querySelectorAll('footer a')).toHaveLength(3);
-    await fireEvent.click(view.getByRole('button', { name: 'EN Auf Deutsch umstellen' }));
-    await vi.waitFor(() =>
-      expect(Array.from(view.container.querySelectorAll('footer a'), (link) => link.textContent)).toEqual([
-        'Hilfe',
-        'Impressum',
-        'Datenschutz',
-      ]),
-    );
+    expect(view.queryByText('Example Org')).toBeNull();
+    expect(view.container.querySelector('footer')).toBeNull();
   });
 
-  it('names them in German, the terms of use too', () => {
-    prefs.set({ lang: 'de' });
-    const view = show({ kind: 'login' }, { org: { ...ORG, terms: 'https://example.com/terms' } });
-    expect(Array.from(view.container.querySelectorAll('footer a'), (a) => a.textContent)).toEqual([
-      'Hilfe',
-      'Impressum',
-      'Nutzungsbedingungen',
-    ]);
-  });
-
-  it('sits between the panel and the bottom bar on mobile', async () => {
+  it('shows the same in the top bar on mobile', async () => {
     await onPhone(async () => {
-      const view = show({ kind: 'login' }, { org: ORG });
-      const footer = view.container.querySelector('footer')!;
-      expect(footer.previousElementSibling?.tagName).toBe('MAIN');
-      expect(footer.nextElementSibling).toHaveClass('bottom');
+      const view = show({ kind: 'login' }, SERVER);
+      const brand = view.container.querySelector<HTMLElement>('.brand.top')!;
+      expect(within(brand).getByText('Roedy Hub')).toBeInTheDocument();
+      expect(brand.querySelector('.logo .app-icon')).toHaveAttribute('data-app', 'hub');
+      expect(view.container.querySelector('footer')).toBeNull();
       await Promise.resolve();
     });
-  });
-
-  it('is left out without a link', () => {
-    const view = show();
-    expect(view.container.querySelector('footer')).toBeNull();
   });
 });
 

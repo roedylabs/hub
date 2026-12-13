@@ -30,7 +30,10 @@
  * requests.
  *
  * Attributes: `theme` (`light`, `dark`; default: the system's), `lang`
- * (default: the closest `lang` in the page, then the browser's language).
+ * (default: the closest `lang` in the page, then the browser's language),
+ * and the hub's own `omit` (not in the contract): the notices it leaves out,
+ * separated by spaces – `maintenance` on the hub's maintenance pages, whose
+ * card shows the administrators' notice itself.
  * Method `refresh()`; events `change` (bubbles, `detail.maintenance` and
  * `detail.banner`: whether it shows them) when a fetch – the first one
  * included – brought other notices than before, `dismiss` (bubbles,
@@ -168,11 +171,11 @@ export function timeText(at: number, now: number, locale: Locale): string {
 /**
  * The rows to show at `now`: maintenance mode first (for administrators
  * with "Manage", except on that page itself), then the banner unless it
- * ended or was closed in this revision.
+ * ended or was closed in this revision; none of the notices in `omit`.
  */
 export function rowsOf(
   notices: Notices,
-  ctx: { now: number; locale: Locale; closed: number | null; path: string },
+  ctx: { now: number; locale: Locale; closed: number | null; path: string; omit?: ReadonlySet<string> },
   t: NoticeMessages,
 ): Row[] {
   const rows: Row[] = [];
@@ -207,7 +210,7 @@ export function rowsOf(
       closable: b.closable ? b.revision : null,
     });
   }
-  return rows;
+  return rows.filter((row) => !ctx.omit?.has(row.key));
 }
 
 /**
@@ -295,7 +298,7 @@ function adoptStyles(root: ShadowRoot) {
 }
 
 export class RoedyNoticeBar extends HTMLElement {
-  static readonly observedAttributes = ['theme', 'lang'];
+  static readonly observedAttributes = ['theme', 'lang', 'omit'];
 
   readonly #shadow: ShadowRoot;
   readonly #root: HTMLDivElement;
@@ -420,7 +423,8 @@ export class RoedyNoticeBar extends HTMLElement {
     const locale = this.#locale();
     const t = NOTICE_MESSAGES[locale];
     const now = Date.now();
-    const rows = rowsOf(this.#notices, { now, locale, closed: this.#closed, path: doc.location.pathname }, t);
+    const omit = new Set(this.getAttribute('omit')?.split(/\s+/));
+    const rows = rowsOf(this.#notices, { now, locale, closed: this.#closed, path: doc.location.pathname, omit }, t);
 
     // Leaves at the banner's end by itself (timers count at most about 24 days).
     if (this.#end) clearTimeout(this.#end);

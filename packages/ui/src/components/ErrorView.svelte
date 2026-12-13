@@ -11,11 +11,12 @@
   shows "Loading", then `retry`, by default a reload, which keeps it until
   the new page is there), otherwise "Go to overview" – and a second one as
   a quiet link: "Go to overview" (or "Sign out") beside "Try again",
-  otherwise "Back". "Contact support" only with the organization's address;
-  the organization's links in the footer under the card. Mobile
+  otherwise "Back". "Contact support" only with a support address. Mobile
   (`ui.isMobile`): brand and kicker in a bar on top, the card as the panel,
   the main action in a bar at the bottom. No buttons for language and theme,
-  no notice bar. The heading gets the focus on entering; crossing the phone's
+  no notice bar of its own (the hub's layout puts the frame's notice bar above
+  it). The brand is the hub's: its logo (`AppIcon`) and the name the page
+  passes. The heading gets the focus on entering; crossing the phone's
   width keeps it where it was (the heading, an action, the support link).
 
   Inside a layout's `main` (the settings' frame: "Access denied") only the
@@ -33,12 +34,11 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { scrollbar } from '../actions/scrollbar.ts';
+  import AppIcon from './AppIcon.svelte';
   import Icon from './Icon.svelte';
-  import Logo from './Logo.svelte';
   import { ERRS, type ErrorCode, type ErrorPage } from '../errors.ts';
   import type { IconName } from '../icons.ts';
   import { rootTag } from '../landmark.ts';
-  import type { LogoValues } from '../logo.ts';
   import { texts } from '../i18n.ts';
   import { ui } from '../state/ui.svelte.ts';
 
@@ -46,50 +46,33 @@
     en: {
       back: 'Back',
       doc_title: ({ title, app }: { title: string; app: string }) => `${title} – ${app}`,
-      help: 'Help',
       home: 'Go to overview',
-      imprint: 'Legal notice',
       mail_subject: ({ kicker, app }: { kicker: string; app: string }) => `${kicker} in ${app}`,
-      privacy: 'Privacy',
       retry: 'Try again',
       retrying: 'Loading',
       sign_out: 'Sign out',
       support: 'Contact support',
       support_question: 'Still having trouble?',
-      terms: 'Terms of use',
     },
     de: {
       back: 'Zurück',
       doc_title: ({ title, app }) => `${title} – ${app}`,
-      help: 'Hilfe',
       home: 'Zur Übersicht',
-      imprint: 'Impressum',
       mail_subject: ({ kicker, app }) => `${kicker} in ${app}`,
-      privacy: 'Datenschutz',
       retry: 'Erneut versuchen',
       retrying: 'Wird geladen',
       sign_out: 'Abmelden',
       support: 'Support kontaktieren',
       support_question: 'Besteht das Problem weiter?',
-      terms: 'Nutzungsbedingungen',
     },
   });
 
   interface Props {
     code: ErrorCode;
-    /** The brand's name (the organization's or the app's): brand, document title and the support mail's subject. */
+    /** The name beside the hub's logo in the brand, also in the document title and the support mail's subject. */
     appName: string;
-    /** The brand's logo (`mkLogo`); without it the Roedy mark. */
-    logo?: LogoValues | undefined;
     /** Address for "Contact support"; without one the page does not offer it. */
     support?: string | null;
-    /** The organization's links in the footer (checked addresses); only those given show. */
-    legal?: {
-      help?: string | null;
-      imprint?: string | null;
-      privacy?: string | null;
-      terms?: string | null;
-    } | null;
     /** "Try again": runs until the promise is fulfilled; without it the page reloads. */
     retry?: () => unknown;
     /** A notice of the administrators below the text, such as the maintenance notice. */
@@ -98,16 +81,7 @@
     signOut?: () => unknown;
   }
 
-  let {
-    code,
-    appName,
-    logo = { isMark: true },
-    support = null,
-    legal = null,
-    retry,
-    note = null,
-    signOut,
-  }: Props = $props();
+  let { code, appName, support = null, retry, note = null, signOut }: Props = $props();
 
   // Main landmark when the layout does not put one around the page; inside one only the card's content.
   const tag = rootTag();
@@ -133,21 +107,6 @@
         ? { icon: 'ti-logout', label: t.sign_out(), run: () => void signOut?.() }
         : { icon: 'ti-home', label: t.home(), run: home }
       : { icon: 'ti-arrow-left', label: t.back(), run: back },
-  );
-
-  /** The organization's links in the footer: help, legal notice, privacy policy and terms of use, those given. */
-  const links = $derived(
-    (
-      [
-        ['help', t.help()],
-        ['imprint', t.imprint()],
-        ['privacy', t.privacy()],
-        ['terms', t.terms()],
-      ] as const
-    ).flatMap(([key, label]) => {
-      const href = legal?.[key];
-      return href ? [{ href, label }] : [];
-    }),
   );
 
   /** Full page load: the home page may be another app's error page's address too. */
@@ -226,7 +185,7 @@
 
 {#snippet brand(top: boolean)}
   <div class="brand" class:top>
-    <span class="logo"><Logo {logo} /></span>
+    <span class="logo"><AppIcon app="hub" fill /></span>
     <span class="name">{appName}</span>
   </div>
 {/snippet}
@@ -280,7 +239,7 @@
     {#if support}
       <p class="support">
         {t.support_question()}
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- mailto: to the organization -->
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- mailto: to the support address -->
         <a href={mail} data-focus="support">{t.support()}</a>
       </p>
     {/if}
@@ -317,23 +276,18 @@
         </div>
       {/if}
     </main>
-    {#if links.length}
-      <footer>
-        {#each links as link (link.label)}
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the organization's own pages -->
-          <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>
-        {/each}
-      </footer>
-    {/if}
     {#if mobile}<div class="bottom">{@render primary(true)}</div>{/if}
   </div>
 {/if}
 
 <style>
-  /* The page: as high as the window inside its insets; on the desktop it scrolls as a whole, on the phone the card */
+  /* The page: as high as the window inside its insets; on the desktop it scrolls as a whole, on the phone the card.
+     In a flex column – the hub's layout, with the notice bar above it – only what the bar leaves of the window */
   .page {
     position: relative;
     height: calc(100dvh - var(--sat, 0px) - var(--sab, 0px));
+    flex: 1 1 0;
+    min-height: 0;
     min-width: 320px;
     display: flex;
     flex-direction: column;
@@ -392,13 +346,10 @@
     height: 36px;
     flex-shrink: 0;
     border-radius: 13px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
     box-shadow: var(--sh-edge), var(--sh1);
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
-    transition: background-color 300ms;
+    transform: rotate(-4deg);
   }
 
   .brand.top .logo {
@@ -734,39 +685,13 @@
   .support a {
     font-weight: 800;
     color: var(--deep);
+    text-decoration: none;
   }
 
-  /* The organization's links under the card */
-  footer {
-    flex-shrink: 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0 4px;
-    padding: 0 12px 6px;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--mfg);
-  }
-
-  footer a {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    padding: 0 8px;
-    border-radius: 9999px;
-    color: inherit;
-  }
-
-  [data-input='mouse'] :is(footer a, .support a):hover {
+  [data-input='mouse'] .support a:hover {
     text-decoration: underline;
     text-underline-offset: 3px;
     text-decoration-thickness: 2px;
-  }
-
-  .support a,
-  footer a {
-    text-decoration: none;
   }
 
   /* Mobile: the main action in a bar at the bottom */

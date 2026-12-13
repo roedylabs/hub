@@ -1,6 +1,6 @@
 /**
  * State module `session`: the public configuration (`GET public/config`:
- * name, organization, branding, setup) and who is signed in
+ * the organization's support address and privacy policy, setup, maintenance) and who is signed in
  * (`GET session`, docs/app-contract.md › Browser API of the hub). Loads both
  * at start; 401 from `session` means "not signed in".
  *
@@ -9,37 +9,23 @@
  * and the polling of the configuration; the account comes from `GET session`
  * instead of `GET auth/me`.
  */
-import {
-  api,
-  ApiError,
-  BRAND0,
-  mkLogo,
-  type ApiOptions,
-  type AvatarValues,
-  type Branding,
-  type HubPrefs,
-} from '@roedy/ui';
+import { api, ApiError, type ApiOptions, type AvatarValues, type HubPrefs } from '@roedy/ui';
 import { initialsOf } from '#lib/initials.ts';
-import { legalLinksOf } from '#lib/links.ts';
+import { linkHref } from '#lib/links.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
 
-/** Organization (`instance::Org`); `null` means "not specified". */
+/** The organization's addresses the pages use (`instance::Org`); `null` means "not specified". */
 export interface Org {
-  name: string | null;
-  website: string | null;
-  help: string | null;
   email: string | null;
-  imprint: string | null;
   privacy: string | null;
-  terms: string | null;
-  source: string | null;
 }
 
+/**
+ * The public configuration as far as the pages use it. The server also sends a name and a branding, which the pages
+ * leave aside: their brand is always the hub's, its logo and "Roedy Hub".
+ */
 export interface PublicConfig {
-  /** The hub's name: the organization's, otherwise "Roedy Hub". */
-  name: string;
-  branding: Branding;
   org: Org;
   setup_required: boolean;
   /** Maintenance mode; `null` (or missing) while it is off. */
@@ -72,7 +58,7 @@ export { initialsOf };
 /** `BroadcastChannel` between the tabs: sign-in and sign-out. */
 export const TAB_CHANNEL = 'roedy.hub.session';
 
-/** Longest wait of the gateway's error page for the configuration (`loadConfig`); then it shows the hub's own brand. */
+/** Longest wait of the gateway's error page for the configuration (`loadConfig`); then it shows without it. */
 export const CONFIG_WAIT_MS = 5_000;
 
 export type SessionStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -88,11 +74,14 @@ export class Session {
   /** Loading failed (`status` `error`): "offline" without a server response, otherwise "500". */
   failure = $state<'offline' | '500' | null>(null);
 
-  appName = $derived(this.config?.name || m.app_name());
-  branding = $derived(this.config?.branding ?? BRAND0);
-  logo = $derived(mkLogo(this.branding, this.appName));
-  /** The organization's help, legal notice, privacy policy and terms of use (checked addresses) for the footers. */
-  legal = $derived(legalLinksOf(this.config?.org));
+  /** The product's name, "Roedy Hub" in every language: the brand's beside the hub's logo, in titles and texts. */
+  get appName(): string {
+    return m.app_name();
+  }
+  /** The organization's support address: "Contact support" on the error pages, whom a suspended account contacts. */
+  support = $derived(this.config?.org.email || null);
+  /** The organization's privacy policy (checked address) on Settings › Profile. */
+  privacy = $derived(this.config?.org.privacy ? linkHref(this.config.org.privacy) : null);
   authed = $derived(this.user !== null);
   isAdmin = $derived(this.user?.role === 'admin');
   setupRequired = $derived(this.config?.setup_required ?? false);
@@ -161,8 +150,8 @@ export class Session {
 
   /**
    * Loads the public configuration alone, for the gateway's error page, which shows without the session (the layout
-   * loads nothing there): the organization's brand, links and support address, the maintenance notice. One that is
-   * there already stays; without an answer within `CONFIG_WAIT_MS` the page keeps the hub's own brand.
+   * loads nothing there): the organization's support address and the maintenance notice. One that is there already
+   * stays; without an answer within `CONFIG_WAIT_MS` the page shows without them.
    */
   async loadConfig(): Promise<void> {
     if (this.config) return;

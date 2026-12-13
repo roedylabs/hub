@@ -66,7 +66,7 @@ describe('Profile page', () => {
     const view = show();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Profile');
     await loaded(view);
-    expect(view.getByText('Your Example Org account')).toBeInTheDocument();
+    expect(view.getByText('Your Roedy Hub account')).toBeInTheDocument();
     expect(view.getAllByText('Alex Example').length).toBeGreaterThan(0);
     expect(view.getByText('01JUSER')).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Change email address' })).toBeInTheDocument();
@@ -209,7 +209,7 @@ describe('Profile page', () => {
     const view = show();
     await loaded(view);
     await fireEvent.click(view.getByRole('button', { name: 'Delete account' }));
-    expect(ui.pageDialog?.()).toMatchObject({ title: 'Permanently delete your Example Org account?' });
+    expect(ui.pageDialog?.()).toMatchObject({ title: 'Permanently delete your Roedy Hub account?' });
     ui.pageDialog?.()?.close();
     await vi.waitFor(() => expect(ui.pageDialog).toBeNull());
   });

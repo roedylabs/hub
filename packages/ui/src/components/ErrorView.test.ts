@@ -2,9 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0 } from '../branding.ts';
 import type { ErrorCode } from '../errors.ts';
-import { mkLogo } from '../logo.ts';
 import { connectSettings } from '../settings.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
 import ErrorView from './ErrorView.svelte';
@@ -42,14 +40,6 @@ function phone(on: boolean) {
   Object.defineProperty(window, 'innerWidth', { value: on ? 390 : DESKTOP, configurable: true });
   window.dispatchEvent(new Event('resize'));
 }
-
-/** The organization's links as the hub passes them: checked addresses, the terms of use not set. */
-const LEGAL = {
-  help: 'https://help.example.com/',
-  imprint: 'https://example.com/legal-notice',
-  privacy: 'https://example.com/privacy',
-  terms: null,
-};
 
 interface State {
   code: ErrorCode;
@@ -181,14 +171,14 @@ describe.each([
     const [main, second] = state.retry ? [a.retry, a.home] : [a.home, a.back];
     for (const mobile of [false, true]) {
       phone(mobile);
-      const view = render(ErrorView, { code: state.code, appName: 'Example Org' });
+      const view = render(ErrorView, { code: state.code, appName: 'Roedy Hub' });
       const card = view.getByRole('main');
       expect(within(card).getByRole('heading', { level: 1, name: state.title[i] })).toBeInTheDocument();
       expect(within(card).getByText(state.text[i])).toBeInTheDocument();
-      expect(document.title).toBe(`${state.title[i]} – Example Org`);
+      expect(document.title).toBe(`${state.title[i]} – Roedy Hub`);
       // Brand and kicker: in the card's top row on the desktop, in the bar on top on the phone.
       const top = mobile ? view.getByRole('banner') : card.querySelector<HTMLElement>('.brand-row')!;
-      expect(within(top).getByText('Example Org')).toBeInTheDocument();
+      expect(within(top).getByText('Roedy Hub')).toBeInTheDocument();
       expect(within(top).getByText(state.kicker[i])).toBeInTheDocument();
       // The tile: rose for what went wrong, the accent for what is on purpose; a waiting one bobs.
       const tile = card.querySelector('.tile')!;
@@ -262,7 +252,7 @@ describe('error page', () => {
 
   it.each([false, true])('hands the focus on across the phone’s width (phone at first: %s)', (mobile) => {
     phone(mobile);
-    const view = render(ErrorView, { code: '502', appName: 'Example Org', support: 'support@example.com' });
+    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub', support: 'support@example.com' });
     // The heading has it from entering, then each action; the main one moves between the card and the bottom bar.
     const targets = [
       () => view.getByRole('heading', { level: 1 }),
@@ -284,7 +274,7 @@ describe('error page', () => {
   });
 
   it('takes no focus across the phone’s width that it did not have', () => {
-    render(ErrorView, { code: '502', appName: 'Example Org' });
+    render(ErrorView, { code: '502', appName: 'Roedy Hub' });
     (document.activeElement as HTMLElement).blur();
     phone(true);
     flushSync();
@@ -318,55 +308,46 @@ describe('error page', () => {
   });
 
   it('offers support only with an organization address', () => {
-    const view = render(ErrorView, { code: '502', appName: 'Example Org', support: 'support@example.com' });
+    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub', support: 'support@example.com' });
     expect(view.getByText(/Still having trouble\?/)).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
       'href',
-      'mailto:support@example.com?subject=Error%20502%20in%20Example%20Org',
+      'mailto:support@example.com?subject=Error%20502%20in%20Roedy%20Hub',
     );
     view.unmount();
-    const plain = render(ErrorView, { code: '502', appName: 'Example Org' });
+    const plain = render(ErrorView, { code: '502', appName: 'Roedy Hub' });
     expect(plain.queryByText(/Still having trouble\?/)).toBeNull();
   });
 
-  it.each([false, true])('puts the organization’s links into the footer, those given (phone: %s)', (mobile) => {
-    phone(mobile);
-    const view = render(ErrorView, { code: '404', appName: 'Example Org', legal: LEGAL });
-    const footer = view.getByRole('contentinfo');
-    const links = within(footer).getAllByRole('link');
-    expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-      ['Help', 'https://help.example.com/'],
-      ['Legal notice', 'https://example.com/legal-notice'],
-      ['Privacy', 'https://example.com/privacy'],
-    ]);
-    for (const link of links) {
-      expect(link).toHaveAttribute('target', '_blank');
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    }
-    view.unmount();
-    // Without any: no footer.
-    const plain = render(ErrorView, { code: '404', appName: 'Example Org', legal: { privacy: null } });
-    expect(plain.queryByRole('contentinfo')).toBeNull();
-  });
+  it.each([false, true])(
+    'shows the hub’s logo beside the name it gets, and no links under the card (phone: %s)',
+    (mobile) => {
+      phone(mobile);
+      const view = render(ErrorView, { code: '404', appName: 'Roedy Hub', support: 'support@example.com' });
+      const brand = view.container.querySelector<HTMLElement>('.brand')!;
+      expect(within(brand).getByText('Roedy Hub')).toBeInTheDocument();
+      const logo = brand.querySelector<HTMLElement>('.logo .app-icon')!;
+      expect(logo).toHaveAttribute('data-app', 'hub');
+      expect(logo).toHaveAttribute('aria-hidden', 'true');
+      expect(logo.style.getPropertyValue('--plate')).toBe('var(--apricot)');
+      // The only link is "Contact support".
+      expect(view.queryByRole('contentinfo')).toBeNull();
+      expect(view.getAllByRole('link').map((l) => l.textContent)).toEqual(['Contact support']);
+    },
+  );
 
-  it('names the links, support and the second actions in German', () => {
+  it('names support and the second actions in German', () => {
     connectSettings({ lang: () => 'de' });
     const view = render(ErrorView, {
       code: 'maintenance',
-      appName: 'Beispiel GmbH',
+      appName: 'Roedy Hub',
       support: 'support@beispiel.example',
-      legal: { ...LEGAL, terms: 'https://example.com/terms' },
       signOut: () => {},
     });
-    expect(
-      within(view.getByRole('contentinfo'))
-        .getAllByRole('link')
-        .map((l) => l.textContent),
-    ).toEqual(['Hilfe', 'Impressum', 'Datenschutz', 'Nutzungsbedingungen']);
     expect(view.getByText(/Besteht das Problem weiter\?/)).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Support kontaktieren' })).toHaveAttribute(
       'href',
-      'mailto:support@beispiel.example?subject=Wartung%20in%20Beispiel%20GmbH',
+      'mailto:support@beispiel.example?subject=Wartung%20in%20Roedy%20Hub',
     );
     expect(view.getByRole('button', { name: 'Abmelden' })).toBeInTheDocument();
   });
@@ -376,15 +357,14 @@ describe('error page', () => {
     phone(mobile);
     const view = render(ErrorView, {
       code: '403',
-      appName: 'Example Org',
+      appName: 'Roedy Hub',
       support: 'support@example.com',
-      legal: LEGAL,
     });
     // The frame has its own brand, bars and landmarks.
     expect(view.queryByRole('main')).toBeNull();
     expect(view.queryByRole('banner')).toBeNull();
     expect(view.queryByRole('contentinfo')).toBeNull();
-    expect(view.queryByText('Example Org')).toBeNull();
+    expect(view.queryByText('Roedy Hub')).toBeNull();
     expect(view.container.querySelector('.deck')).toBeNull();
     // The kicker above the tile; both actions in the content, also on the phone.
     const tile = view.container.querySelector('.tile')!;
@@ -394,17 +374,5 @@ describe('error page', () => {
     expect(view.getByRole('button', { name: 'Back' })).toHaveClass('link');
     expect(view.getByRole('link', { name: 'Contact support' })).toBeInTheDocument();
     expect(view.getAllByRole('button')).toHaveLength(2);
-  });
-
-  it('shows the brand’s logo, the Roedy mark without one', () => {
-    const view = render(ErrorView, { code: '404', appName: 'Roedy Hub' });
-    expect(view.container.querySelector('.brand .logo svg')).not.toBeNull();
-    view.unmount();
-    const own = render(ErrorView, {
-      code: '404',
-      appName: 'Example Org',
-      logo: mkLogo({ ...BRAND0, kind: 'initial' }, 'Example Org'),
-    });
-    expect(own.container.querySelector('.brand .logo')).toHaveTextContent('E');
   });
 });

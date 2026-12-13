@@ -2,7 +2,7 @@
   Step 6: "All set?". A summary with one row per entry, in the order of the
   steps (the setup: setup token, administrator, email, password – never
   shown, authenticator app, recovery codes; the invitation: who invited with
-  the organisation in a quieter second line, name, email and the same last
+  "Roedy Hub" in a quieter second line, name, email and the same last
   three – after "Set up later" the app "Not set up" with where to add it in
   the second line, which shows at every height level and wraps, and no
   recovery codes), each with a tilted accent tile, label and value (a long value
@@ -207,7 +207,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* A quieter second line (the invitation's organisation), on one line */
+  /* A quieter second line ("Roedy Hub" under who invited), on one line */
   .sub {
     font-size: 13px;
     line-height: 1.35;

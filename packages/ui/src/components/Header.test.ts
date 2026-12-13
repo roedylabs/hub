@@ -12,7 +12,6 @@ function values(patch: Partial<HeaderValues> = {}): HeaderValues {
   return {
     isMobile: false,
     appName: 'Roedy Hub',
-    logo: { isMark: true },
     accountOpen: false,
     userName: 'Doe, Jane',
     initials: 'DJ',
@@ -26,7 +25,14 @@ describe('header', () => {
   it('shows brand, toolbar and avatar on the desktop', async () => {
     const goHome = vi.fn();
     const { getByRole, getByText, queryByRole } = render(Header, { ...values(), goHome });
-    await fireEvent.click(getByRole('button', { name: 'Roedy Hub' }));
+    const brand = getByRole('button', { name: 'Roedy Hub' });
+    // The brand: the hub's logo on its plate, tilted as every plate, which is decoration – the name names the button.
+    const logo = brand.querySelector<HTMLElement>('.plate .app-icon')!;
+    expect(logo).toHaveAttribute('data-app', 'hub');
+    expect(logo).toHaveClass('framed');
+    expect(logo).toHaveAttribute('aria-hidden', 'true');
+    expect(logo.style.getPropertyValue('--plate')).toBe('var(--apricot)');
+    await fireEvent.click(brand);
     expect(goHome).toHaveBeenCalled();
     // The home page has no settings of its own, and administrators reach the administration through the menus.
     expect(queryByRole('link', { name: 'Settings' })).toBeNull();
@@ -257,8 +263,8 @@ describe('header', () => {
     expect(items[3]).toHaveAttribute('href', '/mail/');
     expect(items[4]).toHaveAttribute('href', '/webmail/calendar/');
     expect(items[4]).toHaveAccessibleDescription('Offline');
-    // Hub: the hub's logo; Account and Admin: their logos, shaped like every tile – no initials, no shield icon.
-    expect(items[0]!.querySelector('.tile.hub-tile svg.mark')).not.toBeNull();
+    // The hub's entries with their logos, shaped like every tile – no initials, no shield icon.
+    expect(items[0]!.querySelector('.tile .app-icon')).toHaveAttribute('data-app', 'hub');
     expect(items[1]!.querySelector('.tile .app-icon')).toHaveAttribute('data-app', 'account');
     expect(items[2]!.querySelector('.tile .app-icon')).toHaveAttribute('data-app', 'admin');
     expect(items[1]!.querySelector('.tile')).not.toHaveTextContent('DJ');

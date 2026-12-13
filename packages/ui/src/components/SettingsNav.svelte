@@ -9,11 +9,11 @@
   mail accounts.
 -->
 <script lang="ts">
+  import AppIcon from './AppIcon.svelte';
   import Icon from './Icon.svelte';
-  import Logo from './Logo.svelte';
   import type { SettingsNavValues } from '../shell.ts';
 
-  let { isMobile, appName, logo, backLabel, panelBack, mPanelH, settingsGroups }: SettingsNavValues = $props();
+  let { isMobile, appName, backLabel, panelBack, mPanelH, settingsGroups }: SettingsNavValues = $props();
 </script>
 
 {#snippet badge(text: string, label: string | undefined)}
@@ -51,7 +51,7 @@
     </nav>
     <div class="card">
       <div class="app">
-        <span class="app-logo"><Logo {logo} /></span>
+        <span class="app-logo"><AppIcon app="hub" fill /></span>
         <div class="app-name">{appName}</div>
       </div>
     </div>
@@ -74,7 +74,7 @@
     </div>
   {/each}
   <div class="m-app">
-    <span class="m-app-logo"><Logo {logo} /></span>
+    <span class="m-app-logo"><AppIcon app="hub" fill /></span>
     <span class="m-app-text">{appName}</span>
   </div>
 {/if}
@@ -245,12 +245,10 @@
     width: 34px;
     height: 34px;
     border-radius: 12px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
     flex-shrink: 0;
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
+    transform: rotate(-4deg);
   }
 
   .app-name {
@@ -344,11 +342,9 @@
     width: 28px;
     height: 28px;
     border-radius: 10px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
+    transform: rotate(-4deg);
   }
 
   .m-app-text {

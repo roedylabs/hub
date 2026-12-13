@@ -171,11 +171,11 @@ export const AUTOFILL_RENEW_MS = 30_000;
 const AUTOFILL_MIN_MS = 2_000;
 
 /**
- * "Your account is suspended": whom to contact is the organization's support address (Administration ›
- * Organization, from the public configuration), without one "your administrator".
+ * "Your account is suspended": whom to contact is the organization's support address (from the public
+ * configuration), without one "your administrator".
  */
 function suspendedText(): string {
-  const support = session.config?.org.email;
+  const support = session.support;
   return support ? m.login_suspended({ support }) : m.login_suspended_admin();
 }
 

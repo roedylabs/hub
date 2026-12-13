@@ -2,7 +2,7 @@
 // what stays in memory) are in `#lib/invite.test.ts`; the shared steps 3–6 are tested in detail with the setup.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0, ui } from '@roedy/ui';
+import { ui } from '@roedy/ui';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs, RESET0 } from '#lib/state/prefs.svelte.ts';
@@ -18,12 +18,8 @@ const nav = vi.hoisted(() => ({
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', () => ({ page: nav.page }));
 
-const CONFIG: PublicConfig = {
-  name: 'Example Org',
-  branding: BRAND0,
-  org: { name: null, website: null, help: null, email: null, imprint: null, privacy: null, terms: null, source: null },
-  setup_required: false,
-};
+/** The public configuration as the server sends it, with the organization's name, which the invitation leaves aside. */
+const CONFIG = { name: 'Example Org', org: { email: null, privacy: null }, setup_required: false } as PublicConfig;
 const INFO = inviteInfo();
 const ME = sessionOf({ id: 'tok', email: INFO.email, name: 'Jordan Hale' });
 
@@ -57,10 +53,12 @@ describe('Step 1: the invitation', () => {
   it('shows who invited, the address, the role and the expiry; "Sign in" leads to the sign-in', async () => {
     const { view } = renderPage();
     await vi.waitFor(() => expect(view.getByText('Alex Example')).toBeInTheDocument());
-    expect(heading()).toHaveTextContent('Join Example Org');
+    expect(heading()).toHaveTextContent('Join Roedy Hub');
     expect(view.getByText(/^Alex Example has invited you\. Review the invitation/)).toBeInTheDocument();
-    expect(view.getByText('invited you to Example Org')).toBeInTheDocument();
-    expect(guest.title).toBe('Invitation · Example Org');
+    expect(view.getByText('invited you to Roedy Hub')).toBeInTheDocument();
+    expect(guest.title).toBe('Invitation · Roedy Hub');
+    // The hub's name, never the organization's the server sends.
+    expect(view.queryByText(/Example Org/)).toBeNull();
     expect(view.getByRole('img', { name: 'Step 1 of 6' })).toBeInTheDocument();
     const details = view.getAllByRole('term')[0]!.closest('dl')!;
     expect(details).toHaveAccessibleName('Invitation');
@@ -83,7 +81,7 @@ describe('Step 1: the invitation', () => {
   it('shows placeholders while the invitation loads, with "Accept invitation" greyed out', async () => {
     let answer: (a: { body: unknown }) => void = () => {};
     const { view } = renderPage({ 'GET invites/tok': [() => new Promise((resolve) => (answer = resolve))] });
-    expect(heading()).toHaveTextContent('Join Example Org');
+    expect(heading()).toHaveTextContent('Join Roedy Hub');
     expect(view.getByText('Loading the invitation …')).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Accept invitation' })).toHaveAttribute('aria-disabled', 'true');
     expect(view.queryByText('Alex Example')).toBeNull();
@@ -112,8 +110,8 @@ describe('Step 2: the account', () => {
     expect(view.getByText('The account gets the email address jordan@example.com and the role User.')).toHaveClass(
       'sr-only',
     );
-    // The organisation in the preview's lower row (the brand names it too).
-    expect(view.getAllByText('Example Org').some((el) => el.closest('.acct'))).toBe(true);
+    // The hub's name in the preview's lower row (the brand names it too).
+    expect(view.getAllByText('Roedy Hub').some((el) => el.closest('.acct'))).toBe(true);
     expect(view.getByText('Invited by Alex Example')).toBeInTheDocument();
     // No address field: it comes from the invitation.
     expect(view.queryByLabelText('Email address')).toBeNull();
@@ -169,7 +167,7 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
       'Change Authenticator app',
       'Change Recovery codes',
     ]);
-    expect(within(rows[0]!).getByText('Example Org')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Roedy Hub')).toBeInTheDocument();
     expect(guest.title).toBe('Review · Invitation');
 
     await click('Activate account');
@@ -180,7 +178,7 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
       key: 'K1',
     });
     expect(calls.find((c) => c.path === 'invites/tok/totp/verify')?.body).toEqual({ code: '123456', name: 'iPhone' });
-    expect(ui.toast).toMatchObject({ text: 'Welcome to Example Org.' });
+    expect(ui.toast).toMatchObject({ text: 'Welcome to Roedy Hub.' });
     expect(session.user?.email).toBe('jordan@example.com');
   });
 
@@ -248,8 +246,8 @@ describe('Set up later: where the organization does not require the app', () => 
     ]);
     expect(within(rows[4]!).getByText('Not set up')).toBeInTheDocument();
     expect(within(rows[4]!).getByText('Later under Account › Security')).toHaveClass('wrap');
-    // The organisation stays on one line.
-    expect(within(rows[0]!).getByText('Example Org')).not.toHaveClass('wrap');
+    // The hub's name stays on one line.
+    expect(within(rows[0]!).getByText('Roedy Hub')).not.toHaveClass('wrap');
 
     await click(/^Back/);
     await vi.waitFor(() => expect(heading()).toHaveTextContent(/^Multi-factor authen/));
@@ -262,7 +260,7 @@ describe('Set up later: where the organization does not require the app', () => 
       password: 'Safe-enough1',
     });
     expect(calls.some((c) => c.path === 'invites/tok/totp/verify')).toBe(false);
-    expect(ui.toast).toMatchObject({ text: 'Welcome to Example Org.' });
+    expect(ui.toast).toMatchObject({ text: 'Welcome to Roedy Hub.' });
   });
 
   it('sets the app up all the same when a code is confirmed', async () => {
@@ -310,7 +308,7 @@ describe('Set up later: where the organization does not require the app', () => 
     await click('Set up later');
     await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
     const rows = within(view.getByRole('list', { name: 'Your details' })).getAllByRole('listitem');
-    expect(within(rows[0]!).queryByText('Example Org')).toBeNull();
+    expect(within(rows[0]!).queryByText('Roedy Hub')).toBeNull();
     // On a second line where it does not fit one (German on a phone), never cut off.
     expect(within(rows[4]!).getByText('Later under Account › Security')).toHaveClass('wrap');
   });
@@ -355,7 +353,7 @@ describe('Invitation expired', () => {
       'POST invites/tok/request': [{ status: 202 }],
     });
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation expired'));
-    expect(guest.title).toBe('Invitation expired · Example Org');
+    expect(guest.title).toBe('Invitation expired · Roedy Hub');
     expect(
       view.getByText(
         /^The invitation for jordan@example\.com was valid until .*3 December\. Ask Alex Example for a new one\.$/,
@@ -425,7 +423,7 @@ describe('Invitation invalid and not loaded', () => {
     await click('Try again');
     expect(view.getByRole('button', { name: 'Checking …' })).toHaveAttribute('aria-busy', 'true');
     answer({ body: INFO });
-    await vi.waitFor(() => expect(heading()).toHaveTextContent('Join Example Org'));
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Join Roedy Hub'));
   });
 
   it('shows "No connection" when the invitation gets no answer', async () => {
@@ -439,8 +437,8 @@ describe('German', () => {
   it('speaks German on every step', async () => {
     prefs.set({ lang: 'de' });
     const { view } = renderPage();
-    expect(await view.findByText('hat Sie zu Example Org eingeladen')).toBeInTheDocument();
-    expect(heading()).toHaveTextContent('Example Org beitreten');
+    expect(await view.findByText('hat Sie zu Roedy Hub eingeladen')).toBeInTheDocument();
+    expect(heading()).toHaveTextContent('Roedy Hub beitreten');
     expect(view.getByRole('button', { name: 'DE Switch to English' })).toBeInTheDocument();
     await click('Einladung annehmen');
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Konto anlegen'));

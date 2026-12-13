@@ -12,7 +12,7 @@
 import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0, ErrorView, Header, network, ui, type ErrorCode } from '@roedy/ui';
+import { ErrorView, Header, network, ui, type ErrorCode } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -38,21 +38,13 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto, afterNavigate: () => {} }));
 // The stand-in is imported lazily: the pages above load `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
-const CONFIG: PublicConfig = {
+/** `public/config` as the server sends it: with the organization's name and branding, which the pages leave aside. */
+const CONFIG = {
   name: 'Example Org',
-  branding: BRAND0,
-  org: {
-    name: 'Example Org',
-    website: null,
-    help: null,
-    email: 'support@example.com',
-    imprint: 'https://example.com/imprint',
-    privacy: 'https://example.com/privacy',
-    terms: null,
-    source: null,
-  },
+  branding: { kind: 'initial', letter: 'E', color: 'rose' },
+  org: { email: 'support@example.com', privacy: 'https://example.com/privacy' },
   setup_required: false,
-};
+} as PublicConfig;
 const INVITE = inviteInfo();
 
 afterEach(() => {
@@ -87,9 +79,9 @@ type Case = [name: string, show: () => Promise<RenderResult<never>>];
 const ERROR_CODES = ['404', '500', 'app', '403', '502', '503', 'off', 'maintenance', '504', 'offline'] as const;
 
 /**
- * An error page in the organization's brand with "Contact support" and its links (`bare`: without the
- * configuration), maintenance with the administrators' note, the hub's maintenance page with "Sign out"; on the
- * phone, in German and while "Try again" runs (`busy`) too.
+ * An error page in the hub's brand with "Contact support" (`bare`: without the configuration, so without it),
+ * maintenance with the administrators' note, the hub's maintenance page with "Sign out"; on the phone, in German and
+ * while "Try again" runs (`busy`) too.
  */
 async function errorPage(
   code: ErrorCode,
@@ -102,9 +94,7 @@ async function errorPage(
   const view = render(ErrorView, {
     code,
     appName: session.appName,
-    logo: session.logo,
-    support: session.config?.org.email ?? null,
-    legal: session.legal,
+    support: session.support,
     note: code === 'maintenance' ? 'New hardware.\nExpected back at about 2:00 PM.' : null,
     // "Try again" stays busy.
     retry: () => new Promise(() => {}),
@@ -503,7 +493,7 @@ const SHELL: Case[] = [
   ],
   [
     'shell: home page with "Roedy Hub" and the apps menu, Hub tilted (desktop)',
-    () => shell('/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] .hub-tile' }),
+    () => shell('/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] .entry-tile [data-app="hub"]' }),
   ],
   ['shell: home page with "Roedy Hub" (mobile)', () => shell('/', { phone: true, sees: 'header.mobile .brand' })],
   [
@@ -535,8 +525,7 @@ const SHELL: Case[] = [
       return Promise.resolve(
         render(Header, {
           isMobile: true,
-          appName: 'Example Org',
-          logo: session.logo,
+          appName: 'Roedy Hub',
           accountOpen: false,
           userName: 'Alex Example',
           initials: 'AE',
@@ -1280,7 +1269,7 @@ const CASES: Case[] = [
   ],
   ['error 500, trying again', () => errorPage('500', { busy: true })],
   ['error 502, trying again (mobile)', () => errorPage('502', { busy: true, phone: true })],
-  ['error 404, without the organization', () => errorPage('404', { bare: true })],
+  ['error 404, without the configuration', () => errorPage('404', { bare: true })],
   [
     'home page',
     () => {
@@ -1291,6 +1280,32 @@ const CASES: Case[] = [
   ],
   ...SHELL,
 ];
+
+/** Guest pages that show the brand (besides every error page): sign-in, password reset, invitation, setup. */
+const BRANDED = new Set([
+  'sign-in: email',
+  'password changed',
+  'invitation: invitation',
+  'invitation: expired',
+  'setup: token',
+]);
+
+describe('the hub’s brand on the guest and error pages', () => {
+  it.each(CASES.filter(([name]) => BRANDED.has(name) || name.startsWith('error ')))(
+    '%s: the hub’s logo and "Roedy Hub", never the organization’s name',
+    async (_name, show) => {
+      const view = await show();
+      const brands = [...view.container.querySelectorAll('.brand')];
+      expect(brands.length).toBeGreaterThan(0);
+      for (const brand of brands) {
+        expect(brand.querySelector('.logo .app-icon')).toHaveAttribute('data-app', 'hub');
+        expect(brand).toHaveTextContent('Roedy Hub');
+      }
+      expect(view.container).not.toHaveTextContent('Example Org');
+      view.unmount();
+    },
+  );
+});
 
 describe('accessibility (axe)', () => {
   for (const mode of ['light', 'dark'] as const) {
