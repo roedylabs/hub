@@ -10,15 +10,16 @@
 //! preflight, which the API does not allow. Other `Authorization` values
 //! (say a proxy's Basic authentication) leave the request to the cookie.
 //!
-//! What a token reaches is [`REACH`], checked before any handler runs:
-//! the hub's own API, without signing in and the steps of guests, without
-//! the account's credentials (password, authenticator apps, recovery codes,
-//! passkeys, signed-in devices, the tokens themselves), without changing
-//! name or address or deleting the account, and without what belongs to a
-//! browser's session (`GET session`, push). Everything else – routes added
-//! later too – answers 403 `token_not_allowed`. The handlers check the role
-//! as for a session. The apps behind the gateway never see a token: the
-//! gateway reads only the session cookie.
+//! What a token reaches is [`REACH`], checked on the route the router
+//! matched before any handler runs: the hub's own API, without signing in
+//! and the steps of guests, without the account's credentials (password,
+//! authenticator apps, recovery codes, passkeys, signed-in devices, the
+//! tokens themselves), without changing name or address or deleting the
+//! account, and without what belongs to a browser's session (`GET session`,
+//! push). Everything else – routes added later too – answers 403
+//! `token_not_allowed`. The handlers check the role as for a session. The
+//! apps behind the gateway never see a token: the gateway reads only the
+//! session cookie.
 
 use axum::http::{HeaderMap, Method, header};
 use sha2::{Digest as _, Sha256};
@@ -88,8 +89,9 @@ pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     (scheme.eq_ignore_ascii_case("bearer") && token.starts_with(PREFIX)).then_some(token)
 }
 
-/// Method and path under `/api/v1` a token reaches, one entry for each
-/// method of a route; `*` stands for one segment.
+/// Method and route under `/api/v1` a token reaches, one entry for each
+/// method of a route; `*` stands for a parameter of the route, whatever its
+/// name (`/users/{id}` is `/users/*`).
 pub const REACH: &[(&str, &str)] = &[
     // The own account: read it, its log, the avatar.
     ("GET", "/auth/me"),
@@ -170,33 +172,33 @@ pub const REACH: &[(&str, &str)] = &[
     ("POST", "/admin/updates/check"),
 ];
 
-/// Whether a token reaches `method` on `path` (under `/api/v1`, with its
-/// leading `/`). `HEAD` counts as `GET`.
-pub fn reaches(method: &Method, path: &str) -> bool {
+/// Whether a token reaches `method` on `route`: the route the router
+/// matched, under `/api/v1` and with its parameters (`/users/{id}/lock`),
+/// never the path with their values, so that no value is taken for another
+/// route (`/users/bulk` is not `/users/{id}`). `HEAD` counts as `GET`.
+pub fn reaches(method: &Method, route: &str) -> bool {
     let method = if method == Method::HEAD {
         "GET"
     } else {
         method.as_str()
     };
-    REACH
-        .iter()
-        .any(|(m, pattern)| *m == method && matches(pattern, path))
+    let route = generic(route);
+    REACH.iter().any(|&(m, r)| m == method && r == route)
 }
 
-fn matches(pattern: &str, path: &str) -> bool {
-    let (Some(pattern), Some(path)) = (pattern.strip_prefix('/'), path.strip_prefix('/')) else {
-        return false;
-    };
-    let mut want = pattern.split('/');
-    let mut have = path.split('/');
-    loop {
-        match (want.next(), have.next()) {
-            (None, None) => return true,
-            (Some("*"), Some(segment)) if !segment.is_empty() => {}
-            (Some(literal), Some(segment)) if literal == segment => {}
-            _ => return false,
-        }
-    }
+/// `route` with `*` for each parameter, so the list does not depend on their
+/// names. A catch-all (`{*rest}`) stays as it is: the list has none.
+fn generic(route: &str) -> String {
+    route
+        .split('/')
+        .map(
+            |segment| match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                Some(name) if !name.starts_with('*') => "*",
+                _ => segment,
+            },
+        )
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[cfg(test)]
@@ -252,43 +254,47 @@ mod tests {
             Method::PATCH,
             Method::DELETE,
         );
-        for (method, path) in [
+        for (method, route) in [
             (&get, "/auth/me"),
             (&Method::HEAD, "/auth/me"),
             (&get, "/auth/log"),
             (&put, "/auth/me/avatar/color"),
             (&put, "/settings"),
             (&get, "/notifications/stream"),
-            (&delete, "/notifications/01JF0000000000000000000000"),
-            (&get, "/search/mail"),
-            (&get, "/users/u1/avatar"),
+            (&delete, "/notifications/{id}"),
+            (&get, "/search/{slug}"),
+            (&get, "/users/{id}/avatar"),
             (&get, "/users"),
-            (&post, "/users/u1/lock"),
-            (&put, "/users/u1/apps/mail"),
+            (&post, "/users/bulk"),
+            (&get, "/users/{id}"),
+            // Whatever the parameter's name.
+            (&get, "/users/{user}"),
+            (&post, "/users/{id}/lock"),
+            (&put, "/users/{id}/apps/{slug}"),
             (&put, "/admin/security"),
             (&patch, "/admin/apps"),
-            (&get, "/admin/apps/mail/users"),
-            (&delete, "/admin/backups/b1"),
-            (&get, "/admin/backups/b1/download"),
-            (&post, "/admin/backups/b1/restore"),
+            (&get, "/admin/apps/{slug}/users"),
+            (&delete, "/admin/backups/{id}"),
+            (&get, "/admin/backups/{id}/download"),
+            (&post, "/admin/backups/{id}/restore"),
             (&post, "/invites"),
-            (&patch, "/invites/i1"),
-            (&get, "/invites/i1/link"),
+            (&patch, "/invites/{key}"),
+            (&get, "/invites/{key}/link"),
         ] {
-            assert!(reaches(method, path), "{method} {path}");
+            assert!(reaches(method, route), "{method} {route}");
         }
-        for (method, path) in [
+        for (method, route) in [
             // Sign-in, guests and the session of a browser.
             (&post, "/auth/login"),
             (&post, "/auth/logout"),
             (&post, "/auth/totp/setup/confirm"),
             (&post, "/setup/complete"),
             (&post, "/auth/password/forgot"),
-            (&get, "/auth/password/reset/abc"),
+            (&get, "/auth/password/reset/{token}"),
             (&post, "/auth/email/confirm"),
-            (&get, "/invites/abc"),
-            (&post, "/invites/abc/accept"),
-            (&post, "/invites/abc/totp/verify"),
+            (&get, "/invites/{key}"),
+            (&post, "/invites/{key}/accept"),
+            (&post, "/invites/{key}/totp/verify"),
             (&get, "/session"),
             (&post, "/push/subscriptions"),
             // Credentials and the account itself.
@@ -303,17 +309,21 @@ mod tests {
             (&post, "/auth/sessions/revoke-others"),
             (&get, "/auth/tokens"),
             (&post, "/auth/tokens"),
-            (&delete, "/auth/tokens/t1"),
-            // Under Administration, but no route of it: only the listed
-            // methods and paths count.
+            (&delete, "/auth/tokens/{id}"),
+            // Under Administration, but not listed: only the listed methods
+            // and routes count. `/users/bulk` has no `GET`, and a route
+            // added later beside a listed one (`/users/export` beside
+            // `/users/{id}`) is not reached either.
+            (&get, "/users/bulk"),
+            (&get, "/users/export"),
             (&get, "/admin/not-a-route"),
             (&delete, "/admin/security"),
             (&Method::OPTIONS, "/admin/security"),
-            (&get, "/admin/backups/b1/restore"),
+            (&get, "/admin/backups/{id}/restore"),
             (&post, "/users"),
-            (&get, "/users/u1/apps"),
-            (&put, "/users/u1/apps/mail/more"),
-            // Paths no route has, and odd spellings.
+            (&get, "/users/{id}/apps"),
+            (&get, "/users/{*rest}"),
+            // Routes no router has, and odd spellings.
             (&get, "/"),
             (&get, ""),
             (&get, "/admin"),
@@ -324,7 +334,7 @@ mod tests {
             (&get, "/users//avatar"),
             (&delete, "/notifications/"),
         ] {
-            assert!(!reaches(method, path), "{method} {path}");
+            assert!(!reaches(method, route), "{method} {route}");
         }
     }
 }

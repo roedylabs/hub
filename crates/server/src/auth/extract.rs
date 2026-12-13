@@ -17,7 +17,7 @@
 //!
 //! A request with `Authorization: Bearer rh_pat_…` is the access token's
 //! account instead (`auth::access_token`): the cookie is ignored, an
-//! unknown, expired or revoked token or a locked account is 401, a path
+//! unknown, expired or revoked token or a locked account is 401, a route
 //! outside the tokens' reach 403 `token_not_allowed` – before any handler.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/auth/extract.rs`).
@@ -25,7 +25,7 @@
 use std::convert::Infallible;
 
 use axum::{
-    extract::{FromRequestParts, OptionalFromRequestParts, OriginalUri, Request, State},
+    extract::{FromRequestParts, MatchedPath, OptionalFromRequestParts, Request, State},
     http::{HeaderValue, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse as _, Response},
@@ -99,7 +99,7 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
 /// Puts the account of the access token `value` into the request's
 /// extensions. 401 `unauthorized` if the token is unknown, expired or revoked
 /// or its account locked; 403 `token_not_allowed` if it does not reach the
-/// request's path.
+/// request's route.
 async fn with_token(
     state: &AppState,
     value: String,
@@ -116,14 +116,14 @@ async fn with_token(
         None => None,
     };
     let user = found.ok_or(ApiError::Unauthorized)?;
-    // Inside the API's router the path lacks the prefix; the original one
-    // has it.
-    let path = request
+    // The route the router matched (it routes before this middleware runs),
+    // not the path: no value in it is taken for another route. Without one –
+    // no route, the API's fallback – nothing is reached.
+    let route = request
         .extensions()
-        .get::<OriginalUri>()
-        .map_or_else(|| request.uri().path(), |uri| uri.path());
-    let path = path.strip_prefix(api::PREFIX).unwrap_or(path);
-    if !access_token::reaches(request.method(), path) {
+        .get::<MatchedPath>()
+        .and_then(|matched| matched.as_str().strip_prefix(api::PREFIX));
+    if !route.is_some_and(|route| access_token::reaches(request.method(), route)) {
         return Err(token_not_allowed());
     }
     request.extensions_mut().insert(user);

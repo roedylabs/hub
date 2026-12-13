@@ -12,10 +12,13 @@ use axum::{
     body::Body,
     extract::connect_info::MockConnectInfo,
     http::{Method, Request, StatusCode, header},
+    routing::get,
 };
 use common::{CLIENT, Env, PASSWORD, Reply, code, env, wrong_code};
 use http_body_util::BodyExt as _;
-use roedy_hub_server::{app::router, auth::session, db::repo::users::Role, jobs::gateway_streams};
+use roedy_hub_server::{
+    api, app::router, auth::session, db::repo::users::Role, jobs::gateway_streams,
+};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
@@ -246,11 +249,13 @@ async fn the_reach_leaves_out_credentials_and_sign_in() {
     assert_eq!(list(&t.env, &t.user).await.len(), 1);
 
     // An administrator's token administers, also without `X-Requested-With`,
-    // but only on the listed routes, not on whatever lies under them.
+    // but only on the listed routes, not on whatever lies under them: the
+    // `POST` route `/users/bulk` is no `GET /users/{id}`.
     for (method, path) in [
         (Method::GET, "/admin/not-a-route"),
         (Method::DELETE, "/admin/security"),
         (Method::POST, "/users"),
+        (Method::GET, "/users/bulk"),
     ] {
         let reply = with_token(&t.env, &admin_token, method.clone(), path, None).await;
         assert_eq!(
@@ -283,6 +288,36 @@ async fn the_reach_leaves_out_credentials_and_sign_in() {
         })
         .await;
     assert!(details.contains(r#""tokens_ended":1"#), "{details}");
+}
+
+#[tokio::test]
+async fn a_route_added_beside_a_listed_one_is_not_reached() {
+    let t = team().await;
+    let (token, _) = token_for(&t.env, &t.admin, "Script").await;
+    // `GET /users/{id}` is listed; a static route added later beside it is
+    // not, though its path would fit the pattern.
+    let routes = Router::new()
+        .route("/users/{id}", get(|| async { "one user" }))
+        .route("/users/export", get(|| async { "every user" }));
+    let app: Router = Router::new()
+        .nest("/api/v1", api::with_middleware(routes, t.env.state.clone()))
+        .with_state(t.env.state.clone())
+        .layer(MockConnectInfo(SocketAddr::from((CLIENT, 4711))));
+    let send = |path: &str| {
+        let request = Request::builder()
+            .uri(format!("/api/v1{path}"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        app.clone().oneshot(request)
+    };
+    let listed = send("/users/u1").await.unwrap();
+    assert_eq!(listed.status(), StatusCode::OK);
+    let later = send("/users/export").await.unwrap();
+    assert_eq!(later.status(), StatusCode::FORBIDDEN);
+    let body = later.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"], "token_not_allowed");
 }
 
 #[tokio::test]
