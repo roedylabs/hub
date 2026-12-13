@@ -124,27 +124,24 @@ async fn request(
     JsonBody(body): JsonBody<AccountBody>,
 ) -> Result<Response, ApiError> {
     same_account(&body, &user)?;
-    // Only a new copy counts. Asking again while one is being prepared
-    // changes nothing (`Requested::Pending`, the attempt ends uncounted),
-    // also past the limit: then the copy being prepared is the answer – one
-    // asked for before, or one a request sent at the same time has just
-    // started with the last attempt.
-    let attempt = match state.limiter.reserve(&REQUEST, Key::User(user.id.clone())) {
-        Ok(attempt) => attempt,
-        Err(limited) => {
-            let owner = user.id.clone();
-            let current =
-                db::call(&state.db, move |conn| Ok(data_exports::get(conn, &owner)?)).await?;
-            return match current.filter(|export| export.ready.is_none()) {
-                Some(preparing) => {
-                    Ok((StatusCode::OK, Json(export_json(Some(&preparing)))).into_response())
-                }
-                None => Err(limited.into()),
-            };
-        }
-    };
     let id = data_export::new_id()?;
+    let limiter = state.limiter.clone();
+    // Limit, request and count in one database job: once it has started it
+    // runs to its end, so a new copy counts even if the client is gone by
+    // then, and requests of the same account follow one another.
     let (requested, export) = db::call(&state.db, move |conn| {
+        // Only a new copy counts. Asking again while one is being prepared
+        // changes nothing, also past the limit: then that copy is the answer.
+        let attempt = match limiter.reserve(&REQUEST, Key::User(user.id.clone())) {
+            Ok(attempt) => attempt,
+            Err(limited) => {
+                let current = data_exports::get(conn, &user.id)?;
+                return Ok(match current.filter(|export| export.ready.is_none()) {
+                    Some(preparing) => Ok((Requested::Pending, Some(preparing))),
+                    None => Err(limited),
+                });
+            }
+        };
         let tx = conn.transaction()?;
         let requested = data_exports::request(&tx, &user.id, &id)?;
         if matches!(requested, Requested::New { .. }) {
@@ -152,16 +149,21 @@ async fn request(
         }
         let export = data_exports::get(&tx, &user.id)?;
         tx.commit()?;
-        Ok((requested, export))
+        if matches!(requested, Requested::New { .. }) {
+            attempt.count();
+            data_export::wake();
+        }
+        Ok(Ok((requested, export)))
     })
-    .await?;
+    .await??;
     let status = match requested {
         Requested::New { replaced } => {
-            attempt.count();
+            // The replaced copy's file goes now; should the client be gone
+            // before this, the job woken above deletes it, as no copy names
+            // it any more.
             if let Some(old) = replaced {
                 remove_file(&state, &old);
             }
-            data_export::wake();
             StatusCode::ACCEPTED
         }
         Requested::Pending => StatusCode::OK,
@@ -190,6 +192,14 @@ async fn remove(
             }
         }
         tx.commit()?;
+        // The file goes below; should the client be gone before that, the
+        // job deletes it, as no copy names it any more.
+        if removed
+            .as_ref()
+            .is_some_and(|(export, _)| export.ready.is_some())
+        {
+            data_export::wake();
+        }
         Ok(removed)
     })
     .await?;
