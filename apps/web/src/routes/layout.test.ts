@@ -85,7 +85,7 @@ function renderAt(
 /** A banner of Administration › Banner as `GET notices` sends it. */
 const NOTICE_BANNER = {
   revision: 1,
-  title: { en: 'New: Calendar', de: 'Neu: Kalender' },
+  title: { en: 'New: Calendar', de: 'New: Calendar' },
   text: null,
   link: null,
   link_label: null,
@@ -453,7 +453,7 @@ describe('root layout', () => {
     page.url = new URL('http://localhost/mail/');
     page.status = 404;
     page.error = { message: 'Not Found' };
-    const maintenance = { message: { en: 'New disks.', de: 'Neue Platten.' }, until: null, manage: null };
+    const maintenance = { message: { en: 'New disks.', de: 'New disks.' }, until: null, manage: null };
     mockApi({ 'GET notices': [{ body: { maintenance, banner: NOTICE_BANNER } }] });
     const error = createRawSnippet(() => ({ render: () => '<p>Maintenance card</p>' }));
     const view = render(Layout, { children: error });

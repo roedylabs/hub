@@ -486,8 +486,8 @@ function errorPages() {
   /** The banner of Administration › Banner as the notice bar fetches it. */
   const banner = {
     revision: 1,
-    title: { en: 'New: Calendar', de: 'Neu: Kalender' },
-    text: { en: 'Plan together with your team.', de: 'Planen Sie gemeinsam im Team.' },
+    title: { en: 'New: Calendar', de: 'New: Calendar' },
+    text: { en: 'Plan together with your team.', de: 'Plan together with your team.' },
     link: 'https://example.com/calendar',
     link_label: null,
     tone: 'soft',
@@ -503,11 +503,7 @@ function errorPages() {
   const withBoth = { ...withMaintenance, 'GET notices': { body: { maintenance, banner } } };
   /** The notice bar has fetched its notices (the banner's title), and the page takes only what it leaves of the window. */
   const bar = async (page) => {
-    await page
-      .locator('roedy-notice-bar')
-      .getByText(/^(New: Calendar|Neu: Kalender)$/)
-      .first()
-      .waitFor();
+    await page.locator('roedy-notice-bar').getByText('New: Calendar', { exact: true }).first().waitFor();
     const over = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
     if (over > 0) throw new Error(`the page ${over} px taller than the window under the notice bar`);
   };
