@@ -770,6 +770,8 @@ async fn delete_me(
     .await??;
     state.challenges.discard_user(&removed);
     state.end_user_sessions(&removed, None);
+    // The copy of the account's data went with the account; its file follows.
+    crate::data_export::wake();
     tracing::info!(user = %removed, "account deleted");
     Ok((
         StatusCode::NO_CONTENT,

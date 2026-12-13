@@ -229,6 +229,18 @@ async fn the_reach_leaves_out_credentials_and_sign_in() {
         (Method::GET, "/auth/passkeys", None),
         (Method::GET, "/auth/sessions", None),
         (Method::POST, "/auth/sessions/revoke-others", None),
+        (Method::GET, "/auth/me/export", None),
+        (
+            Method::POST,
+            "/auth/me/export",
+            Some(json!({ "id": t.max_id })),
+        ),
+        (
+            Method::DELETE,
+            "/auth/me/export",
+            Some(json!({ "id": t.max_id })),
+        ),
+        (Method::GET, "/auth/me/export/download", None),
         (Method::POST, "/auth/logout", None),
         (Method::GET, "/session", None),
         (Method::GET, "/push/subscriptions", None),
@@ -247,6 +259,7 @@ async fn the_reach_leaves_out_credentials_and_sign_in() {
     let me = t.env.as_user(&t.user, Method::GET, "/auth/me", None).await;
     assert_eq!(me.json()["display_name"], "Max Example");
     assert_eq!(list(&t.env, &t.user).await.len(), 1);
+    assert_eq!(t.env.count("data_exports").await, 0);
 
     // An administrator's token administers, also without `X-Requested-With`,
     // but only on the listed routes, not on whatever lies under them: the

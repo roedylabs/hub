@@ -143,23 +143,35 @@ async fn list(
         )));
     }
     let body = db::call(&state.db, move |conn| {
-        let lang = settings::lang_of(conn, &user.id)?;
-        let mut listed = repo::list(conn, &user.id, page.before.as_deref(), limit + 1)?;
-        let more = listed.len() > limit;
-        listed.truncate(limit);
-        let apps: HashMap<String, Value> = user_apps(conn, &user.id)?
-            .iter()
-            .map(|app| (app.id.clone(), app_json(app, lang)))
-            .collect();
-        let items: Vec<Value> = listed
-            .iter()
-            .map(|n| notification_json(n, &apps, lang))
-            .collect();
-        let unread = repo::unread(conn, &user.id)?;
-        Ok(json!({ "notifications": items, "unread": unread, "more": more }))
+        page_json(conn, &user.id, page.before.as_deref(), limit)
     })
     .await?;
     Ok(Json(body))
+}
+
+/// A page of the bell, newest first, as `GET notifications` answers it: at
+/// most `limit` notifications before `before` (from the newest without it),
+/// `unread` and `more`. Also the bell in the copy of the account's data.
+pub(crate) fn page_json(
+    conn: &Connection,
+    user_id: &str,
+    before: Option<&str>,
+    limit: usize,
+) -> anyhow::Result<Value> {
+    let lang = settings::lang_of(conn, user_id)?;
+    let mut listed = repo::list(conn, user_id, before, limit + 1)?;
+    let more = listed.len() > limit;
+    listed.truncate(limit);
+    let apps: HashMap<String, Value> = user_apps(conn, user_id)?
+        .iter()
+        .map(|app| (app.id.clone(), app_json(app, lang)))
+        .collect();
+    let items: Vec<Value> = listed
+        .iter()
+        .map(|n| notification_json(n, &apps, lang))
+        .collect();
+    let unread = repo::unread(conn, user_id)?;
+    Ok(json!({ "notifications": items, "unread": unread, "more": more }))
 }
 
 #[derive(Debug, Deserialize)]

@@ -1,0 +1,17 @@
+{% extends "de/layout.txt" %}
+{%- block body -%}
+Hallo{% if let Some(first) = v.first %} {{ first }}{% endif %},
+
+die Kopie Ihrer Daten, die Sie für Ihr Konto {{ f.to }} angefordert haben, steht zum Herunterladen bereit.
+
+Datei: {{ v.file }}
+Größe: {{ v.size }}
+Verfügbar bis: {{ v.until }}
+
+Danach wird sie automatisch gelöscht. Haben Sie sie nicht angefordert? Ändern Sie sofort Ihr Passwort und melden Sie unter Konto > Sicherheit alle anderen Geräte ab.
+
+Herunterladen können Sie sie unter Konto > Profil:
+{{ v.link }}
+
+Diese Nachricht erhalten Sie immer, wenn eine Kopie Ihrer Daten fertig ist.
+{%- endblock %}

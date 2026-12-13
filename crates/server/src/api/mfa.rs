@@ -67,8 +67,10 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/recovery-codes", post(regenerate))
 }
 
-/// Devices and recovery codes of the user (without the codes).
-fn overview(conn: &Connection, user_id: &str) -> anyhow::Result<Value> {
+/// Devices and recovery codes of the user (without the codes) as
+/// `GET auth/totp/devices` lists them (also in the copy of the account's
+/// data).
+pub(crate) fn overview(conn: &Connection, user_id: &str) -> anyhow::Result<Value> {
     let devices: Vec<Value> = totp_devices::list(conn, user_id)?
         .into_iter()
         .map(|d| {

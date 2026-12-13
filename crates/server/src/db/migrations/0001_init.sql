@@ -234,6 +234,28 @@ CREATE TABLE email_changes (
 
 CREATE INDEX email_changes_user ON email_changes (user_id);
 
+-- The copy of an account's data ("Download your data" under Account ›
+-- Profile), at most one per account: requested, built in the background
+-- (`data_export`), kept for seven days; a new request replaces it. The file
+-- is `<id>.zip` in `<ROEDY_DATA_DIR>/exports`; the ID is random and never
+-- comes from a request.
+CREATE TABLE data_exports (
+    user_id      TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    -- 32 hex characters (128 random bits).
+    id           TEXT NOT NULL UNIQUE CHECK (length(id) = 32),
+    requested_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- Set when the file is ready; until then the copy is being prepared.
+    ready_at     TEXT,
+    -- Seven days after `ready_at`; from then on the copy is gone.
+    expires_at   TEXT,
+    -- Name of the download (`roedy-hub-<name>.zip`) and its size in bytes.
+    file_name    TEXT,
+    size         INTEGER,
+    CHECK ((ready_at IS NULL) = (expires_at IS NULL)
+           AND (ready_at IS NULL) = (file_name IS NULL)
+           AND (ready_at IS NULL) = (size IS NULL))
+) STRICT;
+
 -- Deleted users, kept permanently so that apps learn about a deletion they
 -- missed (`410 user_deleted`). Only the ID and the time.
 CREATE TABLE deleted_users (

@@ -242,6 +242,10 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         ),
         "auth.avatar_change" => plain("ti-photo"),
         "auth.avatar_remove" => plain("ti-photo-off"),
+        "auth.export_request" => plain("ti-archive"),
+        "auth.export_cancel" => plain("ti-x"),
+        "auth.export_download" => plain("ti-download"),
+        "auth.export_delete" => plain("ti-trash"),
         "settings.change" => plain("ti-settings"),
         "auth.totp_add" => with("ti-shield-plus", "name", &p.text("name")?),
         "auth.totp_remove" => with("ti-shield-minus", "name", &p.text("name")?),
@@ -479,7 +483,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 82] = {
+    const ACTIONS: [(&str, Category); 86] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -505,6 +509,10 @@ mod tests {
             ("auth.token_revoke", Login),
             ("auth.avatar_change", Login),
             ("auth.avatar_remove", Login),
+            ("auth.export_request", Login),
+            ("auth.export_cancel", Login),
+            ("auth.export_download", Login),
+            ("auth.export_delete", Login),
             ("settings.change", Settings),
             ("users.invite", Users),
             ("users.invite_accept", Users),
@@ -680,6 +688,30 @@ mod tests {
                 Login,
                 json!({ "name": "Grafana", "expired": true }),
                 " removed the expired access token “Grafana”",
+            ),
+            (
+                "auth.export_request",
+                Login,
+                json!({}),
+                " requested a copy of their data",
+            ),
+            (
+                "auth.export_cancel",
+                Login,
+                json!({}),
+                " canceled the request for a copy of their data",
+            ),
+            (
+                "auth.export_download",
+                Login,
+                json!({}),
+                " downloaded a copy of their data",
+            ),
+            (
+                "auth.export_delete",
+                Login,
+                json!({}),
+                " deleted a copy of their data",
             ),
             (
                 "users.invite",

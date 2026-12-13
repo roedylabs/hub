@@ -258,7 +258,9 @@ async fn download(
         .into_response())
 }
 
-fn chunks(file: File) -> impl Stream<Item = io::Result<Bytes>> {
+/// The file in pieces of [`CHUNK`] bytes, for a download (also the copy of
+/// an account's data, `api::data_export`).
+pub(crate) fn chunks(file: File) -> impl Stream<Item = io::Result<Bytes>> {
     stream::try_unfold(file, |mut file| async move {
         let mut chunk = vec![0; CHUNK];
         let read = file.read(&mut chunk).await?;

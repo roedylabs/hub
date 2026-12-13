@@ -79,12 +79,13 @@ use crate::{
     app::AppState,
     auth::{AdminUser, AuthUser, session::Token},
     client_ip::ClientIp,
+    data_export,
     db::{
         self,
         repo::{
             self, access_tokens, app_access,
             apps::{self as app_repo, App, Status},
-            audit_log,
+            audit_log, data_exports,
             events::Reason,
             invitations, passkeys, password_resets, recovery_codes, sessions, totp_devices,
             users::{self, Listed, Profile, Role},
@@ -230,8 +231,9 @@ fn change_role(
 }
 
 /// Locks: sessions and access tokens end, open links from mails no longer
-/// work; `false` if the account was already locked or is the last
-/// administrator.
+/// work, the copy of the account's data goes (its file once the job
+/// `data_export` runs, woken after the commit); `false` if the account was
+/// already locked or is the last administrator.
 fn lock_user(conn: &Connection, actor: &Actor<'_>, user: &Profile) -> anyhow::Result<bool> {
     if is_last_admin(conn, user)? || !users::lock(conn, &user.id)? {
         return Ok(false);
@@ -239,6 +241,7 @@ fn lock_user(conn: &Connection, actor: &Actor<'_>, user: &Profile) -> anyhow::Re
     let ended = sessions::delete_for_user(conn, &user.id, None, Reason::Locked)?;
     let tokens = access_tokens::delete_for_user(conn, &user.id)?;
     repo::discard_links(conn, &user.id)?;
+    data_exports::delete(conn, &user.id)?;
     let mut details = names(user);
     details["sessions_ended"] = json!(ended);
     details["tokens_ended"] = json!(tokens);
@@ -329,6 +332,8 @@ async fn one_user(
             if *ends_sign_ins {
                 after.challenges.discard_user(&id);
                 after.end_user_sessions(&id, None);
+                // The file of the account's data goes with it.
+                data_export::wake();
             } else {
                 // A new role reaches the apps with the next request.
                 after.gateway.sessions.forget_user(&id, None);
@@ -814,6 +819,10 @@ async fn bulk(
             for id in gone.iter() {
                 after.challenges.discard_user(id);
                 after.end_user_sessions(id, None);
+            }
+            if !gone.is_empty() {
+                // The files of the accounts' data go with them.
+                data_export::wake();
             }
         },
     )

@@ -8,6 +8,7 @@
 //! the templates of invitation, password reset, email change, the security
 //! notices, the notifications by email (digest and one at a time) and the
 //! test email; without system notices. The links point to the hub's pages.
+//! New in the hub: "A copy of your data is ready" (`export_ready`).
 
 use std::{net::IpAddr, sync::Arc};
 
@@ -18,7 +19,7 @@ use url::Url;
 
 use super::{
     Mail,
-    format::{Format, ago, first_name, full_name, short_ip},
+    format::{Format, ago, first_name, full_name, short_ip, size},
 };
 use crate::{
     db::repo::users::Role,
@@ -827,6 +828,57 @@ impl SecurityMfaReset<'_> {
     }
 }
 
+/// "A copy of your data is ready" (`export_ready`): the copy the user asked
+/// for under Account › Profile can be downloaded there (`data_export`). A
+/// security notice: someone else may have asked for it.
+#[derive(Debug, Clone, Copy)]
+pub struct ExportReady<'a> {
+    pub to: &'a str,
+    pub name: &'a str,
+    /// Name of the download.
+    pub file: &'a str,
+    /// Size in bytes.
+    pub size: u64,
+    /// From then on the copy is gone.
+    pub expires_at: Timestamp,
+}
+
+/// Values of `export_ready`.
+struct ExportReadyView<'a> {
+    first: Option<String>,
+    file: &'a str,
+    /// "2.4 MB".
+    size: String,
+    /// "31 October 2026 at 14:57".
+    until: String,
+    /// Account › Profile, where the download is.
+    link: String,
+}
+
+impl ExportReady<'_> {
+    pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
+        let lang = ctx.lang();
+        let subject = t(lang, "mail.export_ready.subject").to_owned();
+        let f = Frame::new(ctx, &subject, self.to);
+        let v = ExportReadyView {
+            first: first_name(self.name),
+            file: self.file,
+            size: size(self.size, lang),
+            until: tf(
+                lang,
+                "mail.date_at_time",
+                &[
+                    ("date", &ctx.format.date(self.expires_at)),
+                    ("time", &ctx.format.time(self.expires_at)),
+                ],
+            ),
+            link: ctx.link("/settings/profile"),
+        };
+        let pair = export_ready::pair(lang, &f, &v)?;
+        Ok(assemble("export_ready", self.to, subject, pair))
+    }
+}
+
 /// Test email from Administration › Email (`system_test`): without a
 /// greeting, because the address is arbitrary.
 #[derive(Debug, Clone, Copy)]
@@ -1089,6 +1141,12 @@ templates! {
         "de/digest_instant.html", "de/digest_instant.txt"
     ) {
         v: &'a InstantView<'a>
+    }
+    export_ready(
+        "en/export_ready.html", "en/export_ready.txt",
+        "de/export_ready.html", "de/export_ready.txt"
+    ) {
+        v: &'a ExportReadyView<'a>
     }
     system_test(
         "en/system_test.html", "en/system_test.txt",
@@ -1572,6 +1630,18 @@ pub(super) mod tests {
                 .unwrap(),
             ),
             (
+                "export_ready",
+                ExportReady {
+                    to: "max@example.net",
+                    name: "Max Example",
+                    file: "roedy-hub-max-example.zip",
+                    size: 2_516_582,
+                    expires_at: at("2026-10-31T13:57:00Z"),
+                }
+                .render(ctx)
+                .unwrap(),
+            ),
+            (
                 "system_test",
                 SystemTest {
                     to: "max@example.net",
@@ -1802,6 +1872,7 @@ pub(super) mod tests {
                 ),
                 ("digest", net, "Your Roedy Hub digest"),
                 ("digest_instant", net, "Invitation: Team meeting"),
+                ("export_ready", net, "A copy of your data is ready"),
                 ("system_test", net, "Test email from Roedy Hub"),
             ];
             let expected: Vec<_> = expected

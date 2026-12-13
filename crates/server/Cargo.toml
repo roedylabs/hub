@@ -30,7 +30,8 @@ figment = { version = "0.10.19", features = ["env"] }
 getrandom = "0.4.3"
 # Backups (`backups::archive`): gzip with flate2's Rust backend, already in
 # the tree through png (resvg); Roedy Mail packs with zstd, which would add
-# C code.
+# C code. The copy of an account's data (`data_export::zip`) deflates and
+# checksums with it too, in a ZIP writer of its own instead of the zip crate.
 flate2 = "1.1.11"
 # The notification stream (`api::notifications`, `stream::unfold` for the
 # Server-Sent Events); already in the tree through axum and hyper.

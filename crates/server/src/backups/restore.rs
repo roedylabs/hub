@@ -19,7 +19,9 @@
 //! pairing of apps that exist in both (the running app has the newer secret),
 //! maintenance mode and the backup schedule. Deletions stay final (contract
 //! § 10.3): a user deleted since the backup is deleted again, and a user
-//! created since then counts as deleted.
+//! created since then counts as deleted. The copies of the accounts' data
+//! (`data_export`) are not in the backup: the live ones stay for accounts
+//! active in the backup ([`keep_exports`]); the job deletes the other files.
 //!
 //! Every paired app's event stream continues after a gap: `seq` jumps one
 //! past the highest number given out (live or in the backup) and the first
@@ -184,6 +186,8 @@ pub async fn restore(
         state.gateway.streams.end_app(app);
     }
     state.events.wake();
+    // Files of copies the restored data no longer has go.
+    crate::data_export::wake();
     Ok(())
 }
 
@@ -298,6 +302,7 @@ fn finish(
         copy_rows(live, &tx, table, "1", &[])?;
     }
     keep_deletions(&tx, live)?;
+    keep_exports(&tx, live)?;
     keep_pairing(&tx, live)?;
     restart_events(&tx, live)?;
     revoke_ended(&tx, live, &live_sessions)?;
@@ -367,6 +372,24 @@ fn keep_tokens(copy: &Connection, live: &Connection) -> rusqlite::Result<()> {
          WHERE user_id NOT IN (SELECT id FROM users WHERE status = 'active')",
         [],
     )?;
+    Ok(())
+}
+
+/// The copies of the accounts' data are files outside the backup: the live
+/// copies stay, as they are, for the accounts active in the backup (after
+/// [`keep_deletions`]); the backup's own rows go, their files may be long
+/// gone and an old request is no longer wanted. The job `data_export`
+/// deletes the files of the rest.
+fn keep_exports(copy: &Connection, live: &Connection) -> rusqlite::Result<()> {
+    copy.execute("DELETE FROM data_exports", [])?;
+    let active: HashSet<String> = ids(copy, "SELECT id FROM users WHERE status = 'active'")?
+        .into_iter()
+        .collect();
+    for user in ids(live, "SELECT user_id FROM data_exports")? {
+        if active.contains(&user) {
+            copy_rows(live, copy, "data_exports", "user_id = ?1", &[&user])?;
+        }
+    }
     Ok(())
 }
 
@@ -551,7 +574,7 @@ fn revoke_ended(
 mod tests {
     use super::*;
     use crate::db::repo::{
-        access_tokens,
+        access_tokens, data_exports,
         events::{Page, page, tests::paired},
         users::{
             Role,
@@ -618,6 +641,35 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(left, [(both, Some(used.to_owned()))]);
+    }
+
+    /// The live copies of the accounts' data stay for accounts active in the
+    /// backup; the backup's own rows go.
+    #[test]
+    fn copies_of_account_data_are_the_live_ones() {
+        let (live, copy) = (conn(), conn());
+        let max = add(&live, "max@example.com", Role::User);
+        let eva = add(&live, "eva@example.com", Role::User);
+        let ida = add(&live, "ida@example.com", Role::User);
+        copy_rows(&live, &copy, "users", "1", &[]).unwrap();
+        // In the backup only: an old request of Ida's.
+        data_exports::request(&copy, &ida, data_exports::tests::B).unwrap();
+        // Live: Max's ready copy, Eva's request; the backup has Eva locked.
+        data_exports::request(&live, &max, data_exports::tests::A).unwrap();
+        data_exports::mark_ready(&live, &max, data_exports::tests::A, "max.zip", 7).unwrap();
+        data_exports::request(&live, &eva, "00000000000000000000000000000000").unwrap();
+        users::lock(&copy, &eva).unwrap();
+
+        keep_exports(&copy, &live).unwrap();
+        let left = data_exports::all(&copy).unwrap();
+        assert_eq!(
+            left,
+            HashMap::from([(data_exports::tests::A.to_owned(), true)])
+        );
+        assert_eq!(
+            data_exports::get(&copy, &max).unwrap(),
+            data_exports::get(&live, &max).unwrap()
+        );
     }
 
     /// An app in both states with the live secret; its stream jumps past the

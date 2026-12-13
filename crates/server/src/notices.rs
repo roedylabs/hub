@@ -16,6 +16,10 @@
 //! always on) in the same transaction; [`Outbox::send`] wakes the user's
 //! streams after the commit.
 //!
+//! The same way, [`export_ready`] says that a copy of the account's data is
+//! ready (`data_export`): a copy that someone else asked for must not go
+//! unnoticed either.
+//!
 //! Taken over from Roedy Mail (`crates/server/src/events/mod.rs`,
 //! `events/mail.rs` and `events/texts.rs`), without push and digests.
 
@@ -28,7 +32,10 @@ use crate::{
     api::sessions::short_ip,
     app::AppState,
     auth::{AuthUser, device::Device, session::Origin},
-    db::repo::users::{self, Profile},
+    db::repo::{
+        data_exports::Ready,
+        users::{self, Profile},
+    },
     geoip::Place,
     i18n::{t, tf},
     mailer::{
@@ -36,9 +43,9 @@ use crate::{
         delivery::{Delivery, Unavailable},
         format::Format,
         templates::{
-            Context, Place as MailPlace, SecurityLogin, SecurityMfaReset, SecurityPasskey,
-            SecurityPassword, SecurityRecoveryCodes, SecurityRecoveryUsed, SecurityTotpAdded,
-            SecurityTotpRemoved,
+            Context, ExportReady, Place as MailPlace, SecurityLogin, SecurityMfaReset,
+            SecurityPasskey, SecurityPassword, SecurityRecoveryCodes, SecurityRecoveryUsed,
+            SecurityTotpAdded, SecurityTotpRemoved,
         },
     },
     notifications::{self, HubTopic},
@@ -435,6 +442,46 @@ pub fn security_for(
     security(conn, outbox, (&profile).into(), event)
 }
 
+/// "A copy of your data is ready" to `user_id` in the transaction that marks
+/// the copy ready: to the bell (topic `security`, with a link to Account ›
+/// Profile) and by mail, both with the copy's expiry in the user's time zone.
+pub fn export_ready(
+    conn: &Connection,
+    outbox: &mut Outbox,
+    user_id: &str,
+    ready: &Ready,
+) -> anyhow::Result<()> {
+    let Some(profile) = users::credentials_by_id(conn, user_id)?.map(|c| c.user) else {
+        return Ok(());
+    };
+    let expires_at: Timestamp = ready.expires_at.parse()?;
+    let format = settings::format_of(conn, user_id)?;
+    bell(
+        conn,
+        user_id,
+        |lang| {
+            let until = format.clone().with_lang(lang).date(expires_at);
+            (
+                t(lang, "notification.export_ready.title").to_owned(),
+                tf(lang, "notification.export_ready.text", &[("date", &until)]),
+            )
+        },
+        "/settings/profile",
+    )?;
+    outbox.1.push(user_id.to_owned());
+    outbox.0.push(Pending {
+        to: profile.email,
+        name: profile.display_name,
+        format,
+        mail: Notice::ExportReady {
+            file: ready.file_name.clone(),
+            size: ready.size,
+            expires_at,
+        },
+    });
+    Ok(())
+}
+
 /// Content of a mail for an event.
 #[derive(Debug, Clone)]
 enum Notice {
@@ -482,6 +529,11 @@ enum Notice {
         by: String,
         at: Timestamp,
     },
+    ExportReady {
+        file: String,
+        size: u64,
+        expires_at: Timestamp,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -504,6 +556,7 @@ impl Pending {
             Notice::RecoveryUsed { .. } => "security_recovery_used",
             Notice::RecoveryCodes { .. } => "security_recovery_codes",
             Notice::MfaReset { .. } => "security_mfa_reset",
+            Notice::ExportReady { .. } => "export_ready",
         }
     }
 
@@ -610,6 +663,18 @@ impl Pending {
                 name,
                 by: Some(by),
                 at: *at,
+            }
+            .render(ctx),
+            Notice::ExportReady {
+                file,
+                size,
+                expires_at,
+            } => ExportReady {
+                to,
+                name,
+                file,
+                size: *size,
+                expires_at: *expires_at,
             }
             .render(ctx),
         }
@@ -829,6 +894,53 @@ mod tests {
             "“Pixel”, from Firefox on Linux, 198.51.x.x."
         );
         assert_eq!(outbox.1, vec![profile.id.clone(); 9]);
+    }
+
+    /// A ready copy of the account's data: at the bell in both languages with
+    /// the expiry in the user's time zone (Berlin by default) and date
+    /// format, and one mail.
+    #[test]
+    fn a_ready_copy_goes_to_the_bell_and_by_mail() {
+        let conn = conn();
+        let id = add(&conn, "max@example.com", Role::User);
+        let settings = settings::Settings {
+            date_format: Some(settings::DateFormat::De),
+            ..settings::Settings::default()
+        };
+        settings::save(&conn, &id, 0, &settings).unwrap();
+        let ready = Ready {
+            ready_at: "2026-12-13T23:30:00.000Z".into(),
+            expires_at: "2026-12-20T23:30:00.000Z".into(),
+            file_name: "roedy-hub-max-example.zip".into(),
+            size: 2_516_582,
+        };
+        let mut outbox = Outbox::default();
+        export_ready(&conn, &mut outbox, &id, &ready).unwrap();
+        assert_eq!(outbox.templates(), ["export_ready"]);
+        assert_eq!(outbox.1, std::slice::from_ref(&id));
+        let mail = &texts(&outbox)[0];
+        assert!(mail.contains("File: roedy-hub-max-example.zip"), "{mail}");
+        assert!(mail.contains("Size: 2.4 MB"), "{mail}");
+        assert!(
+            mail.contains("Available until: 21 December 2026 at 00:30"),
+            "{mail}"
+        );
+        assert!(
+            mail.contains("https://hub.example.com/settings/profile"),
+            "{mail}"
+        );
+
+        let bell = crate::db::repo::notifications::list(&conn, &id, None, 5).unwrap();
+        assert_eq!(bell.len(), 1);
+        assert_eq!(bell[0].topic, "security");
+        assert_eq!(bell[0].link.as_deref(), Some("/settings/profile"));
+        let title: serde_json::Value = serde_json::from_str(&bell[0].title).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(bell[0].body.as_deref().unwrap()).unwrap();
+        assert_eq!(title["en"], "A copy of your data is ready");
+        assert_eq!(title["de"], "Eine Kopie Ihrer Daten ist fertig");
+        assert_eq!(body["en"], "Available until 21 December 2026.");
+        assert_eq!(body["de"], "Verfügbar bis 21. Dezember 2026.");
     }
 
     /// Security notices reach the bell even when the user turned the topic
