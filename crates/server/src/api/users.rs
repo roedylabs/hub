@@ -10,8 +10,8 @@
 //! - `POST users/:id/password-link` (no body): a link with which the person
 //!   sets a new password – the one of "Forgot password" (`password_resets`:
 //!   60 minutes, once, in place of an earlier one; using it ends every
-//!   session of the account and leaves multi-factor authentication as it
-//!   is). Only for an active account that is not the own one: the own 422
+//!   session and access token and leaves multi-factor authentication as
+//!   it is). Only for an active account that is not the own one: the own 422
 //!   `own_account`, a locked one 409 `user_locked`, an invitation or an
 //!   unknown ID 404. With system mail the hub sends the link to the
 //!   account's address (mail `password_link`, naming the administrator) and
@@ -45,11 +45,11 @@
 //! The sole active administrator is never locked, demoted, reset or removed
 //! (409 `last_admin`; in bulk actions skipped) – with the rule for the own
 //! account this cannot happen today, the check guards the invariant in the
-//! same transaction anyway. Locking ends all sessions, discards open links
-//! from mails and the person's pending sign-in steps. "Reset second factor"
-//! removes authenticator apps, recovery codes and passkeys like `reset-admin`, without
-//! a new password and without ending the sessions, and sends the person the
-//! security notice `security_mfa_reset`.
+//! same transaction anyway. Locking ends all sessions and access tokens,
+//! discards open links from mails and the person's pending sign-in steps.
+//! "Reset second factor" removes authenticator apps, recovery codes and
+//! passkeys like `reset-admin`, without a new password and without ending the
+//! sessions, and sends the person the security notice `security_mfa_reset`.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/users.rs`) without the
 //! notifications for the administrators and the mail accounts.
@@ -82,7 +82,7 @@ use crate::{
     db::{
         self,
         repo::{
-            self, app_access,
+            self, access_tokens, app_access,
             apps::{self as app_repo, App, Status},
             audit_log,
             events::Reason,
@@ -229,16 +229,19 @@ fn change_role(
     Ok(true)
 }
 
-/// Locks: sessions end, open links from mails no longer work; `false` if the
-/// account was already locked or is the last administrator.
+/// Locks: sessions and access tokens end, open links from mails no longer
+/// work; `false` if the account was already locked or is the last
+/// administrator.
 fn lock_user(conn: &Connection, actor: &Actor<'_>, user: &Profile) -> anyhow::Result<bool> {
     if is_last_admin(conn, user)? || !users::lock(conn, &user.id)? {
         return Ok(false);
     }
     let ended = sessions::delete_for_user(conn, &user.id, None, Reason::Locked)?;
+    let tokens = access_tokens::delete_for_user(conn, &user.id)?;
     repo::discard_links(conn, &user.id)?;
     let mut details = names(user);
     details["sessions_ended"] = json!(ended);
+    details["tokens_ended"] = json!(tokens);
     audit_log::insert(conn, &actor.entry("users.lock", &user.id, details))?;
     Ok(true)
 }

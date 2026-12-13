@@ -129,6 +129,7 @@ mod tests {
         assert_eq!(
             table_names(&conn),
             [
+                "access_tokens",
                 "acme_accounts",
                 "app_access",
                 "app_settings",

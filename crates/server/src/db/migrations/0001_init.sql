@@ -167,6 +167,25 @@ CREATE TABLE passkeys (
 
 CREATE INDEX passkeys_user ON passkeys (user_id);
 
+-- Personal access tokens: a script sends `Authorization: Bearer rh_pat_…`
+-- and acts as the account within the tokens' reach (`auth::access_token`).
+-- Only the SHA-256 of the token is stored. An expired token is refused but
+-- stays listed for a while (`access_tokens::KEEP_EXPIRED`).
+CREATE TABLE access_tokens (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- Unique among the account's valid tokens (checked when creating one).
+    name         TEXT NOT NULL CHECK (name <> '' AND length(name) <= 64),
+    token_hash   BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- Fixed at creation (90 days); use does not extend it.
+    expires_at   TEXT NOT NULL,
+    -- Written at most once a minute, like `sessions.last_seen_at`.
+    last_used_at TEXT
+) STRICT;
+
+CREATE INDEX access_tokens_user ON access_tokens (user_id);
+
 -- Recovery codes: ten per user, each valid once. Only a hash is stored
 -- (`auth::recovery`).
 CREATE TABLE recovery_codes (

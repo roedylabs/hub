@@ -1,7 +1,8 @@
 //! Sign-in to the hub account: passwords, sessions, the second factor
-//! (authenticator apps, recovery codes), passkeys and the extractors for
-//! handlers.
+//! (authenticator apps, recovery codes), passkeys, personal access tokens
+//! and the extractors for handlers.
 
+pub mod access_token;
 pub mod challenge;
 pub mod device;
 pub mod email;

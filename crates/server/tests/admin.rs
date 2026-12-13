@@ -302,7 +302,8 @@ async fn locking_ends_sessions_and_pending_sign_ins() {
         [
             (
                 "users.lock".into(),
-                r#"{"email":"max@example.com","name":"Max Example","sessions_ended":1}"#.into()
+                r#"{"email":"max@example.com","name":"Max Example","sessions_ended":1,"tokens_ended":0}"#
+                    .into()
             ),
             (
                 "users.unlock".into(),

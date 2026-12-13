@@ -327,11 +327,11 @@ on all ports, closes the open streams and WebSockets to the apps and gives open 
 
 **Lost administrator access:** `roedy-hub reset-admin` restores an administrator's access – for example when the only
 administrator lost both password and authenticator app. It sets a new random password and prints it, removes the
-authenticator apps, recovery codes and passkeys, signs out every device, discards open links from mails and unlocks the
-account; the audit log records it. With several administrators, choose one with `--user <email address>`.
-`--link` prints a link to set a new password (valid for an hour, needs `ROEDY_PUBLIC_URL`) instead of a password, so the
-operator never learns it; the old password stops working right away. Run it next to the server with the same
-`ROEDY_DATA_DIR`, for example in its container.
+authenticator apps, recovery codes and passkeys, signs out every device, revokes the access tokens, discards open links
+from mails and unlocks the account; the audit log records it. With several administrators, choose one with
+`--user <email address>`. `--link` prints a link to set a new password (valid for an hour, needs `ROEDY_PUBLIC_URL`)
+instead of a password, so the operator never learns it; the old password stops working right away. Run it next to the
+server with the same `ROEDY_DATA_DIR`, for example in its container.
 
 **Multi-factor authentication:** administrators must use an authenticator app unless Administration › Security says
 otherwise (nobody, administrators, everyone). An account the rule covers that has no app sets one up at its next
@@ -339,9 +339,24 @@ sign-in, before it gets a session – also an administrator after `reset-admin` 
 invitation the rule covers sets one up when it is accepted. A passkey does not replace the app. A change applies at
 once, signs nobody out and is recorded in the audit log.
 
-**Cleanup:** the server deletes expired sessions and links from mails every hour, audit log entries older than the
-retention chosen under Administration › Audit log (30, 90 or 365 days, default 90), events for the apps older
-than 30 days ([Events](#events)) and notifications older than 90 days (at most the newest 200 per user) once a day.
+**Access tokens:** under Account › Security everyone can create personal access tokens for scripts and programs that
+use the hub's API (at most 20 valid ones per account, each with a name of its own). Creating one asks for the current
+password and, with an authenticator app, a code; the token (`rh_pat_` and 43 letters and digits) is shown once, the
+database keeps only its SHA-256. A request with `Authorization: Bearer rh_pat_…` acts as the account – the session
+cookie does not count then, and no `X-Requested-With` is needed – but reaches only the hub's own API: its own account
+read-only, its settings, avatar and notifications, the home page's data and, for administrators, the administration.
+Signing in and out, the steps of invitations and "Forgot password", the password, authenticator apps, recovery codes,
+passkeys, signed-in devices, the tokens themselves, changing name or address, deleting the account, `GET session` and
+push answer `403 token_not_allowed`, as does any path outside this list. The apps behind the gateway never see a token.
+A token expires 90 days after it was created (`401`; it stays listed as expired for 30 days); revoking it, locking or
+removing the account, a password reset ("Forgot password", a password link, `reset-admin`) end it at once – changing
+the password in a session does not. Creating and revoking are in the audit log and the account's own log; the list
+shows when a token was last used (to the minute).
+
+**Cleanup:** the server deletes expired sessions, links from mails and access tokens that expired more than 30 days
+ago every hour, audit log entries older than the retention chosen under Administration › Audit log (30, 90 or 365
+days, default 90), events for the apps older than 30 days ([Events](#events)) and notifications older than 90 days (at
+most the newest 200 per user) once a day.
 
 ## TLS
 
@@ -465,7 +480,7 @@ directory `0700`, files `0600`:
 
 | Path | Content |
 |---|---|
-| `roedy.sqlite3` | Database: users, sessions, settings, branding, paired apps (secrets as SHA-256), access per app, events for the apps, audit log, the signing keys of the identities (encrypted), with built-in TLS the ACME account and the certificate (keys encrypted) |
+| `roedy.sqlite3` | Database: users, sessions, access tokens (as SHA-256), settings, branding, paired apps (secrets as SHA-256), access per app, events for the apps, audit log, the signing keys of the identities (encrypted), with built-in TLS the ACME account and the certificate (keys encrypted) |
 | `roedy.sqlite3-wal`, `roedy.sqlite3-shm` | Part of the database while it is open (WAL mode). Never delete or copy them individually while the hub is running. |
 | `secret.key` | [Instance key](#instance-key), only without `ROEDY_SECRET_KEY` and `ROEDY_SECRET_KEY_FILE` |
 | `backups/` | The hub's [backups](#backup-and-restore) (`roedy-hub-<time>-<auto\|manual>-<id>.tar.gz`), directory `0700`, files `0600` |
@@ -525,7 +540,8 @@ then nothing changes. Afterwards:
 
 - The hub's data is the backup's: users, settings, apps, access and the rest. Everyone is signed out except the
   administrator who restored, if their account is active in the backup; links from mails (password reset, email
-  change) end, invitations and pairing codes stay only if they still exist.
+  change) end, invitations, pairing codes and access tokens stay only if they still exist (a token as it is now,
+  so one revoked since the backup stays revoked, and one created since is gone).
 - Kept from the running installation: the audit log (with the restore as its newest entry), maintenance mode and the
   backup schedule, the signing keys and the TLS account and certificate and the pairing of apps that exist in both
   (the running app has the newer secret). A user deleted since the backup stays deleted, and a user created since then counts as deleted for
@@ -541,9 +557,9 @@ Check the restored data, then turn maintenance mode off.
 
 **Restore with the hub stopped** – for a new host, or when the hub does not start: a downloaded backup is also an
 archive [`deploy/restore.sh`](../deploy/restore.sh) restores (it ignores `manifest.json` and keeps `/data/backups`).
-This path checks only the database's integrity, not the HMAC, and resets nothing: sessions and links from mails of
-that time are valid again, and the apps keep their event position (see below). Prefer the restore in the app
-whenever the hub runs.
+This path checks only the database's integrity, not the HMAC, and resets nothing: sessions, access tokens and links
+from mails of that time are valid again, and the apps keep their event position (see below). Prefer the restore in the
+app whenever the hub runs.
 
 Without the hub's backups, back up the data volume with the hub stopped for a few seconds; the hub's address does not
 answer meanwhile. Without `secret.key`, which you keep separately, and without the backups directory:
@@ -591,8 +607,8 @@ the lock with `rmdir .roedy-restore.lock` and run `--recover`. Never remove it w
 
 On a new host start with the same key (`ROEDY_SECRET_KEY` in `.env`, or `secret.key` restored into the volume). If
 the archive is older than the program version, the start applies the missing migrations. Everything since the backup
-is lost: sessions and links from mails of that time are valid again, and apps paired since then must be paired
-again. Unlike the restore in the app, the script cannot see the live state: the apps have processed events the
+is lost: sessions, access tokens and links from mails of that time are valid again, and apps paired since then must be
+paired again. Unlike the restore in the app, the script cannot see the live state: the apps have processed events the
 restored hub will number anew; an app acknowledges a number it has already processed without acting on it
 ([app contract › Delivery](app-contract.md#101-delivery)), so it misses the changes behind them until the hub's
 numbering has passed its position. Prefer the restore in the app whenever the hub runs; after this script, nothing

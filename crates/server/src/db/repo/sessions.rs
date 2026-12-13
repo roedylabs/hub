@@ -13,6 +13,7 @@ use crate::{
     db::{
         self,
         repo::{
+            access_tokens,
             events::{self, Reason},
             users::Role,
         },
@@ -266,6 +267,13 @@ pub fn is_valid(conn: &Connection, user_id: &str, session_id: &str) -> rusqlite:
         (session_id, user_id),
         |row| row.get(0),
     )
+}
+
+/// Like [`is_valid`] for whatever a request came with: its session, or the
+/// access token whose ID `AuthUser::session_id` holds for a request with
+/// one (`auth::access_token`). For changes within a token's reach.
+pub fn holds(conn: &Connection, user_id: &str, id: &str) -> rusqlite::Result<bool> {
+    Ok(is_valid(conn, user_id, id)? || access_tokens::is_valid(conn, user_id, id)?)
 }
 
 /// The sessions among `ids` that still open the apps: not expired, their

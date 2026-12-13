@@ -14,7 +14,8 @@
 //!   (`settings.change` with the changed fields as `keys`); changes from the
 //!   same browser within [`MERGE_MINUTES`] of the first merge into its entry,
 //!   so the user's own log shows "Accent colour changed" once, not for every
-//!   click.
+//!   click. A change made with an access token has no browser and is always
+//!   an entry of its own.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/settings.rs`) without
 //! the default mail account and "clear local data".
@@ -95,7 +96,7 @@ async fn put_settings(
     let outcome = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Revoked meanwhile (e.g. "Sign out all others" on another device).
-        if !sessions::is_valid(&tx, &user.id, &user.session_id)? {
+        if !sessions::holds(&tx, &user.id, &user.session_id)? {
             return Ok(Outcome::SessionEnded);
         }
         let current = settings::load(&tx, &user.id)?;

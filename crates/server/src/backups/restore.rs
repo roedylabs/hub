@@ -11,11 +11,12 @@
 //!
 //! What a restore resets is the data people and administrators made: users,
 //! their settings and factors, access, invitations, apps and their order,
-//! organization, branding, banner and notifications. What keeps the
-//! installation running is taken from the live state instead ([`finish`]):
-//! the audit log (the history, including the restore itself), the signing
-//! keys (the apps hold them), TLS account and certificate, the pairing of
-//! apps that exist in both (the running app has the newer secret),
+//! organization, branding, banner and notifications. Access tokens stay only
+//! if they still exist, as they are now: a revoked one must not work again.
+//! What keeps the installation running is taken from the live state instead
+//! ([`finish`]): the audit log (the history, including the restore itself),
+//! the signing keys (the apps hold them), TLS account and certificate, the
+//! pairing of apps that exist in both (the running app has the newer secret),
 //! maintenance mode and the backup schedule. Deletions stay final (contract
 //! § 10.3): a user deleted since the backup is deleted again, and a user
 //! created since then counts as deleted.
@@ -99,7 +100,9 @@ impl Error for Refused {}
 /// What the restore ended in the live state, for the in-memory state after
 /// the copy.
 struct Ended {
-    /// Every session of the live state; all but the administrator's are gone.
+    /// Every session and access token of the live state: all sessions but
+    /// the administrator's are gone, and the streams of the tokens close
+    /// (those that stay open them again).
     sessions: Vec<String>,
     /// Every app of the live state: their streams close.
     apps: Vec<String>,
@@ -145,7 +148,10 @@ pub async fn restore(
             Refused::Maintenance
         );
         let ended = Ended {
-            sessions: ids(live, "SELECT id FROM sessions")?,
+            sessions: ids(
+                live,
+                "SELECT id FROM sessions UNION ALL SELECT id FROM access_tokens",
+            )?,
             apps: ids(live, "SELECT id FROM apps")?,
         };
         finish(&mut copy, live, &admin.session_id, entry)?;
@@ -229,11 +235,11 @@ const LIVE_TABLES: [&str; 5] = [
     "removed_app_seqs",
 ];
 
-/// Prepares the working copy (see the module): sessions, links from mails,
-/// invitations, settings and tables of the live state, deletions, the
-/// pairing of the apps and the event streams; then the
-/// audit entry `entry`. If the backup does not know the acting person, the
-/// audit log keeps their name.
+/// Prepares the working copy (see the module): sessions, access tokens,
+/// links from mails, invitations, settings and tables of the live state,
+/// deletions, the pairing of the apps and the event streams; then the audit
+/// entry `entry`. If the backup does not know the acting person, the audit
+/// log keeps their name.
 fn finish(
     copy: &mut Connection,
     live: &Connection,
@@ -263,6 +269,7 @@ fn finish(
     {
         copy_rows(live, &tx, "sessions", "id = ?1", &[&keep_session])?;
     }
+    keep_tokens(&tx, live)?;
     // Links from mails all end; invitations only stay if they still exist,
     // with their current role and expiry – otherwise revoked or accepted
     // ones would be valid again. Likewise pairing codes.
@@ -339,6 +346,28 @@ fn copy_rows(
         copied += insert.execute(params_from_iter(values))?;
     }
     Ok(copied)
+}
+
+/// Access tokens stay only if they exist in the live state, as they are
+/// there (expiry, last use): one revoked or ended since the backup would
+/// otherwise work again, and one created since is not in the backup. Tokens
+/// of an account the backup has locked end, as with locking.
+fn keep_tokens(copy: &Connection, live: &Connection) -> rusqlite::Result<()> {
+    let known: HashSet<String> = ids(copy, "SELECT id FROM access_tokens")?
+        .into_iter()
+        .collect();
+    copy.execute("DELETE FROM access_tokens", [])?;
+    for id in ids(live, "SELECT id FROM access_tokens")? {
+        if known.contains(&id) {
+            copy_rows(live, copy, "access_tokens", "id = ?1", &[&id])?;
+        }
+    }
+    copy.execute(
+        "DELETE FROM access_tokens \
+         WHERE user_id NOT IN (SELECT id FROM users WHERE status = 'active')",
+        [],
+    )?;
+    Ok(())
 }
 
 /// Invitations stay only if they exist in the live state, with its role and
@@ -522,6 +551,7 @@ fn revoke_ended(
 mod tests {
     use super::*;
     use crate::db::repo::{
+        access_tokens,
         events::{Page, page, tests::paired},
         users::{
             Role,
@@ -553,6 +583,41 @@ mod tests {
             count(&to, "SELECT count(*) FROM app_settings WHERE key = 'a'"),
             0
         );
+    }
+
+    /// A token stays only if it exists in both states, as it is live; the
+    /// tokens of an account the backup has locked end.
+    #[test]
+    fn tokens_stay_only_while_they_exist() {
+        let (live, copy) = (conn(), conn());
+        let max = add(&live, "max@example.com", Role::User);
+        let eva = add(&live, "eva@example.com", Role::User);
+        copy_rows(&live, &copy, "users", "1", &[]).unwrap();
+        let both = access_tokens::insert(&copy, &max, "Both", &[1; 32]).unwrap();
+        // Revoked since the backup: only in the copy.
+        access_tokens::insert(&copy, &max, "Revoked", &[2; 32]).unwrap();
+        let locked = access_tokens::insert(&copy, &eva, "Locked", &[3; 32]).unwrap();
+        for id in [&both, &locked] {
+            copy_rows(&copy, &live, "access_tokens", "id = ?1", &[id]).unwrap();
+        }
+        access_tokens::insert(&live, &max, "New", &[4; 32]).unwrap();
+        let used = "2026-12-01T10:00:00.000Z";
+        live.execute(
+            "UPDATE access_tokens SET last_used_at = ?2 WHERE id = ?1",
+            (&both, used),
+        )
+        .unwrap();
+        users::lock(&copy, &eva).unwrap();
+
+        keep_tokens(&copy, &live).unwrap();
+        let left: Vec<(String, Option<String>)> = copy
+            .prepare("SELECT id, last_used_at FROM access_tokens")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(left, [(both, Some(used.to_owned()))]);
     }
 
     /// An app in both states with the live secret; its stream jumps past the
