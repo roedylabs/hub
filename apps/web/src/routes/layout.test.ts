@@ -389,16 +389,65 @@ describe('root layout', () => {
     expect(await guest.view.findByText('Page content')).toBeInTheDocument();
   });
 
-  it('shows "No connection" with "Try again" when the hub does not answer', async () => {
+  it('shows the offline page when the hub does not answer, and opens the page once it does, trying by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     page.url = new URL('http://localhost/');
-    mockApi({});
+    const offline = () => Promise.reject(new TypeError('Failed to fetch'));
+    mockApi({
+      'GET public/config': [offline, offline, { body: CONFIG }],
+      'GET session': [{ body: SESSION }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark', accent: null } } }],
+    });
     const view = render(Layout, { children: content });
     expect(await view.findByRole('heading', { level: 1, name: 'No connection' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    // The hub's brand, and the notice bar above the card.
+    // "Try now" with the countdown, the hub's brand, and the notice bar above the card.
+    expect(view.getByRole('button', { name: 'Try now' })).toHaveFocus();
+    expect(view.getByText('Trying again in 5 seconds')).toBeInTheDocument();
     expect(within(view.getByRole('main')).getByText('Roedy Hub')).toHaveClass('name');
     expect(view.queryByText('Page content')).toBeNull();
     expect(view.container.querySelector('roedy-notice-bar')).not.toBeNull();
+    // The attempt after 5 s gets no answer either, the one 10 s later loads the session and the settings.
+    await vi.advanceTimersByTimeAsync(5000 + 1200);
+    expect(view.getByText('Trying again in 10 seconds')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    await vi.waitFor(() => expect(prefs.values.mode).toBe('dark'));
+    vi.useRealTimers();
+  });
+
+  it('tries at once on "Try now" and when the browser is back online', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    page.url = new URL('http://localhost/');
+    const offline = () => Promise.reject(new TypeError('Failed to fetch'));
+    const { calls } = mockApi({
+      'GET public/config': [offline, offline, { body: CONFIG }],
+      'GET session': [{ body: SESSION }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: null, accent: null } } }],
+    });
+    const view = render(Layout, { children: content });
+    await fireEvent.click(await view.findByRole('button', { name: 'Try now' }));
+    expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1200);
+    // No answer: the screen reader hears when the next attempt comes.
+    expect(view.getByRole('status')).toHaveTextContent('Trying again in 10 seconds');
+    window.dispatchEvent(new Event('online'));
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it('shows "Something went wrong" when the hub answers an attempt with an error', async () => {
+    page.url = new URL('http://localhost/');
+    mockApi({
+      'GET public/config': [
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        { status: 500, body: { error: 'internal' } },
+      ],
+    });
+    const view = render(Layout, { children: content });
+    await fireEvent.click(await view.findByRole('button', { name: 'Try now' }));
+    expect(await view.findByRole('heading', { level: 1, name: 'Something went wrong' })).toHaveFocus();
+    expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(view.queryByText(/Trying again in/)).toBeNull();
   });
 
   it('loads the account’s settings after a successful "Try again" too', async () => {

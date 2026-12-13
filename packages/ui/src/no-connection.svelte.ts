@@ -24,7 +24,10 @@ export function netWait(n: number): number {
 }
 
 export interface ReconnectHooks {
-  /** `true` once the server answers (any status), `false` without an answer; `signal` ends at `NET_PROBE_MS`. */
+  /**
+   * `true` once the server answers (any status), `false` without an answer; `signal` ends at `NET_PROBE_MS` and when
+   * the message closes.
+   */
   probe: (signal: AbortSignal) => Promise<boolean>;
   /** An attempt via "Try now" got no answer: shake the message. */
   stayed?: () => void;
@@ -42,6 +45,8 @@ export class Reconnect {
   /** Clock for the countdown, updated every 250 ms while waiting. */
   now = $state(Date.now());
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** The running attempt's probe: ends when it hangs (`NET_PROBE_MS`) or the message closes. */
+  private request: AbortController | undefined;
   /** Counts openings and closings: an attempt of an earlier opening, still running, changes nothing afterwards. */
   private generation = 0;
   private readonly hooks: ReconnectHooks;
@@ -75,6 +80,7 @@ export class Reconnect {
     const started = Date.now();
     let answered: boolean;
     const ctrl = new AbortController();
+    this.request = ctrl;
     let limit: ReturnType<typeof setTimeout> | undefined;
     try {
       answered = await Promise.race([
@@ -90,6 +96,7 @@ export class Reconnect {
       answered = false;
     } finally {
       clearTimeout(limit);
+      if (this.request === ctrl) this.request = undefined;
     }
     if (!current()) return;
     if (answered) {
@@ -108,6 +115,9 @@ export class Reconnect {
 
   close(): void {
     this.generation++;
+    // A probe still running for the closed message ends: its answer would change nothing.
+    this.request?.abort();
+    this.request = undefined;
     clearInterval(this.timer);
     this.timer = undefined;
     this.open = false;

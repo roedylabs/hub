@@ -463,7 +463,7 @@ const SCENARIOS = [
   ...passwordReset(),
   ...invitation(),
   ...errorPages(),
-  { id: 'offline', path: '/', opts: { offline: true } },
+  ...offline(),
   // The home page, account and administration: one module per page in `scenarios/`, each a function of the
   // shared helpers.
   ...(await pageScenarios()),
@@ -604,6 +604,36 @@ function errorPages() {
     ...(busy ? { prepare: retrying('Erneut versuchen', s.path) } : {}),
   }));
   return [...english, ...german];
+}
+
+/**
+ * The offline page (the hub does not answer as the app starts), in English and in German: waiting for the next
+ * attempt, with the focus and its ring on "Try now", and checking – an attempt of "Try now" that the hub leaves
+ * without an answer until it gives up (10 s). Waiting, the page's time stands still once the page is there, so that
+ * no attempt starts during the checks; the timers keep running, as axe-core waits on them. Checking, the focus check
+ * after the screenshot finds an attempt that gave up meanwhile ("Try now" in place of "Checking the connection …").
+ */
+function offline() {
+  const still = async (page) => page.clock.setFixedTime(await page.evaluate(() => Date.now()));
+  const checking = (label) => async (page) => {
+    await page.route('**/api/v1/**', () => {});
+    await button(page, label);
+    await page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor();
+  };
+  const opts = { offline: true };
+  return [
+    { id: 'offline', path: '/', opts, clock: true, prepare: still, focus: 'Try now' },
+    { id: 'offline, checking', path: '/', opts, prepare: checking('Try now'), focus: 'Checking the connection …' },
+    { id: 'offline (German)', path: '/', opts, locale: 'de-DE', clock: true, prepare: still, focus: 'Jetzt versuchen' },
+    {
+      id: 'offline, checking (German)',
+      path: '/',
+      opts,
+      locale: 'de-DE',
+      prepare: checking('Jetzt versuchen'),
+      focus: 'Verbindung wird geprüft …',
+    },
+  ];
 }
 
 /** Scenarios of `scenarios/*.mjs` (sorted by file name); each module's default export returns a list. */
@@ -1021,6 +1051,20 @@ async function check(browser, scenario, view, theme) {
     }
     const name = `${scenario.id.replaceAll(/[^a-z0-9]+/gi, '-')}-${view}-${theme}.png`;
     if (shots) await page.screenshot({ path: path.join(PHOTOS, name), fullPage: true });
+    // The control with the focus once the state is there, where the scenario names it (`focus`), with a visible ring;
+    // after the screenshot, so that a state that changed during the checks or the capture is reported.
+    if (scenario.focus) {
+      const focused = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return null;
+        const style = getComputedStyle(el);
+        const ring = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+        return { text: el.textContent.trim(), ring: ring && el.matches(':focus-visible') };
+      });
+      if (focused?.text !== scenario.focus)
+        problems.push(`the focus on "${focused?.text ?? 'nothing'}", not on "${scenario.focus}"`);
+      else if (!focused.ring) problems.push(`"${scenario.focus}" has the focus without a visible ring`);
+    }
     return { id: scenario.id, view, theme, title, violations, problems, errors };
   } catch (error) {
     return {

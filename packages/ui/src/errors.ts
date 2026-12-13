@@ -65,7 +65,8 @@ const t = texts({
     limit: ({ wait }: { wait: string }) => `Too many requests. Try again in ${wait}.`,
     offline: 'No connection. Please try again.',
     offline_kicker: 'Offline',
-    offline_text: 'Check your internet connection and try again.',
+    offline_text: ({ app }: { app: string }) =>
+      `Check your internet connection. ${app} opens as soon as you’re back online.`,
     offline_title: 'No connection',
   },
   de: {
@@ -113,13 +114,15 @@ const t = texts({
     limit: ({ wait }) => `Zu viele Anfragen. Versuchen Sie es in ${wait} erneut.`,
     offline: 'Keine Verbindung. Bitte versuchen Sie es erneut.',
     offline_kicker: 'Offline',
-    offline_text: 'Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.',
+    offline_text: ({ app }) =>
+      `Prüfen Sie Ihre Internetverbindung. ${app} öffnet sich, sobald die Verbindung wieder steht.`,
     offline_title: 'Keine Verbindung',
   },
 });
 
 /** One error page of `ERRS`. */
 export interface ErrorPage {
+  /** The tile's icon; the offline page draws its scene instead, with this icon in the line's gap while it waits. */
   icon: IconName;
   /** The tile: rose (`bad`) for what went wrong, the accent (`acc`) for what is on purpose. */
   tone: 'bad' | 'acc';
@@ -127,8 +130,9 @@ export interface ErrorPage {
   float?: boolean;
   kicker: () => string;
   title: () => string;
-  text: () => string;
-  /** Offer "Try again" (reloads the page). */
+  /** `app`: the name the page shows in its brand (the offline page says that it opens once back online). */
+  text: (app: string) => string;
+  /** Offer "Try again" (reloads the page); the offline page offers "Try now" and tries by itself. */
   retry: boolean;
 }
 
@@ -205,11 +209,11 @@ export const ERRS = {
     retry: true,
   },
   offline: {
-    icon: 'ti-wifi-off',
+    icon: 'ti-plug-connected-x',
     tone: 'bad',
     kicker: t.offline_kicker,
     title: t.offline_title,
-    text: t.offline_text,
+    text: (app: string) => t.offline_text({ app }),
     retry: true,
   },
 } as const satisfies Record<string, ErrorPage>;

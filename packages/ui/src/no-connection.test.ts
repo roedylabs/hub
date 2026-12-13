@@ -125,4 +125,26 @@ describe('Reconnect', () => {
     expect(net.open).toBe(false);
     expect(answered).toHaveBeenCalledOnce();
   });
+
+  it('ends a running probe when the message closes, and leaves one that answered alone', async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const answers = [new Promise<boolean>(() => {}), Promise.resolve(true)];
+    const net = new Reconnect({
+      probe: (signal) => {
+        signals.push(signal);
+        return answers.shift()!;
+      },
+    });
+    net.show();
+    void net.attempt(true);
+    expect(signals[0]?.aborted).toBe(false);
+    net.close();
+    expect(signals[0]?.aborted).toBe(true);
+    // Opened again, the attempt gets an answer: the message closes, the probe's signal stays as it was.
+    net.show();
+    await net.attempt();
+    expect(net.open).toBe(false);
+    expect(signals[1]?.aborted).toBe(false);
+  });
 });

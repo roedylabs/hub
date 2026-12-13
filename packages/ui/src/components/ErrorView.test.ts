@@ -53,7 +53,7 @@ interface State {
   retry?: boolean;
 }
 
-/** The states of the boards `fehler-nicht-gefunden` and `fehler-gateway` and the offline state, in English and German. */
+/** The states of the boards `fehler-nicht-gefunden` and `fehler-gateway`, in English and German (offline: its own file). */
 const STATES: State[] = [
   {
     code: '404',
@@ -141,16 +141,6 @@ const STATES: State[] = [
     text: [
       'The app didn’t answer in time. Try again.',
       'Die App hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.',
-    ],
-    retry: true,
-  },
-  {
-    code: 'offline',
-    kicker: ['Offline', 'Offline'],
-    title: ['No connection', 'Keine Verbindung'],
-    text: [
-      'Check your internet connection and try again.',
-      'Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.',
     ],
     retry: true,
   },
