@@ -151,6 +151,7 @@ const WORDS: Record<(typeof TIME_FORMATS)[number] | (typeof WEEK_STARTS)[number]
   '12h': m.region_time_12,
   monday: m.region_week_monday,
   sunday: m.region_week_sunday,
+  saturday: m.region_week_saturday,
 };
 
 /** Example number of the number formats ("12.345,67"). */

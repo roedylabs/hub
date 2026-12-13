@@ -512,6 +512,41 @@ async fn shared_settings_with_region_and_formats() {
 }
 
 #[tokio::test]
+async fn the_week_may_start_on_saturday() {
+    let env = env().await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
+    let put = |settings: Value| {
+        env.as_user(
+            &token,
+            Method::PUT,
+            "/settings",
+            Some(json!({ "version": 0, "settings": settings })),
+        )
+    };
+    // No other day: the version stays 0.
+    for day in [json!("friday"), json!("Saturday"), json!(6)] {
+        let reply = put(json!({ "week_start": day })).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{day}");
+        assert_eq!(
+            reply.json()["fields"],
+            json!({ "settings.week_start": { "code": "invalid" } })
+        );
+    }
+
+    let reply = put(json!({ "region": "US", "week_start": "saturday" })).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = env.as_user(&token, Method::GET, "/settings", None).await;
+    assert_eq!(reply.json()["settings"]["week_start"], "saturday");
+    // The apps get it in `prefs`, instead of the region's Sunday.
+    let session = env
+        .as_user(&token, Method::GET, "/session", None)
+        .await
+        .json();
+    assert_eq!(session["prefs"]["week_start"], "saturday");
+}
+
+#[tokio::test]
 async fn directory_of_active_users() {
     let env = env().await;
     env.add_user("max@example.com", Role::User).await;

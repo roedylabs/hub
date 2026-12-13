@@ -167,7 +167,7 @@ pub struct UserPrefs {
     pub date_format: String,
     /// `24h` or `12h`.
     pub time_format: String,
-    /// `monday` or `sunday`.
+    /// `monday`, `sunday` or `saturday`.
     pub week_start: String,
     /// `1.234,56`, `1,234.56`, `1\u{a0}234,56` or `1\u{2019}234.56`.
     pub number_format: String,
@@ -244,6 +244,20 @@ mod tests {
             assert!(is_reserved_slug(slug) && !is_valid_slug(slug), "{slug}");
         }
         assert!(!is_reserved_slug("mail") && !is_reserved_slug("logins"));
+    }
+
+    /// `week_start` stays a string: `saturday` and a value a later hub may
+    /// add (contract § 14) arrive as sent.
+    #[test]
+    fn user_prefs_keep_the_week_start_as_sent() {
+        for day in ["saturday", "a-later-value"] {
+            let prefs: UserPrefs = serde_json::from_value(serde_json::json!({
+                "time_zone": "Europe/Berlin", "region": null, "date_format": "iso",
+                "time_format": "24h", "week_start": day, "number_format": "1,234.56",
+            }))
+            .unwrap();
+            assert_eq!(prefs.week_start, day);
+        }
     }
 
     #[test]
