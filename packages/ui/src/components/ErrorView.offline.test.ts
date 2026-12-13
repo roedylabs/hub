@@ -1,5 +1,5 @@
 // The offline page of `ErrorView`: the server does not answer as the app starts, and the page tries again by itself.
-import { fireEvent, render, within, type RenderResult } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NET_CHECK_MS } from '../no-connection.svelte.ts';
@@ -40,13 +40,18 @@ function phone(on: boolean) {
 }
 
 /** The offline page; by default no attempt gets an answer. */
-function offline(retry: (signal?: AbortSignal) => unknown = () => Promise.resolve(false), support?: string) {
-  return render(ErrorView, { code: 'offline', appName: 'Roedy Hub', retry, support }) as RenderResult<never>;
+function offline(
+  retry: (signal?: AbortSignal) => unknown = () => Promise.resolve(false),
+  support: string | null = null,
+) {
+  return render(ErrorView, { code: 'offline', appName: 'Roedy Hub', retry, support });
 }
 
-const status = (view: RenderResult<never>) => view.container.querySelector('.status-line')!.textContent.trim();
-const bar = (view: RenderResult<never>) => view.container.querySelector<HTMLElement>('.track-fill')!;
-const tryNow = (view: RenderResult<never>) => view.getByRole('button', { name: 'Try now' });
+type View = ReturnType<typeof offline>;
+
+const status = (view: View) => view.container.querySelector('.status-line')!.textContent.trim();
+const bar = (view: View) => view.container.querySelector<HTMLElement>('.track-fill')!;
+const tryNow = (view: View) => view.getByRole('button', { name: 'Try now' });
 
 /** `Element.animate`, which jsdom lacks: the card's shake. */
 function stubAnimate() {
@@ -267,7 +272,7 @@ describe('the offline page’s attempts', () => {
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetch);
-    const view = render(ErrorView, { code: 'offline', appName: 'Roedy Hub' }) as RenderResult<never>;
+    const view = render(ErrorView, { code: 'offline', appName: 'Roedy Hub' });
     await vi.advanceTimersByTimeAsync(5000 + NET_CHECK_MS);
     expect(fetch).toHaveBeenCalledWith(
       window.location.href,
