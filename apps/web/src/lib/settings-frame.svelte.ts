@@ -165,6 +165,7 @@ export function settingsGroups(input: {
   const current = input.list ? null : pageOf(input.path);
   return panelGroups(section).map((g) => ({
     ...(g.label ? { label: g.label } : {}),
+    ...(g.tight ? { tight: true } : {}),
     rows: g.pages.map((p): SettingsNavRow => {
       const badge = input.badges?.[p.id];
       return {

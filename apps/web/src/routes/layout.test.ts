@@ -355,35 +355,39 @@ describe('shell of settings and administration (desktop)', () => {
     await vi.waitFor(() => expect(document.title).toBe('Users · Administration · Example Org'));
   });
 
-  it('shows the administration in the settings’ frame: two groups, the first without a label, "Back to home"', async () => {
-    const { view } = await shellAt('/admin/organization');
+  it('shows the administration in the settings’ frame: the canvas’s groups, "Back to home"', async () => {
+    const { view } = await shellAt('/admin/email');
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(
       within(side)
         .getAllByRole('link')
         .map((a) => a.textContent.trim()),
-    ).toEqual([
-      'Users',
-      'Apps',
-      'Organization',
-      'Branding',
-      'Security',
-      'Email',
-      'Maintenance',
-      'Updates',
-      'Banner',
-      'Audit log',
-      'Back to home',
-    ]);
-    // "System" is the only label: the first group follows the title directly.
-    expect(within(side).getByText('System')).toBeInTheDocument();
-    expect(side.querySelectorAll('.glabel')).toHaveLength(1);
+    ).toEqual(['Users', 'Apps', 'Security', 'Email', 'Maintenance', 'Updates', 'Banner', 'Audit log', 'Back to home']);
+    // "Directory" with Users and Apps, close under the top, then "System" with the rest.
+    const labels = [...side.querySelectorAll('.glabel')];
+    expect(labels.map((label) => label.textContent.trim())).toEqual(['Directory', 'System']);
+    expect(labels[0]).toHaveClass('tight');
+    expect(labels[0]!.nextElementSibling?.textContent).toMatch(/^\s*Users.*Apps/s);
     await fireEvent.click(within(side).getByRole('link', { name: 'Audit log' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/audit-log');
     await fireEvent.click(within(side).getByRole('link', { name: 'Back to home' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
     // A page that still draws its own heading keeps its column inside the frame.
     expect(view.getByRole('main').querySelector('.content.panel h1')).toHaveTextContent('Page heading');
+  });
+
+  it('names the administration’s groups in German as the canvas does', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light', accent: null } } }],
+    });
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('de'));
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    await vi.waitFor(() =>
+      expect(Array.from(side.querySelectorAll('.glabel'), (label) => label.textContent.trim())).toEqual([
+        'Verzeichnis',
+        'System',
+      ]),
+    );
   });
 
   it('counts the updates available as a badge next to "Updates"', async () => {
@@ -431,7 +435,7 @@ describe('shell of settings and administration (desktop)', () => {
   });
 
   it('names the administration in the header, and keeps the hub’s brand on "Access denied"', async () => {
-    const admin = await shellAt('/admin/organization');
+    const admin = await shellAt('/admin/email');
     const plate = within(admin.view.getByRole('banner')).getByRole('link', { name: 'Roedy Admin' });
     expect(plate).toHaveAttribute('href', '/admin/users');
     await fireEvent.click(plate);
@@ -822,11 +826,13 @@ describe('shell of settings and administration (mobile)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(main.querySelector('.acct')).toBeNull();
     expect(within(main).queryByRole('link', { name: /Alex Example/ })).toBeNull();
-    expect(within(main).getAllByRole('link')).toHaveLength(10);
+    expect(within(main).getAllByRole('link')).toHaveLength(8);
+    // The canvas's groups: "Directory" with Users and Apps, then "System".
+    expect(Array.from(main.querySelectorAll('.glabel'), (label) => label.textContent.trim())).toEqual([
+      'Directory',
+      'System',
+    ]);
     expect(within(main).getByRole('link', { name: /^Users/ })).toHaveTextContent('Create, edit, and suspend accounts.');
-    expect(within(main).getByRole('link', { name: /^Organization/ })).toHaveTextContent(
-      'Company details, support, and legal.',
-    );
     expect(within(main).getByRole('link', { name: /^Security/ })).toHaveTextContent(
       'Sign-in rules that apply to every account.',
     );
@@ -941,7 +947,7 @@ describe('shell of settings and administration (mobile)', () => {
     await fireEvent.click(within(pick).getByRole('option', { name: 'Administrator' }));
     expect(choose).toHaveBeenCalled();
     // Another page closes the sheet.
-    page.url = new URL('http://localhost/admin/branding');
+    page.url = new URL('http://localhost/admin/banner');
     await vi.waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
   });
 });
@@ -954,7 +960,7 @@ function arrived(from: string, type = 'link', delta?: number) {
 
 describe('shell across the breakpoint', () => {
   it('keeps an administration page mounted when the window crosses between desktop and mobile', async () => {
-    const { view } = await shellAt('/admin/organization');
+    const { view } = await shellAt('/admin/email');
     const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
     setPhone(true);
     await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());

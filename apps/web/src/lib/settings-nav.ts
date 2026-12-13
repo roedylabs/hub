@@ -27,8 +27,6 @@ export type PanelRoute =
   | '/settings/general'
   | '/admin/users'
   | '/admin/apps'
-  | '/admin/organization'
-  | '/admin/branding'
   | '/admin/security'
   | '/admin/email'
   | '/admin/maintenance'
@@ -57,6 +55,8 @@ export interface PanelPage {
 export interface PanelGroup {
   /** Heading of the group; `null` without one. */
   label: string | null;
+  /** The heading close under the top, left out in the rail (the administration's "Directory", canvas "Administration"). */
+  tight?: boolean;
   pages: PanelPage[];
 }
 
@@ -95,23 +95,15 @@ function accountGroups(): PanelGroup[] {
   ];
 }
 
-/** Administration (canvas "Administration"): people, apps and the organization first, without a label, then "System". */
+/** Administration (canvas "Administration"): "Directory" with people and apps, then "System". */
 function adminGroups(): PanelGroup[] {
   return [
     {
-      label: null,
+      label: m.nav_group_directory(),
+      tight: true,
       pages: [
         page('users', '/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc()),
         page('apps', '/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), { legacy: true, legacySub: true }),
-        page(
-          'organization',
-          '/admin/organization',
-          m.nav_organisation(),
-          'ti-building',
-          m.nav_organisation_desc(),
-          OLD,
-        ),
-        page('branding', '/admin/branding', m.nav_branding(), 'ti-brush', m.nav_branding_desc(), OLD),
       ],
     },
     {

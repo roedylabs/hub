@@ -1,4 +1,4 @@
-import organization from './organization.mjs';
+import maintenance from './maintenance.mjs';
 import security from './security.mjs';
 import updates from './updates.mjs';
 import users from './users.mjs';
@@ -25,7 +25,7 @@ export default (helpers) => {
   return [
     pick(security(helpers), 'security codes running low'),
     pick(updates(helpers), 'updates available'),
-    pick(organization(helpers), 'organization unsaved'),
+    pick(maintenance(helpers), 'maintenance unsaved'),
     pick(users(helpers), 'users selection change role'),
   ].map((base) => ({ ...base, id: `folded ${base.id}`, views, prepare: fold(base) }));
 };

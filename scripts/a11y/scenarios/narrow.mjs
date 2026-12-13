@@ -1,4 +1,4 @@
-import organization from './organization.mjs';
+import maintenance from './maintenance.mjs';
 import security from './security.mjs';
 import updates from './updates.mjs';
 
@@ -14,7 +14,7 @@ export default (helpers) => {
   };
   const low = pick(security(helpers), 'security codes running low');
   const available = pick(updates(helpers), 'updates available');
-  const unsaved = pick(organization(helpers), 'organization unsaved');
+  const unsaved = pick(maintenance(helpers), 'maintenance unsaved');
   /** ≡ in the header lays the whole sidebar over the page. */
   const expand = (base) => async (page) => {
     await base.prepare(page);
@@ -27,6 +27,6 @@ export default (helpers) => {
     { ...low, id: 'narrow settings sidebar over the page', views, prepare: expand(low) },
     { ...available, id: 'narrow administration rail', views },
     { ...available, id: 'narrow administration sidebar over the page', views, prepare: expand(available) },
-    { ...unsaved, id: 'narrow organization unsaved', views },
+    { ...unsaved, id: 'narrow maintenance unsaved', views },
   ];
 };
