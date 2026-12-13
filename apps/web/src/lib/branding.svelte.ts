@@ -1,7 +1,7 @@
 /**
  * Administration › Branding against `GET/PUT admin/branding`: logo (kind,
- * initial, icon, image with upload, fit, plate, tilt), brand colour with
- * `userAccent`, preview (`brPrev`) and the bar "Unsaved changes" (`brDirty`,
+ * initial, icon, image with upload, fit, plate, tilt), brand colour
+ * (`userAccent` is kept as loaded: nobody picks an accent), preview (`brPrev`) and the bar "Unsaved changes" (`brDirty`,
  * `brSave`, `brDiscard`, `brReset`).
  *
  * One source counts as saved: `branding` in `session.config` (from
@@ -10,8 +10,8 @@
  * on top and reloads `admin/branding` when opened. "Save" sends only the
  * changed fields (a new logo as a data URL with name and details, a removed one
  * as `null`, an unchanged one not at all) and takes the response over into
- * `session.config` – logo, accent colour and app icon follow at once without
- * reloading `public/config`. The page shows logo errors in `brErr`, all others
+ * `session.config` – logo and app icon follow at once without reloading
+ * `public/config`; the colour is stored, but nobody's accent follows it. The page shows logo errors in `brErr`, all others
  * in the error toast.
  *
  * Request sequencing: a load only applies if no save started meanwhile, the
@@ -44,7 +44,7 @@ import {
   type PlateName,
   ui,
 } from '@roedy/ui';
-import { ACCENT_CHOICES, accentLabel, type SegOption, type Toggle } from '#lib/appearance.ts';
+import type { SegOption, Toggle } from '#lib/appearance.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
@@ -129,6 +129,19 @@ const PLATE_LABELS: Record<PlateName, () => string> = {
   accent: m.branding_plate_accent,
   light: m.branding_plate_light,
   dark: m.branding_plate_dark,
+};
+
+/**
+ * The colours the page still offers and the server stores. The colour changes nobody's accent any more: every area
+ * has its fixed colour (`#lib/area.ts`).
+ */
+const BRAND_COLORS = ['apricot', 'sage', 'lavender', 'sky', 'rose'] as const satisfies readonly AccentName[];
+const BRAND_COLOR_LABELS: Record<(typeof BRAND_COLORS)[number], () => string> = {
+  apricot: m.appearance_accent_apricot,
+  sage: m.appearance_accent_sage,
+  lavender: m.appearance_accent_lavender,
+  sky: m.appearance_accent_sky,
+  rose: m.appearance_accent_rose,
 };
 
 /** Section tabs (`brTabs`). */
@@ -293,7 +306,7 @@ export class BrandingPage {
   edits = $state.raw<Partial<BrandingDraft>>({});
   draft = $derived<BrandingDraft>({ ...this.saved, ...this.edits });
   dirty = $derived(differs(this.draft, this.saved));
-  notDefault = $derived(differs(this.draft, defaultDraft()));
+  notDefault = $derived(differs(this.draft, this.#defaults()));
   /** Logo error (`brErr`). */
   error = $state<string | null>(null);
   /** File over the drop zone (`brDrag`). */
@@ -310,6 +323,11 @@ export class BrandingPage {
 
   constructor(ctx: BrandingContext) {
     this.#ctx = ctx;
+  }
+
+  /** The default as a draft with `userAccent` as loaded: the page no longer shows or sets it. */
+  #defaults(): BrandingDraft {
+    return { ...defaultDraft(), userAccent: this.saved.userAccent };
   }
 
   /** Saved state as a draft: `session` and the file details if they belong to its logo. */
@@ -416,10 +434,15 @@ export class BrandingPage {
     this.error = null;
   }
 
-  /** "Restore defaults" (`brReset`): default as a draft, saved only with "Save". */
+  /**
+   * "Restore defaults" (`brReset`): default as a draft, saved only with "Save". `userAccent` is no edit: it keeps
+   * following the saved state, also when a load ends afterwards.
+   */
   reset(): void {
     this.#read++;
-    this.edits = defaultDraft();
+    const edits: Partial<BrandingDraft> = defaultDraft();
+    delete edits.userAccent;
+    this.edits = edits;
     this.error = null;
   }
 
@@ -559,7 +582,6 @@ export interface BrandingValues {
   brPlateOpts: SegOption<PlateName>[];
   tgBrTilt: Toggle;
   brColors: BrandingColor[];
-  tgBrUserAcc: Toggle;
   brDirty: boolean;
   brSaving: boolean;
   brNotDefault: boolean;
@@ -617,15 +639,14 @@ export function brandingValues(p: BrandingPage, ctx: BrandingContext): BrandingV
     brFitOpts: seg(FITS, d.fit, FIT_LABELS, (v) => p.set('fit', v)),
     brPlateOpts: seg(Object.keys(PLATES) as PlateName[], d.plate, PLATE_LABELS, (v) => p.set('plate', v)),
     tgBrTilt: { on: d.tilt, onClick: () => p.set('tilt', !p.draft.tilt) },
-    brColors: ACCENT_CHOICES.map((color) => ({
+    brColors: BRAND_COLORS.map((color) => ({
       name: color,
-      label: accentLabel(color),
+      label: BRAND_COLOR_LABELS[color](),
       base: ACCENTS[color].base,
       ink: ACCENTS[color].ink,
       on: d.color === color,
       onClick: () => p.set('color', color),
     })),
-    tgBrUserAcc: { on: d.userAccent, onClick: () => p.set('userAccent', !p.draft.userAccent) },
     brDirty: p.dirty,
     brSaving: p.saving,
     brNotDefault: p.notDefault,

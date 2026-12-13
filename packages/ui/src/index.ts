@@ -9,7 +9,6 @@
 export { default as AccountMenu } from './components/AccountMenu.svelte';
 export { default as AppIcon } from './components/AppIcon.svelte';
 export { default as AppsMenu } from './components/AppsMenu.svelte';
-export { default as ColorEditor } from './components/ColorEditor.svelte';
 export { default as CommandPalette } from './components/CommandPalette.svelte';
 export { default as ConfirmDialog } from './components/ConfirmDialog.svelte';
 export { default as DebugBar } from './components/DebugBar.svelte';
@@ -65,7 +64,6 @@ export * from './api.ts';
 export * from './app-worker.ts';
 export * from './branding.ts';
 export * from './bytes.ts';
-export * from './color-editor.svelte.ts';
 export * from './color.ts';
 export * from './date.ts';
 export * from './developer.ts';

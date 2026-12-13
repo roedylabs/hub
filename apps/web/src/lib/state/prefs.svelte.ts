@@ -1,10 +1,12 @@
 /**
  * State module `prefs`: the account's settings with the names and values the
- * server stores (`GET`/`PUT settings`: colour scheme, accent, font size,
+ * server stores (`GET`/`PUT settings`: colour scheme, font size,
  * density, animations, language, region, time zone, formats, confirmations,
  * undo delay, keyboard shortcuts, developer mode, and the delivery of
  * notifications – email digest and quiet hours; `RESET0` holds the
- * defaults, the choices come from `@roedy/ui`'s `prefs.ts`).
+ * defaults, the choices come from `@roedy/ui`'s `prefs.ts`). The server's
+ * `accent` is neither read nor sent: every area has its fixed colour
+ * (`#lib/area.ts`).
  *
  * After sign-in `load()` loads `GET settings`. `set()` changes locally at once
  * and sends only the changed fields with the version via `PUT settings`; at
@@ -27,7 +29,6 @@
  * content, start page, notifications) stay with Mail; without a choice the
  * colour scheme follows the system.
  */
-import { ACCENTS } from '@roedy/tokens';
 import {
   api,
   ApiError,
@@ -37,7 +38,6 @@ import {
   DEFAULT_PREFS,
   deviceZone,
   effectiveZone,
-  isHexColor,
   isRecord,
   knownPrefs,
   MODES,
@@ -46,7 +46,6 @@ import {
   resolveFormats,
   TIME_FORMATS,
   WEEK_STARTS,
-  type AccentChoice,
   type DateFormat,
   type Density,
   type FontSize,
@@ -61,7 +60,6 @@ import {
 import { deviceLang, guestPrefs, type Lang } from '#lib/locale.ts';
 import { baseLocale, isLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { sharedPrefsOf, trimSharedPrefs, writeSharedPrefs } from '#lib/shared-prefs.ts';
-import { session } from '#lib/state/session.svelte.ts';
 
 /** Language setting: a UI language or `system` (follows the browser, `browserLang()`). */
 export type LangChoice = Lang | 'system';
@@ -78,8 +76,6 @@ export function isClock(value: unknown): value is string {
 export interface Settings {
   /** `null`: no choice yet, the system's color scheme applies. */
   mode: ModeName | null;
-  /** `null`: the brand colour. */
-  accent: AccentChoice | null;
   font_size: FontSize;
   density: Density;
   animations: boolean;
@@ -132,7 +128,6 @@ export const FORMAT_KEYS = [
 /** Defaults like the server without a stored row. */
 export const RESET0: Readonly<Settings> = Object.freeze({
   mode: null,
-  accent: null,
   font_size: DEFAULT_PREFS.font_size,
   density: DEFAULT_PREFS.density,
   animations: DEFAULT_PREFS.animations,
@@ -167,7 +162,7 @@ const FORMAT_CHOICES: Readonly<Record<(typeof FORMAT_KEYS)[number], readonly str
 
 /** Drops values the hub does not offer (they keep the default). */
 export function knownSettings(settings: Partial<Record<keyof Settings, unknown>>): Partial<Settings> {
-  const { mode, accent, lang } = settings;
+  const { mode, lang } = settings;
   // The fields with the same names and values as the shared settings of the apps.
   const shared = knownPrefs(settings);
   const known: Partial<Settings> = {};
@@ -192,9 +187,6 @@ export function knownSettings(settings: Partial<Record<keyof Settings, unknown>>
     }
   }
   if (mode === null || MODES.includes(mode as ModeName)) known.mode = mode as ModeName | null;
-  if (accent === null || Object.hasOwn(ACCENTS, accent as string) || isHexColor(accent)) {
-    known.accent = accent as AccentChoice | null;
-  }
   if (lang === 'system' || (typeof lang === 'string' && isLocale(lang))) known.lang = lang;
   const { email_digest, quiet_hours, quiet_from, quiet_to, quiet_weekend, bell, pause_until } = settings;
   if (EMAIL_DIGESTS.includes(email_digest as EmailDigest)) known.email_digest = email_digest as EmailDigest;
@@ -360,7 +352,7 @@ export class Prefs {
 
   /** The shared preferences for the apps and the pages without sign-in (`roedy.hub.prefs`). */
   share(): void {
-    writeSharedPrefs(sharedPrefsOf(this.values, this.lang, session.branding));
+    writeSharedPrefs(sharedPrefsOf(this.values, this.lang));
   }
 
   async #flush(): Promise<void> {

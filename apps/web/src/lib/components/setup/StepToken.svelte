@@ -11,12 +11,12 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepToken.svelte`).
 -->
 <script lang="ts">
-  import { ACCENTS } from '@roedy/tokens';
+  import { ACCENT_TEXT, ACCENTS } from '@roedy/tokens';
   import { onDestroy } from 'svelte';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import { accentOf, accentText, Icon, isHexColor, TERMINAL_BG, terminalAccent, ui } from '@roedy/ui';
+  import { Icon, TERMINAL_BG, ui } from '@roedy/ui';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import { Copied } from '#lib/clipboard.svelte.ts';
@@ -24,7 +24,6 @@
   import type { Look } from '#lib/auth-layout.ts';
   import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import { LOG_CMD, LOG_LINES, type SetupFlow } from '#lib/setup.svelte.ts';
-  import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: SetupFlow; targets: SetupTargets; hidden?: boolean } = $props();
@@ -62,17 +61,11 @@
   }));
 
   /**
-   * Dark theme: icon, prompt and programs in the current accent (like
-   * `applyTheme()`), lightened to 4.5 : 1 on the dark terminal. The light
-   * theme's light card uses `--deep` instead.
+   * Sage's light `--deep` (the tokens' mix over Sage, whatever the accent) for "Setup-Token" and "Copied" on the
+   * light card (5.19 : 1 on `--surface2`).
    */
-  const progColor = $derived.by(() => {
-    const accent = accentOf(prefs.values, session.branding);
-    return terminalAccent(isHexColor(accent) ? accent : ACCENTS[accent].base);
-  });
-
-  /** Sage's light `--deep` for "Setup-Token" and "Copied" on the light card (5.19 : 1 on `--surface2`). */
-  const SAGE_DEEP = accentText(ACCENTS.sage.base, 'light')['--deep'];
+  const { share, toward } = ACCENT_TEXT.light['--deep'];
+  const SAGE_DEEP = `color-mix(in oklab, ${ACCENTS.sage.base} ${share}%, ${toward})`;
 
   const copied = new Copied<'cmd'>();
   onDestroy(() => copied.stop());
@@ -169,7 +162,6 @@
         class="term"
         class:light={!ui.dark}
         style:--t-bg={ui.dark ? TERMINAL_BG : null}
-        style:--t-prog={ui.dark ? progColor : null}
         style:--sage-deep={SAGE_DEEP}
       >
         <div class="term-head" {@attach fitCopy}>
@@ -261,7 +253,8 @@
 
   /*
    * Terminal: a dark window in the dark theme (fixed values, not the theme's tokens); --t-bg
-   * (TERMINAL_BG) and --t-prog (terminalAccent(): icon, prompt and programs) come from #lib/color.ts.
+   * (TERMINAL_BG) comes from @roedy/ui; --t-prog (icon, prompt and programs) is the accent there, which reaches
+   * 4.5 : 1 on it as it is.
    * In the light theme a light card like the account preview of the administrator step.
    */
   .term {
@@ -273,6 +266,7 @@
     --t-faint: rgba(239, 230, 218, 0.55);
     /* 0.52, not 0.5: at 12.5 px the redirects need 4.5 : 1 on the terminal (0.5 gives 4.48) */
     --t-dim: rgba(239, 230, 218, 0.52);
+    --t-prog: var(--acc);
     --t-word: var(--sage);
     --t-btn: rgba(255, 240, 220, 0.16);
     --t-btn-hi: rgba(255, 240, 220, 0.28);

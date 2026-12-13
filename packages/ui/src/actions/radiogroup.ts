@@ -3,12 +3,11 @@
  * Authoring Practices): one tab stop per group on the chosen option
  * (roving `tabindex`), ←/↑ and →/↓ switch (wrapping at the end), Home and
  * End jump to the first or last option. Disabled options (`disabled`,
- * `aria-disabled="true"`) are skipped; if all are disabled (accent colour
- * without `userAccent`), the group has no tab stop. When the group ends
+ * `aria-disabled="true"`) are skipped; if all are disabled, the group has no tab stop. When the group ends
  * (`destroy`), every option gets back the `tabindex` it had before.
  *
  * Selection happens via `click()` of the option, i.e. the same way as with
- * the mouse. An option that opens a dialog (`data-opens-dialog`, "Custom" accent)
+ * the mouse. An option that opens a dialog (`data-opens-dialog`)
  * only takes the focus; activating it opens the dialog. With `select: false` the arrows only move focus, selection is
  * by Space or Enter – for groups whose choice triggers more than a
  * setting (switching account, language).

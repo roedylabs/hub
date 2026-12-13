@@ -27,8 +27,8 @@
  * Design: the "Roedy Hub" design canvas, page "Setup". Taken over from Roedy
  * Mail (`apps/web/src/lib/setup.svelte.ts`).
  */
-import { DEFAULT_ACCENT } from '@roedy/tokens';
-import { type AccentChoice, api, ApiError, failText, isApiError, type ModeName, retryAfter } from '@roedy/ui';
+import { type AccentName, DEFAULT_ACCENT } from '@roedy/tokens';
+import { api, ApiError, failText, isApiError, type ModeName, retryAfter } from '@roedy/ui';
 import { isEmail } from '#lib/email.ts';
 import { initials, nameError, normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -109,7 +109,7 @@ export function clearSession(): void {
 export interface SetupChoices {
   lang: LangChoice;
   mode: ModeName;
-  accent: AccentChoice;
+  accent: AccentName;
 }
 
 /** Theme in the session: `sys`, `1` (dark) or `0` (light). */
@@ -117,7 +117,7 @@ const MODE_KEYS: Record<ModeName, string> = { system: 'sys', dark: '1', light: '
 
 /**
  * Stored choices; a tab without setup data: language and theme System. The
- * accent has no choice in the setup: the default (Apricot).
+ * accent is nobody's choice: `setup/complete` still requires the field and gets the default (Apricot).
  */
 export function choicesOf(): SetupChoices {
   const lang = readSession('lang');

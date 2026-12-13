@@ -397,8 +397,7 @@ export type AccentMix = { readonly share: number; readonly toward: `#${string}` 
 /**
  * Text colours derived from the accent per mode: `--deep` (accent text on
  * `--surface`) and `--toastacc` ("Undo" in the toast on the `--ink` pill).
- * Custom accents compute them in JS from the same mixes (`accentText()` in
- * the web app), named ones use the CSS of `derivedAccentVars()`.
+ * The style sheet mixes them in CSS (`derivedAccentVars()`).
  */
 export const ACCENT_TEXT = {
   dark: { '--deep': { share: 80, toward: '#ffffff' }, '--toastacc': { share: 45, toward: '#2b1405' } },
@@ -407,8 +406,7 @@ export const ACCENT_TEXT = {
 
 /**
  * Share of the accent in percent in `--accsoft` (the accent-tinted surface,
- * mixed in oklab with `--surface`). Custom accents start from it and lower it
- * in JS until text on it reaches 4.5:1 (`accentText()` in the web app).
+ * mixed in oklab with `--surface`).
  */
 export const ACCSOFT_SHARE = { dark: 22, light: 26 } as const satisfies Record<ModeName, number>;
 

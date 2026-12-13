@@ -59,7 +59,8 @@ describe('shared settings', () => {
     expect(
       knownPrefs({
         theme: 'dark',
-        accent: '#12ab9f',
+        // What the hub still sends for an accent is no shared setting: every app has its own colour.
+        accent: 'sage',
         font_size: 'huge',
         density: 'compact',
         animations: 'yes',
@@ -74,7 +75,6 @@ describe('shared settings', () => {
       }),
     ).toEqual({
       theme: 'dark',
-      accent: '#12ab9f',
       density: 'compact',
       language: 'system',
       region: null,

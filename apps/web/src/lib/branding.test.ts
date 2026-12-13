@@ -371,6 +371,42 @@ describe('BrandingPage', () => {
     expect(api.calls).toEqual([]);
   });
 
+  it('keeps the loaded userAccent: "Restore defaults" leaves it, and alone it offers no restore', async () => {
+    const DEFAULTS: AdminBranding = { ...BRAND0, imageName: '', imageMeta: '', userAccent: false };
+    const api = mockApi({
+      'GET admin/branding': [{ body: DEFAULTS }, { body: { ...SAVED, userAccent: false } }],
+      'PUT admin/branding': [{ body: DEFAULTS }],
+    });
+    const p = new BrandingPage(ctx);
+    await p.load();
+    expect(p.notDefault).toBe(false);
+
+    await p.load();
+    expect(p.notDefault).toBe(true);
+    p.reset();
+    expect(p.draft.userAccent).toBe(false);
+    expect(p.notDefault).toBe(false);
+    await p.save();
+    expect(api.calls.at(-1)?.body).not.toHaveProperty('userAccent');
+  });
+
+  it('lets a load that ends after "Restore defaults" bring a newer userAccent', async () => {
+    session.config = { ...session.config!, branding: { ...BRAND0, color: 'sky', userAccent: false } };
+    const slow = later<AdminBranding>({ ...BRAND0, imageName: '', imageMeta: '', color: 'sky', userAccent: true });
+    const api = mockApi({
+      'GET admin/branding': [slow.reply],
+      'PUT admin/branding': [{ body: { ...BRAND0, imageName: '', imageMeta: '' } }],
+    });
+    const p = new BrandingPage(ctx);
+    const loading = p.load();
+    p.reset();
+    slow.release();
+    await loading;
+    expect(p.draft.userAccent).toBe(true);
+    await p.save();
+    expect(api.calls.at(-1)?.body).toEqual({ color: BRAND0.color });
+  });
+
   it('sends the changed fields and takes the response over into the session', async () => {
     const api = mockApi({
       'PUT admin/branding': [
@@ -709,12 +745,10 @@ describe('brandingValues', () => {
     v.brKindOpts[1]?.onClick();
     v.brPlateOpts[2]?.onClick();
     v.tgBrTilt.onClick();
-    v.tgBrUserAcc.onClick();
     v = brandingValues(p, ctx);
     expect(v.brIsInit).toBe(true);
     expect(v.brPrev).toMatchObject({ bg: '#2b221c', ink: '#fffaf3', tilt: 'none' });
     expect(v.brPrev.logo).toMatchObject({ isInit: true, text: 'E' });
-    expect(v.tgBrUserAcc.on).toBe(false);
     expect(v.brDirty).toBe(true);
     expect(v.brNotDefault).toBe(true);
 

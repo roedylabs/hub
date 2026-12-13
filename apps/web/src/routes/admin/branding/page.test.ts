@@ -72,7 +72,9 @@ describe('Branding page', () => {
     expect(view.queryByRole('heading', { level: 2, name: 'Name' })).toBeNull();
     expect(view.queryByRole('heading', { level: 2, name: 'Sign-in page' })).toBeNull();
     expect(view.queryAllByRole('textbox')).toHaveLength(0);
-    expect(view.getByText('Default accent color for all users.')).toBeInTheDocument();
+    expect(
+      view.getByText('Color of the emails; with the tile “Accent color”, also of the app icon.'),
+    ).toBeInTheDocument();
 
     // Preview: header with rotated tile in the accent colour and the hub's mark, app icon.
     const header = stage('Header');
@@ -89,7 +91,7 @@ describe('Branding page', () => {
     expect(radio('Tile', 'Accent color')).toHaveAttribute('aria-checked', 'true');
     expect(view.queryByRole('radiogroup', { name: 'Size' })).toBeNull();
     expect(sw('Slightly tilted')).toHaveAttribute('aria-checked', 'true');
-    expect(sw('Allow custom accent color')).toHaveAttribute('aria-checked', 'true');
+    expect(view.queryByRole('switch', { name: 'Allow custom accent color' })).toBeNull();
 
     // Brand colour: five colours, apricot selected.
     expect(radios('Brand color').map((r) => r.textContent?.trim())).toEqual([
@@ -315,13 +317,11 @@ describe('Branding page', () => {
     const custom: AdminBranding = { ...ADMIN, kind: 'icon', icon: 'ti-rocket', color: 'rose', userAccent: false };
     const view = await renderPage(custom);
     expect(radio('Icon', 'Rocket')).toHaveAttribute('aria-checked', 'true');
-    expect(sw('Allow custom accent color')).toHaveAttribute('aria-checked', 'false');
 
     await fireEvent.click(view.getByRole('button', { name: 'Restore defaults' }));
     expect(view.queryByRole('button', { name: 'Restore defaults' })).toBeNull();
     expect(radio('Type', 'Default')).toHaveAttribute('aria-checked', 'true');
     expect(radio('Brand color', 'Apricot')).toHaveAttribute('aria-checked', 'true');
-    expect(sw('Allow custom accent color')).toHaveAttribute('aria-checked', 'true');
     expect(bar()).not.toBeNull();
 
     await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Discard' }));

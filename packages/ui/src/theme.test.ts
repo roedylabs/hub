@@ -1,13 +1,12 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/theme.test.ts`).
 import { describe, expect, it } from 'vitest';
-import { accentText } from './color.ts';
 import { BRAND0 } from './branding.ts';
-import { accentOf, applyTheme, isDarkMode, themeOf, type ThemeChoice } from './theme.ts';
+import { applyTheme, isDarkMode, themeOf, type ThemeChoice } from './theme.ts';
 
-const values = (patch: Partial<ThemeChoice> = {}): ThemeChoice => ({ mode: null, accent: null, ...patch });
+const values = (patch: Partial<ThemeChoice> = {}): ThemeChoice => ({ mode: null, ...patch });
 
 describe('Theme', () => {
-  it('follows the system and uses the brand colour without a choice', () => {
+  it('follows the system and takes the hub’s colour without a choice', () => {
     expect(themeOf(values(), BRAND0, false)).toEqual({
       mode: 'system',
       dark: false,
@@ -31,50 +30,27 @@ describe('Theme', () => {
     }
   });
 
-  it('uses the own accent only if the branding allows it', () => {
-    expect(accentOf({ accent: 'rose' }, { userAccent: true, color: 'sage' })).toBe('rose');
-    expect(accentOf({ accent: 'rose' }, { userAccent: false, color: 'sage' })).toBe('sage');
-    expect(accentOf({ accent: null }, { userAccent: true, color: 'sky' })).toBe('sky');
-    expect(accentOf({ accent: '#336699' }, { userAccent: true, color: 'sage' })).toBe('#336699');
-    expect(accentOf({ accent: '#336699' }, { userAccent: false, color: 'sage' })).toBe('sage');
+  it('takes the colour of the app or area it is given, whatever the branding or stored settings say', () => {
+    expect(themeOf(values(), { ...BRAND0, color: 'sage', userAccent: false } as typeof BRAND0, false).accent).toBe(
+      'apricot',
+    );
+    expect(themeOf(values(), { ...BRAND0, color: 'sage' } as typeof BRAND0, false, 'orchid').accent).toBe('orchid');
+    // A stored accent of an earlier version is not a field of the choice any more.
+    expect(themeOf({ mode: 'dark', accent: 'rose' } as ThemeChoice, BRAND0, false, 'lavender')).toMatchObject({
+      mode: 'dark',
+      accent: 'lavender',
+    });
   });
 
-  it('sets a custom accent and its ink on <html> and removes them for a named one', () => {
+  it('sets the accent as an attribute only, and replaces the one before', () => {
     const root = document.createElement('html');
-    for (const mode of ['light', 'dark'] as const) {
-      applyTheme(root, themeOf(values({ mode, accent: '#f5a06e' }), BRAND0, false));
-      expect(root.dataset.accent).toBe('custom');
-      expect(root.style.getPropertyValue('--acc')).toBe('#f5a06e');
-      expect(root.style.getPropertyValue('--accink')).toBe('#341c0e');
-    }
-    applyTheme(root, themeOf(values({ accent: '#1e3a8a' }), BRAND0, false));
-    expect(root.style.getPropertyValue('--accink')).toBe('#fffaf3');
-    // Mid tone: the dark shade darker than 13 % (#164).
-    applyTheme(root, themeOf(values({ accent: '#808080' }), BRAND0, false));
-    expect(root.style.getPropertyValue('--accink')).toBe('#231313');
-
-    applyTheme(root, themeOf(values({ accent: 'sky' }), BRAND0, false));
-    expect(root.dataset.accent).toBe('sky');
-    for (const name of ['--acc', '--accink', '--accsoft', '--deep', '--toastacc']) {
-      expect(root.style.getPropertyValue(name), name).toBe('');
-    }
-  });
-
-  it('computes `--accsoft`, `--deep` and `--toastacc` of a custom accent for the active mode, also for "System"', () => {
-    const root = document.createElement('html');
-    for (const [mode, systemDark, active] of [
-      ['light', true, 'light'],
-      ['dark', false, 'dark'],
-      ['system', false, 'light'],
-      ['system', true, 'dark'],
-    ] as const) {
-      applyTheme(root, themeOf(values({ mode, accent: '#808080' }), BRAND0, systemDark));
-      for (const [name, value] of Object.entries(accentText('#808080', active))) {
-        expect(root.style.getPropertyValue(name), `${mode} ${systemDark} ${name}`).toBe(value);
+    for (const accent of ['apricot', 'orchid', 'lavender'] as const) {
+      applyTheme(root, themeOf(values(), BRAND0, false, accent));
+      expect(root.dataset.accent).toBe(accent);
+      for (const name of ['--acc', '--accink', '--accsoft', '--deep', '--toastacc']) {
+        expect(root.style.getPropertyValue(name), name).toBe('');
       }
     }
-    // The two modes differ: the light one needs a lighter "Undo" on the dark pill.
-    expect(accentText('#808080', 'light')).not.toEqual(accentText('#808080', 'dark'));
   });
 
   it('sets attributes and logo plate on <html>', () => {

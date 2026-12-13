@@ -10,9 +10,6 @@
  * (`apps/web/src/lib/settings-choices.ts`, `lib/state/prefs.svelte.ts`), with
  * the region's formats new in the hub.
  */
-import { ACCENTS } from '@roedy/tokens';
-import { isHexColor } from './color.ts';
-import type { AccentChoice } from './theme.ts';
 import type { Lang, ModeName } from './settings.svelte.ts';
 
 /** Countries and regions (ISO 3166 codes). */
@@ -120,11 +117,11 @@ export function effectiveZone(prefs: Pick<HubPrefs, 'time_zone' | 'time_zone_aut
 
 /**
  * The shared settings as the hub hands them to the apps (`prefs` of `GET /api/v1/session` and
- * `localStorage["roedy.hub.prefs"]`): formats resolved, the accent `null` while the branding sets it.
+ * `localStorage["roedy.hub.prefs"]`): formats resolved. The hub's `accent` is not among them: every app has its own
+ * fixed colour (`APP_COLORS` of `@roedy/tokens`).
  */
 export interface HubPrefs extends Formats {
   theme: ModeName;
-  accent: AccentChoice | null;
   font_size: FontSize;
   density: Density;
   animations: boolean;
@@ -144,7 +141,6 @@ export const DEFAULT_ZONE = 'Europe/Berlin';
 /** The hub's defaults (formats of English without a region). */
 export const DEFAULT_PREFS: Readonly<HubPrefs> = Object.freeze({
   theme: 'system',
-  accent: null,
   font_size: 'medium',
   density: 'normal',
   animations: true,
@@ -168,8 +164,6 @@ const isBool = (value: unknown): value is boolean => typeof value === 'boolean';
 /** Check per field of `HubPrefs`. */
 const CHECKS: { readonly [K in keyof HubPrefs]: (value: unknown) => value is HubPrefs[K] } = {
   theme: oneOf(['light', 'dark', 'system'] as const),
-  accent: (value): value is AccentChoice | null =>
-    value === null || (typeof value === 'string' && (Object.hasOwn(ACCENTS, value) || isHexColor(value))),
   font_size: oneOf(FONT_SIZES),
   density: oneOf(DENSITIES),
   animations: isBool,
