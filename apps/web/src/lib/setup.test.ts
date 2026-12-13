@@ -73,23 +73,23 @@ describe('Helpers', () => {
 });
 
 describe('Session of the tab', () => {
-  it('starts a tab without setup data with System, System and the default accent at the token step', () => {
-    expect(choicesOf()).toEqual({ lang: 'system', mode: 'system', accent: 'apricot' });
+  it('starts a tab without setup data with System and System at the token step', () => {
+    expect(choicesOf()).toEqual({ lang: 'system', mode: 'system' });
     const flow = new SetupFlow(hooks());
     expect(flow.step).toBe(1);
     expect(flow.name).toBe('');
     expect(flow.canBack).toBe(false);
   });
 
-  it('keeps the language and the theme of the frame; the accent stays the default', () => {
+  it('keeps the language and the theme of the frame', () => {
     storeChoice({ lang: 'de', mode: 'dark' });
     expect(sessionStorage.getItem('roedy.hub.setup.lang')).toBe('de');
     expect(sessionStorage.getItem('roedy.hub.setup.dark')).toBe('1');
-    expect(choicesOf()).toEqual({ lang: 'de', mode: 'dark', accent: 'apricot' });
+    expect(choicesOf()).toEqual({ lang: 'de', mode: 'dark' });
     storeChoice({ mode: 'light' });
-    expect(choicesOf()).toEqual({ lang: 'de', mode: 'light', accent: 'apricot' });
+    expect(choicesOf()).toEqual({ lang: 'de', mode: 'light' });
     storeChoice({ mode: 'system', lang: 'system' });
-    expect(choicesOf()).toEqual({ lang: 'system', mode: 'system', accent: 'apricot' });
+    expect(choicesOf()).toEqual({ lang: 'system', mode: 'system' });
     // Unknown values: the defaults.
     writeSession('lang', 'xx');
     expect(choicesOf().lang).toBe('system');
@@ -135,14 +135,15 @@ describe('Session of the tab', () => {
     });
     storeChoice({ lang: 'de', mode: 'dark' });
     expect(sessionStorage.length).toBe(0);
-    expect(choicesOf()).toEqual({ lang: 'de', mode: 'dark', accent: 'apricot' });
+    expect(choicesOf()).toEqual({ lang: 'de', mode: 'dark' });
     const { flow } = at(6);
     const { calls } = mockApi({ 'POST setup/complete': [{ status: 201, body: { user: {} } }] });
     await flow.finish();
-    expect(calls[0]?.body).toMatchObject({ settings: { lang: 'de', mode: 'dark', accent: 'apricot' } });
+    // Language and theme, nothing else: every app has its own colour.
+    expect((calls[0]?.body as { settings: unknown }).settings).toEqual({ lang: 'de', mode: 'dark' });
     flow.dispose();
     clearSession();
-    expect(choicesOf()).toEqual({ lang: 'system', mode: 'system', accent: 'apricot' });
+    expect(choicesOf()).toEqual({ lang: 'system', mode: 'system' });
   });
 
   it('removes all setup keys and nothing else', () => {
@@ -1038,7 +1039,7 @@ describe('Step 6: completion', () => {
       name: 'Anna Baker',
       email: 'anna@example.com',
       password: 'Safe-enough1',
-      settings: { lang: 'de', mode: 'dark', accent: 'apricot' },
+      settings: { lang: 'de', mode: 'dark' },
     });
     // No done screen: "Setting up …" stays until the home page shows.
     expect([flow.step, flow.loading]).toEqual([6, true]);

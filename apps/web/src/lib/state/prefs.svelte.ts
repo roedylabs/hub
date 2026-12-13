@@ -4,9 +4,8 @@
  * density, animations, language, region, time zone, formats, confirmations,
  * undo delay, keyboard shortcuts, developer mode, and the delivery of
  * notifications – email digest and quiet hours; `RESET0` holds the
- * defaults, the choices come from `@roedy/ui`'s `prefs.ts`). The server's
- * `accent` is neither read nor sent: every area has its fixed colour
- * (`#lib/area.ts`).
+ * defaults, the choices come from `@roedy/ui`'s `prefs.ts`). There is no
+ * accent to choose: every area has its fixed colour (`#lib/area.ts`).
  *
  * After sign-in `load()` loads `GET settings`. `set()` changes locally at once
  * and sends only the changed fields with the version via `PUT settings`; at

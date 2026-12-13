@@ -1,5 +1,6 @@
 //! The user's avatar (Settings › Profile): a photo, or the initials on a
-//! colour of the palette (without one: the accent).
+//! colour of the palette (without one: apricot, the hub's colour, in every
+//! app).
 //!
 //! - `PUT auth/me/avatar` (`{image}`): the photo as a data URL – PNG, JPEG or
 //!   WebP up to 1 MB, checked by content like the logos (`logo::upload`);
@@ -9,7 +10,7 @@
 //!   `dimensions`.
 //! - `DELETE auth/me/avatar`: back to the initials.
 //! - `PUT auth/me/avatar/color` (`{color}`): one of [`avatars::COLORS`], or
-//!   `null` for the accent; 422 `fields.color` = `invalid`.
+//!   `null` for apricot; 422 `fields.color` = `invalid`.
 //!
 //!   All three answer `{avatar}` ([`avatar_json`]), also part of `auth/me`
 //!   and of `GET session` (docs/app-contract.md › Browser API of the hub).
@@ -49,7 +50,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users/{id}/avatar", get(photo))
 }
 
-/// `{color, photo}`: the colour's name (`null`: the accent) and the photo's
+/// `{color, photo}`: the colour's name (`null`: apricot) and the photo's
 /// address (`null`: the initials).
 pub fn avatar_json(user_id: &str, avatar: &Avatar) -> Value {
     json!({

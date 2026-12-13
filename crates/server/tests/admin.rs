@@ -170,6 +170,16 @@ async fn list_and_details_show_users_and_invitations() {
         )
         .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let reply = t
+        .env
+        .as_user(
+            &t.user,
+            Method::PUT,
+            "/auth/me/avatar/color",
+            Some(json!({ "color": "sage", "id": t.user_id })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 
     let list = t.admin(Method::GET, "/users", None).await.json();
     // Users carry `mfa` as a boolean; invitations have none.
@@ -197,6 +207,11 @@ async fn list_and_details_show_users_and_invitations() {
         ]
     );
     assert!(list["users"][2]["requested_at"].is_null());
+    // The colour of the initials as picked; none picked is apricot in the
+    // web app, as everywhere. Invitations have no avatar yet.
+    assert_eq!(list["users"][0]["avatar"], json!({ "color": null }));
+    assert_eq!(list["users"][1]["avatar"], json!({ "color": "sage" }));
+    assert!(list["users"][2].get("avatar").is_none(), "{list}");
 
     let reply = t
         .admin(Method::GET, &format!("/users/{}", t.user_id), None)
@@ -204,6 +219,7 @@ async fn list_and_details_show_users_and_invitations() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let user = &reply.json()["user"];
     assert_eq!(user["email"], "max@example.com");
+    assert_eq!(user["avatar"], json!({ "color": "sage" }));
     assert_eq!(user["sessions"].as_array().unwrap().len(), 1);
     assert!(user["sessions"][0].get("ip").is_none(), "no IP addresses");
     assert!(user["recovery_codes"].is_null());

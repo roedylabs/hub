@@ -13,7 +13,7 @@
 //!   ignores; then it is rewritten. A change is recorded in the audit log
 //!   (`settings.change` with the changed fields as `keys`); changes from the
 //!   same browser within [`MERGE_MINUTES`] of the first merge into its entry,
-//!   so the user's own log shows "Accent colour changed" once, not for every
+//!   so the user's own log shows "Colour scheme changed" once, not for every
 //!   click. A change made with an access token has no browser and is always
 //!   an entry of its own.
 //!

@@ -46,7 +46,7 @@ async fn the_own_log_shows_the_account_and_hides_the_administrator() {
     let max = env.session_for("max@example.com").await;
     // Two changes of the settings within minutes: one entry with both fields.
     for (version, change) in [
-        (0, json!({ "accent": "sage" })),
+        (0, json!({ "font_size": "large" })),
         (1, json!({ "mode": "dark" })),
     ] {
         let reply = env
@@ -97,7 +97,7 @@ async fn the_own_log_shows_the_account_and_hides_the_administrator() {
     );
     // One entry for both settings, with the session's browser.
     assert_eq!(entries[1]["cat"], "set");
-    assert_eq!(entries[1]["details"]["keys"], json!(["accent", "mode"]));
+    assert_eq!(entries[1]["details"]["keys"], json!(["font_size", "mode"]));
     assert_eq!(entries[1]["device"]["label"], "Firefox on Linux");
     assert_eq!(entries[2]["unknown"], false);
     // The blocked attempt: from a device that never got in.

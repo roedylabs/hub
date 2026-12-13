@@ -1267,7 +1267,6 @@
   "log_ev_sign_in_passkey": "Sign-in with a passkey",
   "log_ev_reauth_passkey": "Sign-in confirmed with a passkey",
   "log_ev_created": "Account created",
-  "log_ev_accent": "Accent color changed",
   "log_ev_mode": "Color scheme changed",
   "log_ev_lang": "Language changed",
   "log_ev_appearance": "Appearance changed",

@@ -234,7 +234,7 @@ export const APP_ICONS = {
 } as const satisfies Record<string, { plate: PaletteName; mark: readonly AppIconShape[] }>;
 export type AppIconName = keyof typeof APP_ICONS;
 
-/** Default when neither the user nor the branding sets an accent colour. */
+/** The accent where nothing names another: the hub's apricot. */
 export const DEFAULT_ACCENT: AccentName = 'apricot';
 
 /** Mode without a stored setting. */
@@ -252,15 +252,6 @@ export const MA_COLORS = [
 
 /** Chip colours. */
 export const CHIPS = ['var(--acc)', '#94c48d', '#b0a2f2', '#f2c46b', '#82bbec'] as const;
-
-/** Avatar colours: fill, text. */
-export const AV = [
-  ['#94c48d', '#13300f'],
-  ['#b0a2f2', '#21134d'],
-  ['#82bbec', '#0b2a47'],
-  ['#f097ad', '#4a0f20'],
-  ['#f2c46b', '#3d2a00'],
-] as const;
 
 /** Logo plates: fill, text; `null` = accent colour. */
 export const PLATES = {

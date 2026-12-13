@@ -10,8 +10,7 @@
  *
  * Language and theme have no step of their own: the frame's buttons switch
  * them on every step (`prefs`), the page keeps them in this tab's session
- * and `setup/complete` stores them as the administrator's settings (with the
- * default accent).
+ * and `setup/complete` stores them as the administrator's settings.
  *
  * Session of this browser tab (`sessionStorage`, keys `roedy.hub.setup.*`):
  * language, theme, name, email and the authenticator app's name. The setup
@@ -27,7 +26,6 @@
  * Design: the "Roedy Hub" design canvas, page "Setup". Taken over from Roedy
  * Mail (`apps/web/src/lib/setup.svelte.ts`).
  */
-import { type AccentName, DEFAULT_ACCENT } from '@roedy/tokens';
 import { api, ApiError, failText, isApiError, type ModeName, retryAfter } from '@roedy/ui';
 import { isEmail } from '#lib/email.ts';
 import { initials, nameError, normalizeName } from '#lib/name.ts';
@@ -105,27 +103,22 @@ export function clearSession(): void {
   SESSION.clear();
 }
 
-/** Language, theme and accent; stored as the administrator's settings by `setup/complete`. */
+/** Language and theme; stored as the administrator's settings by `setup/complete`. */
 export interface SetupChoices {
   lang: LangChoice;
   mode: ModeName;
-  accent: AccentName;
 }
 
 /** Theme in the session: `sys`, `1` (dark) or `0` (light). */
 const MODE_KEYS: Record<ModeName, string> = { system: 'sys', dark: '1', light: '0' };
 
-/**
- * Stored choices; a tab without setup data: language and theme System. The
- * accent is nobody's choice: `setup/complete` still requires the field and gets the default (Apricot).
- */
+/** Stored choices; a tab without setup data: language and theme System. */
 export function choicesOf(): SetupChoices {
   const lang = readSession('lang');
   const dark = readSession('dark');
   return {
     lang: lang !== null && isLocale(lang) ? lang : 'system',
     mode: dark === '1' ? 'dark' : dark === '0' ? 'light' : 'system',
-    accent: DEFAULT_ACCENT,
   };
 }
 

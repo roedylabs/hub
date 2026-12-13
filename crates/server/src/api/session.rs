@@ -41,7 +41,7 @@ async fn current(
             "locale": stored.lang.code(),
             "avatar": avatar_json(&user.id, &avatar),
         },
-        "prefs": stored.browser_prefs(state.instance.branding().branding.user_accent),
+        "prefs": stored.browser_prefs(),
         "session": { "id": user.session_id, "auth_time": user.auth_time },
         "hub": {
             "name": state.instance.name(),

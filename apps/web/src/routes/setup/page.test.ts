@@ -592,7 +592,7 @@ describe('Setup page', () => {
       name: 'Anna Becker',
       email: 'anna@example.com',
       password: 'Safe-enough1',
-      settings: { lang: 'system', mode: 'dark', accent: 'apricot' },
+      settings: { lang: 'system', mode: 'dark' },
     });
     // The session keys go; the look stays applied.
     expect(Object.keys(sessionStorage).filter((k) => k.startsWith('roedy.hub.setup.'))).toEqual([]);

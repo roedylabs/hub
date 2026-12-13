@@ -58,7 +58,7 @@ use crate::{
         },
     },
     rate_limit::{Key, Policy},
-    settings::{self, Accent, ColorScheme, Language, Settings},
+    settings::{self, ColorScheme, Language, Settings},
     setup_token,
     setup_totp::{self, Confirm, Pending},
 };
@@ -302,14 +302,13 @@ struct CompleteBody {
     settings: AppearanceBody,
 }
 
-/// Language and appearance (the setup's language and theme buttons, the
-/// default accent); all three are required.
+/// Language and appearance (the setup's language and theme buttons); both
+/// are required, anything else is refused.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AppearanceBody {
     lang: Language,
     mode: ColorScheme,
-    accent: Accent,
 }
 
 /// Checked setup data.
@@ -333,7 +332,7 @@ fn validate(body: CompleteBody) -> Result<Plan, FieldErrors> {
     if !errors.is_empty() {
         return Err(errors);
     }
-    let AppearanceBody { lang, mode, accent } = body.settings;
+    let AppearanceBody { lang, mode } = body.settings;
     Ok(Plan {
         name: name.to_owned(),
         email: email.to_owned(),
@@ -341,7 +340,6 @@ fn validate(body: CompleteBody) -> Result<Plan, FieldErrors> {
         settings: Settings {
             lang,
             mode: Some(mode),
-            accent: Some(accent),
             ..Settings::default()
         },
     })
@@ -474,7 +472,7 @@ mod tests {
             "name": " Max Smith ",
             "email": " max@example.com ",
             "password": "Summer2026!",
-            "settings": { "lang": "de", "mode": "dark", "accent": "sage" },
+            "settings": { "lang": "de", "mode": "dark" },
         })
     }
 
@@ -492,7 +490,6 @@ mod tests {
         assert_eq!(plan.email, "max@example.com");
         assert_eq!(plan.settings.lang, Language::German);
         assert_eq!(plan.settings.mode, Some(ColorScheme::Dark));
-        assert_eq!(plan.settings.accent, Some(Accent::Sage));
     }
 
     #[test]
@@ -502,7 +499,7 @@ mod tests {
                 "name": " ",
                 "email": "max@example",
                 "password": "short",
-                "settings": { "lang": "en", "mode": "system", "accent": "apricot" },
+                "settings": { "lang": "en", "mode": "system" },
             })),
             json!({
                 "name": { "code": "required" },
@@ -528,13 +525,13 @@ mod tests {
     }
 
     #[test]
-    fn requires_all_three_settings_with_known_values() {
-        for field in ["lang", "mode", "accent"] {
+    fn requires_both_settings_with_known_values() {
+        for field in ["lang", "mode"] {
             let mut missing = valid();
             missing["settings"].as_object_mut().unwrap().remove(field);
             assert!(body(missing).is_err(), "without {field}");
         }
-        for (field, value) in [("lang", "fr"), ("mode", "dim"), ("accent", "teal")] {
+        for (field, value) in [("lang", "fr"), ("mode", "dim"), ("accent", "apricot")] {
             let mut unknown = valid();
             unknown["settings"][field] = json!(value);
             assert!(body(unknown).is_err(), "{field}: {value}");

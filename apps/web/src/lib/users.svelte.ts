@@ -57,13 +57,14 @@
  * invitation" (`requested_at`) and the system mail from
  * `GET admin/system-mail` instead of `auth/me`.
  */
-import { AV } from '@roedy/tokens';
+import { PALETTE, type PaletteName } from '@roedy/tokens';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { lostAccess } from '#lib/access.ts';
 import {
   ago,
   api,
   ApiError,
+  AVATAR_DEFAULT,
   avatarColors,
   failText,
   fieldsOf,
@@ -124,6 +125,8 @@ export interface ListedUser {
   requested_at?: string | null;
   /** Paired apps with access, slug → role; for invitations what accepting gives now. */
   apps?: Record<string, string>;
+  /** The colour the user picked for their initials, `null` for none (users only). */
+  avatar?: { color: string | null };
 }
 
 /** Signed-in device of `GET users/:id` (without IP addresses). */
@@ -265,11 +268,12 @@ export function atOf(u: ListedUser): number {
   return Date.parse(iso) || 0;
 }
 
-/** Fixed avatar colour (fill, text) per account ID, so it does not shift when a row is removed. */
-export function avatarOf(key: string): readonly [string, string] {
-  let h = 7;
-  for (const ch of key.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return AV[h % AV.length] ?? AV[0];
+/**
+ * The colour (fill, text) of someone's initials: the one they picked, the hub's apricot until then (`AVATAR_DEFAULT`),
+ * as everywhere they show up.
+ */
+export function avatarOf(color: string | null | undefined): readonly [string, string] {
+  return PALETTE[color && Object.hasOwn(PALETTE, color) ? (color as PaletteName) : AVATAR_DEFAULT];
 }
 
 function splitAddresses(value: string): string[] {
@@ -1784,14 +1788,14 @@ const FILTER_ICON: Record<UsersFilter, IconName> = {
 /** "Unchanged" in the selection's app access: no role ID starts with `*` (`docs/app-contract.md`), `''` is "No access". */
 const KEEP = '*';
 
-/** An avatar's look: the own one as everywhere (photo or its colour), an invitation without a name quiet, else by ID. */
+/** An avatar's look: the own one as everywhere (photo or its colour), an invitation without a name quiet, else its colour. */
 export function avatarFor(u: ListedUser, isMe: boolean): { photo: string | null; bg: string; fg: string } {
   if (isMe) {
     const colors = avatarColors(session.avatar.color, ui.dark);
     return { photo: session.avatar.photo, bg: colors.bg, fg: colors.fg };
   }
   if (u.status === 'invited' && !u.name) return { photo: null, bg: 'var(--sunken)', fg: 'var(--mfg)' };
-  const [bg, fg] = avatarOf(u.id);
+  const [bg, fg] = avatarOf(u.avatar?.color);
   return { photo: null, bg, fg };
 }
 

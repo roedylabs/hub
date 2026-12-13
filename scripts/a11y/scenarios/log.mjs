@@ -32,7 +32,7 @@ export default ({ mock }) => {
     }),
     entry(13, ago(4), 'auth.login', 'in', FIREFOX),
     entry(12, ago(12), 'auth.avatar_change', 'prof', FIREFOX),
-    entry(11, ago(16), 'settings.change', 'set', FIREFOX, { details: { keys: ['accent'] } }),
+    entry(11, ago(16), 'settings.change', 'set', FIREFOX, { details: { keys: ['mode'] } }),
     entry(10, ago(18), 'auth.totp_add', 'sec', FIREFOX, { details: { name: 'Pixel 10 Pro' } }),
     entry(9, ago(18, 1), 'auth.login', 'in', CHROME),
     entry(8, ago(20), 'auth.profile_change', 'prof', FIREFOX, { details: { fields: ['display_name'] } }),

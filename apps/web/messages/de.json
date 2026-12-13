@@ -1267,7 +1267,6 @@
   "log_ev_sign_in_passkey": "Anmeldung mit Passkey",
   "log_ev_reauth_passkey": "Anmeldung mit Passkey bestätigt",
   "log_ev_created": "Konto angelegt",
-  "log_ev_accent": "Akzentfarbe geändert",
   "log_ev_mode": "Farbschema geändert",
   "log_ev_lang": "Sprache geändert",
   "log_ev_appearance": "Darstellung geändert",
