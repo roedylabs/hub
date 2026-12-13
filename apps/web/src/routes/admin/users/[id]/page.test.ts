@@ -33,6 +33,7 @@ const ALICE: ListedUser = {
   role: 'admin',
   mfa: true,
   apps: { mail: 'admin' },
+  avatar: { color: 'sage' },
 };
 const SOPHIE: ListedUser = {
   ...base,
@@ -42,6 +43,7 @@ const SOPHIE: ListedUser = {
   email: 'sophie@example.com',
   role: 'user',
   apps: { mail: 'user' },
+  avatar: { color: null },
 };
 /** An invitation to paul@example.com, sent three days ago and valid for four more. */
 const invite = (over: Partial<ListedUser> = {}): ListedUser => ({
@@ -164,7 +166,8 @@ describe('Administration › Users › a person', () => {
       'Multi-factor enabled',
       'Last active 2 hours ago',
     ]);
-    const [bg] = avatarOf('u1');
+    // The initials on the colour Alice picked.
+    const [bg] = avatarOf('sage');
     const plate = hero.querySelector('.plate') as HTMLElement;
     expect(plate).toHaveTextContent('AB');
     expect(plate.style.background).toBe(colour(bg));
@@ -221,7 +224,9 @@ describe('Administration › Users › a person', () => {
     });
     await view.findByRole('heading', { level: 1, name: 'Sophie Taylor' });
     expect(facts(view, 'Sophie Taylor')).toEqual(['User', 'Suspended', 'Last seen 2 hours ago']);
-    const [bg, fg] = avatarOf('u3');
+    // None picked: the hub's apricot, greyed.
+    const [bg, fg] = avatarOf(null);
+    expect([bg, fg]).toEqual(['#f5a06e', '#3a1b06']);
     const plate = card(view, 'Sophie Taylor').querySelector('.plate') as HTMLElement;
     expect(plate.style.background).toBe(colour(greyed(bg)));
     expect(plate.style.color).toBe(colour(greyed(fg)));

@@ -3,7 +3,8 @@
 
 use rusqlite::{Connection, OptionalExtension as _};
 
-/// Colours of the palette an avatar may take; without one it follows the accent.
+/// Colours of the palette an avatar may take; without one it is apricot, the
+/// hub's colour, in every app.
 pub const COLORS: [&str; 6] = ["apricot", "sage", "lavender", "sky", "rose", "honey"];
 
 /// What is set: the colour and, with a photo, its version (`updated_at`).
@@ -67,7 +68,7 @@ pub fn remove_photo(conn: &Connection, user_id: &str) -> rusqlite::Result<bool> 
     )? > 0)
 }
 
-/// Sets the colour (`None`: the accent again).
+/// Sets the colour (`None`: apricot again).
 pub fn set_color(conn: &Connection, user_id: &str, color: Option<&str>) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO avatars (user_id, color) VALUES (?1, ?2) \

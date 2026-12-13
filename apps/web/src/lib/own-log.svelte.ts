@@ -89,10 +89,9 @@ export interface Shown {
 
 function settingsTitle(keys: string[]): { icon: IconName; title: string } {
   const only = keys.length === 1 ? keys[0] : null;
-  if (only === 'accent') return { icon: 'ti-palette', title: m.log_ev_accent() };
   if (only === 'mode') return { icon: 'ti-palette', title: m.log_ev_mode() };
   if (only === 'lang') return { icon: 'ti-language', title: m.log_ev_lang() };
-  const appearance = ['mode', 'accent', 'font_size', 'density', 'animations'];
+  const appearance = ['mode', 'font_size', 'density', 'animations'];
   const notifications = [
     'email_digest',
     'quiet_hours',

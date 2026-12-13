@@ -429,13 +429,15 @@ pub struct Listed {
     pub mfa: bool,
     pub last_seen_at: Option<String>,
     pub created_at: String,
+    /// The colour of the avatar's initials (`avatars`); `None`: none picked.
+    pub avatar_color: Option<String>,
 }
 
 const LISTED: &str = "SELECT u.id, u.email, u.display_name, u.role, u.status, \
                               EXISTS (SELECT 1 FROM totp_devices t \
                                       WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL), \
-                              u.last_seen_at, u.created_at \
-                       FROM users u";
+                              u.last_seen_at, u.created_at, a.color \
+                       FROM users u LEFT JOIN avatars a ON a.user_id = u.id";
 
 fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
     let (profile, active) = profile(row)?;
@@ -445,6 +447,7 @@ fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
         mfa: row.get(5)?,
         last_seen_at: row.get(6)?,
         created_at: row.get(7)?,
+        avatar_color: row.get(8)?,
     })
 }
 

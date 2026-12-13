@@ -83,7 +83,7 @@ fn complete_body() -> Value {
         "name": "Max Example",
         "email": EMAIL,
         "password": PASSWORD,
-        "settings": { "lang": "de", "mode": "dark", "accent": "sage" },
+        "settings": { "lang": "de", "mode": "dark" },
     })
 }
 
@@ -308,7 +308,7 @@ async fn complete_validates_before_storing_anything() {
                 "name": " ",
                 "email": EMAIL,
                 "password": "short",
-                "settings": { "lang": "en", "mode": "system", "accent": "apricot" },
+                "settings": { "lang": "en", "mode": "system" },
             }),
         )
         .await;
@@ -323,6 +323,11 @@ async fn complete_validates_before_storing_anything() {
     let mut unknown = complete_body();
     unknown["role"] = json!("user");
     let reply = s.post("/setup/complete", unknown).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    // Every app has its own colour: there is no accent to set.
+    let mut accent = complete_body();
+    accent["settings"]["accent"] = json!("apricot");
+    let reply = s.post("/setup/complete", accent).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
     assert_eq!(s.env.count("users").await, 0);
 }
@@ -350,13 +355,13 @@ async fn completion_creates_and_signs_in_the_administrator() {
     assert_eq!(me.status, StatusCode::OK, "{}", me.body);
     assert_eq!(me.json()["user"]["locale"], "de");
     assert_eq!(me.json()["prefs"]["theme"], "dark");
-    assert_eq!(me.json()["prefs"]["accent"], "sage");
+    assert!(me.json()["prefs"].get("accent").is_none(), "{}", me.body);
     assert_eq!(me.json()["hub"]["admin"], "/admin");
     let settings = s.env.as_user(&token, Method::GET, "/settings", None).await;
     assert_eq!(
         settings.json(),
         json!({ "version": 1, "settings": {
-            "lang": "de", "mode": "dark", "accent": "sage", "font_size": "medium",
+            "lang": "de", "mode": "dark", "font_size": "medium",
             "density": "normal", "animations": true, "region": null, "time_zone_auto": true,
             "time_zone": "Europe/Berlin", "date_format": null, "time_format": null,
             "week_start": null, "number_format": null, "confirm_delete": true, "undo_delay": 5,

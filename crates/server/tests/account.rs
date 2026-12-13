@@ -376,7 +376,7 @@ async fn signed_in_devices_and_signing_them_out() {
 /// The settings document without a stored row.
 fn default_settings() -> Value {
     json!({
-        "lang": "en", "mode": null, "accent": null, "font_size": "medium", "density": "normal",
+        "lang": "en", "mode": null, "font_size": "medium", "density": "normal",
         "animations": true, "region": null, "time_zone_auto": true,
         "time_zone": "Europe/Berlin", "date_format": null, "time_format": null,
         "week_start": null, "number_format": null, "confirm_delete": true, "undo_delay": 5,
@@ -398,12 +398,10 @@ async fn settings_with_versions() {
     );
     let put = |body: Value| env.as_user(&token, Method::PUT, "/settings", Some(body));
 
-    let reply =
-        put(json!({ "version": 0, "settings": { "mode": "dark", "accent": "#F80" } })).await;
+    let reply = put(json!({ "version": 0, "settings": { "mode": "dark" } })).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let mut expected = default_settings();
     expected["mode"] = json!("dark");
-    expected["accent"] = json!("#ff8800");
     assert_eq!(reply.json(), json!({ "version": 1, "settings": expected }));
     // Nothing changes: the version stays.
     let reply = put(json!({ "version": 1, "settings": { "mode": "dark" } })).await;
@@ -415,8 +413,10 @@ async fn settings_with_versions() {
     assert_eq!(reply.json()["version"], 1);
     assert_eq!(reply.json()["settings"]["mode"], "dark");
 
+    // Every app has its own colour: there is no accent to set.
     let reply = put(json!({ "version": 1, "settings": {
         "lang": "fr", "font": "large", "undo_delay": 7, "time_zone": "Europe/Atlantis",
+        "accent": "sage",
     } }))
     .await;
     assert_eq!(
@@ -425,6 +425,7 @@ async fn settings_with_versions() {
             "settings.lang": { "code": "invalid" }, "settings.font": { "code": "unknown" },
             "settings.undo_delay": { "code": "invalid" },
             "settings.time_zone": { "code": "invalid" },
+            "settings.accent": { "code": "unknown" },
         })
     );
     let reply = env.as_user(&token, Method::GET, "/settings", None).await;
@@ -469,7 +470,7 @@ async fn shared_settings_with_region_and_formats() {
     assert_eq!(
         prefs,
         json!({
-            "theme": "system", "accent": null, "font_size": "large", "density": "comfortable",
+            "theme": "system", "font_size": "large", "density": "comfortable",
             "animations": false, "language": "en", "region": "CH",
             "time_zone": "Europe/Zurich", "time_zone_auto": false, "date_format": "de",
             "time_format": "12h", "week_start": "monday", "number_format": "1\u{2019}234.56",
@@ -493,22 +494,6 @@ async fn shared_settings_with_region_and_formats() {
         ),
         (&json!("dmy"), &json!("24h"), &json!("1\u{a0}234,56"))
     );
-
-    // The branding fixes the accent: the apps get none.
-    put(2, json!({ "accent": "rose" })).await;
-    let session = env
-        .as_user(&token, Method::GET, "/session", None)
-        .await
-        .json();
-    assert_eq!(session["prefs"]["accent"], "rose");
-    let mut branding = (*env.state.instance.branding()).clone();
-    branding.branding.user_accent = false;
-    env.state.instance.set_branding(branding);
-    let session = env
-        .as_user(&token, Method::GET, "/session", None)
-        .await
-        .json();
-    assert_eq!(session["prefs"]["accent"], Value::Null);
 }
 
 #[tokio::test]

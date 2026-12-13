@@ -41,8 +41,8 @@ const invite = (id: string, email: string, extra: Partial<ListedUser> = {}): Lis
 
 const USERS: ListedUser[] = [
   user(TEST_USER.id, 'Alex Example', { email: TEST_USER.email, role: 'admin', last_seen_at: before(0) }),
-  user('u1', 'Anna Baker', { role: 'admin', mfa: true }),
-  user('u2', 'Luke Walker', { mfa: true, last_seen_at: before(26) }),
+  user('u1', 'Anna Baker', { role: 'admin', mfa: true, avatar: { color: 'sage' } }),
+  user('u2', 'Luke Walker', { mfa: true, last_seen_at: before(26), avatar: { color: null } }),
   user('u3', 'Sophie Hamilton', { status: 'locked', last_seen_at: before(120) }),
   invite('i1', 'jane.smith@example.com', { name: 'Jane Smith' }),
   invite('i2', 'paul.long@example.com', { mail_sent_at: null }),
@@ -184,12 +184,18 @@ describe('List', () => {
       aria: 'Anna Baker, anna.baker@example.com, Administrator, Multi-factor enabled, Active',
     });
     expect(row(v(), 'Luke Walker').last).toBe('26 hours ago');
+    // The initials on the colour the person picked; without one the hub's apricot, as everywhere.
+    expect(row(v(), 'Anna Baker')).toMatchObject({ bg: '#94c48d', fg: '#13300f' });
+    expect(row(v(), 'Luke Walker')).toMatchObject({ bg: '#f5a06e', fg: '#3a1b06' });
+    expect(row(v(), 'Sophie Hamilton')).toMatchObject({ bg: '#f5a06e', fg: '#3a1b06' });
     expect(row(v(), 'Sophie Hamilton')).toMatchObject({
       state: 'locked',
       st: 'Suspended',
       last: 'Last seen 5 days ago',
     });
     expect(row(v(), 'Jane Smith')).toMatchObject({
+      bg: '#f5a06e',
+      fg: '#3a1b06',
       state: 'invited',
       st: 'Invited',
       last: 'Invited 1 hour ago',

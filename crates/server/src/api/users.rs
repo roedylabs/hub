@@ -1,7 +1,9 @@
 //! Administration › Users.
 //!
 //! - `GET users`: active, locked and invited users in one list (`status`),
-//!   with `mfa` and `last_seen_at`.
+//!   with `mfa`, `last_seen_at` and, for users, `avatar` (`{color}`: the
+//!   colour of their initials, `null` until they pick one – then apricot,
+//!   the hub's colour, as everywhere).
 //! - `GET users/:id`: one user's row plus `sessions` (signed-in devices) and
 //!   `recovery_codes` (unused and total, `null` without codes).
 //! - `PATCH users/:id` (`{role}`), `POST users/:id/lock|unlock`,
@@ -147,6 +149,7 @@ fn user_json(user: &Listed, apps: &BTreeMap<String, String>) -> Value {
         "mfa": user.mfa,
         "last_seen_at": user.last_seen_at,
         "created_at": user.created_at,
+        "avatar": { "color": user.avatar_color },
         "apps": apps,
     })
 }

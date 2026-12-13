@@ -613,7 +613,7 @@ async fn session_describes_user_session_and_hub() {
                 "avatar": { "color": null, "photo": null },
             },
             "prefs": {
-                "theme": "system", "accent": null, "font_size": "medium", "density": "normal",
+                "theme": "system", "font_size": "medium", "density": "normal",
                 "animations": true, "language": "en", "region": null,
                 "time_zone": "Europe/Berlin", "time_zone_auto": true, "date_format": "iso",
                 "time_format": "24h", "week_start": "monday", "number_format": "1,234.56",

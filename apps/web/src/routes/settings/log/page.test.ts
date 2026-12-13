@@ -47,7 +47,7 @@ const ENTRIES: LogEntry[] = [
   }),
   entry(4, '2026-10-23T09:00:00Z', 'auth.password_change', 'sec', FIREFOX),
   entry(3, '2026-10-10T09:00:00Z', 'auth.avatar_change', 'prof', FIREFOX),
-  entry(2, '2026-09-12T09:00:00Z', 'settings.change', 'set', FIREFOX, { details: { keys: ['accent'] } }),
+  entry(2, '2026-09-12T09:00:00Z', 'settings.change', 'set', FIREFOX, { details: { keys: ['mode'] } }),
   entry(1, '2026-08-20T09:00:00Z', 'users.role', 'sec', null, { details: { role: 'admin' }, by_admin: true }),
 ];
 const SESSIONS = [{ current: true }, { current: false }, { current: false }];
@@ -86,7 +86,7 @@ const ALL = [
   'Sign-in blocked',
   'Password changed',
   'Profile picture changed',
-  'Accent color changed',
+  'Color scheme changed',
   'An administrator gave you the Administrator role',
 ];
 
@@ -306,7 +306,7 @@ describe('Settings › Log', () => {
       const view = renderPage();
       await loaded(view);
       await fireEvent.click(chip(view, 'Settings, 1 entry'));
-      expect(titles(view)).toEqual(['Accent color changed']);
+      expect(titles(view)).toEqual(['Color scheme changed']);
     });
   });
 });

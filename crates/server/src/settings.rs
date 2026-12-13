@@ -130,74 +130,6 @@ impl Language {
     }
 }
 
-/// Accent color; without a choice the brand color applies. One of the five
-/// named accents or a custom color, stored as `#rrggbb` in lowercase
-/// (accepted: `#rgb`, `rgb`, `#rrggbb`, `rrggbb`, any case).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub enum Accent {
-    Apricot,
-    Sage,
-    Lavender,
-    Sky,
-    Rose,
-    /// Custom color as red, green and blue.
-    Custom([u8; 3]),
-}
-
-impl Accent {
-    /// Identifier as stored: the name or `#rrggbb`.
-    pub fn id(self) -> String {
-        let name = match self {
-            Self::Apricot => "apricot",
-            Self::Sage => "sage",
-            Self::Lavender => "lavender",
-            Self::Sky => "sky",
-            Self::Rose => "rose",
-            Self::Custom([r, g, b]) => return format!("#{r:02x}{g:02x}{b:02x}"),
-        };
-        name.to_owned()
-    }
-
-    /// A custom color from hex digits: `#rgb`, `rgb`, `#rrggbb` or `rrggbb`,
-    /// any case.
-    pub fn hex(value: &str) -> Option<Self> {
-        let digits = value.strip_prefix('#').unwrap_or(value);
-        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        let byte = |range: std::ops::Range<usize>| u8::from_str_radix(&digits[range], 16).ok();
-        let rgb = match digits.len() {
-            3 => [byte(0..1)? * 17, byte(1..2)? * 17, byte(2..3)? * 17],
-            6 => [byte(0..2)?, byte(2..4)?, byte(4..6)?],
-            _ => return None,
-        };
-        Some(Self::Custom(rgb))
-    }
-}
-
-impl TryFrom<String> for Accent {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        let named = match value.as_str() {
-            "apricot" => Self::Apricot,
-            "sage" => Self::Sage,
-            "lavender" => Self::Lavender,
-            "sky" => Self::Sky,
-            "rose" => Self::Rose,
-            other => return Self::hex(other).ok_or("accent name or hex color"),
-        };
-        Ok(named)
-    }
-}
-
-impl From<Accent> for String {
-    fn from(accent: Accent) -> Self {
-        accent.id()
-    }
-}
-
 choice!(
     /// Font size of the interface (`data-font-size`).
     #[derive(Default)]
@@ -490,8 +422,6 @@ pub struct Settings {
     // Appearance
     /// `None`: no choice yet (the web app follows the system).
     pub mode: Option<ColorScheme>,
-    /// `None`: the brand color.
-    pub accent: Option<Accent>,
     pub font_size: FontSize,
     pub density: Density,
     pub animations: bool,
@@ -536,7 +466,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             mode: None,
-            accent: None,
             font_size: FontSize::default(),
             density: Density::default(),
             animations: true,
@@ -574,7 +503,7 @@ pub struct Rejected(pub Vec<(String, &'static str)>);
 impl Settings {
     /// The settings with `changes` applied. Every field is checked; a single
     /// bad one rejects the whole change. `null` clears the fields that may be
-    /// empty (`mode`, `accent`, `region`, the formats). A region other than
+    /// empty (`mode`, `region`, the formats). A region other than
     /// the current one sets the formats the change does not name back to
     /// automatic, so that the new region's apply.
     pub fn apply(&self, changes: &Map<String, Value>) -> Result<Self, Rejected> {
@@ -629,7 +558,6 @@ impl Settings {
             let n = &mut next;
             let ok = match field.as_str() {
                 "mode" => set(&mut n.mode, value),
-                "accent" => set(&mut n.accent, value),
                 "font_size" => set(&mut n.font_size, value),
                 "density" => set(&mut n.density, value),
                 "animations" => set(&mut n.animations, value),
@@ -726,15 +654,13 @@ impl Stored {
     }
 
     /// Everything the apps apply in the browser (`prefs` of `GET session`,
-    /// contract § 6): the formats resolved, the accent only while the
-    /// branding lets users choose one (`user_accent`), the language as
-    /// chosen (`system` follows the browser).
-    pub fn browser_prefs(&self, user_accent: bool) -> Value {
+    /// contract § 6): the formats resolved, the language as chosen (`system`
+    /// follows the browser).
+    pub fn browser_prefs(&self) -> Value {
         let s = &self.settings;
         let formats = self.formats();
         json!({
             "theme": s.theme().as_str(),
-            "accent": s.accent.filter(|_| user_accent).map(Accent::id),
             "font_size": s.font_size,
             "density": s.density,
             "animations": s.animations,
@@ -865,41 +791,21 @@ mod tests {
     }
 
     #[test]
-    fn accents_by_name_or_hex() {
-        for (input, id) in [
-            ("sage", "sage"),
-            ("#ABC", "#aabbcc"),
-            ("abc", "#aabbcc"),
-            ("#12aB9f", "#12ab9f"),
-        ] {
-            assert_eq!(Accent::try_from(input.to_owned()).unwrap().id(), id);
-        }
-        for bad in ["teal", "#abcd", "#ggg", "", "#"] {
-            assert!(Accent::try_from(bad.to_owned()).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
     fn apply_checks_every_field() {
         let base = Settings::default();
         let next = base
-            .apply(&changes(
-                json!({ "lang": "de", "mode": "dark", "accent": "#F80" }),
-            ))
+            .apply(&changes(json!({ "lang": "de", "mode": "dark" })))
             .unwrap();
         assert_eq!(next.lang, Language::German);
         assert_eq!(next.mode, Some(ColorScheme::Dark));
-        assert_eq!(next.accent, Some(Accent::Custom([0xff, 0x88, 0x00])));
         assert_eq!(next.theme(), ColorScheme::Dark);
-        let cleared = next
-            .apply(&changes(json!({ "mode": null, "accent": null })))
-            .unwrap();
-        assert_eq!((cleared.mode, cleared.accent), (None, None));
+        let cleared = next.apply(&changes(json!({ "mode": null }))).unwrap();
+        assert_eq!(cleared.mode, None);
         assert_eq!(cleared.theme(), ColorScheme::System);
 
         let rejected = base
             .apply(&changes(
-                json!({ "lang": "fr", "mode": null, "density": "dense", "accent": 3,
+                json!({ "lang": "fr", "mode": null, "density": "dense", "accent": "sage",
                         "zoom": 2, "undo_delay": 4, "time_zone": "Mars/Olympus",
                         "animations": null, "number_format": "1 234,56",
                         "week_start": "friday" }),
@@ -910,7 +816,8 @@ mod tests {
         assert_eq!(
             fields,
             [
-                ("accent".to_owned(), "invalid"),
+                // Every app has its own colour: there is no accent to set.
+                ("accent".to_owned(), "unknown"),
                 ("animations".to_owned(), "invalid"),
                 ("density".to_owned(), "invalid"),
                 ("lang".to_owned(), "invalid"),
@@ -1018,7 +925,7 @@ mod tests {
     fn prefs_for_the_apps() {
         let settings = Settings::default()
             .apply(&changes(json!({
-                "mode": "dark", "accent": "sage", "region": "AT", "time_zone": "Europe/Vienna",
+                "mode": "dark", "region": "AT", "time_zone": "Europe/Vienna",
                 "lang": "system", "time_format": "12h", "week_start": "saturday",
             })))
             .unwrap();
@@ -1040,16 +947,14 @@ mod tests {
             ],
             ["de", "12h", "saturday", "1.234,56"]
         );
-        let browser = stored.browser_prefs(true);
+        let browser = stored.browser_prefs();
         assert_eq!(browser["theme"], "dark");
-        assert_eq!(browser["accent"], "sage");
+        assert!(browser.get("accent").is_none(), "{browser}");
         assert_eq!(browser["language"], "system");
         assert_eq!(browser["date_format"], "de");
         assert_eq!(browser["week_start"], "saturday");
         assert_eq!(browser["undo_delay"], 5);
-        assert_eq!(browser.as_object().unwrap().len(), 17);
-        // The branding fixes the accent.
-        assert_eq!(stored.browser_prefs(false)["accent"], Value::Null);
+        assert_eq!(browser.as_object().unwrap().len(), 16);
         let mail = stored.format();
         assert_eq!(mail.lang(), Language::German);
         assert_eq!(

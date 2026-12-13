@@ -651,7 +651,7 @@ the hub.
     "avatar": { "color": "sage", "photo": "/api/v1/users/01JDX2Q7…/avatar?v=1796200000" }
   },
   "prefs": {
-    "theme": "system", "accent": null, "font_size": "medium", "density": "normal",
+    "theme": "system", "font_size": "medium", "density": "normal",
     "animations": true, "language": "de", "region": "DE", "time_zone": "Europe/Berlin",
     "time_zone_auto": true, "date_format": "de", "time_format": "24h",
     "week_start": "monday", "number_format": "1.234,56", "confirm_delete": true,
@@ -674,7 +674,9 @@ administrators, else `null` ([§ 5.4](#54-links-to-the-hub)). `user.locale` is t
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
 for signed-in users of the hub, cached for good – a new picture gets a new
 address) or `null`, then the initials on `color` – one of `apricot`, `sage`,
-`lavender`, `sky`, `rose`, `honey`, or `null` for the accent colour.
+`lavender`, `sky`, `rose`, `honey`, or `null` while the user has picked none:
+then apricot, the hub's colour, in every app, so that a person looks the same
+everywhere.
 `hub.version` is the hub's version (SemVer).
 
 ### `GET /api/v1/apps`
@@ -846,12 +848,13 @@ See [§ 5.3](#53-signing-out).
 Users set how every Roedy app looks and behaves once, under Account in the
 hub: appearance, language and region, and general behaviour. An app applies
 them and offers no settings of its own for these; its own settings (Mail's
-list design, say) stay in the app. `prefs` of `GET /api/v1/session`:
+list design, say) stay in the app. Colour is not among them: every app has
+its own, the same for everyone (`APP_COLORS` of `@roedy/tokens`). `prefs` of
+`GET /api/v1/session`:
 
 | Field | Values | Meaning |
 |---|---|---|
 | `theme` | `system`, `light`, `dark` | Colour scheme; `system` follows the operating system |
-| `accent` | `apricot`, `sage`, `lavender`, `sky`, `rose`, `#rrggbb` or `null` | Accent colour; `null`: the brand colour (also while the branding fixes it) |
 | `font_size` | `small`, `medium`, `large` | Font size of the interface |
 | `density` | `compact`, `normal`, `comfortable` | Spacing of lists and rows |
 | `animations` | boolean | Animations on; the system's "reduce motion" applies as well |

@@ -64,8 +64,9 @@ CREATE TABLE users (
 ) STRICT;
 
 -- The avatar per user (Settings › Profile): a colour from the palette for
--- the initials (none: the accent) and a photo, cut to a square and made
--- small in the browser. `updated_at` versions the photo's address.
+-- the initials (none: apricot, the hub's colour) and a photo, cut to a
+-- square and made small in the browser. `updated_at` versions the photo's
+-- address.
 CREATE TABLE avatars (
     user_id    TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
     color      TEXT CHECK (color IN ('apricot', 'sage', 'lavender', 'sky', 'rose', 'honey')),
