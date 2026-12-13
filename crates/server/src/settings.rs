@@ -275,7 +275,7 @@ choice!(
 );
 choice!(
     /// First day of the week.
-    WeekStart { Monday = "monday", Sunday = "sunday" }
+    WeekStart { Monday = "monday", Sunday = "sunday", Saturday = "saturday" }
 );
 choice!(
     /// Thousands and decimal separators.
@@ -901,7 +901,8 @@ mod tests {
             .apply(&changes(
                 json!({ "lang": "fr", "mode": null, "density": "dense", "accent": 3,
                         "zoom": 2, "undo_delay": 4, "time_zone": "Mars/Olympus",
-                        "animations": null, "number_format": "1 234,56" }),
+                        "animations": null, "number_format": "1 234,56",
+                        "week_start": "friday" }),
             ))
             .unwrap_err();
         let mut fields = rejected.0;
@@ -916,6 +917,7 @@ mod tests {
                 ("number_format".to_owned(), "invalid"),
                 ("time_zone".to_owned(), "invalid"),
                 ("undo_delay".to_owned(), "invalid"),
+                ("week_start".to_owned(), "invalid"),
                 ("zoom".to_owned(), "unknown"),
             ]
         );
@@ -1017,7 +1019,7 @@ mod tests {
         let settings = Settings::default()
             .apply(&changes(json!({
                 "mode": "dark", "accent": "sage", "region": "AT", "time_zone": "Europe/Vienna",
-                "lang": "system", "time_format": "12h",
+                "lang": "system", "time_format": "12h", "week_start": "saturday",
             })))
             .unwrap();
         let stored = Stored {
@@ -1036,13 +1038,14 @@ mod tests {
                 &backend.week_start,
                 &backend.number_format,
             ],
-            ["de", "12h", "monday", "1.234,56"]
+            ["de", "12h", "saturday", "1.234,56"]
         );
         let browser = stored.browser_prefs(true);
         assert_eq!(browser["theme"], "dark");
         assert_eq!(browser["accent"], "sage");
         assert_eq!(browser["language"], "system");
         assert_eq!(browser["date_format"], "de");
+        assert_eq!(browser["week_start"], "saturday");
         assert_eq!(browser["undo_delay"], 5);
         assert_eq!(browser.as_object().unwrap().len(), 17);
         // The branding fixes the accent.

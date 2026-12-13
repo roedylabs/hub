@@ -1188,6 +1188,7 @@
   "region_week_start": "Erster Wochentag",
   "region_week_monday": "Montag",
   "region_week_sunday": "Sonntag",
+  "region_week_saturday": "Samstag",
   "region_num_fmt": "Zahlenformat",
   "region_num_fmt_desc": "Tausender- und Dezimaltrennzeichen",
   "appearance_tab_text": "Text & Animation",

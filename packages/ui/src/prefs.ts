@@ -23,7 +23,8 @@ export type DateFormat = (typeof DATE_FORMATS)[number];
 export const TIME_FORMATS = ['24h', '12h'] as const;
 export type TimeFormat = (typeof TIME_FORMATS)[number];
 
-export const WEEK_STARTS = ['monday', 'sunday'] as const;
+/** First day of the week, in the order the settings offer it. */
+export const WEEK_STARTS = ['monday', 'sunday', 'saturday'] as const;
 export type WeekStart = (typeof WEEK_STARTS)[number];
 
 /** Numbers: the group and decimal separators, as an example. */

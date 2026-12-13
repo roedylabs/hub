@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatDate, settings, ui } from '@roedy/ui';
+import { firstDayOfWeek, formatDate, settings, ui } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { knownSettings, prefs, RESET0 } from '#lib/state/prefs.svelte.ts';
 
@@ -26,6 +26,7 @@ describe('prefs', () => {
         time_zone: 'Asia/Tokyo',
         date_format: null,
         time_format: '13h',
+        week_start: 'friday',
         number_format: '1’234.56',
         undo_delay: 5,
         developer: 'yes',
@@ -131,6 +132,32 @@ describe('prefs', () => {
     await prefs.settled();
     const copy = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
     expect(copy).toMatchObject({ region: 'US', font_size: 'large', date_format: 'us', week_start: 'sunday' });
+  });
+
+  it('saves Saturday as the first day of the week and shares it with the apps', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored({ region: 'US', time_zone_auto: false }) }],
+      'PUT settings': [
+        ({ body }) => ({
+          body: stored(
+            { region: 'US', time_zone_auto: false, ...(body as { settings: Record<string, unknown> }).settings },
+            2,
+          ),
+        }),
+      ],
+    });
+    await prefs.load();
+    expect(firstDayOfWeek()).toBe(0);
+    prefs.set({ week_start: 'saturday' });
+    await prefs.settled();
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { version: 1, settings: { week_start: 'saturday' } },
+    ]);
+    // The server's answer keeps it, instead of the region's Sunday.
+    expect(prefs.version).toBe(2);
+    expect(prefs.formats.week_start).toBe('saturday');
+    expect(firstDayOfWeek()).toBe(6);
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toMatchObject({ region: 'US', week_start: 'saturday' });
   });
 
   it('reports no zone while the zone is chosen', async () => {

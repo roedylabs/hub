@@ -120,6 +120,14 @@ describe('languageValues', () => {
     ]);
   });
 
+  it('offers Saturday as the first day of the week after Monday and Sunday', () => {
+    const { v, ctx } = setup();
+    expect(v.selWeek.opts.map((o) => o.label)).toEqual(['Automatic (Monday)', 'Monday', 'Sunday', 'Saturday']);
+    v.selWeek.opts[3]!.onClick();
+    expect(vi.mocked(ctx.set).mock.calls).toEqual([[{ week_start: 'saturday' }]]);
+    expect(setup({ week_start: 'saturday' }).v.selWeek.label).toBe('Saturday');
+  });
+
   it('locks the zone while automatic and reports the device zone with the switch', () => {
     const auto = setup({ time_zone: 'Asia/Tokyo' }, { deviceTz: 'America/New_York' });
     expect(auto.v.selTz.disabled).toBe(true);

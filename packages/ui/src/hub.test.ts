@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatDate, formatNumber, formatTime } from './date.ts';
+import { firstDayOfWeek, formatDate, formatNumber, formatTime } from './date.ts';
 import { connectHub, hubLang, hubPrefs } from './hub.svelte.ts';
 import { DEFAULT_PREFS, PREFS_KEY } from './prefs.ts';
 import { settings } from './settings.svelte.ts';
@@ -53,6 +53,7 @@ describe('connectHub', () => {
             time_zone_auto: false,
             date_format: 'us',
             time_format: '12h',
+            week_start: 'saturday',
             number_format: '1.234,56',
             undo_delay: 10,
             confirm_delete: false,
@@ -69,6 +70,7 @@ describe('connectHub', () => {
     expect(settings().timeZone()).toBe('Asia/Tokyo');
     expect(formatDate(t)).toBe('10/25/2026');
     expect(formatTime(t)).toBe('11:57 PM');
+    expect(firstDayOfWeek()).toBe(6);
     expect(formatNumber(1234.5, { minimumFractionDigits: 2 })).toBe('1.234,50');
     expect(ui.undoMs).toBe(10_000);
     expect(ui.motion).toBe(false);
