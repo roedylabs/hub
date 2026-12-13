@@ -611,7 +611,7 @@ function errorPages() {
  * attempt, with the focus and its ring on "Try now", and checking – an attempt of "Try now" that the hub leaves
  * without an answer until it gives up (10 s). Waiting, the page's time stands still once the page is there, so that
  * no attempt starts during the checks; the timers keep running, as axe-core waits on them. Checking, the focus check
- * finds an attempt that gave up meanwhile ("Try now" in place of "Checking the connection …").
+ * after the screenshot finds an attempt that gave up meanwhile ("Try now" in place of "Checking the connection …").
  */
 function offline() {
   const still = async (page) => page.clock.setFixedTime(await page.evaluate(() => Date.now()));
@@ -1049,7 +1049,10 @@ async function check(browser, scenario, view, theme) {
       if (accent !== scenario.accent) problems.push(`accent ${accent}, not ${scenario.accent}`);
       if (acc !== ACCENT_BASE[scenario.accent]) problems.push(`--acc ${acc}, not ${ACCENT_BASE[scenario.accent]}`);
     }
-    // The control with the focus once the state is there, where the scenario names it (`focus`), with a visible ring.
+    const name = `${scenario.id.replaceAll(/[^a-z0-9]+/gi, '-')}-${view}-${theme}.png`;
+    if (shots) await page.screenshot({ path: path.join(PHOTOS, name), fullPage: true });
+    // The control with the focus once the state is there, where the scenario names it (`focus`), with a visible ring;
+    // after the screenshot, so that a state that changed during the checks or the capture is reported.
     if (scenario.focus) {
       const focused = await page.evaluate(() => {
         const el = document.activeElement;
@@ -1062,8 +1065,6 @@ async function check(browser, scenario, view, theme) {
         problems.push(`the focus on "${focused?.text ?? 'nothing'}", not on "${scenario.focus}"`);
       else if (!focused.ring) problems.push(`"${scenario.focus}" has the focus without a visible ring`);
     }
-    const name = `${scenario.id.replaceAll(/[^a-z0-9]+/gi, '-')}-${view}-${theme}.png`;
-    if (shots) await page.screenshot({ path: path.join(PHOTOS, name), fullPage: true });
     return { id: scenario.id, view, theme, title, violations, problems, errors };
   } catch (error) {
     return {
