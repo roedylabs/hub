@@ -827,7 +827,11 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   const refused = await memberPage.goto('/example/');
   expect(refused?.status()).toBe(503);
   await state(memberPage, 'Down for maintenance', 'maintenance page of the gateway');
-  await expect(memberPage.getByText('New disks for the server.')).toBeVisible();
+  await expect(memberPage.getByRole('main').getByText('New disks for the server.')).toBeVisible();
+  // The notice bar above the error page: maintenance mode's row with the notice, and the banner.
+  const memberNotices = memberPage.getByRole('region', { name: 'Notices' });
+  await expect(memberNotices).toContainText('New disks for the server.');
+  await expect(memberNotices).toContainText('New: Calendar');
   await memberPage.goto('/settings/profile');
   await state(memberPage, 'Down for maintenance', 'maintenance page of the hub');
   await expect(memberPage.getByRole('button', { name: 'Sign out' })).toBeVisible();
