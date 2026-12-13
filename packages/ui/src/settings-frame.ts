@@ -46,9 +46,14 @@ export interface SettingsNavBadge {
   label: string;
 }
 
-/** A group of settings; without a label its rows follow what is above them directly (the administration's first group). */
+/** A group of settings; without a label its rows follow what is above them directly. */
 export interface SettingsNavGroup {
   label?: string;
+  /**
+   * A first label close under the top, which the rail leaves out, so that the group's tiles start at the top (the
+   * administration's "Directory", canvas "Administration"); otherwise the label keeps its place in the rail.
+   */
+  tight?: boolean;
   rows: SettingsNavRow[];
 }
 

@@ -87,13 +87,14 @@ describe('settings hints', () => {
 describe('the administration’s groups', () => {
   const args = { section: 'admin' as const, list: false, href: (route: string) => route, open: () => {} };
 
-  it('come in two groups, the first without a label, each page with what it is for', () => {
+  it('come in the canvas’s two groups, "Directory" and "System", each page with what it is for', () => {
     const groups = settingsGroups({ ...args, path: '/admin/users' });
     expect(groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
-      [undefined, ['users', 'apps', 'organization', 'branding']],
+      ['Directory', ['users', 'apps']],
       ['System', ['security', 'email', 'maintenance', 'updates', 'banner', 'audit-log']],
     ]);
-    expect('label' in groups[0]!).toBe(false);
+    // "Directory" close under the top, left out in the rail.
+    expect(groups.map((g) => g.tight ?? false)).toEqual([true, false]);
     const rows = groups.flatMap((g) => g.rows);
     expect(rows.find((r) => r.id === 'apps')).toMatchObject({
       icon: 'ti-grid-dots',

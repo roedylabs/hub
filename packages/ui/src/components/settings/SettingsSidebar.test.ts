@@ -126,6 +126,23 @@ describe('SettingsSidebar on the narrow desktop', () => {
     expect(view.container.querySelectorAll('.glabel')).toHaveLength(1);
   });
 
+  it('marks a tight first label, which the rail leaves out so that the tiles start at the top', () => {
+    const view = sidebar({
+      label: 'Administration',
+      groups: [
+        { label: 'Directory', tight: true, rows: [row('users', 'Users', { current: true })] },
+        { label: 'System', rows: [row('updates', 'Updates')] },
+      ],
+    });
+    const labels = [...view.container.querySelectorAll('.glabel')];
+    expect(
+      labels.map((l) => [l.textContent.trim(), l.classList.contains('first'), l.classList.contains('tight')]),
+    ).toEqual([
+      ['Directory', true, true],
+      ['System', false, false],
+    ]);
+  });
+
   it('names a page in its tooltip, with its hint after it, and "Back to home" too', async () => {
     vi.useFakeTimers();
     const view = sidebar();
