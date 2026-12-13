@@ -96,8 +96,9 @@
     support?: string | null;
     /**
      * "Try again": runs until the promise is fulfilled; without it the page reloads. Offline an attempt, also one by
-     * itself (`signal` ends it when it hangs): `false` when the server did not answer this time either, and the page
-     * waits for the next; without it an attempt asks for the page's own address and reloads once that answers.
+     * itself (`signal` ends it when it hangs or the page goes, and an answer after that counts no more): `false` when
+     * the server did not answer this time either, and the page waits for the next; without it an attempt asks for the
+     * page's own address and reloads once that answers.
      */
     retry?: (signal?: AbortSignal) => unknown;
     /** A notice of the administrators below the text, such as the maintenance notice. */
@@ -170,12 +171,16 @@
   /** What the screen reader hears once a "Try now" got no answer: when the next attempt comes. */
   let said = $state('');
 
-  /** An attempt: `retry`, or the page's own address, which reloads the page once it answers. */
+  /**
+   * An attempt: `retry`, or the page's own address, which reloads the page once it answers. An answer after the attempt
+   * ended (it hung, or the page went) changes nothing.
+   */
   async function probe(signal: AbortSignal): Promise<boolean> {
     if (!retry) {
       await fetch(location.href, { method: 'HEAD', cache: 'no-store', signal });
+      if (signal.aborted) return false;
       location.reload();
-    } else if ((await retry(signal)) === false) return false;
+    } else if ((await retry(signal)) === false || signal.aborted) return false;
     leaving = true;
     return true;
   }

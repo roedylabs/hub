@@ -236,6 +236,19 @@ describe('the offline page’s attempts', () => {
     expect(status(view)).toBe('Trying again in 10 seconds');
   });
 
+  it('lets an answer that comes after the attempt gave up change nothing', async () => {
+    vi.useFakeTimers();
+    // The answer comes a second after the attempt gave up (10 s): the countdown and "Try now" stay.
+    const retry = vi.fn(() => new Promise((done) => setTimeout(() => done(true), 11_000)));
+    const view = offline(retry);
+    await fireEvent.click(tryNow(view));
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(status(view)).toBe('Trying again in 9 seconds');
+    expect(tryNow(view)).toHaveAttribute('aria-busy', 'false');
+    await fireEvent.click(tryNow(view));
+    expect(retry).toHaveBeenCalledTimes(2);
+  });
+
   it('gives way to the error the server answered with, and starts anew when it is offline again', async () => {
     vi.useFakeTimers();
     const retry = vi.fn(() => Promise.resolve(true));
@@ -286,6 +299,28 @@ describe('the offline page’s attempts', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(view.getByRole('button', { name: 'Checking the connection …' })).toHaveAttribute('aria-busy', 'true');
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the request for its own address when the page goes, and does not load the page again', async () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    // The answer comes three seconds later, whatever the signal says.
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string, init: RequestInit = {}) => {
+        signal = init.signal;
+        return new Promise<Response>((done) => setTimeout(() => done(new Response(null, { status: 204 })), 3000));
+      }),
+    );
+    const view = render(ErrorView, { code: 'offline', appName: 'Roedy Hub' });
+    await fireEvent.click(tryNow(view));
+    expect(signal?.aborted).toBe(false);
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 
