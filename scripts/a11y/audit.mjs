@@ -463,7 +463,7 @@ const SCENARIOS = [
   ...passwordReset(),
   ...invitation(),
   ...errorPages(),
-  { id: 'offline', path: '/', opts: { offline: true } },
+  ...offline(),
   // The home page, account and administration: one module per page in `scenarios/`, each a function of the
   // shared helpers.
   ...(await pageScenarios()),
@@ -604,6 +604,26 @@ function errorPages() {
     ...(busy ? { prepare: retrying('Erneut versuchen', s.path) } : {}),
   }));
   return [...english, ...german];
+}
+
+/**
+ * The offline page (the hub does not answer as the app starts), in English and in German: waiting for the next
+ * attempt, with the focus and its ring on "Try now", and checking – an attempt of "Try now" that the hub leaves
+ * without an answer until it gives up (10 s).
+ */
+function offline() {
+  const checking = (label) => async (page) => {
+    await page.route('**/api/v1/**', () => {});
+    await button(page, label);
+    await page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor();
+  };
+  const opts = { offline: true };
+  return [
+    { id: 'offline', path: '/', opts, focus: 'Try now' },
+    { id: 'offline, checking', path: '/', opts, prepare: checking('Try now') },
+    { id: 'offline (German)', path: '/', opts, locale: 'de-DE', focus: 'Jetzt versuchen' },
+    { id: 'offline, checking (German)', path: '/', opts, locale: 'de-DE', prepare: checking('Jetzt versuchen') },
+  ];
 }
 
 /** Scenarios of `scenarios/*.mjs` (sorted by file name); each module's default export returns a list. */
@@ -1018,6 +1038,19 @@ async function check(browser, scenario, view, theme) {
       ]);
       if (accent !== scenario.accent) problems.push(`accent ${accent}, not ${scenario.accent}`);
       if (acc !== ACCENT_BASE[scenario.accent]) problems.push(`--acc ${acc}, not ${ACCENT_BASE[scenario.accent]}`);
+    }
+    // The control that has the focus on arriving, where the scenario names it (`focus`), with a visible ring.
+    if (scenario.focus) {
+      const focused = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return null;
+        const style = getComputedStyle(el);
+        const ring = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+        return { text: el.textContent.trim(), ring: ring && el.matches(':focus-visible') };
+      });
+      if (focused?.text !== scenario.focus)
+        problems.push(`the focus on "${focused?.text ?? 'nothing'}", not on "${scenario.focus}"`);
+      else if (!focused.ring) problems.push(`"${scenario.focus}" has the focus without a visible ring`);
     }
     const name = `${scenario.id.replaceAll(/[^a-z0-9]+/gi, '-')}-${view}-${theme}.png`;
     if (shots) await page.screenshot({ path: path.join(PHOTOS, name), fullPage: true });

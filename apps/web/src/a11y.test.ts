@@ -81,7 +81,7 @@ const ERROR_CODES = ['404', '500', 'app', '403', '502', '503', 'off', 'maintenan
 /**
  * An error page in the hub's brand with "Contact support" (`bare`: without the configuration, so without it),
  * maintenance with the administrators' note, the hub's maintenance page with "Sign out"; on the phone, in German and
- * while "Try again" runs (`busy`) too.
+ * while "Try again" (offline: "Try now") runs (`busy`) too.
  */
 async function errorPage(
   code: ErrorCode,
@@ -100,7 +100,10 @@ async function errorPage(
     retry: () => new Promise(() => {}),
     ...(opts.signOut ? { signOut: () => {} } : {}),
   }) as RenderResult<never>;
-  if (opts.busy) await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+  if (opts.busy) {
+    const label = code !== 'offline' ? 'Try again' : opts.german ? 'Jetzt versuchen' : 'Try now';
+    await fireEvent.click(view.getByRole('button', { name: label }));
+  }
   return view;
 }
 
@@ -1269,6 +1272,8 @@ const CASES: Case[] = [
   ],
   ['error 500, trying again', () => errorPage('500', { busy: true })],
   ['error 502, trying again (mobile)', () => errorPage('502', { busy: true, phone: true })],
+  ['error offline, checking', () => errorPage('offline', { busy: true })],
+  ['error offline, checking (mobile, German)', () => errorPage('offline', { busy: true, phone: true, german: true })],
   ['error 404, without the configuration', () => errorPage('404', { bare: true })],
   [
     'home page',

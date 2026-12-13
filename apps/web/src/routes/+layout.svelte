@@ -4,7 +4,9 @@
   administrator to the setup, without sign-in from the pages that need a user
   to the sign-in (with `next`), signed in from the sign-in to `next`
   (`#lib/routes.ts`). Until the session is there the page stays empty; if it
-  cannot be loaded, the error page shows ("offline" or 500) with "Try again".
+  cannot be loaded, the error page shows: after a server error "Something
+  went wrong" with "Try again", without an answer the offline page, which
+  loads it again by itself and opens the page asked for once the hub answers.
 
   Account (`/settings/…`) and administration (`/admin/…`) share the settings'
   frame (canvas "Account" and "Administration"): on the desktop
@@ -148,12 +150,16 @@
   /**
    * Session, then the account's settings (theme, language); without them the defaults apply. A browser with push
    * registers again for this session (`push.resume`). A session whose recovery codes the required setup showed and
-   * Continue has not confirmed counts as signed out (the server answers 401 `codes_unconfirmed`).
+   * Continue has not confirmed counts as signed out (the server answers 401 `codes_unconfirmed`). `signal` ends the
+   * loading early (an attempt of the offline page that hangs); `false` when the hub did not answer, so that the offline
+   * page waits for its next attempt.
    */
-  async function start(): Promise<void> {
-    await session.load();
+  async function start(signal?: AbortSignal): Promise<boolean> {
+    await session.load(signal);
+    if (session.status === 'error') return session.failure !== 'offline';
     if (session.authed) await prefs.load().catch(() => {});
     if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
+    return true;
   }
 
   $effect(() => {

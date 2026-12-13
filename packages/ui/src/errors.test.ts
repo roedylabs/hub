@@ -33,7 +33,9 @@ describe('errorCodeOf', () => {
 describe('ERRS', () => {
   it('returns the texts of the error pages', () => {
     expect(ERRS['404'].title()).toBe('Page not found');
-    expect(ERRS.offline.text()).toBe('Check your internet connection and try again.');
+    expect(ERRS.offline.text('Roedy Hub')).toBe(
+      'Check your internet connection. Roedy Hub opens as soon as you’re back online.',
+    );
     expect(ERRS['500'].retry).toBe(true);
     expect(ERRS['503'].title()).toBe('App not ready yet');
     expect(ERRS['403'].retry).toBe(false);
