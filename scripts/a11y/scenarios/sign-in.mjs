@@ -4,9 +4,8 @@
 // `anmelden-erneut` (server error, Caps Lock, the passkey there), `anmelden-code` (one app, two apps and their
 // menu, checking, server error), `anmelden-backup` (checking, locked, server error), `anmelden-pflicht-1` and
 // `-2` (the required setup of an authenticator app after the password: every state of its two steps and "No
-// connection") – and what the boards' tweaks show: German, a laptop, the organization's links under the card (all
-// four, or none).
-export default ({ mock, fill, submit, button, toPassword, pending, ORG, CONFIG, ENROLL, CODES, PASSWORD }) => {
+// connection") – and what the boards' tweaks show: German and a laptop.
+export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES, PASSWORD }) => {
   const path = '/login';
   const german = { locale: 'de-DE' };
   const laptop = { views: ['laptop'] };
@@ -144,8 +143,6 @@ export default ({ mock, fill, submit, button, toPassword, pending, ORG, CONFIG, 
     await page.locator('button[role=checkbox]').filter({ visible: true }).first().waitFor();
   };
 
-  const links = (org) => mock({ routes: { 'GET public/config': { body: { ...CONFIG, org: { ...ORG, ...org } } } } });
-
   return [
     // --- Main: the email step ---
     {
@@ -159,20 +156,6 @@ export default ({ mock, fill, submit, button, toPassword, pending, ORG, CONFIG, 
     },
     { id: 'login (German)', path, opts: mock(), ...german },
     { id: 'login (laptop)', path, opts: mock(), ...laptop },
-    {
-      id: 'login all links',
-      path,
-      opts: links({ help: 'https://help.example.com', terms: 'https://example.com/terms' }),
-      prepare: (page) => shown(page, 'footer a'),
-    },
-    {
-      id: 'login all links (German)',
-      path,
-      opts: links({ help: 'https://help.example.com', terms: 'https://example.com/terms' }),
-      prepare: (page) => shown(page, 'footer a'),
-      ...german,
-    },
-    { id: 'login without links', path, opts: links({ imprint: null, privacy: null }) },
     passkey('login passkey autofill', 'email', 'autofill'),
     passkey('login passkey waiting', 'email', 'open'),
     passkey('login passkey unknown', 'email', 'answer', UNKNOWN),

@@ -577,7 +577,7 @@ describe('Administration › Users › a person', () => {
     await fireEvent.click(await view.findByRole('button', { name: 'Remove' }));
     expect(ui.confirm).toMatchObject({
       title: 'Remove Alice Brown?',
-      text: 'Alice Brown will be signed out and lose access to Example Org immediately.',
+      text: 'Alice Brown will be signed out and lose access to Roedy Hub immediately.',
       danger: true,
     });
     ui.confirmOk();

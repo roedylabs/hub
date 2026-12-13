@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { BRAND0, ui } from '@roedy/ui';
+import { ui } from '@roedy/ui';
 import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
@@ -263,7 +263,6 @@ describe('Setup page', () => {
     session.failure = 'offline';
     const config = {
       name: 'Roedy Hub',
-      branding: BRAND0,
       org: {},
       setup_required: true,
     };
@@ -441,7 +440,6 @@ describe('Setup page', () => {
       'GET public/config': Array.from({ length: 2 }, () => ({
         body: {
           name: 'Roedy Hub',
-          branding: BRAND0,
           org: {},
           setup_required: false,
         },
@@ -1057,7 +1055,6 @@ describe('Step 6: review', () => {
         {
           body: {
             name: 'Roedy Hub',
-            branding: BRAND0,
             org: {},
             setup_required: false,
           },
@@ -1079,7 +1076,6 @@ describe('Step 6: review', () => {
     const config = {
       body: {
         name: 'Roedy Hub',
-        branding: BRAND0,
         org: {},
         setup_required: false,
       },
@@ -1112,7 +1108,6 @@ describe('Step 6: review', () => {
     const config = {
       body: {
         name: 'Roedy Hub',
-        branding: BRAND0,
         org: {},
         setup_required: false,
       },
@@ -1152,7 +1147,6 @@ describe('Step 6: review', () => {
       status: 200,
       body: {
         name: 'Roedy Hub',
-        branding: BRAND0,
         org: {},
         setup_required: false,
       },

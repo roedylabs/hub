@@ -10,7 +10,7 @@
   (`ui.pageName`: the app's, or what went wrong). Flow in
   `#lib/admin-apps.svelte.ts` (`AppPage`).
 
-  Built after the sections of Administration › Organization.
+  Built after the sections of Administration › Email.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -442,7 +442,7 @@
     font-size: 15px;
   }
 
-  /* Sections as on Administration › Organization */
+  /* Sections as on Administration › Email */
   .sec {
     margin-top: 44px;
   }

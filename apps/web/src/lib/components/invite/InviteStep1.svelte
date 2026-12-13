@@ -1,7 +1,7 @@
 <!--
-  Step 1 of the invitation: "Join ‹organisation›". A card with who invited
+  Step 1 of the invitation: "Join Roedy Hub". A card with who invited
   (the inviter's initials on the accent, their name and "invited you to
-  ‹organisation›", the chip "Invitation") and, under a hairline, what the
+  Roedy Hub", the chip "Invitation") and, under a hairline, what the
   invitation creates as read-only rows: the address it was sent to, the role
   and how long it is valid (smaller rows at the denser levels). Under it
   "Already have an account? Sign in". "Accept invitation" opens step 2 (no

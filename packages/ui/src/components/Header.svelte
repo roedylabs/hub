@@ -1,9 +1,9 @@
 <!--
   Header of the shell: on the desktop the entry that is open (`entry`; decided
   on 2026-12-09, Account and Administration are entries of the hub as Mail,
-  Calendar and Contacts are entries of the webmail) – the brand (logo and the
-  product's name, "Roedy Hub", to the home page), Account's plate and name
-  (its logo on orchid and "Roedy Account", to `accountHref`) or
+  Calendar and Contacts are entries of the webmail) – the brand (the hub's
+  logo and the product's name, "Roedy Hub", to the home page), Account's
+  plate and name (its logo on orchid and "Roedy Account", to `accountHref`) or
   Administration's (its logo on lavender and "Roedy Admin", to `adminHref`;
   the logos since 2026-12-11, `AppIcon`), each plate tilted, the link named by
   the entry alone –, in a frame with a
@@ -30,7 +30,6 @@
   import AppIcon from './AppIcon.svelte';
   import AppsMenu from './AppsMenu.svelte';
   import Icon from './Icon.svelte';
-  import Logo from './Logo.svelte';
   import { texts } from '../i18n.ts';
   import { plainClick } from '../links.ts';
   import type { HeaderActions, HeaderValues } from '../shell.ts';
@@ -118,7 +117,7 @@
 
 {#snippet brand(size: 'desk' | 'mobile')}
   <button type="button" class="brand {size}" onclick={props.goHome}>
-    <span class="logo"><Logo logo={props.logo} /></span>
+    <span class="logo plate"><AppIcon app="hub" fill /></span>
     <span class="name">{props.appName}</span>
   </button>
 {/snippet}
@@ -184,7 +183,6 @@
             {#if props.appsOpen}
               <AppsMenu
                 id={appsId}
-                logo={props.logo}
                 apps={props.apps}
                 current={props.entry === undefined ? 'home' : props.entry}
                 homeHref={props.homeHref ?? '/'}
@@ -330,15 +328,12 @@
     width: 40px;
     height: 40px;
     border-radius: 14px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
     flex-shrink: 0;
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh1);
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
   }
 
   .brand.mobile .logo {
@@ -354,9 +349,8 @@
     text-decoration: none;
   }
 
-  /* An entry's plate: its logo fills it (`AppIcon`), tilted as every plate, whatever the organization's logo does */
+  /* The brand's or an entry's plate: its logo fills it (`AppIcon`), tilted as every plate */
   .plate {
-    background: none;
     transform: rotate(-4deg);
   }
 

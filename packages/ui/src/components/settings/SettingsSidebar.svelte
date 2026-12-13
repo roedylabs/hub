@@ -8,7 +8,9 @@
   needs a look, e.g. "Paused until 08:00") sits under its label, in the error
   colour with a mark when it needs attention; a count (updates available) is
   a badge at the row's end, read as what it counts. A first group without a
-  label (the administration's) starts at the top. At the bottom "Back to
+  label starts at the top; a `tight` first label (the administration's
+  "Directory") sits closer under the top and is left out in the rail, so that
+  its tiles start at the top there too. At the bottom "Back to
   home" as a real button: the secondary pill over the bar's width with the
   arrow before the label; lifts on hover, presses in. Its sizes are those of
   Roedy Mail's settings navigation: rows of 44 px with 3 px between them (a
@@ -145,7 +147,7 @@
   >
     {#each groups as group, gi (gi)}
       {#if group.label}
-        <span class="glabel" class:first={gi === 0}>{group.label}</span>
+        <span class="glabel" class:first={gi === 0} class:tight={group.tight}>{group.label}</span>
       {/if}
       <div class="rows">
         {#each group.rows as row (row.id)}{@render item(row)}{/each}
@@ -292,6 +294,10 @@
     padding-top: 8px;
   }
 
+  .glabel.tight {
+    padding-top: 2px;
+  }
+
   /* The rail: the label keeps its place (the tiles stay where they are when the sidebar opens), a line instead */
   .rail .glabel {
     color: transparent;
@@ -299,6 +305,11 @@
 
   .rail .glabel:not(.first) {
     background: linear-gradient(var(--bd), var(--bd)) 12px 50% / 28px 1.5px no-repeat;
+  }
+
+  /* A tight first label gives its place up in the rail: the group's tiles start at the top */
+  .rail .glabel.tight {
+    display: none;
   }
 
   .rows {

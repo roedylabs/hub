@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { BRAND0, ui } from '@roedy/ui';
+import { ui } from '@roedy/ui';
 import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
@@ -47,7 +47,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'b', email: 'b@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
+    session.config = { org: { email: null, privacy: null }, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();
@@ -76,7 +76,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'b', email: 'b@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
+    session.config = { org: { email: null, privacy: null }, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();
@@ -108,7 +108,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'c', email: 'c@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
+    session.config = { org: { email: null, privacy: null }, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();
@@ -146,7 +146,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'b', email: 'b@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { name: 'Roedy Hub', branding: BRAND0, org: {} as never, setup_required: false };
+    session.config = { org: { email: null, privacy: null }, setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();

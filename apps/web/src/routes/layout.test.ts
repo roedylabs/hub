@@ -6,7 +6,7 @@ import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { BRAND0, network, ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -24,12 +24,13 @@ vi.mock('$app/navigation', () => ({
 }));
 vi.mock('$app/state', () => ({ page }));
 
-const CONFIG: PublicConfig = {
+/** `public/config` as the server sends it: with the organization's name and branding, which the pages leave aside. */
+const CONFIG = {
   name: 'Example Org',
-  branding: BRAND0,
-  org: { name: null, website: null, help: null, email: null, imprint: null, privacy: null, terms: null, source: null },
+  branding: { kind: 'initial', letter: 'E', color: 'rose', tilt: false },
+  org: { email: null, privacy: null },
   setup_required: false,
-};
+} as PublicConfig;
 const SESSION = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' });
 
 const content = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
@@ -177,7 +178,7 @@ describe('root layout', () => {
       'session',
       'settings',
     ]);
-    expect(document.title).toBe('Example Org');
+    expect(document.title).toBe('Roedy Hub');
     // The apps read the shared settings before their first request.
     const shared = JSON.parse(localStorage.getItem('roedy.hub.prefs') ?? '{}') as Record<string, unknown>;
     expect(shared).toMatchObject({ theme: 'dark', language: 'en', font_size: 'medium', date_format: 'iso' });
@@ -207,21 +208,26 @@ describe('root layout', () => {
     const { view } = renderAt('/settings/profile', true, { maintenance, org });
     expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
     expect(view.getByText('Moving to a new server.')).toBeInTheDocument();
-    // The organization's brand beside the kicker, "Contact support" and its links; "Sign out" beside "Try again".
+    // The hub's brand beside the kicker, never the organization's, and "Contact support" with its address – no links
+    // under the card; "Sign out" beside "Try again".
     const card = view.getByRole('main');
-    expect(within(card).getByText('Example Org')).toHaveClass('name');
+    expect(within(card).getByText('Roedy Hub')).toHaveClass('name');
+    expect(card.querySelector('.brand .logo .app-icon')).toHaveAttribute('data-app', 'hub');
+    expect(view.queryByText('Example Org')).toBeNull();
     expect(within(card).getByText('Maintenance')).toHaveClass('kicker');
-    expect(within(card).getByRole('link', { name: 'Contact support' })).toBeInTheDocument();
-    expect(within(view.getByRole('contentinfo')).getByRole('link', { name: 'Privacy' })).toHaveAttribute(
+    expect(within(card).getByRole('link', { name: 'Contact support' })).toHaveAttribute(
       'href',
-      'https://example.com/privacy',
+      expect.stringMatching(/^mailto:support@example\.com\?/),
     );
+    expect(view.queryByRole('contentinfo')).toBeNull();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Go to overview' })).toBeNull();
     expect(view.queryByText('Page content')).toBeNull();
-    // Not twice: the page says it, the bar is not there.
-    expect(view.container.querySelector('roedy-notice-bar')).toBeNull();
+    // The notice bar above the card, as on every page: its maintenance row over the maintenance card.
+    const bar = view.container.querySelector('roedy-notice-bar');
+    expect(bar).not.toBeNull();
+    expect(bar!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('loads the configuration again when the bar shows maintenance mode and it does not, until that works', async () => {
@@ -275,9 +281,10 @@ describe('root layout', () => {
     const view = render(Layout, { children: content });
     expect(await view.findByRole('heading', { level: 1, name: 'No connection' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    // Without the configuration in the hub's own brand.
+    // The hub's brand, and the notice bar above the card.
     expect(within(view.getByRole('main')).getByText('Roedy Hub')).toHaveClass('name');
     expect(view.queryByText('Page content')).toBeNull();
+    expect(view.container.querySelector('roedy-notice-bar')).not.toBeNull();
   });
 
   it('loads the account’s settings after a successful "Try again" too', async () => {
@@ -297,7 +304,7 @@ describe('root layout', () => {
     vi.useRealTimers();
   });
 
-  it('shows the error the gateway put into the page without loading anything', () => {
+  it('shows the error the gateway put into the page under the notice bar, loading nothing else', async () => {
     const meta = document.createElement('meta');
     meta.name = 'roedy-error';
     meta.content = 'no_app_access';
@@ -305,12 +312,41 @@ describe('root layout', () => {
     page.url = new URL('http://localhost/mail/');
     page.status = 404;
     page.error = { message: 'Not Found' };
-    const { calls } = mockApi({});
+    const maintenance = { message: null, until: null, manage: null };
+    const { calls } = mockApi({ 'GET notices': [{ body: { maintenance, banner: null } }] });
     const error = createRawSnippet(() => ({ render: () => '<p>Router error</p>' }));
     const view = render(Layout, { children: error });
     expect(view.getByText('Router error')).toBeInTheDocument();
-    expect(calls).toEqual([]);
+    const bar = view.container.querySelector('roedy-notice-bar')!;
+    expect(bar.compareDocumentPosition(view.getByText('Router error')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The bar asks for its notices; the layout loads nothing – not even when the bar shows maintenance mode, which
+    // the session it does not have cannot differ from.
+    await vi.waitFor(() => expect(calls.map((c) => c.path)).toEqual(['notices']));
+    bar.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance: true, banner: false } }));
+    await Promise.resolve();
+    expect(calls.map((c) => c.path)).toEqual(['notices']);
     expect(nav.goto).not.toHaveBeenCalled();
+  });
+
+  it('puts the notice bar above the router’s error page', async () => {
+    page.url = new URL('http://localhost/nowhere');
+    page.status = 404;
+    page.error = { message: 'Not Found' };
+    mockApi({
+      'GET public/config': [{ body: CONFIG }],
+      'GET session': [{ body: SESSION }],
+      'GET notices': [{ body: { maintenance: null, banner: null } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+    });
+    vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
+    const error = createRawSnippet(() => ({ render: () => '<p>Router error</p>' }));
+    const view = render(Layout, { children: error });
+    await vi.waitFor(() => expect(session.status).toBe('ready'));
+    const bar = view.container.querySelector('roedy-notice-bar');
+    expect(bar).not.toBeNull();
+    expect(
+      bar!.compareDocumentPosition(view.getByText('Router error')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });
 
@@ -352,38 +388,42 @@ describe('shell of settings and administration (desktop)', () => {
     expect(within(header).queryByRole('button', { name: 'Roedy Hub' })).toBeNull();
     expect(within(header).queryByRole('link', { name: 'Administration' })).toBeNull();
     expect(within(header).queryByRole('link', { name: 'Settings' })).toBeNull();
-    await vi.waitFor(() => expect(document.title).toBe('Users · Administration · Example Org'));
+    await vi.waitFor(() => expect(document.title).toBe('Users · Administration · Roedy Hub'));
   });
 
-  it('shows the administration in the settings’ frame: two groups, the first without a label, "Back to home"', async () => {
-    const { view } = await shellAt('/admin/organization');
+  it('shows the administration in the settings’ frame: the canvas’s groups, "Back to home"', async () => {
+    const { view } = await shellAt('/admin/email');
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(
       within(side)
         .getAllByRole('link')
         .map((a) => a.textContent.trim()),
-    ).toEqual([
-      'Users',
-      'Apps',
-      'Organization',
-      'Branding',
-      'Security',
-      'Email',
-      'Maintenance',
-      'Updates',
-      'Banner',
-      'Audit log',
-      'Back to home',
-    ]);
-    // "System" is the only label: the first group follows the title directly.
-    expect(within(side).getByText('System')).toBeInTheDocument();
-    expect(side.querySelectorAll('.glabel')).toHaveLength(1);
+    ).toEqual(['Users', 'Apps', 'Security', 'Email', 'Maintenance', 'Updates', 'Banner', 'Audit log', 'Back to home']);
+    // "Directory" with Users and Apps, close under the top, then "System" with the rest.
+    const labels = [...side.querySelectorAll('.glabel')];
+    expect(labels.map((label) => label.textContent.trim())).toEqual(['Directory', 'System']);
+    expect(labels[0]).toHaveClass('tight');
+    expect(labels[0]!.nextElementSibling?.textContent).toMatch(/^\s*Users.*Apps/s);
     await fireEvent.click(within(side).getByRole('link', { name: 'Audit log' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/audit-log');
     await fireEvent.click(within(side).getByRole('link', { name: 'Back to home' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
     // A page that still draws its own heading keeps its column inside the frame.
     expect(view.getByRole('main').querySelector('.content.panel h1')).toHaveTextContent('Page heading');
+  });
+
+  it('names the administration’s groups in German as the canvas does', async () => {
+    const { view } = await shellAt('/admin/users', 'admin', false, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light', accent: null } } }],
+    });
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('de'));
+    const side = view.getByRole('navigation', { name: 'Administration' });
+    await vi.waitFor(() =>
+      expect(Array.from(side.querySelectorAll('.glabel'), (label) => label.textContent.trim())).toEqual([
+        'Verzeichnis',
+        'System',
+      ]),
+    );
   });
 
   it('counts the updates available as a badge next to "Updates"', async () => {
@@ -401,7 +441,7 @@ describe('shell of settings and administration (desktop)', () => {
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(within(side).getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
     expect(side.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    await vi.waitFor(() => expect(document.title).toBe('Apps · Administration · Example Org'));
+    await vi.waitFor(() => expect(document.title).toBe('Apps · Administration · Roedy Hub'));
   });
 
   it('opens the pages, the areas and the home page', async () => {
@@ -427,11 +467,11 @@ describe('shell of settings and administration (desktop)', () => {
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/users');
     await fireEvent.click(within(side).getByRole('link', { name: 'Back to home' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
-    await vi.waitFor(() => expect(document.title).toBe('Security · Account · Example Org'));
+    await vi.waitFor(() => expect(document.title).toBe('Security · Account · Roedy Hub'));
   });
 
   it('names the administration in the header, and keeps the hub’s brand on "Access denied"', async () => {
-    const admin = await shellAt('/admin/organization');
+    const admin = await shellAt('/admin/email');
     const plate = within(admin.view.getByRole('banner')).getByRole('link', { name: 'Roedy Admin' });
     expect(plate).toHaveAttribute('href', '/admin/users');
     await fireEvent.click(plate);
@@ -506,7 +546,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(within(panel).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
     expect(within(panel).getByRole('button', { name: 'Back' })).toHaveClass('link');
     expect(panel.querySelector('.deck, .brand')).toBeNull();
-    await vi.waitFor(() => expect(document.title).toBe('Access denied – Example Org'));
+    await vi.waitFor(() => expect(document.title).toBe('Access denied – Roedy Hub'));
     // The header keeps the brand, which leads home.
     await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/');
@@ -543,8 +583,8 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.getByRole('main')).toHaveTextContent('Page content');
     expect(view.queryByRole('navigation')).toBeNull();
-    // A user: the brand – the hub's logo and "Roedy Hub", not the organization's name (that is the guest pages') –,
-    // no gear (the hub has no settings of its own), no administration.
+    // A user: the brand – the hub's logo and "Roedy Hub", never the organization's name –, no gear (the hub has no
+    // settings of its own), no administration.
     expect(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' })).toBeInTheDocument();
     expect(within(view.getByRole('banner')).queryByText('Example Org')).toBeNull();
     expect(view.queryByRole('link', { name: 'Settings' })).toBeNull();
@@ -810,7 +850,7 @@ describe('shell of settings and administration (mobile)', () => {
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/security');
     await fireEvent.click(within(view.getByRole('main')).getByRole('link', { name: /^Alex Example/ }));
     expect(nav.goto).toHaveBeenLastCalledWith('/settings/profile');
-    await vi.waitFor(() => expect(document.title).toBe('Account · Example Org'));
+    await vi.waitFor(() => expect(document.title).toBe('Account · Roedy Hub'));
     expect(view.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
   });
 
@@ -822,11 +862,13 @@ describe('shell of settings and administration (mobile)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(main.querySelector('.acct')).toBeNull();
     expect(within(main).queryByRole('link', { name: /Alex Example/ })).toBeNull();
-    expect(within(main).getAllByRole('link')).toHaveLength(10);
+    expect(within(main).getAllByRole('link')).toHaveLength(8);
+    // The canvas's groups: "Directory" with Users and Apps, then "System".
+    expect(Array.from(main.querySelectorAll('.glabel'), (label) => label.textContent.trim())).toEqual([
+      'Directory',
+      'System',
+    ]);
     expect(within(main).getByRole('link', { name: /^Users/ })).toHaveTextContent('Create, edit, and suspend accounts.');
-    expect(within(main).getByRole('link', { name: /^Organization/ })).toHaveTextContent(
-      'Company details, support, and legal.',
-    );
     expect(within(main).getByRole('link', { name: /^Security/ })).toHaveTextContent(
       'Sign-in rules that apply to every account.',
     );
@@ -837,7 +879,7 @@ describe('shell of settings and administration (mobile)', () => {
     await fireEvent.click(within(main).getByRole('link', { name: /^Maintenance/ }));
     expect(nav.goto).toHaveBeenLastCalledWith('/admin/maintenance');
     expect(view.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
-    await vi.waitFor(() => expect(document.title).toBe('Administration · Example Org'));
+    await vi.waitFor(() => expect(document.title).toBe('Administration · Roedy Hub'));
   });
 
   it('shows a page as its own screen, with Back named after the list it leads to', async () => {
@@ -941,7 +983,7 @@ describe('shell of settings and administration (mobile)', () => {
     await fireEvent.click(within(pick).getByRole('option', { name: 'Administrator' }));
     expect(choose).toHaveBeenCalled();
     // Another page closes the sheet.
-    page.url = new URL('http://localhost/admin/branding');
+    page.url = new URL('http://localhost/admin/banner');
     await vi.waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
   });
 });
@@ -954,7 +996,7 @@ function arrived(from: string, type = 'link', delta?: number) {
 
 describe('shell across the breakpoint', () => {
   it('keeps an administration page mounted when the window crosses between desktop and mobile', async () => {
-    const { view } = await shellAt('/admin/organization');
+    const { view } = await shellAt('/admin/email');
     const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
     setPhone(true);
     await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
@@ -1271,7 +1313,7 @@ describe('header of the home page', () => {
       'GET search/mail?q=quar': [{ body: { results: [], total: 0 } }],
     });
     const field = view.getByRole('combobox', { name: 'Search' });
-    expect(field).toHaveAttribute('placeholder', 'Search Example Org');
+    expect(field).toHaveAttribute('placeholder', 'Search Roedy Hub');
     expect(field).toHaveAttribute('aria-expanded', 'false');
     await fireEvent.keyDown(document.body, { key: '/' });
     expect(field).toHaveFocus();
@@ -1421,12 +1463,15 @@ describe('accent of the area', () => {
     }
   });
 
-  it('ignores the colour of the branding', async () => {
-    const branding = { ...BRAND0, color: 'rose', userAccent: false } as const;
-    const { view } = renderAt('/settings/profile', true, { branding });
+  it('ignores the branding the server sends: no colour, plate or tilt of its own', async () => {
+    // `CONFIG` carries a branding in rose without the tilt, as the server may still send it.
+    const { view } = renderAt('/settings/profile', true);
     expect(await view.findByText('Page content')).toBeInTheDocument();
-    await vi.waitFor(() => expect(session.branding.color).toBe('rose'));
+    await vi.waitFor(() => expect(session.status).toBe('ready'));
     expect(document.documentElement.dataset.accent).toBe('orchid');
+    for (const name of ['--logo-bg', '--logo-ink', '--logo-tilt']) {
+      expect(document.documentElement.style.getPropertyValue(name)).toBe('');
+    }
   });
 
   it('follows the address from area to area', async () => {

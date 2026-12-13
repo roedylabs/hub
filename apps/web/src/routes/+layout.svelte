@@ -39,12 +39,12 @@
   (`Reconnect`); what is entered stays.
 
   The frame's notice bar (`<roedy-notice-bar>`: maintenance mode, banner) sits
-  at the top of every page but the error pages. In maintenance mode a signed-in
-  account without administrator rights sees the maintenance page in place of
-  everything else, with the administrators' notice, "Try again" and "Sign out".
-  When the bar shows maintenance mode and the configuration does not (or the
-  other way round), the configuration is loaded again, every 30 s until both
-  agree; the maintenance page, which has no bar, asks every minute.
+  at the top of every page, the error pages included. In maintenance mode a
+  signed-in account without administrator rights sees the maintenance page in
+  place of everything else, with the administrators' notice, "Try again" and
+  "Sign out". When the bar shows maintenance mode and the loaded configuration
+  does not (or the other way round), the configuration is loaded again, every
+  30 s until both agree; the maintenance page also asks every minute.
 
   Toasts, the confirmation (`ui.ask`: the settings' dialog in the danger tone
   or, for what is not dangerous, the accent; it stays open and busy while an
@@ -232,7 +232,7 @@
   });
 
   $effect(() => {
-    applyTheme(document.documentElement, themeOf(prefs.values, session.branding, ui.systemDark.current, accent));
+    applyTheme(document.documentElement, themeOf(prefs.values, ui.systemDark.current, accent));
   });
 
   // Font size, density and animations on `<html>` (`@roedy/tokens`).
@@ -258,10 +258,7 @@
   const maintenancePage = $derived(
     !gatewayError && !page.error && ready && session.authed && !session.isAdmin && session.maintenance !== null,
   );
-  /** The notice bar: on every page but the error pages and the maintenance page. */
-  const noticeBar = $derived(!gatewayError && !page.error && !maintenancePage && session.status !== 'error');
-
-  /** Every so often on the maintenance page: whether maintenance mode has ended (the page has no notice bar). */
+  /** Every so often on the maintenance page: whether maintenance mode has ended (sooner than the notice bar asks). */
   const MAINTENANCE_POLL_MS = 60_000;
   $effect(() => {
     if (!maintenancePage) return;
@@ -272,7 +269,8 @@
   /**
    * Whether the notice bar last showed maintenance mode (`null` before its first fetch). When it differs from the
    * configuration – maintenance mode began or ended, also before the bar's first fetch – the configuration is loaded
-   * again, every 30 s until both agree.
+   * again, every 30 s until both agree. Only with the session loaded: the error pages without it (the gateway's, a
+   * failed start) keep what they have.
    */
   let barMaintenance: boolean | null = null;
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
@@ -281,7 +279,8 @@
   async function reconcile(): Promise<void> {
     if (reconcileTimer) clearTimeout(reconcileTimer);
     reconcileTimer = null;
-    const agrees = () => barMaintenance === null || barMaintenance === (session.maintenance !== null);
+    const agrees = () =>
+      session.status !== 'ready' || barMaintenance === null || barMaintenance === (session.maintenance !== null);
     if (agrees()) return;
     await session.refreshConfig();
     // Failed, or answered before the mode switched once more: again until both agree.
@@ -508,10 +507,8 @@
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
-    // The entry's name, as "Roedy Account" and "Roedy Admin": the product's, in every language (canvas, 2026-12-10:
-    // the organization's name only on the guest pages).
+    // The brand's name, as "Roedy Account" and "Roedy Admin": the product's, in every language.
     appName: m.app_name(),
-    logo: session.logo,
     accountOpen: ui.menu === 'account',
     userName: session.userName,
     initials: session.initials,
@@ -698,13 +695,11 @@
   {#if forbidden}<ErrorView
       code="403"
       appName={session.appName}
-      support={session.config?.org.email ?? null}
+      support={session.support}
     />{:else}{@render children()}{/if}
 {/snippet}
 
-{#snippet notices()}
-  {#if noticeBar}<roedy-notice-bar theme={ui.dark ? 'dark' : 'light'}></roedy-notice-bar>{/if}
-{/snippet}
+{#snippet notices()}<roedy-notice-bar theme={ui.dark ? 'dark' : 'light'}></roedy-notice-bar>{/snippet}
 
 {#snippet search()}<HubSearchField s={hubSearch} bind:input={searchInput} />{/snippet}
 
@@ -743,23 +738,16 @@
 
 {#if session.status === 'error' && !gatewayError && !page.error}
   <div class="page">
-    <ErrorView
-      code={session.failure ?? '500'}
-      appName={session.appName}
-      logo={session.logo}
-      support={session.config?.org.email ?? null}
-      legal={session.legal}
-      retry={start}
-    />
+    {@render notices()}
+    <ErrorView code={session.failure ?? '500'} appName={session.appName} support={session.support} retry={start} />
   </div>
 {:else if maintenancePage}
   <div class="page">
+    {@render notices()}
     <ErrorView
       code="maintenance"
       appName={session.appName}
-      logo={session.logo}
-      support={session.config?.org.email ?? null}
-      legal={session.legal}
+      support={session.support}
       note={maintenanceNote(session.maintenance, prefs.lang)}
       retry={start}
       signOut={logout}

@@ -33,7 +33,7 @@ describe('home page', () => {
     signIn('user');
     const { v, calls } = await started({ 'GET apps': [{ body: { apps: [MAIL, { ...NOTES, status: 'offline' }] } }] });
     expect(v().greeting).toBe('Hello, Alex');
-    expect(v().lead).toBe('Your apps at Example Org');
+    expect(v().lead).toBe('Your apps at Roedy Hub');
     expect(v().tiles.map((t) => [t.name, t.url, t.offline])).toEqual([
       ['Mail', '/mail/', false],
       ['Notes', '/notes/', true],

@@ -2,7 +2,6 @@
 // beside the steps. The shared steps' rules (password, code input, codes box) are tested with the setup
 // (`#lib/setup.test.ts`); the screens in `src/routes/invite/[token]/page.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND0 } from '@roedy/ui';
 import { InviteFlow, SESSION_PREFIX, type InviteHooks, type InviteInfo } from '#lib/invite.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
@@ -25,12 +24,7 @@ const ENROLL = { secret: SECRET, uri: `otpauth://totp/Hub:jordan.hale%40example.
 const CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i).padStart(2, '2')}`);
 const USER = { id: '01K', email: INFO.email, display_name: 'Jordan Hale', role: 'user' };
 
-const CONFIG: PublicConfig = {
-  name: 'Example Org',
-  branding: BRAND0,
-  org: { name: null, website: null, help: null, email: null, imprint: null, privacy: null, terms: null, source: null },
-  setup_required: false,
-};
+const CONFIG: PublicConfig = { org: { email: null, privacy: null }, setup_required: false };
 
 const show = `GET invites/${TOKEN}`;
 const totp = `POST invites/${TOKEN}/totp`;
@@ -113,7 +107,7 @@ describe('Loading', () => {
 
   it('names "Your administrator" when the inviter’s account is gone and an administrator’s role', async () => {
     const { flow } = await opened({}, { ...INFO, inviter: null, role: 'admin' });
-    expect([flow.inviter, flow.inviterInitials, flow.roleName]).toEqual(['Your administrator', 'E', 'Administrator']);
+    expect([flow.inviter, flow.inviterInitials, flow.roleName]).toEqual(['Your administrator', 'R', 'Administrator']);
   });
 
   it('keeps what was typed in this tab for the same address, not for another one', async () => {
@@ -342,13 +336,13 @@ describe('Step 4: set up later', () => {
     const { flow } = await atMfa({}, OPTIONAL);
     flow.skipMfa();
     expect(flow.review.map((r) => [r.key, r.step, r.value, r.sub])).toEqual([
-      ['inviter', null, 'Alex Example', 'Example Org'],
+      ['inviter', null, 'Alex Example', 'Roedy Hub'],
       ['name', 2, 'Jordan Hale', undefined],
       ['email', null, INFO.email, undefined],
       ['pw', 3, MASKED_PW, undefined],
       ['app', 4, 'Not set up', 'Later under Account › Security'],
     ]);
-    // Where to add the app always shows whole; the organisation only at the roomier levels, on one line.
+    // Where to add the app always shows whole; the hub's name only at the roomier levels, on one line.
     expect(flow.review.filter((r) => r.subAlways).map((r) => r.key)).toEqual(['app']);
     flow.back();
     expect(flow.step).toBe(4);
@@ -441,7 +435,7 @@ describe('Step 6: activate the account', () => {
       ['app', 4, 'iPhone'],
       ['codes', 5, '10 codes saved'],
     ]);
-    expect(flow.review[0]).toMatchObject({ ini: 'AE', sub: 'Example Org' });
+    expect(flow.review[0]).toMatchObject({ ini: 'AE', sub: 'Roedy Hub' });
   });
 
   it('creates the account with name, password and the confirmed key, then signs in; nothing typed stays', async () => {

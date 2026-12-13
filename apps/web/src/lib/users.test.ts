@@ -685,7 +685,7 @@ describe('Selection', () => {
     v().selection?.remove();
     expect(ui.confirm).toMatchObject({
       title: 'Remove 2 people?',
-      text: 'The selected people will be signed out and lose access to Example Org immediately. Pending invitations are revoked.',
+      text: 'The selected people will be signed out and lose access to Roedy Hub immediately. Pending invitations are revoked.',
       ok: 'Remove',
     });
     server.users = server.users.filter((u) => u.id !== 'u1' && u.id !== 'i2');
@@ -1515,7 +1515,7 @@ describe('A person’s actions', () => {
     p.remove(listed(p, 'u2') as ListedUser);
     expect(ui.confirm).toMatchObject({
       title: 'Remove Luke Walker?',
-      text: 'Luke Walker will be signed out and lose access to Example Org immediately.',
+      text: 'Luke Walker will be signed out and lose access to Roedy Hub immediately.',
       icon: 'ti-user-minus',
       ok: 'Remove',
     });

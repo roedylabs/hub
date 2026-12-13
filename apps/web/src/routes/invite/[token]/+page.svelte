@@ -7,7 +7,7 @@
   sign-in's frame: "Invitation expired" / "Request sent", "Invitation
   invalid" and "Invitation not loaded" (`InviteNotice`). After "Activate
   account" the page loads the signed-in session and opens the home page with
-  "Welcome to ‹organisation›." ("Activating …" stays until then). "No
+  "Welcome to Roedy Hub." ("Activating …" stays until then). "No
   connection" covers every screen when the window goes offline or a request
   gets no answer.
 

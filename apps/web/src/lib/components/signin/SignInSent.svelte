@@ -17,7 +17,7 @@
 <script lang="ts">
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import { Icon, Logo } from '@roedy/ui';
+  import { AppIcon, Icon } from '@roedy/ui';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
   import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -64,7 +64,7 @@
     <figure class="mail" aria-labelledby="si-mail-note" style:margin-top={mobile ? '22px' : '24px'}>
       <div class="card">
         <div class="from">
-          <span class="logo" aria-hidden="true"><Logo logo={session.logo} /></span>
+          <span class="logo" aria-hidden="true"><AppIcon app="hub" fill /></span>
           <span class="sender">{session.appName}</span>
           <span class="when">{m.login_sent_pv_now()}</span>
         </div>
@@ -181,11 +181,9 @@
     height: 26px;
     flex-shrink: 0;
     border-radius: 9px;
-    background: var(--logo-bg, var(--acc));
-    color: var(--logo-ink, var(--accink));
     display: grid;
     place-items: center;
-    transform: rotate(calc(var(--logo-tilt, 1) * -4deg));
+    transform: rotate(-4deg);
   }
 
   .sender {

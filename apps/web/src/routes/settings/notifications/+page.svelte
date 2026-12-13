@@ -246,7 +246,7 @@
         slug: null,
         title: app,
         desc: m.nt_hub_desc(),
-        tile: { icon: 'ti-layout-dashboard', bg: 'var(--logo-bg, var(--acc))', fg: 'var(--logo-ink, var(--accink))' },
+        tile: { icon: 'ti-layout-dashboard', bg: 'var(--acc)', fg: 'var(--accink)' },
         topics: own,
         admin: false,
       },
