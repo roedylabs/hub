@@ -222,24 +222,24 @@ async fn build(state: &AppState, user_id: &str, id: &str) -> anyhow::Result<()> 
         Ok((content.file_name, u64::try_from(data.len())?))
     })
     .await?;
-    let (owner, copy) = (user_id.to_owned(), id.to_owned());
+    let (owner, copy, worker) = (user_id.to_owned(), id.to_owned(), state.clone());
     let announced = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         let Some(ready) = data_exports::mark_ready(&tx, &owner, &copy, &file_name, size)? else {
-            return Ok(None);
+            return Ok(false);
         };
         let mut outbox = Outbox::default();
         notices::export_ready(&tx, &mut outbox, &owner, &ready)?;
         tx.commit()?;
-        Ok(Some(outbox))
+        // Still in the database job: the notice goes out even if the job is
+        // cancelled meanwhile (shutdown); a started job runs to its end.
+        outbox.send(&worker);
+        Ok(true)
     })
     .await;
     match announced {
-        Ok(Some(outbox)) => {
-            outbox.send(state);
-            Ok(())
-        }
-        Ok(None) => {
+        Ok(true) => Ok(()),
+        Ok(false) => {
             state.exports.remove(id)?;
             Ok(())
         }

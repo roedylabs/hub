@@ -12,7 +12,7 @@
 //!   prepared); while one is being prepared 200 with it and nothing changes.
 //!   At most [`REQUEST`]: five new copies per account and hour, then 429
 //!   `rate_limited` with `Retry-After` (asking again while one is being
-//!   prepared does not count).
+//!   prepared does not count and answers 200 past the limit too).
 //! - `DELETE auth/me/export` (`{id}` as for `POST`): cancels the copy being
 //!   prepared or deletes the ready one with its file; 200 `{export: null}`,
 //!   also without a copy.
@@ -124,19 +124,25 @@ async fn request(
     JsonBody(body): JsonBody<AccountBody>,
 ) -> Result<Response, ApiError> {
     same_account(&body, &user)?;
-    // Asking again while one is being prepared changes nothing and costs
-    // nothing.
-    let owner = user.id.clone();
-    let current = db::call(&state.db, move |conn| Ok(data_exports::get(conn, &owner)?)).await?;
-    if current
-        .as_ref()
-        .is_some_and(|export| export.ready.is_none())
-    {
-        return Ok((StatusCode::OK, Json(export_json(current.as_ref()))).into_response());
-    }
-    let attempt = state
-        .limiter
-        .reserve(&REQUEST, Key::User(user.id.clone()))?;
+    // Only a new copy counts. Asking again while one is being prepared
+    // changes nothing (`Requested::Pending`, the attempt ends uncounted),
+    // also past the limit: then the copy being prepared is the answer – one
+    // asked for before, or one a request sent at the same time has just
+    // started with the last attempt.
+    let attempt = match state.limiter.reserve(&REQUEST, Key::User(user.id.clone())) {
+        Ok(attempt) => attempt,
+        Err(limited) => {
+            let owner = user.id.clone();
+            let current =
+                db::call(&state.db, move |conn| Ok(data_exports::get(conn, &owner)?)).await?;
+            return match current.filter(|export| export.ready.is_none()) {
+                Some(preparing) => {
+                    Ok((StatusCode::OK, Json(export_json(Some(&preparing)))).into_response())
+                }
+                None => Err(limited.into()),
+            };
+        }
+    };
     let id = data_export::new_id()?;
     let (requested, export) = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;

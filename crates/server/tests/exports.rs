@@ -716,11 +716,11 @@ async fn at_most_five_new_copies_an_hour() {
     for n in 0..5 {
         let reply = request(&t.env, &t.user, &t.max_id).await;
         assert_eq!(reply.status, StatusCode::ACCEPTED, "{n}: {}", reply.body);
-        if n == 4 {
-            // Asking again while it is being prepared does not count.
-            let again = request(&t.env, &t.user, &t.max_id).await;
-            assert_eq!(again.status, StatusCode::OK, "{}", again.body);
-        }
+        // Asking again while it is being prepared does not count, and past
+        // the limit (the fifth round) it still answers with that copy.
+        let again = request(&t.env, &t.user, &t.max_id).await;
+        assert_eq!(again.status, StatusCode::OK, "{n}: {}", again.body);
+        assert_eq!(again.json()["export"]["state"], "preparing");
         remove(&t.env, &t.user, &t.max_id).await;
     }
     let reply = request(&t.env, &t.user, &t.max_id).await;
