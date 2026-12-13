@@ -245,7 +245,22 @@ async fn the_reach_leaves_out_credentials_and_sign_in() {
     assert_eq!(me.json()["display_name"], "Max Example");
     assert_eq!(list(&t.env, &t.user).await.len(), 1);
 
-    // An administrator's token administers, also without `X-Requested-With`.
+    // An administrator's token administers, also without `X-Requested-With`,
+    // but only on the listed routes, not on whatever lies under them.
+    for (method, path) in [
+        (Method::GET, "/admin/not-a-route"),
+        (Method::DELETE, "/admin/security"),
+        (Method::POST, "/users"),
+    ] {
+        let reply = with_token(&t.env, &admin_token, method.clone(), path, None).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::FORBIDDEN,
+            "{method} {path}: {}",
+            reply.body
+        );
+        assert_eq!(reply.error(), "token_not_allowed", "{method} {path}");
+    }
     let users = with_token(&t.env, &admin_token, Method::GET, "/users", None).await;
     assert_eq!(users.status, StatusCode::OK, "{}", users.body);
     let locked = with_token(
@@ -647,6 +662,50 @@ async fn revoked_and_expired_tokens_are_refused() {
             " hat das Zugangstoken „Grafana“ widerrufen",
             " hat das Zugangstoken „Old“ erstellt",
             " hat das Zugangstoken „Grafana“ erstellt",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn each_change_with_a_token_is_an_entry_of_its_own() {
+    let t = team().await;
+    let (first, _) = token_for(&t.env, &t.user, "Script").await;
+    let (second, _) = token_for(&t.env, &t.user, "Phone").await;
+    // All within the minutes in which the browser's changes merge.
+    for (version, token, change) in [
+        (0, Some(&first), json!({ "confirm_delete": false })),
+        (1, Some(&second), json!({ "mode": "dark" })),
+        (2, Some(&second), json!({ "animations": false })),
+        (3, None, json!({ "shortcuts": false })),
+        (4, None, json!({ "developer": true })),
+    ] {
+        let body = Some(json!({ "version": version, "settings": change }));
+        let reply = match token {
+            Some(token) => with_token(&t.env, token, Method::PUT, "/settings", body).await,
+            None => t.env.as_user(&t.user, Method::PUT, "/settings", body).await,
+        };
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
+    let log = t
+        .env
+        .as_user(&t.user, Method::GET, "/auth/log", None)
+        .await
+        .json();
+    let changes: Vec<(&Value, Option<&str>)> = log["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "settings.change")
+        .map(|e| (&e["details"]["keys"], e["device"]["label"].as_str()))
+        .collect();
+    // The browser's changes still merge; a token's never do.
+    assert_eq!(
+        changes,
+        [
+            (&json!(["shortcuts", "developer"]), Some("Firefox on Linux")),
+            (&json!(["animations"]), None),
+            (&json!(["mode"]), None),
+            (&json!(["confirm_delete"]), None),
         ]
     );
 }

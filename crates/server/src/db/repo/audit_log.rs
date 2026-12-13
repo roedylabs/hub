@@ -437,7 +437,9 @@ pub fn own(
 
 /// The last entry of `action` by the user from the browser of `session_id`
 /// within `minutes` minutes, with its details: a change of the settings is
-/// added to it instead of a new entry.
+/// added to it instead of a new entry. Without a browser to tell – an access
+/// token, a session without a user agent – there is none, so changes of
+/// different tokens never meet in one entry.
 pub fn recent_own(
     conn: &Connection,
     user_id: &str,
@@ -449,7 +451,7 @@ pub fn recent_own(
         "SELECT id, details FROM audit_log \
          WHERE actor_id = ?1 AND action = ?2 \
            AND at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?3) \
-           AND user_agent IS (SELECT substr(user_agent, 1, 512) FROM sessions WHERE id = ?4) \
+           AND user_agent = (SELECT substr(user_agent, 1, 512) FROM sessions WHERE id = ?4) \
          ORDER BY id DESC LIMIT 1",
         (user_id, action, format!("-{minutes} minutes"), session_id),
         |row| {

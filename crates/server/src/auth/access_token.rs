@@ -88,8 +88,8 @@ pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     (scheme.eq_ignore_ascii_case("bearer") && token.starts_with(PREFIX)).then_some(token)
 }
 
-/// Method and path under `/api/v1` a token reaches; `*` stands for one
-/// segment, a final `**` for one or more, method `*` for any.
+/// Method and path under `/api/v1` a token reaches, one entry for each
+/// method of a route; `*` stands for one segment.
 pub const REACH: &[(&str, &str)] = &[
     // The own account: read it, its log, the avatar.
     ("GET", "/auth/me"),
@@ -113,10 +113,19 @@ pub const REACH: &[(&str, &str)] = &[
     ("GET", "/search/*"),
     ("GET", "/notices"),
     ("GET", "/public/config"),
+    ("GET", "/users/*/avatar"),
     // Administration (the handlers answer 403 to users).
-    ("*", "/admin/**"),
-    ("*", "/users"),
-    ("*", "/users/**"),
+    ("GET", "/users"),
+    ("POST", "/users/bulk"),
+    ("GET", "/users/*"),
+    ("PATCH", "/users/*"),
+    ("DELETE", "/users/*"),
+    ("POST", "/users/*/lock"),
+    ("POST", "/users/*/unlock"),
+    ("POST", "/users/*/reset-mfa"),
+    ("POST", "/users/*/password-link"),
+    ("PUT", "/users/*/apps/*"),
+    ("DELETE", "/users/*/apps/*"),
     ("GET", "/invites"),
     ("POST", "/invites"),
     ("PATCH", "/invites/*"),
@@ -124,6 +133,41 @@ pub const REACH: &[(&str, &str)] = &[
     ("POST", "/invites/*/resend"),
     ("POST", "/invites/*/renew"),
     ("GET", "/invites/*/link"),
+    ("GET", "/admin/apps"),
+    ("POST", "/admin/apps"),
+    ("PATCH", "/admin/apps"),
+    ("GET", "/admin/apps/*"),
+    ("PATCH", "/admin/apps/*"),
+    ("DELETE", "/admin/apps/*"),
+    ("GET", "/admin/apps/*/users"),
+    ("POST", "/admin/apps/*/pairing-code"),
+    ("GET", "/admin/audit"),
+    ("POST", "/admin/audit/export"),
+    ("GET", "/admin/audit/retention"),
+    ("PUT", "/admin/audit/retention"),
+    ("GET", "/admin/org"),
+    ("PUT", "/admin/org"),
+    ("GET", "/admin/branding"),
+    ("PUT", "/admin/branding"),
+    ("GET", "/admin/security"),
+    ("PUT", "/admin/security"),
+    ("GET", "/admin/banner"),
+    ("PUT", "/admin/banner"),
+    ("GET", "/admin/system-mail"),
+    ("PUT", "/admin/system-mail"),
+    ("POST", "/admin/system-mail/test"),
+    ("GET", "/admin/maintenance"),
+    ("PUT", "/admin/maintenance"),
+    ("GET", "/admin/storage"),
+    ("POST", "/admin/storage/compact"),
+    ("GET", "/admin/backups"),
+    ("POST", "/admin/backups"),
+    ("PUT", "/admin/backups/schedule"),
+    ("DELETE", "/admin/backups/*"),
+    ("GET", "/admin/backups/*/download"),
+    ("POST", "/admin/backups/*/restore"),
+    ("GET", "/admin/updates"),
+    ("POST", "/admin/updates/check"),
 ];
 
 /// Whether a token reaches `method` on `path` (under `/api/v1`, with its
@@ -136,7 +180,7 @@ pub fn reaches(method: &Method, path: &str) -> bool {
     };
     REACH
         .iter()
-        .any(|(m, pattern)| (*m == "*" || *m == method) && matches(pattern, path))
+        .any(|(m, pattern)| *m == method && matches(pattern, path))
 }
 
 fn matches(pattern: &str, path: &str) -> bool {
@@ -148,9 +192,6 @@ fn matches(pattern: &str, path: &str) -> bool {
     loop {
         match (want.next(), have.next()) {
             (None, None) => return true,
-            (Some("**"), Some(first)) => {
-                return !first.is_empty() && have.all(|segment| !segment.is_empty());
-            }
             (Some("*"), Some(segment)) if !segment.is_empty() => {}
             (Some(literal), Some(segment)) if literal == segment => {}
             _ => return false,
@@ -223,7 +264,11 @@ mod tests {
             (&get, "/users/u1/avatar"),
             (&get, "/users"),
             (&post, "/users/u1/lock"),
+            (&put, "/users/u1/apps/mail"),
             (&put, "/admin/security"),
+            (&patch, "/admin/apps"),
+            (&get, "/admin/apps/mail/users"),
+            (&delete, "/admin/backups/b1"),
             (&get, "/admin/backups/b1/download"),
             (&post, "/admin/backups/b1/restore"),
             (&post, "/invites"),
@@ -259,6 +304,15 @@ mod tests {
             (&get, "/auth/tokens"),
             (&post, "/auth/tokens"),
             (&delete, "/auth/tokens/t1"),
+            // Under Administration, but no route of it: only the listed
+            // methods and paths count.
+            (&get, "/admin/not-a-route"),
+            (&delete, "/admin/security"),
+            (&Method::OPTIONS, "/admin/security"),
+            (&get, "/admin/backups/b1/restore"),
+            (&post, "/users"),
+            (&get, "/users/u1/apps"),
+            (&put, "/users/u1/apps/mail/more"),
             // Paths no route has, and odd spellings.
             (&get, "/"),
             (&get, ""),
