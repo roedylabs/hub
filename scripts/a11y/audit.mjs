@@ -609,9 +609,12 @@ function errorPages() {
 /**
  * The offline page (the hub does not answer as the app starts), in English and in German: waiting for the next
  * attempt, with the focus and its ring on "Try now", and checking – an attempt of "Try now" that the hub leaves
- * without an answer until it gives up (10 s).
+ * without an answer until it gives up (10 s). Waiting, the page's time stands still once the page is there, so that
+ * no attempt starts during the checks; the timers keep running, as axe-core waits on them. Checking, the focus check
+ * finds an attempt that gave up meanwhile ("Try now" in place of "Checking the connection …").
  */
 function offline() {
+  const still = async (page) => page.clock.setFixedTime(await page.evaluate(() => Date.now()));
   const checking = (label) => async (page) => {
     await page.route('**/api/v1/**', () => {});
     await button(page, label);
@@ -619,10 +622,17 @@ function offline() {
   };
   const opts = { offline: true };
   return [
-    { id: 'offline', path: '/', opts, focus: 'Try now' },
-    { id: 'offline, checking', path: '/', opts, prepare: checking('Try now') },
-    { id: 'offline (German)', path: '/', opts, locale: 'de-DE', focus: 'Jetzt versuchen' },
-    { id: 'offline, checking (German)', path: '/', opts, locale: 'de-DE', prepare: checking('Jetzt versuchen') },
+    { id: 'offline', path: '/', opts, clock: true, prepare: still, focus: 'Try now' },
+    { id: 'offline, checking', path: '/', opts, prepare: checking('Try now'), focus: 'Checking the connection …' },
+    { id: 'offline (German)', path: '/', opts, locale: 'de-DE', clock: true, prepare: still, focus: 'Jetzt versuchen' },
+    {
+      id: 'offline, checking (German)',
+      path: '/',
+      opts,
+      locale: 'de-DE',
+      prepare: checking('Jetzt versuchen'),
+      focus: 'Verbindung wird geprüft …',
+    },
   ];
 }
 
@@ -1039,7 +1049,7 @@ async function check(browser, scenario, view, theme) {
       if (accent !== scenario.accent) problems.push(`accent ${accent}, not ${scenario.accent}`);
       if (acc !== ACCENT_BASE[scenario.accent]) problems.push(`--acc ${acc}, not ${ACCENT_BASE[scenario.accent]}`);
     }
-    // The control that has the focus on arriving, where the scenario names it (`focus`), with a visible ring.
+    // The control with the focus once the state is there, where the scenario names it (`focus`), with a visible ring.
     if (scenario.focus) {
       const focused = await page.evaluate(() => {
         const el = document.activeElement;
