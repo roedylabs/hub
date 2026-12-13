@@ -68,6 +68,7 @@ describe('shared settings', () => {
         region: null,
         time_zone: 'Asia/Tokyo',
         date_format: 'dmy',
+        week_start: 'saturday',
         number_format: '1’234.56',
         undo_delay: 7,
         developer: true,
@@ -80,10 +81,11 @@ describe('shared settings', () => {
       region: null,
       time_zone: 'Asia/Tokyo',
       date_format: 'dmy',
+      week_start: 'saturday',
       number_format: '1’234.56',
       developer: true,
     });
-    expect(knownPrefs({ time_zone: 'Mars/Olympus', region: 'BR', accent: 'neon' })).toEqual({});
+    expect(knownPrefs({ time_zone: 'Mars/Olympus', region: 'BR', accent: 'neon', week_start: 'friday' })).toEqual({});
     expect(knownPrefs(null)).toEqual({});
     expect(knownPrefs([1])).toEqual({});
   });

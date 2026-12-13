@@ -861,7 +861,7 @@ list design, say) stay in the app. `prefs` of `GET /api/v1/session`:
 | `time_zone_auto` | boolean | Follow the device: the browser uses its own zone |
 | `date_format` | `de` (25.10.2026), `dmy` (25/10/2026), `iso` (2026-10-25), `us` (10/25/2026) | Date in digits; in running text such as mails `de` may be spelled out with the month's name (25 October 2026, 25. Oktober 2026), as the hub's mails do |
 | `time_format` | `24h`, `12h` | Clock |
-| `week_start` | `monday`, `sunday` | First day of the week |
+| `week_start` | `monday`, `sunday`, `saturday` | First day of the week |
 | `number_format` | `1.234,56`, `1,234.56`, `1 234,56` (no-break space), `1’234.56` (U+2019) | Thousands and decimal separators |
 | `confirm_delete` | boolean | Ask before deleting |
 | `undo_delay` | `3`, `5`, `10` | Seconds an action can be undone |

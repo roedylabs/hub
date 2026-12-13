@@ -81,6 +81,25 @@ describe('formats of the settings', () => {
     expect(firstDayOfWeek('monday')).toBe(1);
   });
 
+  it('starts the weeks of a calendar on the chosen day, also on Saturday', () => {
+    /** The first day of the week that `day` (YYYY-MM-DD) falls in. */
+    const weekOf = (day: string, first = firstDayOfWeek()) => {
+      const d = new Date(`${day}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() - first + 7) % 7));
+      return d.toISOString().slice(0, 10);
+    };
+    connectSettings({ weekStart: () => 'saturday' });
+    expect(firstDayOfWeek()).toBe(6);
+    // November 2026 begins on a Sunday: the first row of its month starts on Saturday 31 October.
+    expect(weekOf('2026-11-01')).toBe('2026-10-31');
+    // "This week" of Wednesday 25 November: from Saturday 21 to Friday 27; the Saturday after starts the next.
+    expect(weekOf('2026-11-25')).toBe('2026-11-21');
+    expect(weekOf('2026-11-27')).toBe('2026-11-21');
+    expect(weekOf('2026-11-28')).toBe('2026-11-28');
+    expect(weekOf('2026-11-25', firstDayOfWeek('sunday'))).toBe('2026-11-22');
+    expect(weekOf('2026-11-25', firstDayOfWeek('monday'))).toBe('2026-11-23');
+  });
+
   it('follows the language without a region or connected formats', () => {
     connectSettings({ lang: () => 'de', timeZone: () => 'UTC' });
     expect(formatDate(t)).toBe('25.10.2026');

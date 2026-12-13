@@ -109,7 +109,10 @@ export function formatNumber(
     .replace(/[,.]/g, (c) => (c === ',' ? group : decimal));
 }
 
-/** First day of the week as in `Date#getDay()`: 1 Monday, 0 Sunday. */
-export function firstDayOfWeek(start: WeekStart = settings().weekStart()): 0 | 1 {
-  return start === 'sunday' ? 0 : 1;
+/**
+ * First day of the week as in `Date#getDay()`: 1 Monday, 0 Sunday, 6 Saturday. A day's column in a week or month
+ * grid is then `(day.getDay() - firstDayOfWeek() + 7) % 7`.
+ */
+export function firstDayOfWeek(start: WeekStart = settings().weekStart()): 0 | 1 | 6 {
+  return start === 'sunday' ? 0 : start === 'saturday' ? 6 : 1;
 }
