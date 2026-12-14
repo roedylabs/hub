@@ -59,6 +59,15 @@ describe('Own log', () => {
     );
   });
 
+  it('names a device not known in the device’s place', () => {
+    const blocked = { ...entry('auth.login_failed', { reason: 'password' }, true), device: null, unknown: true };
+    expect(shown({ ...blocked, place: 'Warsaw, Poland' }).detail).toBe(
+      'Wrong password · unknown device · Warsaw, Poland',
+    );
+    // Without a reason the line starts with it.
+    expect(shown({ ...blocked, details: {}, ip: '203.0.113.9' }).detail).toBe('Unknown device · IP 203.0.113.9');
+  });
+
   it('shows an administrator’s password link, sent or passed on, without naming anyone', () => {
     for (const sent of [true, false]) {
       const link: LogEntry = {

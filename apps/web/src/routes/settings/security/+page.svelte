@@ -53,7 +53,7 @@
   import { logTime, shown } from '#lib/own-log.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { PW_RULES } from '#lib/password.ts';
-  import { ADD_ID, CREATE_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
+  import { ADD_ID, CREATE_ID, NAME_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
   import { MAX_APP_NAME, SecurityPage, securityDate } from '#lib/security.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -102,8 +102,11 @@
     }
     hadCodes = has;
   });
-  // An app's removal closed by the page itself (required meanwhile, `409 mfa_required`): its Remove control takes the
-  // focus the closed form had, unless the user moved on already.
+  /** "Add authenticator app": the focus goes there when an app's tile closes with the app gone. */
+  const APP_ADD_ID = 'st-b-appadd';
+  // An app's removal closed – by its answer (removed, or gone already) or by the page itself (required meanwhile,
+  // `409 mfa_required`): the focus the closed form had goes to the app's Remove control, or with the app gone to the
+  // open setup's name or "Add authenticator app", unless the user moved on already.
   let removing: string | null = null;
   $effect(() => {
     const target = s.totpMode === 'off' ? s.totpTarget : null;
@@ -112,7 +115,9 @@
     if (!closed || target) return;
     void tick().then(() => {
       const at = document.activeElement;
-      if (!at || at === document.body) document.getElementById(`st-b-rm-${closed}`)?.focus();
+      if (at && at !== document.body && at.isConnected) return;
+      const back = s.totpMode === 'setup' ? 'st-f-addname' : APP_ADD_ID;
+      (document.getElementById(`st-b-rm-${closed}`) ?? document.getElementById(back))?.focus();
     });
   });
   // Clock for "Last used …", the devices and the activity while the page is open.
@@ -132,6 +137,10 @@
   const codesLeft = $derived(s.recovery?.unused ?? null);
   const low = $derived(mfaOn && codesLeft !== null && codesLeft < 3);
   const tone = $derived(!mfaOn ? 'warn' : low ? 'low' : 'ok');
+  /** The banner's one step that fixes what is missing, while its form is not open already. */
+  const fix = $derived(
+    tone === 'warn' && s.totpMode !== 'setup' ? 'app' : tone === 'low' && !s.rcForm && !s.codes ? 'codes' : null,
+  );
   const appsN = $derived(s.devices.length === 1 ? m.sec_app1() : m.sec_appn({ n: s.devices.length }));
 
   const appUsed = (a: { id: string; last_used_at: string | null }) => {
@@ -157,17 +166,21 @@
   };
   /** Where the focus goes when a token's tile closes: the open form's name, otherwise "Create token". */
   const tkBack = () => (tk.open ? TOKEN_NAME_ID : TOKEN_ADD_ID);
+  /** Where the focus goes when a passkey's tile closes: the open form's name, otherwise "Add passkey". */
+  const pkBack = () => (pk.open ? NAME_ID : ADD_ID);
   /**
-   * A token's confirmation closed by its answer (revoked, removed, or gone already) took its focused button along: the
-   * focus goes back, unless the user moved on already.
+   * A confirmation closed by its answer (removed, revoked, or gone already) took its focused button along: the focus
+   * goes back, unless the user moved on already.
    */
-  function tkGone(closed: boolean) {
+  function refocus(closed: boolean, back: () => string) {
     if (!closed) return;
     void tick().then(() => {
       const at = document.activeElement;
-      if (!at || at === document.body || !at.isConnected) document.getElementById(tkBack())?.focus();
+      if (!at || at === document.body || !at.isConnected) document.getElementById(back())?.focus();
     });
   }
+  const tkGone = (closed: boolean) => refocus(closed, tkBack);
+  const pkGone = (closed: boolean) => refocus(closed, pkBack);
 
   const rules = $derived(PW_RULES.map((r) => ({ label: r.label(), ok: r.test(s.pwNew) })));
   const others = $derived(s.sessions.filter((x) => !x.current && !s.hidden.has(x.id)));
@@ -234,18 +247,22 @@
 {#snippet placeCredit()}<PlaceSourceCredit sources={s.placeSources} />{/snippet}
 
 {#snippet failed()}
-  <SettingsEmpty
-    icon="ti-cloud-off"
-    tone="var(--danger)"
-    title={m.sec_load_failed()}
-    text={m.prof_load_failed_text()}
-    alert
-    {isMobile}
-  >
-    {#snippet actions()}
-      <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
-    {/snippet}
-  </SettingsEmpty>
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.sec_load_failed()}
+      titleId="st-err-title"
+      text={m.prof_load_failed_text()}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
 {#snippet codeFields(id: string, value: string, set: (v: string) => void, error: string | undefined, enter: () => void)}
@@ -264,8 +281,35 @@
   />
 {/snippet}
 
+{#snippet guardFix()}
+  {#if fix === 'app'}
+    <SettingsButton
+      label={m.sec_mfa_add()}
+      tone="primary"
+      icon="ti-plus"
+      {isMobile}
+      onclick={() => {
+        void s.addApp();
+        focusSoon('st-f-addname');
+      }}
+    />
+  {:else}
+    <SettingsButton
+      label={m.sec_codes_new()}
+      tone="primary"
+      icon="ti-refresh"
+      {isMobile}
+      onclick={() => {
+        s.openRegen();
+        focusSoon('st-f-cdpw');
+      }}
+    />
+  {/if}
+{/snippet}
+
 {#snippet guard()}
   <SettingsCard id="guard" bare {isMobile}>
+    <!-- Without a step to take the banner has no row of buttons at all. -->
     <SettingsHero
       id="guard"
       eyebrow={m.sec_eyebrow({ app })}
@@ -290,35 +334,25 @@
           ]
         : []}
       status
+      actions={fix ? guardFix : undefined}
       {isMobile}
-    >
-      {#snippet actions()}
-        {#if tone === 'warn' && s.totpMode !== 'setup'}
-          <SettingsButton
-            label={m.sec_mfa_add()}
-            tone="primary"
-            icon="ti-plus"
-            {isMobile}
-            onclick={() => {
-              void s.addApp();
-              focusSoon('st-f-addname');
-            }}
-          />
-        {:else if tone === 'low' && !s.rcForm && !s.codes}
-          <SettingsButton
-            label={m.sec_codes_new()}
-            tone="primary"
-            icon="ti-refresh"
-            {isMobile}
-            onclick={() => {
-              s.openRegen();
-              focusSoon('st-f-cdpw');
-            }}
-          />
-        {/if}
-      {/snippet}
-    </SettingsHero>
+    />
   </SettingsCard>
+{/snippet}
+
+{#snippet pwEdit()}
+  <SettingsButton
+    id="st-b-pw"
+    label={m.sec_pw_change()}
+    tone="tok"
+    icon="ti-pencil"
+    iconOnly
+    {isMobile}
+    onclick={() => {
+      s.openPassword();
+      focusSoon('st-f-pwnew');
+    }}
+  />
 {/snippet}
 
 {#snippet password()}
@@ -330,6 +364,7 @@
     pad="tiles"
     {isMobile}
   >
+    <!-- An open tile has no controls at all, so its text takes the whole width (as every tile of this page). -->
     <SettingsRow
       id="pw"
       variant="tok"
@@ -343,24 +378,9 @@
       chips={s.pwNow ? [{ label: m.sec_pw_chip(), tone: 'ok', icon: 'ti-circle-check' }] : []}
       tile={{ icon: 'ti-key' }}
       editorOpen={s.pwOpen}
+      controls={s.pwOpen ? undefined : pwEdit}
       {isMobile}
     >
-      {#snippet controls()}
-        {#if !s.pwOpen}
-          <SettingsButton
-            id="st-b-pw"
-            label={m.sec_pw_change()}
-            tone="tok"
-            icon="ti-pencil"
-            iconOnly
-            {isMobile}
-            onclick={() => {
-              s.openPassword();
-              focusSoon('st-f-pwnew');
-            }}
-          />
-        {/if}
-      {/snippet}
       {#snippet editor()}
         <p class="note">{mfaOn ? m.sec_pw_note() : m.sec_pw_note_nomfa()}</p>
         <div class="grid" class:one={isMobile}>
@@ -462,6 +482,24 @@
     {#each s.devices as a, i (a.id)}
       {@const rm = s.totpMode === 'off' && s.totpTarget === a.id}
       {@const last = s.devices.length === 1}
+      {@const kept = s.mfaRequired && last}
+      {#snippet trash()}
+        <!-- One control, so a change of `kept` keeps its focus. The organization requires multi-factor: the last
+             app stays (greyed out, its label says why; the control blocks the click). -->
+        <SettingsButton
+          id="st-b-rm-{a.id}"
+          label={kept ? m.sec_req_rm() : m.sec_mfa_rm({ name: a.name })}
+          tone="tokd"
+          icon="ti-trash"
+          iconOnly
+          disabled={kept}
+          {isMobile}
+          onclick={() => {
+            s.askRemove(a.id);
+            focusSoon('st-f-rmpw');
+          }}
+        />
+      {/snippet}
       <SettingsRow
         id="app-{a.id}"
         variant="tok"
@@ -470,28 +508,9 @@
         desc={s.fresh.has(a.id) ? m.sec_app_new() : `${m.sec_app_added({ added: date(a.created_at) })} · ${appUsed(a)}`}
         tile={{ icon: 'ti-device-mobile' }}
         editorOpen={rm}
+        controls={rm ? undefined : trash}
         {isMobile}
       >
-        {#snippet controls()}
-          {#if !rm}
-            {@const kept = s.mfaRequired && last}
-            <!-- One control, so a change of `kept` keeps its focus. The organization requires multi-factor: the last
-                 app stays (greyed out, its label says why; the control blocks the click). -->
-            <SettingsButton
-              id="st-b-rm-{a.id}"
-              label={kept ? m.sec_req_rm() : m.sec_mfa_rm({ name: a.name })}
-              tone="tokd"
-              icon="ti-trash"
-              iconOnly
-              disabled={kept}
-              {isMobile}
-              onclick={() => {
-                s.askRemove(a.id);
-                focusSoon('st-f-rmpw');
-              }}
-            />
-          {/if}
-        {/snippet}
         {#snippet editor()}
           <p class="note">{last ? m.sec_rm_note_last() : m.sec_rm_note()}</p>
           <div class="grid" class:one={isMobile}>
@@ -607,20 +626,17 @@
               onenter={() => void s.confirmTotp()}
               {isMobile}
             />
-            <SettingsField
-              id="st-f-addcode"
-              label={m.sec_new_code()}
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              maxlength={6}
-              mono
-              value={s.tCode}
-              oninput={(v: string) => s.setTCode(v)}
-              error={s.tErr.code}
-              span
-              onenter={() => void s.confirmTotp()}
-              {isMobile}
-            />
+            <div class="span">
+              <SettingsCode
+                id="st-f-addcode"
+                codeLabel={m.sec_new_code()}
+                value={s.tCode}
+                oninput={(v: string) => s.setTCode(v)}
+                error={s.tErr.code}
+                onenter={() => void s.confirmTotp()}
+                {isMobile}
+              />
+            </div>
           </div>
           {#if s.tStale}<span class="msg" role="alert"><Icon name="ti-x" />{m.sec_add_restart()}</span>{/if}
           <div class="btns">
@@ -665,6 +681,7 @@
             }
           : { icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
         nav={{
+          id: APP_ADD_ID,
           href: '#',
           label: m.sec_mfa_add(),
           onclick: (e: MouseEvent) => {
@@ -692,6 +709,20 @@
     {#each pk.list as p, i (p.id)}
       {@const rm = pk.rm === p.id}
       {@const fresh = pk.fresh.has(p.id)}
+      {#snippet trash()}
+        <SettingsButton
+          id="st-b-pk-{p.id}"
+          label={m.pk_rm({ name: p.name })}
+          tone="tokd"
+          icon="ti-trash"
+          iconOnly
+          {isMobile}
+          onclick={() => {
+            pk.askRemove(p.id);
+            focusSoon('st-f-pkrmpw');
+          }}
+        />
+      {/snippet}
       <SettingsRow
         id="pk-{p.id}"
         variant="tok"
@@ -703,24 +734,9 @@
         desc2={fresh ? undefined : pkUsed(p)}
         tile={{ icon: 'ti-fingerprint' }}
         editorOpen={rm}
+        controls={rm ? undefined : trash}
         {isMobile}
       >
-        {#snippet controls()}
-          {#if !rm}
-            <SettingsButton
-              id="st-b-pk-{p.id}"
-              label={m.pk_rm({ name: p.name })}
-              tone="tokd"
-              icon="ti-trash"
-              iconOnly
-              {isMobile}
-              onclick={() => {
-                pk.askRemove(p.id);
-                focusSoon('st-f-pkrmpw');
-              }}
-            />
-          {/if}
-        {/snippet}
         {#snippet editor()}
           <p class="note">{mfaOn ? m.pk_rm_note() : m.pk_rm_note_nomfa()}</p>
           <div class="grid" class:one={isMobile}>
@@ -733,7 +749,7 @@
               oninput={(v: string) => pk.setRmPw(v)}
               error={pk.rmErr.pw}
               span
-              onenter={() => void pk.remove()}
+              onenter={() => void pk.remove().then(pkGone)}
               {isMobile}
             />
             {#if mfaOn}
@@ -742,7 +758,7 @@
                 pk.rmCode,
                 (v) => pk.setRmCode(v),
                 pk.rmErr.code,
-                () => void pk.remove(),
+                () => void pk.remove().then(pkGone),
               )}
             {/if}
           </div>
@@ -763,7 +779,7 @@
               busy={pk.rmBusy}
               busyLabel={m.sec_removing()}
               {isMobile}
-              onclick={() => void pk.remove()}
+              onclick={() => void pk.remove().then(pkGone)}
             />
           </div>
         {/snippet}
@@ -783,7 +799,7 @@
           <p class="note">{mfaOn ? m.pk_note() : m.pk_note_nomfa()}</p>
           <div class="grid" class:one={isMobile}>
             <SettingsField
-              id="st-f-pkname"
+              id={NAME_ID}
               label={m.sec_add_name()}
               placeholder={m.pk_name_ph()}
               value={pk.name}
@@ -883,13 +899,27 @@
           onclick: (e: MouseEvent) => {
             e.preventDefault();
             pk.openAdd();
-            focusSoon('st-f-pkname');
+            focusSoon(NAME_ID);
           },
         }}
         {isMobile}
       />
     {/if}
   </SettingsCard>
+{/snippet}
+
+<!-- A card's head has its buttons only while one shows, so its description takes the whole width otherwise. -->
+{#snippet codesNew()}
+  <SettingsButton
+    id="st-b-codes"
+    label={m.sec_codes_new()}
+    icon="ti-refresh"
+    {isMobile}
+    onclick={() => {
+      s.openRegen();
+      focusSoon('st-f-cdpw');
+    }}
+  />
 {/snippet}
 
 {#snippet codes()}
@@ -901,22 +931,9 @@
     desc={m.sec_codes_desc()}
     tile={{ icon: 'ti-lifebuoy', bg: 'var(--sky)', fg: 'var(--sky-ink)' }}
     pad="tiles"
+    head={!none && !s.rcForm && !s.codes ? codesNew : undefined}
     {isMobile}
   >
-    {#snippet head()}
-      {#if !none && !s.rcForm && !s.codes}
-        <SettingsButton
-          id="st-b-codes"
-          label={m.sec_codes_new()}
-          icon="ti-refresh"
-          {isMobile}
-          onclick={() => {
-            s.openRegen();
-            focusSoon('st-f-cdpw');
-          }}
-        />
-      {/if}
-    {/snippet}
     <SettingsRow
       id="codes"
       variant="tok"
@@ -951,6 +968,7 @@
           <ol
             id="st-codes"
             class="codes"
+            class:mob={isMobile}
             aria-label={m.sec_codes_list()}
             aria-describedby="st-codes-save"
             tabindex="-1"
@@ -1014,6 +1032,17 @@
   </SettingsCard>
 {/snippet}
 
+{#snippet outAll()}
+  <SettingsButton
+    id="st-dlgo-outOthers"
+    label={m.devices_out_all()}
+    tone="dsoft"
+    icon="ti-logout"
+    {isMobile}
+    onclick={() => s.askRevokeOthers()}
+  />
+{/snippet}
+
 {#snippet devices()}
   <SettingsCard
     id="dev"
@@ -1023,22 +1052,22 @@
     pad="tiles"
     foot={m.sec_dev_foot()}
     credit={s.placeSources.length ? placeCredit : undefined}
+    head={others.length > 1 ? outAll : undefined}
     {isMobile}
   >
-    {#snippet head()}
-      {#if others.length > 1}
-        <SettingsButton
-          id="st-dlgo-outOthers"
-          label={m.devices_out_all()}
-          tone="dsoft"
-          icon="ti-logout"
-          {isMobile}
-          onclick={() => s.askRevokeOthers()}
-        />
-      {/if}
-    {/snippet}
     {#each sessions as d, i (d.id)}
       {@const n = days(d.last_seen_at)}
+      {#snippet out()}
+        <SettingsButton
+          label={m.sec_out_dev({ name: d.device })}
+          tone="tok"
+          icon="ti-logout"
+          iconOnly
+          {isMobile}
+          onclick={() => void s.revoke(d.id)}
+        />
+      {/snippet}
+      <!-- This device has no controls at all, so its text takes the whole width. -->
       <SettingsRow
         id="dev-{d.id}"
         variant="tok"
@@ -1064,21 +1093,9 @@
           fg: d.current ? undefined : 'var(--fg)',
           rotate: d.current ? -6 : 0,
         }}
+        controls={d.current ? undefined : out}
         {isMobile}
-      >
-        {#snippet controls()}
-          {#if !d.current}
-            <SettingsButton
-              label={m.sec_out_dev({ name: d.device })}
-              tone="tok"
-              icon="ti-logout"
-              iconOnly
-              {isMobile}
-              onclick={() => void s.revoke(d.id)}
-            />
-          {/if}
-        {/snippet}
-      </SettingsRow>
+      />
     {/each}
   </SettingsCard>
 {/snippet}
@@ -1360,6 +1377,12 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* A field across both columns. */
+  .span {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
   .btns {
     display: flex;
     flex-wrap: wrap;
@@ -1527,6 +1550,11 @@
     border-radius: 14px;
     background: var(--surface);
     box-shadow: 0 0 0 1px var(--bd);
+  }
+
+  /* On the phone the box is in --surface: the tiles take the fields' colour. */
+  .codes.mob li {
+    background: var(--surface2);
   }
 
   .codes .n {

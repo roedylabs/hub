@@ -7,6 +7,8 @@
   lies invisibly on the boxes (paste, autofill "one-time-code", the phone's
   keyboard); the box being typed into lifts with the accent ring and a
   blinking caret, an error colours every box. A wrong code names the app.
+  Without apps only the code: the code of an app being added, or when the
+  apps could not be loaded (the server then checks it against every app).
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -15,11 +17,12 @@
   interface Props {
     /** Base of the ids (`<id>` the code, `<id>-app` the app). */
     id: string;
-    appLabel: string;
     codeLabel: string;
-    apps: CodeApp[];
-    appId: string;
-    onapp: (id: string) => void;
+    /** The apps the code can come from, with the field's label, the app chosen and its change; none: only the code. */
+    appLabel?: string | undefined;
+    apps?: CodeApp[] | undefined;
+    appId?: string | undefined;
+    onapp?: ((id: string) => void) | undefined;
     value: string;
     oninput: (value: string) => void;
     error?: string | null | undefined;
@@ -30,10 +33,10 @@
 
   let {
     id,
-    appLabel,
     codeLabel,
-    apps,
-    appId,
+    appLabel = '',
+    apps = [],
+    appId = '',
     onapp,
     value,
     oninput,
@@ -80,7 +83,7 @@
   }
 
   function pick(app: CodeApp) {
-    onapp(app.id);
+    onapp?.(app.id);
     close();
   }
 
@@ -112,7 +115,7 @@
   }
 </script>
 
-<!-- Without the list of apps (it could not be loaded) just the code: the server then checks it against every app. -->
+<!-- Without apps just the code. -->
 {#if apps.length}
   <div class="field" class:mob={isMobile}>
     <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
@@ -268,7 +271,10 @@
     outline: none;
   }
 
+  /* Its own height in the field's column: `flex: 1` (for a menu's row) would shrink it to its content where nothing
+     stretches the field (the phone's single column). */
   .app.one {
+    flex: none;
     background: var(--sunken);
   }
 

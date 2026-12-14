@@ -79,6 +79,8 @@ export interface PasskeyHost {
 export const CREATE_ID = 'st-b-pkcreate';
 /** "Add passkey": the focus goes back there when the form closes. */
 export const ADD_ID = 'st-b-pkadd';
+/** The open form's name: a passkey's tile closed while the form is open gives the focus there. */
+export const NAME_ID = 'st-f-pkname';
 
 export class Passkeys {
   list = $state<Passkey[]>([]);
@@ -379,16 +381,20 @@ export class Passkeys {
     if (this.rmErr.code) this.rmErr = { ...this.rmErr, code: undefined };
   }
 
-  async remove(): Promise<void> {
+  /**
+   * "Remove": password (and code), then the passkey goes from the list. True when the answer closed the confirmation,
+   * its buttons with it: the page then gives the focus they had to the form or to "Add passkey".
+   */
+  async remove(): Promise<boolean> {
     const target = this.list.find((p) => p.id === this.rm);
-    if (!target || this.rmBusy) return;
+    if (!target || this.rmBusy) return false;
     const mfa = this.#host.mfa();
     const errors: FieldErrors = {};
     if (!this.rmPw) errors.pw = m.sec_pw_empty();
     if (mfa && this.rmCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
     if (Object.keys(errors).length) {
       this.rmErr = errors;
-      return;
+      return false;
     }
     const form = this.#rmForm;
     const appName = this.#host.codeAppName();
@@ -398,21 +404,24 @@ export class Passkeys {
       const { res, overlapped } = await this.#change(() =>
         api<PasskeyList>('DELETE', `auth/passkeys/${encodeURIComponent(target.id)}`, body),
       );
-      if (this.#disposed) return;
+      if (this.#disposed) return false;
       this.#applyList(res, overlapped);
       this.fresh.delete(target.id);
-      if (form === this.#rmForm) this.cancelRemove();
+      const closed = form === this.#rmForm;
+      if (closed) this.cancelRemove();
       ui.toasts.show(m.pk_rm_done({ name: target.name }), 'ti-trash');
+      return closed;
     } catch (error) {
-      if (form !== this.#rmForm || this.#disposed) return;
-      if (this.#reauthFailed(error, mfa, appName, 'rm')) return;
+      if (form !== this.#rmForm || this.#disposed) return false;
+      if (this.#reauthFailed(error, mfa, appName, 'rm')) return false;
       if (isApiError(error, 404)) {
         // Already removed (another tab): load the list again.
         this.cancelRemove();
         void this.#reloadList();
-        return;
+        return true;
       }
       this.#host.unexpected(error);
+      return false;
     } finally {
       if (form === this.#rmForm) this.rmBusy = false;
     }

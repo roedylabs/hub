@@ -1,8 +1,9 @@
 // Settings › Security: every state of the artboard "Security" – loaded, without an authenticator app, codes running
-// low, the password just changed, adding an app with a wrong code and replaced in another window, removing the last
-// app, new recovery codes shown once, codes locked, a wrong current password, the question before "Sign out all
-// others", and loading failed; the access tokens (one of them expired): creating one with a name in use or with 20
-// tokens, the new token shown once, and the confirmations of revoking one and removing the expired one.
+// low, multi-factor required, the password just changed, adding an app with a wrong code and replaced in another
+// window, removing the last app, new recovery codes shown once, codes locked, a wrong current password, the question
+// before "Sign out all others", and loading failed; the passkeys: adding one, one the authenticator already holds,
+// and a browser without passkeys; the access tokens (one of them expired): creating one with a name in use or with
+// 20 tokens, the new token shown once, and the confirmations of revoking one and removing the expired one.
 export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
   const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
   const MFA = {
@@ -15,6 +16,26 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
   const ONE = { devices: [MFA.devices[0]], recovery: MFA.recovery };
   const LOW = { ...MFA, recovery: { ...MFA.recovery, unused: 2 } };
   const NO_MFA = { devices: [], recovery: null };
+  const PASSKEYS = [
+    {
+      id: 'k1',
+      name: 'Pixel 10 Pro',
+      provider: 'Google Password Manager',
+      synced: true,
+      created_at: day(24),
+      last_used_at: day(2),
+    },
+  ];
+  const PASSKEY_OPTIONS = {
+    body: {
+      publicKey: {
+        rp: { id: 'localhost', name: 'Roedy Hub' },
+        user: { id: 'dTE', name: 'alex@example.com', displayName: 'Alex Example' },
+        challenge: 'AAEC',
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      },
+    },
+  };
   const SESSIONS = [
     {
       id: '01JSESSION',
@@ -125,7 +146,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
         'GET auth/totp/devices': { body: mfa },
         'GET auth/sessions': { body: { sessions } },
         'GET auth/me': { body: me(mfa) },
-        'GET auth/passkeys': { body: { passkeys: [] } },
+        'GET auth/passkeys': { body: { passkeys: PASSKEYS } },
         'GET auth/tokens': { body: { tokens } },
         'GET auth/log': { body: LOG },
         ...routes,
@@ -168,6 +189,24 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
     await page.locator('#st-f-tkcode').fill('123456');
     await page.getByRole('button', { name: 'Create token', exact: true }).first().click();
   };
+  /**
+   * The browser's passkeys, replaced before the page loads: `none` (no WebAuthn at all) or `exists` (the
+   * authenticator already holds the passkey being created).
+   */
+  const passkeys = (mode) => (page) =>
+    page.addInitScript((mode) => {
+      if (mode === 'none') {
+        Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true });
+        return;
+      }
+      CredentialsContainer.prototype.create = () => Promise.reject(new DOMException('stand-in', 'InvalidStateError'));
+    }, mode);
+  const addPasskey = async (page) => {
+    await loaded(page);
+    await page.getByRole('link', { name: 'Add passkey', exact: true }).first().dispatchEvent('click');
+    await focused(page, 'st-f-pkname');
+    await page.locator('#st-f-pkname').fill('Firefox · Linux');
+  };
   const path = '/settings/security';
   const enroll = { 'POST auth/totp/devices/enroll': { body: { id: 't9', ...ENROLL } } };
   return [
@@ -177,7 +216,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
     {
       id: 'security multi-factor required',
       path,
-      opts: api(NO_MFA, { 'GET auth/me': { body: me(NO_MFA, true) } }),
+      opts: api(ONE, { 'GET auth/me': { body: me(ONE, true) } }),
       prepare: loaded,
     },
     {
@@ -198,6 +237,30 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
           .last()
           .dispatchEvent('click');
         await page.getByText('Changed just now', { exact: false }).first().waitFor();
+      },
+    },
+    { id: 'security add passkey', path, opts: api(MFA), prepare: addPasskey },
+    {
+      id: 'security passkey already added',
+      path,
+      opts: api(MFA, { 'POST auth/passkeys/options': PASSKEY_OPTIONS }),
+      before: passkeys('exists'),
+      prepare: async (page) => {
+        await addPasskey(page);
+        await page.locator('#st-f-pkpw').fill(PASSWORD);
+        await page.locator('#st-f-pkcode').fill('123456');
+        await button(page, 'Create passkey');
+        await page.getByText('This passkey has already been added.').first().waitFor();
+      },
+    },
+    {
+      id: 'security no passkey support',
+      path,
+      opts: api(MFA),
+      before: passkeys('none'),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText('This browser can’t create passkeys.').first().waitFor();
       },
     },
     {

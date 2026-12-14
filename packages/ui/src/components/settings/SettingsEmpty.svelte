@@ -14,18 +14,20 @@
     /** Colour of the symbol (`var(--danger)` for an error, `var(--mfg)` otherwise). */
     tone?: string | undefined;
     title: string;
+    /** Id of the title, for a card it names (`SettingsCard` with `labelledby`). */
+    titleId?: string | undefined;
     text: string;
     alert?: boolean | undefined;
     actions?: Snippet | undefined;
     isMobile: boolean;
   }
 
-  let { icon, tone = 'var(--mfg)', title, text, alert = false, actions, isMobile }: Props = $props();
+  let { icon, tone = 'var(--mfg)', title, titleId, text, alert = false, actions, isMobile }: Props = $props();
 </script>
 
 <div class="empty" class:mob={isMobile} role={alert ? 'alert' : 'status'}>
   <span class="tile" aria-hidden="true" style:color={tone}><Icon name={icon} /></span>
-  <div class="title">{title}</div>
+  <div class="title" id={titleId}>{title}</div>
   <div class="text">{text}</div>
   {#if actions}<div class="acts">{@render actions()}</div>{/if}
 </div>

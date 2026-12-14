@@ -10,6 +10,7 @@ import SettingsButton from './SettingsButton.svelte';
 import SettingsCard from './SettingsCard.svelte';
 import SettingsCode from './SettingsCode.svelte';
 import SettingsDialog from './SettingsDialog.svelte';
+import SettingsEmpty from './SettingsEmpty.svelte';
 import SettingsField from './SettingsField.svelte';
 import SettingsIndex from './SettingsIndex.svelte';
 import SettingsPage from './SettingsPage.svelte';
@@ -308,6 +309,34 @@ describe('SettingsCode', () => {
     await fireEvent.input(field, { target: { value: '12a' } });
     expect(oninput).toHaveBeenLastCalledWith('12');
     expect(field.value).toBe('12');
+  });
+
+  it('shows just the code without apps: the code of an app being added', () => {
+    const view = render(SettingsCode, {
+      id: 'code',
+      codeLabel: 'Code from the new app',
+      value: '',
+      oninput: vi.fn(),
+      isMobile: true,
+    });
+    expect(view.getByLabelText('Code from the new app')).toBeInTheDocument();
+    expect(view.queryByRole('button')).toBeNull();
+    expect(view.container.querySelector('.app')).toBeNull();
+  });
+});
+
+describe('SettingsEmpty', () => {
+  it('gives its title an id, so a card without a head can be named by it', () => {
+    const view = render(SettingsEmpty, {
+      icon: 'ti-cloud-off',
+      title: 'Couldn’t load the settings',
+      titleId: 'err-title',
+      text: 'That didn’t work.',
+      alert: true,
+      isMobile: false,
+    });
+    expect(view.getByRole('alert')).toHaveTextContent('Couldn’t load the settings');
+    expect(view.container.querySelector('#err-title')).toHaveTextContent('Couldn’t load the settings');
   });
 });
 
