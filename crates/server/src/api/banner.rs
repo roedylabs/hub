@@ -19,9 +19,7 @@ use serde::Deserialize;
 use serde_json::json;
 use url::Url;
 
-use super::{
-    ApiError, FieldErrors, JsonBody, notices::TextsInput, nullable, organization::text_error,
-};
+use super::{ApiError, FieldErrors, JsonBody, notices::TextsInput, nullable, text_error};
 use crate::{
     app::AppState,
     auth::{AdminUser, AuthUser},

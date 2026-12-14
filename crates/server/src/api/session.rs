@@ -44,7 +44,6 @@ async fn current(
         "prefs": stored.browser_prefs(),
         "session": { "id": user.session_id, "auth_time": user.auth_time },
         "hub": {
-            "name": state.instance.name(),
             "home": "/",
             "account": "/settings",
             "admin": user.is_admin().then_some("/admin"),

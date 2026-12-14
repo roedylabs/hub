@@ -25,7 +25,6 @@ pub mod me;
 pub mod mfa;
 pub mod notices;
 pub mod notifications;
-pub mod organization;
 pub mod passkeys;
 pub mod password;
 pub mod public;
@@ -76,7 +75,6 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(users::routes())
         .merge(apps::routes())
         .merge(audit::routes())
-        .merge(organization::routes())
         .merge(security::routes())
         .merge(banner::routes())
         .merge(maintenance::routes())
@@ -205,6 +203,19 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// Error code of a single-line text (the texts of maintenance mode and the
+/// banner): `too_long` beyond `max` characters, `invalid` with a control
+/// character.
+fn text_error(value: &str, max: usize) -> Option<&'static str> {
+    if value.chars().count() > max {
+        Some("too_long")
+    } else if value.chars().any(char::is_control) {
+        Some("invalid")
+    } else {
+        None
+    }
 }
 
 /// JSON body of a request. If it does not fit, the API answers with 400
@@ -371,5 +382,18 @@ mod tests {
             HeaderValue::from_static("Basic dXNlcjpwYXNz"),
         );
         assert!(require_requested_with(&headers).is_err());
+    }
+
+    #[test]
+    fn single_line_texts() {
+        assert_eq!(text_error("Back at 6 pm", 12), None);
+        assert_eq!(
+            text_error("Bäck at 6 pm", 12),
+            None,
+            "characters, not bytes"
+        );
+        assert_eq!(text_error(&"x".repeat(13), 12), Some("too_long"));
+        assert_eq!(text_error("a\u{7}b", 12), Some("invalid"));
+        assert_eq!(text_error("a\nb", 12), Some("invalid"));
     }
 }

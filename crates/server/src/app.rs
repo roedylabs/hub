@@ -58,7 +58,7 @@ use crate::{
     internal, jobs,
     locks::KeyedLocks,
     logging::{self, SETUP_TARGET},
-    mailer::{self, Mailer, templates::Brand},
+    mailer::{self, Mailer, templates::APP_NAME},
     notifications::Notifier,
     push::Push,
     rate_limit::RateLimiter,
@@ -101,7 +101,7 @@ pub struct AppState {
     /// Requests with the same password reset link run one after another,
     /// until the link is used up (`api::password`).
     pub reset_locks: Arc<KeyedLocks>,
-    /// Organization, maintenance mode and banner (`instance`).
+    /// Maintenance mode and banner (`instance`).
     pub instance: Arc<Instance>,
     /// Signing keys for identities and events (`signing`); filled at start.
     pub keys: Arc<KeyStore>,
@@ -268,23 +268,10 @@ impl AppState {
         self.identities.forget_user(user_id, keep);
     }
 
-    /// Issuer of the authenticator apps (the name the app shows): the hub's
-    /// name from the organization.
+    /// Issuer of the authenticator apps and name of the passkeys' relying
+    /// party (the name the app shows): the hub's fixed name.
     pub fn issuer(&self) -> String {
-        self.instance.name()
-    }
-
-    /// The hub's name and the organization's details for the mails; logo and
-    /// colour are the hub's own (`mailer::templates`).
-    pub fn brand(&self) -> Brand {
-        let org = self.instance.org();
-        Brand {
-            app: org.hub_name().to_owned(),
-            org: org.name,
-            support: org.email,
-            imprint: org.imprint,
-            privacy: org.privacy,
-        }
+        APP_NAME.to_owned()
     }
 }
 
@@ -376,7 +363,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let instance = state.instance.clone();
     db::call(&db, move |conn| instance.load(conn))
         .await
-        .context("organization, maintenance mode and banner not loaded")?;
+        .context("maintenance mode and banner not loaded")?;
     let table = state.apps.clone();
     db::call(&db, move |conn| table.reload(conn))
         .await

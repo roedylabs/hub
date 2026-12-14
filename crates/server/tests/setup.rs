@@ -1,7 +1,8 @@
 //! Initial setup via the API: setup token with lockout, the administrator's
 //! authenticator app with recovery codes and the completion that creates and
-//! signs in the administrator. Taken over from Roedy Mail
-//! (`crates/server/tests/setup.rs`), trimmed to the hub's steps.
+//! signs in the administrator, all under the hub's fixed name. Taken over
+//! from Roedy Mail (`crates/server/tests/setup.rs`), trimmed to the hub's
+//! steps.
 
 mod common;
 
@@ -75,6 +76,16 @@ impl Setup {
 
     async fn complete(&self) -> Reply {
         self.post("/setup/complete", complete_body()).await
+    }
+
+    /// `GET public/config`, as the pages read it before any sign-in.
+    async fn public_config(&self) -> Value {
+        let reply = self
+            .env
+            .request(Method::GET, "/public/config", None, &[])
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.json()
     }
 }
 
@@ -335,6 +346,10 @@ async fn complete_validates_before_storing_anything() {
 #[tokio::test]
 async fn completion_creates_and_signs_in_the_administrator() {
     let s = setup().await;
+    assert_eq!(
+        s.public_config().await,
+        json!({ "setup_required": true, "system_mail_configured": false, "maintenance": null })
+    );
     let (_, codes, used) = s.confirmed().await;
     let reply = s.complete().await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
@@ -356,7 +371,14 @@ async fn completion_creates_and_signs_in_the_administrator() {
     assert_eq!(me.json()["user"]["locale"], "de");
     assert_eq!(me.json()["prefs"]["theme"], "dark");
     assert!(me.json()["prefs"].get("accent").is_none(), "{}", me.body);
-    assert_eq!(me.json()["hub"]["admin"], "/admin");
+    // The hub's links, without a name: it is always "Roedy Hub".
+    assert_eq!(
+        me.json()["hub"],
+        json!({
+            "home": "/", "account": "/settings", "admin": "/admin",
+            "version": env!("CARGO_PKG_VERSION"),
+        })
+    );
     let settings = s.env.as_user(&token, Method::GET, "/settings", None).await;
     assert_eq!(
         settings.json(),
@@ -392,6 +414,10 @@ async fn completion_creates_and_signs_in_the_administrator() {
         assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
         assert_eq!(reply.error(), "setup_done");
     }
+    assert_eq!(
+        s.public_config().await,
+        json!({ "setup_required": false, "system_mail_configured": false, "maintenance": null })
+    );
     assert_eq!(
         s.env.audit_actions().await,
         ["setup.complete", "auth.login"]

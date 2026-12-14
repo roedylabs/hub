@@ -1,8 +1,8 @@
 //! Administration via the API: users (role, lock, second factor, removal,
 //! bulk actions), invitations (role, "Extend", "Request a new invitation"),
-//! the audit log with its texts, the organization, the organization's
-//! multi-factor requirement (also for invitations), banner, maintenance
-//! mode's page and storage, `reset-admin`.
+//! the audit log with its texts, the hub's fixed name, the multi-factor
+//! requirement (also for invitations), banner, maintenance mode's page and
+//! storage, `reset-admin`.
 //! Taken over from Roedy Mail's API tests (`crates/server/tests/users.rs`,
 //! `audit.rs`, `branding.rs`), trimmed to the hub.
 
@@ -84,12 +84,6 @@ async fn administration_needs_an_administrator() {
             Method::PUT,
             "/admin/audit/retention".into(),
             Some(json!({ "days": 30 })),
-        ),
-        (Method::GET, "/admin/org".into(), None),
-        (
-            Method::PUT,
-            "/admin/org".into(),
-            Some(json!({ "name": "X" })),
         ),
         (Method::GET, "/admin/security".into(), None),
         (
@@ -642,8 +636,8 @@ async fn audit_log_pages_filters_and_searches() {
         .await;
     t.admin(
         Method::PUT,
-        "/admin/org",
-        Some(json!({ "name": "Example Org" })),
+        "/admin/audit/retention",
+        Some(json!({ "days": 365 })),
     )
     .await;
 
@@ -657,7 +651,7 @@ async fn audit_log_pages_filters_and_searches() {
     assert_eq!(
         acts,
         [
-            " changed the organization",
+            " changed the audit log retention to 1 year",
             " suspended Max Example",
             " signed in",
             " signed in"
@@ -830,11 +824,31 @@ async fn audit_retention_is_one_of_the_choices() {
     );
 }
 
+/// The hub's name is fixed, "Roedy Hub": nothing changes it, neither `GET
+/// session` nor `public/config` sends one, and authenticator apps show it as
+/// the issuer. The organization's details are gone with their page.
 #[tokio::test]
-async fn the_organization_names_the_hub() {
+async fn the_hub_has_a_fixed_name() {
     let t = team().await;
+    let reply = t.admin(Method::GET, "/admin/org", None).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+    let reply = t
+        .admin(
+            Method::PUT,
+            "/admin/org",
+            Some(json!({ "name": "Example Org" })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+
     let session = t.admin(Method::GET, "/session", None).await.json();
-    assert_eq!(session["hub"]["name"], "Roedy Hub");
+    assert_eq!(
+        session["hub"],
+        json!({
+            "home": "/", "account": "/settings", "admin": "/admin",
+            "version": env!("CARGO_PKG_VERSION"),
+        })
+    );
     let public = t
         .env
         .request(Method::GET, "/public/config", None, &[])
@@ -842,80 +856,19 @@ async fn the_organization_names_the_hub() {
     assert_eq!(
         public.json(),
         json!({
-            "name": "Roedy Hub",
-            "org": {
-                "name": null, "website": null, "help": null, "email": null,
-                "imprint": null, "privacy": null, "terms": null, "source": null,
-            },
             "setup_required": false,
             "system_mail_configured": false,
             "maintenance": null,
         })
     );
-
-    let reply = t
-        .admin(
-            Method::PUT,
-            "/admin/org",
-            Some(json!({
-                "name": " Example: Org ", "website": "https://example.com",
-                "email": "help@example.com", "privacy": "javascript:alert(1)",
-            })),
-        )
-        .await;
-    assert_eq!(
-        reply.json()["fields"],
-        json!({ "privacy": { "code": "invalid" } })
-    );
-    let reply = t
-        .admin(
-            Method::PUT,
-            "/admin/org",
-            Some(json!({
-                "name": " Example: Org ", "website": "https://example.com",
-                "email": "help@example.com", "privacy": "",
-            })),
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(reply.json()["name"], "Example: Org");
-    let reply = t
-        .admin(Method::PUT, "/admin/org", Some(json!({ "fax": "0" })))
-        .await;
-    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-
-    for session in [&t.admin, &t.user] {
-        let me = t.env.as_user(session, Method::GET, "/session", None).await;
-        assert_eq!(me.json()["hub"]["name"], "Example: Org");
-    }
-    let public = t
-        .env
-        .request(Method::GET, "/public/config", None, &[])
-        .await;
-    assert_eq!(public.json()["name"], "Example: Org");
-    assert_eq!(public.json()["org"]["email"], "help@example.com");
-    // The issuer of authenticator apps, without the colon of the label.
     let enroll = t
         .env
         .as_user(&t.user, Method::POST, "/auth/totp/devices/enroll", None)
         .await;
     assert_eq!(enroll.status, StatusCode::OK, "{}", enroll.body);
     let uri = enroll.json()["uri"].as_str().unwrap().to_owned();
-    assert!(uri.contains("issuer=Example%20%20Org"), "{uri}");
-
-    let rows = audit_rows(&t.env, "org.update").await;
-    assert_eq!(
-        rows,
-        [(
-            "org.update".into(),
-            r#"{"fields":["name","website","email"]}"#.into()
-        )]
-    );
-    // Deleting the name returns to "Roedy Hub".
-    t.admin(Method::PUT, "/admin/org", Some(json!({ "name": null })))
-        .await;
-    let me = t.admin(Method::GET, "/session", None).await.json();
-    assert_eq!(me["hub"]["name"], "Roedy Hub");
+    assert!(uri.starts_with("otpauth://totp/Roedy%20Hub:"), "{uri}");
+    assert!(uri.contains("issuer=Roedy%20Hub"), "{uri}");
 }
 
 #[tokio::test]

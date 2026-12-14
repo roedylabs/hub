@@ -387,7 +387,6 @@ async fn permission_matrix_of_apps_icons_and_gateway() {
         .as_user(&hub.anna, Method::GET, "/session", None)
         .await;
     assert_eq!(reply.json()["hub"]["admin"], "/admin");
-    assert_eq!(reply.json()["hub"]["name"], "Roedy Hub");
     let reply = hub.env.as_user(&max, Method::GET, "/session", None).await;
     assert_eq!(reply.json()["hub"]["admin"], Value::Null);
     let _ = max_id;

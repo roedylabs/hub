@@ -388,7 +388,6 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
             ),
         },
         // Settings
-        "org.update" => plain("ti-building"),
         "security.mfa_required" => Line::new("ti-shield-lock", act(Some(p.text("to")?), &[])),
         "banner.enable" | "banner.disable" | "banner.update" => {
             plain("ti-speakerphone").meta(p.text("title").map(str::to_owned))
@@ -482,7 +481,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 86] = {
+    const ACTIONS: [(&str, Category); 85] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -542,7 +541,6 @@ mod tests {
             ("apps.access_role", Apps),
             ("apps.access_revoke", Apps),
             ("apps.invite_access", Apps),
-            ("org.update", Settings),
             ("security.mfa_required", Settings),
             ("banner.enable", Settings),
             ("banner.disable", Settings),
@@ -920,9 +918,9 @@ mod tests {
         logout.ip = Some("198.51.100.56".into());
         assert_eq!(render(&logout, Language::English).meta, "198.51.x.x");
 
-        let mut org = row("org.update", Category::Settings, json!({}));
-        org.ip = Some("198.51.100.56".into());
-        assert_eq!(render(&org, Language::English).meta, "");
+        let mut banner = row("banner.update", Category::Settings, json!({}));
+        banner.ip = Some("198.51.100.56".into());
+        assert_eq!(render(&banner, Language::English).meta, "");
     }
 
     #[test]
@@ -1092,7 +1090,7 @@ mod tests {
         let keys = written_keys(
             r#"Entry::new(category_for("auth.login"), "new.action").details(json!({ "a": 1 }));
                actor.entry("users.lock", &id, details);
-               audit_entry(Category::Settings, "org.update", &user, ip);
+               audit_entry(Category::Settings, "banner.update", &user, ip);
                fn entry(action: &'static str) -> Entry { Entry::new(Category::Login, action) }
                let action = if first { "auth.first" } else { "auth.again" };"#,
         );
@@ -1103,8 +1101,8 @@ mod tests {
                 "auth.again",
                 "auth.first",
                 "auth.login",
+                "banner.update",
                 "new.action",
-                "org.update",
                 "users.lock"
             ]
         );
