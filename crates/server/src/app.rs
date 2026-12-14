@@ -59,10 +59,7 @@ use crate::{
     locks::KeyedLocks,
     logging::{self, SETUP_TARGET},
     logo::IMAGE_PATH,
-    mailer::{
-        self, Mailer,
-        templates::{Accent, Brand, MAIL_LOGO_PATH, Plate},
-    },
+    mailer::{self, Mailer, templates::Brand},
     notifications::Notifier,
     push::Push,
     rate_limit::RateLimiter,
@@ -278,16 +275,12 @@ impl AppState {
         self.instance.name()
     }
 
-    /// Branding of the mails from organization and branding, with the drawn
-    /// logos – so that a mail's `<img>` and `/branding/mail-logo.png` match.
+    /// The hub's name and the organization's details for the mails; logo and
+    /// colour are the hub's own (`mailer::templates`).
     pub fn brand(&self) -> Brand {
         let org = self.instance.org();
-        let branding = self.instance.branding();
         Brand {
             app: org.hub_name().to_owned(),
-            accent: Accent::named(&branding.branding.color),
-            plate: Plate::named(&branding.branding.plate),
-            logos: branding.logos.clone(),
             org: org.name,
             support: org.email,
             imprint: org.imprint,
@@ -302,9 +295,8 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/readyz", get(health::readyz))
-        // Branding files for mails and the sign-in page (`web::branding`),
-        // without sign-in. The hub's icons and manifest are the web app's.
-        .route(MAIL_LOGO_PATH, get(branding::mail_logo))
+        // The branding's uploaded logo (`web::branding`), without sign-in.
+        // The hub's icons, manifest and mail logo are the web app's.
         .route(&format!("{IMAGE_PATH}/{{file}}"), get(branding::image))
         // The apps' icons: public and cacheable images under the API's
         // path, without its middleware (`web::app_icons`).

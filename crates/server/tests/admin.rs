@@ -936,9 +936,16 @@ fn svg_data_url(svg: &str) -> String {
     )
 }
 
+/// The mail logo the branding draws (`BrandingState::logos`): the hub's mails
+/// have a fixed one, nothing serves this one any more.
+fn drawn_logo(state: &roedy_hub_server::app::AppState) -> Vec<u8> {
+    let branding = state.instance.branding();
+    branding.logos.as_ref().unwrap().mail.bytes.to_vec()
+}
+
 /// Branding: logo, plate and colours, the logo as data URL validated and
-/// sanitized, `public/config`, mail logo and mails from the same source, from
-/// the database after a restart.
+/// sanitized, drawn and in `public/config`, from the database after a
+/// restart.
 #[tokio::test]
 async fn branding_is_checked_saved_drawn_and_public() {
     let t = team().await;
@@ -950,7 +957,7 @@ async fn branding_is_checked_saved_drawn_and_public() {
     });
     let get = t.admin(Method::GET, "/admin/branding", None).await;
     assert_eq!(get.json(), brand0, "{}", get.body);
-    let (_, _, standard_logo) = t.env.file("/branding/mail-logo.png").await;
+    let standard_logo = drawn_logo(&t.env.state);
 
     // Validated per field; unknown fields are 400.
     let invalid = put(json!({ "letter": "abc", "color": "Grass", "icon": "ti-mail" })).await;
@@ -1022,7 +1029,7 @@ async fn branding_is_checked_saved_drawn_and_public() {
         StatusCode::NOT_FOUND
     );
 
-    // public/config without details of the file, mail logo drawn anew.
+    // public/config without details of the file, the logo drawn anew.
     let config = t
         .env
         .request(Method::GET, "/public/config", None, &[])
@@ -1032,14 +1039,12 @@ async fn branding_is_checked_saved_drawn_and_public() {
     assert_eq!(config["branding"]["userAccent"], false);
     assert_eq!(config["branding"]["plate"], "dark");
     assert!(config["branding"].get("imageName").is_none(), "{config}");
-    let (status, _, logo) = t.env.file("/branding/mail-logo.png").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_ne!(logo, standard_logo);
-    assert_eq!(logo, t.env.state.brand().mail_logo().unwrap().bytes);
-
-    // The mails take the plate, the accent and the logo with its version.
-    let brand = t.env.state.brand();
-    assert_eq!(brand.accent.base, "#94c48d");
+    assert_ne!(drawn_logo(&t.env.state), standard_logo);
+    // The mails' logo is the web app's: the drawn one has no address.
+    assert_eq!(
+        t.env.file("/branding/mail-logo.png").await.0,
+        StatusCode::NOT_FOUND
+    );
 
     // Previous URL: the logo stays; without a change no entry.
     let kept = put(json!({ "image": image, "tilt": false })).await.json();
@@ -1065,16 +1070,13 @@ async fn branding_is_checked_saved_drawn_and_public() {
         restarted.instance.branding().image_path(),
         Some(image.clone())
     );
-    assert_eq!(
-        restarted.brand().mail_logo(),
-        t.env.state.brand().mail_logo()
-    );
+    assert_eq!(drawn_logo(&restarted), drawn_logo(&t.env.state));
 
     // Reset to the defaults: logo gone, also from `assets`.
     let reset = put(brand0.clone()).await.json();
     assert_eq!(reset, brand0);
     assert_eq!(t.env.file(&image).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(t.env.file("/branding/mail-logo.png").await.2, standard_logo);
+    assert_eq!(drawn_logo(&t.env.state), standard_logo);
     assert_eq!(t.env.count("assets").await, 0);
 
     let rows = audit_rows(&t.env, "branding.update").await;
@@ -1093,14 +1095,14 @@ async fn the_initial_follows_the_organization_name() {
         Some(json!({ "kind": "initial" })),
     )
     .await;
-    let hub = t.env.file("/branding/mail-logo.png").await.2;
+    let hub = drawn_logo(&t.env.state);
     t.admin(
         Method::PUT,
         "/admin/org",
         Some(json!({ "name": "Example Org" })),
     )
     .await;
-    let org = t.env.file("/branding/mail-logo.png").await.2;
+    let org = drawn_logo(&t.env.state);
     assert_ne!(hub, org, "R for Roedy Hub, E for Example Org");
     t.admin(
         Method::PUT,
@@ -1108,7 +1110,7 @@ async fn the_initial_follows_the_organization_name() {
         Some(json!({ "website": "https://example.com" })),
     )
     .await;
-    assert_eq!(t.env.file("/branding/mail-logo.png").await.2, org);
+    assert_eq!(drawn_logo(&t.env.state), org);
     // With a letter of its own, the name does not matter.
     t.admin(
         Method::PUT,
@@ -1116,10 +1118,10 @@ async fn the_initial_follows_the_organization_name() {
         Some(json!({ "letter": "Q" })),
     )
     .await;
-    let letter = t.env.file("/branding/mail-logo.png").await.2;
+    let letter = drawn_logo(&t.env.state);
     t.admin(Method::PUT, "/admin/org", Some(json!({ "name": "Other" })))
         .await;
-    assert_eq!(t.env.file("/branding/mail-logo.png").await.2, letter);
+    assert_eq!(drawn_logo(&t.env.state), letter);
 }
 
 #[tokio::test]
