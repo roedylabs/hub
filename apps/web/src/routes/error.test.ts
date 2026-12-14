@@ -22,13 +22,12 @@ function gateway(code: string) {
 }
 
 /**
- * The public configuration as the server sends it: besides the organization's support address its name, branding and
- * links, which the error pages leave aside.
+ * The public configuration as the server sends it: besides the organization's support address its name and links,
+ * which the error pages leave aside.
  */
 const SERVER_CONFIG = {
   ...TEST_CONFIG,
   name: 'Example Org',
-  branding: { kind: 'initial', letter: 'E', color: 'rose' },
   org: { ...TEST_CONFIG.org, help: 'https://help.example.com', imprint: 'https://example.com/imprint' },
 } as PublicConfig;
 

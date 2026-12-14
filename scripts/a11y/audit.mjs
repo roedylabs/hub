@@ -52,17 +52,6 @@ const THEMES = ['light', 'dark'];
 
 // --- Made-up data (only against the mocked API) ---------------------------
 
-const BRANDING = {
-  kind: 'standard',
-  letter: '',
-  icon: 'ti-mountain',
-  image: null,
-  fit: 'padded',
-  plate: 'accent',
-  tilt: true,
-  color: 'apricot',
-  userAccent: true,
-};
 const ORG = {
   name: 'Example Org',
   website: null,
@@ -73,8 +62,8 @@ const ORG = {
   terms: null,
   source: null,
 };
-// The public configuration as the server sends it: the pages leave its name and branding aside (`check`).
-const CONFIG = { name: 'Example Org', branding: BRANDING, org: ORG, setup_required: false };
+// The public configuration as the server sends it: the pages leave its name aside (`check`).
+const CONFIG = { name: 'Example Org', org: ORG, setup_required: false };
 const USER = {
   id: '01JUSER',
   email: 'alex@example.com',
@@ -85,7 +74,6 @@ const USER = {
 };
 const PREFS = {
   theme: 'system',
-  accent: null,
   font_size: 'medium',
   density: 'normal',
   animations: true,
@@ -131,7 +119,7 @@ function mock({ setup = false, signedIn = false, routes = {} } = {}) {
   return {
     'GET public/config': { body: { ...CONFIG, setup_required: setup } },
     'GET session': signedIn ? { body: SESSION } : { status: 401, body: { error: 'unauthorized' } },
-    'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null, accent: null } } },
+    'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null } } },
     'POST auth/logout': { status: 204 },
     // The notice bar of the hub's pages; scenarios with notices override it.
     'GET notices': { body: { maintenance: null, banner: null } },
@@ -599,7 +587,7 @@ function errorPages() {
     // A signed-in account's language is its setting's.
     opts: {
       ...s.opts,
-      'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null, accent: null } } },
+      'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } },
     },
     ...(busy ? { prepare: retrying('Erneut versuchen', s.path) } : {}),
   }));
@@ -654,7 +642,6 @@ async function pageScenarios() {
     USER,
     SESSION,
     CONFIG,
-    BRANDING,
     ORG,
     ENROLL,
     CODES,
@@ -959,12 +946,6 @@ async function route(page, opts) {
       body: answer.raw ?? (answer.body === undefined ? '' : JSON.stringify(answer.body)),
     });
   });
-  // Branding files of the server: none in the audit. Matched on the path's start only: a module Vite serves under
-  // `/src/` must still load.
-  await page.route(
-    (url) => url.pathname.startsWith('/branding/'),
-    (req) => req.fulfill({ status: 404, body: '' }),
-  );
 }
 
 async function runAxe(page) {

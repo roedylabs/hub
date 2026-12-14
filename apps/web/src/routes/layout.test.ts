@@ -24,10 +24,9 @@ vi.mock('$app/navigation', () => ({
 }));
 vi.mock('$app/state', () => ({ page }));
 
-/** `public/config` as the server sends it: with the organization's name and branding, which the pages leave aside. */
+/** `public/config` as the server sends it: with the organization's name, which the pages leave aside. */
 const CONFIG = {
   name: 'Example Org',
-  branding: { kind: 'initial', letter: 'E', color: 'rose', tilt: false },
   org: { email: null, privacy: null },
   setup_required: false,
 } as PublicConfig;
@@ -341,7 +340,7 @@ describe('root layout', () => {
       'GET public/config': [{ body: CONFIG }, { body: { ...CONFIG, maintenance } }],
       'GET session': [() => reply.promise],
       'GET notices': [{ body: { maintenance, banner: null } }],
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light' } } }],
     });
     const configs = () => calls.filter((c) => c.path === 'public/config').length;
     const bar = view.container.querySelector('roedy-notice-bar')!;
@@ -358,7 +357,7 @@ describe('root layout', () => {
       'GET public/config': [1, 2, 3].map(() => ({ body: { ...CONFIG, maintenance } })),
       'GET session': [{ body: SESSION }],
       'GET notices': [1, 2].map(() => ({ body: { maintenance, banner: null } })),
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light' } } }],
     });
     const configs = () => calls.filter((c) => c.path === 'public/config').length;
     const bar = view.container.querySelector('roedy-notice-bar')!;
@@ -396,7 +395,7 @@ describe('root layout', () => {
     mockApi({
       'GET public/config': [offline, offline, { body: CONFIG }],
       'GET session': [{ body: SESSION }],
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark' } } }],
     });
     const view = render(Layout, { children: content });
     expect(await view.findByRole('heading', { level: 1, name: 'No connection' })).toBeInTheDocument();
@@ -422,7 +421,7 @@ describe('root layout', () => {
     const { calls } = mockApi({
       'GET public/config': [offline, offline, { body: CONFIG }],
       'GET session': [{ body: SESSION }],
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: null, accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: null } } }],
     });
     const view = render(Layout, { children: content });
     await fireEvent.click(await view.findByRole('button', { name: 'Try now' }));
@@ -456,7 +455,7 @@ describe('root layout', () => {
     const { calls } = mockApi({
       'GET public/config': [{ status: 500, body: { error: 'internal' } }, { body: CONFIG }],
       'GET session': [{ body: SESSION }],
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'dark' } } }],
     });
     const view = render(Layout, { children: content });
     await fireEvent.click(await view.findByRole('button', { name: 'Try again' }));
@@ -519,7 +518,7 @@ describe('root layout', () => {
       'GET public/config': [{ body: CONFIG }],
       'GET session': [{ body: SESSION }],
       'GET notices': [{ body: { maintenance: null, banner: null } }],
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light' } } }],
     });
     await vi.waitFor(() => expect(session.status).toBe('ready'));
     const bar = view.container.querySelector('roedy-notice-bar');
@@ -544,8 +543,8 @@ async function shellAt(
   const api = mockApi({
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role }) }],
-    'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
-    'PUT settings': [{ body: { version: 2, settings: { lang: 'en', mode: 'dark', accent: null } } }],
+    'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light' } } }],
+    'PUT settings': [{ body: { version: 2, settings: { lang: 'en', mode: 'dark' } } }],
     ...more,
   });
   vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
@@ -594,7 +593,7 @@ describe('shell of settings and administration (desktop)', () => {
 
   it('names the administration’s groups in German as the canvas does', async () => {
     const { view } = await shellAt('/admin/users', 'admin', false, {
-      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light' } } }],
     });
     await vi.waitFor(() => expect(document.documentElement.lang).toBe('de'));
     const side = view.getByRole('navigation', { name: 'Administration' });
@@ -694,9 +693,7 @@ describe('shell of settings and administration (desktop)', () => {
     onTestFinished(() => void vi.useRealTimers());
     const until = new Date(Date.now() + 60_000).toISOString();
     const { view } = await shellAt('/settings/profile', 'user', false, {
-      'GET settings': [
-        { body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null, pause_until: until } } },
-      ],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', pause_until: until } } }],
     });
     const side = view.getByRole('navigation', { name: 'Account' });
     expect(await within(side).findByRole('link', { name: /^Notifications Paused until / })).toBeInTheDocument();
@@ -742,7 +739,7 @@ describe('shell of settings and administration (desktop)', () => {
     mockApi({
       'GET public/config': [{ body: CONFIG }],
       'GET session': [{ body: SESSION }],
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light' } } }],
     });
     const view = render(Layout, { children: content });
     expect(await view.findByText('Page content')).toBeInTheDocument();
@@ -755,7 +752,7 @@ describe('shell of settings and administration (desktop)', () => {
     mockApi({
       'GET public/config': [{ body: CONFIG }],
       'GET session': [{ body: SESSION }],
-      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light' } } }],
     });
     const view = render(Layout, { children: content });
     expect(await view.findByText('Page content')).toBeInTheDocument();
@@ -995,7 +992,7 @@ describe('shell of settings and administration (desktop)', () => {
 
   it('says "No connection" in German with the administration’s words', async () => {
     const { view } = await shellAt('/admin/users', 'admin', false, {
-      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light', accent: null } } }],
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light' } } }],
     });
     await view.findByRole('navigation', { name: 'Administration' });
     await vi.waitFor(() => expect(document.documentElement.lang).toBe('de'));
@@ -1472,7 +1469,7 @@ async function homeAt(phone: boolean, routes: Parameters<typeof mockApi>[0] = {}
   const api = mockApi({
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: SESSION }],
-    'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } }],
+    'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light' } } }],
     'GET apps': [{ body: { apps: APPS } }, { body: { apps: APPS } }],
     ...routes,
   });
@@ -1640,17 +1637,6 @@ describe('accent of the area', () => {
       expect(document.documentElement.style.getPropertyValue('--acc')).toBe('');
       expect(Object.hasOwn(prefs.values, 'accent')).toBe(false);
       view.unmount();
-    }
-  });
-
-  it('ignores the branding the server sends: no colour, plate or tilt of its own', async () => {
-    // `CONFIG` carries a branding in rose without the tilt, as the server may still send it.
-    const { view } = renderAt('/settings/profile', true);
-    expect(await view.findByText('Page content')).toBeInTheDocument();
-    await vi.waitFor(() => expect(session.status).toBe('ready'));
-    expect(document.documentElement.dataset.accent).toBe('orchid');
-    for (const name of ['--logo-bg', '--logo-ink', '--logo-tilt']) {
-      expect(document.documentElement.style.getPropertyValue(name)).toBe('');
     }
   });
 

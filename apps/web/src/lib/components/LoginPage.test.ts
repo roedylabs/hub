@@ -138,11 +138,10 @@ describe('page sign-in, email', () => {
 });
 
 describe('page sign-in, brand', () => {
-  /** The public configuration as the server still sends it: with the organization's name, branding and links. */
+  /** The public configuration as the server still sends it: with the organization's name and links. */
   const SERVER = {
     ...CONFIG,
     name: 'Example Org',
-    branding: { kind: 'initial', letter: 'E', color: 'rose' },
     org: {
       email: 'support@example.com',
       privacy: 'https://example.com/privacy',
@@ -151,7 +150,7 @@ describe('page sign-in, brand', () => {
     },
   } as PublicConfig;
 
-  it('shows the hub’s logo and "Roedy Hub", never the organization’s name, logo or links', async () => {
+  it('shows the hub’s logo and "Roedy Hub", never the organization’s name or links', async () => {
     const view = show({ kind: 'login' }, SERVER);
     const brand = view.container.querySelector<HTMLElement>('.brand')!;
     expect(within(brand).getByText('Roedy Hub')).toHaveClass('name');

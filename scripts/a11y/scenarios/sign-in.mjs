@@ -216,7 +216,7 @@ export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES
       opts: {
         ...mock({ signedIn: true }),
         // A signed-in account's language is its setting's.
-        'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null, accent: null } } },
+        'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } },
       },
       ...german,
     },

@@ -16,7 +16,7 @@
   Signing in and out); "Cancel" there leads back to `next`.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/LoginPage.svelte`)
-  with `next` and `reauth`, without the branding's own sign-in texts.
+  with `next` and `reauth`, without the sign-in title and text from Mail's branding.
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';

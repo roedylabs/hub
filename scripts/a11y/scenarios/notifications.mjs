@@ -93,7 +93,6 @@ export default ({ mock, button }) => {
       settings: {
         lang: 'en',
         mode: null,
-        accent: null,
         time_zone: 'Europe/Berlin',
         quiet_hours: true,
         quiet_from: '22:00',
