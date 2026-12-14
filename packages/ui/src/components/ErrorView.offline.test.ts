@@ -40,11 +40,8 @@ function phone(on: boolean) {
 }
 
 /** The offline page; by default no attempt gets an answer. */
-function offline(
-  retry: (signal?: AbortSignal) => unknown = () => Promise.resolve(false),
-  support: string | null = null,
-) {
-  return render(ErrorView, { code: 'offline', appName: 'Roedy Hub', retry, support });
+function offline(retry: (signal?: AbortSignal) => unknown = () => Promise.resolve(false)) {
+  return render(ErrorView, { code: 'offline', appName: 'Roedy Hub', retry });
 }
 
 type View = ReturnType<typeof offline>;
@@ -68,7 +65,7 @@ describe.each([
     connectSettings({ lang: () => lang });
     for (const mobile of [false, true]) {
       phone(mobile);
-      const view = offline(undefined, 'support@example.com');
+      const view = offline();
       const card = view.getByRole('main');
       expect(within(card).getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
       expect(within(card).getByText(TEXT[lang])).toHaveClass('text');
@@ -89,7 +86,7 @@ describe.each([
       expect(status(view)).toBe(waiting);
       expect(card.querySelector('.status-line .tabler-icon-clock')).not.toBeNull();
       expect(parseFloat(bar(view).style.width)).toBe(100);
-      // "Try now" alone: in the card, on the phone in the bar at the bottom; no "Go to overview", no support.
+      // "Try now" alone: in the card, on the phone in the bar at the bottom; no "Go to overview", no link.
       const button = view.getByRole('button', { name: action });
       expect(button).toHaveClass('pill');
       expect(button.firstElementChild!.querySelector('.tabler-icon-refresh')).not.toBeNull();

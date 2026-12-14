@@ -11,9 +11,10 @@ afterEach(resetSignedIn);
 describe('signed-in test helpers', () => {
   it('signs the test account in as administrator or user', () => {
     expect(signIn()).toMatchObject({ email: 'alex@example.com', role: 'admin' });
-    expect(session).toMatchObject({ status: 'ready', authed: true, isAdmin: true, support: 'support@example.com' });
-    signIn('user', { org: { email: 'help@example.com', privacy: null } });
-    expect(session).toMatchObject({ isAdmin: false, support: 'help@example.com', privacy: null });
+    expect(session).toMatchObject({ status: 'ready', authed: true, isAdmin: true, maintenance: null });
+    const maintenance = { message: null, until: null, manage: null };
+    signIn('user', { maintenance });
+    expect(session).toMatchObject({ isAdmin: false, maintenance });
   });
 
   it('renders a component signed in, with the address and the API answers', async () => {

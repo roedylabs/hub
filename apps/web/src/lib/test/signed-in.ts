@@ -17,11 +17,8 @@ import { ui } from '@roedy/ui';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 
-/** Public configuration of the tests: the organization's support address and privacy policy. */
-export const TEST_CONFIG: PublicConfig = {
-  org: { email: 'support@example.com', privacy: 'https://example.com/privacy' },
-  setup_required: false,
-};
+/** Public configuration of the tests: set up, maintenance mode off. */
+export const TEST_CONFIG: PublicConfig = { setup_required: false };
 
 /** The signed-in account of the tests. */
 export const TEST_USER = { id: '01JUSER', email: 'alex@example.com', name: 'Alex Example' } as const;

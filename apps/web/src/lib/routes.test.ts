@@ -36,24 +36,22 @@ describe('routes', () => {
   });
 
   it('titles the pages', () => {
-    expect(pageTitle({ path: '/', appName: 'Example Org' })).toBe('Example Org');
-    expect(pageTitle({ path: '/login', appName: 'Example Org', auth: 'Sign in · Example Org' })).toBe(
-      'Sign in · Example Org',
+    expect(pageTitle({ path: '/', appName: 'Roedy Hub' })).toBe('Roedy Hub');
+    expect(pageTitle({ path: '/login', appName: 'Roedy Hub', auth: 'Sign in · Roedy Hub' })).toBe(
+      'Sign in · Roedy Hub',
     );
-    expect(pageTitle({ path: '/confirm-email', appName: 'Example Org' })).toBe('Confirm email address – Example Org');
+    expect(pageTitle({ path: '/confirm-email', appName: 'Roedy Hub' })).toBe('Confirm email address – Roedy Hub');
   });
 
   it('names the account and administration pages and the start of their areas (WCAG 2.4.2)', () => {
-    expect(pageTitle({ path: '/settings/profile', appName: 'Example Org' })).toBe('Profile · Account · Example Org');
-    expect(pageTitle({ path: '/admin/audit-log', appName: 'Example Org' })).toBe(
-      'Audit log · Administration · Example Org',
+    expect(pageTitle({ path: '/settings/profile', appName: 'Roedy Hub' })).toBe('Profile · Account · Roedy Hub');
+    expect(pageTitle({ path: '/admin/audit-log', appName: 'Roedy Hub' })).toBe(
+      'Audit log · Administration · Roedy Hub',
     );
     // A sub-page takes the page it belongs to.
-    expect(pageTitle({ path: '/admin/apps/mail', appName: 'Example Org' })).toBe('Apps · Administration · Example Org');
-    expect(pageTitle({ path: '/settings', appName: 'Example Org' })).toBe('Account · Example Org');
-    expect(pageTitle({ path: '/admin', appName: 'Example Org' })).toBe('Administration · Example Org');
-    expect(pageTitle({ path: '/admin/users', appName: 'Example Org', error: '403' })).toBe(
-      'Access denied – Example Org',
-    );
+    expect(pageTitle({ path: '/admin/apps/mail', appName: 'Roedy Hub' })).toBe('Apps · Administration · Roedy Hub');
+    expect(pageTitle({ path: '/settings', appName: 'Roedy Hub' })).toBe('Account · Roedy Hub');
+    expect(pageTitle({ path: '/admin', appName: 'Roedy Hub' })).toBe('Administration · Roedy Hub');
+    expect(pageTitle({ path: '/admin/users', appName: 'Roedy Hub', error: '403' })).toBe('Access denied – Roedy Hub');
   });
 });

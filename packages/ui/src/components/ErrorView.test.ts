@@ -242,13 +242,12 @@ describe('error page', () => {
 
   it.each([false, true])('hands the focus on across the phone’s width (phone at first: %s)', (mobile) => {
     phone(mobile);
-    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub', support: 'support@example.com' });
+    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub' });
     // The heading has it from entering, then each action; the main one moves between the card and the bottom bar.
     const targets = [
       () => view.getByRole('heading', { level: 1 }),
       () => view.getByRole('button', { name: 'Try again' }),
       () => view.getByRole('button', { name: 'Go to overview' }),
-      () => view.getByRole('link', { name: 'Contact support' }),
     ];
     for (const target of targets) {
       target().focus();
@@ -297,59 +296,32 @@ describe('error page', () => {
     expect(signOut).toHaveBeenCalledOnce();
   });
 
-  it('offers support only with an organization address', () => {
-    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub', support: 'support@example.com' });
-    expect(view.getByText(/Still having trouble\?/)).toBeInTheDocument();
-    expect(view.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
-      'href',
-      'mailto:support@example.com?subject=Error%20502%20in%20Roedy%20Hub',
-    );
-    view.unmount();
-    const plain = render(ErrorView, { code: '502', appName: 'Roedy Hub' });
-    expect(plain.queryByText(/Still having trouble\?/)).toBeNull();
-  });
-
   it.each([false, true])(
     'shows the hub’s logo beside the name it gets, and no links under the card (phone: %s)',
     (mobile) => {
       phone(mobile);
-      const view = render(ErrorView, { code: '404', appName: 'Roedy Hub', support: 'support@example.com' });
+      const view = render(ErrorView, { code: '404', appName: 'Roedy Hub' });
       const brand = view.container.querySelector<HTMLElement>('.brand')!;
       expect(within(brand).getByText('Roedy Hub')).toBeInTheDocument();
       const logo = brand.querySelector<HTMLElement>('.logo .app-icon')!;
       expect(logo).toHaveAttribute('data-app', 'hub');
       expect(logo).toHaveAttribute('aria-hidden', 'true');
       expect(logo.style.getPropertyValue('--plate')).toBe('var(--apricot)');
-      // The only link is "Contact support".
       expect(view.queryByRole('contentinfo')).toBeNull();
-      expect(view.getAllByRole('link').map((l) => l.textContent)).toEqual(['Contact support']);
+      expect(view.queryAllByRole('link')).toEqual([]);
     },
   );
 
-  it('names support and the second actions in German', () => {
+  it('names the second action in German', () => {
     connectSettings({ lang: () => 'de' });
-    const view = render(ErrorView, {
-      code: 'maintenance',
-      appName: 'Roedy Hub',
-      support: 'support@beispiel.example',
-      signOut: () => {},
-    });
-    expect(view.getByText(/Besteht das Problem weiter\?/)).toBeInTheDocument();
-    expect(view.getByRole('link', { name: 'Support kontaktieren' })).toHaveAttribute(
-      'href',
-      'mailto:support@beispiel.example?subject=Wartung%20in%20Roedy%20Hub',
-    );
+    const view = render(ErrorView, { code: 'maintenance', appName: 'Roedy Hub', signOut: () => {} });
     expect(view.getByRole('button', { name: 'Abmelden' })).toBeInTheDocument();
   });
 
   it.each([false, true])('shows only the card’s content inside a layout’s main (phone: %s)', (mobile) => {
     landmark.inMain = true;
     phone(mobile);
-    const view = render(ErrorView, {
-      code: '403',
-      appName: 'Roedy Hub',
-      support: 'support@example.com',
-    });
+    const view = render(ErrorView, { code: '403', appName: 'Roedy Hub' });
     // The frame has its own brand, bars and landmarks.
     expect(view.queryByRole('main')).toBeNull();
     expect(view.queryByRole('banner')).toBeNull();
@@ -362,7 +334,6 @@ describe('error page', () => {
     expect(view.getByRole('heading', { level: 1, name: 'Access denied' })).toHaveFocus();
     expect(view.getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
     expect(view.getByRole('button', { name: 'Back' })).toHaveClass('link');
-    expect(view.getByRole('link', { name: 'Contact support' })).toBeInTheDocument();
     expect(view.getAllByRole('button')).toHaveLength(2);
   });
 });

@@ -155,7 +155,7 @@ export function homeValues(p: HomePage, ctx: HomeContext): HomeValues {
   const n = p.pending.length;
   return {
     greeting: first ? m.home_hello({ name: first }) : m.home_hello_anon(),
-    lead: m.home_lead({ org: session.appName }),
+    lead: m.home_lead({ app: session.appName }),
     tiles: shownEntries(p.apps).map((e) => ({
       key: e.key,
       slug: e.slug,

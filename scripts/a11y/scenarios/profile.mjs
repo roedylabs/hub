@@ -2,8 +2,8 @@ import { HOME_APPS, ICONS } from '../apps-data.mjs';
 
 // Settings › Profile: every state of the artboard "Profile" – loaded, with a photo, a refused photo, the name being
 // edited, the email form with a wrong password, confirmation pending, without multi-factor, the question before
-// "Delete account", the only administrator, without a privacy policy, and loading failed.
-export default ({ mock, button, USER, CONFIG, ORG }) => {
+// "Delete account", the only administrator, and loading failed.
+export default ({ mock, button, USER }) => {
   const ME = {
     id: '0193a5e2-7c41-7b2e-9f3d-5a8c1e4b6d20',
     email: USER.email,
@@ -41,8 +41,8 @@ export default ({ mock, button, USER, CONFIG, ORG }) => {
     'base64',
   );
   const path = '/settings/profile';
-  const api = (me = ME, routes = {}, config = undefined) => {
-    const base = mock({
+  const api = (me = ME, routes = {}) =>
+    mock({
       signedIn: true,
       routes: {
         'GET auth/me': { body: me },
@@ -54,8 +54,6 @@ export default ({ mock, button, USER, CONFIG, ORG }) => {
         ...routes,
       },
     });
-    return config ? { ...base, 'GET public/config': { body: config } } : base;
-  };
   const loaded = (page) => page.getByText('Personal details').first().waitFor();
   return [
     { id: 'profile', path, opts: api(), prepare: loaded },
@@ -129,12 +127,6 @@ export default ({ mock, button, USER, CONFIG, ORG }) => {
       },
     },
     { id: 'profile only administrator', path, opts: api({ ...ME, sole_admin: true }), prepare: loaded },
-    {
-      id: 'profile without privacy policy',
-      path,
-      opts: api(ME, {}, { ...CONFIG, org: { ...ORG, privacy: null } }),
-      prepare: loaded,
-    },
     {
       id: 'profile load error',
       path,

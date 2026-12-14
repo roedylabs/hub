@@ -170,15 +170,6 @@ export const AUTOFILL_RENEW_MS = 30_000;
 /** An autofill request the browser ended sooner than this is not started again (no loop of requests). */
 const AUTOFILL_MIN_MS = 2_000;
 
-/**
- * "Your account is suspended": whom to contact is the organization's support address (from the public
- * configuration), without one "your administrator".
- */
-function suspendedText(): string {
-  const support = session.support;
-  return support ? m.login_suspended({ support }) : m.login_suspended_admin();
-}
-
 /** `remaining` of a 422 answer, or `null`. */
 function remainingOf(error: unknown): number | null {
   const body = (error as { body?: { remaining?: unknown } } | null)?.body;
@@ -328,7 +319,7 @@ export class LoginFlow {
     if (!note) return '';
     if (note.kind === 'server') return m.login_server_error();
     if (note.kind === 'maintenance') return m.login_maintenance();
-    if (note.kind === 'suspended') return suspendedText();
+    if (note.kind === 'suspended') return m.login_suspended();
     return note.left === 1 ? m.login_wrong_one() : m.login_wrong({ n: note.left });
   });
 
@@ -352,7 +343,7 @@ export class LoginFlow {
     if (note.kind === 'unknown') return pw ? m.login_pk_unknown_pw({ app }) : m.login_pk_unknown({ app });
     if (note.kind === 'fail') return pw ? m.login_pk_fail_pw() : m.login_pk_fail();
     if (note.kind === 'maintenance') return m.login_maintenance();
-    if (note.kind === 'suspended') return suspendedText();
+    if (note.kind === 'suspended') return m.login_suspended();
     return m.login_server_error();
   });
 

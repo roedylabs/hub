@@ -3,10 +3,9 @@
   hero (avatar with its camera button, name, address, role and since when),
   the profile picture (photo or initials on a colour), the personal details
   as value tiles (display name, email address with its form and "Confirmation
-  pending", user ID), role and access, a summary of sign-in and security,
-  the privacy policy (without one the card is left out) and "Delete account".
-  Desktop: two columns; phone: one stack in the same order. Flow and values in
-  `#lib/profile.svelte.ts`.
+  pending", user ID), role and access, a summary of sign-in and security and
+  "Delete account". Desktop: two columns; phone: one stack in the same order.
+  Flow and values in `#lib/profile.svelte.ts`.
 -->
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -157,7 +156,6 @@
     },
   ]);
 
-  const privacy = $derived(session.privacy);
   /** Until a colour is picked the avatar is the hub's apricot in every area: its swatch carries the ring. */
   const colorNow = $derived((me?.avatar.color ?? AVATAR_DEFAULT) as AvatarColor);
 
@@ -200,7 +198,6 @@
       { key: 'me', col: 'L', card: details },
       { key: 'access', col: 'R', card: access },
       { key: 'sign', col: 'R', card: security },
-      ...(privacy ? [{ key: 'data', col: 'L' as const, card: data }] : []),
       { key: 'del', col: 'L', card: del },
     ];
   });
@@ -663,26 +660,6 @@
         {/each}
       </ul>
     </div>
-  </SettingsCard>
-{/snippet}
-
-{#snippet data()}
-  <SettingsCard
-    id="data"
-    title={m.prof_data_title()}
-    desc={m.prof_data_desc({ app })}
-    tile={{ icon: 'ti-database', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }}
-    {isMobile}
-  >
-    <SettingsRow
-      id="priv"
-      first
-      label={m.prof_privacy()}
-      desc={m.prof_privacy_desc({ app })}
-      tile={{ icon: 'ti-shield-lock' }}
-      nav={{ href: privacy ?? '#', label: m.prof_privacy(), icon: 'ti-arrow-up-right', external: true }}
-      {isMobile}
-    />
   </SettingsCard>
 {/snippet}
 

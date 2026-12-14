@@ -11,13 +11,12 @@
   shows "Loading", then `retry`, by default a reload, which keeps it until
   the new page is there), otherwise "Go to overview" – and a second one as
   a quiet link: "Go to overview" (or "Sign out") beside "Try again",
-  otherwise "Back". "Contact support" only with a support address. Mobile
-  (`ui.isMobile`): brand and kicker in a bar on top, the card as the panel,
-  the main action in a bar at the bottom. No buttons for language and theme,
-  no notice bar of its own (the hub's layout puts the frame's notice bar above
-  it). The brand is the hub's: its logo (`AppIcon`) and the name the page
-  passes. The heading gets the focus on entering; crossing the phone's
-  width keeps it where it was (the heading, an action, the support link).
+  otherwise "Back". Mobile (`ui.isMobile`): brand and kicker in a bar on top,
+  the card as the panel, the main action in a bar at the bottom. No buttons
+  for language and theme, no notice bar of its own (the hub's layout puts the
+  frame's notice bar above it). The brand is the hub's: its logo (`AppIcon`)
+  and the name the page passes. The heading gets the focus on entering;
+  crossing the phone's width keeps it where it was (the heading or an action).
 
   Offline (the server does not answer as the app starts): in place of the
   tile a scene – this device, the broken line, the server –, under the text
@@ -63,13 +62,10 @@
       checking: 'Checking the connection …',
       doc_title: ({ title, app }: { title: string; app: string }) => `${title} – ${app}`,
       home: 'Go to overview',
-      mail_subject: ({ kicker, app }: { kicker: string; app: string }) => `${kicker} in ${app}`,
       next: ({ time }: { time: string }) => `Trying again in ${time}`,
       retry: 'Try again',
       retrying: 'Loading',
       sign_out: 'Sign out',
-      support: 'Contact support',
-      support_question: 'Still having trouble?',
       try_now: 'Try now',
     },
     de: {
@@ -77,23 +73,18 @@
       checking: 'Verbindung wird geprüft …',
       doc_title: ({ title, app }) => `${title} – ${app}`,
       home: 'Zur Übersicht',
-      mail_subject: ({ kicker, app }) => `${kicker} in ${app}`,
       next: ({ time }) => `Neuer Versuch in ${time}`,
       retry: 'Erneut versuchen',
       retrying: 'Wird geladen',
       sign_out: 'Abmelden',
-      support: 'Support kontaktieren',
-      support_question: 'Besteht das Problem weiter?',
       try_now: 'Jetzt versuchen',
     },
   });
 
   interface Props {
     code: ErrorCode;
-    /** The name beside the hub's logo in the brand, also in the document title and the support mail's subject. */
+    /** The name beside the hub's logo in the brand, also in the document title. */
     appName: string;
-    /** Address for "Contact support"; without one the page does not offer it. */
-    support?: string | null;
     /**
      * "Try again": runs until the promise is fulfilled; without it the page reloads. Offline an attempt, also one by
      * itself (`signal` ends it when it hangs or the page goes, and an answer after that counts no more): `false` when
@@ -107,7 +98,7 @@
     signOut?: () => unknown;
   }
 
-  let { code, appName, support = null, retry, note = null, signOut }: Props = $props();
+  let { code, appName, retry, note = null, signOut }: Props = $props();
 
   // Main landmark when the layout does not put one around the page; inside one only the card's content.
   const tag = rootTag();
@@ -122,9 +113,6 @@
 
   const page = $derived<ErrorPage>(ERRS[code]);
   const kicker = $derived(page.kicker());
-  const mail = $derived(
-    `mailto:${support ?? ''}?subject=${encodeURIComponent(t.mail_subject({ kicker, app: appName }))}`,
-  );
 
   /** The second action: a quiet link under the main one. */
   const second = $derived<{ icon: IconName; label: string; run: () => void }>(
@@ -243,7 +231,7 @@
 
   /**
    * Crossing the phone's width builds the card anew and moves the main action between the card and the bottom bar:
-   * what had the focus there (`data-focus`: the heading, an action, the support link) hands it on to its counterpart.
+   * what had the focus there (`data-focus`: the heading or an action) hands it on to its counterpart.
    */
   let root: HTMLElement | undefined = $state();
   let handOver: { from: Element; key: string } | null = null;
@@ -387,13 +375,6 @@
           <span class="bi"><Icon name={second.icon} /></span><span>{second.label}</span>
         </button>
       </div>
-      {#if support}
-        <p class="support">
-          {t.support_question()}
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- mailto: to the support address -->
-          <a href={mail} data-focus="support">{t.support()}</a>
-        </p>
-      {/if}
     {/if}
   </div>
 {/snippet}
@@ -1009,27 +990,6 @@
   [data-input='mouse'] .link:hover,
   .link:active {
     background: var(--hov);
-  }
-
-  .support {
-    margin: 12px 0 0;
-    text-align: center;
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--mfg);
-    text-wrap: balance;
-  }
-
-  .support a {
-    font-weight: 800;
-    color: var(--deep);
-    text-decoration: none;
-  }
-
-  [data-input='mouse'] .support a:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    text-decoration-thickness: 2px;
   }
 
   /* Mobile: the main action in a bar at the bottom */

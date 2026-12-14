@@ -18,8 +18,8 @@ const nav = vi.hoisted(() => ({
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', () => ({ page: nav.page }));
 
-/** The public configuration as the server sends it, with the organization's name, which the invitation leaves aside. */
-const CONFIG = { name: 'Example Org', org: { email: null, privacy: null }, setup_required: false } as PublicConfig;
+/** The public configuration as the server sends it. */
+const CONFIG: PublicConfig = { setup_required: false };
 const INFO = inviteInfo();
 const ME = sessionOf({ id: 'tok', email: INFO.email, name: 'Jordan Hale' });
 
@@ -57,8 +57,6 @@ describe('Step 1: the invitation', () => {
     expect(view.getByText(/^Alex Example has invited you\. Review the invitation/)).toBeInTheDocument();
     expect(view.getByText('invited you to Roedy Hub')).toBeInTheDocument();
     expect(guest.title).toBe('Invitation · Roedy Hub');
-    // The hub's name, never the organization's the server sends.
-    expect(view.queryByText(/Example Org/)).toBeNull();
     expect(view.getByRole('img', { name: 'Step 1 of 6' })).toBeInTheDocument();
     const details = view.getAllByRole('term')[0]!.closest('dl')!;
     expect(details).toHaveAccessibleName('Invitation');

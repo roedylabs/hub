@@ -13,7 +13,7 @@ import LoginPage from '#lib/components/LoginPage.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { ASSERTION, stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 
-const CONFIG: PublicConfig = { org: { email: null, privacy: null }, setup_required: false };
+const CONFIG: PublicConfig = { setup_required: false };
 
 /** User of the sign-in response (`api::auth::user_json`). */
 const ME = { id: '01J', email: 'max@example.net', display_name: 'Jane Doe', role: 'user' };
@@ -39,8 +39,8 @@ afterEach(() => {
   ui.reset();
 });
 
-function show(route: LoginRoute = { kind: 'login' }, config: Partial<PublicConfig> = {}) {
-  session.config = { ...CONFIG, ...config };
+function show(route: LoginRoute = { kind: 'login' }) {
+  session.config = { ...CONFIG };
   session.status = 'ready';
   const navigate = vi.fn<(to: 'login' | 'forgot') => void>();
   const home = vi.fn();
@@ -138,37 +138,23 @@ describe('page sign-in, email', () => {
 });
 
 describe('page sign-in, brand', () => {
-  /** The public configuration as the server still sends it: with the organization's name and links. */
-  const SERVER = {
-    ...CONFIG,
-    name: 'Example Org',
-    org: {
-      email: 'support@example.com',
-      privacy: 'https://example.com/privacy',
-      help: 'https://help.example.com',
-      imprint: 'https://example.com/imprint',
-    },
-  } as PublicConfig;
-
-  it('shows the hub’s logo and "Roedy Hub", never the organization’s name or links', async () => {
-    const view = show({ kind: 'login' }, SERVER);
+  it('shows the hub’s logo and "Roedy Hub", and no links', async () => {
+    const view = show({ kind: 'login' });
     const brand = view.container.querySelector<HTMLElement>('.brand')!;
     expect(within(brand).getByText('Roedy Hub')).toHaveClass('name');
     const logo = brand.querySelector<HTMLElement>('.logo .app-icon')!;
     expect(logo).toHaveAttribute('data-app', 'hub');
     expect(logo).toHaveAttribute('aria-hidden', 'true');
-    expect(view.queryByText('Example Org')).toBeNull();
     // No links under the card.
     expect(view.container.querySelector('footer')).toBeNull();
     expect(view.queryAllByRole('link')).toEqual([]);
     await toPassword(view);
-    expect(view.queryByText('Example Org')).toBeNull();
     expect(view.container.querySelector('footer')).toBeNull();
   });
 
   it('shows the same in the top bar on mobile', async () => {
     await onPhone(async () => {
-      const view = show({ kind: 'login' }, SERVER);
+      const view = show({ kind: 'login' });
       const brand = view.container.querySelector<HTMLElement>('.brand.top')!;
       expect(within(brand).getByText('Roedy Hub')).toBeInTheDocument();
       expect(brand.querySelector('.logo .app-icon')).toHaveAttribute('data-app', 'hub');
@@ -279,14 +265,13 @@ describe('page sign-in, passkey', () => {
   });
 
   describe('account suspended', () => {
-    const SUPPORT = { org: { ...CONFIG.org, email: 'support@example.com' } };
     const TEXTS = {
-      en: 'Your account is suspended. Please contact support@example.com.',
-      de: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an support@example.com.',
+      en: 'Your account is suspended. Please contact your administrator.',
+      de: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an Ihre Administration.',
     };
 
     /** The step (`email` or `password`) after the right passkey of a suspended account, in `lang`. */
-    async function suspended(step: 'email' | 'password', lang: 'en' | 'de', config: Partial<PublicConfig> = SUPPORT) {
+    async function suspended(step: 'email' | 'password', lang: 'en' | 'de') {
       prefs.set({ lang });
       const texts = { locale: lang };
       stubSignIn({ autofill: false });
@@ -294,7 +279,7 @@ describe('page sign-in, passkey', () => {
         'POST auth/passkey/options': [{ body: OPTIONS }],
         'POST auth/passkey': [{ status: 422, body: { error: 'account_suspended' } }],
       });
-      const view = show({ kind: 'login' }, config);
+      const view = show({ kind: 'login' });
       if (step === 'password') {
         await fireEvent.input(view.getByLabelText(m.login_email_label({}, texts)), {
           target: { value: 'max@example.net' },
@@ -313,7 +298,7 @@ describe('page sign-in, passkey', () => {
       ['email', 'de'],
       ['password', 'en'],
       ['password', 'de'],
-    ] as const)('says so under the passkey’s button with the support address (%s step, %s)', async (step, lang) => {
+    ] as const)('says so under the passkey’s button (%s step, %s)', async (step, lang) => {
       const { view, msg, button } = await suspended(step, lang);
       expect(msg.textContent?.trim()).toBe(TEXTS[lang]);
       expect(msg).toHaveAttribute('role', 'alert');
@@ -328,11 +313,6 @@ describe('page sign-in, passkey', () => {
       // Not the password's sentence, and nobody is signed in.
       expect(view.container.querySelector('#si-form-msg')).toBeNull();
       expect(session.user).toBeNull();
-    });
-
-    it('names the administrator where no support address is set', async () => {
-      const { msg } = await suspended('email', 'en', {});
-      expect(msg.textContent?.trim()).toBe('Your account is suspended. Please contact your administrator.');
     });
 
     it.each(['email', 'password'] as const)('says so in the card on mobile (%s step)', async (step) => {
@@ -435,24 +415,17 @@ describe('page sign-in, password', () => {
 
   describe('account suspended', () => {
     const SUSPENDED = { status: 422, body: { error: 'account_suspended' } };
-    const SUPPORT = { org: { ...CONFIG.org, email: 'support@example.com' } };
     const TEXTS = {
-      en: {
-        support: 'Your account is suspended. Please contact support@example.com.',
-        admin: 'Your account is suspended. Please contact your administrator.',
-      },
-      de: {
-        support: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an support@example.com.',
-        admin: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an Ihre Administration.',
-      },
+      en: 'Your account is suspended. Please contact your administrator.',
+      de: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an Ihre Administration.',
     };
 
     /** The password step after "Sign in" with the right password of a suspended account, in `lang`. */
-    async function suspended(lang: 'en' | 'de', config: Partial<PublicConfig> = {}) {
+    async function suspended(lang: 'en' | 'de') {
       prefs.set({ lang });
       const texts = { locale: lang };
       const { calls } = mockApi({ 'POST auth/login': [SUSPENDED] });
-      const view = show({ kind: 'login' }, config);
+      const view = show({ kind: 'login' });
       await fireEvent.input(view.getByLabelText(m.login_email_label({}, texts)), {
         target: { value: 'max@example.net' },
       });
@@ -466,13 +439,13 @@ describe('page sign-in, password', () => {
     }
 
     it.each(['en', 'de'] as const)(
-      'says so under "Stay signed in" with the support address, the password kept and not marked wrong (%s)',
+      'says so under "Stay signed in", the password kept and not marked wrong (%s)',
       async (lang) => {
-        const { view, pw, submit, msg, calls } = await suspended(lang, SUPPORT);
+        const { view, pw, submit, msg, calls } = await suspended(lang);
         expect(calls).toHaveLength(1);
-        expect(msg.textContent?.trim()).toBe(TEXTS[lang].support);
+        expect(msg.textContent?.trim()).toBe(TEXTS[lang]);
         expect(msg).toHaveAttribute('role', 'alert');
-        // One plain sentence: the address is part of it, no link and no still sentence beside it.
+        // One plain sentence: no link and no still sentence beside it.
         expect(msg.querySelector('a')).toBeNull();
         expect(msg.querySelector('.sr-only')).toBeNull();
         // Under the row "Stay signed in" / "Forgot password?", above the buttons.
@@ -497,15 +470,10 @@ describe('page sign-in, password', () => {
       },
     );
 
-    it.each(['en', 'de'] as const)('names the administrator where no support address is set (%s)', async (lang) => {
-      const { msg } = await suspended(lang);
-      expect(msg.textContent?.trim()).toBe(TEXTS[lang].admin);
-    });
-
     it.each(['en', 'de'] as const)('says so in the card on mobile, "Sign in" in the bottom bar (%s)', async (lang) => {
       await onPhone(async () => {
-        const { view, pw, submit, msg } = await suspended(lang, SUPPORT);
-        expect(msg.textContent?.trim()).toBe(TEXTS[lang].support);
+        const { view, pw, submit, msg } = await suspended(lang);
+        expect(msg.textContent?.trim()).toBe(TEXTS[lang]);
         expect(msg).toHaveAttribute('role', 'alert');
         expect(msg.closest('.bottom')).toBeNull();
         expect(msg.closest('form')).not.toBeNull();

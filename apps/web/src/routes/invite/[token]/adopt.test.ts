@@ -47,7 +47,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'b', email: 'b@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { org: { email: null, privacy: null }, setup_required: false };
+    session.config = { setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();
@@ -76,7 +76,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'b', email: 'b@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { org: { email: null, privacy: null }, setup_required: false };
+    session.config = { setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();
@@ -108,7 +108,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'c', email: 'c@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { org: { email: null, privacy: null }, setup_required: false };
+    session.config = { setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();
@@ -146,7 +146,7 @@ describe('Invitation page: the accounts of several invitations', () => {
         { body: sessionOf({ id: 'b', email: 'b@example.com', name: 'Jonas Schulz' }) },
       ],
     });
-    session.config = { org: { email: null, privacy: null }, setup_required: false };
+    session.config = { setup_required: false };
     page.params = { token: 'a' };
     const view = render(Page);
     await acceptAll();

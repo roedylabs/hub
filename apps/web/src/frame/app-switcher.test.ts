@@ -79,7 +79,7 @@ const WITH_ENTRIES = {
 };
 const SESSION = {
   user: { role: 'admin', name: 'Alex Example', avatar: { color: 'sage', photo: null } },
-  hub: { name: 'Example Org', home: '/', account: '/settings', admin: '/admin' },
+  hub: { home: '/', account: '/settings', admin: '/admin' },
 };
 
 type Reply = { status: number; body?: unknown };
@@ -342,7 +342,7 @@ describe('<roedy-app-switcher>', () => {
     expect(button).toHaveAttribute('aria-expanded', 'true');
     const menu = menuOf(element);
     expect(menu).toHaveAccessibleName('Apps');
-    // The hub's entries by their short names, not by the organization's.
+    // The hub's entries by their short names.
     expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin', 'Mail', 'Contacts']);
     const [home, account, admin, mail, contacts] = items(element);
     // Hub, Account and Admin with their logos: the mark's shapes, each with its layer.
