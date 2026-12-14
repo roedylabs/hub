@@ -1,11 +1,10 @@
 /**
  * Icon registry: the Roedy apps' Tabler icons by the class name of the icon
  * font (`ti-…`), so that only these end up in the bundle. Names in data must
- * mean the same icon in every app: the logo icons of the hub's branding
- * (`crate::logo`), the apps' icons in their manifests, the icons of the
- * hub's audit log texts (`api::audit::texts`); plus the icons of the
- * package's components and the hub's pages. An app shows an icon outside the
- * set by passing the Tabler component to `<Icon>` instead of a name.
+ * mean the same icon in every app: the icons of the hub's audit log texts
+ * (`api::audit::texts`) and of its banner (`banner::ICONS`); plus the icons of
+ * the package's components and the hub's pages. An app shows an icon outside
+ * the set by passing the Tabler component to `<Icon>` instead of a name.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/icons.ts`), trimmed to the
  * icons the hub uses.
@@ -37,12 +36,10 @@ import IconBellCheck from '@tabler/icons-svelte-runes/icons/bell-check';
 import IconBellOff from '@tabler/icons-svelte-runes/icons/bell-off';
 import IconBan from '@tabler/icons-svelte-runes/icons/ban';
 import IconBellRinging from '@tabler/icons-svelte-runes/icons/bell-ringing';
-import IconBolt from '@tabler/icons-svelte-runes/icons/bolt';
 import IconBrandDocker from '@tabler/icons-svelte-runes/icons/brand-docker';
 import IconBrandGithub from '@tabler/icons-svelte-runes/icons/brand-github';
 import IconBrandRust from '@tabler/icons-svelte-runes/icons/brand-rust';
 import IconBrandSvelte from '@tabler/icons-svelte-runes/icons/brand-svelte';
-import IconBrush from '@tabler/icons-svelte-runes/icons/brush';
 import IconBug from '@tabler/icons-svelte-runes/icons/bug';
 import IconBuilding from '@tabler/icons-svelte-runes/icons/building';
 import IconCalendar from '@tabler/icons-svelte-runes/icons/calendar';
@@ -73,7 +70,6 @@ import IconCloudUpload from '@tabler/icons-svelte-runes/icons/cloud-upload';
 import IconCode from '@tabler/icons-svelte-runes/icons/code';
 import IconColorSwatch from '@tabler/icons-svelte-runes/icons/color-swatch';
 import IconCommand from '@tabler/icons-svelte-runes/icons/command';
-import IconCompass from '@tabler/icons-svelte-runes/icons/compass';
 import IconCopy from '@tabler/icons-svelte-runes/icons/copy';
 import IconCrown from '@tabler/icons-svelte-runes/icons/crown';
 import IconCut from '@tabler/icons-svelte-runes/icons/cut';
@@ -88,7 +84,6 @@ import IconDeviceMobileMessage from '@tabler/icons-svelte-runes/icons/device-mob
 import IconDeviceMobileShare from '@tabler/icons-svelte-runes/icons/device-mobile-share';
 import IconDeviceTablet from '@tabler/icons-svelte-runes/icons/device-tablet';
 import IconDevices from '@tabler/icons-svelte-runes/icons/devices';
-import IconDiamond from '@tabler/icons-svelte-runes/icons/diamond';
 import IconDots from '@tabler/icons-svelte-runes/icons/dots';
 import IconDotsVertical from '@tabler/icons-svelte-runes/icons/dots-vertical';
 import IconDownload from '@tabler/icons-svelte-runes/icons/download';
@@ -96,7 +91,6 @@ import IconEraser from '@tabler/icons-svelte-runes/icons/eraser';
 import IconExternalLink from '@tabler/icons-svelte-runes/icons/external-link';
 import IconEye from '@tabler/icons-svelte-runes/icons/eye';
 import IconEyeOff from '@tabler/icons-svelte-runes/icons/eye-off';
-import IconFeather from '@tabler/icons-svelte-runes/icons/feather';
 import IconFile from '@tabler/icons-svelte-runes/icons/file';
 import IconFileAlert from '@tabler/icons-svelte-runes/icons/file-alert';
 import IconFileCode from '@tabler/icons-svelte-runes/icons/file-code';
@@ -110,7 +104,6 @@ import IconFilterOff from '@tabler/icons-svelte-runes/icons/filter-off';
 import IconFilterPause from '@tabler/icons-svelte-runes/icons/filter-pause';
 import IconFingerprint from '@tabler/icons-svelte-runes/icons/fingerprint';
 import IconFingerprintOff from '@tabler/icons-svelte-runes/icons/fingerprint-off';
-import IconFlame from '@tabler/icons-svelte-runes/icons/flame';
 import IconFolder from '@tabler/icons-svelte-runes/icons/folder';
 import IconFolderCog from '@tabler/icons-svelte-runes/icons/folder-cog';
 import IconFolderOff from '@tabler/icons-svelte-runes/icons/folder-off';
@@ -147,7 +140,6 @@ import IconLayoutList from '@tabler/icons-svelte-runes/icons/layout-list';
 import IconLayoutRows from '@tabler/icons-svelte-runes/icons/layout-rows';
 import IconLayoutSidebar from '@tabler/icons-svelte-runes/icons/layout-sidebar';
 import IconLayoutSidebarRightCollapse from '@tabler/icons-svelte-runes/icons/layout-sidebar-right-collapse';
-import IconLeaf from '@tabler/icons-svelte-runes/icons/leaf';
 import IconLicense from '@tabler/icons-svelte-runes/icons/license';
 import IconLifebuoy from '@tabler/icons-svelte-runes/icons/lifebuoy';
 import IconLink from '@tabler/icons-svelte-runes/icons/link';
@@ -180,7 +172,6 @@ import IconMessages from '@tabler/icons-svelte-runes/icons/messages';
 import IconMinus from '@tabler/icons-svelte-runes/icons/minus';
 import IconMoodSmile from '@tabler/icons-svelte-runes/icons/mood-smile';
 import IconMoon from '@tabler/icons-svelte-runes/icons/moon';
-import IconMountain from '@tabler/icons-svelte-runes/icons/mountain';
 import IconNote from '@tabler/icons-svelte-runes/icons/note';
 import IconNumber123 from '@tabler/icons-svelte-runes/icons/number-123';
 import IconPackageOff from '@tabler/icons-svelte-runes/icons/package-off';
@@ -191,7 +182,6 @@ import IconPencilPlus from '@tabler/icons-svelte-runes/icons/pencil-plus';
 import IconPhoto from '@tabler/icons-svelte-runes/icons/photo';
 import IconPhotoOff from '@tabler/icons-svelte-runes/icons/photo-off';
 import IconPlaneOff from '@tabler/icons-svelte-runes/icons/plane-off';
-import IconPlanet from '@tabler/icons-svelte-runes/icons/planet';
 import IconPlayerPlay from '@tabler/icons-svelte-runes/icons/player-play';
 import IconPlug from '@tabler/icons-svelte-runes/icons/plug';
 import IconPlugConnected from '@tabler/icons-svelte-runes/icons/plug-connected';
@@ -227,7 +217,6 @@ import IconShieldX from '@tabler/icons-svelte-runes/icons/shield-x';
 import IconSignature from '@tabler/icons-svelte-runes/icons/signature';
 import IconSparkles from '@tabler/icons-svelte-runes/icons/sparkles';
 import IconSpeakerphone from '@tabler/icons-svelte-runes/icons/speakerphone';
-import IconStar from '@tabler/icons-svelte-runes/icons/star';
 import IconStarFilled from '@tabler/icons-svelte-runes/icons/star-filled';
 import IconStarOff from '@tabler/icons-svelte-runes/icons/star-off';
 import IconStethoscope from '@tabler/icons-svelte-runes/icons/stethoscope';
@@ -311,12 +300,10 @@ export const icons = registry({
   'ti-bell-check': IconBellCheck,
   'ti-bell-off': IconBellOff,
   'ti-bell-ringing': IconBellRinging,
-  'ti-bolt': IconBolt,
   'ti-brand-docker': IconBrandDocker,
   'ti-brand-github': IconBrandGithub,
   'ti-brand-rust': IconBrandRust,
   'ti-brand-svelte': IconBrandSvelte,
-  'ti-brush': IconBrush,
   'ti-bug': IconBug,
   'ti-building': IconBuilding,
   'ti-calendar': IconCalendar,
@@ -347,7 +334,6 @@ export const icons = registry({
   'ti-code': IconCode,
   'ti-color-swatch': IconColorSwatch,
   'ti-command': IconCommand,
-  'ti-compass': IconCompass,
   'ti-copy': IconCopy,
   'ti-crown': IconCrown,
   'ti-cut': IconCut,
@@ -362,7 +348,6 @@ export const icons = registry({
   'ti-device-mobile-share': IconDeviceMobileShare,
   'ti-device-tablet': IconDeviceTablet,
   'ti-devices': IconDevices,
-  'ti-diamond': IconDiamond,
   'ti-dots': IconDots,
   'ti-dots-vertical': IconDotsVertical,
   'ti-download': IconDownload,
@@ -370,7 +355,6 @@ export const icons = registry({
   'ti-external-link': IconExternalLink,
   'ti-eye': IconEye,
   'ti-eye-off': IconEyeOff,
-  'ti-feather': IconFeather,
   'ti-file': IconFile,
   'ti-file-alert': IconFileAlert,
   'ti-file-code': IconFileCode,
@@ -384,7 +368,6 @@ export const icons = registry({
   'ti-filter-pause': IconFilterPause,
   'ti-fingerprint': IconFingerprint,
   'ti-fingerprint-off': IconFingerprintOff,
-  'ti-flame': IconFlame,
   'ti-folder': IconFolder,
   'ti-folder-cog': IconFolderCog,
   'ti-folder-off': IconFolderOff,
@@ -421,7 +404,6 @@ export const icons = registry({
   'ti-layout-rows': IconLayoutRows,
   'ti-layout-sidebar': IconLayoutSidebar,
   'ti-layout-sidebar-right-collapse': IconLayoutSidebarRightCollapse,
-  'ti-leaf': IconLeaf,
   'ti-license': IconLicense,
   'ti-lifebuoy': IconLifebuoy,
   'ti-link': IconLink,
@@ -456,7 +438,6 @@ export const icons = registry({
   'ti-minus': IconMinus,
   'ti-mood-smile': IconMoodSmile,
   'ti-moon': IconMoon,
-  'ti-mountain': IconMountain,
   'ti-note': IconNote,
   'ti-package-off': IconPackageOff,
   'ti-palette': IconPalette,
@@ -466,7 +447,6 @@ export const icons = registry({
   'ti-photo': IconPhoto,
   'ti-photo-off': IconPhotoOff,
   'ti-plane-off': IconPlaneOff,
-  'ti-planet': IconPlanet,
   'ti-player-play': IconPlayerPlay,
   'ti-plug': IconPlug,
   'ti-plug-connected': IconPlugConnected,
@@ -502,7 +482,6 @@ export const icons = registry({
   'ti-signature': IconSignature,
   'ti-sparkles': IconSparkles,
   'ti-speakerphone': IconSpeakerphone,
-  'ti-star': IconStar,
   'ti-star-filled': IconStarFilled,
   'ti-star-off': IconStarOff,
   'ti-stethoscope': IconStethoscope,
@@ -544,7 +523,7 @@ export const icons = registry({
 
 export type IconName = keyof typeof icons;
 
-/** Checks names from data (e.g. branding) before they go to `<Icon>`. */
+/** Checks names from data (e.g. the audit log's) before they go to `<Icon>`. */
 export function isIconName(name: string): name is IconName {
   return Object.hasOwn(icons, name);
 }

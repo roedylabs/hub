@@ -28,7 +28,7 @@ describe('Icon', () => {
 
 describe('isIconName', () => {
   it('knows only registered icons', () => {
-    expect(isIconName('ti-mountain')).toBe(true);
+    expect(isIconName('ti-history')).toBe(true);
     expect(isIconName('ti-does-not-exist')).toBe(false);
     expect(isIconName('toString')).toBe(false);
   });

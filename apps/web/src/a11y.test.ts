@@ -38,10 +38,9 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto, afterNavigate: () => {} }));
 // The stand-in is imported lazily: the pages above load `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
-/** `public/config` as the server sends it: with the organization's name and branding, which the pages leave aside. */
+/** `public/config` as the server sends it: with the organization's name, which the pages leave aside. */
 const CONFIG = {
   name: 'Example Org',
-  branding: { kind: 'initial', letter: 'E', color: 'rose' },
   org: { email: 'support@example.com', privacy: 'https://example.com/privacy' },
   setup_required: false,
 } as PublicConfig;
@@ -387,7 +386,7 @@ async function shell(
   mockApi({
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: user }],
-    'GET settings': [{ body: { version: 1, settings: { lang, mode, accent: null } } }],
+    'GET settings': [{ body: { version: 1, settings: { lang, mode } } }],
     ...opts.routes,
   });
   const view = render(Layout, { children: pageHead }) as RenderResult<never>;

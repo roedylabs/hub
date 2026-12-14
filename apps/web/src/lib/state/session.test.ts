@@ -39,12 +39,8 @@ describe('session', () => {
   it('names the hub "Roedy Hub" whatever the server sends, and checks the organization’s addresses', () => {
     const session = new Session();
     expect(session.appName).toBe('Roedy Hub');
-    // The server also sends a name and a branding, which the pages leave aside.
-    session.config = {
-      ...config('support@example.com'),
-      name: 'Example Org',
-      branding: { color: 'rose' },
-    } as PublicConfig;
+    // The server also sends a name, which the pages leave aside.
+    session.config = { ...config('support@example.com'), name: 'Example Org' } as PublicConfig;
     expect(session.appName).toBe('Roedy Hub');
     expect(session.support).toBe('support@example.com');
     expect(session.privacy).toBeNull();

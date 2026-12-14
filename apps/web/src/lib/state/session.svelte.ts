@@ -22,8 +22,8 @@ export interface Org {
 }
 
 /**
- * The public configuration as far as the pages use it. The server also sends a name and a branding, which the pages
- * leave aside: their brand is always the hub's, its logo and "Roedy Hub".
+ * The public configuration as far as the pages use it. The server also sends a name, which the pages leave aside:
+ * their brand is always the hub's, its logo and "Roedy Hub".
  */
 export interface PublicConfig {
   org: Org;

@@ -136,9 +136,9 @@ describe('Invitation page: the accounts of several invitations', () => {
       ...invitation('b', 'b@example.com'),
       'GET settings': [
         () => new Promise((resolve) => (older = resolve)),
-        { body: { version: 2, settings: { lang: 'en', mode: 'dark', accent: null } } },
+        { body: { version: 2, settings: { lang: 'en', mode: 'dark' } } },
         // The account changes from A to B: `account.ts` loads B's settings once more.
-        { body: { version: 2, settings: { lang: 'en', mode: 'dark', accent: null } } },
+        { body: { version: 2, settings: { lang: 'en', mode: 'dark' } } },
       ],
       'GET session': [
         { body: sessionOf({ id: 'a', email: 'a@example.com', name: 'Jonas Schulz' }) },
@@ -153,7 +153,7 @@ describe('Invitation page: the accounts of several invitations', () => {
     // B opens while A's settings are still on their way; B is accepted and signs in.
     page.params = { token: 'b' };
     await acceptAll();
-    older({ status: 200, body: { version: 1, settings: { lang: 'en', mode: 'light', accent: null } } });
+    older({ status: 200, body: { version: 1, settings: { lang: 'en', mode: 'light' } } });
     await vi.waitFor(() => expect(session.user?.email).toBe('b@example.com'));
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/', { replace: true }));
     await vi.waitFor(() => expect(prefs.values.mode).toBe('dark'));

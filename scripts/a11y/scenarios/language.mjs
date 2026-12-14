@@ -1,7 +1,7 @@
 // Settings › Language & region: a language chosen, "System" with the note on mails, and the page in German.
 export default ({ mock }) => {
   const settings = (lang) => ({
-    'GET settings': { body: { version: 1, settings: { lang, mode: null, accent: null } } },
+    'GET settings': { body: { version: 1, settings: { lang, mode: null } } },
   });
   return [
     { id: 'language', path: '/settings/language', opts: mock({ signedIn: true }) },
