@@ -265,11 +265,6 @@ describe('page sign-in, passkey', () => {
   });
 
   describe('account suspended', () => {
-    const TEXTS = {
-      en: 'Your account is suspended. Please contact your administrator.',
-      de: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an Ihre Administration.',
-    };
-
     /** The step (`email` or `password`) after the right passkey of a suspended account, in `lang`. */
     async function suspended(step: 'email' | 'password', lang: 'en' | 'de') {
       prefs.set({ lang });
@@ -300,7 +295,7 @@ describe('page sign-in, passkey', () => {
       ['password', 'de'],
     ] as const)('says so under the passkey’s button (%s step, %s)', async (step, lang) => {
       const { view, msg, button } = await suspended(step, lang);
-      expect(msg.textContent?.trim()).toBe(TEXTS[lang]);
+      expect(msg.textContent?.trim()).toBe(m.login_suspended({}, { locale: lang }));
       expect(msg).toHaveAttribute('role', 'alert');
       expect(msg.querySelector('a')).toBeNull();
       expect(msg.querySelector('.sr-only')).toBeNull();
@@ -318,7 +313,7 @@ describe('page sign-in, passkey', () => {
     it.each(['email', 'password'] as const)('says so in the card on mobile (%s step)', async (step) => {
       await onPhone(async () => {
         const { view, msg, button } = await suspended(step, 'de');
-        expect(msg.textContent?.trim()).toBe(TEXTS.de);
+        expect(msg.textContent?.trim()).toBe(m.login_suspended({}, { locale: 'de' }));
         expect(msg.closest('.bottom')).toBeNull();
         expect(button.closest('.bottom')).toBeNull();
         expect(button).toHaveAttribute('aria-describedby', 'si-pk-msg');
@@ -415,10 +410,6 @@ describe('page sign-in, password', () => {
 
   describe('account suspended', () => {
     const SUSPENDED = { status: 422, body: { error: 'account_suspended' } };
-    const TEXTS = {
-      en: 'Your account is suspended. Please contact your administrator.',
-      de: 'Ihr Konto ist gesperrt. Bitte wenden Sie sich an Ihre Administration.',
-    };
 
     /** The password step after "Sign in" with the right password of a suspended account, in `lang`. */
     async function suspended(lang: 'en' | 'de') {
@@ -443,7 +434,7 @@ describe('page sign-in, password', () => {
       async (lang) => {
         const { view, pw, submit, msg, calls } = await suspended(lang);
         expect(calls).toHaveLength(1);
-        expect(msg.textContent?.trim()).toBe(TEXTS[lang]);
+        expect(msg.textContent?.trim()).toBe(m.login_suspended({}, { locale: lang }));
         expect(msg).toHaveAttribute('role', 'alert');
         // One plain sentence: no link and no still sentence beside it.
         expect(msg.querySelector('a')).toBeNull();
@@ -473,7 +464,7 @@ describe('page sign-in, password', () => {
     it.each(['en', 'de'] as const)('says so in the card on mobile, "Sign in" in the bottom bar (%s)', async (lang) => {
       await onPhone(async () => {
         const { view, pw, submit, msg } = await suspended(lang);
-        expect(msg.textContent?.trim()).toBe(TEXTS[lang]);
+        expect(msg.textContent?.trim()).toBe(m.login_suspended({}, { locale: lang }));
         expect(msg).toHaveAttribute('role', 'alert');
         expect(msg.closest('.bottom')).toBeNull();
         expect(msg.closest('form')).not.toBeNull();
