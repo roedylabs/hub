@@ -369,13 +369,15 @@ pub async fn mfa_enabled(state: &AppState, user: &AuthUser) -> Result<bool, ApiE
 /// when the password was changed, the pending email change (`email_change`:
 /// new address and expiry of the last link sent, even if expired – the page
 /// shows "confirmation pending" until it is confirmed, discarded or
-/// replaced) and `sole_admin` – the only active administrator, who cannot
-/// delete their account (`DELETE auth/me` would answer 409 `last_admin`);
-/// always `false` for users. `mfa_required`: the organization requires
-/// multi-factor authentication for this account (`auth::policy`).
+/// replaced; `expires_at` is `null` for a change kept without a link, which
+/// waits for system mail) and `sole_admin` – the only active administrator,
+/// who cannot delete their account (`DELETE auth/me` would answer 409
+/// `last_admin`); always `false` for users. `mfa_required`: the organization
+/// requires multi-factor authentication for this account (`auth::policy`).
 /// `recovery_unused`: how many recovery codes are still unused, `null`
-/// without any (no authenticator app). For administrators also
-/// `system_mail_configured` (a sending account is stored).
+/// without any (no authenticator app). `system_mail_configured`: a sending
+/// account is stored, so mails can go out (the email channel, its test, the
+/// link for a new address).
 async fn me(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -394,7 +396,7 @@ async fn me(
         let mfa_required = policy::required_for(&tx, credentials.user.role)?;
         let recovery_unused = recovery_codes::summary(&tx, id)?.map(|codes| codes.unused);
         let open = email_changes::open(&tx, id)?;
-        let system_mail = admin.then(|| system_mail::is_configured(&tx)).transpose()?;
+        let system_mail = system_mail::is_configured(&tx)?;
         let sole_admin = admin && users::sole_admin(&tx, id)?;
         let avatar = repo::avatars::get(&tx, id)?;
         let created_at: String =
@@ -437,9 +439,7 @@ async fn me(
     body["email_change"] = open.as_ref().map_or(Value::Null, open_json);
     body["sole_admin"] = sole_admin.into();
     body["created_at"] = created_at.into();
-    if let Some(configured) = system_mail {
-        body["system_mail_configured"] = configured.into();
-    }
+    body["system_mail_configured"] = system_mail.into();
     Ok(Json(body))
 }
 
@@ -465,8 +465,11 @@ struct ProfileBody {
 ///    the address waits (`status: reauth_required`).
 /// 2. With `password` (and `code`): the full check, then `security_email`
 ///    and `email_confirm` go out (`status: email_sent` with
-///    `email_change`); see `api::email::request`. A name from the same
-///    request applies only with the link.
+///    `email_change`) – without system mail the address is kept as an
+///    unconfirmed change without a link instead (`status:
+///    email_unconfirmed`, `email_change` with `expires_at: null`); see
+///    `api::email::request`. A name from the same request applies only with
+///    the change.
 ///
 /// Without a new address `status: ok`; on an error nothing is saved.
 async fn update(
@@ -542,8 +545,13 @@ async fn update(
     };
     let (open, updated) =
         email_change::request(&state, &user, new_email, credentials, change, origin).await?;
+    let status = if open.has_link() {
+        "email_sent"
+    } else {
+        "email_unconfirmed"
+    };
     Ok(Json(json!({
-        "status": "email_sent",
+        "status": status,
         "user": user_json(&updated),
         "email_change": open_json(&open),
     })))

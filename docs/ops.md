@@ -567,8 +567,8 @@ then nothing changes. Afterwards:
 
 - The hub's data is the backup's: users, settings, apps, access and the rest. Everyone is signed out except the
   administrator who restored, if their account is active in the backup; links from mails (password reset, email
-  change) end, invitations, pairing codes and access tokens stay only if they still exist (a token as it is now,
-  so one revoked since the backup stays revoked, and one created since is gone).
+  change) and new addresses not yet confirmed end, invitations, pairing codes and access tokens stay only if they
+  still exist (a token as it is now, so one revoked since the backup stays revoked, and one created since is gone).
 - Kept from the running installation: the audit log (with the restore as its newest entry), maintenance mode and the
   backup schedule, the signing keys and the TLS account and certificate and the pairing of apps that exist in both
   (the running app has the newer secret), and the copies of account data (and requests for them) of the accounts

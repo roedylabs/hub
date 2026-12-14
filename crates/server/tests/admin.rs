@@ -859,6 +859,7 @@ async fn the_organization_names_the_hub() {
                 "userAccent": true,
             },
             "setup_required": false,
+            "system_mail_configured": false,
             "maintenance": null,
         })
     );

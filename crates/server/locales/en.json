@@ -21,6 +21,7 @@
   "audit.auth.avatar_remove": " removed their profile picture",
   "audit.auth.email_change_confirm": " confirmed the email address {email}",
   "audit.auth.email_change_discard": " discarded the email address change",
+  "audit.auth.email_change_link": " requested the confirmation link for {email}",
   "audit.auth.email_change_request": " requested to change their email address to {email}",
   "audit.auth.email_change_resend": " requested the confirmation link for {email} again",
   "audit.auth.export_cancel": " canceled the request for a copy of their data",

@@ -61,6 +61,19 @@ async fn settle() {
     tokio::time::sleep(Duration::from_millis(100)).await;
 }
 
+/// What the hub says about system mail: to each of the `sessions`
+/// (`auth/me`), then before any sign-in (`public/config`).
+async fn says_system_mail(env: &Env, sessions: &[&str]) -> Vec<Value> {
+    let mut said = Vec::new();
+    for session in sessions {
+        let me = env.as_user(session, Method::GET, "/auth/me", None).await;
+        said.push(me.json()["system_mail_configured"].clone());
+    }
+    let public = env.request(Method::GET, "/public/config", None, &[]).await;
+    said.push(public.json()["system_mail_configured"].clone());
+    said
+}
+
 /// The token after `path` in the mail's text.
 fn token_after(mail: &Value, path: &str) -> String {
     let text = MailState::text(mail);
@@ -89,20 +102,16 @@ async fn administrators_set_and_test_the_sending_account() {
     assert_eq!(shown.status, StatusCode::OK);
     assert_eq!(shown.json()["status"], "none");
     assert_eq!(shown.json()["server_url"], Value::Null);
-    let me = env.as_user(&admin, Method::GET, "/auth/me", None).await;
-    assert_eq!(me.json()["system_mail_configured"], false);
-    // Only for administrators.
+    // Whether mails can go out, every account learns, and so does the
+    // sign-in; the account itself only administrators.
+    assert_eq!(
+        says_system_mail(&env, &[&admin, &user]).await,
+        [false, false, false]
+    );
     let reply = env
         .as_user(&user, Method::GET, "/admin/system-mail", None)
         .await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
-    assert!(
-        env.as_user(&user, Method::GET, "/auth/me", None)
-            .await
-            .json()
-            .get("system_mail_configured")
-            .is_none()
-    );
 
     // A wrong password is stored, but checked right away.
     let put = |body: Value| env.as_user(&admin, Method::PUT, "/admin/system-mail", Some(body));
@@ -122,8 +131,10 @@ async fn administrators_set_and_test_the_sending_account() {
     assert_eq!(view["has_secret"], true);
     assert_eq!(view["identities"].as_array().unwrap().len(), 2);
     assert!(!reply.body.contains(MAIL_PASSWORD));
-    let me = env.as_user(&admin, Method::GET, "/auth/me", None).await;
-    assert_eq!(me.json()["system_mail_configured"], true);
+    assert_eq!(
+        says_system_mail(&env, &[&admin, &user]).await,
+        [true, true, true]
+    );
 
     // Another server does not get the stored password.
     let reply = put(json!({ "server_url": "https://mail.example.com" })).await;
@@ -530,12 +541,118 @@ async fn open_links_end_with_password_change_and_sign_out() {
     mail(&fake, "max@example.com", "Your password was changed").await;
 }
 
-/// Without a sending account the change cannot start (502 `mail_failed`)
-/// and nothing is stored.
+/// Without a sending account no link can go out: after the password the
+/// new address is kept as an unconfirmed change, without a link and without
+/// expiry. The account keeps its address – for signing in and for the apps
+/// – and a further change replaces the kept one.
 #[tokio::test]
-async fn email_change_without_system_mail_fails() {
+async fn without_system_mail_a_new_address_stays_unconfirmed() {
     let env = env().await;
     env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
+    let patch = |body: Value| env.as_user(&token, Method::PATCH, "/auth/me", Some(body));
+    let me = async || {
+        env.as_user(&token, Method::GET, "/auth/me", None)
+            .await
+            .json()
+    };
+
+    // Password and code are checked all the same.
+    let reply = patch(json!({ "email": "new@example.com", "password": "wrong" })).await;
+    assert_eq!(reply.error(), "invalid_password");
+    assert_eq!(env.count("email_changes").await, 0);
+
+    let reply = patch(json!({
+        "display_name": "Max Miller", "email": "new@example.com", "password": PASSWORD,
+    }))
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let kept = json!({ "email": "new@example.com", "expires_at": null });
+    assert_eq!(reply.json()["status"], "email_unconfirmed");
+    assert_eq!(reply.json()["email_change"], kept);
+    assert_eq!(reply.json()["user"]["email"], "max@example.com");
+    assert_eq!(reply.json()["user"]["display_name"], "Max Miller");
+    let shown = me().await;
+    assert_eq!(
+        (&shown["email"], &shown["email_change"]),
+        (&json!("max@example.com"), &kept)
+    );
+
+    // Signing in and the apps keep the confirmed address.
+    assert_eq!(
+        env.login("new@example.com", PASSWORD).await.error(),
+        "invalid_credentials"
+    );
+    assert_eq!(
+        env.login("max@example.com", PASSWORD).await.status,
+        StatusCode::OK
+    );
+    let session = env.as_user(&token, Method::GET, "/session", None).await;
+    assert_eq!(session.json()["user"]["email"], "max@example.com");
+
+    // The notice at the bell, and the request in the audit log.
+    let bell = env
+        .as_user(&token, Method::GET, "/notifications", None)
+        .await
+        .json();
+    assert!(
+        bell["notifications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["body"]
+                .as_str()
+                .is_some_and(|body| body.starts_with("New address new@example.com"))),
+        "{bell}"
+    );
+    assert!(
+        env.audit_actions()
+            .await
+            .contains(&"auth.email_change_request".to_owned())
+    );
+
+    // A further change replaces it.
+    let reply = patch(json!({ "email": "other@example.com", "password": PASSWORD })).await;
+    assert_eq!(
+        reply.json()["status"],
+        "email_unconfirmed",
+        "{}",
+        reply.body
+    );
+    assert_eq!(me().await["email_change"]["email"], "other@example.com");
+    assert_eq!(env.count("email_changes").await, 1);
+
+    // Its link cannot go out yet; the change stays.
+    let resend = env
+        .as_user(&token, Method::POST, "/auth/me/email/resend", None)
+        .await;
+    assert_eq!(resend.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        resend.json(),
+        json!({ "error": "mail_failed", "previous_link_valid": false })
+    );
+    assert_eq!(me().await["email_change"]["email"], "other@example.com");
+
+    // "Discard change" ends it like a change with a link.
+    let discard = env
+        .as_user(&token, Method::DELETE, "/auth/me/email", None)
+        .await;
+    assert_eq!(discard.status, StatusCode::NO_CONTENT);
+    assert_eq!(me().await["email_change"], Value::Null);
+    assert_eq!(env.count("email_changes").await, 0);
+}
+
+/// Once system mail is set up, every mail still goes to the confirmed
+/// address – "Forgot password", the test email, an administrator's password
+/// link – until Profile asks for the link of the kept change: the notice to
+/// the confirmed address, the link to the new one (the only mail it gets),
+/// and the address applies when the link is opened.
+#[tokio::test]
+async fn a_kept_address_is_confirmed_once_system_mail_is_set_up() {
+    let env = env().await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let admin = env.session_for("anna@example.com").await;
     let token = env.session_for("max@example.com").await;
     let reply = env
         .as_user(
@@ -545,9 +662,133 @@ async fn email_change_without_system_mail_fails() {
             Some(json!({ "email": "new@example.com", "password": PASSWORD })),
         )
         .await;
-    assert_eq!(reply.status, StatusCode::BAD_GATEWAY);
-    assert_eq!(reply.error(), "mail_failed");
-    assert_eq!(env.count("email_changes").await, 0);
+    assert_eq!(
+        reply.json()["status"],
+        "email_unconfirmed",
+        "{}",
+        reply.body
+    );
+    let fake = Server::start().await;
+    env.configure_mail(&fake.url, MAIL_USER, MAIL_PASSWORD)
+        .await;
+    assert_eq!(
+        says_system_mail(&env, &[&admin, &token]).await,
+        [true, true, true]
+    );
+
+    for email in ["new@example.com", "max@example.com"] {
+        let forgot = env
+            .request(
+                Method::POST,
+                "/auth/password/forgot",
+                Some(json!({ "email": email })),
+                &[],
+            )
+            .await;
+        assert_eq!(forgot.status, StatusCode::ACCEPTED);
+    }
+    mail(&fake, "max@example.com", "Reset your Roedy Hub password").await;
+    let test = env
+        .as_user(&token, Method::POST, "/notifications/test-email", None)
+        .await;
+    assert_eq!(test.status, StatusCode::OK, "{}", test.body);
+    mail(&fake, "max@example.com", "Test email").await;
+    let link = env
+        .as_user(
+            &admin,
+            Method::POST,
+            &format!("/users/{id}/password-link"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        link.json(),
+        json!({ "sent": true, "email": "max@example.com" })
+    );
+    settle().await;
+    assert!(fake.mail().sent_to("new@example.com").is_empty());
+
+    // Profile asks for the link: a fresh 24 hours, the account's address
+    // unchanged until it is opened.
+    let sent = env
+        .as_user(&token, Method::POST, "/auth/me/email/resend", None)
+        .await;
+    assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
+    assert_eq!(sent.json()["email"], "new@example.com");
+    assert!(sent.json()["expires_at"].is_string(), "{}", sent.body);
+    let me = env
+        .as_user(&token, Method::GET, "/auth/me", None)
+        .await
+        .json();
+    assert_eq!(me["email"], "max@example.com");
+    assert_eq!(me["email_change"], sent.json());
+    let notice = mail(
+        &fake,
+        "max@example.com",
+        "Your email address for Roedy Hub is being changed",
+    )
+    .await;
+    assert!(MailState::text(&notice).contains("New address: new@example.com"));
+    let confirm = mail(
+        &fake,
+        "new@example.com",
+        "Confirm your new email address for Roedy Hub",
+    )
+    .await;
+    settle().await;
+    assert_eq!(fake.mail().sent_to("new@example.com").len(), 1);
+
+    // Recorded as the first link, with its own text.
+    let actions = env.audit_actions().await;
+    assert!(actions.contains(&"auth.email_change_link".to_owned()));
+    assert!(!actions.contains(&"auth.email_change_resend".to_owned()));
+    let audit = env
+        .as_user(&admin, Method::GET, "/admin/audit?cat=login", None)
+        .await;
+    assert!(
+        audit.json()["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["act"] == " requested the confirmation link for new@example.com"),
+        "{}",
+        audit.body
+    );
+    let own = env.as_user(&token, Method::GET, "/auth/log", None).await;
+    assert!(
+        own.json()["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["action"] == "auth.email_change_link"
+                && entry["details"] == json!({ "email": "new@example.com" })),
+        "{}",
+        own.body
+    );
+
+    // Opening the link applies the address.
+    let link = token_after(&confirm, "/confirm-email?token=");
+    let confirmed = env
+        .request(
+            Method::POST,
+            "/auth/email/confirm",
+            Some(json!({ "token": link })),
+            &[],
+        )
+        .await;
+    assert_eq!(confirmed.json()["state"], "confirmed", "{}", confirmed.body);
+    let me = env
+        .as_user(&token, Method::GET, "/auth/me", None)
+        .await
+        .json();
+    assert_eq!(
+        (&me["email"], &me["email_change"]),
+        (&json!("new@example.com"), &Value::Null)
+    );
+    assert_eq!(
+        env.login("new@example.com", PASSWORD).await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]

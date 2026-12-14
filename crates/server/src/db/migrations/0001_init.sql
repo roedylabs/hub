@@ -220,17 +220,22 @@ CREATE TABLE password_resets (
 
 CREATE INDEX password_resets_user ON password_resets (user_id);
 
--- Changes of the own email address until they are confirmed (24 hours).
+-- Changes of the own email address until they are confirmed: with a link
+-- (24 hours) or, without system mail, kept without one until it is sent.
 CREATE TABLE email_changes (
-    id           TEXT PRIMARY KEY,
-    user_id      TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    token_hash   BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
-    new_email    TEXT NOT NULL COLLATE NOCASE CHECK (new_email <> ''),
-    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    expires_at   TEXT NOT NULL,
-    -- Both mails sent; until then the link is only reserved.
-    sent_at      TEXT,
-    confirmed_at TEXT
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token_hash    BLOB UNIQUE CHECK (token_hash IS NULL OR length(token_hash) = 32),
+    new_email     TEXT NOT NULL COLLATE NOCASE CHECK (new_email <> ''),
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    expires_at    TEXT,
+    -- Open since: both mails sent, or kept without a link; until then the
+    -- link is only reserved.
+    pending_since TEXT,
+    confirmed_at  TEXT,
+    -- Without a link: no expiry, open at once, never confirmed.
+    CHECK ((token_hash IS NULL) = (expires_at IS NULL)),
+    CHECK (token_hash IS NOT NULL OR (pending_since IS NOT NULL AND confirmed_at IS NULL))
 ) STRICT;
 
 CREATE INDEX email_changes_user ON email_changes (user_id);

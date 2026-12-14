@@ -365,6 +365,7 @@ pub const OWN_ACTIONS: &[&str] = &[
     "auth.password_forgot",
     "auth.password_reset",
     "auth.email_change_request",
+    "auth.email_change_link",
     "auth.email_change_resend",
     "auth.email_change_confirm",
     "auth.email_change_discard",

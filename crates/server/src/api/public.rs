@@ -10,6 +10,9 @@
 //!   `image` is the URL of the uploaded logo (`/branding/image/…`) or
 //!   `null`.
 //! - `setup_required`: setup is pending (no administrator yet).
+//! - `system_mail_configured`: a sending account for system mails is stored
+//!   (Administration › Email). Without one "Forgot password" sends no link
+//!   and a new invitation reaches the person only through an administrator.
 //! - `maintenance`: `null` while maintenance mode is off, else as in `GET
 //!   notices` (`api::notices`) – the sign-in, the maintenance page and the
 //!   gateway's error page show it.
@@ -26,14 +29,20 @@ use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
 
 use super::{ApiError, branding, notices};
-use crate::{app::AppState, db, db::repo::users};
+use crate::{app::AppState, db, db::repo::users, mailer::system_mail};
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/public/config", get(config))
 }
 
 async fn config(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let setup_required = !db::call(&state.db, |conn| Ok(users::admin_exists(conn)?)).await?;
+    let (admin_exists, system_mail) = db::call(&state.db, |conn| {
+        Ok((
+            users::admin_exists(conn)?,
+            system_mail::is_configured(conn)?,
+        ))
+    })
+    .await?;
     let org = state.instance.org();
     let mut shown = branding::view(&state.instance.branding());
     for field in branding::ADMIN_ONLY {
@@ -43,7 +52,8 @@ async fn config(State(state): State<AppState>) -> Result<Json<Value>, ApiError> 
         "name": org.hub_name(),
         "org": org,
         "branding": shown,
-        "setup_required": setup_required,
+        "setup_required": !admin_exists,
+        "system_mail_configured": system_mail,
         "maintenance": notices::maintenance(&state.instance.maintenance(), false, jiff::Timestamp::now()),
     })))
 }

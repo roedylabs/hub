@@ -51,6 +51,7 @@ fn category(action: &str) -> &'static str {
         | "auth.avatar_change"
         | "auth.avatar_remove"
         | "auth.email_change_request"
+        | "auth.email_change_link"
         | "auth.email_change_resend"
         | "auth.email_change_confirm"
         | "auth.email_change_discard"
