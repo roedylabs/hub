@@ -141,13 +141,25 @@ describe('the icons', () => {
     expect(pixel(rgba, size, at(34), at(34))).toEqual([...BACK, 255]);
   });
 
-  it('come in the sizes the manifest and iOS ask for', () => {
+  it('come in the sizes the manifest, iOS and the mails ask for', () => {
     expect(ICONS.map(({ file, size }) => `${file} ${size}`)).toEqual([
       'app-icon-192.png 192',
       'app-icon.png 512',
       'app-icon-maskable.png 512',
       'apple-touch-icon.png 180',
+      'mail-logo.png 80',
     ]);
+  });
+
+  it("draw the mails' logo with the plate's corners at twice the 40 px the mails show it at", () => {
+    const logo = ICONS.find((icon) => icon.file === 'mail-logo.png')!;
+    expect(logo).toMatchObject({ size: 80, corners: true, mark: MARK });
+    expect(logo).not.toHaveProperty('purpose');
+    const rgba = draw(logo);
+    const at = grid(logo.size, logo.mark);
+    expect(pixel(rgba, logo.size, at(14), at(14))).toEqual([...INK, 255]);
+    expect(pixel(rgba, logo.size, at(34), at(34))).toEqual([...BACK, 255]);
+    expect(pixel(rgba, logo.size, 0, 0)).toEqual([0, 0, 0, 0]);
   });
 });
 

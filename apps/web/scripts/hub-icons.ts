@@ -1,12 +1,12 @@
 /**
- * The hub's icons and web manifest, drawn from its logo as `AppIcon` of `@roedy/ui` draws it: the plate in the hub's
- * colour with a third of its edge as corners, and on 64 % of it the mark of `APP_ICONS.hub` (`@roedy/tokens`), the
- * back layer at 55 %. They are the files in `static/_hub/`, which the web app serves at `/_hub/…`: written once and
- * checked in (`pnpm --filter @roedy/hub-web icons`, `write-hub-icons.ts`); `hub-icons.test.ts` fails when they no
- * longer match the logo.
+ * The hub's icons, the logo of its mails and its web manifest, drawn from its logo as `AppIcon` of `@roedy/ui` draws
+ * it: the plate in the hub's colour with a third of its edge as corners, and on 64 % of it the mark of
+ * `APP_ICONS.hub` (`@roedy/tokens`), the back layer at 55 %. They are the files in `static/_hub/`, which the web app
+ * serves at `/_hub/…`: written once and checked in (`pnpm --filter @roedy/hub-web icons`, `write-hub-icons.ts`);
+ * `hub-icons.test.ts` fails when they no longer match the logo.
  *
  * The shapes are filled with smooth edges (sixteen samples down a pixel, the exact share across it) and written as
- * PNG with Node's zlib: four small pictures need no image library.
+ * PNG with Node's zlib: five small pictures need no image library.
  */
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { APP_ICONS, PALETTE, RADII } from '@roedy/tokens';
@@ -40,20 +40,22 @@ export interface Icon {
   corners: boolean;
   /** The mark's share of the edge. */
   mark: number;
-  /** Its purpose in the web manifest; the iOS home screen's icon is not in it. */
+  /** Its purpose in the web manifest; the iOS home screen's icon and the mails' logo are not in it. */
   purpose?: 'any' | 'maskable';
 }
 
 /**
  * The icons: the web manifest's – with the plate's corners for any purpose, and a maskable one filling the square,
- * which the system crops to its own shape – and the iOS home screen's, which iOS rounds itself (and would fill with
- * black where it is transparent).
+ * which the system crops to its own shape –, the iOS home screen's, which iOS rounds itself (and would fill with
+ * black where it is transparent), and the logo at the head of the server's mails, which show it at 40 px with the
+ * plate's corners (`layout.html` of the mail templates), drawn with twice the pixels for sharp screens.
  */
 export const ICONS = [
   { file: 'app-icon-192.png', size: 192, corners: true, mark: MARK, purpose: 'any' },
   { file: 'app-icon.png', size: 512, corners: true, mark: MARK, purpose: 'any' },
   { file: 'app-icon-maskable.png', size: 512, corners: false, mark: MARK * SAFE_ZONE, purpose: 'maskable' },
   { file: 'apple-touch-icon.png', size: 180, corners: false, mark: MARK },
+  { file: 'mail-logo.png', size: 80, corners: true, mark: MARK },
 ] as const satisfies readonly Icon[];
 
 type Point = [number, number];
