@@ -488,6 +488,20 @@ describe('Passkeys', () => {
     // The tile took its focused buttons along: the focus goes to "Add passkey".
     await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('link', { name: 'Add passkey' })));
   });
+
+  it('gives the focus to the card’s heading after a removal in a browser without passkeys', async () => {
+    const view = withKeys([PIXEL], { 'DELETE auth/passkeys/k1': [{ body: { passkeys: [] } }] }, NO_MFA);
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Remove passkey “Pixel 10 Pro”' }));
+    await input(view, 'Current password', 'Secret-123');
+    const remove = view.getByRole('button', { name: 'Remove' });
+    remove.focus();
+    await fireEvent.click(remove);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Pixel 10 Pro” removed'));
+    // No "Add passkey" in this browser: the heading of the card takes the focus.
+    expect(view.queryByRole('link', { name: 'Add passkey' })).toBeNull();
+    await vi.waitFor(() => expect(view.getByRole('heading', { name: 'Passkeys' })).toHaveFocus());
+  });
 });
 
 describe('Access tokens', () => {

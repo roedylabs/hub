@@ -166,8 +166,13 @@
   };
   /** Where the focus goes when a token's tile closes: the open form's name, otherwise "Create token". */
   const tkBack = () => (tk.open ? TOKEN_NAME_ID : TOKEN_ADD_ID);
-  /** Where the focus goes when a passkey's tile closes: the open form's name, otherwise "Add passkey". */
-  const pkBack = () => (pk.open ? NAME_ID : ADD_ID);
+  /** The passkeys' card heading (`SettingsCard` "pk"). */
+  const PK_HEAD_ID = 'st-g-pk';
+  /**
+   * Where the focus goes when a passkey's tile closes: the open form's name, otherwise "Add passkey" – in a browser
+   * without passkeys, which has no such link, the card's heading.
+   */
+  const pkBack = () => (pk.open ? NAME_ID : pk.supported ? ADD_ID : PK_HEAD_ID);
   /**
    * A confirmation closed by its answer (removed, revoked, or gone already) took its focused button along: the focus
    * goes back, unless the user moved on already.
@@ -176,7 +181,11 @@
     if (!closed) return;
     void tick().then(() => {
       const at = document.activeElement;
-      if (!at || at === document.body || !at.isConnected) document.getElementById(back())?.focus();
+      if (at && at !== document.body && at.isConnected) return;
+      const target = document.getElementById(back());
+      // A heading takes the focus from a script only (`tabindex="-1"`, as `openSection` gives it).
+      if (target && !target.hasAttribute('tabindex') && target.tabIndex < 0) target.tabIndex = -1;
+      target?.focus();
     });
   }
   const tkGone = (closed: boolean) => refocus(closed, tkBack);
