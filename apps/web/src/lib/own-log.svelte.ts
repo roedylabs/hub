@@ -208,14 +208,17 @@ function failReason(reason: unknown): string {
   }
 }
 
-/** The line under an entry: the reason of a blocked sign-in, device and place (or the address), or who did it. */
+/**
+ * The line under an entry: the reason of a blocked sign-in, device (a blocked one from a device not known: "unknown
+ * device") and place (or the address), or who did it.
+ */
 export function shown(e: LogEntry): Shown {
   const { icon, title } = titleOf(e);
   if (e.by_admin) return { icon, title, detail: m.log_by_admin() };
   const where = e.place ?? (e.ip ? `IP ${e.ip}` : '');
-  const parts = [e.bad ? failReason(e.details.reason) : '', e.device?.label ?? '', where].filter(Boolean);
-  if (e.bad && e.unknown && !e.device) parts.push(m.log_device_unknown());
-  return { icon, title, detail: parts.join(' · ') };
+  const device = e.device?.label ?? (e.bad && e.unknown ? m.log_device_unknown() : '');
+  const detail = [e.bad ? failReason(e.details.reason) : '', device, where].filter(Boolean).join(' · ');
+  return { icon, title, detail: detail.charAt(0).toUpperCase() + detail.slice(1) };
 }
 
 const DAY = 86_400_000;

@@ -36,7 +36,6 @@ import { api, failText, fieldsOf, isApiError, loadFailText, Loading, retryAfter,
 import { AccessTokens, type TokenList } from '#lib/access-tokens.svelte.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
-import { intlLocale } from '#lib/locale.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -47,6 +46,7 @@ import type { LogEntry, LogResponse } from '#lib/own-log.svelte.ts';
 import { Passkeys, type PasskeyHost, type PasskeyList } from '#lib/passkeys.svelte.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
 import { settingsFrame } from '#lib/settings-frame.svelte.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 export type ListStatus = 'loading' | 'ready' | 'failed';
@@ -122,9 +122,14 @@ export interface FieldErrors {
 /** Maximum length of an app's name as in the backend (`MAX_NAME` in `api::mfa`). */
 export const MAX_APP_NAME = 64;
 
-/** Date in the language of the interface ("1 Oct 2026", "01.10.2026"). */
-export function securityDate(t: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', ...(timeZone ? { timeZone } : {}) }).format(t);
+/** Date in the language of the interface, as on the profile ("Oct 1, 2026", "1. Okt. 2026"). */
+export function securityDate(t: number, timeZone?: string, lang: string = prefs.lang): string {
+  return new Intl.DateTimeFormat(lang, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    ...(timeZone ? { timeZone } : {}),
+  }).format(t);
 }
 
 export interface SecurityHooks {
@@ -724,9 +729,10 @@ export class SecurityPage {
     if (this.codes && (await copyText(this.codes.join('\n')))) ui.toasts.show(m.sec_codes_copied(), 'ti-copy');
   }
 
+  /** Offers the codes as a file; the toast names it ("recovery-codes.txt downloaded"). */
   downloadCodes(): void {
     if (this.codes && downloadCodes(session.appName, session.user?.email ?? '', this.codes)) {
-      ui.toasts.show(m.sec_codes_downloaded(), 'ti-download');
+      ui.toasts.show(m.sec_codes_downloaded({ file: m.codes_file_name() }), 'ti-download');
     }
   }
 

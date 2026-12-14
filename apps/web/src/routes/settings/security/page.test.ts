@@ -84,7 +84,7 @@ describe('Security page', () => {
     expect(view.getByRole('status')).toHaveTextContent('Well protected');
     expect(view.getByText('Multi-factor on · 1 app')).toBeInTheDocument();
     expect(view.getByText('Last changed 6 days ago')).toBeInTheDocument();
-    expect(view.getByText('Added on 1 Oct 2026 · Last used 2 days ago')).toBeInTheDocument();
+    expect(view.getByText('Added on Oct 1, 2026 · Last used 2 days ago')).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Remove “iPhone”' })).toBeInTheDocument();
     expect(view.getByRole('img', { name: '9 of 10 unused' })).toBeInTheDocument();
     expect(view.getByText('Hamburg, Germany · IP 203.0.x.x')).toBeInTheDocument();
@@ -92,6 +92,9 @@ describe('Security page', () => {
     expect(view.getByText(/^Active 3 days ago · signed in since/)).toBeInTheDocument();
     expect(view.getByText('This device')).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Sign out Firefox on Linux' })).toBeNull();
+    // Without a step to take or a button to show, neither the banner nor this device has an empty box for them.
+    expect(view.getByRole('status').closest('section')?.querySelector('.acts')).toBeNull();
+    expect(view.getByText('This device').closest('.row')?.querySelector('.ctl')).toBeNull();
     expect(view.getByRole('button', { name: 'Sign out Safari on iPhone' })).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Show all' })).toHaveAttribute('href', '/settings/log?cat=in,sec');
   });
@@ -124,6 +127,8 @@ describe('Security page', () => {
     const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, { body: MFA }] });
     const card = await view.findByRole('alert');
     expect(card).toHaveTextContent('Couldn’t load the security settings');
+    // In a card of its own, named by its title.
+    expect(view.getByRole('region', { name: 'Couldn’t load the security settings' })).toContainElement(card);
     await fireEvent.click(within(card).getByRole('button', { name: 'Try again' }));
     await loaded(view);
   });
@@ -135,6 +140,8 @@ describe('Security page', () => {
     await loaded(view);
     await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
     expect(view.getByText(/^Confirm the change with your current password and a code/)).toBeInTheDocument();
+    // The open tile has no controls at all.
+    expect(view.getByText('Your password').closest('.row')?.querySelector('.ctl')).toBeNull();
     await input(view, 'New password', 'New-Password1');
     await input(view, 'Confirm new password', 'New-Password1');
     await input(view, 'Current password', 'Old-Password1');
@@ -199,6 +206,9 @@ describe('Security page', () => {
     await fireEvent.click(within(banner).getByRole('button', { name: 'Add authenticator app' }));
     expect(await view.findByRole('img', { name: 'QR code for the authenticator app' })).toBeInTheDocument();
     expect(view.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeInTheDocument();
+    expect(banner.querySelector('.acts')).toBeNull();
+    // The new app's code in six boxes, as every code of this page.
+    expect(view.getByLabelText('Code from the new app').closest('.boxes-wrap')).not.toBeNull();
     await input(view, 'Name', 'Phone');
     await input(view, 'Current password', 'Secret-123');
     await input(view, 'Code from the new app', '123456');
@@ -242,12 +252,17 @@ describe('Security page', () => {
     expect(
       view.getByText(/^Confirm with your password and a code from this app\. It’s your only app/),
     ).toBeInTheDocument();
+    expect(view.getByText('iPhone', { selector: '.lbl' }).closest('.row')?.querySelector('.ctl')).toBeNull();
     await input(view, 'Current password', 'Secret-123');
     await input(view, 'One-time code', '123456');
     await fireEvent.click(view.getByRole('button', { name: 'Remove' }));
     await vi.waitFor(() => expect(ui.toast?.text).toBe('“iPhone” removed'));
     expect(view.queryByText('iPhone')).toBeNull();
     expect(view.getByRole('status')).toHaveTextContent('Protect your account with a second step');
+    // The tile took its focused buttons along: the focus goes to "Add authenticator app".
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(view.getByRole('link', { name: 'Add authenticator app' })),
+    );
   });
 
   it('says when the organization requires multi-factor and keeps the last app', async () => {
@@ -386,9 +401,9 @@ describe('Passkeys', () => {
     const view = withKeys([PIXEL, LAPTOP]);
     await loaded(view);
     expect(view.getByRole('heading', { name: 'Passkeys' })).toBeInTheDocument();
-    expect(view.getByText('Google Password Manager · added on 20 Oct 2026')).toBeInTheDocument();
+    expect(view.getByText('Google Password Manager · added on Oct 20, 2026')).toBeInTheDocument();
     expect(view.getByText('Used 2 days ago')).toBeInTheDocument();
-    expect(view.getByText('Only on one device · added on 20 Oct 2026')).toBeInTheDocument();
+    expect(view.getByText('Only on one device · added on Oct 20, 2026')).toBeInTheDocument();
     expect(view.getByText('Not used yet')).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Remove passkey “Laptop”' })).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Add passkey' })).toBeInTheDocument();
@@ -463,10 +478,29 @@ describe('Passkeys', () => {
     expect(
       view.getByText('Confirm with your password. You can no longer sign in with this passkey afterwards.'),
     ).toBeInTheDocument();
+    expect(view.getByText('Pixel 10 Pro', { selector: '.lbl' }).closest('.row')?.querySelector('.ctl')).toBeNull();
     await input(view, 'Current password', 'Secret-123');
-    await fireEvent.click(view.getByRole('button', { name: 'Remove' }));
+    const remove = view.getByRole('button', { name: 'Remove' });
+    remove.focus();
+    await fireEvent.click(remove);
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Pixel 10 Pro” removed'));
     expect(view.queryByText('Pixel 10 Pro')).toBeNull();
+    // The tile took its focused buttons along: the focus goes to "Add passkey".
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('link', { name: 'Add passkey' })));
+  });
+
+  it('gives the focus to the card’s heading after a removal in a browser without passkeys', async () => {
+    const view = withKeys([PIXEL], { 'DELETE auth/passkeys/k1': [{ body: { passkeys: [] } }] }, NO_MFA);
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Remove passkey “Pixel 10 Pro”' }));
+    await input(view, 'Current password', 'Secret-123');
+    const remove = view.getByRole('button', { name: 'Remove' });
+    remove.focus();
+    await fireEvent.click(remove);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Pixel 10 Pro” removed'));
+    // No "Add passkey" in this browser: the heading of the card takes the focus.
+    expect(view.queryByRole('link', { name: 'Add passkey' })).toBeNull();
+    await vi.waitFor(() => expect(view.getByRole('heading', { name: 'Passkeys' })).toHaveFocus());
   });
 });
 
@@ -496,10 +530,12 @@ describe('Access tokens', () => {
     const view = withTokens([BACKUP, HA, { ...HA, id: 'a2', name: 'Grafana', last_used_at: null }]);
     await loaded(view);
     expect(view.getByRole('heading', { name: 'Access tokens' })).toBeInTheDocument();
-    expect(view.getByText('Created 3 Oct 2026 · expires 1 Jan 2027', { selector: '#st-d-tk-a1' })).toBeInTheDocument();
+    expect(
+      view.getByText('Created Oct 3, 2026 · expires Jan 1, 2027', { selector: '#st-d-tk-a1' }),
+    ).toBeInTheDocument();
     expect(view.getByText('Used 2 hours ago')).toBeInTheDocument();
     expect(view.getByText('Never used')).toBeInTheDocument();
-    expect(view.getByText('Created 20 Jul 2026 · expired 18 Oct 2026')).toBeInTheDocument();
+    expect(view.getByText('Created Jul 20, 2026 · expired Oct 18, 2026')).toBeInTheDocument();
     expect(view.getByText('Used 4 days ago')).toBeInTheDocument();
     expect(view.getByText('Expired')).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Revoke token “Home Assistant”' })).toBeInTheDocument();

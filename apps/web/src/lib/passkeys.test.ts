@@ -336,11 +336,12 @@ describe('Removing', () => {
       LAPTOP,
     ]);
     pk.askRemove('k1');
-    await pk.remove();
+    expect(await pk.remove()).toBe(false);
     expect(pk.rmErr).toEqual({ pw: 'Enter your password.', code: 'Enter the 6-digit code.' });
     pk.setRmPw('Secret-123');
     pk.setRmCode('123 456');
-    await pk.remove();
+    // Closed by its answer: the page gives the focus of its buttons to "Add passkey".
+    expect(await pk.remove()).toBe(true);
     expect(sent(calls)).toEqual([
       { call: 'DELETE auth/passkeys/k1', body: { password: 'Secret-123', code: '123456', code_app: 't1' } },
     ]);
@@ -362,10 +363,10 @@ describe('Removing', () => {
     );
     pk.askRemove('k1');
     pk.setRmPw('Wrong-123');
-    await pk.remove();
+    expect(await pk.remove()).toBe(false);
     expect([pk.rmPw, pk.rmErr]).toEqual(['', { pw: 'The password is incorrect.' }]);
     pk.setRmPw('Secret-123');
-    await pk.remove();
+    expect(await pk.remove()).toBe(true);
     expect(pk.rm).toBeNull();
     await vi.waitFor(() => expect(pk.list).toEqual([]));
     expect(sent(calls)[1]).toEqual({ call: 'DELETE auth/passkeys/k1', body: { password: 'Secret-123' } });
@@ -405,7 +406,8 @@ describe('Removing', () => {
     await vi.waitFor(() => expect(gets()).toBe(2));
     await vi.waitFor(() => expect(pk.list).toEqual([]));
     answers[order[1] ?? 1]?.();
-    await Promise.all([a, b]);
+    // Only the form still open is closed by its answer.
+    expect(await Promise.all([a, b])).toEqual([false, true]);
     await vi.waitFor(() => expect(gets()).toBe(3));
     await vi.waitFor(() => expect(pk.list).toEqual([]));
     // Only the passkeys are read again, apart from the page's other reads.

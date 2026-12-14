@@ -209,7 +209,10 @@ describe('Loading', () => {
   });
 
   it('formats dates in the language of the interface', () => {
-    expect(securityDate(Date.parse('2026-10-01T09:00:00Z'), 'UTC')).toBe('1 Oct 2026');
+    expect(securityDate(Date.parse('2026-10-01T09:00:00Z'), 'UTC')).toBe('Oct 1, 2026');
+    expect(securityDate(Date.parse('2026-10-01T09:00:00Z'), 'UTC', 'de')).toBe('1. Okt. 2026');
+    // The day in the account's time zone.
+    expect(securityDate(Date.parse('2026-10-01T23:30:00Z'), 'Europe/Berlin')).toBe('Oct 2, 2026');
   });
 });
 
@@ -799,7 +802,7 @@ describe('Recovery codes', () => {
     expect(writeText).toHaveBeenCalledWith(CODES.join('\n'));
     expect(ui.toast?.text).toBe('Codes copied');
     p.downloadCodes();
-    expect(ui.toast?.text).toBe('Codes downloaded');
+    expect(ui.toast?.text).toBe('recovery-codes.txt downloaded');
     expect(click).toHaveBeenCalled();
   });
 });
