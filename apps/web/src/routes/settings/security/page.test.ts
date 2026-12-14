@@ -576,9 +576,66 @@ describe('Access tokens', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
     await vi.waitFor(() => expect(view.getByRole('button', { name: 'Revoke token “Home Assistant”' })).toHaveFocus());
     await fireEvent.click(view.getByRole('button', { name: 'Revoke token “Home Assistant”' }));
-    await fireEvent.click(view.getByRole('button', { name: 'Revoke' }));
+    const revoke = view.getByRole('button', { name: 'Revoke' });
+    revoke.focus();
+    await fireEvent.click(revoke);
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Token “Home Assistant” revoked'));
     expect(view.queryByText('Home Assistant')).toBeNull();
+    // The focused button went with the token: "Create token" takes the focus.
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Create token' })).toHaveFocus());
+  });
+
+  it('leaves the focus where the user moved it while a token was revoked', async () => {
+    let answer: (reply: { body: { tokens: unknown[] } }) => void = () => {};
+    const view = withTokens([HA], {
+      'DELETE auth/tokens/a1': [() => new Promise((resolve) => (answer = resolve))],
+    });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Revoke token “Home Assistant”' }));
+    const revoke = view.getByRole('button', { name: 'Revoke' });
+    revoke.focus();
+    await fireEvent.click(revoke);
+    // The user moved on to another control while the request ran.
+    const elsewhere = document.createElement('button');
+    view.container.append(elsewhere);
+    elsewhere.focus();
+    answer({ body: { tokens: [] } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Token “Home Assistant” revoked'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('keeps every new token until its Done, which gives the focus to the open form', async () => {
+    const first = { ...HA, id: 'a2', name: 'Grafana', last_used_at: null };
+    const second = { ...HA, id: 'a3', name: 'Node-RED', last_used_at: null };
+    const view = withTokens([HA], {
+      'POST auth/tokens': [
+        { status: 201, body: { tokens: [HA, first], id: 'a2', token: SECRET } },
+        { status: 201, body: { tokens: [HA, first, second], id: 'a3', token: `${SECRET}2` } },
+      ],
+    });
+    await loaded(view);
+    for (const name of ['Grafana', 'Node-RED']) {
+      await fireEvent.click(view.getByRole('link', { name: 'Create token' }));
+      await input(view, 'Name', name);
+      await input(view, 'Current password', 'Secret-123');
+      await input(view, 'One-time code', '123456');
+      await fireEvent.click(view.getByRole('button', { name: 'Create token' }));
+      await vi.waitFor(() => expect(ui.toast?.text).toBe(`Token “${name}” created`));
+    }
+    // The first one still shows beside the second.
+    expect(view.getByText(SECRET)).toBeInTheDocument();
+    expect(view.getByText(`${SECRET}2`)).toBeInTheDocument();
+    expect(view.getAllByRole('button', { name: 'Copy token' })).toHaveLength(2);
+    // "Done" while the form is open: there is no "Create token" to go back to, the name takes the focus.
+    await fireEvent.click(view.getByRole('link', { name: 'Create token' }));
+    await vi.waitFor(() => expect(view.getByLabelText('Name')).toHaveFocus());
+    const done = within(view.getByRole('group', { name: 'Grafana' })).getByRole('button', { name: 'Done' });
+    done.focus();
+    await fireEvent.click(done);
+    expect(view.queryByText(SECRET)).toBeNull();
+    expect(view.getByText(`${SECRET}2`)).toBeInTheDocument();
+    await vi.waitFor(() => expect(view.getByLabelText('Name')).toHaveFocus());
   });
 
   it('removes an expired token', async () => {

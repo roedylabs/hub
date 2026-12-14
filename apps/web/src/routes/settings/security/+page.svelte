@@ -41,7 +41,13 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
-  import { MAX_TOKEN_NAME, TOKEN_ADD_ID, TOKEN_COPY_ID, type AccessToken } from '#lib/access-tokens.svelte.ts';
+  import {
+    MAX_TOKEN_NAME,
+    TOKEN_ADD_ID,
+    TOKEN_NAME_ID,
+    tokenCopyId,
+    type AccessToken,
+  } from '#lib/access-tokens.svelte.ts';
   import { loginHref } from '#lib/next.ts';
   import { dayNumber } from '#lib/audit-time.ts';
   import { logTime, shown } from '#lib/own-log.svelte.ts';
@@ -149,6 +155,19 @@
     const used = m.tk_used({ when: ago(Date.parse(t.last_used_at), now) });
     return used.charAt(0).toUpperCase() + used.slice(1);
   };
+  /** Where the focus goes when a token's tile closes: the open form's name, otherwise "Create token". */
+  const tkBack = () => (tk.open ? TOKEN_NAME_ID : TOKEN_ADD_ID);
+  /**
+   * A token's confirmation closed by its answer (revoked, removed, or gone already) took its focused button along: the
+   * focus goes back, unless the user moved on already.
+   */
+  function tkGone(closed: boolean) {
+    if (!closed) return;
+    void tick().then(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || !at.isConnected) document.getElementById(tkBack())?.focus();
+    });
+  }
 
   const rules = $derived(PW_RULES.map((r) => ({ label: r.label(), ok: r.test(s.pwNew) })));
   const others = $derived(s.sessions.filter((x) => !x.current && !s.hidden.has(x.id)));
@@ -1106,7 +1125,7 @@
 {/snippet}
 
 {#snippet tokens()}
-  {@const have = tk.list.length > 0}
+  {@const have = tk.rows.length > 0}
   <SettingsCard
     id="tok"
     title={m.tk_title()}
@@ -1115,9 +1134,9 @@
     pad="tiles"
     {isMobile}
   >
-    {#each tk.list as t, i (t.id)}
+    {#each tk.rows as t, i (t.id)}
       {@const rm = tk.rm === t.id}
-      {@const shown = tk.shown?.id === t.id ? tk.shown : null}
+      {@const shown = tk.shown.get(t.id)}
       {@const fresh = tk.fresh.has(t.id)}
       {#snippet trash()}
         <SettingsButton
@@ -1163,13 +1182,13 @@
             <div class="secret">
               <code>{shown.token}</code>
               <SettingsButton
-                id={TOKEN_COPY_ID}
+                id={tokenCopyId(t.id)}
                 label={m.tk_copy()}
                 tone="tok"
                 icon="ti-copy"
                 iconOnly
                 {isMobile}
-                onclick={() => void tk.copy()}
+                onclick={() => void tk.copy(t.id)}
               />
             </div>
             <div class="btns">
@@ -1178,8 +1197,8 @@
                 tone="primary"
                 {isMobile}
                 onclick={() => {
-                  tk.done();
-                  focusSoon(TOKEN_ADD_ID);
+                  tk.done(t.id);
+                  focusSoon(tkBack());
                 }}
               />
             </div>
@@ -1203,7 +1222,7 @@
                 busy={tk.rmBusy}
                 busyLabel={t.expired ? m.sec_removing() : m.tk_revoking()}
                 {isMobile}
-                onclick={() => void tk.remove()}
+                onclick={() => void tk.remove().then(tkGone)}
               />
             </div>
           {/if}
@@ -1224,7 +1243,7 @@
           <p class="note">{mfaOn ? m.tk_note() : m.tk_note_nomfa()}</p>
           <div class="grid" class:one={isMobile}>
             <SettingsField
-              id="st-f-tkname"
+              id={TOKEN_NAME_ID}
               label={m.sec_add_name()}
               placeholder={m.tk_name_ph()}
               value={tk.name}
@@ -1305,7 +1324,7 @@
           onclick: (e: MouseEvent) => {
             e.preventDefault();
             tk.openAdd();
-            focusSoon('st-f-tkname');
+            focusSoon(TOKEN_NAME_ID);
           },
         }}
         {isMobile}

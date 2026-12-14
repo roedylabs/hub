@@ -1,7 +1,7 @@
 // The access tokens of Settings › Security: list, create, revoke and remove against the API.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
-import { TOKEN_COPY_ID, type AccessToken, type TokenList } from '#lib/access-tokens.svelte.ts';
+import { tokenCopyId, type AccessToken, type TokenList } from '#lib/access-tokens.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { SecurityPage, type MfaOverview } from '#lib/security.svelte.ts';
@@ -113,15 +113,15 @@ describe('Creating', () => {
       },
     ]);
     expect(tk.list.map((t) => t.id)).toEqual(['a1', 'a2']);
-    expect(tk.shown).toEqual({ id: 'a2', token: SECRET });
+    expect(tk.shown.get('a2')?.token).toBe(SECRET);
     expect(tk.fresh.has('a2')).toBe(true);
     expect([tk.open, tk.busy, tk.name, tk.pw, tk.code]).toEqual([false, false, '', '', '']);
-    expect(focus).toHaveBeenCalledWith(TOKEN_COPY_ID);
+    expect(focus).toHaveBeenCalledWith(tokenCopyId('a2'));
     expect(ui.toast?.text).toBe('Token “Home Assistant” created');
     // The activity shows the change.
     await vi.waitFor(() => expect(calls.filter((c) => c.path === 'auth/log')).toHaveLength(2));
-    tk.done();
-    expect(tk.shown).toBeNull();
+    tk.done('a2');
+    expect(tk.shown.size).toBe(0);
     expect(tk.fresh.has('a2')).toBe(true);
   });
 
@@ -132,7 +132,7 @@ describe('Creating', () => {
     expect(sent(calls)).toEqual([
       { call: 'POST auth/tokens', body: { name: 'Home Assistant', password: 'Secret-123' } },
     ]);
-    expect(tk.shown?.id).toBe('a2');
+    expect([...tk.shown.keys()]).toEqual(['a2']);
   });
 
   it('shows the new token even when its form was closed while it was created', async () => {
@@ -146,10 +146,60 @@ describe('Creating', () => {
     tk.cancelAdd();
     answer({ status: 201, body: created() });
     await pending;
-    expect(tk.shown).toEqual({ id: 'a2', token: SECRET });
+    expect(tk.shown.get('a2')?.token).toBe(SECRET);
     expect(tk.list.map((t) => t.id)).toEqual(['a1', 'a2']);
     // The user moved on: the focus stays where it is.
-    expect(focus).not.toHaveBeenCalledWith(TOKEN_COPY_ID);
+    expect(focus).not.toHaveBeenCalledWith(tokenCopyId('a2'));
+  });
+
+  it('keeps showing a new token while another one is created', async () => {
+    const second = token('a3', { name: 'Grafana 2', last_used_at: null });
+    const { tk } = await loaded({
+      'POST auth/tokens': [
+        { status: 201, body: created() },
+        { status: 201, body: { tokens: [...created().tokens, second], id: 'a3', token: `${SECRET}2` } },
+      ],
+    });
+    fill(tk);
+    await tk.add();
+    // The first one is not done yet when the next one is created.
+    fill(tk);
+    await tk.add();
+    expect([...tk.shown.entries()].map(([id, s]) => [id, s.token])).toEqual([
+      ['a2', SECRET],
+      ['a3', `${SECRET}2`],
+    ]);
+    tk.done('a2');
+    expect([...tk.shown.keys()]).toEqual(['a3']);
+  });
+
+  it('shows a new token while the list lacks it, its reads having failed', async () => {
+    const answers: (() => void)[] = [];
+    const later =
+      <T>(reply: { status?: number; body: T }) =>
+      () =>
+        new Promise<{ status?: number; body: T }>((resolve) => answers.push(() => resolve(reply)));
+    const { tk, calls } = await loaded({
+      'DELETE auth/tokens/a1': [later({ body: { tokens: [] } })],
+      'POST auth/tokens': [later({ status: 201, body: created() })],
+      'GET auth/tokens': [{ body: { tokens: [GRAFANA] } }, { status: 500, body: {} }, { status: 500, body: {} }],
+    });
+    // A revocation still runs when the token is created: both answers read the list again instead of setting it.
+    tk.askRemove('a1');
+    const revoke = tk.remove();
+    fill(tk);
+    const create = tk.add();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]?.();
+    await create;
+    answers[0]?.();
+    await revoke;
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === 'auth/tokens' && c.method === 'GET')).toHaveLength(3));
+    expect(tk.list.map((t) => t.id)).toEqual(['a1']);
+    expect(tk.rows.map((t) => t.id)).toEqual(['a1', 'a2']);
+    expect(tk.shown.get('a2')?.token).toBe(SECRET);
+    tk.done('a2');
+    expect(tk.rows.map((t) => t.id)).toEqual(['a1']);
   });
 
   it('copies the new token', async () => {
@@ -158,7 +208,7 @@ describe('Creating', () => {
     const { tk } = await loaded({ 'POST auth/tokens': [{ status: 201, body: created() }] });
     fill(tk);
     await tk.add();
-    await tk.copy();
+    await tk.copy('a2');
     expect(writeText).toHaveBeenCalledWith(SECRET);
     expect(ui.toast?.text).toBe('Token copied');
   });
@@ -195,7 +245,7 @@ describe('Creating', () => {
     expect([tk.pw, tk.code]).toEqual(['Secret-123', '123456']);
     await tk.add();
     expect(ui.toast).toMatchObject({ error: true });
-    expect([tk.open, tk.busy, tk.shown]).toEqual([true, false, null]);
+    expect([tk.open, tk.busy, tk.shown.size]).toEqual([true, false, 0]);
   });
 
   it('clears a wrong password or code and names the app the code was checked against', async () => {
@@ -267,7 +317,7 @@ describe('Creating', () => {
     p.dispose();
     answer({ status: 201, body: created() });
     await pending;
-    expect([tk.shown, tk.list.length]).toEqual([null, 1]);
+    expect([tk.shown.size, tk.list.length]).toEqual([0, 1]);
     expect(ui.toast).toBeNull();
   });
 });
@@ -280,7 +330,8 @@ describe('Revoking and removing', () => {
     ]);
     tk.askRemove('a1');
     expect(tk.rm).toBe('a1');
-    await tk.remove();
+    // Its answer closed the confirmation: the page moves the focus its buttons had.
+    expect(await tk.remove()).toBe(true);
     expect(sent(calls)).toEqual([{ call: 'DELETE auth/tokens/a1', body: undefined }]);
     expect(tk.list.map((t) => t.id)).toEqual(['a0']);
     expect([tk.rm, tk.rmBusy]).toEqual([null, false]);
@@ -301,7 +352,7 @@ describe('Revoking and removing', () => {
       'GET auth/tokens': [{ body: { tokens: [GRAFANA] } }, { body: { tokens: [] } }],
     });
     tk.askRemove('a1');
-    await tk.remove();
+    expect(await tk.remove()).toBe(true);
     expect(tk.rm).toBeNull();
     await vi.waitFor(() => expect(tk.list).toEqual([]));
     expect(calls.filter((c) => c.path === 'auth/tokens' && c.method === 'GET')).toHaveLength(2);
@@ -312,7 +363,7 @@ describe('Revoking and removing', () => {
   it('keeps the confirmation open on another error', async () => {
     const { tk } = await loaded({ 'DELETE auth/tokens/a1': [{ status: 500, body: {} }] });
     tk.askRemove('a1');
-    await tk.remove();
+    expect(await tk.remove()).toBe(false);
     expect(ui.toast).toMatchObject({ error: true });
     expect([tk.rm, tk.rmBusy, tk.list.length]).toEqual(['a1', false, 1]);
   });
@@ -355,7 +406,8 @@ describe('Revoking and removing', () => {
     await vi.waitFor(() => expect(gets()).toBe(2));
     await vi.waitFor(() => expect(tk.list).toEqual([]));
     answers[0]?.();
-    await Promise.all([a, b]);
+    // Only the confirmation still open was closed by its answer.
+    expect(await Promise.all([a, b])).toEqual([false, true]);
     await vi.waitFor(() => expect(gets()).toBe(3));
     expect(tk.list).toEqual([]);
   });

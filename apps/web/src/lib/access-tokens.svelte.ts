@@ -5,15 +5,16 @@
  *
  * Creating: name, password and – while an authenticator app is set up – its code (`POST auth/tokens`). The server
  * checks the count (20 valid tokens) and the name (unique among the valid ones, whatever the case) before the
- * password, so these use up no attempt. The new token shows once in its tile, with "Copy token", until "Done"; it is
- * shown even when its form was closed while the request ran, as the server never shows it again. Revoking or
- * removing is confirmed inside the token's tile, without password.
+ * password, so these use up no attempt. A new token shows once in its tile, with "Copy token", until its "Done"; as the
+ * server never shows it again, it is shown even when its form was closed while the request ran, beside another new
+ * token not yet done, and while the list lacks it (a read of the list failed). Revoking or removing is confirmed
+ * inside the token's tile, without password.
  *
  * Request sequencing as for the passkeys (`#lib/passkeys.svelte.ts`): answers to a form closed or opened again in the
  * meantime only update the list; a change whose request overlapped another one reads the list again instead of
  * setting it from its answer, and a list set after a read started wins.
  */
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { api, fieldsOf, isApiError, ui } from '@roedy/ui';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
@@ -48,10 +49,12 @@ export interface TokenList {
 /** What the page lends the tokens: the same as to the passkeys. */
 export type TokenHost = PasskeyHost;
 
-/** "Create token": the focus goes back there when the form closes or the new token is done. */
+/** "Create token": the focus goes back there when the form closes, a new token is done or a token went. */
 export const TOKEN_ADD_ID = 'st-b-tkadd';
-/** "Copy token" beside the new token: the focus goes there once it shows. */
-export const TOKEN_COPY_ID = 'st-b-tkcopy';
+/** The name in the open form of "Create token": takes the focus instead of "Create token" while the form is open. */
+export const TOKEN_NAME_ID = 'st-f-tkname';
+/** "Copy token" beside a new token: the focus goes there once it shows. */
+export const tokenCopyId = (id: string): string => `st-b-tkcopy-${id}`;
 /** Maximum length of a token's name as in the backend (`MAX_NAME` in `api::tokens`). */
 export const MAX_TOKEN_NAME = 64;
 
@@ -59,8 +62,14 @@ export class AccessTokens {
   list = $state<AccessToken[]>([]);
   /** Created on this page just now: "Created just now". */
   readonly fresh = new SvelteSet<string>();
-  /** The token created just now, shown once in its tile until "Done". */
-  shown = $state<{ id: string; token: string } | null>(null);
+  /** The tokens created just now, each shown once in its tile until its "Done", with the token's row from the answer. */
+  readonly shown = new SvelteMap<string, { token: string; row: AccessToken }>();
+
+  /** The tiles: the list, then a token created just now that the list lacks while it shows (a read failed). */
+  get rows(): AccessToken[] {
+    const missing = [...this.shown.values()].filter((s) => !this.list.some((t) => t.id === s.row.id));
+    return missing.length ? [...this.list, ...missing.map((s) => s.row)] : this.list;
+  }
 
   // Create
   open = $state(false);
@@ -158,16 +167,17 @@ export class AccessTokens {
       const { res, overlapped } = await this.#change(() => api<TokenList>('POST', 'auth/tokens', body));
       if (this.#disposed) return;
       this.#applyList(res, overlapped);
-      if (res.id && res.token) {
-        this.fresh.add(res.id);
-        this.shown = { id: res.id, token: res.token };
+      // The answer lists the new token (read with its creation): its row shows even if the list is not set from it.
+      const row = res.tokens.find((t) => t.id === res.id);
+      if (res.token && row) {
+        this.fresh.add(row.id);
+        this.shown.set(row.id, { token: res.token, row });
       }
       if (form === this.#form) {
         this.cancelAdd();
-        this.#host.focus(TOKEN_COPY_ID);
+        if (row) this.#host.focus(tokenCopyId(row.id));
       }
-      const created = res.tokens.find((t) => t.id === res.id)?.name ?? name;
-      ui.toasts.show(m.tk_done({ name: created }), 'ti-terminal-2');
+      ui.toasts.show(m.tk_done({ name: row?.name ?? name }), 'ti-terminal-2');
     } catch (error) {
       if (form !== this.#form || this.#disposed) return;
       this.#addFailed(error, mfa, appName);
@@ -176,14 +186,15 @@ export class AccessTokens {
     }
   }
 
-  /** "Done" under the new token: it is not shown again. */
-  done(): void {
-    this.shown = null;
+  /** "Done" under a new token: it is not shown again. */
+  done(id: string): void {
+    this.shown.delete(id);
   }
 
   /** "Copy token": a toast once it is on the clipboard. */
-  async copy(): Promise<void> {
-    if (this.shown && (await copyText(this.shown.token))) ui.toasts.show(m.tk_copied(), 'ti-copy');
+  async copy(id: string): Promise<void> {
+    const token = this.shown.get(id)?.token;
+    if (token && (await copyText(token))) ui.toasts.show(m.tk_copied(), 'ti-copy');
   }
 
   /** Sends a change and tells whether another one was in flight at the same time. */
@@ -272,31 +283,37 @@ export class AccessTokens {
     this.rmBusy = false;
   }
 
-  /** "Revoke" (or "Remove", expired): the token goes from the list. */
-  async remove(): Promise<void> {
+  /**
+   * "Revoke" (or "Remove", expired): the token goes from the list. True when the answer closed the confirmation, its
+   * buttons with it: the page then gives the focus they had to the form or to "Create token".
+   */
+  async remove(): Promise<boolean> {
     const target = this.list.find((t) => t.id === this.rm);
-    if (!target || this.rmBusy) return;
+    if (!target || this.rmBusy) return false;
     const form = this.#rmForm;
     this.rmBusy = true;
     try {
       const { res, overlapped } = await this.#change(() =>
         api<TokenList>('DELETE', `auth/tokens/${encodeURIComponent(target.id)}`),
       );
-      if (this.#disposed) return;
+      if (this.#disposed) return false;
       this.#applyList(res, overlapped);
       this.fresh.delete(target.id);
-      if (form === this.#rmForm) this.cancelRemove();
+      const closed = form === this.#rmForm;
+      if (closed) this.cancelRemove();
       const done = target.expired ? m.tk_rm_exp_done({ name: target.name }) : m.tk_rm_done({ name: target.name });
       ui.toasts.show(done, 'ti-trash');
+      return closed;
     } catch (error) {
-      if (form !== this.#rmForm || this.#disposed) return;
+      if (form !== this.#rmForm || this.#disposed) return false;
       if (isApiError(error, 404)) {
         // Gone already (another tab, or removed 30 days after it expired): read the list again.
         this.cancelRemove();
         void this.#reloadList();
-        return;
+        return true;
       }
       this.#host.unexpected(error);
+      return false;
     } finally {
       if (form === this.#rmForm) this.rmBusy = false;
     }
