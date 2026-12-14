@@ -390,7 +390,6 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         // Settings
         "org.update" => plain("ti-building"),
         "security.mfa_required" => Line::new("ti-shield-lock", act(Some(p.text("to")?), &[])),
-        "branding.update" => plain("ti-brush"),
         "banner.enable" | "banner.disable" | "banner.update" => {
             plain("ti-speakerphone").meta(p.text("title").map(str::to_owned))
         }
@@ -483,7 +482,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 87] = {
+    const ACTIONS: [(&str, Category); 86] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -545,7 +544,6 @@ mod tests {
             ("apps.invite_access", Apps),
             ("org.update", Settings),
             ("security.mfa_required", Settings),
-            ("branding.update", Settings),
             ("banner.enable", Settings),
             ("banner.disable", Settings),
             ("banner.update", Settings),

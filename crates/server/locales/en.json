@@ -67,7 +67,6 @@
   "audit.banner.disable": " turned off the banner",
   "audit.banner.enable": " turned on the banner",
   "audit.banner.update": " changed the banner",
-  "audit.branding.update": " changed the branding",
   "audit.category.apps": "Apps",
   "audit.category.login": "Sign-in",
   "audit.category.settings": "Settings",

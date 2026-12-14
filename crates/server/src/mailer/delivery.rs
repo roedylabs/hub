@@ -1,7 +1,7 @@
-//! Sending a system mail with sending account, public address and
-//! branding – for flows that wait for the result (email change),
-//! and for mails in the background (security notices, "Forgot
-//! password"). The result of every send keeps the status of the
+//! Sending a system mail with sending account, public address, the hub's
+//! name and the organization's details – for flows that wait for the result
+//! (email change), and for mails in the background (security notices,
+//! "Forgot password"). The result of every send keeps the status of the
 //! sending account up to date.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/mailer/delivery.rs`).

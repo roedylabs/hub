@@ -11,7 +11,7 @@
 //!
 //! What a restore resets is the data people and administrators made: users,
 //! their settings and factors, access, invitations, apps and their order,
-//! organization, branding, banner and notifications. Access tokens stay only
+//! organization, banner and notifications. Access tokens stay only
 //! if they still exist, as they are now: a revoked one must not work again.
 //! What keeps the installation running is taken from the live state instead
 //! ([`finish`]): the audit log (the history, including the restore itself),

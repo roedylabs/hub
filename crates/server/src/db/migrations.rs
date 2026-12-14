@@ -134,7 +134,6 @@ mod tests {
                 "app_access",
                 "app_settings",
                 "apps",
-                "assets",
                 "audit_log",
                 "avatars",
                 "data_exports",

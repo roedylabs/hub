@@ -4,11 +4,11 @@
 //! (10 attempts per 15 minutes per source address, 30 in total; every
 //! attempt counts), the code (unknown, used and expired codes give the same
 //! `401 invalid_code`), the manifest (`400 unsupported_contract` or
-//! `invalid_manifest` with `fields`, the icon sanitized like a branding
-//! upload) and `public_url` (`409 public_url_mismatch` with `expected`).
-//! Only a request that passes all of them uses up the code: the app can
-//! correct its manifest or address and try again with the same code. The
-//! source address is the TCP peer: nothing on the internal listener is a
+//! `invalid_manifest` with `fields`, the icon sanitized by
+//! `apps::sanitize_icon`) and `public_url` (`409 public_url_mismatch` with
+//! `expected`). Only a request that passes all of them uses up the code: the
+//! app can correct its manifest or address and try again with the same code.
+//! The source address is the TCP peer: nothing on the internal listener is a
 //! trusted proxy.
 //!
 //! A successful pairing stores the manifest and the hash of a new secret
