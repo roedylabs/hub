@@ -52,18 +52,8 @@ const THEMES = ['light', 'dark'];
 
 // --- Made-up data (only against the mocked API) ---------------------------
 
-const ORG = {
-  name: 'Example Org',
-  website: null,
-  help: null,
-  email: 'support@example.com',
-  imprint: 'https://example.com/imprint',
-  privacy: 'https://example.com/privacy',
-  terms: null,
-  source: null,
-};
-// The public configuration as the server sends it: the pages leave its name aside (`check`).
-const CONFIG = { name: 'Example Org', org: ORG, setup_required: false };
+// The public configuration as the server sends it.
+const CONFIG = { setup_required: false };
 const USER = {
   id: '01JUSER',
   email: 'alex@example.com',
@@ -94,10 +84,10 @@ const SESSION = {
   user: USER,
   prefs: PREFS,
   session: { id: '01JSESSION', auth_time: 1795600000 },
-  hub: { name: 'Example Org', home: '/', account: '/settings', admin: '/admin', version: '1.0.0' },
+  hub: { home: '/', account: '/settings', admin: '/admin', version: '1.0.0' },
 };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-const ENROLL = { secret: SECRET, uri: `otpauth://totp/Example%20Org:alex%40example.com?secret=${SECRET}` };
+const ENROLL = { secret: SECRET, uri: `otpauth://totp/Roedy%20Hub:alex%40example.com?secret=${SECRET}` };
 const CODES = Array.from({ length: 10 }, (_, i) => `K7PX-${String(4000 + i * 137).slice(0, 4)}`);
 const INVITE = {
   email: 'jordan@example.com',
@@ -642,7 +632,6 @@ async function pageScenarios() {
     USER,
     SESSION,
     CONFIG,
-    ORG,
     ENROLL,
     CODES,
     PASSWORD,
@@ -1006,9 +995,7 @@ async function check(browser, scenario, view, theme) {
     if (!lang) problems.push('no lang on <html>');
     if (h1 !== 1) problems.push(`${h1} h1`);
     if (main !== 1) problems.push(`${main} main landmarks`);
-    // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
-    // The hub's brand wherever one shows – its logo and "Roedy Hub" –, never the organization's name the server sends
-    // (Account's and Administration's plates are theirs).
+    // The hub's brand wherever one shows: its logo and "Roedy Hub" (Account's and Administration's plates are theirs).
     const brands = await page.evaluate(() =>
       [...document.querySelectorAll('.brand')]
         .filter((el) => el.getClientRects().length && !el.querySelector('[data-app="account"], [data-app="admin"]'))
@@ -1021,7 +1008,7 @@ async function check(browser, scenario, view, theme) {
       if (!brand.hub) problems.push('a brand without the hub’s logo');
       if (brand.name !== 'Roedy Hub') problems.push(`the brand "${brand.name}", not "Roedy Hub"`);
     }
-    if (title.includes(CONFIG.name)) problems.push(`the organization’s name in the title: ${title}`);
+    // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
     if (scenario.accent) {
       const [accent, acc] = await page.evaluate(() => [
         document.documentElement.dataset.accent,

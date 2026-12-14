@@ -80,7 +80,6 @@ describe('Profile page', () => {
     );
     expect(view.getByRole('link', { name: 'Multi-factor: On · 1 app – open in Security' })).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Devices: 2 signed in – open in Security' })).toBeInTheDocument();
-    expect(view.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', 'https://example.com/privacy');
     expect(view.getByRole('button', { name: 'Delete account' })).not.toHaveAttribute('aria-disabled');
   });
 

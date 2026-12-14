@@ -720,11 +720,7 @@
 
 <!-- Page content; administration without admin rights "Access denied". -->
 {#snippet content()}
-  {#if forbidden}<ErrorView
-      code="403"
-      appName={session.appName}
-      support={session.support}
-    />{:else}{@render children()}{/if}
+  {#if forbidden}<ErrorView code="403" appName={session.appName} />{:else}{@render children()}{/if}
 {/snippet}
 
 {#snippet notices()}<roedy-notice-bar
@@ -770,7 +766,7 @@
 {#if session.status === 'error' && !gatewayError && !page.error}
   <div class="page">
     {@render notices()}
-    <ErrorView code={session.failure ?? '500'} appName={session.appName} support={session.support} retry={start} />
+    <ErrorView code={session.failure ?? '500'} appName={session.appName} retry={start} />
   </div>
 {:else if maintenancePage}
   <div class="page">
@@ -778,7 +774,6 @@
     <ErrorView
       code="maintenance"
       appName={session.appName}
-      support={session.support}
       note={maintenanceNote(session.maintenance, prefs.lang)}
       retry={start}
       signOut={logout}

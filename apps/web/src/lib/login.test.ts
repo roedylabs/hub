@@ -248,7 +248,6 @@ describe('step password', () => {
     await flow.submit();
     expect(calls).toHaveLength(1);
     expect(flow.pwNote).toEqual({ kind: 'suspended' });
-    // Without a support address of the organization: the administrator.
     expect(flow.pwNoteText).toBe('Your account is suspended. Please contact your administrator.');
     // Not a wrong password: the input stays, nothing is locked, and the step is the same.
     expect(flow.pw).toBe('Safe-enough1');
@@ -257,9 +256,6 @@ describe('step password', () => {
     expect(flow.view).toBe('login');
     expect(h.fail).toHaveBeenLastCalledWith();
     expect(h.signedIn).not.toHaveBeenCalled();
-    // The organization's support address, as the public configuration carries it.
-    session.config = { org: { email: 'support@example.com', privacy: null }, setup_required: false };
-    expect(flow.pwNoteText).toBe('Your account is suspended. Please contact support@example.com.');
     // Editing the password takes the sentence away.
     flow.editPw('Safe-enough12');
     expect(flow.pwNoteText).toBe('');

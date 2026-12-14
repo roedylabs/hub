@@ -24,7 +24,7 @@ const ENROLL = { secret: SECRET, uri: `otpauth://totp/Hub:jordan.hale%40example.
 const CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i).padStart(2, '2')}`);
 const USER = { id: '01K', email: INFO.email, display_name: 'Jordan Hale', role: 'user' };
 
-const CONFIG: PublicConfig = { org: { email: null, privacy: null }, setup_required: false };
+const CONFIG: PublicConfig = { setup_required: false };
 
 const show = `GET invites/${TOKEN}`;
 const totp = `POST invites/${TOKEN}/totp`;

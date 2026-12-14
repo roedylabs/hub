@@ -3,14 +3,14 @@ import { setupHeads } from '#lib/setup-heads.ts';
 
 describe('setupHeads', () => {
   it('lists the headings of the six steps in English, then in German', () => {
-    expect(setupHeads('Example Org').map((h) => h.title.replaceAll('­', ''))).toEqual([
-      'Set up Example Org',
+    expect(setupHeads('Roedy Hub').map((h) => h.title.replaceAll('­', ''))).toEqual([
+      'Set up Roedy Hub',
       'Create administrator',
       'Set password',
       'Multi-factor authentication',
       'Recovery codes',
       'All set?',
-      'Example Org einrichten',
+      'Roedy Hub einrichten',
       'Administrator anlegen',
       'Passwort festlegen',
       'Multi-Faktor-Authentifizierung',
@@ -21,7 +21,7 @@ describe('setupHeads', () => {
 
   it('keeps the room of the multi-factor heading at the common size, with soft hyphens', () => {
     // The step's own heading is smaller (`MFA_TITLE_CQI`); the room above the overview is the same on every step.
-    const mfa = setupHeads('Example Org').filter((h) => h.title.startsWith('Multi'));
+    const mfa = setupHeads('Roedy Hub').filter((h) => h.title.startsWith('Multi'));
     expect(mfa.map((h) => h.title)).toEqual(['Multi-factor authen­tication', 'Multi-Faktor-Authenti­fizierung']);
     expect(mfa.map((h) => h.cqi)).toEqual([undefined, undefined]);
   });

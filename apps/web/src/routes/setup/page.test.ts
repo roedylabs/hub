@@ -262,8 +262,6 @@ describe('Setup page', () => {
     session.status = 'error';
     session.failure = 'offline';
     const config = {
-      name: 'Roedy Hub',
-      org: {},
       setup_required: true,
     };
     let call = 0;
@@ -439,8 +437,6 @@ describe('Setup page', () => {
       // The check that the server answers, then the session.
       'GET public/config': Array.from({ length: 2 }, () => ({
         body: {
-          name: 'Roedy Hub',
-          org: {},
           setup_required: false,
         },
       })),
@@ -1054,8 +1050,6 @@ describe('Step 6: review', () => {
       'GET public/config': [
         {
           body: {
-            name: 'Roedy Hub',
-            org: {},
             setup_required: false,
           },
         },
@@ -1075,8 +1069,6 @@ describe('Step 6: review', () => {
     const view = await atReview();
     const config = {
       body: {
-        name: 'Roedy Hub',
-        org: {},
         setup_required: false,
       },
     };
@@ -1107,8 +1099,6 @@ describe('Step 6: review', () => {
     const view = await atReview();
     const config = {
       body: {
-        name: 'Roedy Hub',
-        org: {},
         setup_required: false,
       },
     };
@@ -1146,8 +1136,6 @@ describe('Step 6: review', () => {
     answer({
       status: 200,
       body: {
-        name: 'Roedy Hub',
-        org: {},
         setup_required: false,
       },
     });

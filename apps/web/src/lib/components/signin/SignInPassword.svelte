@@ -8,13 +8,12 @@
   wrong with the attempts left (it names both, as the address was never
   checked on its own), the lock with its time (the field and "Sign in"
   locked, the hero tile rose), maintenance, "Something went wrong", or
-  that the account is suspended and whom to contact (after the right
-  password; the organization's support address, else the administrator). A
-  fresh sign-in (`reauth=1`) starts here with the signed-in account and its
-  own intro: the address cannot be changed (no "Change"), and "Back" is
-  "Cancel", back to `next`. Under the buttons "Use a passkey instead" signs
-  in with a passkey alone (`SignInPasskey`); on a fresh sign-in a passkey of
-  the same account confirms it.
+  that the account is suspended and to contact the administrator (after the
+  right password). A fresh sign-in (`reauth=1`) starts here with the
+  signed-in account and its own intro: the address cannot be changed (no
+  "Change"), and "Back" is "Cancel", back to `next`. Under the buttons "Use a
+  passkey instead" signs in with a passkey alone (`SignInPasskey`); on a fresh
+  sign-in a passkey of the same account confirms it.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInPassword.svelte`),
   split from the address.

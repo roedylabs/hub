@@ -24,12 +24,8 @@ vi.mock('$app/navigation', () => ({
 }));
 vi.mock('$app/state', () => ({ page }));
 
-/** `public/config` as the server sends it: with the organization's name, which the pages leave aside. */
-const CONFIG = {
-  name: 'Example Org',
-  org: { email: null, privacy: null },
-  setup_required: false,
-} as PublicConfig;
+/** `public/config` as the server sends it. */
+const CONFIG: PublicConfig = { setup_required: false };
 const SESSION = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' });
 
 const content = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
@@ -231,26 +227,20 @@ describe('root layout', () => {
       until: null,
       manage: null,
     };
-    const org = { ...CONFIG.org, email: 'support@example.com', privacy: 'https://example.com/privacy' };
     const { view, calls } = renderAt(
       '/settings/profile',
       true,
-      { maintenance, org },
+      { maintenance },
       { 'GET notices': [{ body: { maintenance, banner: NOTICE_BANNER } }] },
     );
     expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
     expect(view.getByText('Moving to a new server.')).toBeInTheDocument();
-    // The hub's brand beside the kicker, never the organization's, and "Contact support" with its address – no links
-    // under the card; "Sign out" beside "Try again".
+    // The hub's brand beside the kicker, no links under the card; "Sign out" beside "Try again".
     const card = view.getByRole('main');
     expect(within(card).getByText('Roedy Hub')).toHaveClass('name');
     expect(card.querySelector('.brand .logo .app-icon')).toHaveAttribute('data-app', 'hub');
-    expect(view.queryByText('Example Org')).toBeNull();
     expect(within(card).getByText('Maintenance')).toHaveClass('kicker');
-    expect(within(card).getByRole('link', { name: 'Contact support' })).toHaveAttribute(
-      'href',
-      expect.stringMatching(/^mailto:support@example\.com\?/),
-    );
+    expect(within(card).queryAllByRole('link')).toEqual([]);
     expect(view.queryByRole('contentinfo')).toBeNull();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
@@ -760,10 +750,9 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.getByRole('main')).toHaveTextContent('Page content');
     expect(view.queryByRole('navigation')).toBeNull();
-    // A user: the brand – the hub's logo and "Roedy Hub", never the organization's name –, no gear (the hub has no
-    // settings of its own), no administration.
+    // A user: the brand – the hub's logo and "Roedy Hub" –, no gear (the hub has no settings of its own), no
+    // administration.
     expect(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' })).toBeInTheDocument();
-    expect(within(view.getByRole('banner')).queryByText('Example Org')).toBeNull();
     expect(view.queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(view.queryByRole('link', { name: 'Administration' })).toBeNull();
     // The account menu with "Sign out" opens from the avatar.

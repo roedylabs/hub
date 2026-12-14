@@ -20,7 +20,6 @@ export function sessionOf(
     prefs: { ...DEFAULT_PREFS },
     session: { id: '01SESSION', auth_time: authTime },
     hub: {
-      name: 'Roedy Hub',
       home: '/',
       account: '/settings',
       admin: full.role === 'admin' ? '/admin' : null,
