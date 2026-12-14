@@ -995,7 +995,6 @@ async function check(browser, scenario, view, theme) {
     if (!lang) problems.push('no lang on <html>');
     if (h1 !== 1) problems.push(`${h1} h1`);
     if (main !== 1) problems.push(`${main} main landmarks`);
-    // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
     // The hub's brand wherever one shows: its logo and "Roedy Hub" (Account's and Administration's plates are theirs).
     const brands = await page.evaluate(() =>
       [...document.querySelectorAll('.brand')]
@@ -1009,6 +1008,7 @@ async function check(browser, scenario, view, theme) {
       if (!brand.hub) problems.push('a brand without the hub’s logo');
       if (brand.name !== 'Roedy Hub') problems.push(`the brand "${brand.name}", not "Roedy Hub"`);
     }
+    // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
     if (scenario.accent) {
       const [accent, acc] = await page.evaluate(() => [
         document.documentElement.dataset.accent,
