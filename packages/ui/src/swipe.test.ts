@@ -3,9 +3,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pointer } from './testing/pointer.ts';
 import {
+  closeSheet,
   dragSheet,
   flingDecay,
+  onGestureStart,
   rubber,
+  SHEET_CLOSE_MS,
   sheetCloses,
   sheetOutMs,
   swipeToast,
@@ -329,6 +332,121 @@ describe('dragSheet', () => {
     expect(touch('touchmove', 100, 90, row)).toBe(false);
     pointer('pointercancel', 100, 94);
     touch('touchcancel', 100, 94, row);
+  });
+
+  it('closes through `close` instead of the backdrop when it has one', () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    const { el, closed } = sheet({ animations: false, close });
+    drag(el, 110, 270);
+    vi.advanceTimersByTime(0);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('tells `onGestureStart` once a drag takes the pointer, not on a tap', () => {
+    vi.useFakeTimers();
+    const started = vi.fn();
+    onGestureStart(started);
+    try {
+      const { el, row } = sheet({ animations: false });
+      pointer('pointerdown', 100, 100, row);
+      pointer('pointerup', 100, 100);
+      expect(started).not.toHaveBeenCalled();
+      drag(el, 110, 150);
+      expect(started).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(500);
+    } finally {
+      onGestureStart(() => {});
+    }
+  });
+});
+
+describe('closeSheet', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  /** A sheet 400 px high with its backdrop and a button inside. */
+  function layer() {
+    const scrim = document.createElement('div');
+    const el = document.createElement('div');
+    el.innerHTML = '<button type="button">Delete</button>';
+    document.body.append(scrim, el);
+    Object.defineProperty(el, 'offsetHeight', { value: 400 });
+    const button = el.querySelector('button');
+    if (!button) throw new Error('no button');
+    const pressed = vi.fn();
+    button.addEventListener('click', pressed);
+    const keys = vi.fn();
+    el.addEventListener('keydown', keys);
+    return { scrim, el, button, pressed, keys };
+  }
+
+  it('glides the sheet down and fades the backdrop for 380 ms, then closes', () => {
+    vi.useFakeTimers();
+    const { scrim, el } = layer();
+    const close = vi.fn(() => el.remove());
+    closeSheet(el, scrim, true, close);
+    expect(SHEET_CLOSE_MS).toBe(380);
+    expect(el.style.transition).toBe('translate 380ms cubic-bezier(0.32, 0.72, 0, 1)');
+    expect(el.style.translate).toBe('0px 448px');
+    expect(el.style.animation).toBe('none');
+    // jsdom leaves out the default `ease`.
+    expect(scrim.style.transition).toBe('opacity 380ms');
+    expect(scrim.style.opacity).toBe('0');
+    vi.advanceTimersByTime(379);
+    expect(close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes no taps or keys while it glides, and a second close does nothing', () => {
+    vi.useFakeTimers();
+    const { scrim, el, button, pressed, keys } = layer();
+    const close = vi.fn(() => el.remove());
+    closeSheet(el, scrim, true, close);
+    expect(el.style.pointerEvents).toBe('none');
+    expect(scrim.style.pointerEvents).toBe('none');
+    button.click();
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    button.dispatchEvent(key);
+    expect(pressed).not.toHaveBeenCalled();
+    expect(keys).not.toHaveBeenCalled();
+    expect(key.defaultPrevented).toBe(true);
+    closeSheet(el, scrim, true, close);
+    vi.advanceTimersByTime(SHEET_CLOSE_MS);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('comes back and takes input again when the layer stays open', () => {
+    vi.useFakeTimers();
+    const { scrim, el, button, pressed } = layer();
+    closeSheet(el, scrim, true, () => {});
+    vi.advanceTimersByTime(SHEET_CLOSE_MS + 20);
+    expect(el.style.translate).toBe('');
+    expect(el.style.transition).toBe('');
+    expect(el.style.animation).toBe('');
+    expect(el.style.pointerEvents).toBe('');
+    expect(scrim.style.opacity).toBe('');
+    expect(scrim.style.pointerEvents).toBe('');
+    button.click();
+    expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes at once without animations, without a sheet and while a drag holds it', () => {
+    const { scrim, el } = layer();
+    const close = vi.fn();
+    closeSheet(el, scrim, false, close);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(el.style.translate).toBe('');
+    closeSheet(null, scrim, true, close);
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(scrim.style.opacity).toBe('');
+    el.style.translate = '0 120px';
+    closeSheet(el, scrim, true, close);
+    expect(close).toHaveBeenCalledTimes(3);
   });
 });
 

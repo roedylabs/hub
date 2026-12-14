@@ -20,6 +20,7 @@ import {
   PALETTE,
   RADII,
   renderTokensCss,
+  SHEET_VARS,
   SIZES,
   SMALL_PHONE,
 } from './index.ts';
@@ -223,6 +224,18 @@ describe('shadow tokens', () => {
       expect(MODES.light, name).toHaveProperty([name]);
       expect(MODES.dark, name).toHaveProperty([name]);
     }
+  });
+
+  it("defines the phone sheet's shadow and grab handle the same in both modes, from the mode's --fg and --pop", () => {
+    const css = renderTokensCss();
+    for (const [name, value] of Object.entries(SHEET_VARS)) {
+      expect(MODES.light, name).toHaveProperty([name], value);
+      expect(MODES.dark, name).toHaveProperty([name], value);
+      // default mode, explicit other mode and the system-mode media query
+      expect(css.split(`${name}: ${value};`), name).toHaveLength(4);
+    }
+    // The sheet's colour carried on below it.
+    expect(SHEET_VARS['--sheet-sh']).toMatch(/, 0 60px 0 60px var\(--pop\)$/);
   });
 
   it('defines the shadows under what sits on --ink the same in both modes', () => {

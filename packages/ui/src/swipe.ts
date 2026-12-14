@@ -1,17 +1,20 @@
 /**
- * Dragging sheets (mobile) and dialogs (tablet) down to close them, and
- * swiping the toast away: follows the pointer, rubber band upwards, sliding
- * out or springing back.
+ * Dragging sheets (mobile) and dialogs (tablet) down to close them, a sheet
+ * gliding out when it is closed otherwise, and swiping the toast away:
+ * follows the pointer, rubber band upwards, sliding out or springing back.
  *
  * The gesture paints directly on the DOM (offset of the panel or toast,
  * opacity of the backdrop), not via Svelte state. One gesture at a time.
+ * Plain DOM without Svelte at runtime, so that the hub's frame (`frame.js`)
+ * uses it too (`@roedy/ui/swipe`); a gesture that starts hides the tooltip
+ * through `onGestureStart` (`tooltip.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/swipe.ts`), trimmed to
  * dragging sheets and dialogs and swiping the toast (no swiping of list rows,
  * no pulling up "More", no swiping back).
  */
+import { EASINGS } from '@roedy/tokens';
 import type { Attachment } from 'svelte/attachments';
-import { hideTooltip } from './actions/tooltip.ts';
 
 // --- Gesture maths (without DOM) ---
 
@@ -67,6 +70,14 @@ export function velocity(points: readonly TrackPoint[], at: number): [number, nu
 /** One pointer at a time, and no new gesture while one slides out. */
 let tracking = false;
 let animating = false;
+
+/** What a gesture that takes the pointer does first (`onGestureStart`). */
+let onStart = (): void => {};
+
+/** Runs `fn` whenever a gesture takes the pointer (`gStart`), e.g. hiding the tooltip; the latest one counts. */
+export function onGestureStart(fn: () => void): void {
+  onStart = fn;
+}
 
 export interface Steps {
   /** After 8 px: does the movement belong to this gesture? Otherwise tracking ends (scrolling stays with the browser). */
@@ -179,7 +190,7 @@ export function follow(down: PointerEvent, steps: Steps): () => void {
     root.userSelect = 'none';
     root.webkitUserSelect = 'none';
     window.getSelection()?.removeAllRanges();
-    hideTooltip();
+    onStart();
     steps.start();
     steps.move(0, 0, e);
   };
@@ -210,9 +221,10 @@ export function follow(down: PointerEvent, steps: Steps): () => void {
   return () => drop(own);
 }
 
-/** Curves for springing back and sliding out; a sheet slides down with `SHEET_OUT`. */
+/** Curves for springing back and sliding out; a sheet slides down with `SHEET_OUT` and glides out with `GLIDE`. */
 const SPRING = 'cubic-bezier(.2,1.15,.35,1)';
 const SHEET_OUT = 'cubic-bezier(.3,.6,.4,1)';
+const GLIDE = EASINGS['--ease-glide'];
 
 /** Runs `fn` after `ms` and blocks new gestures until then (`later`). */
 function later(ms: number, fn: () => void): void {
@@ -312,6 +324,8 @@ export interface SheetDrag {
    * Without it the parent element (a dialog inside its backdrop).
    */
   scrim?: HTMLElement | null;
+  /** Closes the layer once the gesture slid it out, instead of the `mousedown` on the backdrop. */
+  close?: () => void;
 }
 
 /**
@@ -416,7 +430,7 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
           }
           // Cancelled by the browser or the system (`pointercancel`): back, even beyond the threshold.
           if (!cancelled && sheetCloses(off, height, vy)) {
-            slideOut(el, scrim, height, ms(sheetOutMs(height, vy)), () => closeVia(scrim));
+            slideOut(el, scrim, height, ms(sheetOutMs(height, vy)), () => (o.close ? o.close() : closeVia(scrim)));
             return;
           }
           resetTimer = setTimeout(() => resetSheet(el, scrim), springIn(el, scrim, ms(440)) + 30);
@@ -439,6 +453,71 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
       undo?.();
     };
   };
+}
+
+/** A bottom sheet on the phone glides out in this time when closed with ×, its backdrop, Escape or Cancel (ms). */
+export const SHEET_CLOSE_MS = 380;
+
+/** Sheets gliding out (`closeSheet`). */
+const gliding = new WeakSet<HTMLElement>();
+
+/** Keeps a tap or key from a sheet that glides out. */
+function eat(e: Event): void {
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+
+/**
+ * Closes a bottom sheet on the phone with ×, its backdrop, Escape or Cancel
+ * (Roedy Webmail's): it glides down out of view in `SHEET_CLOSE_MS` (to its
+ * height + 48 px) while the backdrop fades, and only then `close` closes it.
+ * Meanwhile the sheet takes no taps or keys and a further call does nothing;
+ * the focus stays inside until it is gone. At once without a sheet (`el`
+ * null: a dialog on the desktop), without animations, and while a drag holds
+ * it or has slid it out (it closes by itself then). If the sheet is still
+ * there afterwards (the layer refused to close), it is back in place.
+ */
+export function closeSheet(
+  el: HTMLElement | null | undefined,
+  scrim: HTMLElement | null | undefined,
+  animations: boolean,
+  close: () => void,
+): void {
+  if (el && gliding.has(el)) return;
+  if (!el || !animations || el.style.translate) {
+    close();
+    return;
+  }
+  gliding.add(el);
+  const ms = SHEET_CLOSE_MS;
+  el.style.animation = 'none';
+  el.style.transition = `translate ${ms}ms ${GLIDE}`;
+  el.style.translate = `0 ${el.offsetHeight + 48}px`;
+  el.style.pointerEvents = 'none';
+  el.addEventListener('keydown', eat, true);
+  el.addEventListener('click', eat, true);
+  if (scrim) {
+    scrim.style.animation = 'none';
+    scrim.style.transition = `opacity ${ms}ms ease`;
+    scrim.style.opacity = '0';
+    scrim.style.pointerEvents = 'none';
+  }
+  later(ms, () => {
+    el.removeEventListener('keydown', eat, true);
+    el.removeEventListener('click', eat, true);
+    gliding.delete(el);
+    close();
+    requestAnimationFrame(() => {
+      if (!el.isConnected) return;
+      resetSheet(el, scrim ?? null);
+      el.style.animation = '';
+      el.style.pointerEvents = '';
+      if (scrim) {
+        scrim.style.animation = '';
+        scrim.style.pointerEvents = '';
+      }
+    });
+  });
 }
 
 // --- Toast ---

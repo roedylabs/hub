@@ -3,7 +3,9 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
+import { ui } from '../../state/ui.svelte.ts';
 import { violations } from '../../testing/axe.ts';
+import { pointer } from '../../testing/pointer.ts';
 import SettingsFormDialog from './SettingsFormDialog.svelte';
 
 afterEach(() => connectSettings({}));
@@ -40,7 +42,7 @@ describe('SettingsFormDialog', () => {
   it('has Close and Cancel before the action on the desktop, and no grab handle', () => {
     const view = invite();
     expect(view.container.querySelector('.layer')).not.toHaveClass('mob');
-    expect(view.container.querySelector('.grab')).toBeNull();
+    expect(view.container.querySelector('.grip')).toBeNull();
     expect(view.getByRole('button', { name: 'Close' })).toBeInTheDocument();
     const buttons = [...view.container.querySelectorAll('.foot button')].map((b) => b.textContent.trim());
     expect(buttons).toEqual(['Cancel', 'Send invitations']);
@@ -50,7 +52,7 @@ describe('SettingsFormDialog', () => {
   it('is a sheet with a grab handle on the phone: no Close, the action above Cancel', () => {
     const view = invite({ isMobile: true });
     expect(view.container.querySelector('.layer')).toHaveClass('mob');
-    expect(view.container.querySelector('.grab')).toBeInTheDocument();
+    expect(view.container.querySelector('.grip')).toHaveAttribute('aria-hidden', 'true');
     expect(view.queryByRole('button', { name: 'Close' })).toBeNull();
     const buttons = [...view.container.querySelectorAll('.foot button')].map((b) => b.textContent.trim());
     expect(buttons).toEqual(['Send invitations', 'Cancel']);
@@ -103,6 +105,57 @@ describe('SettingsFormDialog', () => {
     await fireEvent.keyDown(view.getByLabelText('Name'), { key: 'Escape' });
     await fireEvent.click(view.container.querySelector('.scrim')!);
     expect(oncancel).toHaveBeenCalledTimes(4);
+  });
+
+  it('glides down on the phone before Cancel, Escape and the backdrop close it, also while the action runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const oncancel = vi.fn();
+      const view = invite({ oncancel, isMobile: true, busy: true });
+      const sheet = view.getByRole('dialog');
+      const closes = [
+        () => fireEvent.click(view.getByRole('button', { name: 'Cancel' })),
+        () => fireEvent.keyDown(view.getByLabelText('Name'), { key: 'Escape' }),
+        () => fireEvent.click(view.container.querySelector('.scrim')!),
+      ];
+      for (const [i, close] of closes.entries()) {
+        await close();
+        expect(sheet.style.translate).toBe('0px 48px');
+        expect(oncancel).toHaveBeenCalledTimes(i);
+        vi.advanceTimersByTime(380);
+        expect(oncancel).toHaveBeenCalledTimes(i + 1);
+        // The test keeps it open: back in place.
+        vi.advanceTimersByTime(20);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes when dragged down on the phone, at once without animations', async () => {
+    vi.useFakeTimers();
+    ui.animations = false;
+    try {
+      const oncancel = vi.fn();
+      const view = invite({ oncancel, isMobile: true });
+      const sheet = view.getByRole('dialog');
+      Object.defineProperty(sheet, 'offsetHeight', { value: 400 });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 300);
+      expect(sheet.style.translate).toBe('0px 190px');
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 300);
+      window.dispatchEvent(new MouseEvent('click'));
+      vi.advanceTimersByTime(0);
+      expect(oncancel).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(20);
+      await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      expect(oncancel).toHaveBeenCalledTimes(2);
+    } finally {
+      ui.animations = true;
+      vi.useRealTimers();
+    }
   });
 
   it('keeps Escape to itself', async () => {

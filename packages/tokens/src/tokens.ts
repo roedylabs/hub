@@ -19,6 +19,17 @@ export const INK_SHADOWS = {
   '--sh-toast': '0 20px 40px -12px rgba(43,34,28,0.5)',
 } as const satisfies CssVars;
 
+/**
+ * A bottom sheet on the phone, the same in light and dark (Roedy Webmail's): `--sheet-sh` a hairline along its
+ * top edge, its shadow upward and its own colour carried on below it, so that springing back or a pull upward
+ * never opens a gap at the screen's edge; `--grab` its grab handle. Both follow the mode's `--fg` and `--pop`.
+ */
+export const SHEET_VARS = {
+  '--sheet-sh':
+    '0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop)',
+  '--grab': 'color-mix(in oklab, var(--fg) 26%, transparent)',
+} as const satisfies CssVars;
+
 /** Colour modes. */
 export const MODES = {
   light: {
@@ -56,6 +67,7 @@ export const MODES = {
     '--sh3': '0 2px 6px rgba(60,35,10,0.06), 0 40px 90px -24px rgba(60,35,10,0.38)',
     '--sh-edge': 'inset 0 -3px 0 rgba(0,0,0,0.08)',
     ...INK_SHADOWS,
+    ...SHEET_VARS,
   },
   dark: {
     '--cnv': '#181411',
@@ -87,6 +99,7 @@ export const MODES = {
     '--sh3': '0 2px 6px rgba(0,0,0,0.3), 0 40px 90px -24px rgba(0,0,0,0.7)',
     '--sh-edge': 'inset 0 -3px 0 rgba(0,0,0,0.08)',
     ...INK_SHADOWS,
+    ...SHEET_VARS,
   },
 } as const satisfies Record<ModeName, CssVars>;
 
@@ -336,13 +349,15 @@ export const RADII = {
 
 /**
  * Easings: springy (tiles tilting, the lift on hover, a switch's knob),
- * popovers and dialogs, sheets from below, and changes of the layout (the
- * sidebar's width, a tab indicator).
+ * popovers and dialogs, bars from below (the selection's bar), a bottom sheet
+ * on the phone gliding in and out (Roedy Webmail's), and changes of the layout
+ * (the sidebar's width, a tab indicator).
  */
 export const EASINGS = {
   '--ease-spring': 'cubic-bezier(0.3, 1.5, 0.5, 1)',
   '--ease-pop': 'cubic-bezier(0.2, 1.2, 0.3, 1)',
   '--ease-sheet': 'cubic-bezier(0.2, 1.1, 0.3, 1)',
+  '--ease-glide': 'cubic-bezier(0.32, 0.72, 0, 1)',
   '--ease-layout': 'cubic-bezier(0.3, 0.7, 0.2, 1)',
 } as const satisfies CssVars;
 

@@ -1,19 +1,22 @@
 <!--
   Confirmation of the settings (canvas "Settings › Account" and
   "Administration", `dlgVals()`): a modal alert dialog for what can't be
-  undone or signs devices out – on the phone a sheet from the bottom with its
-  grab handle. A red tile with the symbol, the question in the serif, what
-  happens, and Cancel beside the red action (phone: the action on top). What
-  is not dangerous (turning the banner on, a password link) asks in the accent
-  instead (`tone="accent"`): the tile in the accent's soft tone, the action
-  the primary button. Deleting asks to type a word first (`word`); the focus
-  starts in that field, otherwise on Cancel. While the action runs it shows
-  the spinner and `busyLabel` – "One moment …" unless the page names what
-  happens. Escape and the backdrop cancel; the focus returns to the button
-  that opened it (`focustrap`). Something in front of it that takes the focus
-  first (the hub's "No connection") keeps it; focusing the dialog itself
-  later puts the focus on its first target again. The page renders it through `ui.pageDialog`
-  (`bare`), above the header.
+  undone or signs devices out – on the phone Roedy Webmail's bottom sheet
+  (edge to edge, `--sheet-sh`) with its grab handle. A red tile with the
+  symbol, the question in the serif, what happens, and Cancel beside the red
+  action (phone: the action on top). What is not dangerous (turning the
+  banner on, a password link) asks in the accent instead (`tone="accent"`):
+  the tile in the accent's soft tone, the action the primary button. Deleting
+  asks to type a word first (`word`); the focus starts in that field,
+  otherwise on Cancel. While the action runs it shows the spinner and
+  `busyLabel` – "One moment …" unless the page names what happens. Escape,
+  the backdrop and Cancel cancel, except while the action runs: on the phone
+  the sheet glides down first (`closeSheet`), and dragged down it follows the
+  finger and closes past 30 % or when flicked (`dragSheet`). The focus
+  returns to the button that opened it (`focustrap`). Something in front of
+  it that takes the focus first (the hub's "No connection") keeps it;
+  focusing the dialog itself later puts the focus on its first target again.
+  The page renders it through `ui.pageDialog` (`bare`), above the header.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -22,6 +25,8 @@
   import { texts } from '../../i18n.ts';
   import type { IconName } from '../../icons.ts';
   import { typedWord, type SettingsDialogTone } from '../../settings-frame.ts';
+  import { ui } from '../../state/ui.svelte.ts';
+  import { closeSheet, dragSheet } from '../../swipe.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', working: 'One moment …' },
@@ -65,6 +70,7 @@
 
   let field = $state<HTMLInputElement | undefined>();
   let box = $state<HTMLElement | undefined>();
+  let scrim = $state<HTMLElement | undefined>();
   const ready = $derived(!word || typedWord(typed, word.word));
 
   /** Where the focus starts: the word's field, otherwise Cancel. */
@@ -82,11 +88,16 @@
     return () => clearTimeout(timer);
   });
 
+  /** Cancel, Escape and the backdrop: on the phone the sheet glides down first; not while the action runs. */
+  function dismiss() {
+    if (!busy) closeSheet(isMobile ? box : null, scrim, ui.motion, oncancel);
+  }
+
   function keydown(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      if (!busy) oncancel();
+      dismiss();
     } else if (event.key === 'Enter' && event.target === field && ready && !busy) {
       event.preventDefault();
       onconfirm();
@@ -95,7 +106,16 @@
 </script>
 
 <div class="layer" class:mob={isMobile} class:accent={tone === 'accent'}>
-  <button type="button" class="scrim" data-scrim tabindex="-1" aria-hidden="true" onclick={() => !busy && oncancel()}
+  <!-- A press keeps the focus in the dialog. -->
+  <button
+    bind:this={scrim}
+    type="button"
+    class="scrim"
+    data-scrim
+    tabindex="-1"
+    aria-hidden="true"
+    onmousedown={(event) => event.preventDefault()}
+    onclick={dismiss}
   ></button>
   <div
     bind:this={box}
@@ -110,8 +130,11 @@
     }}
     onkeydown={keydown}
     use:focustrap
+    {@attach dragSheet(() =>
+      isMobile && !busy ? { animations: ui.motion, scrim: scrim ?? null, close: oncancel } : null,
+    )}
   >
-    {#if isMobile}<span class="grab" aria-hidden="true"></span>{/if}
+    {#if isMobile}<span class="grip" aria-hidden="true"><span></span></span>{/if}
     <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
     <h2 id="st-dlg-t">{title}</h2>
     <p id="st-dlg-d">{text}</p>
@@ -142,7 +165,7 @@
             fontSize={15}
             {isMobile}
             disabled={busy}
-            onclick={oncancel}
+            onclick={dismiss}
           />
         </span>
       {/snippet}
@@ -204,20 +227,31 @@
     animation: suPop 320ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
+  /* More room under the buttons than at the sides. */
   .mob .dlg {
     max-width: none;
-    padding: 22px 20px calc(26px + var(--sab, 0px));
-    border-radius: 30px 30px 0 0;
-    animation: suSheet 340ms cubic-bezier(0.2, 1.1, 0.3, 1);
+    padding: 22px 20px calc(34px + var(--sab, 0px));
+    border-radius: 28px 28px 0 0;
+    box-shadow: var(--sheet-sh);
+    touch-action: pan-y;
+    animation: suSheet 500ms var(--ease-glide);
   }
 
-  .grab {
-    align-self: center;
-    width: 40px;
+  .grip {
+    align-self: stretch;
+    height: 24px;
+    margin: -14px -20px 8px;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .grip span {
+    width: 36px;
     height: 5px;
-    margin: -8px 0 14px;
     border-radius: 9999px;
-    background: var(--bdhi);
+    background: var(--grab);
   }
 
   .tile {

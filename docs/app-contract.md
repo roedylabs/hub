@@ -589,9 +589,10 @@ of new ones, "Mark all as read", a link to Account › Notifications
 "Today" and "Earlier" – each with the sending app's icon and name (the
 hub's own with the icon of their topic), title, text and time, unread ones
 marked. Opening a notification marks it as read and follows its link; its
-× removes it. Narrower than 640 px the panel is a sheet at the bottom of
-the window. Signed out, it offers `/login?next=<the current page>`; when the
-hub cannot be reached, a retry.
+× removes it. Narrower than 640 px the panel is a bottom sheet over a scrim:
+edge to edge, its top corners rounded, with a grab handle; the list scrolls
+between the title and the room at the bottom. Signed out, it offers
+`/login?next=<the current page>`; when the hub cannot be reached, a retry.
 
 - **Attributes,** all optional: `theme`, `lang` and `align` as for the app
   switcher.
@@ -614,9 +615,14 @@ hub cannot be reached, a retry.
   title; not a menu, since each row has two actions). Opening it moves
   focus into it; ↑/↓ move between the notifications; Escape closes it and
   puts focus back on the button; Tab out of it or a click outside closes
-  it. The button names the number of unread notifications ("Notifications,
-  3 unread"); one that arrives while the page is open is announced
-  politely.
+  it. As a sheet it follows the finger down and closes past 30 % of its
+  height or when flicked, springs back otherwise, and a list scrolled down
+  scrolls first; Escape and a tap on the scrim let it glide down (380 ms,
+  taking no taps or keys meanwhile) before it closes and the focus is back
+  on the button – at once with the system's reduced motion or when the page
+  sets `--dur: 0ms` (the tokens' "animations off"). The button names the
+  number of unread notifications ("Notifications, 3 unread"); one that
+  arrives while the page is open is announced politely.
 
 ## 6. Browser API of the hub
 

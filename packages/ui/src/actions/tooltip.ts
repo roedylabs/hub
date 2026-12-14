@@ -2,14 +2,15 @@
  * `use:tooltip`: tooltip after 520 ms above the element, at once while one was
  * just visible (450 ms "warm"); by keyboard on focus (`:focus-visible`), on
  * touch devices after a long press (480 ms, then visible for 1.5 s). Click,
- * scrolling and Escape hide it. The text comes as a parameter; without
- * text the element has no tooltip. It is shown by
- * `Tooltip.svelte` in the layout from `ui.tip`.
+ * scrolling, Escape and a gesture that starts (`onGestureStart`) hide it.
+ * The text comes as a parameter; without text the element has no tooltip.
+ * It is shown by `Tooltip.svelte` in the layout from `ui.tip`.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/actions/tooltip.ts`).
  */
 import type { Action } from 'svelte/action';
 import { ui } from '../state/ui.svelte.ts';
+import { onGestureStart } from '../swipe.ts';
 
 export type TooltipSide = 'top' | 'bottom' | 'left' | 'right';
 
@@ -362,6 +363,9 @@ export const tooltips = new Controller();
 export function hideTooltip(): void {
   tooltips.hide();
 }
+
+// A sheet or toast that starts to follow the pointer takes the tooltip away.
+onGestureStart(hideTooltip);
 
 export const tooltip: Action<HTMLElement, TooltipParam> = (node, param) => {
   tooltips.targets.set(node, parse(param));

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { violations } from '../../testing/axe.ts';
+import { pointer } from '../../testing/pointer.ts';
 import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
 import SettingsCard from './SettingsCard.svelte';
@@ -166,6 +167,79 @@ describe('SettingsDialog', () => {
     expect(cancel).toHaveAttribute('aria-disabled', 'true');
     await fireEvent.click(cancel);
     expect(oncancel).not.toHaveBeenCalled();
+  });
+
+  /** "Sign out other devices?" on the phone: a sheet. */
+  const signOut = (extra = {}) =>
+    render(SettingsDialog, {
+      icon: 'ti-logout',
+      title: 'Sign out other devices?',
+      text: 'Every other device is signed out.',
+      ok: 'Sign out',
+      onconfirm: vi.fn(),
+      oncancel: vi.fn(),
+      isMobile: true,
+      ...extra,
+    });
+
+  it('is a sheet with a grab handle on the phone that glides down before Cancel, Escape and the backdrop close it', async () => {
+    vi.useFakeTimers();
+    try {
+      const oncancel = vi.fn();
+      const onconfirm = vi.fn();
+      const view = signOut({ oncancel, onconfirm });
+      const sheet = view.getByRole('alertdialog');
+      expect(view.container.querySelector('.grip')).toHaveAttribute('aria-hidden', 'true');
+      const closes = [
+        () => fireEvent.click(view.getByRole('button', { name: 'Cancel' })),
+        () => fireEvent.keyDown(sheet, { key: 'Escape' }),
+        () => fireEvent.click(view.container.querySelector('.scrim')!),
+      ];
+      for (const [i, close] of closes.entries()) {
+        await close();
+        expect(sheet.style.translate).toBe('0px 48px');
+        // Gliding: the action takes no tap.
+        await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
+        expect(onconfirm).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(380);
+        expect(oncancel).toHaveBeenCalledTimes(i + 1);
+        // The test keeps it open: back in place.
+        vi.advanceTimersByTime(20);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('follows the finger on the phone and closes past 30 %, but neither while the action runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const oncancel = vi.fn();
+      const view = signOut({ oncancel, busy: true });
+      const sheet = view.getByRole('alertdialog');
+      Object.defineProperty(sheet, 'offsetHeight', { value: 300 });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 250);
+      expect(sheet.style.translate).toBe('');
+      pointer('pointerup', 100, 250);
+      await fireEvent.keyDown(sheet, { key: 'Escape' });
+      expect(oncancel).not.toHaveBeenCalled();
+
+      await view.rerender({ busy: false });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 250);
+      expect(sheet.style.translate).toBe('0px 140px');
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 250);
+      window.dispatchEvent(new MouseEvent('click'));
+      vi.advanceTimersByTime(300);
+      expect(oncancel).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(20);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const dialog = (extra = {}) =>
