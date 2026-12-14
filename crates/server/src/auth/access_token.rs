@@ -150,8 +150,6 @@ pub const REACH: &[(&str, &str)] = &[
     ("PUT", "/admin/audit/retention"),
     ("GET", "/admin/org"),
     ("PUT", "/admin/org"),
-    ("GET", "/admin/branding"),
-    ("PUT", "/admin/branding"),
     ("GET", "/admin/security"),
     ("PUT", "/admin/security"),
     ("GET", "/admin/banner"),

@@ -266,7 +266,8 @@ fn complete(conn: &Connection) -> anyhow::Result<Option<SystemMail>> {
 }
 
 /// Whether a complete sending account is stored, without a connection test
-/// (`system_mail_configured` in `auth/me` and `POST invites`).
+/// (`system_mail_configured` in `auth/me`, `public/config` and `POST
+/// invites`).
 pub fn is_configured(conn: &Connection) -> anyhow::Result<bool> {
     Ok(complete(conn)?.is_some())
 }

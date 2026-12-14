@@ -34,7 +34,7 @@ use crate::{
         users,
     },
     geoip,
-    logo::Format,
+    images::Format,
     mailer::format::{full_name, named_zone},
     settings,
 };

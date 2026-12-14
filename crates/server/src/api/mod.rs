@@ -12,7 +12,6 @@ pub mod auth;
 pub mod avatar;
 pub mod backups;
 pub mod banner;
-pub mod branding;
 pub mod data_export;
 pub mod directory;
 pub mod email;
@@ -78,7 +77,6 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(apps::routes())
         .merge(audit::routes())
         .merge(organization::routes())
-        .merge(branding::routes())
         .merge(security::routes())
         .merge(banner::routes())
         .merge(maintenance::routes())

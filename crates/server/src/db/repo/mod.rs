@@ -5,7 +5,6 @@ pub mod access_tokens;
 pub mod app_access;
 pub mod app_settings;
 pub mod apps;
-pub mod assets;
 pub mod audit_log;
 pub mod avatars;
 pub mod data_exports;

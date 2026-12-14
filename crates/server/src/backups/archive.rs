@@ -1,6 +1,5 @@
 //! Format of a backup: a `.tar.gz` with `manifest.json` and the snapshot
-//! of the database (`roedy.sqlite3`). The logo lives in the table `assets`
-//! and comes along with it; `secret.key` never goes in.
+//! of the database (`roedy.sqlite3`); `secret.key` never goes in.
 //!
 //! Only these two entries are read, and only into a file the caller names:
 //! no path from the archive ever reaches the file system. The layout is the

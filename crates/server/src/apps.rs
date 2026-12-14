@@ -6,7 +6,7 @@
 //! - The rules for what an administrator enters: [`check_slug`] (format and
 //!   reserved names) and [`internal_origin`] (scheme, host and port).
 //! - [`sanitize_icon`]: the manifest's SVG (and each entry's), checked and
-//!   rewritten like an uploaded branding logo (`logo::upload`), with a
+//!   rewritten by `images::check` like every uploaded image, with a
 //!   square `viewBox`; [`icon_url`] and [`shown_icon_url`] their versioned
 //!   addresses.
 //! - Pairing codes and app secrets ([`new_pairing_code`], [`new_secret`],
@@ -30,7 +30,7 @@ use url::Url;
 
 use crate::{
     db::repo::apps::{self as repo, AccessDefault, Health, Status},
-    logo::{Format, upload},
+    images::{self, Format},
     random,
 };
 
@@ -224,11 +224,11 @@ pub fn sanitize_icon(svg: &str) -> Result<String, &'static str> {
     // reads the document, and rewrites it without scripts, event handlers,
     // `foreignObject` and external references.
     let image =
-        upload::check(Format::Svg, svg.as_bytes().to_vec()).map_err(|rejected| match rejected {
-            upload::Rejected::TooLarge => "too_large",
-            upload::Rejected::SvgText => "svg_text",
-            upload::Rejected::Dimensions => "dimensions",
-            upload::Rejected::Unsupported | upload::Rejected::Unreadable => "unreadable",
+        images::check(Format::Svg, svg.as_bytes().to_vec()).map_err(|rejected| match rejected {
+            images::Rejected::TooLarge => "too_large",
+            images::Rejected::SvgText => "svg_text",
+            images::Rejected::Dimensions => "dimensions",
+            images::Rejected::Unsupported | images::Rejected::Unreadable => "unreadable",
         })?;
     // A raster image the check recognized by its content is no icon.
     if image.format != Format::Svg {
@@ -237,7 +237,7 @@ pub fn sanitize_icon(svg: &str) -> Result<String, &'static str> {
     if !has_square_view_box(svg) {
         return Err("not_square");
     }
-    let clean = String::from_utf8(image.data.to_vec()).map_err(|_| "unreadable")?;
+    let clean = String::from_utf8(image.data).map_err(|_| "unreadable")?;
     with_view_box(&clean)
 }
 
