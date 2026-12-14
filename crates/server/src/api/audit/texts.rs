@@ -228,7 +228,7 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         .warn(),
         "auth.logout" => plain("ti-logout"),
         "auth.password_change" | "auth.password_forgot" | "auth.password_reset" => plain("ti-key"),
-        "auth.email_change_request" | "auth.email_change_resend" => {
+        "auth.email_change_request" | "auth.email_change_link" | "auth.email_change_resend" => {
             with("ti-mail-forward", "email", &p.text("email")?)
         }
         "auth.email_change_confirm" => with("ti-mail-check", "email", &p.text("email")?),
@@ -483,7 +483,7 @@ mod tests {
 
     /// All action keys the hub writes, with their category. A new key
     /// belongs here and in both locale files.
-    const ACTIONS: [(&str, Category); 86] = {
+    const ACTIONS: [(&str, Category); 87] = {
         use Category::{Apps, Login, Settings, System, Users};
         [
             ("auth.login", Login),
@@ -494,6 +494,7 @@ mod tests {
             ("auth.password_forgot", Login),
             ("auth.password_reset", Login),
             ("auth.email_change_request", Login),
+            ("auth.email_change_link", Login),
             ("auth.email_change_resend", Login),
             ("auth.email_change_confirm", Login),
             ("auth.email_change_discard", Login),

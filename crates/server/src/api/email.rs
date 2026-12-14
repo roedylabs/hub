@@ -2,9 +2,16 @@
 //! address" page).
 //!
 //! - Request via `PATCH auth/me` with the new address, password and, with
-//!   multi-factor active, a code ([`request`], from `api::me`).
+//!   multi-factor active, a code ([`request`], from `api::me`). Without
+//!   system mail no link can go out: the hub keeps the new address as an
+//!   unconfirmed change without a link and without expiry ([`keep`]), in
+//!   place of an open change. The account's address stays the last
+//!   confirmed one – for signing in, "Forgot password", every mail and the
+//!   apps' `email` – until a link confirms the new one.
 //! - `POST auth/me/email/resend`: new link, the previous one becomes invalid;
 //!   if sending fails, everything stays as it was (`previous_link_valid`).
+//!   For a change kept without a link it sends the first one, once system
+//!   mail is set up – the only mail to the new address.
 //! - `DELETE auth/me/email`: "discard change".
 //! - `POST auth/email/check` and `POST auth/email/confirm` (public, also
 //!   without a session, token in the body): state of the link before the
@@ -23,7 +30,7 @@
 //! another per user (`locks::KeyedLocks`).
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/email.rs`) without the
-//! notifications in the app.
+//! notifications in the app, plus the change kept without a link.
 
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
@@ -72,8 +79,8 @@ use crate::{
     settings,
 };
 
-/// Sending links per user (request and resend, two mails each): five at
-/// once, then one every twelve minutes.
+/// New addresses and links per user (a request, kept or with its two mails,
+/// and every link sent again): five at once, then one every twelve minutes.
 const EMAIL_SEND: Policy = Policy::rate("auth.email.send", 5, Duration::from_secs(60 * 60));
 
 pub fn routes() -> Router<AppState> {
@@ -95,7 +102,8 @@ fn discarded() -> ApiError {
     ApiError::rejected(StatusCode::CONFLICT, "email_change_discarded")
 }
 
-/// Open change in `auth/me` and the responses.
+/// Open change in `auth/me` and the responses: the new address and when its
+/// link expires, `null` for a change kept without a link.
 pub fn open_json(open: &Open) -> Value {
     json!({ "email": open.new_email, "expires_at": open.expires_at })
 }
@@ -145,16 +153,26 @@ impl From<MailError> for Failed {
     }
 }
 
-/// A new link to `new_email`.
+/// Why a change becomes open (audit log, bell).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Occasion {
+    /// The new address itself, with its link or kept without one.
+    Request,
+    /// The first link for a change kept without one.
+    FirstLink,
+    /// A new link in place of the previous one.
+    Resend,
+}
+
+/// A new address `new_email`, with a link or kept without one.
 struct Request {
     user: AuthUser,
     new_email: String,
     origin: Origin,
     holder: Holder,
-    /// Request instead of resend (audit log).
-    first: bool,
+    occasion: Occasion,
     /// Display name from the same `PATCH auth/me`: it applies only with
-    /// the link, so that nothing is stored on failure.
+    /// the change, so that nothing is stored on failure.
     profile: Option<ProfileChange>,
 }
 
@@ -194,9 +212,18 @@ impl Request {
             _ => Err(discarded()),
         })
     }
+
+    /// The user with the display name of the same request applied, in the
+    /// transaction of the change.
+    fn profile_applied(&self, conn: &Connection) -> anyhow::Result<AuthUser> {
+        match &self.profile {
+            Some(change) => apply_profile(conn, &self.user, change, self.origin.ip),
+            None => Ok(self.user.clone()),
+        }
+    }
 }
 
-/// Result of a sent link.
+/// The change as it is open now, after its link went out or it was kept.
 struct Sent {
     open: Open,
     /// With the profile changes from [`Request::profile`].
@@ -294,67 +321,97 @@ async fn deliver_link(state: &AppState, delivery: &Delivery, req: Request) -> Re
         if let Err(stale) = req.holds(&tx)? {
             return rejected(tx, stale);
         }
-        let mut user = req.user.clone();
-        if let Some(change) = &req.profile {
-            user = apply_profile(&tx, &user, change, req.origin.ip)?;
-        }
+        let user = req.profile_applied(&tx)?;
         if !email_changes::release(&tx, &id)? {
             // Discarded in the meantime (e.g. "sign out all others" or a
             // password change in the same session): the link is not valid.
             return Ok(Err(discarded()));
         }
-        let action = if req.first {
-            "auth.email_change_request"
-        } else {
-            "auth.email_change_resend"
-        };
-        audit_log::insert(
-            &tx,
-            &Entry::new(Category::Login, action)
-                .actor(&user)
-                .target(&user.id)
-                .client(&req.origin.client())
-                .details(json!({ "email": req.new_email })),
-        )?;
-        if req.first {
-            let device = req.origin.device();
-            notices::bell(
-                &tx,
-                &user.id,
-                |lang| {
-                    let device = match &req.origin.place {
-                        Some(place) => tf(
-                            lang,
-                            "notification.device_in",
-                            &[
-                                ("device", &device.label(lang)),
-                                ("place", &place.name(lang)),
-                            ],
-                        ),
-                        None => device.label(lang),
-                    };
-                    (
-                        t(lang, "notification.security.email_change.title").to_owned(),
-                        tf(
-                            lang,
-                            "notification.security.email_change.text",
-                            &[("email", &req.new_email), ("device", &device)],
-                        ),
-                    )
-                },
-                "/settings/profile",
-            )?;
-        }
-        let open = email_changes::open(&tx, &user.id)?
-            .ok_or_else(|| anyhow::anyhow!("released link missing"))?;
+        let sent = record(&tx, &req, user)?;
         tx.commit()?;
-        Ok(Ok(Sent { open, user }))
+        Ok(Ok(sent))
     })
     .await?;
     if released.is_ok() {
         state.notifier.changed(&user_id);
     }
     Ok(released?)
+}
+
+/// Keeps the new address as an unconfirmed change without a link (no
+/// system mail): it replaces an open change and has no expiry; its link
+/// goes out once system mail is set up and Profile asks for it ([`resend`]).
+/// Until then the account keeps its address, and nothing goes to the new
+/// one.
+async fn keep(state: &AppState, req: Request) -> Result<Sent, ApiError> {
+    let user_id = req.user.id.clone();
+    let kept = db::call(&state.db, move |conn| {
+        let tx = conn.transaction()?;
+        if let Err(stale) = req.holds(&tx)? {
+            return Ok(Err(stale));
+        }
+        let user = req.profile_applied(&tx)?;
+        email_changes::keep(&tx, &user.id, &req.new_email)?;
+        let sent = record(&tx, &req, user)?;
+        tx.commit()?;
+        Ok(Ok(sent))
+    })
+    .await?;
+    if kept.is_ok() {
+        state.notifier.changed(&user_id);
+    }
+    kept
+}
+
+/// Records the change that just became open in its transaction – the audit
+/// entry and, for a new address, the notice at the bell (the only one
+/// without system mail) – and returns it.
+fn record(conn: &Connection, req: &Request, user: AuthUser) -> anyhow::Result<Sent> {
+    let action = match req.occasion {
+        Occasion::Request => "auth.email_change_request",
+        Occasion::FirstLink => "auth.email_change_link",
+        Occasion::Resend => "auth.email_change_resend",
+    };
+    audit_log::insert(
+        conn,
+        &Entry::new(Category::Login, action)
+            .actor(&user)
+            .target(&user.id)
+            .client(&req.origin.client())
+            .details(json!({ "email": req.new_email })),
+    )?;
+    if req.occasion == Occasion::Request {
+        let device = req.origin.device();
+        notices::bell(
+            conn,
+            &user.id,
+            |lang| {
+                let device = match &req.origin.place {
+                    Some(place) => tf(
+                        lang,
+                        "notification.device_in",
+                        &[
+                            ("device", &device.label(lang)),
+                            ("place", &place.name(lang)),
+                        ],
+                    ),
+                    None => device.label(lang),
+                };
+                (
+                    t(lang, "notification.security.email_change.title").to_owned(),
+                    tf(
+                        lang,
+                        "notification.security.email_change.text",
+                        &[("email", &req.new_email), ("device", &device)],
+                    ),
+                )
+            },
+            "/settings/profile",
+        )?;
+    }
+    let open = email_changes::open(conn, &user.id)?
+        .ok_or_else(|| anyhow::anyhow!("open change missing"))?;
+    Ok(Sent { open, user })
 }
 
 /// Check of password and code for [`request`].
@@ -366,11 +423,11 @@ pub(super) struct Credentials<'a> {
 }
 
 /// Requests `new_email` (`PATCH auth/me` with password) and applies
-/// `profile` along with it: without system mail `mail_failed` right away,
-/// without checking password and code (no used-up code, no attempt against
-/// the limit). Then password, code and the full "taken" check; a checked
-/// code is used up even on `mail_failed` (it is valid only once). Returns
-/// the open change and the user with the new profile.
+/// `profile` along with it: password, code and the full "taken" check, then
+/// the link – or, without system mail, the change kept without one
+/// ([`keep`]). A checked code is used up even on `mail_failed` (it is valid
+/// only once). Returns the open change (without a link: kept) and the user
+/// with the new profile.
 pub(super) async fn request(
     state: &AppState,
     user: &AuthUser,
@@ -379,7 +436,7 @@ pub(super) async fn request(
     profile: Option<ProfileChange>,
     origin: Origin,
 ) -> Result<(Open, AuthUser), ApiError> {
-    let delivery = delivery(state).await?;
+    let delivery = Delivery::prepare(state).await?.ok();
     let attempt = state
         .limiter
         .reserve(&EMAIL_SEND, Key::User(user.id.clone()))?;
@@ -402,8 +459,14 @@ pub(super) async fn request(
         new_email: new_email.to_owned(),
         origin,
         holder: Holder::Reauth { guard, with_code },
-        first: true,
+        occasion: Occasion::Request,
         profile,
+    };
+    let Some(delivery) = delivery else {
+        tracing::info!(user = %user.id, "email change kept without a link: no system mail");
+        let _lock = lock;
+        let kept = keep(state, req).await?;
+        return Ok((kept.open, kept.user));
     };
     match send_link(state, delivery, req, lock).await {
         Ok(sent) => Ok((sent.open, sent.user)),
@@ -432,7 +495,8 @@ async fn previous_link_valid(state: &AppState, id: String) -> Result<bool, ApiEr
 
 /// "Resend link": new link with a fresh 24 hours, both mails again
 /// (`security_email` names the validity). If sending fails, the previous
-/// link stays valid if it still is.
+/// link stays valid if it still is. For a change kept without a link it is
+/// the first one (without system mail `mail_failed`, the change stays).
 async fn resend(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -456,12 +520,17 @@ async fn resend(
         return Err(email_taken());
     }
     attempt.count();
+    let occasion = if open.has_link() {
+        Occasion::Resend
+    } else {
+        Occasion::FirstLink
+    };
     let req = Request {
         user,
         new_email: open.new_email,
         origin,
         holder: Holder::Session(open.id.clone()),
-        first: false,
+        occasion,
         profile: None,
     };
     match send_link(&state, delivery, req, lock).await {
@@ -679,7 +748,7 @@ mod tests {
                 lang: None,
             },
             holder: Holder::Session(change),
-            first: false,
+            occasion: Occasion::Resend,
             profile: None,
         };
         (conn, id, req)

@@ -4,12 +4,15 @@
 //!
 //! A link is first only reserved ([`reserve`]); it becomes valid once both
 //! mails are sent ([`release`]). Releasing deletes the user's other
-//! unconfirmed links – so only the last one sent is valid. The open change
-//! ([`open`]) stays even after the link expires, until it is confirmed,
-//! discarded or replaced (the UI shows "Confirmation pending" with "Resend
-//! link").
+//! unconfirmed changes – so only the last one sent is valid. Without system
+//! mail a change is kept without a link ([`keep`]): open at once, without
+//! expiry and in place of the user's other unconfirmed changes, until its
+//! link goes out once system mail is set up. The open change ([`open`])
+//! stays even after its link expires, until it is confirmed, discarded or
+//! replaced (the UI shows "Confirmation pending" with "Resend link").
 //!
-//! Taken over from Roedy Mail (`crates/server/src/db/repo/email_changes.rs`).
+//! Taken over from Roedy Mail (`crates/server/src/db/repo/email_changes.rs`),
+//! plus the changes kept without a link.
 
 use rusqlite::{Connection, OptionalExtension as _};
 
@@ -45,7 +48,7 @@ pub fn reserve(
     token_hash: &[u8; 32],
 ) -> anyhow::Result<String> {
     conn.execute(
-        "DELETE FROM email_changes WHERE user_id = ?1 AND sent_at IS NULL",
+        "DELETE FROM email_changes WHERE user_id = ?1 AND pending_since IS NULL",
         [user_id],
     )?;
     let id = db::new_id()?;
@@ -59,13 +62,13 @@ pub fn reserve(
     Ok(id)
 }
 
-/// Releases a reserved link after sending: older unconfirmed links of the
-/// user become invalid, the 24 hours count from now. `false` if the link has
-/// been discarded in the meantime.
+/// Releases a reserved link after sending: the user's other unconfirmed
+/// changes end (an older link, or a change kept without one), the 24 hours
+/// count from now. `false` if the link has been discarded in the meantime.
 pub fn release(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     let user_id: Option<String> = conn
         .query_row(
-            "SELECT user_id FROM email_changes WHERE id = ?1 AND sent_at IS NULL",
+            "SELECT user_id FROM email_changes WHERE id = ?1 AND pending_since IS NULL",
             [id],
             |row| row.get(0),
         )
@@ -79,7 +82,7 @@ pub fn release(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     )?;
     conn.execute(
         &format!(
-            "UPDATE email_changes SET sent_at = {NOW}, created_at = {NOW}, \
+            "UPDATE email_changes SET pending_since = {NOW}, created_at = {NOW}, \
              expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+{VALID_HOURS} hours') \
              WHERE id = ?1"
         ),
@@ -88,28 +91,54 @@ pub fn release(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
+/// Keeps `new_email` as the user's open change without a link (no system
+/// mail): without expiry, in place of the user's other unconfirmed changes.
+/// Returns its ID.
+pub fn keep(conn: &Connection, user_id: &str, new_email: &str) -> anyhow::Result<String> {
+    discard(conn, user_id)?;
+    let id = db::new_id()?;
+    conn.execute(
+        &format!(
+            "INSERT INTO email_changes (id, user_id, new_email, pending_since) \
+             VALUES (?1, ?2, ?3, {NOW})"
+        ),
+        (&id, user_id, new_email),
+    )?;
+    Ok(id)
+}
+
 /// Deletes a reserved link (one of the mails failed).
 pub fn cancel(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     conn.execute(
-        "DELETE FROM email_changes WHERE id = ?1 AND sent_at IS NULL",
+        "DELETE FROM email_changes WHERE id = ?1 AND pending_since IS NULL",
         [id],
     )?;
     Ok(())
 }
 
-/// A user's open change: the last sent, unconfirmed link.
+/// A user's open change: the last link sent, or the change kept without one,
+/// unconfirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Open {
     pub id: String,
     pub new_email: String,
-    pub expires_at: String,
+    /// When its link expires (also in the past); `None` for a change kept
+    /// without a link.
+    pub expires_at: Option<String>,
+}
+
+impl Open {
+    /// Whether a link went out for it.
+    pub fn has_link(&self) -> bool {
+        self.expires_at.is_some()
+    }
 }
 
 pub fn open(conn: &Connection, user_id: &str) -> rusqlite::Result<Option<Open>> {
     conn.query_row(
         "SELECT id, new_email, expires_at FROM email_changes \
-         WHERE user_id = ?1 AND sent_at IS NOT NULL AND confirmed_at IS NULL \
-         ORDER BY sent_at DESC LIMIT 1",
+         WHERE user_id = ?1 AND pending_since IS NOT NULL AND confirmed_at IS NULL \
+         ORDER BY pending_since DESC LIMIT 1",
         [user_id],
         |row| {
             Ok(Open {
@@ -122,9 +151,9 @@ pub fn open(conn: &Connection, user_id: &str) -> rusqlite::Result<Option<Open>> 
     .optional()
 }
 
-/// Discards all unconfirmed links of the user, reserved ones too: "Discard
-/// change", resetting or changing the password, "Sign out all others" and
-/// locking the user. Returns the count.
+/// Discards all unconfirmed changes of the user, reserved links and changes
+/// kept without a link too: "Discard change", resetting or changing the
+/// password, "Sign out all others" and locking the user. Returns the count.
 pub fn discard(conn: &Connection, user_id: &str) -> rusqlite::Result<usize> {
     conn.execute(
         "DELETE FROM email_changes WHERE user_id = ?1 AND confirmed_at IS NULL",
@@ -132,7 +161,7 @@ pub fn discard(conn: &Connection, user_id: &str) -> rusqlite::Result<usize> {
     )
 }
 
-/// Discards all unconfirmed links to `email` (ignoring case), of any user:
+/// Discards all unconfirmed changes to `email` (ignoring case), of any user:
 /// an invitation to the address ends them, also after it is revoked.
 /// Returns the count.
 pub fn discard_to(conn: &Connection, email: &str) -> rusqlite::Result<usize> {
@@ -150,7 +179,7 @@ pub enum State {
     /// Already confirmed (until the link expires).
     Confirmed,
     /// Expired, replaced, discarded, the account locked or the address taken
-    /// in the meantime.
+    /// in the meantime – or no link at all (a change kept without one).
     Invalid,
 }
 
@@ -183,8 +212,9 @@ fn find(
     let row = conn
         .query_row(
             &format!(
-                "SELECT c.id, c.user_id, c.new_email, c.sent_at IS NOT NULL, \
-                        c.confirmed_at IS NOT NULL, c.expires_at > {NOW}, u.status = 'active' \
+                "SELECT c.id, c.user_id, c.new_email, c.pending_since IS NOT NULL, \
+                        c.confirmed_at IS NOT NULL, \
+                        c.expires_at IS NOT NULL AND c.expires_at > {NOW}, u.status = 'active' \
                  FROM email_changes c JOIN users u ON u.id = c.user_id WHERE {filter}"
             ),
             [value],
@@ -206,14 +236,14 @@ fn find(
             },
         )
         .optional()?;
-    let Some((mut link, [sent, confirmed, unexpired, active])) = row else {
+    let Some((mut link, [pending, confirmed, unexpired, active])) = row else {
         return Ok(None);
     };
     link.state = if !unexpired {
         State::Invalid
     } else if confirmed {
         State::Confirmed
-    } else if sent && active && !taken(conn, &link.new_email, &link.user_id)? {
+    } else if pending && active && !taken(conn, &link.new_email, &link.user_id)? {
         State::Valid
     } else {
         State::Invalid
@@ -227,7 +257,8 @@ pub fn confirm(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     let n = conn.execute(
         &format!(
             "UPDATE email_changes SET confirmed_at = {NOW} \
-             WHERE id = ?1 AND sent_at IS NOT NULL AND confirmed_at IS NULL"
+             WHERE id = ?1 AND token_hash IS NOT NULL AND pending_since IS NOT NULL \
+               AND confirmed_at IS NULL"
         ),
         [id],
     )?;
@@ -236,14 +267,15 @@ pub fn confirm(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
 
 /// Cleans up (job `session_cleanup`): confirmed links after they expire
 /// (until then they show "Already confirmed") and reserved ones whose
-/// sending has not finished for an hour. Open changes stay until the person
-/// discards or replaces them.
+/// sending has not finished for an hour. Open changes, also those kept
+/// without a link, stay until the person discards or replaces them.
 pub fn delete_stale(conn: &Connection) -> rusqlite::Result<usize> {
     conn.execute(
         &format!(
             "DELETE FROM email_changes \
              WHERE (confirmed_at IS NOT NULL AND expires_at <= {NOW}) \
-                OR (sent_at IS NULL AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour'))"
+                OR (pending_since IS NULL \
+                    AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour'))"
         ),
         [],
     )
@@ -416,5 +448,68 @@ mod tests {
         reserve(&conn, &id, "new@example.com", &[2; 32]).unwrap();
         reserve(&conn, &id, "new@example.com", &[3; 32]).unwrap();
         assert_eq!(state(&conn, 2), None);
+    }
+
+    /// Without system mail: a change without a link, open at once and without
+    /// expiry, in place of the previous one – until its link is released or
+    /// a further change replaces it.
+    #[test]
+    fn changes_kept_without_a_link() {
+        let conn = conn();
+        let id = add(&conn, "max@example.com", Role::User);
+        let first = reserve(&conn, &id, "first@example.com", &[1; 32]).unwrap();
+        release(&conn, &first).unwrap();
+        let kept = keep(&conn, &id, "second@example.com").unwrap();
+        assert_eq!(state(&conn, 1), None);
+        let shown = open(&conn, &id).unwrap().unwrap();
+        assert_eq!(
+            shown,
+            Open {
+                id: kept.clone(),
+                new_email: "second@example.com".into(),
+                expires_at: None,
+            }
+        );
+        assert!(!shown.has_link());
+        // Nothing to confirm, and the cleanup leaves it.
+        assert_eq!(
+            lookup_id(&conn, &kept).unwrap().unwrap().state,
+            State::Invalid
+        );
+        assert!(!confirm(&conn, &kept).unwrap());
+        conn.execute(
+            "UPDATE email_changes SET created_at = '2000-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(delete_stale(&conn).unwrap(), 0);
+
+        // A link that does not go out leaves it as it was …
+        let failed = reserve(&conn, &id, "second@example.com", &[2; 32]).unwrap();
+        assert_eq!(open(&conn, &id).unwrap().unwrap().id, kept);
+        cancel(&conn, &failed).unwrap();
+        assert_eq!(open(&conn, &id).unwrap().unwrap().id, kept);
+        // … a released one takes its place …
+        let link = reserve(&conn, &id, "second@example.com", &[3; 32]).unwrap();
+        assert!(release(&conn, &link).unwrap());
+        let shown = open(&conn, &id).unwrap().unwrap();
+        assert_eq!((shown.id.as_str(), shown.has_link()), (link.as_str(), true));
+        assert_eq!(state(&conn, 3), Some(State::Valid));
+        assert_eq!(lookup_id(&conn, &kept).unwrap(), None);
+        // … and a further change replaces the link.
+        let again = keep(&conn, &id, "third@example.com").unwrap();
+        assert_eq!(state(&conn, 3), None);
+        assert_eq!(open(&conn, &id).unwrap().unwrap().id, again);
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM email_changes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+
+        // An invitation to the address ends it, as it ends a link.
+        assert_eq!(discard_to(&conn, "THIRD@example.com").unwrap(), 1);
+        assert_eq!(open(&conn, &id).unwrap(), None);
+        keep(&conn, &id, "fourth@example.com").unwrap();
+        assert_eq!(discard(&conn, &id).unwrap(), 1);
+        assert_eq!(open(&conn, &id).unwrap(), None);
     }
 }

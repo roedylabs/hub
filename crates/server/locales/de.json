@@ -21,6 +21,7 @@
   "audit.auth.avatar_remove": " hat das Profilbild entfernt",
   "audit.auth.email_change_confirm": " hat die E-Mail-Adresse {email} bestätigt",
   "audit.auth.email_change_discard": " hat die Änderung der E-Mail-Adresse verworfen",
+  "audit.auth.email_change_link": " hat den Bestätigungslink für {email} angefordert",
   "audit.auth.email_change_request": " möchte die E-Mail-Adresse in {email} ändern",
   "audit.auth.email_change_resend": " hat den Bestätigungslink für {email} erneut angefordert",
   "audit.auth.export_cancel": " hat die Anforderung einer Kopie der eigenen Daten abgebrochen",
