@@ -11,9 +11,9 @@
  * A button with a menu that is the same in every Roedy app and in the hub's
  * header (decided on 2026-12-09: Account and Administration are entries of
  * the hub, as Mail, Calendar and Contacts are entries of the webmail): first
- * the hub's entries – Hub (the hub's icon, to its home page), Account (its
- * logo on orchid, to its address `hub.account`) and, for administrators, Admin
- * (its logo on lavender; the logos since 2026-12-11, `APP_ICONS` of
+ * the hub's entries – Hub (its logo on apricot, to its home page), Account
+ * (its logo on orchid, to its address `hub.account`) and, for administrators,
+ * Admin (its logo on lavender; the logos since 2026-12-11, `APP_ICONS` of
  * `@roedy/tokens`), each by its short name, the same in every language –, a
  * line, then the apps the signed-in user can open (`GET /api/v1/apps`), of an
  * app with entries its entries in its place. The entry that is open is
@@ -47,8 +47,6 @@ import { CSS } from './styles.ts';
 export const TAG = 'roedy-app-switcher';
 export const APPS_URL = '/api/v1/apps';
 export const SESSION_URL = '/api/v1/session';
-/** The hub's icon, drawn from its branding with round corners: Hub's tile. */
-export const HUB_ICON_URL = '/branding/app-icon-192.png';
 /** Data older than this is fetched again when the menu opens. */
 export const STALE_MS = 30_000;
 /** Distance of the menu from the button and from the edge of the window, in px. */
@@ -503,7 +501,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     grid.setAttribute('role', 'none');
     const open = currentHubEntry(links, doc.location.pathname);
     grid.append(
-      this.#item('home', t.hub, links.home, open === 'home', this.#hubTile()).item,
+      this.#item('home', t.hub, links.home, open === 'home', this.#logoTile('hub')).item,
       this.#item('account', t.account, links.account, open === 'account', this.#logoTile('account')).item,
     );
     if (links.admin) {
@@ -593,21 +591,6 @@ export class RoedyAppSwitcher extends HTMLElement {
       svg.append(path);
     }
     tile.append(svg);
-    return tile;
-  }
-
-  /** Hub's tile: the hub's icon (tilted as its logo, `--logo-tilt`, while it is the open entry); the house without it. */
-  #hubTile(): HTMLElement {
-    const tile = this.#imageTile(HUB_ICON_URL);
-    tile.classList.add('hub');
-    tile.querySelector('img')?.addEventListener(
-      'error',
-      () => {
-        tile.className = 'tile glyph';
-        tile.replaceChildren(icon(this.ownerDocument, 'home'));
-      },
-      { once: true },
-    );
     return tile;
   }
 

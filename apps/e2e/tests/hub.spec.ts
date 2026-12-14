@@ -1,8 +1,9 @@
 // The hub and the example app end to end, over HTTPS as deployed: plain HTTP
-// redirects with HSTS → setup with the mandatory authenticator app → sign-in
-// with password and code → pairing the example app from Administration › Apps
-// → its tile on the home page opens it through the gateway with the identity
-// → SSE and WebSocket through the browser → an invitation that leaves the
+// redirects with HSTS → the hub's icons and manifest → setup with the
+// mandatory authenticator app → sign-in with password and code → pairing the
+// example app from Administration › Apps → its tile on the home page opens it
+// through the gateway with the identity → SSE and WebSocket through the
+// browser → an invitation that leaves the
 // authenticator app for later, a user without access gets the 403 page → the
 // administrator requires multi-factor of everyone, that account without an app
 // sets one up at sign-in → switching the example off (503 page) and on
@@ -86,6 +87,32 @@ test('plain HTTP redirects to HTTPS, which sends HSTS', async ({ browser, reques
   const response = await page.goto(`${env.httpUrl}/`);
   expect(response?.url()).toMatch(new RegExp(`^${env.url}/`));
   expect(response?.request().redirectedFrom()?.url()).toBe(`${env.httpUrl}/`);
+});
+
+test('the icons and the manifest the page links to come with the web app', async ({ browser, request }) => {
+  const page = await newPage(await newContext(browser, { view: 'desktop', theme: 'light' }));
+  await page.goto(`${env.url}/`);
+  // As absolute URLs: SvelteKit's router turns the icons' addresses into absolute ones anyway.
+  const linked = await page
+    .locator('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]')
+    .evaluateAll((links) => links.map((link) => (link as HTMLLinkElement).href));
+  expect(linked.map((url) => new URL(url).pathname)).toEqual([
+    '/_hub/app-icon-192.png',
+    '/_hub/favicon.svg',
+    '/_hub/manifest.webmanifest',
+    '/_hub/apple-touch-icon.png',
+  ]);
+  const manifest = await request.get(`${env.url}/_hub/manifest.webmanifest`);
+  const { name, icons } = (await manifest.json()) as { name: string; icons: { src: string }[] };
+  expect(name).toBe('Roedy Hub');
+
+  // Fixed addresses without a version: the browser asks again whether they changed.
+  for (const url of new Set([...linked, ...icons.map((icon) => new URL(icon.src, env.url).href)])) {
+    const file = await request.get(url);
+    expect(file.status(), url).toBe(200);
+    expect(file.headers()['content-type'], url).toMatch(/^(image\/png|image\/svg\+xml|application\/manifest\+json)$/);
+    expect(file.headers()['cache-control'], url).toBe('no-cache');
+  }
 });
 
 test('setup with the mandatory authenticator app', async ({ browser }) => {
@@ -323,18 +350,21 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   const example = menu.getByRole('menuitem', { name: 'Example' });
   await expect(example).toHaveAttribute('aria-current', 'page');
   await expect(example).toHaveAttribute('href', '/example/');
-  // The example's icon and the hub's own from the hub, allowed by `img-src 'self'`.
-  for (const item of [example, hub]) {
-    await expect
-      .poll(() => item.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
-      .toBe(true);
-  }
+  // The example's icon from the hub, allowed by `img-src 'self'`.
+  await expect
+    .poll(() => example.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+    .toBe(true);
 
   // Styled by its constructed style sheet (no `style-src` on the page), in the system's dark mode.
   const pop = page.locator('roedy-app-switcher .pop');
   await expect(pop).toHaveCSS('border-radius', '28px');
   await expect(pop).toHaveCSS('background-color', 'rgb(50, 43, 37)');
-  // Account's and Admin's logos: the mark on the plate in its colour – orchid, lavender –, the same for everyone.
+  // The hub's, Account's and Admin's logos, drawn in the page: the mark on the plate in its colour – apricot, orchid,
+  // lavender –, the same for everyone.
+  const hubLogo = pop.locator('.tile.logo.hub');
+  await expect(hubLogo).toHaveCSS('background-color', 'rgb(245, 160, 110)');
+  await expect(hubLogo.locator('svg path')).toHaveCount(4);
+  await expect(hub.locator('img')).toHaveCount(0);
   const accountLogo = pop.locator('.tile.logo.account');
   await expect(accountLogo).toHaveCSS('background-color', 'rgb(218, 152, 217)');
   await expect(accountLogo.locator('svg path')).toHaveCount(5);

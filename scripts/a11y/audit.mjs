@@ -962,7 +962,7 @@ async function route(page, opts) {
   // Branding files of the server: none in the audit. Matched on the path's start only: a module Vite serves under
   // `/src/` must still load.
   await page.route(
-    (url) => /^\/(branding\/|manifest\.webmanifest$)/.test(url.pathname),
+    (url) => url.pathname.startsWith('/branding/'),
     (req) => req.fulfill({ status: 404, body: '' }),
   );
 }

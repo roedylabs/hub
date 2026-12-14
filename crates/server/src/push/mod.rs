@@ -15,7 +15,7 @@
 //! `api::push` refuses IP addresses in non-public networks when subscribing.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/push/mod.rs`) with the
-//! hub's branding icon and the client and key in [`Push`].
+//! hub's icon and the client and key in [`Push`].
 
 pub mod ece;
 pub mod vapid;
@@ -34,10 +34,7 @@ use url::Url;
 
 pub use vapid::Vapid;
 
-use crate::{
-    app::AppState, db, db::repo::push_subscriptions::Subscription, outbound,
-    web::branding::SMALL_ICON_PATH,
-};
+use crate::{app::AppState, db, db::repo::push_subscriptions::Subscription, outbound};
 
 /// The client for the push services and the VAPID key, loaded on first use.
 pub struct Push {
@@ -104,6 +101,10 @@ pub struct Data {
 
 /// Target without a link: the hub's home page with the bell.
 pub const START_PATH: &str = "/";
+
+/// The hub's icon on the messages: a file of the web app
+/// (`apps/web/static/_hub/`), revalidated like its other files.
+pub const ICON_PATH: &str = "/_hub/app-icon-192.png";
 
 impl Message {
     /// JSON of the message; if it is too long for one record, the text is
@@ -181,15 +182,13 @@ impl Outcome {
 }
 
 /// Sender: HTTP client with SSRF guard (the endpoints come from the browser),
-/// VAPID key, contact for `sub` and icon of the messages. Cheap to clone.
+/// VAPID key and contact for `sub`. Cheap to clone.
 #[derive(Clone)]
 pub struct Sender {
     http: reqwest::Client,
     vapid: Arc<Vapid>,
     /// Public address of the instance as contact (`sub`).
     subject: Arc<str>,
-    /// `/branding/app-icon-192.png?v=…`, once the logos are drawn.
-    pub icon: Option<String>,
 }
 
 impl Sender {
@@ -199,12 +198,6 @@ impl Sender {
             http: state.push.http.clone(),
             vapid: state.vapid().await?,
             subject: state.public_url.origin().ascii_serialization().into(),
-            // With a version like the mail logo, so that the device does not
-            // show the old one after a change.
-            icon: state
-                .brand()
-                .logos
-                .map(|logos| format!("{SMALL_ICON_PATH}?v={}", logos.small.version)),
         })
     }
 
@@ -319,7 +312,7 @@ mod tests {
         Message {
             title: "New sign-in".into(),
             body,
-            icon: Some("/branding/app-icon-192.png".into()),
+            icon: Some(ICON_PATH.into()),
             tag: "01J".into(),
             data: Data {
                 url: "/settings/security".into(),
@@ -336,7 +329,7 @@ mod tests {
             serde_json::json!({
                 "title": "New sign-in",
                 "body": "Firefox on Linux",
-                "icon": "/branding/app-icon-192.png",
+                "icon": "/_hub/app-icon-192.png",
                 "tag": "01J",
                 "data": { "url": "/settings/security" },
             })
@@ -348,6 +341,15 @@ mod tests {
                 .unwrap()
                 .contains("icon")
         );
+    }
+
+    #[test]
+    fn icon_is_a_file_of_the_web_app() {
+        // The web app serves its `static/` folder at the root of the origin.
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/web/static")
+            .join(ICON_PATH.trim_start_matches('/'));
+        assert!(file.is_file(), "{}", file.display());
     }
 
     #[test]
@@ -397,7 +399,6 @@ mod tests {
             http: outbound::public_client().unwrap(),
             vapid: Arc::new(Vapid::generate().unwrap().0),
             subject: "https://hub.example.com".into(),
-            icon: None,
         };
         let buffer = Buffer::default();
         let writer = buffer.clone();

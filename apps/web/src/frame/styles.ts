@@ -104,8 +104,6 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 .tile{width:44px;height:44px;flex-shrink:0;border-radius:15px;display:grid;place-items:center;background:var(--_surface);box-shadow:var(--_sh1)}
 .tile img{display:block;width:66%;height:66%}
 .offline .tile img{opacity:.5}
-.tile.hub{overflow:hidden;background:none}
-.tile.hub img{width:100%;height:100%}
 .tile.glyph{font-size:22px;color:var(--_fg)}
 .hub-entries [aria-current="page"] .tile{transform:rotate(-4deg)}
 .hub-entries [aria-current="page"] .tile.hub{transform:rotate(calc(var(--_tilt) * -4deg))}

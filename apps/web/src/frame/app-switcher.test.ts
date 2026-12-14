@@ -5,7 +5,6 @@ import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import {
   APPS_URL,
-  HUB_ICON_URL,
   RoedyAppSwitcher,
   SESSION_URL,
   STALE_MS,
@@ -258,7 +257,9 @@ describe('frame', () => {
   });
 
   it('draws the entries’ logos on their plates, tilts only the hub’s open entry', () => {
-    // Account on orchid, Admin on lavender, the page's colours where it sets them; the same in light and dark.
+    // Hub on apricot, Account on orchid, Admin on lavender, the page's colours where it sets them; the same in light
+    // and dark.
+    expect(CSS).toContain('.logo.hub{--_plate:var(--apricot,#f5a06e);--_plateink:var(--apricot-ink,#3a1b06)}');
     expect(CSS).toContain('.logo.account{--_plate:var(--orchid,#da98d9);--_plateink:var(--orchid-ink,#3d103e)}');
     expect(CSS).toContain('.logo.admin{--_plate:var(--lavender,#b0a2f2);--_plateink:var(--lavender-ink,#21134d)}');
     expect(CSS).toContain('.tile.logo{overflow:hidden;background:var(--_plate);color:var(--_plateink);');
@@ -266,7 +267,6 @@ describe('frame', () => {
     expect(CSS).toContain('.logo .back{fill:currentColor;opacity:.55}');
     expect(CSS).toContain('.logo .front{fill:currentColor;stroke:var(--_plate);');
     // No tile is tilted by itself: only the one of the hub's entry that is open, Hub's as the logo allows.
-    expect(CSS).toContain('.tile.hub{overflow:hidden;background:none}');
     expect(CSS).toContain('.hub-entries [aria-current="page"] .tile{transform:rotate(-4deg)}');
     expect(CSS).toContain('.hub-entries [aria-current="page"] .tile.hub{transform:rotate(calc(var(--_tilt) * -4deg))}');
     expect(CSS.match(/transform:rotate/g)).toHaveLength(2);
@@ -346,9 +346,14 @@ describe('<roedy-app-switcher>', () => {
     // The hub's entries by their short names, not by the organization's.
     expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin', 'Mail', 'Contacts']);
     const [home, account, admin, mail, contacts] = items(element);
-    // Hub with the hub's icon, Account and Admin with their logos: the mark's shapes, each with its layer.
+    // Hub, Account and Admin with their logos: the mark's shapes, each with its layer.
     expect(home).toHaveAccessibleName('Hub');
-    expect(home?.querySelector('.tile.hub img')).toHaveAttribute('src', HUB_ICON_URL);
+    const hubLogo = home!.querySelector('.tile')!;
+    expect(hubLogo.className).toBe('tile logo hub');
+    expect([...hubLogo.querySelectorAll('path')].map((path) => path.getAttribute('class'))).toEqual(
+      APP_ICONS.hub.mark.map((shape) => shape.layer),
+    );
+    expect(hubLogo.querySelector('img')).toBeNull();
     expect(account).toHaveAccessibleName('Account');
     const accountLogo = account!.querySelector('.tile')!;
     expect(accountLogo.className).toBe('tile logo account');
@@ -398,7 +403,7 @@ describe('<roedy-app-switcher>', () => {
     expect(items(element).every((item) => item.tabIndex === -1)).toBe(true);
   });
 
-  it('marks the hub’s entry of the page, whoever is signed in, and falls back where the hub’s icon fails', async () => {
+  it('marks the hub’s entry of the page, whoever is signed in', async () => {
     const photo = '/api/v1/users/01J/avatar?v=2';
     mockHub({
       apps: { status: 200, body: APPS },
@@ -413,10 +418,9 @@ describe('<roedy-app-switcher>', () => {
     // The user's picture is the avatar's, not Account's tile.
     expect(account!.querySelector('.tile')).toHaveClass('logo', 'account');
     expect(account!.querySelector('img')).toBeNull();
-    // The hub's icon gives way to the house where it does not load.
-    home!.querySelector('img')!.dispatchEvent(new Event('error'));
-    expect(home!.querySelector('.tile')).toHaveClass('glyph');
-    expect(home!.querySelector('.tile svg')).not.toBeNull();
+    // Hub's tile is its logo, drawn in the page: nothing to load, nothing to fall back from.
+    expect(home!.querySelector('.tile')).toHaveClass('logo', 'hub');
+    expect(home!.querySelector('img')).toBeNull();
   });
 
   it('shows Hub and Account with the default links without a session', async () => {
