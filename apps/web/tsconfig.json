@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["$app/types", "node"]
   },
-  "include": ["src", "*.ts"],
+  "include": ["src", "scripts", "*.ts"],
   "exclude": ["src/service-worker"]
 }

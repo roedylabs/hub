@@ -29,7 +29,6 @@ export default defineConfig({
     proxy: {
       '/api': backend,
       '/branding': backend,
-      '/manifest.webmanifest': backend,
       '/healthz': backend,
       '/readyz': backend,
     },
@@ -42,7 +41,7 @@ export default defineConfig({
         test: {
           name: 'web',
           environment: 'jsdom',
-          include: ['src/**/*.test.ts'],
+          include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
           setupFiles: ['./vitest-setup.ts'],
           // The device's time zone is the hub's default: an automatic zone then reports no change (`prefs.load()`).
           env: { TZ: 'Europe/Berlin' },

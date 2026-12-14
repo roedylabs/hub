@@ -12,9 +12,14 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="color-scheme" content="dark light" />
-    <link rel="icon" href="/branding/app-icon-192.png" type="image/png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/branding/apple-touch-icon.png" />
+    <!--
+      The hub's icons and manifest (static/_hub, drawn by scripts/hub-icons.ts): the favicon as SVG, sharp at every
+      size, and before it a PNG for browsers that take no SVG favicon.
+    -->
+    <link rel="icon" href="/_hub/app-icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="icon" href="/_hub/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/_hub/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/_hub/apple-touch-icon.png" />
     %sveltekit.head%
   </head>
   <body>

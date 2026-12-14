@@ -938,8 +938,8 @@ fn svg_data_url(svg: &str) -> String {
 }
 
 /// Branding: logo, plate and colours, the logo as data URL validated and
-/// sanitized, `public/config`, mail logo, manifest and mails from the same
-/// source, from the database after a restart.
+/// sanitized, `public/config`, mail logo and mails from the same source, from
+/// the database after a restart.
 #[tokio::test]
 async fn branding_is_checked_saved_drawn_and_public() {
     let t = team().await;
@@ -952,7 +952,6 @@ async fn branding_is_checked_saved_drawn_and_public() {
     let get = t.admin(Method::GET, "/admin/branding", None).await;
     assert_eq!(get.json(), brand0, "{}", get.body);
     let (_, _, standard_logo) = t.env.file("/branding/mail-logo.png").await;
-    let standard_logos = t.env.state.brand().logos.clone().unwrap();
 
     // Validated per field; unknown fields are 400.
     let invalid = put(json!({ "letter": "abc", "color": "Grass", "icon": "ti-mail" })).await;
@@ -1039,33 +1038,8 @@ async fn branding_is_checked_saved_drawn_and_public() {
     assert_ne!(logo, standard_logo);
     assert_eq!(logo, t.env.state.brand().mail_logo().unwrap().bytes);
 
-    // Web manifest: name, colours and new icons with version.
-    let (status, _, manifest) = t.env.file("/manifest.webmanifest").await;
-    assert_eq!(status, StatusCode::OK);
-    let manifest: Value = serde_json::from_slice(&manifest).unwrap();
-    assert_eq!(manifest["name"], "Roedy Hub");
-    assert_eq!(manifest["background_color"], "#2b221c");
-    let brand = t.env.state.brand();
-    let logos = brand.logos.as_ref().unwrap();
-    assert_eq!(
-        manifest["icons"][1]["src"],
-        format!("/branding/app-icon.png?v={}", logos.icon.version)
-    );
-    assert_ne!(logos.icon, standard_logos.icon);
-    for (path, png) in [
-        ("/branding/app-icon.png", &logos.icon),
-        ("/branding/app-icon-192.png", &logos.small),
-        ("/branding/app-icon-maskable.png", &logos.maskable),
-        ("/branding/apple-touch-icon.png", &logos.touch),
-    ] {
-        let (status, _, bytes) = t.env.file(path).await;
-        assert_eq!(
-            (status, bytes.as_slice()),
-            (StatusCode::OK, png.bytes.as_ref()),
-            "{path}"
-        );
-    }
     // The mails take the plate, the accent and the logo with its version.
+    let brand = t.env.state.brand();
     assert_eq!(brand.accent.base, "#94c48d");
 
     // Previous URL: the logo stays; without a change no entry.

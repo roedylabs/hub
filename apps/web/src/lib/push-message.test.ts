@@ -34,14 +34,14 @@ describe('parsePush', () => {
     const raw = JSON.stringify({
       title: 'Invitation: Team meeting',
       body: 'Alex Example invites you to Thursday, 10:00.',
-      icon: '/branding/app-icon-192.png?v=1',
+      icon: '/_hub/app-icon-192.png',
       tag: '01JDX9',
       data: { url: '/calendar/events/1' },
     });
     expect(parsePush(raw, 'hub.example.test')).toEqual({
       title: 'Invitation: Team meeting',
       body: 'Alex Example invites you to Thursday, 10:00.',
-      icon: '/branding/app-icon-192.png?v=1',
+      icon: '/_hub/app-icon-192.png',
       tag: '01JDX9',
       url: '/calendar/events/1',
     });

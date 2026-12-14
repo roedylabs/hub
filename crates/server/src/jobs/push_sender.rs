@@ -37,7 +37,7 @@ use crate::{
         },
     },
     notifications::{HubTopic, schedule::Schedule},
-    push::{self, Data, Message, Outcome, START_PATH, Sender, TTL, Urgency},
+    push::{self, Data, ICON_PATH, Message, Outcome, START_PATH, Sender, TTL, Urgency},
     settings::{self, Language},
 };
 
@@ -196,7 +196,7 @@ impl Run<'_> {
         Message {
             title: text_in(Some(&pending.title), lang),
             body: text_in(pending.body.as_deref(), lang),
-            icon: self.sender.icon.clone(),
+            icon: Some(ICON_PATH.to_owned()),
             tag: pending.notification_id.clone(),
             data: Data {
                 url: pending

@@ -70,15 +70,7 @@ use crate::{
     signing::{self, KeyStore},
     tls::{self, Tls},
     updates::Updates,
-    web::{
-        app_icons,
-        branding::{
-            self, APP_ICON_PATH, MANIFEST_PATH, MASKABLE_ICON_PATH, SMALL_ICON_PATH,
-            TOUCH_ICON_PATH,
-        },
-        frame, security_headers,
-        static_files::WebAssets,
-    },
+    web::{app_icons, branding, frame, security_headers, static_files::WebAssets},
 };
 
 /// Grace period for running requests after SIGTERM; Docker kills after 10 s.
@@ -310,15 +302,10 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/readyz", get(health::readyz))
-        // Branding files for mails, the sign-in page and installed apps
-        // (`web::branding`), without sign-in.
+        // Branding files for mails and the sign-in page (`web::branding`),
+        // without sign-in. The hub's icons and manifest are the web app's.
         .route(MAIL_LOGO_PATH, get(branding::mail_logo))
         .route(&format!("{IMAGE_PATH}/{{file}}"), get(branding::image))
-        .route(MANIFEST_PATH, get(branding::manifest))
-        .route(SMALL_ICON_PATH, get(branding::small_icon))
-        .route(APP_ICON_PATH, get(branding::app_icon))
-        .route(MASKABLE_ICON_PATH, get(branding::maskable_icon))
-        .route(TOUCH_ICON_PATH, get(branding::touch_icon))
         // The apps' icons: public and cacheable images under the API's
         // path, without its middleware (`web::app_icons`).
         .route(app_icons::ICON_PATH, get(app_icons::icon))
@@ -692,6 +679,8 @@ pub(crate) mod tests {
         std::fs::write(root.join("index.html"), INDEX_HTML).unwrap();
         std::fs::write(root.join("_hub/immutable/entry/start.js"), "start();").unwrap();
         std::fs::write(root.join("_hub/version.json"), r#"{"version":"1"}"#).unwrap();
+        std::fs::write(root.join("_hub/manifest.webmanifest"), r#"{"id":"/"}"#).unwrap();
+        std::fs::write(root.join("_hub/app-icon-192.png"), "PNG").unwrap();
         std::fs::write(root.join("robots.txt"), "User-agent: *").unwrap();
         (WebAssets::new(Some(root)).unwrap(), tmp)
     }
@@ -929,10 +918,19 @@ pub(crate) mod tests {
         );
         assert!(reply.header("etag").is_some());
 
-        for path in ["/_hub/version.json", "/robots.txt"] {
+        // Without a hash in the name, revalidated: among them the hub's icons
+        // and web manifest.
+        for (path, content_type) in [
+            ("/_hub/version.json", "application/json"),
+            ("/_hub/manifest.webmanifest", "application/manifest+json"),
+            ("/_hub/app-icon-192.png", "image/png"),
+            ("/robots.txt", "text/plain; charset=utf-8"),
+        ] {
             let reply = get(&app, path).await;
             assert_eq!(reply.status, StatusCode::OK, "{path}");
+            assert_eq!(reply.header("content-type"), Some(content_type), "{path}");
             assert_eq!(reply.header("cache-control"), Some("no-cache"), "{path}");
+            assert!(reply.header("etag").is_some(), "{path}");
         }
 
         // A missing asset is 404, never the SPA.
