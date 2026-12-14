@@ -535,8 +535,8 @@ owner sees no copy and can ask again), and a file without its copy is deleted, a
 ## Backup and restore
 
 The hub backs up its own database under Administration › Maintenance › Backups: users and their settings and factors,
-invitations, apps and access, organization, banner, notifications and the audit log
-– everything in `roedy.sqlite3`. Never the instance key: a backup only restores with the same key, and whoever holds
+invitations, apps and access, banner, notifications and the audit log – everything in
+`roedy.sqlite3`. Never the instance key: a backup only restores with the same key, and whoever holds
 a backup cannot read the secrets in it ([Instance key](#instance-key)). Nor the GeoIP database: with
 `ROEDY_GEOIP=country` or `city` the hub downloads it again, but an own file (`ROEDY_GEOIP_DB`) you back up or
 provide again yourself before the restored hub starts – without it the start stops

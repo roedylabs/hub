@@ -15,18 +15,18 @@ import { linkHref } from '#lib/links.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
 
-/** The organization's addresses the pages use (`instance::Org`); `null` means "not specified". */
+/** The organization's addresses the pages use; `null` or missing means "not specified". */
 export interface Org {
-  email: string | null;
-  privacy: string | null;
+  email?: string | null;
+  privacy?: string | null;
 }
 
 /**
- * The public configuration as far as the pages use it. The server also sends a name, which the pages leave aside:
- * their brand is always the hub's, its logo and "Roedy Hub".
+ * The public configuration as far as the pages use it. Their brand is always the hub's, its logo and "Roedy Hub".
  */
 export interface PublicConfig {
-  org: Org;
+  /** The server no longer sends it: then there is no support address and no privacy policy. */
+  org?: Org;
   setup_required: boolean;
   /** Maintenance mode; `null` (or missing) while it is off. */
   maintenance?: MaintenanceInfo | null;
@@ -79,9 +79,9 @@ export class Session {
     return m.app_name();
   }
   /** The organization's support address: "Contact support" on the error pages, whom a suspended account contacts. */
-  support = $derived(this.config?.org.email || null);
+  support = $derived(this.config?.org?.email || null);
   /** The organization's privacy policy (checked address) on Settings › Profile. */
-  privacy = $derived(this.config?.org.privacy ? linkHref(this.config.org.privacy) : null);
+  privacy = $derived(this.config?.org?.privacy ? linkHref(this.config.org.privacy) : null);
   authed = $derived(this.user !== null);
   isAdmin = $derived(this.user?.role === 'admin');
   setupRequired = $derived(this.config?.setup_required ?? false);

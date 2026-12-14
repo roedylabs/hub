@@ -27,9 +27,9 @@ use crate::{
     settings::Language,
 };
 
-/// The hub's name wherever the organisation gives it no other one
-/// ([`crate::instance::Org::hub_name`]): in the mails, on push messages and
-/// as the issuer in authenticator apps.
+/// The hub's name, the same for everyone: in the mails, on push messages and
+/// notifications of its own, as the issuer in authenticator apps and as the
+/// passkeys' relying party.
 pub const APP_NAME: &str = "Roedy Hub";
 
 /// Light or dark; the administration preview picks it with
@@ -82,9 +82,9 @@ const INK: &str = "#3a1b06";
 /// absolute address.
 const LOGO_PATH: &str = "/_hub/mail-logo.png";
 
-/// The hub's name beside the logo and the organisation's details in the
-/// footer (`AppState::brand`). The default: "Roedy Hub" and no organisation
-/// details (then the hub's name is in the footer).
+/// The hub's name beside the logo and the details in the footer. The hub
+/// sends the default: "Roedy Hub" and no details (then the hub's name is in
+/// the footer).
 #[derive(Debug, Clone)]
 pub struct Brand {
     pub app: String,
@@ -179,8 +179,8 @@ impl<'a> Frame<'a> {
             // Without a version: the file changes only with the hub's logo.
             logo: ctx.link(LOGO_PATH),
             org: some(&brand.org).unwrap_or(&brand.app),
-            // The organisation is already checked on save; here only so
-            // that no other scheme ever ends up as a link in a mail.
+            // Only addresses and `http(s)` links: no other scheme ever ends
+            // up as a link in a mail.
             support: some(&brand.support).filter(|support| is_address(support)),
             imprint: some(&brand.imprint).filter(|url| is_link(url)),
             privacy: some(&brand.privacy).filter(|url| is_link(url)),
@@ -196,8 +196,8 @@ impl<'a> Frame<'a> {
 
 /// A link for mails and the web app: `http://` or `https://` with a host, without
 /// whitespace and control characters (which the URL parser would otherwise silently remove) –
-/// otherwise no link (e.g. `javascript:` or `data:`). The same rule is checked by
-/// Administration › Organisation on save.
+/// otherwise no link (e.g. `javascript:` or `data:`). The banner's link is checked with the
+/// same rule (`api::banner`).
 pub fn is_link(value: &str) -> bool {
     let scheme = ["http://", "https://"].iter().any(|prefix| {
         value
@@ -1153,7 +1153,7 @@ pub(super) mod tests {
         text.parse().unwrap()
     }
 
-    /// Every organisation detail filled in.
+    /// Every detail of the footer filled in.
     fn brand() -> Brand {
         Brand {
             org: Some("Example Ltd".into()),
@@ -1806,16 +1806,30 @@ pub(super) mod tests {
         assert_eq!(light.text, dark.text);
     }
 
-    /// Without organisation details the footer names the app and links
-    /// nothing.
+    /// The hub's mails, as it sends them: every footer names the hub and
+    /// links nothing – no support address, legal notice or privacy policy, in
+    /// both languages and themes.
     #[test]
-    fn defaults_without_organisation() {
-        let mail = with_context(&Brand::default(), Theme::Light, |ctx| {
-            invite().render(ctx).unwrap()
-        });
-        assert!(mail.text.contains("\n--\nRoedy Hub"), "{}", mail.text);
-        assert!(!mail.html.contains("mailto:"));
-        assert!(!mail.text.contains("Legal notice"));
+    fn defaults_without_details() {
+        let brand = Brand::default();
+        for lang in [Language::English, Language::German] {
+            for theme in [Theme::Light, Theme::Dark] {
+                with_context_in(&brand, theme, lang, |ctx| {
+                    for (name, mail) in mails(ctx) {
+                        assert!(
+                            mail.text.contains("\n--\nRoedy Hub"),
+                            "{name}: {}",
+                            mail.text
+                        );
+                        assert!(!mail.html.contains("mailto:"), "{name}: {}", mail.html);
+                        for word in ["Legal notice", "Privacy policy", "Impressum", "Datenschutz"] {
+                            assert!(!mail.text.contains(word), "{name}: {word}");
+                            assert!(!mail.html.contains(word), "{name}: {word}");
+                        }
+                    }
+                });
+            }
+        }
     }
 
     /// Every mail is headed by the hub's logo on its plate, in light and dark

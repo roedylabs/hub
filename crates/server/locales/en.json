@@ -86,7 +86,6 @@
   "audit.security.mfa_required.admins": " required multi-factor authentication for administrators",
   "audit.security.mfa_required.all": " required multi-factor authentication for everyone",
   "audit.security.mfa_required.none": " stopped requiring multi-factor authentication",
-  "audit.org.update": " changed the organization",
   "audit.role.admin": "administrator",
   "audit.role.user": "user",
   "audit.role_as.admin": "an administrator",

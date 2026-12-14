@@ -80,10 +80,21 @@ impl Team {
             .await
     }
 
-    async fn org_name(&self) -> Value {
-        let reply = self.admin(Method::GET, "/admin/org", None).await;
+    async fn set_banner_title(&self, title: &str) {
+        let reply = self
+            .admin(
+                Method::PUT,
+                "/admin/banner",
+                Some(json!({ "title": { "en": title } })),
+            )
+            .await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-        reply.json()["name"].clone()
+    }
+
+    async fn banner_title(&self) -> Value {
+        let reply = self.admin(Method::GET, "/admin/banner", None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        reply.json()["title"]["en"].clone()
     }
 
     /// `GET` of a download with `session`: status, headers and the bytes.
@@ -376,15 +387,13 @@ async fn the_job_prunes_with_the_retention_saved_then() {
 async fn a_restore_resets_the_data_in_maintenance_mode() {
     let t = team().await;
     t.env.add_user("lea@example.com", Role::User).await;
-    t.admin(Method::PUT, "/admin/org", Some(json!({ "name": "Before" })))
-        .await;
+    t.set_banner_title("Before").await;
     let row = t.back_up().await;
     let id = row["id"].as_str().unwrap().to_owned();
 
-    // After the backup: another name, a new user, a deleted one, and a
+    // After the backup: another banner, a new user, a deleted one, and a
     // session the backup does not know.
-    t.admin(Method::PUT, "/admin/org", Some(json!({ "name": "After" })))
-        .await;
+    t.set_banner_title("After").await;
     let eva_id = t.env.add_user("eva@example.com", Role::User).await;
     let reply = t
         .admin(Method::DELETE, &format!("/users/{}", t.max_id), None)
@@ -404,7 +413,7 @@ async fn a_restore_resets_the_data_in_maintenance_mode() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.json()["backups"], json!([row]));
 
-    assert_eq!(t.org_name().await, "Before");
+    assert_eq!(t.banner_title().await, "Before");
     // Deletion is final; a user created since counts as deleted.
     let (users, deleted): (Vec<String>, Vec<String>) = t
         .env

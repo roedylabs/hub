@@ -22,7 +22,7 @@ CREATE TABLE schema_migrations (
     applied_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
--- Instance settings as JSON per key (setup token, organization, banner, …).
+-- Instance settings as JSON per key (setup token, maintenance mode, banner, …).
 CREATE TABLE app_settings (
     key        TEXT PRIMARY KEY,
     json       TEXT NOT NULL CHECK (json_valid(json)),

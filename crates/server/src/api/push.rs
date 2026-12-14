@@ -48,7 +48,9 @@ use crate::{
         self,
         repo::push_subscriptions::{self, New, Subscription},
     },
-    i18n, outbound,
+    i18n,
+    mailer::templates::APP_NAME,
+    outbound,
     push::{Data, ICON_PATH, Message, Outcome, START_PATH, Sender, Urgency, ece},
     rate_limit::{Key, Policy},
     settings::{self, Language},
@@ -287,7 +289,7 @@ async fn test(
         .acquire(&TEST_LIMIT, Key::User(user.id.clone()))?;
     let sender = Sender::of(&state).await?;
     let message = Message {
-        title: state.brand().app,
+        title: APP_NAME.to_owned(),
         body: test_text(lang).to_owned(),
         icon: Some(ICON_PATH.to_owned()),
         tag: TEST_TAG.to_owned(),

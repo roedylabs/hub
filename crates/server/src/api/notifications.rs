@@ -64,7 +64,7 @@ use crate::{
     mailer::{
         delivery::Delivery,
         mail_failed,
-        templates::{DigestInstant, Notice},
+        templates::{APP_NAME, DigestInstant, Notice},
     },
     rate_limit::{Key, Policy},
 };
@@ -327,7 +327,7 @@ fn topic_json(
 
 /// The settings page: per source (the hub first, then the user's apps with
 /// topics) the topics with the user's channels.
-fn settings_json(conn: &Connection, user: &AuthUser, hub: &str) -> anyhow::Result<Value> {
+fn settings_json(conn: &Connection, user: &AuthUser) -> anyhow::Result<Value> {
     let user_id = user.id.as_str();
     let lang = settings::lang_of(conn, user_id)?;
     let chosen = repo::channels(conn, user_id)?;
@@ -339,7 +339,7 @@ fn settings_json(conn: &Connection, user: &AuthUser, hub: &str) -> anyhow::Resul
             topic_json(
                 topic.id(),
                 topic.name(lang),
-                Some(&topic.description(lang, hub)),
+                Some(&topic.description(lang, APP_NAME)),
                 topic.defaults(),
                 topic.locked(),
                 chosen.get(&(String::new(), topic.id().to_owned())),
@@ -381,8 +381,7 @@ async fn settings(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> Result<Json<Value>, ApiError> {
-    let hub = state.instance.name();
-    let body = db::call(&state.db, move |conn| settings_json(conn, &user, &hub)).await?;
+    let body = db::call(&state.db, move |conn| settings_json(conn, &user)).await?;
     Ok(Json(body))
 }
 
@@ -430,7 +429,6 @@ async fn set_channel(
     if !errors.is_empty() {
         return Err(errors.into_error());
     }
-    let hub = state.instance.name();
     let body = db::call(&state.db, move |conn| {
         let admin = user.role == Role::Admin;
         let source = match body.app.as_deref() {
@@ -455,7 +453,7 @@ async fn set_channel(
             }
         };
         repo::set_channels(conn, &user.id, &source, &body.topic, channels.as_deref())?;
-        Ok(Ok(settings_json(conn, &user, &hub)?))
+        Ok(Ok(settings_json(conn, &user)?))
     })
     .await??;
     Ok(Json(body))
@@ -482,7 +480,7 @@ async fn test_email(
     let notice = Notice {
         title: crate::i18n::t(lang, "notification.test.title").to_owned(),
         text: crate::i18n::t(lang, "notification.test.text").to_owned(),
-        source: state.brand().app,
+        source: APP_NAME.to_owned(),
         path: Some("/settings/notifications".to_owned()),
         at: jiff::Timestamp::now(),
     };

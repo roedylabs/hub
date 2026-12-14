@@ -621,9 +621,9 @@ async fn session_describes_user_session_and_hub() {
             },
             "session": { "id": sid, "auth_time": body["session"]["auth_time"] },
             "hub": {
-            "name": "Roedy Hub", "home": "/", "account": "/settings", "admin": null,
-            "version": env!("CARGO_PKG_VERSION"),
-        },
+                "home": "/", "account": "/settings", "admin": null,
+                "version": env!("CARGO_PKG_VERSION"),
+            },
         })
     );
 

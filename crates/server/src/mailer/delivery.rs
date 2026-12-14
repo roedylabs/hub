@@ -1,8 +1,7 @@
-//! Sending a system mail with sending account, public address, the hub's
-//! name and the organization's details – for flows that wait for the result
-//! (email change), and for mails in the background (security notices,
-//! "Forgot password"). The result of every send keeps the status of the
-//! sending account up to date.
+//! Sending a system mail with sending account, public address and the hub's
+//! name – for flows that wait for the result (email change), and for mails
+//! in the background (security notices, "Forgot password"). The result of
+//! every send keeps the status of the sending account up to date.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/mailer/delivery.rs`).
 
@@ -62,7 +61,7 @@ impl Delivery {
             account,
             credentials,
             public_url: state.public_url.clone(),
-            brand: state.brand(),
+            brand: Brand::default(),
         }
     }
 

@@ -41,7 +41,7 @@ use crate::{
         Mail,
         delivery::{Delivery, Unavailable},
         format::Format,
-        templates::{Context, Digest, DigestInstant, Notice},
+        templates::{APP_NAME, Context, Digest, DigestInstant, Notice},
     },
     notifications::{self, HubTopic, schedule::Schedule},
     settings::{self, Digest as Rhythm, Language},
@@ -81,7 +81,6 @@ pub async fn run_at(state: &AppState, now: Timestamp) -> anyhow::Result<()> {
         state,
         start: now,
         began,
-        hub: state.brand().app,
         delivery: None,
         dropped: 0,
     };
@@ -258,8 +257,6 @@ struct Run<'a> {
     /// [`Self::now`] moves on from it.
     start: Timestamp,
     began: std::time::Instant,
-    /// The hub's name, the sender of its own notifications.
-    hub: String,
     delivery: Option<Result<Delivery, Unavailable>>,
     dropped: usize,
 }
@@ -275,7 +272,7 @@ impl Run<'_> {
 
     async fn owner(&mut self, owner: Owner) -> anyhow::Result<()> {
         let now = self.now();
-        let (at, hub) = (now.to_string(), self.hub.clone());
+        let at = now.to_string();
         let user = owner.profile.id.clone();
         let (stored, items) = db::call(&self.state.db, move |conn| {
             let stored = settings::load(conn, &user)?;
@@ -290,7 +287,7 @@ impl Run<'_> {
                 let notice = Notice {
                     title: text_in(Some(&pending.title), stored.lang),
                     text: text_in(pending.body.as_deref(), stored.lang),
-                    source: source_name(&apps, &pending, stored.lang, &hub),
+                    source: source_name(&apps, &pending, stored.lang, APP_NAME),
                     path: pending.link.clone(),
                     at: created(&pending).unwrap_or(now),
                 };

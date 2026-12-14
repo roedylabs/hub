@@ -34,9 +34,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{
-    ApiError, FieldErrors, JsonBody, notices::TextsInput, nullable, organization::text_error,
-};
+use super::{ApiError, FieldErrors, JsonBody, notices::TextsInput, nullable, text_error};
 use crate::{
     app::AppState,
     auth::{AdminUser, AuthUser},

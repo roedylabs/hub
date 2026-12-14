@@ -2,10 +2,6 @@
 //! setup, invitation and error pages. Readable without a session; so nothing
 //! here concerns administrators only.
 //!
-//! - `name`: the hub's name (the organization's, otherwise "Roedy Hub").
-//! - `org`: details of the organization like `instance::Org` (name, website,
-//!   help, support, legal notice, privacy, terms of use, source code),
-//!   `null` = not given.
 //! - `setup_required`: setup is pending (no administrator yet).
 //! - `system_mail_configured`: a sending account for system mails is stored
 //!   (Administration › Email). Without one "Forgot password" sends no link
@@ -14,13 +10,9 @@
 //!   notices` (`api::notices`) – the sign-in, the maintenance page and the
 //!   gateway's error page show it.
 //!
-//! The organization comes from `AppState::instance`, from which
-//! `AppState::brand` also takes the details for mails – one source for mails
-//! and web app.
-//!
 //! Taken over from Roedy Mail (`crates/server/src/api/public.rs`) without
-//! the banner (`GET notices` has it, for the frame), version and update
-//! hint.
+//! the banner (`GET notices` has it, for the frame), version, update hint,
+//! name and organization: the hub's name is fixed, "Roedy Hub".
 
 use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
@@ -40,10 +32,7 @@ async fn config(State(state): State<AppState>) -> Result<Json<Value>, ApiError> 
         ))
     })
     .await?;
-    let org = state.instance.org();
     Ok(Json(json!({
-        "name": org.hub_name(),
-        "org": org,
         "setup_required": !admin_exists,
         "system_mail_configured": system_mail,
         "maintenance": notices::maintenance(&state.instance.maintenance(), false, jiff::Timestamp::now()),

@@ -659,16 +659,14 @@ the hub.
   },
   "session": { "id": "01JDX3…", "auth_time": 1795600000 },
   "hub": {
-    "name": "Example Org", "home": "/", "account": "/settings", "admin": null,
-    "version": "0.6.0"
+    "home": "/", "account": "/settings", "admin": null, "version": "0.6.0"
   }
 }
 ```
 
-`hub.name` is the organization's name from the hub's administration
-(`"Roedy Hub"` while none is set); `hub.account` is the address of Account,
-the user's own settings, and `hub.admin` is `"/admin"` for
-administrators, else `null` ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the hub writes in
+`hub.account` is the address of Account, the user's own settings, and
+`hub.admin` is `"/admin"` for administrators, else `null`
+([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the hub writes in
 (as in the identity); `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
@@ -677,7 +675,9 @@ address) or `null`, then the initials on `color` – one of `apricot`, `sage`,
 `lavender`, `sky`, `rose`, `honey`, or `null` while the user has picked none:
 then apricot, the hub's colour, in every app, so that a person looks the same
 everywhere.
-`hub.version` is the hub's version (SemVer).
+`hub.version` is the hub's version (SemVer). The hub's name is always
+"Roedy Hub" and not part of the response: an app that names the hub writes it
+itself.
 
 ### `GET /api/v1/apps`
 
