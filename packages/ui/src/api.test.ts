@@ -104,8 +104,8 @@ describe('api', () => {
       Promise.resolve(new Response('{}')),
     );
     vi.stubGlobal('fetch', fetch);
-    await api('PUT', 'admin/branding', { tilt: false }, { keepalive: true });
-    await api('PUT', 'admin/branding', { image: 'x'.repeat(KEEPALIVE_MAX) }, { keepalive: true });
+    await api('PUT', 'auth/me/avatar/color', { color: 'sage' }, { keepalive: true });
+    await api('PUT', 'auth/me/avatar', { image: 'x'.repeat(KEEPALIVE_MAX) }, { keepalive: true });
     await api('DELETE', 'auth/sessions', undefined, { keepalive: true });
     expect(fetch.mock.calls.map(([, init]) => init?.keepalive ?? false)).toEqual([true, false, true]);
   });

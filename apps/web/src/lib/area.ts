@@ -4,8 +4,7 @@
  * (`/settings/…`) is orchid and Administration (`/admin/…`) lavender;
  * everything else – the hub's home, the guest pages (sign-in, setup,
  * invitation, password reset) and the error pages – is the hub's apricot.
- * Nobody chooses an accent, and neither the stored settings nor the branding
- * change it.
+ * Nobody chooses an accent, and no stored setting changes it.
  */
 import { APP_COLORS, type AccentName } from '@roedy/tokens';
 import { sectionOf } from '#lib/settings-nav.ts';

@@ -73,7 +73,7 @@ export const logoPlates = (): string =>
 export const CSS = `
 :host{display:inline-block;vertical-align:middle;line-height:normal}
 :host([hidden]){display:none}
-.root{${modeVars('light')}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_tilt:var(--logo-tilt,1);--_dur:var(--dur,220ms);--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
+.root{${modeVars('light')}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_dur:var(--dur,220ms);--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
 .root.dark{${modeVars('dark')}color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -106,7 +106,6 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 .offline .tile img{opacity:.5}
 .tile.glyph{font-size:22px;color:var(--_fg)}
 .hub-entries [aria-current="page"] .tile{transform:rotate(-4deg)}
-.hub-entries [aria-current="page"] .tile.hub{transform:rotate(calc(var(--_tilt) * -4deg))}
 .tile.logo{overflow:hidden;background:var(--_plate);color:var(--_plateink);box-shadow:var(--_sh-edge),var(--_sh1)}
 .logo svg{display:block;width:64%;height:64%;overflow:visible}
 .logo .back{fill:currentColor;opacity:.55}

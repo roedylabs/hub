@@ -266,10 +266,9 @@ describe('frame', () => {
     // The mark's layers: the back at 55 %, the front with a rim in the plate's colour.
     expect(CSS).toContain('.logo .back{fill:currentColor;opacity:.55}');
     expect(CSS).toContain('.logo .front{fill:currentColor;stroke:var(--_plate);');
-    // No tile is tilted by itself: only the one of the hub's entry that is open, Hub's as the logo allows.
+    // No tile is tilted by itself: only the one of the hub's entry that is open.
     expect(CSS).toContain('.hub-entries [aria-current="page"] .tile{transform:rotate(-4deg)}');
-    expect(CSS).toContain('.hub-entries [aria-current="page"] .tile.hub{transform:rotate(calc(var(--_tilt) * -4deg))}');
-    expect(CSS.match(/transform:rotate/g)).toHaveLength(2);
+    expect(CSS.match(/transform:rotate/g)).toHaveLength(1);
     // Account's tile is no avatar any more.
     expect(CSS).not.toContain('.me');
   });

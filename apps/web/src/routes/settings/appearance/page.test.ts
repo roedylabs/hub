@@ -13,7 +13,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 const scrollToSection = vi.hoisted(() => vi.fn());
 vi.mock('#lib/sections.ts', () => ({ scrollToSection }));
 
-const STORED = { version: 3, settings: { lang: 'en', mode: null, accent: null } };
+const STORED = { version: 3, settings: { lang: 'en', mode: null } };
 
 function group(name: string) {
   return within(screen.getByRole('radiogroup', { name }));

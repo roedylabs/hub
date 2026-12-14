@@ -253,13 +253,6 @@ export const MA_COLORS = [
 /** Chip colours. */
 export const CHIPS = ['var(--acc)', '#94c48d', '#b0a2f2', '#f2c46b', '#82bbec'] as const;
 
-/** Logo plates: fill, text; `null` = accent colour. */
-export const PLATES = {
-  accent: null,
-  light: ['#fffdfa', '#2b221c'],
-  dark: ['#2b221c', '#fffaf3'],
-} as const;
-
 /**
  * Mode previews on the appearance page: icon, background, panel,
  * lines and text of the mini app in the card. Fixed values because each card

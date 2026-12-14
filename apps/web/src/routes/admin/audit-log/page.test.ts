@@ -44,9 +44,9 @@ const ENTRIES = [
   }),
   entry(2, '2026-11-04T15:10:00.000Z', {
     cat: 'settings',
-    icon: 'ti-brush',
+    icon: 'ti-mail',
     who: 'Alex Example',
-    act: ' changed the branding',
+    act: ' changed the email settings',
     meta: '',
   }),
   entry(1, '2026-11-02T09:00:00.000Z', {

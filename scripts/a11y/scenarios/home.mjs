@@ -184,7 +184,7 @@ export default ({ mock, SESSION }) => {
         signedIn: true,
         routes: {
           ...home,
-          'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null, accent: null } } },
+          'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } },
         },
       }),
       prepare: async (page) => {
