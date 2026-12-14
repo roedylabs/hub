@@ -30,7 +30,7 @@ import { api, fieldsOf, isApiError, ui } from '@roedy/ui';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { CODE_LENGTH, reauthError, type ReauthError } from '#lib/reauth.ts';
+import { CODE_LENGTH, reauthError, reauthFields } from '#lib/reauth.ts';
 import type { FieldErrors } from '#lib/security.svelte.ts';
 import { createPasskey, PasskeyError, passkeysSupported } from '#lib/webauthn.ts';
 
@@ -338,7 +338,7 @@ export class Passkeys {
   #reauthFailed(error: unknown, mfa: boolean, appName: string, form: 'add' | 'rm'): boolean {
     const reauth = reauthError(error);
     if (!reauth) return false;
-    const errors = this.#reauthErrors(reauth, error, mfa, appName);
+    const errors = reauthFields(reauth, error, mfa, appName);
     if (form === 'add') {
       if (reauth.clear === 'password') this.pw = '';
       if (reauth.clear === 'code') this.code = '';
@@ -350,19 +350,6 @@ export class Passkeys {
     }
     if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) this.#host.reload();
     return true;
-  }
-
-  #reauthErrors(reauth: ReauthError, error: unknown, mfa: boolean, appName: string): FieldErrors {
-    if (reauth.clear === 'password') return { pw: m.sec_pw_wrong() };
-    // A code was asked for but none sent: the app is new on this page.
-    if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) return { code: m.sec_code_empty() };
-    if (reauth.clear === 'code') {
-      return {
-        code: isApiError(error, 422, 'invalid_code') && appName ? m.sec_code_wrong_app({ name: appName }) : reauth.text,
-      };
-    }
-    // Too many attempts: under the code field, or without multi-factor under the password.
-    return mfa ? { code: reauth.text } : { pw: reauth.text };
   }
 
   // ---- Remove ----

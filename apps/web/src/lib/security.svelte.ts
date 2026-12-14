@@ -2,8 +2,9 @@
  * Settings › Security (canvas "Settings › Account", artboard "Security")
  * against the API: change password (`PUT auth/password`),
  * add and remove authenticator apps (`auth/totp/devices`), new recovery codes
- * (`POST auth/recovery-codes`), signed-in devices (`auth/sessions`) and the
- * passkeys (`auth/passkeys`, flows in `#lib/passkeys.svelte.ts`).
+ * (`POST auth/recovery-codes`), signed-in devices (`auth/sessions`), the
+ * passkeys (`auth/passkeys`, flows in `#lib/passkeys.svelte.ts`) and the
+ * access tokens (`auth/tokens`, flows in `#lib/access-tokens.svelte.ts`).
  *
  * Whatever changes the sign-in asks for the current password (and a code
  * with an authenticator app) in the page itself; the server checks the
@@ -32,6 +33,7 @@
  */
 import { SvelteSet } from 'svelte/reactivity';
 import { api, failText, fieldsOf, isApiError, loadFailText, Loading, retryAfter, ui, waitText } from '@roedy/ui';
+import { AccessTokens, type TokenList } from '#lib/access-tokens.svelte.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
 import { intlLocale } from '#lib/locale.ts';
@@ -42,7 +44,7 @@ import { PW_RULES, tooLong, type PasswordRuleId } from '#lib/password.ts';
 import { placeSources, type PlaceSource } from '#lib/place-source.ts';
 import { qrSymbol, type QrSymbol } from '#lib/qr.ts';
 import type { LogEntry, LogResponse } from '#lib/own-log.svelte.ts';
-import { Passkeys, type PasskeyList } from '#lib/passkeys.svelte.ts';
+import { Passkeys, type PasskeyHost, type PasskeyList } from '#lib/passkeys.svelte.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
 import { settingsFrame } from '#lib/settings-frame.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -215,24 +217,25 @@ export class SecurityPage {
 
   /** The passkeys' list and forms. */
   readonly passkeys: Passkeys;
+  /** The access tokens' list and forms. */
+  readonly tokens: AccessTokens;
 
   constructor(hooks: SecurityHooks = {}, passkeysSupported?: boolean) {
     this.#hooks = hooks;
-    this.passkeys = new Passkeys(
-      {
-        mfa: () => this.mfa,
-        codeAppBody: () => this.#codeAppBody(),
-        codeAppName: () => this.#codeAppName(),
-        changed: () => {
-          this.#changes++;
-          void this.#loadActivity();
-        },
-        reload: () => void this.load(),
-        unexpected: (error) => this.#unexpected(error),
-        focus: (id) => hooks.focus?.(id),
+    const host: PasskeyHost = {
+      mfa: () => this.mfa,
+      codeAppBody: () => this.#codeAppBody(),
+      codeAppName: () => this.#codeAppName(),
+      changed: () => {
+        this.#changes++;
+        void this.#loadActivity();
       },
-      passkeysSupported,
-    );
+      reload: () => void this.load(),
+      unexpected: (error) => this.#unexpected(error),
+      focus: (id) => hooks.focus?.(id),
+    };
+    this.passkeys = new Passkeys(host, passkeysSupported);
+    this.tokens = new AccessTokens(host);
   }
 
   get mfa(): boolean {
@@ -262,18 +265,23 @@ export class SecurityPage {
     return isApiError(error, 422, 'invalid_code') && name ? m.sec_code_wrong_app({ name }) : reauth.text;
   }
 
-  /** Loads apps, codes, devices and the last password change; after the first load the page stays as it is on an error. */
+  /**
+   * Loads apps, codes, devices, the last password change, passkeys and access tokens; after the first load the page
+   * stays as it is on an error.
+   */
   async load(): Promise<void> {
     const seq = ++this.#seq;
     const changes = this.#changes;
     const keysMark = this.passkeys.mark();
+    const tokensMark = this.tokens.mark();
     try {
-      const [mfa, list, me, keys] = await this.loading.run(
+      const [mfa, list, me, keys, tokens] = await this.loading.run(
         Promise.all([
           api<MfaOverview>('GET', 'auth/totp/devices'),
           api<{ sessions: ListedSession[]; place_sources?: unknown }>('GET', 'auth/sessions'),
           api<OwnAccount>('GET', 'auth/me'),
           api<PasskeyList>('GET', 'auth/passkeys'),
+          api<TokenList>('GET', 'auth/tokens'),
         ]),
       );
       if (seq !== this.#seq || this.#disposed) return;
@@ -290,6 +298,7 @@ export class SecurityPage {
       this.placeSources = placeSources(list.place_sources);
       this.changedAt = me.password_changed_at ?? null;
       this.passkeys.loaded(keys.passkeys, keysMark);
+      this.tokens.loaded(tokens.tokens, tokensMark);
       this.mfaRequired = me.mfa_required === true;
       // Required meanwhile while the last app's removal is being confirmed: it can no longer be removed.
       if (this.mfaRequired && this.totpMode === 'off' && this.devices.length === 1) this.cancelTotp();
@@ -317,6 +326,7 @@ export class SecurityPage {
   dispose(): void {
     this.#disposed = true;
     this.passkeys.dispose();
+    this.tokens.dispose();
     clearTimeout(this.#rcUnlock);
     this.#seq++;
     this.#enrollSeq++;

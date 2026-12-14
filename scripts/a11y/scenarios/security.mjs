@@ -1,7 +1,8 @@
 // Settings › Security: every state of the artboard "Security" – loaded, without an authenticator app, codes running
 // low, the password just changed, adding an app with a wrong code and replaced in another window, removing the last
 // app, new recovery codes shown once, codes locked, a wrong current password, the question before "Sign out all
-// others", and loading failed.
+// others", and loading failed; the access tokens (one of them expired): creating one with a name in use or with 20
+// tokens, the new token shown once, and the confirmations of revoking one and removing the expired one.
 export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
   const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
   const MFA = {
@@ -91,13 +92,33 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
       },
     ],
   };
+  const hoursAgo = (n) => new Date(Date.now() - n * 3_600_000).toISOString();
+  const TOKENS = [
+    {
+      id: 'a0',
+      name: 'Backup script',
+      created_at: day(105),
+      expires_at: day(15),
+      last_used_at: day(19),
+      expired: true,
+    },
+    {
+      id: 'a1',
+      name: 'Home Assistant',
+      created_at: day(41),
+      expires_at: day(-49),
+      last_used_at: hoursAgo(2),
+      expired: false,
+    },
+    { id: 'a2', name: 'Grafana', created_at: day(12), expires_at: day(-78), last_used_at: null, expired: false },
+  ];
   const me = (mfa, required = false) => ({
     password_changed_at: day(34),
     mfa_enabled: mfa.devices.length > 0,
     mfa_required: required,
     recovery_unused: mfa.recovery?.unused ?? null,
   });
-  const api = (mfa, routes = {}, sessions = SESSIONS) =>
+  const api = (mfa, routes = {}, sessions = SESSIONS, tokens = TOKENS) =>
     mock({
       signedIn: true,
       routes: {
@@ -105,6 +126,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
         'GET auth/sessions': { body: { sessions } },
         'GET auth/me': { body: me(mfa) },
         'GET auth/passkeys': { body: { passkeys: [] } },
+        'GET auth/tokens': { body: { tokens } },
         'GET auth/log': { body: LOG },
         ...routes,
       },
@@ -134,6 +156,17 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
       .filter({ visible: true })
       .last()
       .dispatchEvent('click');
+  };
+  // Created with the mouse: with the keyboard the focus would show the tooltip of "Copy token", which the layout
+  // draws outside the landmarks (as for any icon button with the focus).
+  const createToken = async (page, name = 'Grafana') => {
+    await loaded(page);
+    await page.getByRole('link', { name: 'Create token', exact: true }).first().dispatchEvent('click');
+    await focused(page, 'st-f-tkname');
+    await page.locator('#st-f-tkname').fill(name);
+    await page.locator('#st-f-tkpw').fill(PASSWORD);
+    await page.locator('#st-f-tkcode').fill('123456');
+    await page.getByRole('button', { name: 'Create token', exact: true }).first().click();
   };
   const path = '/settings/security';
   const enroll = { 'POST auth/totp/devices/enroll': { body: { id: 't9', ...ENROLL } } };
@@ -246,6 +279,64 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
         await loaded(page);
         await button(page, 'Sign out all others');
         await page.getByRole('alertdialog').first().waitFor();
+      },
+    },
+    {
+      id: 'security token name taken',
+      path,
+      opts: api(MFA, {
+        'POST auth/tokens': { status: 422, body: { error: 'invalid', fields: { name: { code: 'taken' } } } },
+      }),
+      prepare: async (page) => {
+        await createToken(page);
+        await page.getByText('You already have a token with this name.').first().waitFor();
+      },
+    },
+    {
+      id: 'security too many tokens',
+      path,
+      opts: api(MFA, { 'POST auth/tokens': { status: 409, body: { error: 'too_many_tokens' } } }),
+      prepare: async (page) => {
+        await createToken(page);
+        await page.getByText('You have 20 tokens', { exact: false }).first().waitFor();
+      },
+    },
+    {
+      id: 'security new token',
+      path,
+      opts: api(MFA, {
+        'POST auth/tokens': {
+          status: 201,
+          body: {
+            tokens: [...TOKENS, { ...TOKENS[2], id: 'a3', name: 'Node-RED', created_at: day(0), expires_at: day(-90) }],
+            id: 'a3',
+            token: 'rh_pat_8fK2xQ7mVb4LwN9tR3cYh6PdZs1Ja5UeTg0nWq4HkXr',
+          },
+        },
+      }),
+      prepare: async (page) => {
+        await createToken(page, 'Node-RED');
+        await page.getByRole('button', { name: 'Copy token' }).first().waitFor();
+      },
+    },
+    {
+      id: 'security revoke token',
+      path,
+      opts: api(MFA),
+      prepare: async (page) => {
+        await loaded(page);
+        await button(page, 'Revoke token “Home Assistant”');
+        await page.getByText('Programs using this token lose access right away.').first().waitFor();
+      },
+    },
+    {
+      id: 'security remove expired token',
+      path,
+      opts: api(MFA),
+      prepare: async (page) => {
+        await loaded(page);
+        await button(page, 'Remove token “Backup script”');
+        await page.getByText('This token has expired', { exact: false }).first().waitFor();
       },
     },
     {

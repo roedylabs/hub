@@ -158,6 +158,17 @@ function titleOf(e: LogEntry): { icon: IconName; title: string } {
       return { icon: 'ti-lock-check', title: m.log_ev_passkey_add({ name: text(d.name) }) };
     case 'auth.passkey_remove':
       return { icon: 'ti-trash', title: m.log_ev_passkey_remove({ name: text(d.name) }) };
+    case 'auth.token_create':
+      return { icon: 'ti-terminal-2', title: m.log_ev_token_create({ name: text(d.name) }) };
+    case 'auth.token_revoke':
+      // An expired token is removed rather than revoked.
+      return {
+        icon: 'ti-trash',
+        title:
+          d.expired === true
+            ? m.log_ev_token_remove({ name: text(d.name) })
+            : m.log_ev_token_revoke({ name: text(d.name) }),
+      };
     case 'users.invite_accept':
       return { icon: 'ti-user-check', title: m.log_ev_created() };
     case 'settings.change':
