@@ -65,6 +65,7 @@ function renderPage(routes: ApiRoutes = {}, mfa = MFA, path = '/settings/securit
       'GET auth/me': twice({ password_changed_at: '2026-10-20T12:00:00Z' }),
       'GET auth/log': twice({ days: 90, more: false, entries: [] }),
       'GET auth/passkeys': twice({ passkeys: [] }),
+      'GET auth/tokens': twice({ tokens: [] }),
       ...routes,
     },
   });
@@ -466,5 +467,199 @@ describe('Passkeys', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Remove' }));
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Pixel 10 Pro” removed'));
     expect(view.queryByText('Pixel 10 Pro')).toBeNull();
+  });
+});
+
+describe('Access tokens', () => {
+  const HA = {
+    id: 'a1',
+    name: 'Home Assistant',
+    created_at: '2026-10-03T09:00:00Z',
+    expires_at: '2027-01-01T09:00:00Z',
+    last_used_at: '2026-10-26T10:00:00Z',
+    expired: false,
+  };
+  const BACKUP = {
+    ...HA,
+    id: 'a0',
+    name: 'Backup script',
+    created_at: '2026-07-20T09:00:00Z',
+    expires_at: '2026-10-18T09:00:00Z',
+    last_used_at: '2026-10-22T09:00:00Z',
+    expired: true,
+  };
+  const SECRET = `rh_pat_${'x'.repeat(43)}`;
+  const withTokens = (tokens: unknown[], routes: ApiRoutes = {}, mfa = MFA) =>
+    renderPage({ 'GET auth/tokens': [{ body: { tokens } }, { body: { tokens } }], ...routes }, mfa);
+
+  it('shows each token with its dates and use, an expired one with its pill', async () => {
+    const view = withTokens([BACKUP, HA, { ...HA, id: 'a2', name: 'Grafana', last_used_at: null }]);
+    await loaded(view);
+    expect(view.getByRole('heading', { name: 'Access tokens' })).toBeInTheDocument();
+    expect(view.getByText('Created 3 Oct 2026 · expires 1 Jan 2027', { selector: '#st-d-tk-a1' })).toBeInTheDocument();
+    expect(view.getByText('Used 2 hours ago')).toBeInTheDocument();
+    expect(view.getByText('Never used')).toBeInTheDocument();
+    expect(view.getByText('Created 20 Jul 2026 · expired 18 Oct 2026')).toBeInTheDocument();
+    expect(view.getByText('Used 4 days ago')).toBeInTheDocument();
+    expect(view.getByText('Expired')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Revoke token “Home Assistant”' })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Remove token “Backup script”' })).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Create token' })).toBeInTheDocument();
+    expect(view.getByText('Expires after 90 days')).toBeInTheDocument();
+  });
+
+  it('invites to the first token', async () => {
+    const view = withTokens([]);
+    await loaded(view);
+    expect(view.getByText('For automations like Home Assistant or your own scripts')).toBeInTheDocument();
+  });
+
+  it('creates a token after name, password and code, then shows it once', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const added = { ...HA, id: 'a2', name: 'Grafana', last_used_at: null };
+    const view = withTokens([HA], {
+      'POST auth/tokens': [{ status: 201, body: { tokens: [HA, added], id: 'a2', token: SECRET } }],
+    });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Create token' }));
+    expect(view.getByText(/and a code from your authenticator app\. It expires after 90 days\.$/)).toBeInTheDocument();
+    await input(view, 'Name', 'Grafana');
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'One-time code', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Create token' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Token “Grafana” created'));
+    expect(view.getByText(SECRET)).toBeInTheDocument();
+    expect(view.getByText('Created just now · expires in 90 days')).toBeInTheDocument();
+    expect(view.getByText('New')).toBeInTheDocument();
+    // No trash can while the token shows; the focus is on "Copy token".
+    expect(view.queryByRole('button', { name: 'Revoke token “Grafana”' })).toBeNull();
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Copy token' })).toHaveFocus());
+    await fireEvent.click(view.getByRole('button', { name: 'Copy token' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Token copied'));
+    expect(writeText).toHaveBeenCalledWith(SECRET);
+    await fireEvent.click(view.getByRole('button', { name: 'Done' }));
+    expect(view.queryByText(SECRET)).toBeNull();
+    expect(view.getByRole('button', { name: 'Revoke token “Grafana”' })).toBeInTheDocument();
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Create token' })).toHaveFocus());
+  });
+
+  it('says so under the fields with 20 tokens', async () => {
+    const view = withTokens(
+      [HA],
+      { 'POST auth/tokens': [{ status: 409, body: { error: 'too_many_tokens' } }] },
+      NO_MFA,
+    );
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Create token' }));
+    expect(
+      view.getByText(
+        'Give the token a name you’ll recognize later, and confirm with your password. It expires after 90 days.',
+      ),
+    ).toBeInTheDocument();
+    expect(view.queryByLabelText('One-time code')).toBeNull();
+    await input(view, 'Name', 'Grafana');
+    await input(view, 'Current password', 'Secret-123');
+    await fireEvent.click(view.getByRole('button', { name: 'Create token' }));
+    expect(await view.findByRole('alert')).toHaveTextContent(
+      'You have 20 tokens, the most allowed. Revoke one to create another.',
+    );
+  });
+
+  it('revokes a token after the confirmation in its tile', async () => {
+    const view = withTokens([HA], { 'DELETE auth/tokens/a1': [{ body: { tokens: [] } }] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Revoke token “Home Assistant”' }));
+    expect(view.getByText('Programs using this token lose access right away.')).toBeInTheDocument();
+    // "Cancel" takes the focus and gives it back to the trash can.
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Revoke token “Home Assistant”' })).toHaveFocus());
+    await fireEvent.click(view.getByRole('button', { name: 'Revoke token “Home Assistant”' }));
+    const revoke = view.getByRole('button', { name: 'Revoke' });
+    revoke.focus();
+    await fireEvent.click(revoke);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Token “Home Assistant” revoked'));
+    expect(view.queryByText('Home Assistant')).toBeNull();
+    // The focused button went with the token: "Create token" takes the focus.
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Create token' })).toHaveFocus());
+  });
+
+  it('leaves the focus where the user moved it while a token was revoked', async () => {
+    let answer: (reply: { body: { tokens: unknown[] } }) => void = () => {};
+    const view = withTokens([HA], {
+      'DELETE auth/tokens/a1': [() => new Promise((resolve) => (answer = resolve))],
+    });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Revoke token “Home Assistant”' }));
+    const revoke = view.getByRole('button', { name: 'Revoke' });
+    revoke.focus();
+    await fireEvent.click(revoke);
+    // The user moved on to another control while the request ran.
+    const elsewhere = document.createElement('button');
+    view.container.append(elsewhere);
+    elsewhere.focus();
+    answer({ body: { tokens: [] } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Token “Home Assistant” revoked'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('keeps every new token until its Done, which gives the focus to the open form', async () => {
+    const first = { ...HA, id: 'a2', name: 'Grafana', last_used_at: null };
+    const second = { ...HA, id: 'a3', name: 'Node-RED', last_used_at: null };
+    const view = withTokens([HA], {
+      'POST auth/tokens': [
+        { status: 201, body: { tokens: [HA, first], id: 'a2', token: SECRET } },
+        { status: 201, body: { tokens: [HA, first, second], id: 'a3', token: `${SECRET}2` } },
+      ],
+    });
+    await loaded(view);
+    for (const name of ['Grafana', 'Node-RED']) {
+      await fireEvent.click(view.getByRole('link', { name: 'Create token' }));
+      await input(view, 'Name', name);
+      await input(view, 'Current password', 'Secret-123');
+      await input(view, 'One-time code', '123456');
+      await fireEvent.click(view.getByRole('button', { name: 'Create token' }));
+      await vi.waitFor(() => expect(ui.toast?.text).toBe(`Token “${name}” created`));
+    }
+    // The first one still shows beside the second.
+    expect(view.getByText(SECRET)).toBeInTheDocument();
+    expect(view.getByText(`${SECRET}2`)).toBeInTheDocument();
+    expect(view.getAllByRole('button', { name: 'Copy token' })).toHaveLength(2);
+    // "Done" while the form is open: there is no "Create token" to go back to, the name takes the focus.
+    await fireEvent.click(view.getByRole('link', { name: 'Create token' }));
+    await vi.waitFor(() => expect(view.getByLabelText('Name')).toHaveFocus());
+    const done = within(view.getByRole('group', { name: 'Grafana' })).getByRole('button', { name: 'Done' });
+    done.focus();
+    await fireEvent.click(done);
+    expect(view.queryByText(SECRET)).toBeNull();
+    expect(view.getByText(`${SECRET}2`)).toBeInTheDocument();
+    await vi.waitFor(() => expect(view.getByLabelText('Name')).toHaveFocus());
+  });
+
+  it('removes an expired token', async () => {
+    const view = withTokens([BACKUP], { 'DELETE auth/tokens/a0': [{ body: { tokens: [] } }] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Remove token “Backup script”' }));
+    expect(
+      view.getByText(
+        'This token has expired and no longer works. Expired tokens are removed automatically 30 days after they expire.',
+      ),
+    ).toBeInTheDocument();
+    await fireEvent.click(view.getByRole('button', { name: 'Remove' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Token “Backup script” removed'));
+  });
+
+  it('speaks German', async () => {
+    prefs.set({ lang: 'de' });
+    const view = withTokens([BACKUP, HA]);
+    await loaded(view);
+    expect(view.getByRole('heading', { name: 'Zugangstokens' })).toBeInTheDocument();
+    expect(view.getByText('Vor 2 Stunden verwendet')).toBeInTheDocument();
+    expect(view.getByText('Vor 4 Tagen verwendet')).toBeInTheDocument();
+    expect(view.getByText('Abgelaufen')).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Token „Home Assistant“ widerrufen' })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Token „Backup script“ entfernen' })).toBeInTheDocument();
   });
 });

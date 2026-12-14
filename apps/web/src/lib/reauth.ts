@@ -8,9 +8,9 @@
  * inputs stay. Also the request for a fresh sign-in (`reauth_required`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/reauth.ts`), with
- * `needsReauth`.
+ * `needsReauth` and `reauthFields`.
  */
-import { ApiError, fieldsOf, retryAfter, waitText } from '@roedy/ui';
+import { ApiError, fieldsOf, isApiError, retryAfter, waitText } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 
 /** Input cleared after the response. */
@@ -50,6 +50,28 @@ export function reauthError(error: unknown, newApp = false, password = 'password
     default:
       return null;
   }
+}
+
+/**
+ * A check response by field, in a form with the current password and – with an authenticator app – its code (the
+ * passkeys and the access tokens under Settings › Security): a wrong password under the password; a code asked for
+ * but none sent (an app set up in another tab, unknown to the page) under the code; a wrong code naming the app it was
+ * checked against (`appName`); a lockout under the code, without multi-factor under the password.
+ */
+export function reauthFields(
+  reauth: ReauthError,
+  error: unknown,
+  mfa: boolean,
+  appName: string,
+): { pw?: string; code?: string } {
+  if (reauth.clear === 'password') return { pw: m.sec_pw_wrong() };
+  if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) return { code: m.sec_code_empty() };
+  if (reauth.clear === 'code') {
+    return {
+      code: isApiError(error, 422, 'invalid_code') && appName ? m.sec_code_wrong_app({ name: appName }) : reauth.text,
+    };
+  }
+  return mfa ? { code: reauth.text } : { pw: reauth.text };
 }
 
 /** The server asks for a fresh sign-in (`reauth_required`, docs/app-contract.md › Fresh sign-in). */

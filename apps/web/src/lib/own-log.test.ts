@@ -5,7 +5,7 @@ const entry = (action: string, details: Record<string, unknown> = {}, bad = fals
   id: 1,
   at: '2026-10-26T12:00:00Z',
   action,
-  cat: action === 'auth.passkey_add' || action === 'auth.passkey_remove' ? 'sec' : 'in',
+  cat: /^auth\.(passkey|token)_/.test(action) ? 'sec' : 'in',
   details,
   device: { key: 'firefox-linux', label: 'Firefox on Linux', kind: 'desktop' },
   place: null,
@@ -25,6 +25,22 @@ describe('Own log', () => {
     expect(shown(entry('auth.passkey_remove', { name: 'Pixel' }))).toMatchObject({
       icon: 'ti-trash',
       title: 'Passkey “Pixel” removed',
+    });
+  });
+
+  it('names the access tokens created, revoked and removed once expired', () => {
+    expect(shown(entry('auth.token_create', { name: 'Grafana' }))).toEqual({
+      icon: 'ti-terminal-2',
+      title: 'Token “Grafana” created',
+      detail: 'Firefox on Linux',
+    });
+    expect(shown(entry('auth.token_revoke', { name: 'Grafana' }))).toMatchObject({
+      icon: 'ti-trash',
+      title: 'Token “Grafana” revoked',
+    });
+    expect(shown(entry('auth.token_revoke', { name: 'Backup script', expired: true }))).toMatchObject({
+      icon: 'ti-trash',
+      title: 'Token “Backup script” removed',
     });
   });
 

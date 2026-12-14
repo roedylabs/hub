@@ -89,6 +89,7 @@ function routes(extra: Routes = {}, mfa = MFA, sessions = SESSIONS): Routes {
     'GET auth/me': thrice(ME),
     'GET auth/log': thrice({ days: 90, more: false, entries: [] }),
     'GET auth/passkeys': thrice({ passkeys: [] }),
+    'GET auth/tokens': thrice({ tokens: [] }),
     ...extra,
   };
 }

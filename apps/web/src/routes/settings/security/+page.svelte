@@ -10,9 +10,13 @@
   code inside the tile; the last tile adds one: name, password and code, then
   the browser asks), the recovery codes (ten slots; new codes are confirmed in
   the tile and then shown there once), the signed-in devices (sign out one,
-  or all others after the confirmation) and the recent activity from the log.
-  `?change=password` opens the password's form (the log's help). Flows in
-  `#lib/security.svelte.ts` and `#lib/passkeys.svelte.ts`.
+  or all others after the confirmation), the recent activity from the log and
+  the access tokens (one tile each, an expired one greyed with its pill;
+  revoking – removing, expired – is confirmed inside the tile; the last tile
+  creates one with name, password and code, and the new token then shows once
+  in its tile with "Copy token"). `?change=password` opens the password's form
+  (the log's help). Flows in `#lib/security.svelte.ts`,
+  `#lib/passkeys.svelte.ts` and `#lib/access-tokens.svelte.ts`.
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -37,6 +41,13 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
+  import {
+    MAX_TOKEN_NAME,
+    TOKEN_ADD_ID,
+    TOKEN_NAME_ID,
+    tokenCopyId,
+    type AccessToken,
+  } from '#lib/access-tokens.svelte.ts';
   import { loginHref } from '#lib/next.ts';
   import { dayNumber } from '#lib/audit-time.ts';
   import { logTime, shown } from '#lib/own-log.svelte.ts';
@@ -137,6 +148,26 @@
     return n < 1 ? m.pk_used0() : n === 1 ? m.pk_used1() : m.pk_usedn({ n });
   };
   const codeApps = $derived(s.devices.map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
+  const tk = $derived(s.tokens);
+  /** "Used 2 hours ago", as a line of its own: in German the time span comes first ("Vor 2 Stunden verwendet"). */
+  const tkUsed = (t: AccessToken) => {
+    if (!t.last_used_at) return m.tk_used_never();
+    const used = m.tk_used({ when: ago(Date.parse(t.last_used_at), now) });
+    return used.charAt(0).toUpperCase() + used.slice(1);
+  };
+  /** Where the focus goes when a token's tile closes: the open form's name, otherwise "Create token". */
+  const tkBack = () => (tk.open ? TOKEN_NAME_ID : TOKEN_ADD_ID);
+  /**
+   * A token's confirmation closed by its answer (revoked, removed, or gone already) took its focused button along: the
+   * focus goes back, unless the user moved on already.
+   */
+  function tkGone(closed: boolean) {
+    if (!closed) return;
+    void tick().then(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || !at.isConnected) document.getElementById(tkBack())?.focus();
+    });
+  }
 
   const rules = $derived(PW_RULES.map((r) => ({ label: r.label(), ok: r.test(s.pwNew) })));
   const others = $derived(s.sessions.filter((x) => !x.current && !s.hidden.has(x.id)));
@@ -181,6 +212,7 @@
       { key: 'codes', col: 'R', card: codes },
       { key: 'dev', col: 'R', card: devices },
       { key: 'act', col: 'L', card: activity },
+      { key: 'tok', col: 'R', card: tokens },
     ];
   });
 </script>
@@ -1092,6 +1124,215 @@
   </SettingsCard>
 {/snippet}
 
+{#snippet tokens()}
+  {@const have = tk.rows.length > 0}
+  <SettingsCard
+    id="tok"
+    title={m.tk_title()}
+    desc={m.tk_desc({ app })}
+    tile={{ icon: 'ti-terminal-2', bg: 'var(--acc)', fg: 'var(--accink)' }}
+    pad="tiles"
+    {isMobile}
+  >
+    {#each tk.rows as t, i (t.id)}
+      {@const rm = tk.rm === t.id}
+      {@const shown = tk.shown.get(t.id)}
+      {@const fresh = tk.fresh.has(t.id)}
+      {#snippet trash()}
+        <SettingsButton
+          id="st-b-tk-{t.id}"
+          label={t.expired ? m.tk_rm_exp({ name: t.name }) : m.tk_rm({ name: t.name })}
+          tone="tokd"
+          icon="ti-trash"
+          iconOnly
+          {isMobile}
+          onclick={() => {
+            tk.askRemove(t.id);
+            focusSoon(`st-b-tkno-${t.id}`);
+          }}
+        />
+      {/snippet}
+      <!-- An open tile has no controls at all, so its text takes the whole width. -->
+      <SettingsRow
+        id="tk-{t.id}"
+        variant="tok"
+        first={i === 0}
+        label={t.name}
+        chips={t.expired
+          ? [{ label: m.tk_expired(), tone: 'err', icon: 'ti-clock-x' }]
+          : shown
+            ? [{ label: m.tk_chip_new(), tone: 'ok', icon: 'ti-sparkles' }]
+            : []}
+        desc={fresh
+          ? m.tk_fresh()
+          : t.expired
+            ? m.tk_meta_exp({ c: date(t.created_at), e: date(t.expires_at) })
+            : m.tk_meta({ c: date(t.created_at), e: date(t.expires_at) })}
+        desc2={fresh ? undefined : tkUsed(t)}
+        tile={t.expired
+          ? { icon: 'ti-terminal-2', bg: 'var(--sunken)', fg: 'var(--fg)', rotate: 0 }
+          : { icon: 'ti-terminal-2' }}
+        editorOpen={rm || !!shown}
+        controls={rm || shown ? undefined : trash}
+        {isMobile}
+      >
+        {#snippet editor()}
+          {#if shown}
+            <p class="note">{m.tk_show()}</p>
+            <div class="secret">
+              <code>{shown.token}</code>
+              <SettingsButton
+                id={tokenCopyId(t.id)}
+                label={m.tk_copy()}
+                tone="tok"
+                icon="ti-copy"
+                iconOnly
+                {isMobile}
+                onclick={() => void tk.copy(t.id)}
+              />
+            </div>
+            <div class="btns">
+              <SettingsButton
+                label={m.sec_done()}
+                tone="primary"
+                {isMobile}
+                onclick={() => {
+                  tk.done(t.id);
+                  focusSoon(tkBack());
+                }}
+              />
+            </div>
+          {:else}
+            <p class="note">{t.expired ? m.tk_rm_exp_note() : m.tk_rm_note()}</p>
+            <div class="btns">
+              <SettingsButton
+                id="st-b-tkno-{t.id}"
+                label={m.sec_cancel()}
+                tone="ghost"
+                {isMobile}
+                onclick={() => {
+                  tk.cancelRemove();
+                  focusSoon(`st-b-tk-${t.id}`);
+                }}
+              />
+              <SettingsButton
+                label={t.expired ? m.sec_remove() : m.tk_revoke()}
+                tone="danger"
+                icon="ti-trash"
+                busy={tk.rmBusy}
+                busyLabel={t.expired ? m.sec_removing() : m.tk_revoking()}
+                {isMobile}
+                onclick={() => void tk.remove().then(tkGone)}
+              />
+            </div>
+          {/if}
+        {/snippet}
+      </SettingsRow>
+    {/each}
+    {#if tk.open}
+      <SettingsRow
+        id="tkadd"
+        variant="tok"
+        last
+        first={!have}
+        label={m.tk_new()}
+        tile={{ icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
+        {isMobile}
+      >
+        {#snippet editor()}
+          <p class="note">{mfaOn ? m.tk_note() : m.tk_note_nomfa()}</p>
+          <div class="grid" class:one={isMobile}>
+            <SettingsField
+              id={TOKEN_NAME_ID}
+              label={m.sec_add_name()}
+              placeholder={m.tk_name_ph()}
+              value={tk.name}
+              oninput={(v: string) => tk.setName(v)}
+              maxlength={MAX_TOKEN_NAME}
+              error={tk.err.name}
+              span
+              onenter={() => void tk.add()}
+              {isMobile}
+            />
+            <SettingsField
+              id="st-f-tkpw"
+              label={m.sec_cur_pw()}
+              type="password"
+              autocomplete="current-password"
+              value={tk.pw}
+              oninput={(v: string) => tk.setPw(v)}
+              error={tk.err.pw}
+              span
+              onenter={() => void tk.add()}
+              {isMobile}
+            />
+            {#if mfaOn}
+              {@render codeFields(
+                'st-f-tkcode',
+                tk.code,
+                (v) => tk.setCode(v),
+                tk.err.code,
+                () => void tk.add(),
+              )}
+            {/if}
+          </div>
+          {#if tk.msg}<span class="msg" role="alert"><Icon name="ti-x" />{tk.msg}</span>{/if}
+          <div class="btns">
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                tk.cancelAdd();
+                focusSoon(TOKEN_ADD_ID);
+              }}
+            />
+            <SettingsButton
+              label={m.tk_add()}
+              tone="primary"
+              icon="ti-plus"
+              busy={tk.busy}
+              busyLabel={m.tk_creating()}
+              {isMobile}
+              onclick={() => void tk.add()}
+            />
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {:else}
+      <SettingsRow
+        id="tkaddn"
+        variant={have ? 'add' : 'tok'}
+        last
+        first={!have}
+        label={m.tk_add()}
+        size={15}
+        desc={have ? m.tk_add_desc() : m.tk_none_desc()}
+        tile={have
+          ? {
+              icon: 'ti-plus',
+              bg: 'transparent',
+              fg: 'var(--deep)',
+              shadow: 'inset 0 0 0 1.5px var(--bdhi)',
+              rotate: 0,
+            }
+          : { icon: 'ti-plus', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'inset 0 -3px 0 rgba(0,0,0,.08)' }}
+        nav={{
+          id: TOKEN_ADD_ID,
+          href: '#',
+          label: m.tk_add(),
+          onclick: (e: MouseEvent) => {
+            e.preventDefault();
+            tk.openAdd();
+            focusSoon(TOKEN_NAME_ID);
+          },
+        }}
+        {isMobile}
+      />
+    {/if}
+  </SettingsCard>
+{/snippet}
+
 <SettingsPage
   title={m.nav_security()}
   lead={m.nav_security_desc()}
@@ -1227,6 +1468,26 @@
     font-size: 13.5px;
     letter-spacing: 0.08em;
     overflow-wrap: anywhere;
+  }
+
+  .secret {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .secret code {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--sunken);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    letter-spacing: 0.03em;
+    overflow-wrap: anywhere;
+    user-select: all;
+    -webkit-user-select: all;
   }
 
   .save {

@@ -57,6 +57,7 @@ async function loaded(extra: Routes = {}, mfa = MFA, passkeys: Passkey[] = [PIXE
     'GET auth/me': thrice({ password_changed_at: null }),
     'GET auth/log': thrice({ days: 90, more: false, entries: [] }),
     'GET auth/passkeys': thrice({ passkeys }),
+    'GET auth/tokens': thrice({ tokens: [] }),
     ...extra,
   });
   const focus = vi.fn();

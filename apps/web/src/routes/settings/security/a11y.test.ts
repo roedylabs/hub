@@ -4,7 +4,8 @@
  * setup replaced in another window, removing the last app, new recovery
  * codes shown, new codes with a lockout, the password form with errors,
  * adding a passkey with an error, removing a passkey, a browser without
- * passkeys),
+ * passkeys, creating an access token with an error, a new token shown,
+ * revoking a token and removing an expired one),
  * desktop and mobile, in the light and the dark theme. Colour contrast is
  * left to the browser audit (`scripts/a11y/scenarios/security.mjs`).
  */
@@ -71,6 +72,24 @@ const PASSKEYS = [
     last_used_at: '2026-10-25T09:00:00Z',
   },
 ];
+const TOKENS = [
+  {
+    id: 'a0',
+    name: 'Backup script',
+    created_at: '2026-07-20T09:00:00Z',
+    expires_at: '2026-10-18T09:00:00Z',
+    last_used_at: '2026-10-14T09:00:00Z',
+    expired: true,
+  },
+  {
+    id: 'a1',
+    name: 'Home Assistant',
+    created_at: '2026-10-01T09:00:00Z',
+    expires_at: '2026-12-30T09:00:00Z',
+    last_used_at: '2026-10-26T10:00:00Z',
+    expired: false,
+  },
+];
 const CREATION = {
   rp: { id: 'hub.example.com', name: 'Roedy' },
   user: { id: 'dTE', name: 'ada@example.com', displayName: 'Ada' },
@@ -102,6 +121,15 @@ async function addApp(view: View) {
   await input(view, 'Current password', 'Secret-123');
   await input(view, 'Code from the new app', '123456');
   await click(view, 'Add');
+}
+
+async function createToken(view: View, name = 'Home Assistant') {
+  await loaded(view);
+  await fireEvent.click(view.getByRole('link', { name: 'Create token' }));
+  await input(view, 'Name', name);
+  await input(view, 'Current password', 'Secret-123');
+  await input(view, 'One-time code', '123456');
+  await click(view, 'Create token');
 }
 
 async function newCodes(view: View) {
@@ -208,6 +236,47 @@ const STATES: State[] = [
     prepare: (view) => view.findByText('This browser can’t create passkeys.'),
   },
   {
+    name: 'creating an access token with an error',
+    api: { 'POST auth/tokens': [{ status: 422, body: { error: 'invalid', fields: { name: { code: 'taken' } } } }] },
+    prepare: async (view) => {
+      await createToken(view);
+      await view.findByText('You already have a token with this name.');
+    },
+  },
+  {
+    name: 'a new access token shown',
+    api: {
+      'POST auth/tokens': [
+        {
+          status: 201,
+          body: {
+            tokens: [...TOKENS, { ...TOKENS[1], id: 'a2', name: 'Node-RED', last_used_at: null }],
+            id: 'a2',
+            token: `rh_pat_${'x'.repeat(43)}`,
+          },
+        },
+      ],
+    },
+    prepare: async (view) => {
+      await createToken(view, 'Node-RED');
+      await view.findByRole('button', { name: 'Copy token' });
+    },
+  },
+  {
+    name: 'revoking an access token',
+    prepare: async (view) => {
+      await loaded(view);
+      await click(view, 'Revoke token “Home Assistant”');
+    },
+  },
+  {
+    name: 'removing an expired access token',
+    prepare: async (view) => {
+      await loaded(view);
+      await click(view, 'Remove token “Backup script”');
+    },
+  },
+  {
     name: 'password form with errors',
     prepare: async (view) => {
       await loaded(view);
@@ -240,6 +309,7 @@ describe('Security page accessibility', () => {
               'GET auth/me': [{ body: { password_changed_at: '2026-10-20T12:00:00Z' } }],
               'GET auth/log': [{ body: { days: 90, more: false, entries: [] } }],
               'GET auth/passkeys': [{ body: { passkeys: PASSKEYS } }],
+              'GET auth/tokens': [{ body: { tokens: TOKENS } }],
               // A copy: `mockApi` uses the answers up.
               ...structuredClone(state.api),
             },
