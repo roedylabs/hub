@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "sync": "svelte-kit sync && paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --strategy baseLocale --silent",
     "check": "pnpm run sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p src/service-worker",
+    "icons": "node scripts/write-hub-icons.ts",
     "test": "pnpm run sync && vitest run"
   },
   "dependencies": {

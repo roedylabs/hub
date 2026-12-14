@@ -49,7 +49,7 @@ use crate::{
         repo::push_subscriptions::{self, New, Subscription},
     },
     i18n, outbound,
-    push::{Data, Message, Outcome, START_PATH, Sender, Urgency, ece},
+    push::{Data, ICON_PATH, Message, Outcome, START_PATH, Sender, Urgency, ece},
     rate_limit::{Key, Policy},
     settings::{self, Language},
 };
@@ -289,7 +289,7 @@ async fn test(
     let message = Message {
         title: state.brand().app,
         body: test_text(lang).to_owned(),
-        icon: sender.icon.clone(),
+        icon: Some(ICON_PATH.to_owned()),
         tag: TEST_TAG.to_owned(),
         data: Data {
             url: START_PATH.to_owned(),

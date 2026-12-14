@@ -496,8 +496,8 @@ For the frame as a whole:
 
 - **CSP:** it needs `script-src 'self'`, `connect-src 'self'` (it reads the
   endpoints of [§ 6](#6-browser-api-of-the-hub) with the session cookie) and
-  `img-src 'self'` (the apps' icons, the hub's icon and the user's profile
-  picture). It has no inline script or style and
+  `img-src 'self'` (the apps' icons; the hub's logos it draws itself). It
+  has no inline script or style and
   needs no `style-src` (its styles are constructed style sheets in shadow
   roots) and no `font-src`; it makes no request to another origin. This is
   the policy of the example app:
@@ -520,7 +520,7 @@ For the frame as a whole:
 A 40 × 40 px button that opens a menu that is the same in every app and in
 the hub's own header. First come the hub's entries
 ([§ 5.4](#54-links-to-the-hub)), each by its short name, the same in every
-language: Hub (the hub's icon, to the home page), Account (its logo on
+language: Hub (its logo on apricot, to the home page), Account (its logo on
 orchid, to `hub.account`) and, for administrators, Admin (its logo on
 lavender, to `hub.admin`). Then a line, then the apps the user can open –
 of an app with entries, its entries in its place – (icon and name,

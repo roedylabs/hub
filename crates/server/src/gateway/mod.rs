@@ -849,7 +849,7 @@ mod tests {
             ("/api/v1/session", None),
             ("/_hub/immutable/app.js", None),
             ("/favicon.ico", None),
-            ("/manifest.webmanifest", None),
+            ("/_hub/manifest.webmanifest", None),
             ("/Mail/", None),
             ("/%6Dail/", None),
             ("/m/", None),
