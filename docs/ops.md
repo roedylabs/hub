@@ -480,7 +480,7 @@ directory `0700`, files `0600`:
 
 | Path | Content |
 |---|---|
-| `roedy.sqlite3` | Database: users, sessions, access tokens (as SHA-256), settings, branding, paired apps (secrets as SHA-256), access per app, events for the apps, audit log, the signing keys of the identities (encrypted), with built-in TLS the ACME account and the certificate (keys encrypted) |
+| `roedy.sqlite3` | Database: users, sessions, access tokens (as SHA-256), settings, paired apps (secrets as SHA-256), access per app, events for the apps, audit log, the signing keys of the identities (encrypted), with built-in TLS the ACME account and the certificate (keys encrypted) |
 | `roedy.sqlite3-wal`, `roedy.sqlite3-shm` | Part of the database while it is open (WAL mode). Never delete or copy them individually while the hub is running. |
 | `secret.key` | [Instance key](#instance-key), only without `ROEDY_SECRET_KEY` and `ROEDY_SECRET_KEY_FILE` |
 | `backups/` | The hub's [backups](#backup-and-restore) (`roedy-hub-<time>-<auto\|manual>-<id>.tar.gz`), directory `0700`, files `0600` |
@@ -535,7 +535,7 @@ owner sees no copy and can ask again), and a file without its copy is deleted, a
 ## Backup and restore
 
 The hub backs up its own database under Administration › Maintenance › Backups: users and their settings and factors,
-invitations, apps and access, organization, branding, banner, notifications and the audit log
+invitations, apps and access, organization, banner, notifications and the audit log
 – everything in `roedy.sqlite3`. Never the instance key: a backup only restores with the same key, and whoever holds
 a backup cannot read the secrets in it ([Instance key](#instance-key)). Nor the GeoIP database: with
 `ROEDY_GEOIP=country` or `city` the hub downloads it again, but an own file (`ROEDY_GEOIP_DB`) you back up or

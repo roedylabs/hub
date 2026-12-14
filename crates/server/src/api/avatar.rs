@@ -3,7 +3,7 @@
 //! app).
 //!
 //! - `PUT auth/me/avatar` (`{image}`): the photo as a data URL – PNG, JPEG or
-//!   WebP up to 1 MB, checked by content like the logos (`logo::upload`);
+//!   WebP up to 1 MB, checked by content (`images`);
 //!   the web app cuts it to a square and scales it to 512 px first, which
 //!   also drops metadata such as the place it was taken. 422 with
 //!   `fields.image` = `unsupported`, `too_large`, `unreadable` or
@@ -40,7 +40,7 @@ use crate::{
             avatars::{self, Avatar},
         },
     },
-    logo::{Format, upload},
+    images::{self, Format},
 };
 
 pub fn routes() -> Router<AppState> {
@@ -89,20 +89,20 @@ async fn set_photo(
         .get(..14)
         .is_some_and(|start| start.eq_ignore_ascii_case("data:image/svg"));
     let checked = if svg {
-        Err(upload::Rejected::Unsupported)
+        Err(images::Rejected::Unsupported)
     } else {
-        upload::from_data_url(&body.image)
+        images::from_data_url(&body.image)
     }
     .and_then(|image| {
         if image.format == Format::Svg {
-            Err(upload::Rejected::Unsupported)
+            Err(images::Rejected::Unsupported)
         } else {
             Ok(image)
         }
     });
     // A square picture, as the contract promises: the web app crops before
     // the upload, other clients get `not_square`.
-    let checked = checked.map_err(upload::Rejected::code).and_then(|image| {
+    let checked = checked.map_err(images::Rejected::code).and_then(|image| {
         if imagesize::blob_size(&image.data).is_ok_and(|size| size.width == size.height) {
             Ok(image)
         } else {

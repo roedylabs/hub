@@ -82,93 +82,6 @@ const INK: &str = "#3a1b06";
 /// absolute address.
 const LOGO_PATH: &str = "/_hub/mail-logo.png";
 
-/// A colour of the branding, the same values as `packages/tokens`: the mails
-/// do not use it, the branding's check (`api::branding`) and its drawing
-/// (`logo`) do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Accent {
-    pub base: &'static str,
-    pub ink: &'static str,
-}
-
-pub const ACCENTS: [(&str, Accent); 5] = [
-    (
-        "apricot",
-        Accent {
-            base: "#f5a06e",
-            ink: "#3a1b06",
-        },
-    ),
-    (
-        "sage",
-        Accent {
-            base: "#94c48d",
-            ink: "#13300f",
-        },
-    ),
-    (
-        "lavender",
-        Accent {
-            base: "#b0a2f2",
-            ink: "#21134d",
-        },
-    ),
-    (
-        "sky",
-        Accent {
-            base: "#82bbec",
-            ink: "#0b2a47",
-        },
-    ),
-    (
-        "rose",
-        Accent {
-            base: "#f097ad",
-            ink: "#4a0f20",
-        },
-    ),
-];
-
-impl Accent {
-    /// By the name from the branding; unknown → apricot.
-    pub fn named(name: &str) -> Self {
-        ACCENTS
-            .iter()
-            .find(|(n, _)| *n == name)
-            .map_or(ACCENTS[0].1, |(_, accent)| *accent)
-    }
-}
-
-/// Plate behind the branding's drawn logo (`logo`): its colour or a fixed
-/// light or dark surface.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Plate {
-    #[default]
-    Accent,
-    Light,
-    Dark,
-}
-
-impl Plate {
-    /// By the name from the branding; unknown → accent colour.
-    pub fn named(name: &str) -> Self {
-        match name {
-            "light" => Self::Light,
-            "dark" => Self::Dark,
-            _ => Self::Accent,
-        }
-    }
-
-    /// Surface and ink of the plate.
-    pub fn colors(self, accent: Accent) -> (&'static str, &'static str) {
-        match self {
-            Self::Accent => (accent.base, accent.ink),
-            Self::Light => ("#fffdfa", "#2b221c"),
-            Self::Dark => ("#2b221c", "#fffaf3"),
-        }
-    }
-}
-
 /// The hub's name beside the logo and the organisation's details in the
 /// footer (`AppState::brand`). The default: "Roedy Hub" and no organisation
 /// details (then the hub's name is in the footer).
@@ -2092,16 +2005,6 @@ pub(super) mod tests {
                 }
             }
         });
-    }
-
-    #[test]
-    fn accents_and_plates_by_name() {
-        assert_eq!(Accent::named("sage"), ACCENTS[1].1);
-        assert_eq!(Accent::named("unknown"), ACCENTS[0].1);
-        assert_eq!(Plate::named("dark"), Plate::Dark);
-        assert_eq!(Plate::named("x"), Plate::Accent);
-        let accent = Accent::named("apricot");
-        assert_eq!(Plate::Accent.colors(accent), (accent.base, accent.ink));
     }
 
     fn spans(text: &str, open: &str, close: &str) -> Vec<String> {

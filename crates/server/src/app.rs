@@ -58,7 +58,6 @@ use crate::{
     internal, jobs,
     locks::KeyedLocks,
     logging::{self, SETUP_TARGET},
-    logo::IMAGE_PATH,
     mailer::{self, Mailer, templates::Brand},
     notifications::Notifier,
     push::Push,
@@ -67,7 +66,7 @@ use crate::{
     signing::{self, KeyStore},
     tls::{self, Tls},
     updates::Updates,
-    web::{app_icons, branding, frame, security_headers, static_files::WebAssets},
+    web::{app_icons, frame, security_headers, static_files::WebAssets},
 };
 
 /// Grace period for running requests after SIGTERM; Docker kills after 10 s.
@@ -102,7 +101,7 @@ pub struct AppState {
     /// Requests with the same password reset link run one after another,
     /// until the link is used up (`api::password`).
     pub reset_locks: Arc<KeyedLocks>,
-    /// Organization and branding (`instance`).
+    /// Organization, maintenance mode and banner (`instance`).
     pub instance: Arc<Instance>,
     /// Signing keys for identities and events (`signing`); filled at start.
     pub keys: Arc<KeyStore>,
@@ -295,9 +294,6 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health::healthz))
         .route("/readyz", get(health::readyz))
-        // The branding's uploaded logo (`web::branding`), without sign-in.
-        // The hub's icons, manifest and mail logo are the web app's.
-        .route(&format!("{IMAGE_PATH}/{{file}}"), get(branding::image))
         // The apps' icons: public and cacheable images under the API's
         // path, without its middleware (`web::app_icons`).
         .route(app_icons::ICON_PATH, get(app_icons::icon))
@@ -380,7 +376,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let instance = state.instance.clone();
     db::call(&db, move |conn| instance.load(conn))
         .await
-        .context("organization and branding not loaded")?;
+        .context("organization, maintenance mode and banner not loaded")?;
     let table = state.apps.clone();
     db::call(&db, move |conn| table.reload(conn))
         .await

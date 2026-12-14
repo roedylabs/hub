@@ -1,9 +1,9 @@
-//! Checking uploaded logos (admin `branding`):
-//! PNG, JPG, WebP or SVG up to 1 MB as a data URL, as `readBrandFile`
-//! reads them in the browser.
+//! Checking uploaded images, up to 1 MB: the avatar's photo (PNG, JPG or
+//! WebP as a data URL, `api::avatar`) and the SVG icons of an app's manifest
+//! (`apps::sanitize_icon`).
 //!
 //! - Raster images: format by content, at most [`MAX_SIDE`] pixels per
-//!   side, fully decoded as when drawing (resvg).
+//!   side, fully decoded.
 //! - SVG: without entities (they would otherwise blow up despite roxmltree's
 //!   limits; a DOCTYPE with a public identifier stays allowed, roxmltree
 //!   never loads the external DTD), without text (the backend has no fonts
@@ -31,9 +31,8 @@ use std::{
 
 use base64::Engine as _;
 
-use super::{Format, Image, has_entities, options_with};
-
-/// Maximum upload size, the same limit the web app checks (`f.size > 1048576`).
+/// Maximum size of an image: the avatar's photo, which the web app scales to
+/// 512 px first, and an app's icon.
 pub const MAX_BYTES: usize = 1024 * 1024;
 /// Maximum size of a sanitised SVG (usvg writes shapes as paths).
 const MAX_SVG_BYTES: usize = 2 * MAX_BYTES;
@@ -59,15 +58,59 @@ pub const MAX_OCTAVES: u32 = 10;
 /// The backend reads no SVG nested deeper than this.
 const MAX_DEPTH: usize = 256;
 
-/// Why an image is not accepted; the code goes to the web app as
-/// `fields.image` to the web app.
+/// Format of an image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Png,
+    Jpeg,
+    Webp,
+    Svg,
+}
+
+impl Format {
+    pub const ALL: [Self; 4] = [Self::Png, Self::Jpeg, Self::Webp, Self::Svg];
+
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
+            Self::Svg => "image/svg+xml",
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+            Self::Svg => "svg",
+        }
+    }
+
+    pub fn of_mime(mime: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|format| format.mime().eq_ignore_ascii_case(mime))
+    }
+}
+
+/// A checked image in the format of its content; an SVG rewritten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub format: Format,
+    pub data: Vec<u8>,
+}
+
+/// Why an image is not accepted; the avatar answers with the code in
+/// `fields.image`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejected {
-    /// Not PNG, JPG, WebP or SVG ("This format isn’t supported").
+    /// Not PNG, JPG, WebP or SVG.
     Unsupported,
-    /// Larger than 1 MB ("The file is larger than 1 MB.").
+    /// Larger than [`MAX_BYTES`], or an SVG over the limits on the effort.
     TooLarge,
-    /// Not readable ("The file couldn’t be read.").
+    /// Not readable.
     Unreadable,
     /// More than [`MAX_SIDE`] pixels per side.
     Dimensions,
@@ -132,18 +175,27 @@ pub fn check(declared: Format, data: Vec<u8>) -> Result<Image, Rejected> {
     if !decodes(format, &data) {
         return Err(Rejected::Unreadable);
     }
-    Ok(Image::new(format, data))
+    Ok(Image { format, data })
 }
 
 fn fits(size: imagesize::ImageSize) -> bool {
     (1..=MAX_SIDE).contains(&size.width) && (1..=MAX_SIDE).contains(&size.height)
 }
 
-/// Decodes like resvg when drawing; what fails here resvg would not
-/// draw.
+/// Decodes the whole image: a readable header is not enough.
 fn decodes(format: Format, data: &[u8]) -> bool {
     match format {
-        Format::Png => resvg::tiny_skia::Pixmap::decode_png(data).is_ok(),
+        Format::Png => {
+            // Palette, transparency and 16 bits per channel as 8-bit colour,
+            // the way an image is shown.
+            let mut decoder = png::Decoder::new(Cursor::new(data));
+            decoder.set_transformations(png::Transformations::normalize_to_color8());
+            decoder.read_info().is_ok_and(|mut reader| {
+                reader
+                    .output_buffer_size()
+                    .is_some_and(|size| reader.next_frame(&mut vec![0; size]).is_ok())
+            })
+        }
         Format::Jpeg => {
             use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
             // The decoder checks the dimensions itself too: imagesize reads them
@@ -191,6 +243,41 @@ fn document(data: &[u8]) -> Result<(roxmltree::Document<'_>, Size), Rejected> {
     Ok((doc, size))
 }
 
+/// Whether a document declares entities; they can blow up heavily despite
+/// roxmltree's limits.
+fn has_entities(bytes: &[u8]) -> bool {
+    const ENTITY: &[u8] = b"<!ENTITY";
+    bytes.windows(ENTITY.len()).any(|window| window == ENTITY)
+}
+
+/// Options for usvg: images only from data URLs, never from files. usvg
+/// reads nested SVGs (`<image>` with a data URL) only if `nested` accepts
+/// them, and never with entities – the check of the outer document only sees
+/// their base64.
+fn options_with(nested: impl Fn(&[u8]) -> bool + Send + Sync + 'static) -> usvg::Options<'static> {
+    let data = usvg::ImageHrefResolver::default_data_resolver();
+    usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(move |mime, bytes, options| {
+                let raster = matches!(
+                    imagesize::image_type(&bytes),
+                    Ok(imagesize::ImageType::Png
+                        | imagesize::ImageType::Jpeg
+                        | imagesize::ImageType::Gif
+                        | imagesize::ImageType::Webp)
+                );
+                // `nested` first, so that the upload check learns the reason.
+                if !raster && (!nested(&bytes) || has_entities(&bytes)) {
+                    return None;
+                }
+                data(mime, bytes, options)
+            }),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..usvg::Options::default()
+    }
+}
+
 /// Whether `node` is the SVG element `name` as usvg reads it: in the SVG
 /// namespace or without one (usvg also draws a document without `xmlns`).
 fn is_svg(node: roxmltree::Node<'_, '_>, name: &str) -> bool {
@@ -206,12 +293,6 @@ fn fragment(href: &str) -> Option<&str> {
     let rest = href.trim_start_matches(space).strip_prefix('#')?;
     let (id, tail) = rest.split_at(rest.find(' ').unwrap_or(rest.len()));
     (!id.is_empty() && tail.trim_start_matches(space).is_empty()).then_some(id)
-}
-
-/// Whether a stored SVG still fits the upload limits – e.g. one
-/// restored from a backup.
-pub fn within_limits(data: &[u8]) -> Result<(), Rejected> {
-    svg(data).map(drop)
 }
 
 /// What the check of nested SVGs collects: the first reason for a
@@ -274,7 +355,10 @@ fn svg(data: &[u8]) -> Result<Image, Rejected> {
     if clean.len() > MAX_SVG_BYTES {
         return Err(Rejected::TooLarge);
     }
-    Ok(Image::new(Format::Svg, clean.into_bytes()))
+    Ok(Image {
+        format: Format::Svg,
+        data: clean.into_bytes(),
+    })
 }
 
 /// Size of an SVG after resolving `use`.
@@ -393,7 +477,7 @@ impl<'a, 'input> Walk<'a, 'input> {
 
 /// Subtracts the drawing effort from `left`: 1 per shape and image, per
 /// filter primitive [`FILTER_COST`] (turbulence per octave); patterns, masks,
-/// clip paths and images in filters on every use, as resvg
+/// clip paths and images in filters on every use, as a renderer
 /// draws them. Morphology, convolution and too many octaves are not
 /// supported: their effort per pixel does not depend on the file size.
 fn render_cost(group: &usvg::Group, left: &mut usize) -> Result<(), Rejected> {
@@ -466,13 +550,26 @@ mod tests {
 
     /// A PNG `width` × `height` (single colour).
     fn png(width: u32, height: u32) -> Vec<u8> {
-        let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).unwrap();
-        pixmap.fill(resvg::tiny_skia::Color::from_rgba8(10, 20, 30, 255));
-        pixmap.encode_png().unwrap()
+        let mut data = Vec::new();
+        let mut encoder = png::Encoder::new(&mut data, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let pixels = [10, 20, 30, 255].repeat((width * height) as usize);
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+        data
     }
 
     fn svg_text(image: &Image) -> &str {
         std::str::from_utf8(&image.data).unwrap()
+    }
+
+    #[test]
+    fn formats_by_their_mime_type() {
+        assert_eq!(Format::of_mime("IMAGE/SVG+XML"), Some(Format::Svg));
+        assert_eq!(Format::of_mime("image/gif"), None);
+        assert_eq!(Format::Jpeg.extension(), "jpg");
     }
 
     #[test]
@@ -571,7 +668,7 @@ mod tests {
         assert!(clean.contains("<path"), "{clean}");
         assert!(clean.contains("linearGradient"), "{clean}");
         // usvg reads the result again.
-        assert!(usvg::Tree::from_str(clean, &crate::logo::options()).is_ok());
+        assert!(usvg::Tree::from_str(clean, &options_with(|_| true)).is_ok());
     }
 
     #[test]
@@ -614,8 +711,8 @@ mod tests {
         );
         let text = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><text>Post</text></svg>"#;
         assert_eq!(check(Format::Svg, nesting(text)), Err(Rejected::SvgText));
-        // Never with entities when drawing stored images.
-        let tree = usvg::Tree::from_data(&nesting(entities), &crate::logo::options()).unwrap();
+        // Never with entities, even where `nested` accepts everything.
+        let tree = usvg::Tree::from_data(&nesting(entities), &options_with(|_| true)).unwrap();
         assert!(
             tree.root()
                 .children()
@@ -625,7 +722,7 @@ mod tests {
     }
 
     /// Limits on the effort: the check rejects quickly
-    /// before usvg multiplies or resvg computes endlessly.
+    /// before usvg multiplies or a renderer computes endlessly.
     #[test]
     fn svg_limits_of_effort() {
         let reject = |body: &str| {
@@ -642,7 +739,7 @@ mod tests {
                 r#"<filter id="f">{primitive}</filter><rect width="10" height="10" filter="url(#f)"/>"#
             ))
         };
-        // resvg would compute turbulence with 2³² octaves practically forever.
+        // A renderer would compute turbulence with 2³² octaves practically forever.
         assert_eq!(
             filtered(r#"<feTurbulence numOctaves="4294967295"/>"#),
             Err(Rejected::Unsupported)

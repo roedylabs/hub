@@ -22,22 +22,11 @@ CREATE TABLE schema_migrations (
     applied_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
--- Instance settings as JSON per key (setup token, organization, branding, …).
+-- Instance settings as JSON per key (setup token, organization, banner, …).
 CREATE TABLE app_settings (
     key        TEXT PRIMARY KEY,
     json       TEXT NOT NULL CHECK (json_valid(json)),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-) STRICT;
-
--- The uploaded branding logo (Administration › Branding). The branding itself
--- lives in `app_settings.branding` and names the logo by its ID, a hash of the
--- content.
-CREATE TABLE assets (
-    id         TEXT PRIMARY KEY,
-    mime       TEXT NOT NULL
-               CHECK (mime IN ('image/png', 'image/jpeg', 'image/webp', 'image/svg+xml')),
-    data       BLOB NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
 -- ---------------------------------------------------------------------------

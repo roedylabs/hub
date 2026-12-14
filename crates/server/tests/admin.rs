@@ -1,8 +1,8 @@
 //! Administration via the API: users (role, lock, second factor, removal,
 //! bulk actions), invitations (role, "Extend", "Request a new invitation"),
-//! the audit log with its texts, organization and branding, the
-//! organization's multi-factor requirement (also for invitations), banner,
-//! maintenance mode's page and storage, `reset-admin`.
+//! the audit log with its texts, the organization, the organization's
+//! multi-factor requirement (also for invitations), banner, maintenance
+//! mode's page and storage, `reset-admin`.
 //! Taken over from Roedy Mail's API tests (`crates/server/tests/users.rs`,
 //! `audit.rs`, `branding.rs`), trimmed to the hub.
 
@@ -96,12 +96,6 @@ async fn administration_needs_an_administrator() {
             Method::PUT,
             "/admin/security".into(),
             Some(json!({ "mfa_required": "all" })),
-        ),
-        (Method::GET, "/admin/branding".into(), None),
-        (
-            Method::PUT,
-            "/admin/branding".into(),
-            Some(json!({ "color": "sage" })),
         ),
         (Method::GET, "/admin/banner".into(), None),
         (
@@ -853,11 +847,6 @@ async fn the_organization_names_the_hub() {
                 "name": null, "website": null, "help": null, "email": null,
                 "imprint": null, "privacy": null, "terms": null, "source": null,
             },
-            "branding": {
-                "kind": "standard", "letter": "", "icon": "ti-mountain", "image": null,
-                "fit": "padded", "plate": "accent", "tilt": true, "color": "apricot",
-                "userAccent": true,
-            },
             "setup_required": false,
             "system_mail_configured": false,
             "maintenance": null,
@@ -927,202 +916,6 @@ async fn the_organization_names_the_hub() {
         .await;
     let me = t.admin(Method::GET, "/session", None).await.json();
     assert_eq!(me["hub"]["name"], "Roedy Hub");
-}
-
-fn svg_data_url(svg: &str) -> String {
-    use base64::Engine as _;
-    format!(
-        "data:image/svg+xml;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(svg)
-    )
-}
-
-/// The mail logo the branding draws (`BrandingState::logos`): the hub's mails
-/// have a fixed one, nothing serves this one any more.
-fn drawn_logo(state: &roedy_hub_server::app::AppState) -> Vec<u8> {
-    let branding = state.instance.branding();
-    branding.logos.as_ref().unwrap().mail.bytes.to_vec()
-}
-
-/// Branding: logo, plate and colours, the logo as data URL validated and
-/// sanitized, drawn and in `public/config`, from the database after a
-/// restart.
-#[tokio::test]
-async fn branding_is_checked_saved_drawn_and_public() {
-    let t = team().await;
-    let put = async |body: Value| t.admin(Method::PUT, "/admin/branding", Some(body)).await;
-    let brand0 = json!({
-        "kind": "standard", "letter": "", "icon": "ti-mountain", "image": null,
-        "imageName": "", "imageMeta": "", "fit": "padded", "plate": "accent",
-        "tilt": true, "color": "apricot", "userAccent": true,
-    });
-    let get = t.admin(Method::GET, "/admin/branding", None).await;
-    assert_eq!(get.json(), brand0, "{}", get.body);
-    let standard_logo = drawn_logo(&t.env.state);
-
-    // Validated per field; unknown fields are 400.
-    let invalid = put(json!({ "letter": "abc", "color": "Grass", "icon": "ti-mail" })).await;
-    assert_eq!(
-        invalid.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        invalid.body
-    );
-    assert_eq!(
-        invalid.json()["fields"],
-        json!({
-            "letter": { "code": "too_long" }, "color": { "code": "invalid" },
-            "icon": { "code": "invalid" },
-        })
-    );
-    for unknown in [json!({ "name": "Post" }), json!({ "loginTitle": "Hi" })] {
-        assert_eq!(put(unknown).await.status, StatusCode::BAD_REQUEST);
-    }
-    let required = put(json!({ "kind": "image" })).await;
-    assert_eq!(required.json()["fields"]["image"]["code"], "required");
-    for (url, code) in [
-        ("data:image/gif;base64,R0lGODlh".to_owned(), "unsupported"),
-        (
-            svg_data_url(r#"<svg xmlns="http://www.w3.org/2000/svg"><text>Post</text></svg>"#),
-            "svg_text",
-        ),
-        ("/branding/image/foreign.png".to_owned(), "invalid"),
-    ] {
-        let reply = put(json!({ "kind": "image", "image": url })).await;
-        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{code}");
-        assert_eq!(reply.json()["fields"]["image"]["code"], code);
-    }
-    assert!(audit_rows(&t.env, "branding.%").await.is_empty());
-
-    // An SVG with a script is stored sanitized.
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10" fill="#ff0000" onclick="alert(2)"/></svg>"##;
-    let saved = put(json!({
-        "kind": "image", "image": svg_data_url(svg), "imageName": "logo.svg",
-        "imageMeta": "SVG · 1 KB", "fit": "fill", "plate": "dark", "color": "sage",
-        "userAccent": false,
-    }))
-    .await;
-    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
-    let saved = saved.json();
-    let image = saved["image"].as_str().unwrap().to_owned();
-    assert!(
-        image.starts_with("/branding/image/") && image.ends_with(".svg"),
-        "{image}"
-    );
-    assert_eq!(saved["imageName"], "logo.svg");
-    let (status, headers, body) = t.env.file(&image).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers["content-type"], "image/svg+xml");
-    assert_eq!(
-        headers["cache-control"],
-        "public, max-age=31536000, immutable"
-    );
-    assert!(
-        headers["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .starts_with("default-src 'none'")
-    );
-    let body = String::from_utf8(body).unwrap();
-    assert!(!body.contains("alert") && body.contains("<path"), "{body}");
-    assert_eq!(
-        t.env.file("/branding/image/0000.svg").await.0,
-        StatusCode::NOT_FOUND
-    );
-
-    // public/config without details of the file, the logo drawn anew.
-    let config = t
-        .env
-        .request(Method::GET, "/public/config", None, &[])
-        .await
-        .json();
-    assert_eq!(config["branding"]["image"], image);
-    assert_eq!(config["branding"]["userAccent"], false);
-    assert_eq!(config["branding"]["plate"], "dark");
-    assert!(config["branding"].get("imageName").is_none(), "{config}");
-    assert_ne!(drawn_logo(&t.env.state), standard_logo);
-    // The mails' logo is the web app's: the drawn one has no address.
-    assert_eq!(
-        t.env.file("/branding/mail-logo.png").await.0,
-        StatusCode::NOT_FOUND
-    );
-
-    // Previous URL: the logo stays; without a change no entry.
-    let kept = put(json!({ "image": image, "tilt": false })).await.json();
-    assert_eq!(kept["image"], image);
-    assert_eq!(kept["imageName"], "logo.svg");
-    let same = put(json!({ "tilt": false })).await;
-    assert_eq!(same.status, StatusCode::OK);
-
-    // After a restart from the database, with the same logo.
-    let restarted = roedy_hub_server::app::AppState::new(
-        t.env.state.db.clone(),
-        std::sync::Arc::new(roedy_hub_server::web::static_files::WebAssets::None),
-        &roedy_hub_server::config::Config::default(),
-        url::Url::parse("https://app.example.com").unwrap(),
-        roedy_hub_server::crypto::SecretKey::random().unwrap(),
-    )
-    .unwrap();
-    let instance = restarted.instance.clone();
-    db::call(&restarted.db, move |conn| instance.load(conn))
-        .await
-        .unwrap();
-    assert_eq!(
-        restarted.instance.branding().image_path(),
-        Some(image.clone())
-    );
-    assert_eq!(drawn_logo(&restarted), drawn_logo(&t.env.state));
-
-    // Reset to the defaults: logo gone, also from `assets`.
-    let reset = put(brand0.clone()).await.json();
-    assert_eq!(reset, brand0);
-    assert_eq!(t.env.file(&image).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(drawn_logo(&t.env.state), standard_logo);
-    assert_eq!(t.env.count("assets").await, 0);
-
-    let rows = audit_rows(&t.env, "branding.update").await;
-    assert_eq!(rows.len(), 3, "{rows:?}");
-    assert!(rows[1].1.contains(r#""fields":["tilt"]"#), "{}", rows[1].1);
-}
-
-/// The initial of the logo is the hub's name: a new organization name draws
-/// it anew.
-#[tokio::test]
-async fn the_initial_follows_the_organization_name() {
-    let t = team().await;
-    t.admin(
-        Method::PUT,
-        "/admin/branding",
-        Some(json!({ "kind": "initial" })),
-    )
-    .await;
-    let hub = drawn_logo(&t.env.state);
-    t.admin(
-        Method::PUT,
-        "/admin/org",
-        Some(json!({ "name": "Example Org" })),
-    )
-    .await;
-    let org = drawn_logo(&t.env.state);
-    assert_ne!(hub, org, "R for Roedy Hub, E for Example Org");
-    t.admin(
-        Method::PUT,
-        "/admin/org",
-        Some(json!({ "website": "https://example.com" })),
-    )
-    .await;
-    assert_eq!(drawn_logo(&t.env.state), org);
-    // With a letter of its own, the name does not matter.
-    t.admin(
-        Method::PUT,
-        "/admin/branding",
-        Some(json!({ "letter": "Q" })),
-    )
-    .await;
-    let letter = drawn_logo(&t.env.state);
-    t.admin(Method::PUT, "/admin/org", Some(json!({ "name": "Other" })))
-        .await;
-    assert_eq!(drawn_logo(&t.env.state), letter);
 }
 
 #[tokio::test]

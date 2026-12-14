@@ -4,8 +4,7 @@
 //!   changes the given ones, `null` or an empty text deletes one. Links only
 //!   as `http(s)://…`, the support address only in address form – checked on
 //!   save, and the mail templates check again to be safe. The name is the
-//!   hub's name (`GET session` › `hub.name`, mails, authenticator apps, the
-//!   logo's initial – a new name redraws the logo).
+//!   hub's name (`GET session` › `hub.name`, mails, authenticator apps).
 //!
 //! It lives in `app_settings` and in the in-memory store (`crate::instance`),
 //! which `GET session`, `public/config` and the mails read; changes are
@@ -32,7 +31,7 @@ use crate::{
             audit_log::{self, Category, Entry},
         },
     },
-    instance::{self, BrandingState, ORG, Org},
+    instance::{self, ORG, Org},
     mailer::templates::{is_address, is_link},
 };
 
@@ -77,7 +76,7 @@ fn org_error(field: &str, value: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) fn entry(action: &'static str, user: &AuthUser, ip: ClientIp) -> Entry {
+fn entry(action: &'static str, user: &AuthUser, ip: ClientIp) -> Entry {
     Entry::new(Category::Settings, action).actor(user).ip(ip.0)
 }
 
@@ -150,15 +149,7 @@ async fn put_org(
             tx.commit()?;
         }
         // Still on the connection: a later change never sets the store
-        // before this one. The initial of the logo follows the name.
-        let current = instance.branding();
-        if changed.contains(&"name") && current.shows_name() {
-            instance.set_branding(BrandingState::new(
-                current.branding.clone(),
-                current.image.clone(),
-                org.hub_name(),
-            ));
-        }
+        // before this one.
         instance.set_org(org.clone());
         Ok(Ok(org))
     })
