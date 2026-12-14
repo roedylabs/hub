@@ -2,7 +2,13 @@
 //!
 //! - `GET admin/audit`: entries, newest first, with filters `cat`, `q`,
 //!   `from`, `to` and paging via `before` and `limit`, plus the hit count per
-//!   category. A search (`q`) walks the whole period and counts towards a
+//!   category (`counts`) and `total`. `cat` names one category or several,
+//!   separated by commas (`cat=login,users`); without it, or with all of
+//!   them, every category; an unknown one is 400, and so is `cat` given
+//!   twice. `counts` follow the search and the time range but not `cat`:
+//!   the hits of the chosen categories are the sum of their counts. `total`
+//!   is every entry the log holds (its retention period, whatever the
+//!   filters). A search (`q`) walks the whole period and counts towards a
 //!   per-administrator limit (so it needs `X-Requested-With`). Sign-ins show
 //!   their place from GeoIP; `place_sources` credits the databases of the
 //!   page's places.
@@ -76,8 +82,8 @@ pub fn routes() -> Router<AppState> {
 /// Filters of list and export.
 #[derive(Debug, Default, Deserialize)]
 struct FilterQuery {
-    /// Category: `login`, `users`, `apps`, `settings`, `system`; without it
-    /// all of them.
+    /// Categories, separated by commas: `login`, `users`, `apps`,
+    /// `settings`, `system`; without them all of them.
     cat: Option<String>,
     /// Search in person, action, details and category.
     q: Option<String>,
@@ -89,7 +95,8 @@ struct FilterQuery {
 
 #[derive(Debug)]
 struct Filter {
-    category: Option<Category>,
+    /// Each once, in display order; empty = all of them.
+    categories: Vec<Category>,
     /// Lowercase; empty = no search.
     needle: String,
     range: Range,
@@ -97,15 +104,26 @@ struct Filter {
 
 impl FilterQuery {
     fn parse(self) -> Result<Filter, ApiError> {
-        let category = self
+        let chosen = self
             .cat
-            .filter(|cat| !cat.is_empty())
-            .map(|cat| {
-                Category::parse(&cat).ok_or_else(|| ApiError::BadRequest("unknown category".into()))
+            .as_deref()
+            .unwrap_or_default()
+            .split(',')
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                Category::parse(name).ok_or_else(|| ApiError::BadRequest("unknown category".into()))
             })
-            .transpose()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut categories: Vec<Category> = Category::ALL
+            .into_iter()
+            .filter(|category| chosen.contains(category))
+            .collect();
+        if categories.len() == Category::ALL.len() {
+            // All of them filter nothing.
+            categories.clear();
+        }
         Ok(Filter {
-            category,
+            categories,
             needle: self.q.unwrap_or_default().trim().to_lowercase(),
             range: Range {
                 from: instant(self.from)?,
@@ -146,8 +164,7 @@ impl Filter {
     }
 
     fn in_category(&self, row: &Row) -> bool {
-        self.category
-            .is_none_or(|category| category == row.category)
+        self.categories.is_empty() || self.categories.contains(&row.category)
     }
 }
 
@@ -174,7 +191,8 @@ struct Item {
     by: Option<Credit>,
 }
 
-/// Hit counts of the category filters.
+/// Hit counts of the category filters: they follow the search and the time
+/// range, not the chosen categories.
 #[derive(Debug, Default, Serialize)]
 struct Counts {
     all: u64,
@@ -218,6 +236,8 @@ impl Item {
 struct Page {
     entries: Vec<Item>,
     counts: Counts,
+    /// Every entry the log holds, whatever the filters: "{hits} of {total}".
+    total: u64,
     /// For `before` of the next page; `null` on the last one.
     next: Option<i64>,
     /// Whom to credit for the places of the page's sign-ins (GeoIP), from
@@ -251,6 +271,7 @@ async fn list(
     let reply = db::call(&state.db, move |conn| {
         let lang = settings::lang_of(conn, &user.id)?;
         let keep = audit_log::keep_days(conn)?;
+        let total = audit_log::total(conn, keep)?;
         // One row more than the page shows whether there is more.
         let mut entries = Vec::new();
         let mut counts = Counts::default();
@@ -262,7 +283,7 @@ async fn list(
                 conn,
                 keep,
                 &filter.range,
-                filter.category,
+                &filter.categories,
                 page.before,
                 limit + 1,
             )?;
@@ -292,6 +313,7 @@ async fn list(
         Ok(Page {
             entries,
             counts,
+            total,
             next,
             place_sources,
         })
@@ -503,9 +525,14 @@ mod tests {
             .parse()
         };
         assert!(parse(Some("Sign-in"), None).is_err());
+        assert!(parse(Some("login,Sign-in"), None).is_err());
+        assert!(
+            parse(Some("login, users"), None).is_err(),
+            "names as they are"
+        );
         assert!(parse(None, Some("yesterday")).is_err());
         let filter = parse(Some(""), Some("2026-11-05T10:00:00+01:00")).unwrap();
-        assert_eq!(filter.category, None);
+        assert!(filter.categories.is_empty());
         assert_eq!(
             filter.range.from.as_deref(),
             Some("2026-11-05T09:00:00.000Z")
@@ -522,6 +549,41 @@ mod tests {
         .range;
         assert_eq!(range.from.as_deref(), Some("2026-11-05T09:00:00.124Z"));
         assert_eq!(range.to.as_deref(), Some("2026-11-05T09:00:00.124Z"));
+    }
+
+    #[test]
+    fn filter_takes_several_categories() {
+        let categories = |cat: &str| {
+            FilterQuery {
+                cat: Some(cat.to_owned()),
+                ..FilterQuery::default()
+            }
+            .parse()
+            .unwrap()
+            .categories
+        };
+        assert_eq!(categories("users"), [Category::Users]);
+        assert_eq!(
+            categories("system,login,system"),
+            [Category::Login, Category::System],
+            "each once, in display order"
+        );
+        assert_eq!(
+            categories("apps,"),
+            [Category::Apps],
+            "empty names count as none"
+        );
+        assert!(
+            categories("login,users,apps,settings,system").is_empty(),
+            "all of them filter nothing"
+        );
+        assert!(
+            FilterQuery::default()
+                .parse()
+                .unwrap()
+                .categories
+                .is_empty()
+        );
     }
 
     #[test]

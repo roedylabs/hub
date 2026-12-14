@@ -289,19 +289,27 @@ pub fn scan(
     Ok(())
 }
 
-/// At most `limit` entries as with [`scan`], only from `category` (all when
-/// absent) and older than `before`.
+/// At most `limit` entries as with [`scan`], only from `categories` (all
+/// when empty) and older than `before`.
 pub fn page(
     conn: &Connection,
     keep_days: u32,
     range: &Range,
-    category: Option<Category>,
+    categories: &[Category],
     before: Option<i64>,
     limit: usize,
 ) -> rusqlite::Result<Vec<Row>> {
+    let categories = (!categories.is_empty()).then(|| {
+        categories
+            .iter()
+            .map(|category| category.as_str())
+            .collect::<Value>()
+            .to_string()
+    });
     let mut statement = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM audit_log WHERE {WITHIN} \
-         AND (?4 IS NULL OR category = ?4) AND (?5 IS NULL OR id < ?5) \
+         AND (?4 IS NULL OR category IN (SELECT value FROM json_each(?4))) \
+         AND (?5 IS NULL OR id < ?5) \
          ORDER BY id DESC LIMIT ?6"
     ))?;
     let rows = statement.query_map(
@@ -309,13 +317,24 @@ pub fn page(
             format!("-{keep_days} days"),
             &range.from,
             &range.to,
-            category.map(Category::as_str),
+            categories,
             before,
             i64::try_from(limit).unwrap_or(i64::MAX),
         ),
         Row::from_sql,
     )?;
     rows.filter_map(Result::transpose).collect()
+}
+
+/// Everything the audit log holds: the entries of the last `keep_days`
+/// days, whatever the range.
+pub fn total(conn: &Connection, keep_days: u32) -> rusqlite::Result<u64> {
+    conn.prepare_cached(
+        "SELECT count(*) FROM audit_log \
+         WHERE at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)",
+    )?
+    .query_row([format!("-{keep_days} days")], |row| row.get::<_, i64>(0))
+    .map(i64::unsigned_abs)
 }
 
 /// Entries per category as with [`scan`].
@@ -655,17 +674,24 @@ mod tests {
         insert(&conn, &Entry::new(Category::System, "old")).unwrap();
         age(&conn, "old", 100);
         let range = Range::default();
-        let names = |category, before, limit| -> Vec<String> {
-            page(&conn, 90, &range, category, before, limit)
+        let names = |categories: &[Category], before, limit| -> Vec<String> {
+            page(&conn, 90, &range, categories, before, limit)
                 .unwrap()
                 .into_iter()
                 .map(|row| row.action)
                 .collect()
         };
-        assert_eq!(names(None, None, 10), ["e", "d", "c", "b", "a"]);
-        assert_eq!(names(Some(Category::Login), None, 2), ["d", "c"]);
-        let c = page(&conn, 90, &range, Some(Category::Login), None, 2).unwrap()[1].id;
-        assert_eq!(names(Some(Category::Login), Some(c), 2), ["a"]);
+        assert_eq!(names(&[], None, 10), ["e", "d", "c", "b", "a"]);
+        assert_eq!(names(&[Category::Login], None, 2), ["d", "c"]);
+        let c = page(&conn, 90, &range, &[Category::Login], None, 2).unwrap()[1].id;
+        assert_eq!(names(&[Category::Login], Some(c), 2), ["a"]);
+        let several = [Category::Users, Category::Apps];
+        assert_eq!(names(&several, None, 10), ["e", "b"]);
+        assert_eq!(names(&several, Some(c), 10), ["b"]);
+        assert!(
+            names(&[Category::System], None, 10).is_empty(),
+            "the expired row is not listed"
+        );
 
         let mut counted = counts(&conn, 90, &range).unwrap();
         counted.sort_by_key(|(category, _)| category.as_str());
@@ -677,6 +703,25 @@ mod tests {
                 (Category::Users, 1)
             ],
             "the expired row does not count"
+        );
+    }
+
+    #[test]
+    fn total_counts_what_is_kept_whatever_the_range() {
+        let conn = conn();
+        for action in ["old", "middle", "new"] {
+            insert(&conn, &Entry::new(Category::Login, action)).unwrap();
+        }
+        age(&conn, "old", 100);
+        age(&conn, "middle", 10);
+        assert_eq!(total(&conn, 90).unwrap(), 2);
+        assert_eq!(total(&conn, 365).unwrap(), 3);
+        assert_eq!(total(&conn, 30).unwrap(), 2);
+        delete_old(&conn, 30).unwrap();
+        assert_eq!(
+            total(&conn, 365).unwrap(),
+            2,
+            "the cleanup took the old one"
         );
     }
 
