@@ -84,7 +84,7 @@ const SESSION = {
   user: USER,
   prefs: PREFS,
   session: { id: '01JSESSION', auth_time: 1795600000 },
-  hub: { home: '/', account: '/settings', admin: '/admin', version: '1.0.0' },
+  hub: { home: '/', account: '/hub/account', admin: '/admin', version: '1.0.0' },
 };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const ENROLL = { secret: SECRET, uri: `otpauth://totp/Roedy%20Hub:alex%40example.com?secret=${SECRET}` };

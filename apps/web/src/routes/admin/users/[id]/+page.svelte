@@ -157,7 +157,7 @@
 {/snippet}
 
 {#snippet editMe()}
-  <SettingsButton label={m.users_edit_me()} icon="ti-user-edit" href={resolve('/settings/profile')} {isMobile} />
+  <SettingsButton label={m.users_edit_me()} icon="ti-user-edit" href={resolve('/hub/account/profile')} {isMobile} />
 {/snippet}
 
 {#snippet role()}

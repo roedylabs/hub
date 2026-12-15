@@ -619,7 +619,12 @@
     {isMobile}
   >
     {#snippet head()}
-      <SettingsButton label={m.prof_sec_go()} icon="ti-arrow-right" href={resolve('/settings/security')} {isMobile} />
+      <SettingsButton
+        label={m.prof_sec_go()}
+        icon="ti-arrow-right"
+        href={resolve('/hub/account/security')}
+        {isMobile}
+      />
     {/snippet}
     <div class="stats">
       <div class="verdict {tone}" role="status">
@@ -640,7 +645,7 @@
           <li>
             <a
               class="stat"
-              href={resolve('/settings/security')}
+              href={resolve('/hub/account/security')}
               aria-label={`${s.label}: ${s.val}${s.ok ? '' : ` – ${m.prof_st_warn()}`} – ${m.prof_st_open()}`}
             >
               <span class="srow" aria-hidden="true">

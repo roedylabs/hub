@@ -288,7 +288,7 @@ describe('display name', () => {
     p.editName();
     p.setName('Alex Rivera');
     await p.saveName();
-    expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fsettings%2Fprofile');
+    expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fhub%2Faccount%2Fprofile');
   });
 
   it('an answer for the previous account changes nothing on the new one', async () => {
@@ -851,7 +851,7 @@ describe('delete account', () => {
   it('leads to a fresh sign-in after `reauth_required`', async () => {
     const { p } = await loaded({ 'DELETE auth/me': [{ status: 403, body: { error: 'reauth_required' } }] });
     await p.deleteAccount();
-    expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fsettings%2Fprofile');
+    expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fhub%2Faccount%2Fprofile');
     expect([session.user?.id, p.deleting]).toEqual([ME.id, false]);
   });
 });

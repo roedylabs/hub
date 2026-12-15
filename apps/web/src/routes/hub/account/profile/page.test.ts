@@ -43,7 +43,7 @@ afterEach(() => {
   nav.goto.mockClear();
 });
 
-function show(me: ProfileMe | null = ME, api: ApiRoutes = {}, path = '/settings/profile') {
+function show(me: ProfileMe | null = ME, api: ApiRoutes = {}, path = '/hub/account/profile') {
   const { 'GET auth/me': reads = [], ...rest } = api;
   return renderSignedIn(Page, {
     path,
@@ -76,7 +76,7 @@ describe('Profile page', () => {
     expect(view.getByRole('status')).toHaveTextContent('Your account is well protected');
     expect(view.getByRole('link', { name: 'Password: 6 days old – open in Security' })).toHaveAttribute(
       'href',
-      '/settings/security',
+      '/hub/account/security',
     );
     expect(view.getByRole('link', { name: 'Multi-factor: On · 1 app – open in Security' })).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Devices: 2 signed in – open in Security' })).toBeInTheDocument();
@@ -155,7 +155,7 @@ describe('Profile page', () => {
   });
 
   it('opens the email form from `?change=email`', async () => {
-    const view = show(ME, {}, '/settings/profile?change=email');
+    const view = show(ME, {}, '/hub/account/profile?change=email');
     expect(await view.findByLabelText('New email address')).toBeInTheDocument();
   });
 

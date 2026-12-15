@@ -4,7 +4,7 @@ export default ({ mock }) => {
   const settings = (patch) => ({
     'GET settings': { body: { version: 1, settings: { lang: 'en', mode: null, ...patch } } },
   });
-  const path = '/settings/appearance';
+  const path = '/hub/account/appearance';
   const ready = (page) => page.getByRole('radiogroup', { name: 'Color scheme' }).first().waitFor();
   return [
     { id: 'appearance', path, accent: 'orchid', opts: mock({ signedIn: true }), prepare: ready },

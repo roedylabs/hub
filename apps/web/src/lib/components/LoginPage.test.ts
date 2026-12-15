@@ -518,7 +518,7 @@ describe('page sign-in, password', () => {
   });
 
   it('keeps the account of a fresh sign-in (no "Change"); "Cancel" in place of "Back" leads back to `next`', async () => {
-    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fhub%2Faccount%2Fsecurity');
     session.user = SESSION.user;
     const view = show();
     expect(view.queryByRole('button', { name: 'Change' })).toBeNull();
@@ -528,7 +528,7 @@ describe('page sign-in, password', () => {
     expect(await view.findByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'DE Switch to English' }));
     await fireEvent.click(await view.findByRole('button', { name: 'Cancel' }));
-    expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true });
+    expect(nav.goto).toHaveBeenCalledWith('/hub/account/security', { replace: true });
     // Nothing leads to the address step.
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Enter your password');
     view.unmount();
@@ -539,7 +539,7 @@ describe('page sign-in, password', () => {
       const cancel = phone.getByRole('button', { name: 'Cancel' });
       expect(cancel).toHaveClass('top-back');
       await fireEvent.click(cancel);
-      expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true });
+      expect(nav.goto).toHaveBeenCalledWith('/hub/account/security', { replace: true });
     });
   });
 
@@ -567,7 +567,7 @@ describe('page sign-in, password', () => {
   });
 
   it("leads a fresh sign-in back to `next` itself, the hub's pages in the web app", async () => {
-    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fhub%2Faccount%2Fsecurity');
     session.user = SESSION.user;
     mockApi({
       'POST auth/login': [{ body: { status: 'ok', user: ME } }],
@@ -577,11 +577,11 @@ describe('page sign-in, password', () => {
     const view = show();
     await type('Password', 'Secure-enough1');
     await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/account/security', { replace: true }));
   });
 
   it('makes "Cancel" of a fresh sign-in wait while the passkey is checked: the session it came with stays', async () => {
-    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fhub%2Faccount%2Fsecurity');
     session.user = SESSION.user;
     stubSignIn({ autofill: false });
     let answer: (reply: { body: unknown }) => void = () => {};
@@ -598,12 +598,12 @@ describe('page sign-in, password', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
     expect(nav.goto).not.toHaveBeenCalled();
     answer({ body: { status: 'ok', user: ME } });
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/account/security', { replace: true }));
     expect(calls.some((c) => c.path === 'auth/logout')).toBe(false);
   });
 
   it('keeps "Cancel" after an accepted password whose account did not load: back to `next`, nothing sent', async () => {
-    page.url = new URL('http://localhost/login?reauth=1&next=%2Fsettings%2Fsecurity');
+    page.url = new URL('http://localhost/login?reauth=1&next=%2Fhub%2Faccount%2Fsecurity');
     session.user = SESSION.user;
     const { calls } = mockApi({
       'POST auth/login': [{ body: { status: 'ok', user: ME } }],
@@ -618,7 +618,7 @@ describe('page sign-in, password', () => {
     // on the page, and the app at `next` compares the time itself.
     const sent = calls.length;
     await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
-    expect(nav.goto).toHaveBeenCalledWith('/settings/security', { replace: true });
+    expect(nav.goto).toHaveBeenCalledWith('/hub/account/security', { replace: true });
     expect(calls).toHaveLength(sent);
   });
 

@@ -24,7 +24,7 @@
   };
   const v = $derived(appearanceValues({ values: prefs.values }, ctx));
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/settings/appearance'));
+  const info = $derived(pageOf('/hub/account/appearance'));
 </script>
 
 {#snippet segment(label: string, opts: readonly SegOption<string>[])}

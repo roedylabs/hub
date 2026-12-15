@@ -68,7 +68,7 @@ const loaded = (view: View) => view.findByText('Sign-in blocked');
 
 const STATES: State[] = [
   { name: 'loaded', prepare: loaded },
-  { name: 'sign-ins and security', path: '/settings/log?cat=in,sec', prepare: loaded },
+  { name: 'sign-ins and security', path: '/hub/account/log?cat=in,sec', prepare: loaded },
   {
     name: 'only unusual',
     prepare: async (view, mobile) => {
@@ -111,7 +111,7 @@ describe('Settings › Log has no axe violations', () => {
           prefs.set({ mode });
           const view = renderSignedIn(Page, {
             role: 'user',
-            path: state.path ?? '/settings/log',
+            path: state.path ?? '/hub/account/log',
             api: {
               'GET auth/log': [state.log ?? { body: { days: 90, more: false, entries: entries() } }],
               'GET auth/sessions': [{ body: { sessions: [{ current: true }, { current: false }] } }],

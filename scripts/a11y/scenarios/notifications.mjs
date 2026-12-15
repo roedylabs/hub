@@ -79,7 +79,7 @@ export default ({ mock, button }) => {
         topic: 'security',
         title: 'New sign-in to your account',
         body: 'Chrome on Android',
-        link: '/settings/security',
+        link: '/hub/account/security',
         created_at: at(26),
         read: true,
       },
@@ -114,7 +114,7 @@ export default ({ mock, button }) => {
       },
     });
   const loaded = (page) => page.getByText('Do not disturb').first().waitFor();
-  const path = '/settings/notifications';
+  const path = '/hub/account/notifications';
   return [
     { id: 'notifications', path, opts: api(), prepare: loaded },
     {

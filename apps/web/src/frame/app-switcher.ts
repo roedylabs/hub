@@ -83,7 +83,7 @@ export interface HubLinks {
   admin: string | null;
 }
 
-export const DEFAULT_LINKS: HubLinks = { home: '/', account: '/settings', admin: null };
+export const DEFAULT_LINKS: HubLinks = { home: '/', account: '/hub/account', admin: null };
 
 /** The hub's entries, in the menu's order. */
 export type HubEntryKey = 'home' | 'account' | 'admin';

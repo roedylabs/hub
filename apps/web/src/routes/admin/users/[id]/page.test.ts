@@ -206,7 +206,7 @@ describe('Administration › Users › a person', () => {
     const role = await view.findByRole('radiogroup', { name: 'Role' });
     expect(view.getByText('Only another administrator can change your own role.')).toBeInTheDocument();
     for (const radio of within(role).getAllByRole('radio')) expect(radio).toHaveAttribute('aria-disabled', 'true');
-    expect(view.getByRole('link', { name: 'Edit your account' })).toHaveAttribute('href', '/settings/profile');
+    expect(view.getByRole('link', { name: 'Edit your account' })).toHaveAttribute('href', '/hub/account/profile');
     expect(facts(view, 'Alex Example')).toEqual(['Administrator', 'Active', 'Active now', 'You']);
     const sec = card(view, 'Sign-in & security');
     expect(await within(sec).findByText('No recovery codes')).toBeInTheDocument();

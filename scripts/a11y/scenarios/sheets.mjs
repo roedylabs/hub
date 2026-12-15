@@ -104,7 +104,7 @@ export default (helpers) => {
     ),
     ...both(
       {
-        path: '/settings/language',
+        path: '/hub/account/language',
         opts: mock({ signedIn: true }),
         prepare: async (page) => {
           await page

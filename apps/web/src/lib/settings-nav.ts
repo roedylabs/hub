@@ -18,13 +18,13 @@ export type PanelSection = 'account' | 'admin';
 
 /** Pages of the navigation. */
 export type PanelRoute =
-  | '/settings/profile'
-  | '/settings/security'
-  | '/settings/notifications'
-  | '/settings/log'
-  | '/settings/appearance'
-  | '/settings/language'
-  | '/settings/general'
+  | '/hub/account/profile'
+  | '/hub/account/security'
+  | '/hub/account/notifications'
+  | '/hub/account/log'
+  | '/hub/account/appearance'
+  | '/hub/account/language'
+  | '/hub/account/general'
   | '/admin/users'
   | '/admin/apps'
   | '/admin/security'
@@ -78,18 +78,31 @@ function accountGroups(): PanelGroup[] {
     {
       label: m.nav_group_personal(),
       pages: [
-        page('profile', '/settings/profile', m.nav_profile(), 'ti-user', m.nav_profile_desc()),
-        page('security', '/settings/security', m.nav_security(), 'ti-lock', m.nav_security_desc()),
-        page('notifications', '/settings/notifications', m.nav_notifications(), 'ti-bell', m.nav_notifications_desc()),
-        page('log', '/settings/log', m.nav_log(), 'ti-list-search', m.nav_log_desc()),
+        page('profile', '/hub/account/profile', m.nav_profile(), 'ti-user', m.nav_profile_desc()),
+        page('security', '/hub/account/security', m.nav_security(), 'ti-lock', m.nav_security_desc()),
+        page(
+          'notifications',
+          '/hub/account/notifications',
+          m.nav_notifications(),
+          'ti-bell',
+          m.nav_notifications_desc(),
+        ),
+        page('log', '/hub/account/log', m.nav_log(), 'ti-list-search', m.nav_log_desc()),
       ],
     },
     {
       label: m.nav_group_display(),
       pages: [
-        page('appearance', '/settings/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc(), OLD),
-        page('language', '/settings/language', m.nav_language(), 'ti-language', m.nav_language_desc(), OLD),
-        page('general', '/settings/general', m.nav_general(), 'ti-adjustments-horizontal', m.nav_general_desc(), OLD),
+        page('appearance', '/hub/account/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc(), OLD),
+        page('language', '/hub/account/language', m.nav_language(), 'ti-language', m.nav_language_desc(), OLD),
+        page(
+          'general',
+          '/hub/account/general',
+          m.nav_general(),
+          'ti-adjustments-horizontal',
+          m.nav_general_desc(),
+          OLD,
+        ),
       ],
     },
   ];
@@ -125,15 +138,15 @@ export function panelGroups(section: PanelSection): PanelGroup[] {
   return section === 'admin' ? adminGroups() : accountGroups();
 }
 
-/** Start of each area (`/settings`, `/admin`): its list on mobile, on the desktop the first page. */
-export const SECTION_HOME: Readonly<Record<PanelSection, '/settings' | '/admin'>> = {
-  account: '/settings',
+/** Start of each area (`/hub/account`, `/admin`): its list on mobile, on the desktop the first page. */
+export const SECTION_HOME: Readonly<Record<PanelSection, '/hub/account' | '/admin'>> = {
+  account: '/hub/account',
   admin: '/admin',
 };
 
 /** First page of each area, where its start leads on the desktop. */
 export const FIRST_PAGE: Readonly<Record<PanelSection, PanelRoute>> = {
-  account: '/settings/profile',
+  account: '/hub/account/profile',
   admin: '/admin/users',
 };
 
@@ -141,14 +154,14 @@ function within(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
-/** Area of an address with the shell: `/admin` and below, `/settings` and below; otherwise `null`. */
+/** Area of an address with the shell: `/admin` and below, `/hub/account` and below; otherwise `null`. */
 export function sectionOf(path: string): PanelSection | null {
   if (within(path, '/admin')) return 'admin';
-  if (within(path, '/settings')) return 'account';
+  if (within(path, '/hub/account')) return 'account';
   return null;
 }
 
-/** The start of an area itself (`/settings`, `/admin`, also with a trailing slash). */
+/** The start of an area itself (`/hub/account`, `/admin`, also with a trailing slash). */
 export function isSectionHome(path: string): boolean {
   const p = path.length > 1 ? path.replace(/\/$/, '') : path;
   return p === SECTION_HOME.account || p === SECTION_HOME.admin;

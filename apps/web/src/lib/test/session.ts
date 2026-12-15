@@ -21,7 +21,7 @@ export function sessionOf(
     session: { id: '01SESSION', auth_time: authTime },
     hub: {
       home: '/',
-      account: '/settings',
+      account: '/hub/account',
       admin: full.role === 'admin' ? '/admin' : null,
       version: '1.0.0',
     },

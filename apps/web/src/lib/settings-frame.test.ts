@@ -43,7 +43,7 @@ describe('settings hints', () => {
 
   it('puts the hints on the rows; a warning takes the place of the phone’s line', () => {
     const groups = settingsGroups({
-      path: '/settings/profile',
+      path: '/hub/account/profile',
       list: false,
       subs: { security: 'Multi-factor on', notifications: 'Bell off' },
       hints: settingsHints({ ...base, recoveryUnused: 1, values: values({ bell: false }) }),
@@ -61,23 +61,23 @@ describe('settings hints', () => {
   it('marks the open setting and opens the others; the phone’s list marks none', () => {
     const open: string[] = [];
     const args = { subs: {}, href: (route: string) => route, open: (route: string) => void open.push(route) };
-    const groups = settingsGroups({ path: '/settings/appearance', list: false, ...args });
+    const groups = settingsGroups({ path: '/hub/account/appearance', list: false, ...args });
     expect(groups.map((g) => g.label)).toEqual(['Personal', 'Display & language']);
     const rows = groups.flatMap((g) => g.rows);
     expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['appearance']);
-    expect(rows.find((r) => r.id === 'security')).toMatchObject({ href: '/settings/security' });
+    expect(rows.find((r) => r.id === 'security')).toMatchObject({ href: '/hub/account/security' });
     const click = (init: MouseEventInit = {}) => {
       const event = new MouseEvent('click', { cancelable: true, ...init });
       rows.find((r) => r.id === 'security')?.onclick?.(event);
       return event.defaultPrevented;
     };
     expect(click()).toBe(true);
-    expect(open).toEqual(['/settings/security']);
+    expect(open).toEqual(['/hub/account/security']);
     // With a modifier the link opens by itself (a new tab).
     expect(click({ ctrlKey: true })).toBe(false);
     expect(open).toHaveLength(1);
     expect(
-      settingsGroups({ path: '/settings/appearance', list: true, ...args })
+      settingsGroups({ path: '/hub/account/appearance', list: true, ...args })
         .flatMap((g) => g.rows)
         .some((r) => r.current),
     ).toBe(false);

@@ -207,7 +207,7 @@ export default ({ mock, button, ENROLL, CODES, PASSWORD }) => {
     await focused(page, 'st-f-pkname');
     await page.locator('#st-f-pkname').fill('Firefox · Linux');
   };
-  const path = '/settings/security';
+  const path = '/hub/account/security';
   const enroll = { 'POST auth/totp/devices/enroll': { body: { id: 't9', ...ENROLL } } };
   return [
     { id: 'security', path, opts: api(MFA), prepare: loaded },

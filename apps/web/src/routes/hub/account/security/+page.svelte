@@ -61,7 +61,7 @@
   const newPage = () =>
     new SecurityPage({
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
-      reauth: () => void goto(loginHref('/settings/security', true)),
+      reauth: () => void goto(loginHref('/hub/account/security', true)),
       focus: (id) => focusSoon(id),
     });
   let s = $state.raw(newPage());
@@ -1122,7 +1122,7 @@
       <SettingsButton
         label={m.sec_act_all()}
         icon="ti-arrow-right"
-        href={resolve('/settings/log') + '?cat=in,sec'}
+        href={resolve('/hub/account/log') + '?cat=in,sec'}
         {isMobile}
       />
     {/snippet}
