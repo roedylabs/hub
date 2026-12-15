@@ -3,9 +3,12 @@
  * tokens like the app switcher's (`styles.ts`): the page's tokens where it
  * sets them, the tokens' light or dark values (`.dark`) where it does not.
  * The panel looks like the switcher's menu (design variant A, approved on
- * 2026-11-28); below 640 px it is a sheet at the bottom of the window.
+ * 2026-11-28); below 640 px it is Roedy Webmail's bottom sheet: edge to edge
+ * over a scrim of its own, square at the bottom, a hairline and its shadow
+ * upward and its colour carried on below it (`--sheet-sh`), the grab handle
+ * on top, the list scrolling between the head and the room at the bottom.
  */
-import { ACCENTS, DEFAULT_ACCENT, FONT_SANS, FONT_SERIF, KEYFRAMES } from '@roedy/tokens';
+import { ACCENTS, DEFAULT_ACCENT, EASINGS, FONT_SANS, FONT_SERIF, KEYFRAMES } from '@roedy/tokens';
 import { modeVars } from './styles.ts';
 
 /** Narrower than this, the panel is a sheet at the bottom (px). */
@@ -23,12 +26,14 @@ const USED = [
   '--sh1',
   '--sh3',
   '--scrim',
+  '--sheet-sh',
+  '--grab',
 ] as const;
 
 export const BELL_CSS = `
 :host{display:inline-block;vertical-align:middle;line-height:normal}
 :host([hidden]){display:none}
-.root{${modeVars('light', USED)}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_accink:var(--accink,${ACCENTS[DEFAULT_ACCENT].ink});--_dur:var(--dur,220ms);--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
+.root{${modeVars('light', USED)}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_accink:var(--accink,${ACCENTS[DEFAULT_ACCENT].ink});--_dur:var(--dur,220ms);--_glide:var(--ease-glide,${EASINGS['--ease-glide']});--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
 .root.dark{${modeVars('dark', USED)}color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -46,14 +51,23 @@ button:disabled{cursor:default;opacity:.45}
 
 .pop{position:fixed;inset:auto;margin:0;border:0;padding:16px 10px 10px;width:min(392px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;border-radius:28px;background:var(--_pop);color:var(--_fg);box-shadow:var(--_sh3);cursor:default;animation:snPop 260ms cubic-bezier(.2,1.2,.3,1)}
 .pop[hidden]{display:none}
-.pop.sheet{left:0;right:0;bottom:0;top:auto;width:auto;max-height:85vh;border-radius:28px 28px 0 0;padding:8px 8px max(16px,env(safe-area-inset-bottom));animation:snSheet 280ms cubic-bezier(.2,.9,.3,1)}
-.pop::backdrop{background:transparent}
-.pop.sheet::backdrop{background:var(--_scrim)}
-.grab{display:none;width:40px;height:5px;border-radius:3px;background:var(--_sunken);margin:4px auto 10px}
-.sheet .grab{display:block}
+.pop.sheet{left:0;right:0;bottom:0;top:auto;width:auto;max-height:calc(100% - 48px);flex-direction:column;overflow:hidden;border-radius:28px 28px 0 0;padding:8px 10px calc(28px + env(safe-area-inset-bottom,0px));box-shadow:var(--_sheet-sh);touch-action:pan-y;animation:glide 500ms var(--_glide)}
+.pop.sheet:popover-open{display:flex}
+.pop.sheet:not([popover]):not([hidden]){display:flex}
+.pop::backdrop,.scrim::backdrop{background:transparent}
+.scrim{display:none;position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;padding:0;background:var(--_scrim);animation:snFade 400ms ease-out}
+.scrim.sheet:popover-open{display:block}
+.scrim.sheet:not([popover]):not([hidden]){display:block}
+.grip{display:none}
+.sheet .grip{display:grid;place-items:center;flex-shrink:0;align-self:stretch;height:24px;margin:-8px -10px 4px;touch-action:none;cursor:grab}
+.grip::before{content:'';width:36px;height:5px;border-radius:9999px;background:var(--_grab)}
+.sheet .head{padding-right:6px}
+.sheet .body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 @keyframes snPop{${KEYFRAMES.snPop}}
-@keyframes snSheet{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
-@media (prefers-reduced-motion:reduce){.pop,.pop.sheet{animation:none}.toggle{transition:none}}
+@keyframes snFade{${KEYFRAMES.snFade}}
+@keyframes glide{from{transform:translateY(100%)}to{transform:none}}
+.still .pop,.still .scrim{animation:none}
+@media (prefers-reduced-motion:reduce){.pop,.pop.sheet,.scrim{animation:none}.toggle{transition:none}}
 
 .head{display:flex;align-items:center;gap:10px;padding:2px 8px 8px 12px}
 .title{margin:0;font-family:var(--_serif);font-size:18px;font-weight:400;line-height:1.3}

@@ -5,6 +5,7 @@
   and region settings. Keyboard as in the listbox pattern of the WAI-ARIA
   Authoring Practices: one tab stop on the chosen option (or the first),
   ↑/↓ move the focus, Home and End jump to the ends; Enter and Space choose.
+  In a sheet its × lets the sheet glide down before it closes (`sheetClose`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/PickerList.svelte`).
 -->
@@ -12,6 +13,7 @@
   import { tooltip } from '../actions/tooltip.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
+  import { sheetClose } from '../sheet-close.ts';
   import type { PickerListValues } from '../shell.ts';
 
   const t = texts({
@@ -24,6 +26,9 @@
   });
 
   let { pick, closeSheet }: PickerListValues = $props();
+
+  /** The sheet around the list closes gliding down; without one `closeSheet` at once. */
+  const glide = sheetClose();
 
   /** The option with the tab stop: the chosen one, otherwise the first. */
   const stop = $derived(
@@ -49,7 +54,7 @@
 
 <div class="head">
   <span class="title">{pick.title}</span>
-  <button class="close" onclick={closeSheet} use:tooltip={t.close()} aria-label={t.close()}>
+  <button class="close" onclick={() => (glide ?? closeSheet)()} use:tooltip={t.close()} aria-label={t.close()}>
     <Icon name="ti-x" />
   </button>
 </div>

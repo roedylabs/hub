@@ -9,7 +9,7 @@
 #   scripts/packages.sh verify <dir>     Install the tarballs from <dir> into a throwaway SvelteKit
 #                                        app outside the workspace (scripts/packages/consumer) with
 #                                        npm, then type check, build, test and import @roedy/tokens
-#                                        in Node.
+#                                        and @roedy/ui/swipe in Node.
 #   scripts/packages.sh crates           `cargo package` of both crates: packs them like
 #                                        `cargo publish` and builds them from the packed sources.
 #   scripts/packages.sh publish-npm <dir> --dry-run

@@ -1,17 +1,20 @@
 /**
- * Dragging sheets (mobile) and dialogs (tablet) down to close them, and
- * swiping the toast away: follows the pointer, rubber band upwards, sliding
- * out or springing back.
+ * Dragging sheets (mobile) and dialogs (tablet) down to close them, a sheet
+ * gliding out when it is closed otherwise, and swiping the toast away:
+ * follows the pointer, rubber band upwards, sliding out or springing back.
  *
  * The gesture paints directly on the DOM (offset of the panel or toast,
  * opacity of the backdrop), not via Svelte state. One gesture at a time.
+ * Plain DOM without Svelte at runtime, so that the hub's frame (`frame.js`)
+ * uses it too (`@roedy/ui/swipe`); a gesture that starts hides the tooltip
+ * through `onGestureStart` (`tooltip.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/swipe.ts`), trimmed to
  * dragging sheets and dialogs and swiping the toast (no swiping of list rows,
  * no pulling up "More", no swiping back).
  */
+import { EASINGS } from '@roedy/tokens';
 import type { Attachment } from 'svelte/attachments';
-import { hideTooltip } from './actions/tooltip.ts';
 
 // --- Gesture maths (without DOM) ---
 
@@ -67,6 +70,14 @@ export function velocity(points: readonly TrackPoint[], at: number): [number, nu
 /** One pointer at a time, and no new gesture while one slides out. */
 let tracking = false;
 let animating = false;
+
+/** What a gesture that takes the pointer does first (`onGestureStart`). */
+let onStart = (): void => {};
+
+/** Runs `fn` whenever a gesture takes the pointer (`gStart`), e.g. hiding the tooltip; the latest one counts. */
+export function onGestureStart(fn: () => void): void {
+  onStart = fn;
+}
 
 export interface Steps {
   /** After 8 px: does the movement belong to this gesture? Otherwise tracking ends (scrolling stays with the browser). */
@@ -179,7 +190,7 @@ export function follow(down: PointerEvent, steps: Steps): () => void {
     root.userSelect = 'none';
     root.webkitUserSelect = 'none';
     window.getSelection()?.removeAllRanges();
-    hideTooltip();
+    onStart();
     steps.start();
     steps.move(0, 0, e);
   };
@@ -210,17 +221,22 @@ export function follow(down: PointerEvent, steps: Steps): () => void {
   return () => drop(own);
 }
 
-/** Curves for springing back and sliding out; a sheet slides down with `SHEET_OUT`. */
+/** Curves for springing back and sliding out; a sheet slides down with `SHEET_OUT` and glides out with `GLIDE`. */
 const SPRING = 'cubic-bezier(.2,1.15,.35,1)';
 const SHEET_OUT = 'cubic-bezier(.3,.6,.4,1)';
+const GLIDE = EASINGS['--ease-glide'];
 
-/** Runs `fn` after `ms` and blocks new gestures until then (`later`). */
-function later(ms: number, fn: () => void): void {
+/** Runs `fn` after `ms` and blocks new gestures until then (`later`); what it returns calls it off. */
+function later(ms: number, fn: () => void): () => void {
   animating = true;
-  setTimeout(() => {
+  const timer = setTimeout(() => {
     animating = false;
     fn();
   }, ms);
+  return () => {
+    clearTimeout(timer);
+    animating = false;
+  };
 }
 
 // --- Sheet ---
@@ -271,24 +287,93 @@ function closeVia(scrim: HTMLElement | null): void {
   scrim?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
 }
 
+/** The panel a drag holds right now, with its backdrop. */
+let grabbed: { el: HTMLElement; scrim: HTMLElement | null } | null = null;
+
 /**
- * Slides the panel down out of view in `ms` (to its height + 24 px) and fades
- * the backdrop; then `close` closes the layer. If the panel is still there
- * afterwards (the layer refused to close), it goes back into place.
+ * A drag that holds the panel lets go of it: the panel is back in place, and
+ * the rest of the gesture neither moves nor closes it. The pointer is still
+ * followed until its release, whose click is swallowed as after every drag.
+ * Returns whether a drag held it.
  */
-function slideOut(el: HTMLElement, scrim: HTMLElement | null, height: number, ms: number, close: () => void): void {
-  el.style.transition = `translate ${ms}ms ${SHEET_OUT}`;
-  el.style.translate = `0 ${height + 24}px`;
+function letGo(el: HTMLElement): boolean {
+  if (grabbed?.el !== el) return false;
+  resetSheet(el, grabbed.scrim);
+  grabbed = null;
+  return true;
+}
+
+/** Panels on their way out (`leave`), each with what ends it early (`stopClosing`). */
+const leaving = new WeakMap<HTMLElement, () => void>();
+
+/** What a panel on its way out and its backdrop keep from every handler. */
+const TAPS_AND_KEYS = ['pointerdown', 'mousedown', 'click', 'keydown'];
+
+function eat(e: Event): void {
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+
+/**
+ * A panel's way out, after a drag as well as with `closeSheet`: down out of
+ * view by `by` px in `ms` on `curve` while the backdrop fades, and then
+ * `close` closes the layer, once. Until then closing it again does nothing,
+ * and panel and backdrop take no taps or keys; the panel leaves its taps to
+ * the backdrop, which still keeps them from the page below. A panel that went
+ * away with its component meanwhile closes nothing: what is open by then is
+ * another layer. One that is still there afterwards (the layer refused to
+ * close, or stays in the page while closed) is back in place.
+ */
+function leave(
+  el: HTMLElement,
+  scrim: HTMLElement | null,
+  by: number,
+  ms: number,
+  curve: string,
+  close: () => void,
+): void {
+  const layers = scrim ? [el, scrim] : [el];
+  el.style.transition = `translate ${ms}ms ${curve}`;
+  el.style.translate = `0 ${by}px`;
+  el.style.pointerEvents = 'none';
   if (scrim) {
     scrim.style.transition = `opacity ${ms}ms ease`;
     scrim.style.opacity = '0';
   }
-  later(ms, () => {
-    close();
+  for (const layer of layers) for (const type of TAPS_AND_KEYS) layer.addEventListener(type, eat, true);
+
+  const free = () => {
+    leaving.delete(el);
+    for (const layer of layers) for (const type of TAPS_AND_KEYS) layer.removeEventListener(type, eat, true);
+  };
+  const restore = () => {
+    resetSheet(el, scrim);
+    el.style.pointerEvents = '';
+    for (const layer of layers) layer.style.animation = '';
+  };
+  const callOff = later(ms, () => {
+    free();
+    if (el.isConnected) close();
+    // Only once the layer is gone, so that the panel does not show up again; not if it is leaving anew.
     requestAnimationFrame(() => {
-      if (el.isConnected) resetSheet(el, scrim);
+      if (!leaving.has(el)) restore();
     });
   });
+  leaving.set(el, () => {
+    callOff();
+    free();
+    restore();
+  });
+}
+
+/**
+ * Ends a panel's way out early and puts it back into place, without closing
+ * it: for a layer that stays in the page while closed and opens again before
+ * its way out has ended. A drag that still holds the panel lets go of it.
+ */
+export function stopClosing(el: HTMLElement): void {
+  leaving.get(el)?.();
+  letGo(el);
 }
 
 /** Springs the panel back into place in `ms` and shows the backdrop fully; returns `ms`. */
@@ -312,6 +397,8 @@ export interface SheetDrag {
    * Without it the parent element (a dialog inside its backdrop).
    */
   scrim?: HTMLElement | null;
+  /** Closes the layer once the gesture slid it out, instead of the `mousedown` on the backdrop. */
+  close?: () => void;
 }
 
 /**
@@ -333,8 +420,6 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
     let touch: { x: number; y: number; target: Element; taken: boolean } | null = null;
     /** Ends the tracking of the current pointer when the attachment goes away during the gesture. */
     let cancel: (() => void) | null = null;
-    /** Takes the inline styles of a running drag off again (panel and backdrop), `null` without one. */
-    let undo: (() => void) | null = null;
 
     /** Vertical movement the panel takes on touch: anywhere, inside scrolled content only downwards from its top. */
     const owns = (target: Element, dx: number, dy: number): boolean => {
@@ -378,8 +463,8 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
 
       cancel = follow(e, {
         decide: (dx, dy) => {
-          if (Math.abs(dx) > Math.abs(dy) || (!mouse && !owns(target, dx, dy))) {
-            // Not this gesture: the rest of the touch stays with the browser.
+          if (leaving.has(el) || Math.abs(dx) > Math.abs(dy) || (!mouse && !owns(target, dx, dy))) {
+            // Not this gesture (or closed under the finger): the rest of the touch stays with the browser.
             if (touch === own) touch = null;
             return false;
           }
@@ -391,13 +476,13 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
           if (own) own.taken = true;
           clearTimeout(resetTimer);
           scrim = o.scrim === undefined ? el.parentElement : o.scrim;
-          const dragged = scrim;
-          undo = () => resetSheet(el, dragged);
+          grabbed = { el, scrim };
           height = el.offsetHeight;
           el.style.transition = 'none';
           if (scrim) scrim.style.transition = 'none';
         },
         move: (_dx, dy) => {
+          if (grabbed?.el !== el) return;
           off = dy;
           if (sc) {
             const want = st0 - dy;
@@ -408,7 +493,9 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
           if (scrim) scrim.style.opacity = String(Math.max(0, 1 - Math.max(0, off) / height));
         },
         end: (_vx, vy, cancelled) => {
-          undo = null;
+          // Closed under the finger (`letGo`): the release closes nothing more.
+          if (grabbed?.el !== el) return;
+          grabbed = null;
           if (sc && off <= 0) {
             if (!cancelled) fling(sc, -vy);
             resetSheet(el, scrim);
@@ -416,10 +503,15 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
           }
           // Cancelled by the browser or the system (`pointercancel`): back, even beyond the threshold.
           if (!cancelled && sheetCloses(off, height, vy)) {
-            slideOut(el, scrim, height, ms(sheetOutMs(height, vy)), () => closeVia(scrim));
+            const out = ms(sheetOutMs(height, vy));
+            leave(el, scrim, height + 24, out, SHEET_OUT, () => (o.close ? o.close() : closeVia(scrim)));
             return;
           }
-          resetTimer = setTimeout(() => resetSheet(el, scrim), springIn(el, scrim, ms(440)) + 30);
+          // Closed while it springs back, the panel is on its way out from there (`closeSheet`).
+          const settled = () => {
+            if (!leaving.has(el)) resetSheet(el, scrim);
+          };
+          resetTimer = setTimeout(settled, springIn(el, scrim, ms(440)) + 30);
         },
       });
     };
@@ -436,9 +528,43 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
       clearTimeout(resetTimer);
       // Removed during a gesture (the layer closed another way): stop following the pointer, without closing.
       cancel?.();
-      undo?.();
+      letGo(el);
     };
   };
+}
+
+/** A bottom sheet on the phone glides out in this time when closed with ×, its backdrop, Escape or Cancel (ms). */
+export const SHEET_CLOSE_MS = 380;
+
+/**
+ * Closes a bottom sheet on the phone with ×, its backdrop, Escape or Cancel
+ * (Roedy Webmail's): it glides down out of view in `SHEET_CLOSE_MS` (to its
+ * height + 48 px) while the backdrop fades, also from where it springs back
+ * after a drag, and only then `close` closes it. Meanwhile the sheet takes no
+ * taps or keys, its backdrop keeps taps from the page below, and the focus
+ * stays inside until it is gone; a further call does nothing then, nor does
+ * one while a drag slides it out. At once without a sheet (`el` null: a
+ * dialog on the desktop), without animations and while a drag holds it, whose
+ * release then closes nothing more. A sheet that went away with its component
+ * meanwhile closes nothing; one that is still there afterwards (the layer
+ * refused to close) is back in place.
+ */
+export function closeSheet(
+  el: HTMLElement | null | undefined,
+  scrim: HTMLElement | null | undefined,
+  animations: boolean,
+  close: () => void,
+): void {
+  if (el && leaving.has(el)) return;
+  // A drag that holds the sheet lets go of it first: its release would close the layer again.
+  const held = !!el && letGo(el);
+  if (!el || held || !animations) {
+    close();
+    return;
+  }
+  el.style.animation = 'none';
+  if (scrim) scrim.style.animation = 'none';
+  leave(el, scrim ?? null, el.offsetHeight + 48, SHEET_CLOSE_MS, GLIDE, close);
 }
 
 // --- Toast ---

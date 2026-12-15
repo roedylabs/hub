@@ -30,6 +30,10 @@
       "types": "./src/testing/index.ts",
       "default": "./src/testing/index.ts"
     },
+    "./swipe": {
+      "types": "./src/swipe.ts",
+      "default": "./src/swipe.ts"
+    },
     "./base.css": "./base.css"
   },
   "files": [
@@ -48,6 +52,10 @@
       "./testing": {
         "types": "./dist/testing/index.d.ts",
         "default": "./dist/testing/index.js"
+      },
+      "./swipe": {
+        "types": "./dist/swipe.d.ts",
+        "default": "./dist/swipe.js"
       },
       "./base.css": "./base.css"
     }

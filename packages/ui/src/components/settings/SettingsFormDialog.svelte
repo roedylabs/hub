@@ -1,17 +1,20 @@
 <!--
   A form in a dialog (canvas "Administration": Invite people and its result,
   the selection's app access, Add app, the pairing code): a modal dialog on
-  the desktop, a sheet from the bottom with its grab handle on the phone. The
-  head – a tilted tile, the title in the serif, the lead and, on the desktop,
-  Close – and the buttons stay; the body between them holds the form
-  (`children`) and scrolls where it does not fit. On the desktop it stays
-  open at its edges as long as it fits, so that a menu can reach over them.
-  Cancel stands before the action (phone: the action on top); `single` leaves
-  the action alone ("Done"). Close, Cancel, Escape and the backdrop call
-  `oncancel`, also while the action runs. The focus starts on `focus` (a
-  field of the form), without it on Cancel or the only button, stays inside
-  and returns to what opened the dialog (`focustrap`). The page renders it
-  through `ui.pageDialog` (`bare`), above the header.
+  the desktop, on the phone Roedy Webmail's bottom sheet (edge to edge,
+  `--sheet-sh`) with its grab handle. The head – a tilted tile, the title in
+  the serif, the lead and, on the desktop, Close – and the buttons stay; the
+  body between them holds the form (`children`) and scrolls where it does not
+  fit. On the desktop it stays open at its edges as long as it fits, so that
+  a menu can reach over them. Cancel stands before the action (phone: the
+  action on top); `single` leaves the action alone ("Done"). Close, Cancel,
+  Escape and the backdrop call `oncancel`, also while the action runs – on
+  the phone the sheet glides down first (`closeSheet`); dragged down it
+  follows the finger, the body scrolling first, and closes past 30 % or when
+  flicked (`dragSheet`). The focus starts on `focus` (a field of the form),
+  without it on Cancel or the only button, stays inside and returns to what
+  opened the dialog (`focustrap`). The page renders it through
+  `ui.pageDialog` (`bare`), above the header.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
@@ -21,6 +24,8 @@
   import { tooltip } from '../../actions/tooltip.ts';
   import { texts } from '../../i18n.ts';
   import type { IconName } from '../../icons.ts';
+  import { ui } from '../../state/ui.svelte.ts';
+  import { closeSheet, dragSheet } from '../../swipe.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', close: 'Close', working: 'One moment …' },
@@ -71,6 +76,7 @@
   }: Props = $props();
 
   let box = $state<HTMLElement | undefined>();
+  let scrim = $state<HTMLElement | undefined>();
   let body = $state<HTMLElement | undefined>();
   let form = $state<HTMLElement | undefined>();
   /** The form is higher than its room: the body scrolls (the phone's always can). */
@@ -101,16 +107,31 @@
     return () => observer.disconnect();
   });
 
+  /** Close, Cancel, Escape and the backdrop: on the phone the sheet glides down first. */
+  function dismiss() {
+    closeSheet(isMobile ? box : null, scrim, ui.motion, oncancel);
+  }
+
   function keydown(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
-    oncancel();
+    dismiss();
   }
 </script>
 
 <div class="layer" class:mob={isMobile}>
-  <button type="button" class="scrim" data-scrim tabindex="-1" aria-hidden="true" onclick={oncancel}></button>
+  <!-- A press keeps the focus in the dialog. -->
+  <button
+    bind:this={scrim}
+    type="button"
+    class="scrim"
+    data-scrim
+    tabindex="-1"
+    aria-hidden="true"
+    onmousedown={(event) => event.preventDefault()}
+    onclick={dismiss}
+  ></button>
   <div
     bind:this={box}
     class="dlg"
@@ -121,12 +142,13 @@
     tabindex="-1"
     onkeydown={keydown}
     use:focustrap
+    {@attach dragSheet(() => (isMobile ? { animations: ui.motion, scrim: scrim ?? null, close: oncancel } : null))}
   >
     <div class="head">
       {#if isMobile}
-        <span class="grab" aria-hidden="true"></span>
+        <span class="grip" aria-hidden="true"><span></span></span>
       {:else}
-        <button type="button" class="x" aria-label={t.close()} use:tooltip={t.close()} onclick={oncancel}>
+        <button type="button" class="x" aria-label={t.close()} use:tooltip={t.close()} onclick={dismiss}>
           <Icon name="ti-x" />
         </button>
       {/if}
@@ -148,7 +170,7 @@
           height={isMobile ? 52 : 46}
           fontSize={15}
           {isMobile}
-          onclick={oncancel}
+          onclick={dismiss}
         />
       {/snippet}
       {#if !single && !isMobile}{@render cancel()}{/if}
@@ -212,8 +234,10 @@
   .mob .dlg {
     max-width: none;
     max-height: 94%;
-    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-    animation: suSheet 340ms var(--ease-sheet);
+    border-radius: 28px 28px 0 0;
+    box-shadow: var(--sheet-sh);
+    touch-action: pan-y;
+    animation: suSheet 500ms var(--ease-glide);
   }
 
   .head {
@@ -228,13 +252,21 @@
     padding: 16px 20px 4px;
   }
 
-  .grab {
-    align-self: center;
-    width: 40px;
+  .grip {
+    align-self: stretch;
+    height: 24px;
+    margin: -12px -20px 10px;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .grip span {
+    width: 36px;
     height: 5px;
-    margin: -6px 0 16px;
     border-radius: var(--radius-pill);
-    background: var(--bdhi);
+    background: var(--grab);
   }
 
   .x {
@@ -327,10 +359,11 @@
     padding: 4px 26px 26px;
   }
 
+  /* More room under the buttons than at the sides. */
   .mob .foot {
     flex-direction: column;
     justify-content: flex-start;
-    padding: 12px 20px calc(20px + var(--sab, 0px));
+    padding: 12px 20px calc(30px + var(--sab, 0px));
     box-shadow: inset 0 1px 0 var(--bd);
   }
 

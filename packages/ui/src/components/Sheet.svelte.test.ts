@@ -1,8 +1,10 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Sheet.svelte.test.ts`).
 import { fireEvent, render } from '@testing-library/svelte';
-import { createRawSnippet, flushSync } from 'svelte';
+import { createRawSnippet, flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { ui } from '../state/ui.svelte.ts';
 import { pointer } from '../testing/pointer.ts';
+import PickerList from './PickerList.svelte';
 import Sheet from './Sheet.svelte';
 
 const body = createRawSnippet(() => ({ render: () => '<p>Content</p>' }));
@@ -14,16 +16,102 @@ describe('Sheet', () => {
     expect(getByText('Content')).toBeInTheDocument();
   });
 
-  it('closes with Escape and on a click on the backdrop', async () => {
-    const onclose = vi.fn();
-    const { container } = render(Sheet, { label: 'Menu', onclose, children: body });
-    await fireEvent.keyDown(window, { key: 'Escape' });
-    const scrim = container.querySelector('.scrim');
-    if (!scrim) throw new Error('no backdrop');
-    // The focus trap does not make the backdrop next to the panel inert.
-    expect((scrim as HTMLElement & { inert?: boolean }).inert).toBeFalsy();
-    await fireEvent.mouseDown(scrim);
-    expect(onclose).toHaveBeenCalledTimes(2);
+  it('glides down on Escape and a press on the backdrop before it closes, keeping the focus', async () => {
+    vi.useFakeTimers();
+    try {
+      const onclose = vi.fn();
+      const { container, getByRole } = render(Sheet, { label: 'Menu', onclose, children: body });
+      const sheet = getByRole('dialog');
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(sheet.style.translate).toBe('0px 48px');
+      // While it glides a second Escape changes nothing.
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      vi.advanceTimersByTime(379);
+      expect(onclose).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onclose).toHaveBeenCalledTimes(1);
+      // The test keeps it open: back in place.
+      vi.advanceTimersByTime(20);
+      expect(sheet.style.translate).toBe('');
+
+      const scrim = container.querySelector('.scrim');
+      if (!scrim) throw new Error('no backdrop');
+      // The focus trap does not make the backdrop next to the panel inert.
+      expect((scrim as HTMLElement & { inert?: boolean }).inert).toBeFalsy();
+      const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      scrim.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      vi.advanceTimersByTime(380);
+      expect(onclose).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets the × of a pick list inside glide it down too, in place of its own closing', async () => {
+    vi.useFakeTimers();
+    try {
+      const onclose = vi.fn();
+      const closeSheet = vi.fn();
+      // The pick list as the layout puts it into the sheet, with the sheet's context.
+      const list = createRawSnippet(() => ({
+        render: () => '<div></div>',
+        setup(target) {
+          const picker = mount(PickerList, {
+            target,
+            props: { pick: { title: 'Time zone', opts: [] }, closeSheet },
+            context: getAllContexts(),
+          });
+          return () => void unmount(picker);
+        },
+      }));
+      const { getByRole } = render(Sheet, { label: 'Time zone', onclose, children: list });
+      await fireEvent.click(getByRole('button', { name: 'Close' }));
+      expect(getByRole('dialog').style.translate).toBe('0px 48px');
+      vi.advanceTimersByTime(380);
+      expect(onclose).toHaveBeenCalledTimes(1);
+      expect(closeSheet).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes Escape before the window, where a layout would close it at once, but not under a confirmation', async () => {
+    ui.animations = false;
+    const atWindow = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
+    window.addEventListener('keydown', atWindow);
+    try {
+      const onclose = vi.fn();
+      render(Sheet, { label: 'Menu', onclose, children: body });
+      ui.confirm = { title: 'Remove the app?', text: 'Its tile goes away.', run: () => {} };
+      await fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onclose).not.toHaveBeenCalled();
+      expect(atWindow).toHaveLastReturnedWith(false);
+      ui.confirm = null;
+      await fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onclose).toHaveBeenCalledTimes(1);
+      expect(atWindow).toHaveLastReturnedWith(true);
+    } finally {
+      window.removeEventListener('keydown', atWindow);
+      ui.confirm = null;
+      ui.animations = true;
+    }
+  });
+
+  it('closes at once without animations', async () => {
+    ui.animations = false;
+    try {
+      const onclose = vi.fn();
+      const { container } = render(Sheet, { label: 'Menu', onclose, children: body });
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      const scrim = container.querySelector('.scrim');
+      if (!scrim) throw new Error('no backdrop');
+      await fireEvent.mouseDown(scrim);
+      expect(onclose).toHaveBeenCalledTimes(2);
+    } finally {
+      ui.animations = true;
+    }
   });
 
   it('leaves Escape and operation to a level 2 sheet in front and takes focus back afterwards', async () => {
@@ -33,14 +121,14 @@ describe('Sheet', () => {
     // jsdom does not know `inert` as an attribute; Svelte sets the property.
     expect(sheet.inert).toBe(true);
     expect(sheet).toHaveClass('behind');
-    await fireEvent.keyDown(window, { key: 'Escape' });
+    await fireEvent.keyDown(document, { key: 'Escape' });
     expect(onclose).not.toHaveBeenCalled();
     await rerender({ behind: false });
     expect(sheet.inert).toBe(false);
     expect(document.activeElement).toBe(sheet);
   });
 
-  it('closes like the backdrop when dragged down far enough, the backdrop fading along', () => {
+  it('closes like the backdrop when dragged down far enough, the backdrop fading along', async () => {
     vi.useFakeTimers();
     try {
       const onclose = vi.fn();
@@ -57,8 +145,77 @@ describe('Sheet', () => {
       pointer('pointerup', 100, 310);
       window.dispatchEvent(new MouseEvent('click'));
       expect(onclose).not.toHaveBeenCalled();
+      // While it slides out, Escape does not close it a second time.
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onclose).not.toHaveBeenCalled();
       vi.advanceTimersByTime(250);
       expect(onclose).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(400);
+      expect(onclose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes once with Escape while a finger holds it past the threshold, not again when the finger lifts', async () => {
+    vi.useFakeTimers();
+    try {
+      // The test keeps it open, as a page does that asks first.
+      const onclose = vi.fn();
+      const { getByRole } = render(Sheet, { label: 'Menu', onclose, children: body });
+      const sheet = getByRole('dialog');
+      Object.defineProperty(sheet, 'offsetHeight', { value: 400 });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 310);
+      expect(sheet.style.translate).toBe('0px 200px');
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onclose).toHaveBeenCalledTimes(1);
+      expect(sheet.style.translate).toBe('');
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 310);
+      window.dispatchEvent(new MouseEvent('click'));
+      vi.advanceTimersByTime(500);
+      expect(onclose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('glides down when closed while it springs back after a short drag', async () => {
+    vi.useFakeTimers();
+    try {
+      const onclose = vi.fn();
+      const { getByRole } = render(Sheet, { label: 'Menu', onclose, children: body });
+      const sheet = getByRole('dialog');
+      Object.defineProperty(sheet, 'offsetHeight', { value: 400 });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 160);
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 160);
+      window.dispatchEvent(new MouseEvent('click'));
+      vi.advanceTimersByTime(100);
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onclose).not.toHaveBeenCalled();
+      expect(sheet.style.translate).toBe('0px 448px');
+      vi.advanceTimersByTime(380);
+      expect(onclose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes nothing once it has gone while it glides, e.g. with the page: another menu may be open by then', async () => {
+    vi.useFakeTimers();
+    try {
+      const onclose = vi.fn();
+      const { unmount } = render(Sheet, { label: 'Menu', onclose, children: body });
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      vi.advanceTimersByTime(100);
+      unmount();
+      vi.advanceTimersByTime(400);
+      expect(onclose).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -70,7 +227,7 @@ describe('Sheet', () => {
     expect(getByRole('dialog')).toHaveClass('top');
     const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
     event.preventDefault();
-    window.dispatchEvent(event);
+    document.dispatchEvent(event);
     expect(onclose).not.toHaveBeenCalled();
   });
 

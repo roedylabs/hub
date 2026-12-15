@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { violations } from '@roedy/ui/testing';
+import { pointer, violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import { BELL_MESSAGES } from './messages.ts';
@@ -1094,6 +1094,237 @@ describe('<roedy-notification-bell>', () => {
       });
     }
   }
+
+  describe('on the phone', () => {
+    /** A window narrower than 640 px. */
+    beforeEach(() => {
+      Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 390 });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    });
+
+    const scrim = (element: Bell) => shadow(element).querySelector<HTMLElement>('.scrim')!;
+    /** Open as a popover, or without the API not hidden. */
+    const shown = (el: HTMLElement) =>
+      typeof el.showPopover === 'function' ? el.matches(':popover-open') : !el.hidden;
+    /** Timers and frames by hand: the sheet glides for 380 ms. */
+    const clock = () =>
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+        now: NOW,
+      });
+
+    it('is a sheet over a scrim, its grab handle on top and the list scrolling under the head', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      expect(shown(scrim(bell))).toBe(false);
+      toggle(bell).click();
+      expect(panel(bell)).toHaveClass('sheet');
+      expect(scrim(bell)).toHaveClass('sheet');
+      expect(scrim(bell)).toHaveAttribute('aria-hidden', 'true');
+      expect(shown(scrim(bell))).toBe(true);
+      expect(shown(panel(bell))).toBe(true);
+      const [grip, head, body] = [...panel(bell).children];
+      expect(grip).toHaveClass('grip');
+      expect(grip).toHaveAttribute('aria-hidden', 'true');
+      expect(head).toHaveClass('head');
+      expect(body).toHaveClass('body');
+      expect(body!.querySelectorAll('.row')).toHaveLength(3);
+      bell.close();
+      expect(shown(scrim(bell))).toBe(false);
+      expect(shown(panel(bell))).toBe(false);
+    });
+
+    it('glides down on Escape and a tap on the scrim before it closes, then the focus is on the button', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      for (const close of [() => key(bell, 'Escape'), () => scrim(bell).click()]) {
+        toggle(bell).click();
+        close();
+        expect(panel(bell).style.translate).toBe('0px 48px');
+        expect(scrim(bell).style.opacity).toBe('0');
+        expect(bell.open).toBe(true);
+        // While it glides it takes no keys.
+        key(bell, 'ArrowDown');
+        expect(focused(bell)).toBe(panel(bell));
+        vi.advanceTimersByTime(380);
+        expect(bell.open).toBe(false);
+        expect(focused(bell)).toBe(toggle(bell));
+        vi.advanceTimersByTime(20);
+        expect(panel(bell).style.translate).toBe('');
+      }
+    });
+
+    it('stays open when it is shown again while it glides out, also after it was closed another way', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      toggle(bell).click();
+      key(bell, 'Escape');
+      vi.advanceTimersByTime(100);
+      bell.show();
+      expect(panel(bell).style.translate).toBe('');
+      expect(scrim(bell).style.opacity).toBe('');
+      vi.advanceTimersByTime(400);
+      expect(bell.open).toBe(true);
+
+      key(bell, 'Escape');
+      vi.advanceTimersByTime(100);
+      bell.close();
+      expect(bell.open).toBe(false);
+      toggle(bell).click();
+      expect(panel(bell).style.translate).toBe('');
+      expect(scrim(bell).style.opacity).toBe('');
+      vi.advanceTimersByTime(400);
+      expect(bell.open).toBe(true);
+      expect(shown(panel(bell))).toBe(true);
+      expect(focused(bell)).toBe(panel(bell));
+    });
+
+    it('stays open when it is opened again while the finger that dragged it is still down', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      // Closed with Escape, or another way (the page, a tap next to it).
+      for (const close of [() => key(bell, 'Escape'), () => bell.close()]) {
+        toggle(bell).click();
+        Object.defineProperty(panel(bell), 'offsetHeight', { configurable: true, value: 400 });
+        const row = rows(bell)[0]!;
+        pointer('pointerdown', 100, 100, row);
+        pointer('pointermove', 100, 110);
+        pointer('pointermove', 100, 290);
+        expect(panel(bell).style.translate).toBe('0px 180px');
+        close();
+        expect(bell.open).toBe(false);
+        toggle(bell).click();
+        expect(panel(bell).style.translate).toBe('');
+        expect(scrim(bell).style.opacity).toBe('');
+        pointer('pointermove', 100, 300);
+        expect(panel(bell).style.translate).toBe('');
+        vi.advanceTimersByTime(200);
+        pointer('pointerup', 100, 300);
+        window.dispatchEvent(new MouseEvent('click'));
+        vi.advanceTimersByTime(500);
+        expect(bell.open).toBe(true);
+        bell.close();
+      }
+    });
+
+    it('keeps the list where it was scrolled to when it is fetched again, and starts at its top when opened', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      toggle(bell).click();
+      const body = shadow(bell).querySelector<HTMLElement>('.body')!;
+      const row = () => rows(bell)[1]!.querySelector<HTMLElement>('.open')!;
+      const before = row();
+      before.focus();
+      // Focused with a tap, not with the keyboard, and scrolled on since.
+      vi.spyOn(before, 'matches').mockReturnValue(false);
+      body.scrollTop = 120;
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      await bell.refresh();
+      // New rows in the same list: it keeps its position, also from the focus that comes back to its row.
+      expect(row()).not.toBe(before);
+      expect(shadow(bell).querySelector('.body')).toBe(body);
+      expect(body.scrollTop).toBe(120);
+      expect(focused(bell)).toBe(row());
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+      // Focused with the keyboard (`:focus-visible`), the row comes back into view.
+      await bell.refresh();
+      expect(focused(bell)).toBe(row());
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+      focus.mockRestore();
+
+      bell.close();
+      bell.show();
+      expect(body.scrollTop).toBe(0);
+    });
+
+    it('keeps the focus in the sheet on a press of the scrim', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      toggle(bell).click();
+      const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      scrim(bell).dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+    });
+
+    it('follows the finger down and closes past 30 %, springs back otherwise, and lets the list scroll first', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      toggle(bell).click();
+      Object.defineProperty(panel(bell), 'offsetHeight', { configurable: true, value: 400 });
+      const row = rows(bell)[0]!;
+      const drag = (to: number) => {
+        pointer('pointerdown', 100, 100, row);
+        pointer('pointermove', 100, 110);
+        pointer('pointermove', 100, to);
+      };
+
+      drag(160);
+      expect(panel(bell).style.translate).toBe('0px 50px');
+      expect(scrim(bell).style.opacity).toBe(String(1 - 50 / 400));
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 160);
+      window.dispatchEvent(new MouseEvent('click'));
+      // Springing back (jsdom writes `0 0` as `0px`).
+      expect(panel(bell).style.translate).toBe('0px');
+      vi.advanceTimersByTime(500);
+      expect(panel(bell).style.translate).toBe('');
+      expect(bell.open).toBe(true);
+
+      // A list scrolled down scrolls first (the browser's own scrolling): the sheet stays.
+      const body = shadow(bell).querySelector<HTMLElement>('.body')!;
+      Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 900 });
+      Object.defineProperty(body, 'clientHeight', { configurable: true, value: 300 });
+      body.style.overflowY = 'auto';
+      body.scrollTop = 120;
+      drag(160);
+      expect(panel(bell).style.translate).toBe('');
+      pointer('pointerup', 100, 160);
+      // At its top the list takes the sheet along.
+      body.scrollTop = 0;
+
+      drag(260);
+      expect(panel(bell).style.translate).toBe('0px 150px');
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 260);
+      window.dispatchEvent(new MouseEvent('click'));
+      vi.advanceTimersByTime(300);
+      expect(bell.open).toBe(false);
+      expect(focused(bell)).toBe(toggle(bell));
+    });
+
+    it('closes at once with reduced motion', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('reduce'),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      toggle(bell).click();
+      expect(shadow(bell).querySelector('.root')).toHaveClass('still');
+      key(bell, 'Escape');
+      expect(bell.open).toBe(false);
+      expect(panel(bell).style.translate).toBe('');
+      expect(focused(bell)).toBe(toggle(bell));
+    });
+
+    it('has no axe violations as a sheet', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const main = document.createElement('main');
+      document.body.append(main);
+      const bell = document.createElement(TAG);
+      main.append(bell);
+      await settle();
+      toggle(bell).click();
+      expect(await violations(main)).toEqual([]);
+    });
+  });
 
   it('uses only message keys that exist in both languages', () => {
     const keys = Object.keys(en).filter((k) => k.startsWith('bell_'));

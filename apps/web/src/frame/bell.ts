@@ -14,7 +14,12 @@
  * notifications grouped by "Today" and "Earlier" – the sending app's icon
  * (or the hub's topic), title, text, time; unread ones marked with a dot.
  * A row opens its link and marks it read; its × removes it. Narrower than
- * 640 px the panel is a sheet at the bottom of the window.
+ * 640 px the panel is Roedy Webmail's bottom sheet over a scrim: it follows
+ * the finger down and closes past 30 % or when flicked, springs back
+ * otherwise, and its list scrolls first; the scrim and Escape let it glide
+ * down before it closes, without taking taps or keys meanwhile, and the focus
+ * goes back to the button (`@roedy/ui/swipe`). Without animations (the
+ * system's reduced motion, or `--dur: 0ms` from the page) it closes at once.
  *
  * Data: `GET /api/v1/notifications` when it is placed, when the panel
  * opens with data older than 30 s and after every change the live count
@@ -28,8 +33,9 @@
  * many are unread. Escape closes it and returns focus to the button, Tab
  * out of it or a click outside closes it; ↑/↓ move between the rows.
  *
- * Plain DOM in a shadow root without dependencies, like the app switcher:
- * a constructed style sheet, no inline script or style, only same-origin
+ * Plain DOM in a shadow root without dependencies at runtime, like the app
+ * switcher (the gestures come from `@roedy/ui/swipe`, plain DOM as well): a
+ * constructed style sheet, no inline script or style, only same-origin
  * requests – it works under an app's strict CSP.
  *
  * Attributes: `theme` (`light`, `dark`; default: the system's), `lang`
@@ -39,6 +45,7 @@
  * `change` (bubbles, `detail.unread`) when the number changes. Parts:
  * `button`, `badge`, `panel`.
  */
+import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
 import { BELL_CSS, SHEET_BELOW } from './bell-styles.ts';
 import { icon, type IconName } from './icons.ts';
 import { subscribe } from './live.ts';
@@ -204,6 +211,11 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #toggle: HTMLButtonElement;
   readonly #badge: HTMLSpanElement;
   readonly #pop: HTMLDivElement;
+  /** The panel's head and list: they stay while their content is built anew, so the list keeps its position. */
+  readonly #head: HTMLDivElement;
+  readonly #body: HTMLDivElement;
+  /** The sheet's scrim (below 640 px), opened and closed with the panel. */
+  readonly #scrim: HTMLDivElement;
   readonly #live: HTMLDivElement;
   readonly #popover: boolean;
   #view: BellView = { kind: 'loading' };
@@ -262,15 +274,37 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#pop.setAttribute('role', 'dialog');
     this.#pop.setAttribute('aria-labelledby', 'title');
     this.#pop.tabIndex = -1;
+    const grip = doc.createElement('div');
+    grip.className = 'grip';
+    grip.setAttribute('aria-hidden', 'true');
+    this.#head = doc.createElement('div');
+    this.#head.className = 'head';
+    // The list between the head and the room at the bottom: as a sheet it scrolls on its own.
+    this.#body = doc.createElement('div');
+    this.#body.className = 'body';
+    this.#pop.append(grip, this.#head, this.#body);
+    this.#scrim = doc.createElement('div');
+    this.#scrim.className = 'scrim';
+    this.#scrim.setAttribute('aria-hidden', 'true');
     this.#popover = typeof this.#pop.showPopover === 'function';
-    if (this.#popover) this.#pop.popover = 'manual';
-    else this.#pop.hidden = true;
+    for (const layer of [this.#scrim, this.#pop]) {
+      if (this.#popover) layer.popover = 'manual';
+      else layer.hidden = true;
+    }
     this.#live = doc.createElement('div');
     this.#live.className = 'sr';
     this.#live.setAttribute('role', 'status');
     this.#live.setAttribute('aria-live', 'polite');
-    this.#root.append(this.#toggle, this.#pop, this.#live);
+    this.#root.append(this.#toggle, this.#scrim, this.#pop, this.#live);
     this.#shadow.append(this.#root);
+
+    // The sheet: a tap on the scrim lets it glide down (the focus stays in the panel meanwhile), and it follows
+    // the finger when dragged down, closing like Escape.
+    this.#scrim.addEventListener('mousedown', (event) => event.preventDefault());
+    this.#scrim.addEventListener('click', () => this.#glideOut());
+    dragSheet(() =>
+      this.#open && this.#sheet() ? { animations: this.#motion(), scrim: this.#scrim, close: this.#dismiss } : null,
+    )(this.#pop);
 
     // A press on the button moves focus to it before its click: the click
     // closes the panel then, not the focus change (which would reopen it).
@@ -372,9 +406,11 @@ export class RoedyNotificationBell extends HTMLElement {
   close() {
     if (!this.#open) return;
     this.#open = false;
-    if (this.#popover) {
-      if (this.#pop.matches(':popover-open')) this.#pop.hidePopover();
-    } else this.#pop.hidden = true;
+    for (const layer of [this.#pop, this.#scrim]) {
+      if (this.#popover) {
+        if (layer.matches(':popover-open')) layer.hidePopover();
+      } else layer.hidden = true;
+    }
     this.#toggle.setAttribute('aria-expanded', 'false');
     this.#opener = null;
     removeEventListener('resize', this.#place);
@@ -388,6 +424,8 @@ export class RoedyNotificationBell extends HTMLElement {
    * returns the focus to it instead of to the bell's own button.
    */
   show(opener?: HTMLElement) {
+    // Still gliding out, or closed another way while it did: back into place, and nothing closes it later.
+    stopClosing(this.#pop);
     if (this.#open) {
       // Already open: the newest opener gets the focus back on Escape.
       if (opener) this.#opener = opener;
@@ -396,11 +434,16 @@ export class RoedyNotificationBell extends HTMLElement {
     }
     this.#opener = opener ?? null;
     this.#open = true;
+    this.#root.classList.toggle('still', !this.#motion());
     this.#render('none');
-    if (this.#popover) this.#pop.showPopover();
-    else this.#pop.hidden = false;
+    // The scrim first: the panel lies above it.
+    for (const layer of [this.#scrim, this.#pop]) {
+      if (this.#popover) layer.showPopover();
+      else layer.hidden = false;
+    }
     this.#toggle.setAttribute('aria-expanded', 'true');
     this.#place();
+    this.#body.scrollTop = 0;
     this.#pop.focus();
     addEventListener('resize', this.#place, { passive: true });
     addEventListener('scroll', this.#place, { passive: true, capture: true });
@@ -412,6 +455,31 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #onOutside = (event: Event) => {
     if (!event.composedPath().includes(this)) this.close();
   };
+
+  /** Closes the panel like Escape: the focus back to what opened it, or to the button. */
+  readonly #dismiss = () => {
+    if (!this.#open) return;
+    const opener = this.#opener;
+    this.close();
+    if (opener?.isConnected) opener.focus();
+    else this.#toggle.focus();
+  };
+
+  /** Escape and the scrim: as a sheet it glides down first, without taking taps or keys meanwhile. */
+  #glideOut() {
+    closeSheet(this.#sheet() ? this.#pop : null, this.#scrim, this.#motion(), this.#dismiss);
+  }
+
+  /** The panel is the sheet at the bottom (narrower than 640 px). */
+  #sheet(): boolean {
+    return this.#pop.classList.contains('sheet');
+  }
+
+  /** Animations on: not reduced by the system, nor turned off by the page (`--dur: 0ms`, the hub's "Animations"). */
+  #motion(): boolean {
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    return getComputedStyle(this).getPropertyValue('--dur').trim() !== '0ms';
+  }
 
   readonly #onVisible = () => {
     if (this.ownerDocument.visibilityState === 'visible' && Date.now() - this.#loadedAt > STALE_MS) void this.refresh();
@@ -511,14 +579,11 @@ export class RoedyNotificationBell extends HTMLElement {
     const view = this.#view;
     const active = this.#shadow.activeElement;
     const activeKey = active instanceof HTMLElement ? active.dataset.key : undefined;
+    // A focus from the keyboard comes back into view; otherwise the list stays where it was scrolled to.
+    const preventScroll = !active?.matches(':focus-visible');
     this.#pop.lang = locale;
-    this.#pop.classList.toggle('sheet', this.#isSheet());
+    this.#mode();
 
-    const grab = doc.createElement('div');
-    grab.className = 'grab';
-    grab.setAttribute('aria-hidden', 'true');
-    const head = doc.createElement('div');
-    head.className = 'head';
     const title = doc.createElement('h2');
     title.className = 'title';
     title.id = 'title';
@@ -549,8 +614,8 @@ export class RoedyNotificationBell extends HTMLElement {
     settings.title = t.settings;
     settings.append(icon(doc, 'settings'));
     acts.append(settings);
-    head.append(title, pill, acts);
-    const parts: Node[] = [grab, head];
+    this.#head.replaceChildren(title, pill, acts);
+    const parts: Node[] = [];
 
     if (view.kind === 'ready' && view.items.length > 0) {
       const now = Date.now();
@@ -582,10 +647,10 @@ export class RoedyNotificationBell extends HTMLElement {
     } else {
       parts.push(this.#state(view, t));
     }
-    this.#pop.replaceChildren(...parts);
+    this.#body.replaceChildren(...parts);
 
     if (focus === 'keep' && activeKey !== undefined) {
-      (this.#byKey(activeKey) ?? this.#pop).focus();
+      (this.#byKey(activeKey) ?? this.#pop).focus({ preventScroll });
     }
   }
 
@@ -914,10 +979,7 @@ export class RoedyNotificationBell extends HTMLElement {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      const opener = this.#opener;
-      this.close();
-      if (opener?.isConnected) opener.focus();
-      else this.#toggle.focus();
+      this.#glideOut();
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -938,14 +1000,21 @@ export class RoedyNotificationBell extends HTMLElement {
     return width > 0 && width < SHEET_BELOW;
   }
 
+  /** Panel or sheet by the window's width; the scrim shows only under the sheet. Returns whether it is the sheet. */
+  #mode(): boolean {
+    const sheet = this.#isSheet();
+    this.#pop.classList.toggle('sheet', sheet);
+    this.#scrim.classList.toggle('sheet', sheet);
+    return sheet;
+  }
+
   /** Places the panel at the button (below it, or above when there is more room), or as a sheet. */
   readonly #place = () => {
     if (!this.#open) return;
     const view = this.ownerDocument.defaultView;
     if (!view) return;
     const style = this.#pop.style;
-    const sheet = this.#isSheet();
-    this.#pop.classList.toggle('sheet', sheet);
+    const sheet = this.#mode();
     if (sheet) {
       for (const name of ['left', 'top', 'bottom', 'max-height', 'transform-origin']) style.removeProperty(name);
       return;
