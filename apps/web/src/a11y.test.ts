@@ -38,12 +38,8 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto, afterNavigate: () => {} }));
 // The stand-in is imported lazily: the pages above load `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
-/** `public/config` as the server sends it: with the organization's name, which the pages leave aside. */
-const CONFIG = {
-  name: 'Example Org',
-  org: { email: 'support@example.com', privacy: 'https://example.com/privacy' },
-  setup_required: false,
-} as PublicConfig;
+/** `public/config` as the server sends it. */
+const CONFIG: PublicConfig = { setup_required: false };
 const INVITE = inviteInfo();
 
 afterEach(() => {
@@ -78,22 +74,19 @@ type Case = [name: string, show: () => Promise<RenderResult<never>>];
 const ERROR_CODES = ['404', '500', 'app', '403', '502', '503', 'off', 'maintenance', '504', 'offline'] as const;
 
 /**
- * An error page in the hub's brand with "Contact support" (`bare`: without the configuration, so without it),
- * maintenance with the administrators' note, the hub's maintenance page with "Sign out"; on the phone, in German and
- * while "Try again" (offline: "Try now") runs (`busy`) too.
+ * An error page in the hub's brand, maintenance with the administrators' note, the hub's maintenance page with
+ * "Sign out"; on the phone, in German and while "Try again" (offline: "Try now") runs (`busy`) too.
  */
 async function errorPage(
   code: ErrorCode,
-  opts: { phone?: boolean; german?: boolean; busy?: boolean; signOut?: boolean; bare?: boolean } = {},
+  opts: { phone?: boolean; german?: boolean; busy?: boolean; signOut?: boolean } = {},
 ) {
   setPhone(opts.phone ?? false);
   if (opts.german) prefs.set({ lang: 'de' });
-  if (opts.bare) session.status = 'error';
-  else ready();
+  ready();
   const view = render(ErrorView, {
     code,
     appName: session.appName,
-    support: session.support,
     note: code === 'maintenance' ? 'New hardware.\nExpected back at about 2:00 PM.' : null,
     // "Try again" stays busy.
     retry: () => new Promise(() => {}),
@@ -309,12 +302,9 @@ const SUSPENDED = { status: 422, body: { error: 'account_suspended' } };
 
 /**
  * "Account suspended" (422 `account_suspended`): after the right password under the row "Stay signed in", after the
- * right passkey under its button (`passkey`: the step it was used on) – on the phone and in German too, with the
- * organization's support address or (`support` false) without one.
+ * right passkey under its button (`passkey`: the step it was used on) – on the phone and in German too.
  */
-async function suspended(
-  opts: { passkey?: 'email' | 'password'; phone?: boolean; german?: boolean; support?: boolean } = {},
-) {
+async function suspended(opts: { passkey?: 'email' | 'password'; phone?: boolean; german?: boolean } = {}) {
   const texts = { locale: opts.german ? 'de' : 'en' } as const;
   setPhone(opts.phone ?? false);
   prefs.set({ lang: texts.locale });
@@ -325,7 +315,6 @@ async function suspended(
     'POST auth/passkey': [SUSPENDED],
   });
   const view = login({ kind: 'login' });
-  if (opts.support === false) session.config = { ...CONFIG, org: { ...CONFIG.org, email: null } };
   const click = (name: string) => fireEvent.click(view.getByRole('button', { name }));
   if (opts.passkey !== 'email') {
     await fireEvent.input(view.getByLabelText(m.login_email_label({}, texts)), {
@@ -340,10 +329,7 @@ async function suspended(
     await fireEvent.input(view.getByLabelText(m.login_pw_label({}, texts)), { target: { value: 'Safe-enough1' } });
     await click(m.login_submit({}, texts));
   }
-  const text =
-    opts.support === false
-      ? m.login_suspended_admin({}, texts)
-      : m.login_suspended({ support: 'support@example.com' }, texts);
+  const text = m.login_suspended({}, texts);
   const id = opts.passkey ? '#si-pk-msg' : '#si-form-msg';
   await vi.waitFor(() => expect(view.container.querySelector(id)?.textContent?.trim()).toBe(text));
   return view;
@@ -546,7 +532,7 @@ const SETUP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const SETUP_ROUTES = {
   'POST setup/token': [{ body: {} }],
   'POST setup/totp': [
-    { body: { secret: SETUP_SECRET, uri: `otpauth://totp/Example%20Org:alex%40example.com?secret=${SETUP_SECRET}` } },
+    { body: { secret: SETUP_SECRET, uri: `otpauth://totp/Roedy%20Hub:alex%40example.com?secret=${SETUP_SECRET}` } },
   ],
   'POST setup/totp/verify': [{ body: { recovery_codes: Array.from({ length: 10 }, (_, i) => `ABCD-${1000 + i}`) } }],
 };
@@ -1107,7 +1093,6 @@ const CASES: Case[] = [
   ['sign-in: password, account suspended (German)', () => suspended({ german: true })],
   ['sign-in: password, account suspended (mobile)', () => suspended({ phone: true })],
   ['sign-in: password, account suspended (mobile, German)', () => suspended({ phone: true, german: true })],
-  ['sign-in: password, account suspended, no support address', () => suspended({ support: false })],
   ['sign-in: passkey', () => passkey('email')],
   ['sign-in: passkey, unknown', () => passkey('email', { status: 422, body: { error: 'passkey_unknown' } })],
   [
@@ -1273,7 +1258,6 @@ const CASES: Case[] = [
   ['error 502, trying again (mobile)', () => errorPage('502', { busy: true, phone: true })],
   ['error offline, checking', () => errorPage('offline', { busy: true })],
   ['error offline, checking (mobile, German)', () => errorPage('offline', { busy: true, phone: true, german: true })],
-  ['error 404, without the configuration', () => errorPage('404', { bare: true })],
   [
     'home page',
     () => {
@@ -1296,7 +1280,7 @@ const BRANDED = new Set([
 
 describe('the hub’s brand on the guest and error pages', () => {
   it.each(CASES.filter(([name]) => BRANDED.has(name) || name.startsWith('error ')))(
-    '%s: the hub’s logo and "Roedy Hub", never the organization’s name',
+    '%s: the hub’s logo and "Roedy Hub"',
     async (_name, show) => {
       const view = await show();
       const brands = [...view.container.querySelectorAll('.brand')];
@@ -1305,7 +1289,6 @@ describe('the hub’s brand on the guest and error pages', () => {
         expect(brand.querySelector('.logo .app-icon')).toHaveAttribute('data-app', 'hub');
         expect(brand).toHaveTextContent('Roedy Hub');
       }
-      expect(view.container).not.toHaveTextContent('Example Org');
       view.unmount();
     },
   );

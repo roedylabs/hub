@@ -1,8 +1,8 @@
 /**
- * State module `session`: the public configuration (`GET public/config`:
- * the organization's support address and privacy policy, setup, maintenance) and who is signed in
- * (`GET session`, docs/app-contract.md › Browser API of the hub). Loads both
- * at start; 401 from `session` means "not signed in".
+ * State module `session`: the public configuration (`GET public/config`: setup
+ * and maintenance) and who is signed in (`GET session`, docs/app-contract.md ›
+ * Browser API of the hub). Loads both at start; 401 from `session` means "not
+ * signed in".
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/session.svelte.ts`)
  * without the banner (the frame's notice bar shows it), update hint, start copy, mail stores
@@ -11,22 +11,13 @@
  */
 import { api, ApiError, type ApiOptions, type AvatarValues, type HubPrefs } from '@roedy/ui';
 import { initialsOf } from '#lib/initials.ts';
-import { linkHref } from '#lib/links.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
-
-/** The organization's addresses the pages use; `null` or missing means "not specified". */
-export interface Org {
-  email?: string | null;
-  privacy?: string | null;
-}
 
 /**
  * The public configuration as far as the pages use it. Their brand is always the hub's, its logo and "Roedy Hub".
  */
 export interface PublicConfig {
-  /** The server no longer sends it: then there is no support address and no privacy policy. */
-  org?: Org;
   setup_required: boolean;
   /** Maintenance mode; `null` (or missing) while it is off. */
   maintenance?: MaintenanceInfo | null;
@@ -46,7 +37,7 @@ export interface SessionInfo {
   /** The shared settings for the apps; the hub's own pages use `GET settings` (`prefs`). */
   prefs: HubPrefs;
   session: { id: string; auth_time: number };
-  hub: { name: string; home: string; account: string; admin: string | null; version: string };
+  hub: { home: string; account: string; admin: string | null; version: string };
 }
 
 /** The signed-in account as the pages use it. */
@@ -78,10 +69,6 @@ export class Session {
   get appName(): string {
     return m.app_name();
   }
-  /** The organization's support address: "Contact support" on the error pages, whom a suspended account contacts. */
-  support = $derived(this.config?.org?.email || null);
-  /** The organization's privacy policy (checked address) on Settings › Profile. */
-  privacy = $derived(this.config?.org?.privacy ? linkHref(this.config.org.privacy) : null);
   authed = $derived(this.user !== null);
   isAdmin = $derived(this.user?.role === 'admin');
   setupRequired = $derived(this.config?.setup_required ?? false);
@@ -150,8 +137,8 @@ export class Session {
 
   /**
    * Loads the public configuration alone, for the gateway's error page, which shows without the session (the layout
-   * loads nothing there): the organization's support address and the maintenance notice. One that is there already
-   * stays; without an answer within `CONFIG_WAIT_MS` the page shows without them.
+   * loads nothing there): the maintenance notice. One that is there already stays; without an answer within
+   * `CONFIG_WAIT_MS` the page shows without it.
    */
   async loadConfig(): Promise<void> {
     if (this.config) return;

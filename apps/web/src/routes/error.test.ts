@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
-import { CONFIG_WAIT_MS, session, type PublicConfig } from '#lib/state/session.svelte.ts';
+import { CONFIG_WAIT_MS, session } from '#lib/state/session.svelte.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { resetSignedIn, TEST_CONFIG } from '#lib/test/signed-in.ts';
 import ErrorPage from './+error.svelte';
@@ -21,58 +21,38 @@ function gateway(code: string) {
   document.head.append(meta);
 }
 
-/**
- * The public configuration as the server sends it: besides the organization's support address its name and links,
- * which the error pages leave aside.
- */
-const SERVER_CONFIG = {
-  ...TEST_CONFIG,
-  name: 'Example Org',
-  org: { ...TEST_CONFIG.org, help: 'https://help.example.com', imprint: 'https://example.com/imprint' },
-} as PublicConfig;
-
-/**
- * The hub's brand – its logo and "Roedy Hub", never the organization's – and no links under the card; "Contact
- * support" with the organization's address where the configuration loaded (`support`), otherwise none.
- */
-function expectHubBrand(title: string, support: boolean) {
+/** The hub's brand – its logo and "Roedy Hub" – and no links under the card. */
+function expectHubBrand(title: string) {
   expect(document.title).toBe(`${title} – Roedy Hub`);
   const name = screen.getByText('Roedy Hub');
   expect(name).toHaveClass('name');
   expect(name.closest('.brand')?.querySelector('.logo .app-icon')).toHaveAttribute('data-app', 'hub');
-  expect(screen.queryByText(/Example Org/)).toBeNull();
   expect(screen.queryByRole('contentinfo')).toBeNull();
-  const contact = screen.queryByRole('link', { name: 'Contact support' });
-  if (support) {
-    expect(contact?.getAttribute('href')).toMatch(/^mailto:support@example\.com\?subject=.+%20in%20Roedy%20Hub$/);
-    expect(screen.getAllByRole('link')).toEqual([contact]);
-  } else {
-    expect(contact).toBeNull();
-  }
+  expect(screen.queryAllByRole('link')).toEqual([]);
 }
 
 describe('error page of the router', () => {
-  it('shows the 404 in the hub’s brand with "Contact support" once the layout has loaded the session', async () => {
+  it('shows the 404 in the hub’s brand once the layout has loaded the session', async () => {
     const { calls } = mockApi({});
     page.status = 404;
     session.status = 'loading';
     const view = render(ErrorPage);
-    // So that "Contact support" does not appear under the eyes.
+    // Not before the configuration is there.
     expect(view.queryByRole('heading')).toBeNull();
-    session.config = SERVER_CONFIG;
+    session.config = TEST_CONFIG;
     session.status = 'ready';
     expect(await view.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
-    expectHubBrand('Page not found', true);
+    expectHubBrand('Page not found');
     expect(view.getByRole('button', { name: 'Go to overview' })).toBeInTheDocument();
     expect(calls).toEqual([]);
   });
 
-  it('shows the hub’s brand without "Contact support" when the session could not be loaded', () => {
+  it('shows the 404 in the hub’s brand when the session could not be loaded', () => {
     page.status = 404;
     session.status = 'error';
     const view = render(ErrorPage);
     expect(view.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
-    expectHubBrand('Page not found', false);
+    expectHubBrand('Page not found');
   });
 
   it('shows any other router error as 500 with "Try again"', () => {
@@ -102,28 +82,28 @@ describe('error page of the gateway', () => {
     ['maintenance', 'Down for maintenance'],
     ['app_timeout', 'The app took too long'],
     ['not_found', 'Page not found'],
-  ])('shows %s at the same address in the hub’s brand, with the support address', async (code, title) => {
-    const { calls } = mockApi({ 'GET public/config': [{ body: SERVER_CONFIG }] });
+  ])('shows %s at the same address in the hub’s brand', async (code, title) => {
+    const { calls } = mockApi({ 'GET public/config': [{ body: TEST_CONFIG }] });
     gateway(code);
     page.status = 404;
     const view = render(ErrorPage);
     expect(view.queryByRole('heading')).toBeNull();
     expect(await view.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
-    expectHubBrand(title, true);
+    expectHubBrand(title);
     // The layout loads nothing here; the page only the configuration, once.
     expect(calls.map((call) => call.path)).toEqual(['public/config']);
   });
 
-  it('shows the hub’s brand without "Contact support" when the configuration does not load', async () => {
+  it('shows the page in the hub’s brand when the configuration does not load', async () => {
     mockApi({ 'GET public/config': [{ status: 500, body: { error: 'internal' } }] });
     gateway('app_unreachable');
     page.status = 404;
     const view = render(ErrorPage);
     expect(await view.findByRole('heading', { level: 1, name: 'App not reachable' })).toBeInTheDocument();
-    expectHubBrand('App not reachable', false);
+    expectHubBrand('App not reachable');
   });
 
-  it('shows the hub’s brand without "Contact support" when the configuration stalls past its deadline', async () => {
+  it('shows the page in the hub’s brand once the configuration stalls past its deadline', async () => {
     // The configuration hangs until its deadline ends it.
     const deadline = new AbortController();
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
@@ -144,7 +124,7 @@ describe('error page of the gateway', () => {
     expect(view.queryByRole('heading')).toBeNull();
     deadline.abort();
     expect(await view.findByRole('heading', { level: 1, name: 'App not reachable' })).toBeInTheDocument();
-    expectHubBrand('App not reachable', false);
+    expectHubBrand('App not reachable');
   });
 
   it('shows the administrators’ notice and the expected end on the maintenance page', async () => {

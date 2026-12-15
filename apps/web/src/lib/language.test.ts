@@ -41,7 +41,7 @@ describe('languageValues', () => {
         values: { ...RESET0, ...values },
         uiLang: 'en',
         browserLang: 'en',
-        appName: 'Example Org',
+        appName: 'Roedy Hub',
         now: NOW,
         deviceTz: 'Europe/Berlin',
         open: null,
@@ -65,9 +65,7 @@ describe('languageValues', () => {
   });
 
   it('notes under "System" that mails use the language of the last sign-in', () => {
-    expect(setup({ lang: 'system' }).v.systemNote).toBe(
-      'Emails from Example Org use the language of your last sign-in.',
-    );
+    expect(setup({ lang: 'system' }).v.systemNote).toBe('Emails from Roedy Hub use the language of your last sign-in.');
   });
 
   it('saves a choice through `set`', () => {
