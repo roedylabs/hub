@@ -1183,6 +1183,35 @@ describe('<roedy-notification-bell>', () => {
       expect(focused(bell)).toBe(panel(bell));
     });
 
+    it('stays open when it is opened again while the finger that dragged it is still down', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      // Closed with Escape, or another way (the page, a tap next to it).
+      for (const close of [() => key(bell, 'Escape'), () => bell.close()]) {
+        toggle(bell).click();
+        Object.defineProperty(panel(bell), 'offsetHeight', { configurable: true, value: 400 });
+        const row = rows(bell)[0]!;
+        pointer('pointerdown', 100, 100, row);
+        pointer('pointermove', 100, 110);
+        pointer('pointermove', 100, 290);
+        expect(panel(bell).style.translate).toBe('0px 180px');
+        close();
+        expect(bell.open).toBe(false);
+        toggle(bell).click();
+        expect(panel(bell).style.translate).toBe('');
+        expect(scrim(bell).style.opacity).toBe('');
+        pointer('pointermove', 100, 300);
+        expect(panel(bell).style.translate).toBe('');
+        vi.advanceTimersByTime(200);
+        pointer('pointerup', 100, 300);
+        window.dispatchEvent(new MouseEvent('click'));
+        vi.advanceTimersByTime(500);
+        expect(bell.open).toBe(true);
+        bell.close();
+      }
+    });
+
     it('keeps the list where it was scrolled to when it is fetched again, and starts at its top when opened', async () => {
       mockHub([{ status: 200, body: LIST }]);
       const bell = await mount();

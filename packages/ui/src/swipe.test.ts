@@ -481,6 +481,39 @@ describe('closeSheet', () => {
     expect(close).toHaveBeenCalledTimes(3);
   });
 
+  it('takes the sheet off the finger that holds it: the release closes nothing more, and its click goes nowhere', () => {
+    vi.useFakeTimers();
+    const { scrim, el, button, pressed } = layer();
+    // The layer stays in the page, e.g. because it asks first.
+    const close = vi.fn();
+    dragSheet(() => ({ animations: true, scrim, close }))(el);
+    for (const animations of [true, false]) {
+      close.mockClear();
+      grab(el, 160);
+      expect(el.style.translate).toBe('0px 160px');
+      closeSheet(el, scrim, animations, close);
+      expect(close).toHaveBeenCalledTimes(1);
+      // Back in place at once, and the finger no longer moves it.
+      expect(el.getAttribute('style')).toBe('');
+      expect(scrim.getAttribute('style')).toBe('');
+      pointer('pointermove', 100, 300);
+      expect(el.getAttribute('style')).toBe('');
+      expect(scrim.getAttribute('style')).toBe('');
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 300);
+      // A mouse may bring a click with its release.
+      button.click();
+      expect(pressed).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      expect(close).toHaveBeenCalledTimes(1);
+    }
+    // The next drag holds and closes it again.
+    grab(el, 160);
+    release(160);
+    vi.advanceTimersByTime(250);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
   it('glides out from where it springs back after a drag', () => {
     vi.useFakeTimers();
     const { scrim, el } = layer();
@@ -577,6 +610,13 @@ describe('closeSheet', () => {
     grab(el, 40);
     expect(el.style.translate).toBe('0px 40px');
     release(40);
+    vi.advanceTimersByTime(500);
+    expect(close).not.toHaveBeenCalled();
+    // And off a finger that still holds it.
+    grab(el, 160);
+    stopClosing(el);
+    expect(el.getAttribute('style')).toBe('');
+    release(160);
     vi.advanceTimersByTime(500);
     expect(close).not.toHaveBeenCalled();
   });

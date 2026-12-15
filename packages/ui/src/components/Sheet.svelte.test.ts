@@ -157,6 +157,31 @@ describe('Sheet', () => {
     }
   });
 
+  it('closes once with Escape while a finger holds it past the threshold, not again when the finger lifts', async () => {
+    vi.useFakeTimers();
+    try {
+      // The test keeps it open, as a page does that asks first.
+      const onclose = vi.fn();
+      const { getByRole } = render(Sheet, { label: 'Menu', onclose, children: body });
+      const sheet = getByRole('dialog');
+      Object.defineProperty(sheet, 'offsetHeight', { value: 400 });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 310);
+      expect(sheet.style.translate).toBe('0px 200px');
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onclose).toHaveBeenCalledTimes(1);
+      expect(sheet.style.translate).toBe('');
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 310);
+      window.dispatchEvent(new MouseEvent('click'));
+      vi.advanceTimersByTime(500);
+      expect(onclose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('glides down when closed while it springs back after a short drag', async () => {
     vi.useFakeTimers();
     try {

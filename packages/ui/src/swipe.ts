@@ -287,8 +287,21 @@ function closeVia(scrim: HTMLElement | null): void {
   scrim?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
 }
 
-/** The panel a drag holds right now. */
-let grabbed: HTMLElement | null = null;
+/** The panel a drag holds right now, with its backdrop. */
+let grabbed: { el: HTMLElement; scrim: HTMLElement | null } | null = null;
+
+/**
+ * A drag that holds the panel lets go of it: the panel is back in place, and
+ * the rest of the gesture neither moves nor closes it. The pointer is still
+ * followed until its release, whose click is swallowed as after every drag.
+ * Returns whether a drag held it.
+ */
+function letGo(el: HTMLElement): boolean {
+  if (grabbed?.el !== el) return false;
+  resetSheet(el, grabbed.scrim);
+  grabbed = null;
+  return true;
+}
 
 /** Panels on their way out (`leave`), each with what ends it early (`stopClosing`). */
 const leaving = new WeakMap<HTMLElement, () => void>();
@@ -356,10 +369,11 @@ function leave(
 /**
  * Ends a panel's way out early and puts it back into place, without closing
  * it: for a layer that stays in the page while closed and opens again before
- * its way out has ended.
+ * its way out has ended. A drag that still holds the panel lets go of it.
  */
 export function stopClosing(el: HTMLElement): void {
   leaving.get(el)?.();
+  letGo(el);
 }
 
 /** Springs the panel back into place in `ms` and shows the backdrop fully; returns `ms`. */
@@ -406,8 +420,6 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
     let touch: { x: number; y: number; target: Element; taken: boolean } | null = null;
     /** Ends the tracking of the current pointer when the attachment goes away during the gesture. */
     let cancel: (() => void) | null = null;
-    /** Takes the inline styles of a running drag off again (panel and backdrop), `null` without one. */
-    let undo: (() => void) | null = null;
 
     /** Vertical movement the panel takes on touch: anywhere, inside scrolled content only downwards from its top. */
     const owns = (target: Element, dx: number, dy: number): boolean => {
@@ -463,15 +475,14 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
         start: () => {
           if (own) own.taken = true;
           clearTimeout(resetTimer);
-          grabbed = el;
           scrim = o.scrim === undefined ? el.parentElement : o.scrim;
-          const dragged = scrim;
-          undo = () => resetSheet(el, dragged);
+          grabbed = { el, scrim };
           height = el.offsetHeight;
           el.style.transition = 'none';
           if (scrim) scrim.style.transition = 'none';
         },
         move: (_dx, dy) => {
+          if (grabbed?.el !== el) return;
           off = dy;
           if (sc) {
             const want = st0 - dy;
@@ -482,7 +493,8 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
           if (scrim) scrim.style.opacity = String(Math.max(0, 1 - Math.max(0, off) / height));
         },
         end: (_vx, vy, cancelled) => {
-          undo = null;
+          // Closed under the finger (`letGo`): the release closes nothing more.
+          if (grabbed?.el !== el) return;
           grabbed = null;
           if (sc && off <= 0) {
             if (!cancelled) fling(sc, -vy);
@@ -516,8 +528,7 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
       clearTimeout(resetTimer);
       // Removed during a gesture (the layer closed another way): stop following the pointer, without closing.
       cancel?.();
-      undo?.();
-      if (grabbed === el) grabbed = null;
+      letGo(el);
     };
   };
 }
@@ -533,9 +544,10 @@ export const SHEET_CLOSE_MS = 380;
  * taps or keys, its backdrop keeps taps from the page below, and the focus
  * stays inside until it is gone; a further call does nothing then, nor does
  * one while a drag slides it out. At once without a sheet (`el` null: a
- * dialog on the desktop), without animations and while a drag holds it. A
- * sheet that went away with its component meanwhile closes nothing; one that
- * is still there afterwards (the layer refused to close) is back in place.
+ * dialog on the desktop), without animations and while a drag holds it, whose
+ * release then closes nothing more. A sheet that went away with its component
+ * meanwhile closes nothing; one that is still there afterwards (the layer
+ * refused to close) is back in place.
  */
 export function closeSheet(
   el: HTMLElement | null | undefined,
@@ -544,7 +556,9 @@ export function closeSheet(
   close: () => void,
 ): void {
   if (el && leaving.has(el)) return;
-  if (!el || !animations || el === grabbed) {
+  // A drag that holds the sheet lets go of it first: its release would close the layer again.
+  const held = !!el && letGo(el);
+  if (!el || held || !animations) {
     close();
     return;
   }
