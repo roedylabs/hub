@@ -1647,7 +1647,11 @@ pub(super) mod tests {
             ),
         ]
         .into_iter()
-        .zip([Some("/calendar/events/01JDX8"), Some("/admin/users"), None])
+        .zip([
+            Some("/calendar/events/01JDX8"),
+            Some("/hub/admin/users"),
+            None,
+        ])
         .map(|(notice, path)| Notice {
             path: path.map(str::to_owned),
             ..notice

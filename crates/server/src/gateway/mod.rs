@@ -845,6 +845,7 @@ mod tests {
             ("", None),
             // Reserved names and what cannot be a slug stay with the hub.
             ("/login", None),
+            ("/hub/admin/apps", None),
             ("/admin/apps", None),
             ("/api/v1/session", None),
             ("/_hub/immutable/app.js", None),

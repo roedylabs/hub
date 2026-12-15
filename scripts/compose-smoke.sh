@@ -142,7 +142,7 @@ check "no certificate for another server name" sh -c "! curl -sk -o /dev/null --
 check "no internal API over HTTPS" sh -c "! curl -sk '$url/internal/v1/jwks' | grep -q '\"keys\"'"
 
 # Plain HTTP at 127.0.0.1:8080: only the redirect and ACME HTTP-01.
-for target in "/" "/login?next=%2Fadmin" "/api/v1/session" "/readyz" "/example/healthz"; do
+for target in "/" "/login?next=%2Fhub%2Fadmin" "/api/v1/session" "/readyz" "/example/healthz"; do
   actual=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:8080$target" || true)
   check "HTTP $target → 308 $url$target (actual: $actual)" [ "$actual" = "308 $url$target" ]
 done

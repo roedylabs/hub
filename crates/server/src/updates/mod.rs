@@ -621,7 +621,7 @@ mod tests {
         let shown = bell::list(&conn, &admin, None, 10).unwrap();
         assert_eq!(shown.len(), 2);
         assert_eq!(shown[0].topic, "updates");
-        assert_eq!(shown[0].link.as_deref(), Some("/admin/updates"));
+        assert_eq!(shown[0].link.as_deref(), Some("/hub/admin/updates"));
         assert!(shown[0].body.as_deref().unwrap().contains("1.1.0"));
         assert!(bell::list(&conn, &user, None, 10).unwrap().is_empty());
         assert_eq!(

@@ -10,7 +10,7 @@ You have 3 new notifications since your last digest.
 
 * Mia Example accepted the invitation (Roedy Hub, 33 hours ago)
   mia@example.com can sign in now.
-  https://hub.example.com/admin/users
+  https://hub.example.com/hub/admin/users
 
 Open Roedy Hub:
 https://hub.example.com/
