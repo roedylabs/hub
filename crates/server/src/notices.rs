@@ -414,7 +414,7 @@ pub fn security(
         conn,
         to.id,
         |lang| event.bell(lang, sole_admin),
-        "/settings/security",
+        "/hub/account/security",
     )?;
     outbox.1.push(to.id.to_owned());
     let mail = event.mail(Timestamp::now(), sole_admin);
@@ -466,7 +466,7 @@ pub fn export_ready(
                 tf(lang, "notification.export_ready.text", &[("date", &until)]),
             )
         },
-        "/settings/profile",
+        "/hub/account/profile",
     )?;
     outbox.1.push(user_id.to_owned());
     outbox.0.push(Pending {
@@ -857,7 +857,7 @@ mod tests {
             .rev()
             .map(|n| {
                 assert_eq!(n.topic, "security");
-                assert_eq!(n.link.as_deref(), Some("/settings/security"));
+                assert_eq!(n.link.as_deref(), Some("/hub/account/security"));
                 (
                     serde_json::from_str(&n.title).unwrap(),
                     serde_json::from_str(n.body.as_deref().unwrap()).unwrap(),
@@ -926,14 +926,14 @@ mod tests {
             "{mail}"
         );
         assert!(
-            mail.contains("https://hub.example.com/settings/profile"),
+            mail.contains("https://hub.example.com/hub/account/profile"),
             "{mail}"
         );
 
         let bell = crate::db::repo::notifications::list(&conn, &id, None, 5).unwrap();
         assert_eq!(bell.len(), 1);
         assert_eq!(bell[0].topic, "security");
-        assert_eq!(bell[0].link.as_deref(), Some("/settings/profile"));
+        assert_eq!(bell[0].link.as_deref(), Some("/hub/account/profile"));
         let title: serde_json::Value = serde_json::from_str(&bell[0].title).unwrap();
         let body: serde_json::Value =
             serde_json::from_str(bell[0].body.as_deref().unwrap()).unwrap();

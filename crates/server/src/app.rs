@@ -797,13 +797,14 @@ pub(crate) mod tests {
         let (state, _tmp) = state_with_web(web).await;
         let app = router(state);
         let hash = start_script_hash();
-        // Pages of the hub.
+        // Pages of the hub (`hub` is reserved, never the slug of an app).
         for path in [
             "/",
             "/login",
             "/admin/users/01J",
             "/invite/abc.def",
-            "/settings/",
+            "/hub/account/",
+            "/hub/account/profile",
         ] {
             let reply = get(&app, path).await;
             assert_eq!(reply.status, StatusCode::OK, "{path}");

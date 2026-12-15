@@ -603,12 +603,12 @@ async fn a_ready_copy_is_announced_at_the_bell_and_by_mail() {
     assert!(text.contains("File: roedy-hub-max-example.zip"), "{text}");
     assert!(text.contains("Available until: "), "{text}");
     assert!(
-        text.contains("https://app.example.com/settings/profile"),
+        text.contains("https://app.example.com/hub/account/profile"),
         "{text}"
     );
     let notice = notice(&t.env, &t.user, "A copy of your data is ready").await;
     assert_eq!(notice["topic"], "security");
-    assert_eq!(notice["link"], "/settings/profile");
+    assert_eq!(notice["link"], "/hub/account/profile");
     assert_eq!(notice["read"], false);
     let body = notice["body"].as_str().unwrap();
     assert!(
@@ -628,7 +628,7 @@ async fn without_system_mail_only_the_bell_announces_it() {
 
     assert_eq!(state(&t.env, &t.user).await["state"], "ready");
     let notice = notice(&t.env, &t.user, "Eine Kopie Ihrer Daten ist fertig").await;
-    assert_eq!(notice["link"], "/settings/profile");
+    assert_eq!(notice["link"], "/hub/account/profile");
     let body = notice["body"].as_str().unwrap();
     assert!(body.starts_with("Verfügbar bis "), "{body}");
 }

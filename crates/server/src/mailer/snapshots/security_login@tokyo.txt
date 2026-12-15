@@ -7,7 +7,7 @@ Ort: Hamburg, Germany
 Zeitpunkt: 2026-10-24, 22:57 Uhr
 
 Waren Sie das nicht? Melden Sie das Gerät ab und ändern Sie Ihr Passwort:
-https://hub.example.com/settings/security
+https://hub.example.com/hub/account/security
 
 --
 Example Ltd · support@example.com

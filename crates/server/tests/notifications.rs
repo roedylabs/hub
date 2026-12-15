@@ -554,7 +554,7 @@ async fn security_notices_reach_the_bell() {
     assert_eq!(n["app"], Value::Null);
     assert_eq!(n["topic"], "security");
     assert_eq!(n["title"], "Neue Anmeldung");
-    assert_eq!(n["link"], "/settings/security");
+    assert_eq!(n["link"], "/hub/account/security");
 }
 
 /// The next `data:` of an SSE body, within a second; `None` at its end.

@@ -9,7 +9,7 @@ Available until: 31 October 2026 at 14:57
 After that, it’s deleted automatically. Didn’t request it? Change your password right away and sign out all other devices under Account > Security.
 
 Download it under Account > Profile:
-https://hub.example.com/settings/profile
+https://hub.example.com/hub/account/profile
 
 You receive this message whenever a copy of your data is ready.
 

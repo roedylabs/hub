@@ -8,7 +8,7 @@ Device: Safari on iPhone
 IP address: 198.51.x.x
 
 Wasn’t this you? Change your password right away, sign out all other devices, and remove passkeys you don’t know:
-https://hub.example.com/settings/security
+https://hub.example.com/hub/account/security
 
 You receive this message whenever your passkeys change.
 
