@@ -22,7 +22,7 @@ export function sessionOf(
     hub: {
       home: '/',
       account: '/hub/account',
-      admin: full.role === 'admin' ? '/admin' : null,
+      admin: full.role === 'admin' ? '/hub/admin' : null,
       version: '1.0.0',
     },
   };

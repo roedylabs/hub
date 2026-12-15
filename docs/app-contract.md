@@ -837,7 +837,7 @@ wrote only one, both carry it.
 
 `maintenance` is `null` while maintenance mode is off; `message` is `null`
 without a notice of the administrators, `until` without an expected end or
-once it has passed, and `manage` is `"/admin/maintenance"` for the hub's
+once it has passed, and `manage` is `"/hub/admin/maintenance"` for the hub's
 administrators, else `null`. `banner` is `null` while the banner is off or
 past its end; `text`, `link`, `link_label` and `ends_at` are `null` when not
 given. `tone` is one of `accent`, `soft`, `dark`, `warning`; `icon` one of

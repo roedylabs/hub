@@ -414,13 +414,13 @@ const SHELL: Case[] = [
   ['shell: page (desktop)', () => shell('/hub/account/profile')],
   [
     'shell: administration with updates (desktop)',
-    () => shell('/admin/users', { routes: UPDATES, sees: 'nav .badge' }),
+    () => shell('/hub/admin/users', { routes: UPDATES, sees: 'nav .badge' }),
   ],
-  ['shell: sub-page (desktop)', () => shell('/admin/apps/mail', { sees: 'nav [aria-current="page"]' })],
+  ['shell: sub-page (desktop)', () => shell('/hub/admin/apps/mail', { sees: 'nav [aria-current="page"]' })],
   [
     'shell: sub-page with its name and the main action (mobile)',
     () =>
-      shell('/admin/apps/mail', {
+      shell('/hub/admin/apps/mail', {
         phone: true,
         then: () => {
           ui.pageName = () => 'Mail';
@@ -431,12 +431,12 @@ const SHELL: Case[] = [
   ],
   [
     'shell: confirmation in the accent (desktop)',
-    () => shell('/admin/banner', { then: () => askBanner(), sees: '[role="alertdialog"]' }),
+    () => shell('/hub/admin/banner', { then: () => askBanner(), sees: '[role="alertdialog"]' }),
   ],
   [
     'shell: confirmation while the action runs (mobile)',
     () =>
-      shell('/admin/banner', {
+      shell('/hub/admin/banner', {
         phone: true,
         then: async () => {
           askBanner(() => new Promise(() => {}));
@@ -448,16 +448,20 @@ const SHELL: Case[] = [
   ],
   [
     'shell: no connection (desktop)',
-    () => shell('/admin/users', { then: () => window.dispatchEvent(new Event('offline')), sees: '#net-t' }),
+    () => shell('/hub/admin/users', { then: () => window.dispatchEvent(new Event('offline')), sees: '#net-t' }),
   ],
   [
     'shell: no connection (mobile)',
     () =>
-      shell('/admin/users', { phone: true, then: () => window.dispatchEvent(new Event('offline')), sees: '#net-t' }),
+      shell('/hub/admin/users', {
+        phone: true,
+        then: () => window.dispatchEvent(new Event('offline')),
+        sees: '#net-t',
+      }),
   ],
   [
     'shell: account menu open (desktop)',
-    () => shell('/admin/users', { then: () => (ui.menu = 'account'), sees: '[role="group"] .manage' }),
+    () => shell('/hub/admin/users', { then: () => (ui.menu = 'account'), sees: '[role="group"] .manage' }),
   ],
   [
     'shell: apps menu open with the hub’s entries (desktop)',
@@ -469,11 +473,11 @@ const SHELL: Case[] = [
   ],
   [
     'shell: apps menu open in the administration, Admin tilted (desktop)',
-    () => shell('/admin/users', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="admin"]' }),
+    () => shell('/hub/admin/users', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="admin"]' }),
   ],
   [
     'shell: apps menu open in the administration (desktop, German)',
-    () => shell('/admin/users', { german: true, then: appsMenu, sees: '[role="menu"] .sep' }),
+    () => shell('/hub/admin/users', { german: true, then: appsMenu, sees: '[role="menu"] .sep' }),
   ],
   [
     'shell: apps menu open for a user, without Admin (desktop)',
@@ -488,11 +492,11 @@ const SHELL: Case[] = [
     'shell: home page with "Roedy Hub" (mobile, German)',
     () => shell('/', { phone: true, german: true, sees: 'header.mobile .brand' }),
   ],
-  ['shell: confirmation (desktop)', () => shell('/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
-  ['shell: access denied (desktop)', () => shell('/admin/users', { role: 'user', sees: 'main .error' })],
+  ['shell: confirmation (desktop)', () => shell('/hub/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
+  ['shell: access denied (desktop)', () => shell('/hub/admin/users', { role: 'user', sees: 'main .error' })],
   [
     'shell: list of the area (mobile)',
-    () => shell('/admin', { phone: true, routes: UPDATES, sees: 'main .index .badge' }),
+    () => shell('/hub/admin', { phone: true, routes: UPDATES, sees: 'main .index .badge' }),
   ],
   ['shell: list of settings (mobile)', () => shell('/hub/account', { phone: true, sees: 'main .index .acct' })],
   ['shell: page (mobile)', () => shell('/hub/account/security', { phone: true, sees: 'header.bar .back' })],
@@ -507,9 +511,12 @@ const SHELL: Case[] = [
   ],
   [
     'shell: confirmation (mobile)',
-    () => shell('/admin/users', { phone: true, then: askRemove, sees: '[role="alertdialog"]' }),
+    () => shell('/hub/admin/users', { phone: true, then: askRemove, sees: '[role="alertdialog"]' }),
   ],
-  ['shell: access denied (mobile)', () => shell('/admin/users', { role: 'user', phone: true, sees: 'main .error' })],
+  [
+    'shell: access denied (mobile)',
+    () => shell('/hub/admin/users', { role: 'user', phone: true, sees: 'main .error' }),
+  ],
   [
     'header (mobile)',
     () => {
@@ -522,7 +529,7 @@ const SHELL: Case[] = [
           userName: 'Alex Example',
           initials: 'AE',
           accountHref: '/hub/account/profile',
-          adminHref: '/admin/users',
+          adminHref: '/hub/admin/users',
         }) as RenderResult<never>,
       );
     },

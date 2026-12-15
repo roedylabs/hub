@@ -25,14 +25,14 @@ export type PanelRoute =
   | '/hub/account/appearance'
   | '/hub/account/language'
   | '/hub/account/general'
-  | '/admin/users'
-  | '/admin/apps'
-  | '/admin/security'
-  | '/admin/email'
-  | '/admin/maintenance'
-  | '/admin/updates'
-  | '/admin/banner'
-  | '/admin/audit-log';
+  | '/hub/admin/users'
+  | '/hub/admin/apps'
+  | '/hub/admin/security'
+  | '/hub/admin/email'
+  | '/hub/admin/maintenance'
+  | '/hub/admin/updates'
+  | '/hub/admin/banner'
+  | '/hub/admin/audit-log';
 
 /** Page of the navigation. */
 export interface PanelPage {
@@ -48,7 +48,7 @@ export interface PanelPage {
    * gives it the old column of 780 px (on the phone its card). The page's own PR drops the flag.
    */
   legacy?: boolean;
-  /** The same for the page's sub-pages (`/admin/apps/[slug]`), which are rebuilt on their own. */
+  /** The same for the page's sub-pages (`/hub/admin/apps/[slug]`), which are rebuilt on their own. */
   legacySub?: boolean;
 }
 
@@ -115,19 +115,22 @@ function adminGroups(): PanelGroup[] {
       label: m.nav_group_directory(),
       tight: true,
       pages: [
-        page('users', '/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc()),
-        page('apps', '/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), { legacy: true, legacySub: true }),
+        page('users', '/hub/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc()),
+        page('apps', '/hub/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), {
+          legacy: true,
+          legacySub: true,
+        }),
       ],
     },
     {
       label: m.nav_group_system(),
       pages: [
-        page('security', '/admin/security', m.nav_security(), 'ti-shield-lock', m.nav_admin_security_desc()),
-        page('email', '/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc(), OLD),
-        page('maintenance', '/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc(), OLD),
-        page('updates', '/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc(), OLD),
-        page('banner', '/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc(), OLD),
-        page('audit-log', '/admin/audit-log', m.nav_audit(), 'ti-list-details', m.nav_audit_desc(), OLD),
+        page('security', '/hub/admin/security', m.nav_security(), 'ti-shield-lock', m.nav_admin_security_desc()),
+        page('email', '/hub/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc(), OLD),
+        page('maintenance', '/hub/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc(), OLD),
+        page('updates', '/hub/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc(), OLD),
+        page('banner', '/hub/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc(), OLD),
+        page('audit-log', '/hub/admin/audit-log', m.nav_audit(), 'ti-list-details', m.nav_audit_desc(), OLD),
       ],
     },
   ];
@@ -138,30 +141,30 @@ export function panelGroups(section: PanelSection): PanelGroup[] {
   return section === 'admin' ? adminGroups() : accountGroups();
 }
 
-/** Start of each area (`/hub/account`, `/admin`): its list on mobile, on the desktop the first page. */
-export const SECTION_HOME: Readonly<Record<PanelSection, '/hub/account' | '/admin'>> = {
+/** Start of each area (`/hub/account`, `/hub/admin`): its list on mobile, on the desktop the first page. */
+export const SECTION_HOME: Readonly<Record<PanelSection, '/hub/account' | '/hub/admin'>> = {
   account: '/hub/account',
-  admin: '/admin',
+  admin: '/hub/admin',
 };
 
 /** First page of each area, where its start leads on the desktop. */
 export const FIRST_PAGE: Readonly<Record<PanelSection, PanelRoute>> = {
   account: '/hub/account/profile',
-  admin: '/admin/users',
+  admin: '/hub/admin/users',
 };
 
 function within(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
-/** Area of an address with the shell: `/admin` and below, `/hub/account` and below; otherwise `null`. */
+/** Area of an address with the shell: `/hub/admin` and below, `/hub/account` and below; otherwise `null`. */
 export function sectionOf(path: string): PanelSection | null {
-  if (within(path, '/admin')) return 'admin';
+  if (within(path, '/hub/admin')) return 'admin';
   if (within(path, '/hub/account')) return 'account';
   return null;
 }
 
-/** The start of an area itself (`/hub/account`, `/admin`, also with a trailing slash). */
+/** The start of an area itself (`/hub/account`, `/hub/admin`, also with a trailing slash). */
 export function isSectionHome(path: string): boolean {
   const p = path.length > 1 ? path.replace(/\/$/, '') : path;
   return p === SECTION_HOME.account || p === SECTION_HOME.admin;
@@ -172,7 +175,7 @@ export function sectionName(section: PanelSection): string {
   return section === 'admin' ? m.shell_admin() : m.shell_account();
 }
 
-/** Page for the address, also for subpages (`/admin/users/…`); `null` outside the pages. */
+/** Page for the address, also for subpages (`/hub/admin/users/…`); `null` outside the pages. */
 export function pageOf(path: string): PanelPage | null {
   const section = sectionOf(path);
   if (!section) return null;
@@ -184,7 +187,7 @@ export function pageOf(path: string): PanelPage | null {
 }
 
 /**
- * The page a sub-page belongs to (`/admin/apps/mail` → Apps): the sidebar marks it, the desktop shows it as the
+ * The page a sub-page belongs to (`/hub/admin/apps/mail` → Apps): the sidebar marks it, the desktop shows it as the
  * crumb, the phone's Back leads to it. `null` on a page itself and outside the pages.
  */
 export function parentOf(path: string): PanelPage | null {

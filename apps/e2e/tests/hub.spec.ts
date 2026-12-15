@@ -160,8 +160,12 @@ test('sign-in with password and authenticator app', async ({ browser }) => {
   const app = need(admin.app, 'authenticator app');
   const context = await newContext(browser, { view: 'mobile', theme: 'dark' });
   const page = await newPage(context);
+  // No page of the administration: nothing asks for the sign-in.
   await page.goto('/admin/apps');
-  await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fapps$/);
+  await state(page, 'Page not found', 'page not found as a guest');
+  await expect(page).toHaveURL(`${env.url}/admin/apps`);
+  await page.goto('/hub/admin/apps');
+  await expect(page).toHaveURL(/\/login\?next=%2Fhub%2Fadmin%2Fapps$/);
   await state(page, 'Welcome back', 'sign-in');
   await page.locator('#si-login').fill(admin.email);
   await button(page, 'Continue').click();
@@ -178,7 +182,7 @@ test('sign-in with password and authenticator app', async ({ browser }) => {
   await page.locator('#si-otp').fill(await app.next());
   await button(page, 'Verify').click();
   // Back where the sign-in started.
-  await expect(page).toHaveURL(`${env.url}/admin/apps`);
+  await expect(page).toHaveURL(`${env.url}/hub/admin/apps`);
   await state(page, 'Apps', 'apps without any');
   admin.state = await context.storageState();
 });
@@ -187,7 +191,7 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'dark' }, need(admin.state, 'session')),
   );
-  await page.goto('/admin/apps');
+  await page.goto('/hub/admin/apps');
   await state(page, 'Apps', 'apps without any');
   await button(page, 'Add app').click();
 
@@ -218,7 +222,7 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   await state(page, 'Apps', 'apps with the example');
 
   await page.getByRole('button', { name: /^Example / }).click();
-  await expect(page).toHaveURL(/\/admin\/apps\/example$/);
+  await expect(page).toHaveURL(/\/hub\/admin\/apps\/example$/);
   await state(page, 'Example', 'app details');
   await expect(page.getByText('roedy.example')).toBeVisible();
 });
@@ -573,7 +577,7 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   const adminPage = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
-  await adminPage.goto('/admin/users');
+  await adminPage.goto('/hub/admin/users');
   await state(adminPage, 'Users');
   await button(adminPage, 'Invite').click();
   await focused(adminPage.getByLabel('Email addresses'));
@@ -648,7 +652,7 @@ test('multi-factor required of everyone: an account without an app sets one up a
   const adminPage = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
-  await adminPage.goto('/admin/security');
+  await adminPage.goto('/hub/admin/security');
   await state(adminPage, 'Security');
   const required = adminPage.getByRole('radiogroup', { name: 'Security' });
   await expect(required.getByRole('radio', { name: 'Administrators' })).toHaveAttribute('aria-checked', 'true');
@@ -737,7 +741,7 @@ test('switching the example off answers 503, on again it is back', async ({ brow
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
-  await page.goto('/admin/apps/example');
+  await page.goto('/hub/admin/apps/example');
   await state(page, 'Example', 'app details');
   const toggle = page.getByRole('switch', { name: 'Switched on' });
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -760,7 +764,7 @@ test('switching the example off answers 503, on again it is back', async ({ brow
   await expect(page.getByText('No apps yet')).toBeVisible();
 
   // On again: no question, and the app answers at once.
-  await page.goto('/admin/apps/example');
+  await page.goto('/hub/admin/apps/example');
   await state(page, 'Example', 'app details switched off');
   await page.getByRole('switch', { name: 'Switched on' }).click();
   await expect(page.getByRole('switch', { name: 'Switched on' })).toHaveAttribute('aria-checked', 'true');
@@ -801,7 +805,7 @@ test('maintenance mode and the banner in the hub and in the example app', async 
     closable: true,
   });
   // Maintenance mode from its page: on after the confirmation, with the notice typed before.
-  await adminPage.goto('/admin/maintenance');
+  await adminPage.goto('/hub/admin/maintenance');
   await state(adminPage, 'Maintenance', 'maintenance page');
   await adminPage.getByLabel('Notice in English').fill('New disks for the server.');
   const toggle = adminPage.getByRole('switch', { name: 'Maintenance mode' });
@@ -840,7 +844,7 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   const notices = adminPage.getByRole('region', { name: 'Notices' });
   await expect(notices.getByRole('listitem')).toHaveCount(2);
   await expect(notices).toContainText('Maintenance mode is on');
-  await expect(notices.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/admin/maintenance');
+  await expect(notices.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/hub/admin/maintenance');
   await expect(notices).toContainText('New: Calendar');
   await expect(notices.getByRole('link', { name: 'Learn more' })).toHaveAttribute('target', '_blank');
   await expectAccessible(adminPage, 'notice bar in the example app');
@@ -892,16 +896,18 @@ for (const look of LOOKS) {
     const page = await newPage(await newContext(browser, look, need(admin.state, 'session')));
     for (const [path, heading] of [
       ['/', 'Hello, Alex'],
-      ['/admin/apps', 'Apps'],
-      ['/admin/apps/example', 'Example'],
-      ['/admin/users', 'Users'],
-      ['/admin/security', 'Security'],
+      ['/hub/admin/apps', 'Apps'],
+      ['/hub/admin/apps/example', 'Example'],
+      ['/hub/admin/users', 'Users'],
+      ['/hub/admin/security', 'Security'],
       ['/hub/account/appearance', 'Appearance'],
       ['/hub/account/language', 'Language & region'],
       ['/hub/account/general', 'General'],
-      // Account lives under /hub/account only.
+      // Account and Administration live under /hub only.
       ['/settings', 'Page not found'],
       ['/settings/profile', 'Page not found'],
+      ['/admin', 'Page not found'],
+      ['/admin/users', 'Page not found'],
       ['/example/', 'Example'],
     ] as const) {
       await page.goto(path);
@@ -1003,9 +1009,9 @@ test('signing in with the passkey: autofill, a fresh sign-in and the button', as
   // The email field offers the passkey in its autofill list; picked, the passkey alone signs in: no address, no
   // password, no code (the account has an authenticator app). Back where the sign-in started.
   const signedIn = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/passkey'));
-  await page.goto('/admin/apps');
+  await page.goto('/hub/admin/apps');
   expect((await signedIn).status()).toBe(200);
-  await expect(page).toHaveURL(`${env.url}/admin/apps`);
+  await expect(page).toHaveURL(`${env.url}/hub/admin/apps`);
   await state(page, 'Apps', 'apps after the passkey from the autofill list');
 
   // A fresh sign-in (reauth=1) of the same account confirms it with the passkey and keeps the session.

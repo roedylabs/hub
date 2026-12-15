@@ -24,7 +24,7 @@ export default ({ mock }) => {
         'GET admin/backups': { body: BACKUPS },
       },
     });
-  const path = '/admin/maintenance';
+  const path = '/hub/admin/maintenance';
   const ready = (page) => page.getByRole('switch', { name: 'Maintenance mode' }).waitFor();
   return [
     { id: 'maintenance off', path, opts: routes(OFF), prepare: ready },

@@ -1,7 +1,7 @@
 // Administration › Users (canvas board `verwaltung-benutzer`): the list, "Invite people" with marked addresses and
 // the apps' menus, its result for invitations created without system mail and not sent, the selection with its list
 // of roles and with "App access", no system mail, an empty search, a failed first load and "No connection" over
-// the list. A person's page (`/admin/users/<id>`): an account, the own one, a suspended one,
+// the list. A person's page (`/hub/admin/users/<id>`): an account, the own one, a suspended one,
 // a password link kept after the browser refused to copy it, invitations pending, requested again, expired, not sent
 // and without system mail, the devices loading and failed, an unknown ID and the list failed.
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
@@ -78,7 +78,7 @@ export default ({ mock, button, USER }) => {
       },
     },
   };
-  const path = '/admin/users';
+  const path = '/hub/admin/users';
   const api = (routes = {}, mail = 'ok') =>
     mock({
       signedIn: true,
@@ -118,7 +118,7 @@ export default ({ mock, button, USER }) => {
   };
 
   // A person's page.
-  const person = (id) => `/admin/users/${id}`;
+  const person = (id) => `/hub/admin/users/${id}`;
   const shown = (text) => (page) => page.getByText(text).first().waitFor();
   const own = {
     body: { user: { ...users[0], sessions: [{ created_at: at(20), last_seen_at: at(0) }], recovery_codes: null } },

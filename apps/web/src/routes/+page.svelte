@@ -29,7 +29,7 @@
   }
   const net = new Reconnect({ probe, answered: () => void p.load() });
   const p = new HomePage({ offline: () => net.show() });
-  const appsHref = resolve('/admin/apps');
+  const appsHref = resolve('/hub/admin/apps');
   const v = $derived(homeValues(p, { appsHref, openApps: () => void goto(appsHref) }));
   const isMobile = $derived(ui.isMobile);
   const uid = $props.id();

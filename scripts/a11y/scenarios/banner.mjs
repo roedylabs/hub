@@ -23,7 +23,7 @@ export default ({ mock }) => {
     revision: 2,
   });
   const routes = (banner) => mock({ signedIn: true, routes: { 'GET admin/banner': { body: banner } } });
-  const path = '/admin/banner';
+  const path = '/hub/admin/banner';
   const ready = (page) => page.getByRole('switch', { name: 'Show banner' }).waitFor();
   return [
     { id: 'banner off', path, opts: routes(OFF), prepare: ready },

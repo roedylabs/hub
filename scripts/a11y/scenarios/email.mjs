@@ -24,7 +24,7 @@ export default ({ mock }) => {
     checked_at: null,
     identities: [],
   };
-  const path = '/admin/email';
+  const path = '/hub/admin/email';
   const at = (mail, extra = {}) =>
     mock({
       signedIn: true,

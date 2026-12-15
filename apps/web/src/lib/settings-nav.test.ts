@@ -57,36 +57,45 @@ describe('settings navigation', () => {
   it('finds the area and the page of an address, also of subpages', () => {
     expect(sectionOf('/hub/account')).toBe('account');
     expect(sectionOf('/hub/account/security')).toBe('account');
-    expect(sectionOf('/admin')).toBe('admin');
-    expect(sectionOf('/admin/audit-log')).toBe('admin');
+    expect(sectionOf('/hub/admin')).toBe('admin');
+    expect(sectionOf('/hub/admin/audit-log')).toBe('admin');
     // The guest page "Confirm email" has no shell.
     expect(sectionOf('/confirm-email')).toBeNull();
     expect(sectionOf('/')).toBeNull();
     // Only the areas' own addresses: not the hub's segment alone, nor what merely starts alike.
     expect(sectionOf('/hub')).toBeNull();
     expect(sectionOf('/hub/accounts')).toBeNull();
-    expect(sectionOf('/administration')).toBeNull();
+    expect(sectionOf('/hub/administrator')).toBeNull();
     expect(pageOf('/hub/account/profile')).toMatchObject({ id: 'profile', label: 'Profile' });
-    expect(pageOf('/admin/users/01J')?.id).toBe('users');
+    expect(pageOf('/hub/admin/users/01J')?.id).toBe('users');
     expect(pageOf('/hub/account')).toBeNull();
     expect(pageOf('/confirm-email')).toBeNull();
     expect(pageOf('/login')).toBeNull();
   });
 
-  it('knows Account under `/hub/account` only: `/settings` belongs to no area', () => {
-    for (const path of ['/settings', '/settings/', '/settings/profile']) {
+  it('knows the areas under `/hub` only: `/settings` and `/admin` belong to none', () => {
+    for (const path of [
+      '/settings',
+      '/settings/',
+      '/settings/profile',
+      '/admin',
+      '/admin/',
+      '/admin/users',
+      '/admin/apps/mail',
+    ]) {
       expect(sectionOf(path), path).toBeNull();
       expect(pageOf(path), path).toBeNull();
+      expect(parentOf(path), path).toBeNull();
       expect(isSectionHome(path), path).toBe(false);
     }
   });
 
   it('knows the start of each area and its first page', () => {
     expect(isSectionHome('/hub/account')).toBe(true);
-    expect(isSectionHome('/admin/')).toBe(true);
+    expect(isSectionHome('/hub/admin/')).toBe(true);
     expect(isSectionHome('/hub/account/profile')).toBe(false);
     expect(isSectionHome('/')).toBe(false);
-    expect(FIRST_PAGE).toEqual({ account: '/hub/account/profile', admin: '/admin/users' });
+    expect(FIRST_PAGE).toEqual({ account: '/hub/account/profile', admin: '/hub/admin/users' });
     expect(sectionName('account')).toBe('Account');
     expect(sectionName('admin')).toBe('Administration');
   });
@@ -101,12 +110,12 @@ describe('settings navigation', () => {
   });
 
   it('knows the page a sub-page belongs to', () => {
-    expect(parentOf('/admin/apps/mail')).toMatchObject({ id: 'apps', route: '/admin/apps', label: 'Apps' });
-    expect(parentOf('/admin/users/01J')?.id).toBe('users');
+    expect(parentOf('/hub/admin/apps/mail')).toMatchObject({ id: 'apps', route: '/hub/admin/apps', label: 'Apps' });
+    expect(parentOf('/hub/admin/users/01J')?.id).toBe('users');
     // A page itself has none, with a trailing slash either; nor has the start of an area or another address.
-    expect(parentOf('/admin/apps')).toBeNull();
-    expect(parentOf('/admin/apps/')).toBeNull();
-    expect(parentOf('/admin')).toBeNull();
+    expect(parentOf('/hub/admin/apps')).toBeNull();
+    expect(parentOf('/hub/admin/apps/')).toBeNull();
+    expect(parentOf('/hub/admin')).toBeNull();
     expect(parentOf('/hub/account/profile')).toBeNull();
     expect(parentOf('/')).toBeNull();
   });
@@ -122,11 +131,11 @@ describe('settings navigation', () => {
     expect(flagged('admin')).toEqual(['apps', 'email', 'maintenance', 'updates', 'banner', 'audit-log']);
     expect(isLegacy('/hub/account/profile')).toBe(false);
     expect(isLegacy('/hub/account/general')).toBe(true);
-    expect(isLegacy('/admin/users')).toBe(false);
+    expect(isLegacy('/hub/admin/users')).toBe(false);
     // A sub-page has its own flag: an app's page is flagged, a person's page is built on the cards.
-    expect(isLegacy('/admin/apps/mail')).toBe(true);
-    expect(isLegacy('/admin/users/01J')).toBe(false);
-    expect(isLegacy('/admin')).toBe(false);
+    expect(isLegacy('/hub/admin/apps/mail')).toBe(true);
+    expect(isLegacy('/hub/admin/users/01J')).toBe(false);
+    expect(isLegacy('/hub/admin')).toBe(false);
     expect(isLegacy('/')).toBe(false);
   });
 });

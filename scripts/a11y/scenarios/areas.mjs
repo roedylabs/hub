@@ -30,7 +30,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'area administration',
-      path: '/admin/banner',
+      path: '/hub/admin/banner',
       accent: 'lavender',
       opts: signedIn({
         'GET admin/banner': {
@@ -54,7 +54,7 @@ export default ({ mock, SESSION }) => {
     { id: 'area error not found', path: '/hub/account/does-not-exist', accent: 'apricot', opts: signedIn() },
     {
       id: 'area error access denied',
-      path: '/admin/users',
+      path: '/hub/admin/users',
       accent: 'apricot',
       opts: signedIn({ 'GET session': { body: asUser } }),
       prepare: (page) => page.getByRole('heading', { name: 'Access denied' }).waitFor(),

@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// Where administrators manage maintenance mode.
-pub const MANAGE_PATH: &str = "/admin/maintenance";
+pub const MANAGE_PATH: &str = "/hub/admin/maintenance";
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/notices", get(notices))
@@ -173,7 +173,7 @@ mod tests {
         mode.until = Some("2026-11-28T17:30:00Z".into());
         assert_eq!(
             view(&mode, &Banner::default(), true)["maintenance"],
-            json!({ "message": null, "until": null, "manage": "/admin/maintenance" })
+            json!({ "message": null, "until": null, "manage": "/hub/admin/maintenance" })
         );
     }
 

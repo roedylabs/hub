@@ -37,7 +37,7 @@ export default ({ mock, USER }) => {
         ...extra,
       },
     });
-  const path = '/admin/security';
+  const path = '/hub/admin/security';
   const ready = (page) => page.getByRole('radiogroup', { name: 'Security' }).waitFor();
   return [
     { id: 'admin security administrators', path, opts: routes('admins'), prepare: ready },
