@@ -25,13 +25,14 @@
 //!
 //! Each change goes into the audit log and the account's own log
 //! (`auth.token_create`, `auth.token_revoke`, with the name; `expired` when
-//! an expired token was removed). A request with an access token reaches
-//! none of this.
+//! an expired token was removed). A new token is also reported to its owner
+//! (`security_token`, with the name and never the token); revoking one and
+//! its expiry are not. A request with an access token reaches none of this.
 
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse as _, Response},
     routing::{delete, get},
 };
@@ -40,7 +41,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    ApiError, FieldErrors, JsonBody,
+    ApiError, FieldErrors, JsonBody, auth,
     me::{Reauth, check_code, check_current_password, is_invisible},
 };
 use crate::{
@@ -55,6 +56,7 @@ use crate::{
             sessions, totp_devices,
         },
     },
+    notices::{self, Outbox, Security},
 };
 
 /// Longest name of a token (characters, like the column).
@@ -150,6 +152,7 @@ async fn create(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
     ip: ClientIp,
+    headers: HeaderMap,
     JsonBody(body): JsonBody<CreateBody>,
 ) -> Result<Response, ApiError> {
     let id = user.id.clone();
@@ -175,6 +178,8 @@ async fn create(
     };
     let secret = Secret::generate()?;
     let hash = secret.hash();
+    let origin = auth::origin(&state, &headers, ip);
+    let worker = state.clone();
     let created = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         if let Err(stale) = guard.check(&tx, &user)? {
@@ -190,6 +195,13 @@ async fn create(
             return Ok(Err(error));
         }
         let id = access_tokens::insert(&tx, &user.id, &name, &hash)?;
+        let mut outbox = Outbox::default();
+        let event = Security::TokenCreated {
+            name: &name,
+            expires_at: access_tokens::expires_at(&tx, &id)?.parse()?,
+            at: (&origin).into(),
+        };
+        notices::security_for(&tx, &mut outbox, &user.id, event)?;
         audit_log::insert(
             &tx,
             &Entry::new(Category::Login, "auth.token_create")
@@ -200,6 +212,7 @@ async fn create(
         )?;
         let mut overview = overview(&tx, &user.id)?;
         tx.commit()?;
+        outbox.send(&worker);
         overview["id"] = json!(id);
         Ok(Ok(overview))
     })

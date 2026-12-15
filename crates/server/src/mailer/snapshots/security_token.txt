@@ -1,0 +1,21 @@
+Hi Max,
+
+An access token “Home Assistant” was created for your account max@example.net. It lets scripts and programs use the Roedy Hub API on your behalf without signing in.
+
+Access token: Home Assistant
+Valid until: 22 January 2027 at 14:57
+Time: Today, 15:57
+Device: Safari on iPhone
+IP address: 198.51.x.x
+
+Wasn’t this you? Under Account > Security, change your password right away, sign out all other devices, and revoke access tokens you don’t know – they keep working after a password change.
+
+Secure your account:
+https://hub.example.com/hub/account/security
+
+You receive this message whenever an access token is created for your account.
+
+--
+Example Ltd · support@example.com
+Legal notice: https://example.com/imprint
+Privacy policy: https://example.com/privacy

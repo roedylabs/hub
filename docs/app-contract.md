@@ -915,8 +915,8 @@ them answer `401 {"error": "unauthorized"}` when signed out.
 
 Texts are in the user's language (`user.locale`), else in English. `app`
 is `null` for the hub's own notifications, whose `topic` is `security`
-(sign-ins, password, second factor, email address) or, for
-administrators, `apps` (an app is not responding or waits for its pairing),
+(sign-ins, password, passkeys, second factor, access tokens, email address)
+or, for administrators, `apps` (an app is not responding or waits for its pairing),
 `updates` (a new version of the hub or an app) and `users` (someone accepted
 an invitation, or an invitation expired). `body` and `link`
 may be `null`. Notifications of an app the user no longer has access to,

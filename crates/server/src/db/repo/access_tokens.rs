@@ -48,6 +48,15 @@ pub fn insert(
     Ok(id)
 }
 
+/// When the token `id` expires.
+pub fn expires_at(conn: &Connection, id: &str) -> rusqlite::Result<String> {
+    conn.query_row(
+        "SELECT expires_at FROM access_tokens WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )
+}
+
 /// The user's tokens, valid and recently expired, oldest first.
 pub fn list(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<Listed>> {
     conn.prepare(
@@ -301,6 +310,7 @@ pub(crate) mod tests {
             .map(|t| (t.name.as_str(), t.expired))
             .collect();
         assert_eq!(shown, [("A", false), ("B", true)]);
+        assert_eq!(expires_at(&conn, &a).unwrap(), listed[0].expires_at);
         assert_eq!(valid_names(&conn, &user).unwrap(), ["A"]);
         // Only listed ones can be removed.
         assert_eq!(delete(&conn, &user, &c).unwrap(), None);

@@ -1,7 +1,8 @@
 //! Security notices by mail: "New sign-in", "Password changed",
-//! authenticator app added or removed, recovery code used, new recovery
-//! codes and a second factor reset by an administrator. They always go out – a hijacked session must not be able to switch
-//! the warning off.
+//! authenticator app or passkey added or removed, access token created,
+//! recovery code used, new recovery codes and a second factor reset by an
+//! administrator. They always go out – a hijacked session must not be able
+//! to switch the warning off.
 //!
 //! Callers report an event in the transaction of the change ([`security`]);
 //! the mail is collected in an [`Outbox`] and sent right after the commit,
@@ -45,7 +46,7 @@ use crate::{
         templates::{
             Context, ExportReady, Place as MailPlace, SecurityLogin, SecurityMfaReset,
             SecurityPasskey, SecurityPassword, SecurityRecoveryCodes, SecurityRecoveryUsed,
-            SecurityTotpAdded, SecurityTotpRemoved,
+            SecurityToken, SecurityTotpAdded, SecurityTotpRemoved,
         },
     },
     notifications::{self, HubTopic},
@@ -139,6 +140,13 @@ pub enum Security<'a> {
     PasskeyAdded { name: &'a str, at: Whereabouts },
     /// "Passkey removed" (`security_passkey`).
     PasskeyRemoved { name: &'a str, at: Whereabouts },
+    /// "Access token created" (`security_token`): the token's name and until
+    /// when it is valid, never the token.
+    TokenCreated {
+        name: &'a str,
+        expires_at: Timestamp,
+        at: Whereabouts,
+    },
     /// "Recovery code used" (sign-in, `security_recovery_used`). From an
     /// unknown device this is stated here (`new_device`) instead of in a
     /// second mail "New sign-in".
@@ -208,6 +216,16 @@ impl Security<'_> {
             Self::PasskeyRemoved { name, at: seen } => Notice::Passkey {
                 passkey: name.to_owned(),
                 added: false,
+                seen,
+                at,
+            },
+            Self::TokenCreated {
+                name,
+                expires_at,
+                at: seen,
+            } => Notice::Token {
+                token_name: name.to_owned(),
+                expires_at,
                 seen,
                 at,
             },
@@ -324,6 +342,14 @@ impl Security<'_> {
                 tf(
                     lang,
                     &key("passkey_remove", "text"),
+                    &[("name", &name), ("device", &device_at(&at))],
+                ),
+            ),
+            Self::TokenCreated { name, at, .. } => (
+                title("token_create", "title"),
+                tf(
+                    lang,
+                    &key("token_create", "text"),
                     &[("name", &name), ("device", &device_at(&at))],
                 ),
             ),
@@ -514,6 +540,12 @@ enum Notice {
         seen: Whereabouts,
         at: Timestamp,
     },
+    Token {
+        token_name: String,
+        expires_at: Timestamp,
+        seen: Whereabouts,
+        at: Timestamp,
+    },
     RecoveryUsed {
         remaining: u32,
         total: u32,
@@ -553,6 +585,7 @@ impl Pending {
             Notice::TotpAdded { .. } => "security_totp_add",
             Notice::TotpRemoved { .. } => "security_totp_remove",
             Notice::Passkey { .. } => "security_passkey",
+            Notice::Token { .. } => "security_token",
             Notice::RecoveryUsed { .. } => "security_recovery_used",
             Notice::RecoveryCodes { .. } => "security_recovery_codes",
             Notice::MfaReset { .. } => "security_mfa_reset",
@@ -628,6 +661,21 @@ impl Pending {
                 name,
                 passkey,
                 added: *added,
+                device: &seen.device.label(lang),
+                place: seen.mail_place(lang),
+                at: *at,
+            }
+            .render(ctx),
+            Notice::Token {
+                token_name,
+                expires_at,
+                seen,
+                at,
+            } => SecurityToken {
+                to,
+                name,
+                token_name,
+                expires_at: *expires_at,
                 device: &seen.device.label(lang),
                 place: seen.mail_place(lang),
                 at: *at,
@@ -812,6 +860,11 @@ mod tests {
                 name: "Pixel",
                 at: seen(),
             },
+            Security::TokenCreated {
+                name: "Home Assistant",
+                expires_at: "2027-01-22T13:57:00Z".parse().unwrap(),
+                at: seen(),
+            },
         ] {
             security(&conn, &mut outbox, (&profile).into(), event).unwrap();
         }
@@ -827,6 +880,7 @@ mod tests {
                 "security_mfa_reset",
                 "security_passkey",
                 "security_passkey",
+                "security_token",
             ]
         );
         let texts = texts(&outbox);
@@ -849,6 +903,11 @@ mod tests {
             "{}",
             texts[8]
         );
+        assert!(
+            texts[9].contains("access token “Home Assistant” was created"),
+            "{}",
+            texts[9]
+        );
 
         // The same at the bell, in both languages, even with the topic off.
         let bell = crate::db::repo::notifications::list(&conn, &profile.id, None, 50).unwrap();
@@ -864,7 +923,7 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(shown.len(), 9);
+        assert_eq!(shown.len(), 10);
         assert_eq!(shown[0].0["en"], "New sign-in");
         assert_eq!(shown[0].0["de"], "Neue Anmeldung");
         assert_eq!(
@@ -893,7 +952,53 @@ mod tests {
             shown[8].1["en"],
             "“Pixel”, from Firefox on Linux, 198.51.x.x."
         );
-        assert_eq!(outbox.1, vec![profile.id.clone(); 9]);
+        assert_eq!(shown[9].0["en"], "Access token created");
+        assert_eq!(shown[9].0["de"], "Zugangstoken erstellt");
+        assert_eq!(
+            shown[9].1["en"],
+            "“Home Assistant”, from Firefox on Linux, 198.51.x.x."
+        );
+        assert_eq!(
+            shown[9].1["de"],
+            "„Home Assistant“, mit Firefox auf Linux, 198.51.x.x."
+        );
+        assert_eq!(outbox.1, vec![profile.id.clone(); 10]);
+    }
+
+    /// The mail about a new access token, here in German: what it lets
+    /// programs do, until when it is valid (in the user's time zone, Berlin
+    /// by default) and what to do about one that is not the user's – also
+    /// that a password change does not end it.
+    #[test]
+    fn a_new_access_token_is_explained_by_mail() {
+        let conn = conn();
+        let id = add(&conn, "max@example.com", Role::User);
+        let settings = settings::Settings {
+            lang: settings::Language::German,
+            ..settings::Settings::default()
+        };
+        settings::save(&conn, &id, 0, &settings).unwrap();
+        let mut outbox = Outbox::default();
+        let event = Security::TokenCreated {
+            name: "Home Assistant",
+            expires_at: "2027-01-22T23:30:00Z".parse().unwrap(),
+            at: seen(),
+        };
+        security_for(&conn, &mut outbox, &id, event).unwrap();
+        let mail = &texts(&outbox)[0];
+        for part in [
+            "für Ihr Konto max@example.com wurde das Zugangstoken „Home Assistant“ erstellt. \
+             Damit können Skripte und Programme die API von Roedy Hub in Ihrem Namen nutzen, \
+             ohne sich anzumelden.",
+            "\nZugangstoken: Home Assistant\nGültig bis: 23. Januar 2027 um 00:30 Uhr\n",
+            "\nGerät: Firefox auf Linux\nIP-Adresse: 198.51.x.x\n",
+            "Ändern Sie unter Konto > Sicherheit sofort Ihr Passwort",
+            "widerrufen Sie Zugangstokens, die Sie nicht kennen – sie gelten auch nach einer \
+             Passwortänderung weiter.",
+            "\nhttps://hub.example.com/hub/account/security\n",
+        ] {
+            assert!(mail.contains(part), "{part:?} not in {mail}");
+        }
     }
 
     /// A ready copy of the account's data: at the bell in both languages with

@@ -6,53 +6,13 @@
 mod common;
 mod fake_stalwart;
 
-use std::{
-    sync::{Arc, Mutex, OnceLock},
-    time::Duration,
-};
+use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use common::{Env, PASSWORD, Reply, env};
+use common::{Captured, Env, PASSWORD, Reply, capture_logs, env};
 use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Server};
 use roedy_hub_server::{auth::session, db::repo::users::Role};
 use serde_json::{Value, json};
-
-/// Collects everything logged, at every level.
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Captured {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().write(buf)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Captured {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-/// Everything the test binary logs from the first call on, at every level
-/// (a global subscriber, as in `dns01.rs`).
-fn capture_logs() -> Captured {
-    static LOGS: OnceLock<Captured> = OnceLock::new();
-    LOGS.get_or_init(|| {
-        let captured = Captured::default();
-        let writer = captured.clone();
-        tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .init();
-        captured
-    })
-    .clone()
-}
 
 /// The administrator Anna Example and the user Max Example, both signed in.
 struct Team {
