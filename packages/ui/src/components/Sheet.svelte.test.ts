@@ -128,7 +128,7 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(sheet);
   });
 
-  it('closes like the backdrop when dragged down far enough, the backdrop fading along', () => {
+  it('closes like the backdrop when dragged down far enough, the backdrop fading along', async () => {
     vi.useFakeTimers();
     try {
       const onclose = vi.fn();
@@ -145,8 +145,52 @@ describe('Sheet', () => {
       pointer('pointerup', 100, 310);
       window.dispatchEvent(new MouseEvent('click'));
       expect(onclose).not.toHaveBeenCalled();
+      // While it slides out, Escape does not close it a second time.
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onclose).not.toHaveBeenCalled();
       vi.advanceTimersByTime(250);
       expect(onclose).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(400);
+      expect(onclose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('glides down when closed while it springs back after a short drag', async () => {
+    vi.useFakeTimers();
+    try {
+      const onclose = vi.fn();
+      const { getByRole } = render(Sheet, { label: 'Menu', onclose, children: body });
+      const sheet = getByRole('dialog');
+      Object.defineProperty(sheet, 'offsetHeight', { value: 400 });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 160);
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 160);
+      window.dispatchEvent(new MouseEvent('click'));
+      vi.advanceTimersByTime(100);
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onclose).not.toHaveBeenCalled();
+      expect(sheet.style.translate).toBe('0px 448px');
+      vi.advanceTimersByTime(380);
+      expect(onclose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes nothing once it has gone while it glides, e.g. with the page: another menu may be open by then', async () => {
+    vi.useFakeTimers();
+    try {
+      const onclose = vi.fn();
+      const { unmount } = render(Sheet, { label: 'Menu', onclose, children: body });
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      vi.advanceTimersByTime(100);
+      unmount();
+      vi.advanceTimersByTime(400);
+      expect(onclose).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

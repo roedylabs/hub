@@ -45,7 +45,7 @@
  * `change` (bubbles, `detail.unread`) when the number changes. Parts:
  * `button`, `badge`, `panel`.
  */
-import { closeSheet, dragSheet } from '@roedy/ui/swipe';
+import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
 import { BELL_CSS, SHEET_BELOW } from './bell-styles.ts';
 import { icon, type IconName } from './icons.ts';
 import { subscribe } from './live.ts';
@@ -211,6 +211,9 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #toggle: HTMLButtonElement;
   readonly #badge: HTMLSpanElement;
   readonly #pop: HTMLDivElement;
+  /** The panel's head and list: they stay while their content is built anew, so the list keeps its position. */
+  readonly #head: HTMLDivElement;
+  readonly #body: HTMLDivElement;
   /** The sheet's scrim (below 640 px), opened and closed with the panel. */
   readonly #scrim: HTMLDivElement;
   readonly #live: HTMLDivElement;
@@ -271,6 +274,15 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#pop.setAttribute('role', 'dialog');
     this.#pop.setAttribute('aria-labelledby', 'title');
     this.#pop.tabIndex = -1;
+    const grip = doc.createElement('div');
+    grip.className = 'grip';
+    grip.setAttribute('aria-hidden', 'true');
+    this.#head = doc.createElement('div');
+    this.#head.className = 'head';
+    // The list between the head and the room at the bottom: as a sheet it scrolls on its own.
+    this.#body = doc.createElement('div');
+    this.#body.className = 'body';
+    this.#pop.append(grip, this.#head, this.#body);
     this.#scrim = doc.createElement('div');
     this.#scrim.className = 'scrim';
     this.#scrim.setAttribute('aria-hidden', 'true');
@@ -412,6 +424,8 @@ export class RoedyNotificationBell extends HTMLElement {
    * returns the focus to it instead of to the bell's own button.
    */
   show(opener?: HTMLElement) {
+    // Still gliding out, or closed another way while it did: back into place, and nothing closes it later.
+    stopClosing(this.#pop);
     if (this.#open) {
       // Already open: the newest opener gets the focus back on Escape.
       if (opener) this.#opener = opener;
@@ -429,6 +443,7 @@ export class RoedyNotificationBell extends HTMLElement {
     }
     this.#toggle.setAttribute('aria-expanded', 'true');
     this.#place();
+    this.#body.scrollTop = 0;
     this.#pop.focus();
     addEventListener('resize', this.#place, { passive: true });
     addEventListener('scroll', this.#place, { passive: true, capture: true });
@@ -564,14 +579,11 @@ export class RoedyNotificationBell extends HTMLElement {
     const view = this.#view;
     const active = this.#shadow.activeElement;
     const activeKey = active instanceof HTMLElement ? active.dataset.key : undefined;
+    // A focus from the keyboard comes back into view; otherwise the list stays where it was scrolled to.
+    const preventScroll = !active?.matches(':focus-visible');
     this.#pop.lang = locale;
     this.#mode();
 
-    const grip = doc.createElement('div');
-    grip.className = 'grip';
-    grip.setAttribute('aria-hidden', 'true');
-    const head = doc.createElement('div');
-    head.className = 'head';
     const title = doc.createElement('h2');
     title.className = 'title';
     title.id = 'title';
@@ -602,10 +614,7 @@ export class RoedyNotificationBell extends HTMLElement {
     settings.title = t.settings;
     settings.append(icon(doc, 'settings'));
     acts.append(settings);
-    head.append(title, pill, acts);
-    // The list between the head and the room at the bottom: as a sheet it scrolls on its own.
-    const body = doc.createElement('div');
-    body.className = 'body';
+    this.#head.replaceChildren(title, pill, acts);
     const parts: Node[] = [];
 
     if (view.kind === 'ready' && view.items.length > 0) {
@@ -638,11 +647,10 @@ export class RoedyNotificationBell extends HTMLElement {
     } else {
       parts.push(this.#state(view, t));
     }
-    body.append(...parts);
-    this.#pop.replaceChildren(grip, head, body);
+    this.#body.replaceChildren(...parts);
 
     if (focus === 'keep' && activeKey !== undefined) {
-      (this.#byKey(activeKey) ?? this.#pop).focus();
+      (this.#byKey(activeKey) ?? this.#pop).focus({ preventScroll });
     }
   }
 

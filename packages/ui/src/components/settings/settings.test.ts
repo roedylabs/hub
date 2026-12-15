@@ -215,7 +215,8 @@ describe('SettingsDialog', () => {
     vi.useFakeTimers();
     try {
       const oncancel = vi.fn();
-      const view = signOut({ oncancel, busy: true });
+      const onconfirm = vi.fn();
+      const view = signOut({ oncancel, onconfirm, busy: true });
       const sheet = view.getByRole('alertdialog');
       Object.defineProperty(sheet, 'offsetHeight', { value: 300 });
       pointer('pointerdown', 100, 100, sheet);
@@ -234,9 +235,17 @@ describe('SettingsDialog', () => {
       vi.advanceTimersByTime(200);
       pointer('pointerup', 100, 250);
       window.dispatchEvent(new MouseEvent('click'));
+      // While it slides out, nothing cancels a second time and the action takes no tap.
+      await fireEvent.keyDown(sheet, { key: 'Escape' });
+      await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      await fireEvent.click(view.container.querySelector('.scrim')!);
+      await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
+      expect(oncancel).not.toHaveBeenCalled();
       vi.advanceTimersByTime(300);
       expect(oncancel).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(20);
+      expect(onconfirm).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(400);
+      expect(oncancel).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

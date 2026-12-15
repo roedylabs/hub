@@ -132,6 +132,35 @@ describe('SettingsFormDialog', () => {
     }
   });
 
+  it('closes only once when Escape or Cancel come while a drag slides it out', async () => {
+    vi.useFakeTimers();
+    try {
+      const oncancel = vi.fn();
+      const onconfirm = vi.fn();
+      const view = invite({ oncancel, onconfirm, isMobile: true });
+      const sheet = view.getByRole('dialog');
+      Object.defineProperty(sheet, 'offsetHeight', { value: 400 });
+      pointer('pointerdown', 100, 100, sheet);
+      pointer('pointermove', 100, 110);
+      pointer('pointermove', 100, 300);
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 300);
+      window.dispatchEvent(new MouseEvent('click'));
+      expect(sheet.style.translate).toBe('0px 424px');
+      await fireEvent.keyDown(view.getByLabelText('Name'), { key: 'Escape' });
+      await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      await fireEvent.click(view.getByRole('button', { name: 'Send invitations' }));
+      expect(oncancel).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(250);
+      expect(oncancel).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(400);
+      expect(oncancel).toHaveBeenCalledTimes(1);
+      expect(onconfirm).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('closes when dragged down on the phone, at once without animations', async () => {
     vi.useFakeTimers();
     ui.animations = false;

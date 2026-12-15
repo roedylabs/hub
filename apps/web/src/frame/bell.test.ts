@@ -1157,6 +1157,62 @@ describe('<roedy-notification-bell>', () => {
       }
     });
 
+    it('stays open when it is shown again while it glides out, also after it was closed another way', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      toggle(bell).click();
+      key(bell, 'Escape');
+      vi.advanceTimersByTime(100);
+      bell.show();
+      expect(panel(bell).style.translate).toBe('');
+      expect(scrim(bell).style.opacity).toBe('');
+      vi.advanceTimersByTime(400);
+      expect(bell.open).toBe(true);
+
+      key(bell, 'Escape');
+      vi.advanceTimersByTime(100);
+      bell.close();
+      expect(bell.open).toBe(false);
+      toggle(bell).click();
+      expect(panel(bell).style.translate).toBe('');
+      expect(scrim(bell).style.opacity).toBe('');
+      vi.advanceTimersByTime(400);
+      expect(bell.open).toBe(true);
+      expect(shown(panel(bell))).toBe(true);
+      expect(focused(bell)).toBe(panel(bell));
+    });
+
+    it('keeps the list where it was scrolled to when it is fetched again, and starts at its top when opened', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      toggle(bell).click();
+      const body = shadow(bell).querySelector<HTMLElement>('.body')!;
+      const row = () => rows(bell)[1]!.querySelector<HTMLElement>('.open')!;
+      const before = row();
+      before.focus();
+      // Focused with a tap, not with the keyboard, and scrolled on since.
+      vi.spyOn(before, 'matches').mockReturnValue(false);
+      body.scrollTop = 120;
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      await bell.refresh();
+      // New rows in the same list: it keeps its position, also from the focus that comes back to its row.
+      expect(row()).not.toBe(before);
+      expect(shadow(bell).querySelector('.body')).toBe(body);
+      expect(body.scrollTop).toBe(120);
+      expect(focused(bell)).toBe(row());
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+      // Focused with the keyboard (`:focus-visible`), the row comes back into view.
+      await bell.refresh();
+      expect(focused(bell)).toBe(row());
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+      focus.mockRestore();
+
+      bell.close();
+      bell.show();
+      expect(body.scrollTop).toBe(0);
+    });
+
     it('keeps the focus in the sheet on a press of the scrim', async () => {
       mockHub([{ status: 200, body: LIST }]);
       const bell = await mount();

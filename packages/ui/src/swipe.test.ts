@@ -11,6 +11,7 @@ import {
   SHEET_CLOSE_MS,
   sheetCloses,
   sheetOutMs,
+  stopClosing,
   swipeToast,
   TOAST_BACK_MS,
   toastGone,
@@ -381,7 +382,32 @@ describe('closeSheet', () => {
     button.addEventListener('click', pressed);
     const keys = vi.fn();
     el.addEventListener('keydown', keys);
-    return { scrim, el, button, pressed, keys };
+    const tapped = vi.fn();
+    for (const type of TAP) scrim.addEventListener(type, tapped);
+    return { scrim, el, button, pressed, keys, tapped };
+  }
+
+  /** What a tap sends to the handlers. */
+  const TAP = ['pointerdown', 'mousedown', 'click'];
+  const tap = (target: Element) =>
+    TAP.map((type) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+
+  /** Drags the sheet down by `by` px from where the gesture is decided, and holds it there. */
+  function grab(el: HTMLElement, by: number) {
+    pointer('pointerdown', 100, 100, el);
+    pointer('pointermove', 100, 110);
+    pointer('pointermove', 100, 110 + by);
+  }
+
+  /** Lets go of it after standing still (no velocity). */
+  function release(by: number) {
+    vi.advanceTimersByTime(200);
+    pointer('pointerup', 100, 110 + by);
+    window.dispatchEvent(new MouseEvent('click'));
   }
 
   it('glides the sheet down and fades the backdrop for 380 ms, then closes', () => {
@@ -402,13 +428,16 @@ describe('closeSheet', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it('takes no taps or keys while it glides, and a second close does nothing', () => {
+  it('takes no taps or keys while it glides, nor does the page below, and a second close does nothing', () => {
     vi.useFakeTimers();
-    const { scrim, el, button, pressed, keys } = layer();
+    const { scrim, el, button, pressed, keys, tapped } = layer();
     const close = vi.fn(() => el.remove());
     closeSheet(el, scrim, true, close);
+    // The panel leaves its taps to the backdrop, which still covers the page and swallows them.
     expect(el.style.pointerEvents).toBe('none');
-    expect(scrim.style.pointerEvents).toBe('none');
+    expect(scrim.style.pointerEvents).toBe('');
+    expect(tap(scrim)).toEqual([true, true, true]);
+    expect(tapped).not.toHaveBeenCalled();
     button.click();
     const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     button.dispatchEvent(key);
@@ -422,20 +451,19 @@ describe('closeSheet', () => {
 
   it('comes back and takes input again when the layer stays open', () => {
     vi.useFakeTimers();
-    const { scrim, el, button, pressed } = layer();
+    const { scrim, el, button, pressed, tapped } = layer();
     closeSheet(el, scrim, true, () => {});
     vi.advanceTimersByTime(SHEET_CLOSE_MS + 20);
-    expect(el.style.translate).toBe('');
-    expect(el.style.transition).toBe('');
-    expect(el.style.animation).toBe('');
-    expect(el.style.pointerEvents).toBe('');
-    expect(scrim.style.opacity).toBe('');
-    expect(scrim.style.pointerEvents).toBe('');
+    expect(el.getAttribute('style')).toBe('');
+    expect(scrim.getAttribute('style')).toBe('');
     button.click();
     expect(pressed).toHaveBeenCalledTimes(1);
+    expect(tap(scrim)).toEqual([false, false, false]);
+    expect(tapped).toHaveBeenCalledTimes(3);
   });
 
   it('closes at once without animations, without a sheet and while a drag holds it', () => {
+    vi.useFakeTimers();
     const { scrim, el } = layer();
     const close = vi.fn();
     closeSheet(el, scrim, false, close);
@@ -444,9 +472,113 @@ describe('closeSheet', () => {
     closeSheet(null, scrim, true, close);
     expect(close).toHaveBeenCalledTimes(2);
     expect(scrim.style.opacity).toBe('');
-    el.style.translate = '0 120px';
+    dragSheet(() => ({ animations: true, scrim, close }))(el);
+    grab(el, 90);
     closeSheet(el, scrim, true, close);
     expect(close).toHaveBeenCalledTimes(3);
+    release(90);
+    vi.advanceTimersByTime(500);
+    expect(close).toHaveBeenCalledTimes(3);
+  });
+
+  it('glides out from where it springs back after a drag', () => {
+    vi.useFakeTimers();
+    const { scrim, el } = layer();
+    const close = vi.fn(() => el.remove());
+    dragSheet(() => ({ animations: true, scrim, close }))(el);
+    grab(el, 90);
+    release(90);
+    expect(el.style.translate).toBe('0px');
+    vi.advanceTimersByTime(200);
+    closeSheet(el, scrim, true, close);
+    expect(close).not.toHaveBeenCalled();
+    expect(el.style.transition).toBe('translate 380ms cubic-bezier(0.32, 0.72, 0, 1)');
+    expect(el.style.translate).toBe('0px 448px');
+    // Springing back would have ended by now (470 ms after the release): it must not take the sheet back up.
+    vi.advanceTimersByTime(379);
+    expect(el.style.translate).toBe('0px 448px');
+    expect(scrim.style.opacity).toBe('0');
+    vi.advanceTimersByTime(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes only once when it is closed again while a drag slides it out, taking no taps or keys', () => {
+    vi.useFakeTimers();
+    const { scrim, el, button, pressed, keys, tapped } = layer();
+    const close = vi.fn(() => el.remove());
+    dragSheet(() => ({ animations: true, scrim, close }))(el);
+    grab(el, 160);
+    release(160);
+    expect(el.style.translate).toBe('0px 424px');
+    button.click();
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(tap(scrim)).toEqual([true, true, true]);
+    expect([pressed, keys, tapped].map((fn) => fn.mock.calls.length)).toEqual([0, 0, 0]);
+    closeSheet(el, scrim, true, close);
+    expect(close).not.toHaveBeenCalled();
+    // A release without velocity slides 400 px out in 250 ms.
+    vi.advanceTimersByTime(250);
+    expect(close).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(SHEET_CLOSE_MS);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes nothing when the sheet has gone meanwhile: what is open by then is another layer', () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    const glided = layer();
+    closeSheet(glided.el, glided.scrim, true, close);
+    glided.el.remove();
+    vi.advanceTimersByTime(SHEET_CLOSE_MS + 20);
+    const dragged = layer();
+    dragSheet(() => ({ animations: true, scrim: dragged.scrim, close }))(dragged.el);
+    grab(dragged.el, 160);
+    release(160);
+    dragged.el.remove();
+    vi.advanceTimersByTime(500);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('is not taken hold of by a finger that rests on it while it glides', () => {
+    vi.useFakeTimers();
+    const { scrim, el } = layer();
+    const close = vi.fn(() => el.remove());
+    dragSheet(() => ({ animations: true, scrim, close }))(el);
+    pointer('pointerdown', 100, 100, el);
+    closeSheet(el, scrim, true, close);
+    pointer('pointermove', 100, 110);
+    pointer('pointermove', 100, 150);
+    expect(el.style.translate).toBe('0px 448px');
+    vi.advanceTimersByTime(SHEET_CLOSE_MS);
+    expect(close).toHaveBeenCalledTimes(1);
+    pointer('pointerup', 100, 150);
+  });
+
+  it('stopClosing puts a sheet on its way out back at once, without closing it', () => {
+    vi.useFakeTimers();
+    const { scrim, el, button, pressed } = layer();
+    const close = vi.fn();
+    dragSheet(() => ({ animations: true, scrim, close }))(el);
+    // Nothing to stop.
+    stopClosing(el);
+    closeSheet(el, scrim, true, close);
+    stopClosing(el);
+    expect(el.getAttribute('style')).toBe('');
+    expect(scrim.getAttribute('style')).toBe('');
+    button.click();
+    expect(pressed).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(SHEET_CLOSE_MS + 20);
+    expect(close).not.toHaveBeenCalled();
+    // After a drag too; and at once the next gesture may start.
+    grab(el, 160);
+    release(160);
+    stopClosing(el);
+    expect(el.getAttribute('style')).toBe('');
+    grab(el, 40);
+    expect(el.style.translate).toBe('0px 40px');
+    release(40);
+    vi.advanceTimersByTime(500);
+    expect(close).not.toHaveBeenCalled();
   });
 });
 
