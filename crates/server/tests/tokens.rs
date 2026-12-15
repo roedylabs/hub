@@ -1,11 +1,13 @@
 //! Personal access tokens (Account › Security): create with the password
 //! (and the code of an authenticator app), list, revoke; requests with
 //! `Authorization: Bearer rh_pat_…` within the tokens' reach; expiry, locked
-//! and removed accounts, a password reset, the logs and a restore.
+//! and removed accounts, a password reset, the notice about a new one, the
+//! logs and a restore.
 
 mod common;
+mod fake_stalwart;
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, time::Duration};
 
 use axum::{
     Router,
@@ -14,10 +16,11 @@ use axum::{
     http::{Method, Request, StatusCode, header},
     routing::get,
 };
-use common::{CLIENT, Env, PASSWORD, Reply, code, env, wrong_code};
+use common::{CLIENT, Env, PASSWORD, Reply, capture_logs, code, env, wrong_code};
+use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Server};
 use http_body_util::BodyExt as _;
 use roedy_hub_server::{
-    api, app::router, auth::session, db::repo::users::Role, jobs::gateway_streams,
+    api, app::router, auth::session, db::repo::users::Role, jobs::gateway_streams, settings,
 };
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -123,6 +126,83 @@ async fn list(env: &Env, session: &str) -> Vec<Value> {
 
 fn names(tokens: &[Value]) -> Vec<&str> {
     tokens.iter().map(|t| t["name"].as_str().unwrap()).collect()
+}
+
+/// 19 valid tokens more ("Script 1" to "Script 19"), straight into the
+/// table: creating them one by one would hit the limit of correct passwords
+/// in a session.
+async fn add_nineteen(env: &Env, user_id: &str) {
+    let user = user_id.to_owned();
+    env.sql(move |c| {
+        for i in 1..20u8 {
+            c.execute(
+                "INSERT INTO access_tokens (id, user_id, name, token_hash, expires_at) \
+                 VALUES (?1, ?2, ?3, ?4, '2999-01-01T00:00:00.000Z')",
+                (
+                    format!("t{i}"),
+                    &user,
+                    format!("Script {i}"),
+                    [i; 32].as_slice(),
+                ),
+            )?;
+        }
+        Ok(())
+    })
+    .await;
+}
+
+/// The bell's notices about new tokens, newest first; the other ones there
+/// are about the sign-ins.
+async fn notices(env: &Env, session: &str) -> Vec<Value> {
+    let bell = env
+        .as_user(session, Method::GET, "/notifications", None)
+        .await
+        .json();
+    bell["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| {
+            ["Access token created", "Zugangstoken erstellt"]
+                .contains(&n["title"].as_str().unwrap())
+        })
+        .cloned()
+        .collect()
+}
+
+/// The mails about new tokens sent to `to` so far.
+fn mails(fake: &Server, to: &str) -> Vec<Value> {
+    fake.mail()
+        .sent_to(to)
+        .into_iter()
+        .filter(|mail| mail["subject"] == "Access token created")
+        .cloned()
+        .collect()
+}
+
+/// Waits for the first mail about a new token to `to` (sent in the
+/// background).
+async fn mail(fake: &Server, to: &str) -> Value {
+    for _ in 0..300 {
+        if let Some(mail) = mails(fake, to).into_iter().next() {
+            return mail;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no mail to {to}: {:?}", fake.mail().submitted);
+}
+
+/// Gives background tasks time; then nothing more must have been sent.
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+/// A running fake server whose sending account the hub uses.
+async fn system_mail(env: &Env) -> Server {
+    let fake = Server::start().await;
+    env.configure_mail(&fake.url, MAIL_USER, MAIL_PASSWORD)
+        .await;
+    fake
 }
 
 #[tokio::test]
@@ -456,26 +536,7 @@ async fn creating_checks_name_count_and_password() {
     // Another account may use it.
     token_for(&t.env, &t.admin, "Home Assistant").await;
 
-    // 19 more, straight into the table: creating them one by one would hit
-    // the limit of correct passwords in a session.
-    let max = t.max_id.clone();
-    t.env
-        .sql(move |c| {
-            for i in 1..20u8 {
-                c.execute(
-                    "INSERT INTO access_tokens (id, user_id, name, token_hash, expires_at) \
-                     VALUES (?1, ?2, ?3, ?4, '2999-01-01T00:00:00.000Z')",
-                    (
-                        format!("t{i}"),
-                        &max,
-                        format!("Script {i}"),
-                        [i; 32].as_slice(),
-                    ),
-                )?;
-            }
-            Ok(())
-        })
-        .await;
+    add_nineteen(&t.env, &t.max_id).await;
     let full = create(
         &t.env,
         &t.user,
@@ -712,6 +773,186 @@ async fn revoked_and_expired_tokens_are_refused() {
             " hat das Zugangstoken „Grafana“ erstellt",
         ]
     );
+}
+
+/// A new token is reported to its owner at the bell and by mail, with its
+/// name, until when it is valid and where it came from. The token itself is
+/// in the answer alone: in no notice, mail or log.
+#[tokio::test]
+async fn a_new_token_is_reported_without_the_token() {
+    let logs = capture_logs();
+    let t = team().await;
+    let fake = system_mail(&t.env).await;
+    let (token, _) = token_for(&t.env, &t.user, "Home Assistant").await;
+
+    let sent = mail(&fake, "max@example.com").await;
+    let text = MailState::text(&sent);
+    let expires_at = list(&t.env, &t.user).await[0]["expires_at"].clone();
+    let expires_at: jiff::Timestamp = expires_at.as_str().unwrap().parse().unwrap();
+    let max_id = t.max_id.clone();
+    let format = t
+        .env
+        .sql(move |c| Ok(settings::format_of(c, &max_id).unwrap()))
+        .await;
+    let (date, time) = (format.date(expires_at), format.time(expires_at));
+    for part in [
+        "An access token “Home Assistant” was created for your account max@example.com.",
+        &format!("\nAccess token: Home Assistant\nValid until: {date} at {time}\n"),
+        "\nDevice: Firefox on Linux\nIP address: 203.0.x.x\n",
+        "\nhttps://app.example.com/hub/account/security\n",
+    ] {
+        assert!(text.contains(part), "{part:?} not in {text}");
+    }
+
+    let bell = notices(&t.env, &t.user).await;
+    assert_eq!(bell.len(), 1, "{bell:?}");
+    assert_eq!(bell[0]["topic"], "security");
+    assert_eq!(bell[0]["title"], "Access token created");
+    assert_eq!(
+        bell[0]["body"],
+        "“Home Assistant”, from Firefox on Linux, 203.0.x.x."
+    );
+    assert_eq!(bell[0]["link"], "/hub/account/security");
+    assert_eq!(bell[0]["read"], false);
+
+    // Nobody else hears of it.
+    assert_eq!(notices(&t.env, &t.admin).await, Vec::<Value>::new());
+    assert!(mails(&fake, "anna@example.com").is_empty());
+
+    let secret = token.strip_prefix("rh_pat_").unwrap();
+    let stored = |sql: &'static str| {
+        t.env.sql(move |c| {
+            let rows: Vec<String> = c
+                .prepare(sql)?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows.join("\n"))
+        })
+    };
+    let bell = stored("SELECT title || ' ' || body || ' ' || link FROM notifications").await;
+    assert!(bell.contains("Home Assistant"), "{bell}");
+    let audit = stored(
+        "SELECT action || ' ' || ifnull(target, '') || ' ' || ifnull(details, '') FROM audit_log",
+    )
+    .await;
+    assert!(audit.contains("Home Assistant"), "{audit}");
+    let own_log = t.env.as_user(&t.user, Method::GET, "/auth/log", None).await;
+    let logs = logs.text();
+    assert!(logs.contains("system mail sent"), "logging captured");
+    for (what, text) in [
+        ("the mail", &sent.to_string()),
+        ("the bell", &bell),
+        ("the audit log", &audit),
+        ("the own log", &own_log.body),
+        ("the log lines", &logs),
+    ] {
+        assert!(!text.contains(secret), "the token is in {what}");
+    }
+}
+
+/// Without a sending account the bell alone reports it (here in German), and
+/// no mail waits for one.
+#[tokio::test]
+async fn without_system_mail_only_the_bell_reports_a_new_token() {
+    let t = team().await;
+    let german = t
+        .env
+        .as_user(
+            &t.user,
+            Method::PUT,
+            "/settings",
+            Some(json!({ "version": 0, "settings": { "lang": "de" } })),
+        )
+        .await;
+    assert_eq!(german.status, StatusCode::OK, "{}", german.body);
+    token_for(&t.env, &t.user, "Home Assistant").await;
+    let bell = notices(&t.env, &t.user).await;
+    assert_eq!(bell.len(), 1, "{bell:?}");
+    assert_eq!(bell[0]["title"], "Zugangstoken erstellt");
+    assert_eq!(
+        bell[0]["body"],
+        "„Home Assistant“, mit Firefox auf Linux, 203.0.x.x."
+    );
+    assert_eq!(bell[0]["link"], "/hub/account/security");
+    assert_eq!(t.env.count("notification_deliveries").await, 0);
+}
+
+/// Only a token that was created is reported: a refused request is not, and
+/// neither is revoking one.
+#[tokio::test]
+async fn only_a_created_token_is_reported() {
+    let t = team().await;
+    let fake = system_mail(&t.env).await;
+    let (_, id) = token_for(&t.env, &t.user, "Home Assistant").await;
+    mail(&fake, "max@example.com").await;
+
+    let refused = |name: &'static str, password: &'static str| {
+        create(
+            &t.env,
+            &t.user,
+            json!({ "name": name, "password": password }),
+        )
+    };
+    let wrong = refused("Script", "Wrong2026!").await;
+    assert_eq!(wrong.error(), "invalid_password", "{}", wrong.body);
+    let taken = refused("home assistant", PASSWORD).await;
+    assert_eq!(
+        taken.json()["fields"]["name"]["code"],
+        "taken",
+        "{}",
+        taken.body
+    );
+    add_nineteen(&t.env, &t.max_id).await;
+    let full = refused("One more", PASSWORD).await;
+    assert_eq!(full.error(), "too_many_tokens", "{}", full.body);
+    let revoked = t
+        .env
+        .as_user(&t.user, Method::DELETE, &format!("/auth/tokens/{id}"), None)
+        .await;
+    assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.body);
+
+    settle().await;
+    assert_eq!(notices(&t.env, &t.user).await.len(), 1);
+    assert_eq!(mails(&fake, "max@example.com").len(), 1);
+}
+
+/// Token, notice and log entry are stored together, and the mail goes out
+/// only then: where one of them fails, there is none of them.
+#[tokio::test]
+async fn a_token_is_not_stored_without_its_notice() {
+    let t = team().await;
+    let fake = system_mail(&t.env).await;
+    for table in ["notifications", "audit_log"] {
+        t.env
+            .sql(move |c| {
+                c.execute_batch(&format!(
+                    "CREATE TRIGGER refuse BEFORE INSERT ON {table} \
+                     BEGIN SELECT RAISE(ABORT, 'refused'); END"
+                ))
+            })
+            .await;
+        let failed = create(
+            &t.env,
+            &t.user,
+            json!({ "name": "Script", "password": PASSWORD }),
+        )
+        .await;
+        assert_eq!(
+            failed.status,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{table}: {}",
+            failed.body
+        );
+        t.env.sql(|c| c.execute_batch("DROP TRIGGER refuse")).await;
+        assert_eq!(list(&t.env, &t.user).await, Vec::<Value>::new(), "{table}");
+        assert_eq!(
+            notices(&t.env, &t.user).await,
+            Vec::<Value>::new(),
+            "{table}"
+        );
+    }
+    settle().await;
+    assert!(mails(&fake, "max@example.com").is_empty());
 }
 
 #[tokio::test]

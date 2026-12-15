@@ -1,0 +1,19 @@
+{% extends "en/layout.txt" %}
+{%- block body -%}
+Hi{% if let Some(first) = v.first %} {{ first }}{% endif %},
+
+An access token “{{ t.token_name }}” was created for your account {{ f.to }}. It lets scripts and programs use the {{ f.app }} API on your behalf without signing in.
+
+Access token: {{ t.token_name }}
+Valid until: {{ t.until }}
+Time: {{ v.when }}
+Device: {{ v.device }}
+{{ v.loc_key }}: {{ v.loc_value }}
+
+Wasn’t this you? Under Account > Security, change your password right away, sign out all other devices, and revoke access tokens you don’t know – they keep working after a password change.
+
+Secure your account:
+{{ v.link }}
+
+You receive this message whenever an access token is created for your account.
+{%- endblock %}

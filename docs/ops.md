@@ -350,8 +350,9 @@ passkeys, signed-in devices, the tokens themselves, changing name or address, de
 push answer `403 token_not_allowed`, as does any path outside this list. The apps behind the gateway never see a token.
 A token expires 90 days after it was created (`401`; it stays listed as expired for 30 days); revoking it, locking or
 removing the account, a password reset ("Forgot password", a password link, `reset-admin`) end it at once – changing
-the password in a session does not. Creating and revoking are in the audit log and the account's own log; the list
-shows when a token was last used (to the minute).
+the password in a session does not. Creating and revoking are in the audit log and the account's own log. Creating one
+also sends the account a security notice, at the bell and, with a system mail, by email: it names the token and where
+it was created, and never contains the token. The list shows when a token was last used (to the minute).
 
 **Cleanup:** the server deletes expired sessions, links from mails and access tokens that expired more than 30 days
 ago every hour, audit log entries older than the retention chosen under Administration › Audit log (30, 90 or 365
@@ -720,8 +721,9 @@ where it showed the shortened IP address (`203.0.x.x`) so far:
 - **Account › Security › Devices:** the place of each signed-in device, as it was at the sign-in.
 - **Administration › Audit log:** the place of sign-ins and failed sign-ins, as it was then; the search finds it, the
   CSV export has it under "Details".
-- **Security notices** at the bell and by email ("New sign-in", authenticator app added or removed, recovery codes,
-  the email change): "Firefox on Linux in Hamburg, Germany", in the email the row "Location" instead of "IP address".
+- **Security notices** at the bell and by email ("New sign-in", authenticator app or passkey added or removed, access
+  token created, recovery codes, the email change): "Firefox on Linux in Hamburg, Germany", in the email the row
+  "Location" instead of "IP address".
 
 The place is stored in both languages with the session and the audit entry (column `place` in `roedy.sqlite3`),
 together with whom to credit for it, so it stays what it was even after the database changes; a newer database,

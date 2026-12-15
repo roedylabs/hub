@@ -8,7 +8,8 @@
 //! the templates of invitation, password reset, email change, the security
 //! notices, the notifications by email (digest and one at a time) and the
 //! test email; without system notices. The links point to the hub's pages.
-//! New in the hub: "A copy of your data is ready" (`export_ready`).
+//! New in the hub: "Access token created" (`security_token`) and "A copy of
+//! your data is ready" (`export_ready`).
 
 use std::net::IpAddr;
 
@@ -127,6 +128,18 @@ impl Context<'_> {
 
     fn link(&self, path: &str) -> String {
         format!("{}{path}", self.public_url.origin().ascii_serialization())
+    }
+
+    /// Date and time in the recipient's formats: "5 November 2026 at 09:26".
+    fn date_at_time(&self, at: Timestamp) -> String {
+        tf(
+            self.lang(),
+            "mail.date_at_time",
+            &[
+                ("date", &self.format.date(at)),
+                ("time", &self.format.time(at)),
+            ],
+        )
     }
 }
 
@@ -493,6 +506,22 @@ pub struct SecurityPasskey<'a> {
     pub at: Timestamp,
 }
 
+/// Security notice "Access token created" (`security_token`).
+#[derive(Debug, Clone, Copy)]
+pub struct SecurityToken<'a> {
+    pub to: &'a str,
+    pub name: &'a str,
+    /// Name of the token as in Account › Security; the token itself is in no
+    /// mail.
+    pub token_name: &'a str,
+    /// From then on the token is refused.
+    pub expires_at: Timestamp,
+    /// Device of the session that created it.
+    pub device: &'a str,
+    pub place: Place<'a>,
+    pub at: Timestamp,
+}
+
 /// Security notice "Signed in with a recovery code"
 /// (`security_recovery_used`).
 #[derive(Debug, Clone, Copy)]
@@ -533,6 +562,13 @@ pub struct SecurityMfaReset<'a> {
     /// administrator".
     pub by: Option<&'a str>,
     pub at: Timestamp,
+}
+
+/// Values of `security_token`.
+struct TokenView<'a> {
+    token_name: &'a str,
+    /// "22 January 2027 at 14:57".
+    until: String,
 }
 
 /// Values of `security_mfa_reset`.
@@ -680,6 +716,20 @@ impl SecurityPasskey<'_> {
     }
 }
 
+impl SecurityToken<'_> {
+    pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
+        let subject = t(ctx.lang(), "mail.security_token.subject").to_owned();
+        let f = Frame::new(ctx, &subject, self.to);
+        let v = SecurityView::new(ctx, self.name, self.device, Some(self.place), self.at);
+        let t = TokenView {
+            token_name: self.token_name,
+            until: ctx.date_at_time(self.expires_at),
+        };
+        let pair = security_token::pair(ctx.lang(), &f, &v, &t)?;
+        Ok(assemble("security_token", self.to, subject, pair))
+    }
+}
+
 impl SecurityRecoveryUsed<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
         let app = &ctx.brand.app;
@@ -717,14 +767,7 @@ impl SecurityMfaReset<'_> {
                 .map(full_name)
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| your_administrator(lang).into()),
-            when: tf(
-                lang,
-                "mail.date_at_time",
-                &[
-                    ("date", &ctx.format.date(self.at)),
-                    ("time", &ctx.format.time(self.at)),
-                ],
-            ),
+            when: ctx.date_at_time(self.at),
         };
         let pair = security_mfa_reset::pair(lang, &f, &v, &t)?;
         Ok(assemble("security_mfa_reset", self.to, subject, pair))
@@ -767,14 +810,7 @@ impl ExportReady<'_> {
             first: first_name(self.name),
             file: self.file,
             size: size(self.size, lang),
-            until: tf(
-                lang,
-                "mail.date_at_time",
-                &[
-                    ("date", &ctx.format.date(self.expires_at)),
-                    ("time", &ctx.format.time(self.expires_at)),
-                ],
-            ),
+            until: ctx.date_at_time(self.expires_at),
             link: ctx.link("/hub/account/profile"),
         };
         let pair = export_ready::pair(lang, &f, &v)?;
@@ -1014,6 +1050,12 @@ templates! {
         "de/security_passkey.html", "de/security_passkey.txt"
     ) {
         v: &'a SecurityView<'a>, t: &'a SecurityPasskey<'a>
+    }
+    security_token(
+        "en/security_token.html", "en/security_token.txt",
+        "de/security_token.html", "de/security_token.txt"
+    ) {
+        v: &'a SecurityView<'a>, t: &'a TokenView<'a>
     }
     security_recovery_used(
         "en/security_recovery_used.html", "en/security_recovery_used.txt",
@@ -1265,6 +1307,19 @@ pub(super) mod tests {
         }
     }
 
+    fn access_token() -> SecurityToken<'static> {
+        SecurityToken {
+            to: "max@example.net",
+            name: "Max Example",
+            token_name: "Home Assistant",
+            // 90 days later: 14:57 in Berlin (winter time).
+            expires_at: at("2027-01-22T13:57:00Z"),
+            device: "Safari on iPhone",
+            place: place(),
+            at: at(AT),
+        }
+    }
+
     fn recovery_used(remaining: u32, new_device: bool) -> SecurityRecoveryUsed<'static> {
         SecurityRecoveryUsed {
             to: "max@example.net",
@@ -1440,6 +1495,15 @@ pub(super) mod tests {
                 SecurityPasskey {
                     device: &safari,
                     ..passkey(false)
+                }
+                .render(ctx)
+                .unwrap(),
+            ),
+            (
+                "security_token",
+                SecurityToken {
+                    device: &safari,
+                    ..access_token()
                 }
                 .render(ctx)
                 .unwrap(),
@@ -1730,6 +1794,7 @@ pub(super) mod tests {
                 ("security_totp_remove", net, "Authenticator app removed"),
                 ("security_passkey", net, "Passkey added"),
                 ("security_passkey", net, "Passkey removed"),
+                ("security_token", net, "Access token created"),
                 (
                     "security_recovery_used",
                     net,

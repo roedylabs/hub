@@ -2,11 +2,12 @@
 //!
 //! - **Topics:** the apps declare theirs in the manifest
 //!   (`notifications.topics`, with default channels); the hub has its own
-//!   ([`HubTopic`]): `security` (sign-ins, password, second factor, email
-//!   change – in the app and by email always, so that a hijacked session
-//!   cannot switch the warning off) and, for administrators, `apps` (an app
-//!   is not responding or waits for its pairing), `updates` (a new version
-//!   of the hub or an app) and `users` (invitations).
+//!   ([`HubTopic`]): `security` (sign-ins, password, passkeys, second
+//!   factor, access tokens, email change – in the app and by email always,
+//!   so that a hijacked session cannot switch the warning off) and, for
+//!   administrators, `apps` (an app is not responding or waits for its
+//!   pairing), `updates` (a new version of the hub or an app) and `users`
+//!   (invitations).
 //! - **Channels** per topic and user ([`Channel`]): `app` (the bell), `email`
 //!   and `push`. A user's choice is stored only where it differs from the
 //!   topic's defaults (`notification_channels`); locked channels are always
@@ -75,7 +76,8 @@ pub fn pick(texts: &Texts, lang: Language) -> &str {
 /// The hub's own topics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HubTopic {
-    /// Sign-ins, password, second factor and email change.
+    /// Sign-ins, password, passkeys, second factor, access tokens and email
+    /// change.
     Security,
     /// An app is not responding, or waits for its pairing (administrators
     /// only).

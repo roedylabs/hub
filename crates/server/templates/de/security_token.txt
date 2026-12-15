@@ -1,0 +1,19 @@
+{% extends "de/layout.txt" %}
+{%- block body -%}
+Hallo{% if let Some(first) = v.first %} {{ first }}{% endif %},
+
+für Ihr Konto {{ f.to }} wurde das Zugangstoken „{{ t.token_name }}“ erstellt. Damit können Skripte und Programme die API von {{ f.app }} in Ihrem Namen nutzen, ohne sich anzumelden.
+
+Zugangstoken: {{ t.token_name }}
+Gültig bis: {{ t.until }}
+Zeitpunkt: {{ v.when }}
+Gerät: {{ v.device }}
+{{ v.loc_key }}: {{ v.loc_value }}
+
+Waren Sie das nicht? Ändern Sie unter Konto > Sicherheit sofort Ihr Passwort, melden Sie alle anderen Geräte ab und widerrufen Sie Zugangstokens, die Sie nicht kennen – sie gelten auch nach einer Passwortänderung weiter.
+
+Konto absichern:
+{{ v.link }}
+
+Diese Nachricht erhalten Sie immer, wenn für Ihr Konto ein Zugangstoken erstellt wird.
+{%- endblock %}
