@@ -1,4 +1,4 @@
-//! The user's own log (Settings › Log, and "Recent activity" on Security):
+//! The user's own log (Account › Log, and "Recent activity" on Security):
 //!
 //! - `GET auth/log`: what happened in the signed-in user's account in the
 //!   last 90 days (fewer when the administrators keep the audit log for a

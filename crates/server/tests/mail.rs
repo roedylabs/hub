@@ -1391,7 +1391,7 @@ async fn invitation_mails_count_even_when_the_request_is_cancelled() {
     assert_eq!(env.count("invitations").await, 50);
 }
 
-/// "Send test email" on Settings › Notifications: a notification by email to
+/// "Send test email" on Account › Notifications: a notification by email to
 /// the own address, at once; without system mail `mail_failed`.
 #[tokio::test]
 async fn test_email_goes_to_the_own_address() {

@@ -1101,7 +1101,7 @@ templates! {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use std::{fmt::Display, fs, path::PathBuf};
+    use std::{collections::BTreeSet, fmt::Display, fs, path::PathBuf};
 
     use super::*;
     use crate::{
@@ -1862,6 +1862,50 @@ pub(super) mod tests {
         for ((name, english), (german_name, german)) in english.iter().zip(&german) {
             assert_eq!(name, german_name);
             assert_german(english, german, &brand.app);
+        }
+    }
+
+    /// The pages `body` names, as area and page: "Account › Security", with
+    /// `arrow` between the two.
+    fn pages<'a>(body: &'a str, arrow: &str) -> BTreeSet<(&'a str, &'a str)> {
+        let no_letter = |c: char| !c.is_alphabetic();
+        let parts: Vec<_> = body.split(arrow).collect();
+        parts
+            .windows(2)
+            .map(|sides| {
+                (
+                    sides[0].rsplit(no_letter).next().unwrap(),
+                    sides[1].split(no_letter).next().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    /// HTML and text of a mail name the same pages, and the own account's
+    /// under "Account" as the web app does, not under "Settings".
+    #[test]
+    fn html_and_text_name_the_same_pages() {
+        let brand = brand();
+        for (lang, settings, download) in [
+            (Language::English, "Settings", ("Account", "Profile")),
+            (Language::German, "Einstellungen", ("Konto", "Profil")),
+        ] {
+            with_context_in(&brand, Theme::Light, lang, |ctx| {
+                for (name, mail) in mails(ctx) {
+                    let mut html = pages(&mail.html, " › ");
+                    let text = pages(&mail.text, " > ");
+                    if name == "export_ready" {
+                        // The text says where the download is, in the HTML a
+                        // button leads there.
+                        assert!(html.insert(download), "{name}: {html:?}");
+                    }
+                    assert_eq!(html, text, "{name}");
+                    assert!(
+                        html.iter().all(|(area, _)| *area != settings),
+                        "{name}: {html:?}"
+                    );
+                }
+            });
         }
     }
 

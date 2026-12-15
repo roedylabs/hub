@@ -596,7 +596,7 @@ impl Assertion {
 }
 
 /// Password managers and platforms by the AAGUID their passkeys carry, for
-/// the list under Settings › Security. Only well-known ones; others (and
+/// the list under Account › Security. Only well-known ones; others (and
 /// zero, when the browser hides the model) have no name.
 const PROVIDERS: &[(&str, &str)] = &[
     (

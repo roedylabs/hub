@@ -1,4 +1,4 @@
-//! Multi-factor authentication under Settings › Security.
+//! Multi-factor authentication under Account › Security.
 //!
 //! - `GET auth/totp/devices`: authenticator apps and state of the recovery
 //!   codes.

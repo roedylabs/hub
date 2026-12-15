@@ -110,7 +110,7 @@ pub fn matching_step(secret: &[u8], code: &str, now: u64) -> anyhow::Result<Opti
 }
 
 /// Checks `code` against the user's confirmed devices – against `app` only
-/// when it names one (the sign-in always does, the forms of the settings
+/// when it names one (the sign-in always does, the forms under Account
 /// when they know the apps) – and accepts it on the first match (sets
 /// `last_step` and `last_used_at`). An `app` that is not one of the user's
 /// confirmed devices matches nothing: [`Check::Invalid`].

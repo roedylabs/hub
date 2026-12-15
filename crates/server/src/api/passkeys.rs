@@ -1,4 +1,4 @@
-//! Passkeys under Settings › Security (`auth::webauthn`).
+//! Passkeys under Account › Security (`auth::webauthn`).
 //!
 //! - `GET auth/passkeys`: the user's passkeys.
 //! - `POST auth/passkeys/options` (`{password, code?, code_app?}`): password,

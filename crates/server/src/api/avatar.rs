@@ -1,4 +1,4 @@
-//! The user's avatar (Settings › Profile): a photo, or the initials on a
+//! The user's avatar (Account › Profile): a photo, or the initials on a
 //! colour of the palette (without one: apricot, the hub's colour, in every
 //! app).
 //!

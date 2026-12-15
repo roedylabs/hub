@@ -65,7 +65,7 @@ impl Kind {
 pub enum Reason {
     /// Signed out, also by a new sign-in that replaced the browser's session.
     Logout,
-    /// Ended from Settings › Security, by "Sign out all others" or because
+    /// Ended from Account › Security, by "Sign out all others" or because
     /// the user has too many sessions.
     Revoked,
     /// Expired without activity.
