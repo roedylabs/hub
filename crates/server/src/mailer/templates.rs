@@ -416,7 +416,7 @@ pub struct SecurityPassword<'a> {
     pub name: &'a str,
     pub device: &'a str,
     /// Newly set via the link from "Reset password": all devices are
-    /// already signed out, own advice and button to Settings › Security.
+    /// already signed out, own advice and button to Account › Security.
     /// Otherwise the advice goes via "Forgot password" (signs out all
     /// devices without a code), the button to `/login/forgot`.
     pub reset: bool,
@@ -447,7 +447,7 @@ pub struct SecurityEmail<'a> {
 pub struct SecurityTotpAdded<'a> {
     pub to: &'a str,
     pub name: &'a str,
-    /// Name of the app as in Settings › Security.
+    /// Name of the app as in Account › Security.
     pub app: &'a str,
     /// The first app: multi-factor is thereby on, removing it
     /// and changing the password require a code from exactly this app – the advice
@@ -555,13 +555,13 @@ struct SecurityView<'a> {
     link: String,
 }
 
-/// Settings › Security.
-const SECURITY_PATH: &str = "/settings/security";
+/// Account › Security.
+const SECURITY_PATH: &str = "/hub/account/security";
 /// "Forgot password": signs out all devices without a code.
 const FORGOT_PATH: &str = "/login/forgot";
 
 impl<'a> SecurityView<'a> {
-    /// With the button to Settings › Security.
+    /// With the button to Account › Security.
     fn new(
         ctx: &Context<'_>,
         name: &str,
@@ -775,7 +775,7 @@ impl ExportReady<'_> {
                     ("time", &ctx.format.time(self.expires_at)),
                 ],
             ),
-            link: ctx.link("/settings/profile"),
+            link: ctx.link("/hub/account/profile"),
         };
         let pair = export_ready::pair(lang, &f, &v)?;
         Ok(assemble("export_ready", self.to, subject, pair))
@@ -1962,7 +1962,7 @@ pub(super) mod tests {
         );
         link(
             password(true, false).render(&ctx).unwrap(),
-            "/settings/security",
+            "/hub/account/security",
         );
         link(
             password(false, false).render(&ctx).unwrap(),
@@ -1974,7 +1974,7 @@ pub(super) mod tests {
         );
         link(
             totp_added(false, false).render(&ctx).unwrap(),
-            "/settings/security",
+            "/hub/account/security",
         );
 
         let mail = SecurityPassword {

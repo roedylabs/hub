@@ -845,7 +845,7 @@ async fn the_hub_has_a_fixed_name() {
     assert_eq!(
         session["hub"],
         json!({
-            "home": "/", "account": "/settings", "admin": "/admin",
+            "home": "/", "account": "/hub/account", "admin": "/admin",
             "version": env!("CARGO_PKG_VERSION"),
         })
     );

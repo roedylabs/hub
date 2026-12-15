@@ -80,11 +80,11 @@ the app's business; it SHOULD redirect to `/<slug>/`.
 
 These first path segments belong to the hub and can never be a slug:
 
-`login`, `settings`, `confirm-email`, `admin`, `setup`, `invite`, `api`,
+`login`, `hub`, `confirm-email`, `admin`, `setup`, `invite`, `api`,
 `internal`, `healthz`, `readyz`, `.well-known`, `_hub` (the hub's web app assets), `favicon.ico`,
 `robots.txt`, `service-worker.js` (the hub's service worker,
 [§ 3.6](#36-namespaces-in-the-browser)), and, kept free for later: `account`, `apps`, `auth`, `branding`,
-`error`, `help`, `hub`, `logout`, `oauth`, `static`.
+`error`, `help`, `logout`, `oauth`, `settings`, `static`.
 
 Inside an app's prefix, `/<slug>/_roedy/` is reserved for calls from the hub
 to the app ([§ 10](#10-events)). The hub answers 404 to any request from
@@ -469,10 +469,10 @@ into the hub:
 | Purpose | Link |
 |---|---|
 | Home page with all apps | `/` |
-| Account: profile, security, notifications, appearance, language | `/settings` |
-| Name, email address, profile picture | `/settings/profile` |
-| Password, two-factor authentication, signed-in devices | `/settings/security` |
-| Which notifications come where, quiet hours, pause | `/settings/notifications` |
+| Account: profile, security, notifications, appearance, language | `/hub/account` |
+| Name, email address, profile picture | `/hub/account/profile` |
+| Password, two-factor authentication, signed-in devices | `/hub/account/security` |
+| Which notifications come where, quiet hours, pause | `/hub/account/notifications` |
 | Administration (only for `role` = `admin`) | `/admin` |
 | Access to this app (only for `role` = `admin`) | `/admin/apps/<slug>` |
 
@@ -585,7 +585,7 @@ text wraps below the title.
 A 40 × 40 px button with the number of the user's unread notifications
 ([§ 6.2](#62-notifications)) that opens a panel: the title with the number
 of new ones, "Mark all as read", a link to Account › Notifications
-(`/settings/notifications`), and the notifications newest first, grouped by
+(`/hub/account/notifications`), and the notifications newest first, grouped by
 "Today" and "Earlier" – each with the sending app's icon and name (the
 hub's own with the icon of their topic), title, text and time, unread ones
 marked. Opening a notification marks it as read and follows its link; its
@@ -665,13 +665,13 @@ the hub.
   },
   "session": { "id": "01JDX3…", "auth_time": 1795600000 },
   "hub": {
-    "home": "/", "account": "/settings", "admin": null, "version": "0.6.0"
+    "home": "/", "account": "/hub/account", "admin": null, "version": "0.6.0"
   }
 }
 ```
 
-`hub.account` is the address of Account, the user's own settings, and
-`hub.admin` is `"/admin"` for administrators, else `null`
+`hub.account` is `"/hub/account"`, the address of Account (the user's own
+settings), and `hub.admin` is `"/admin"` for administrators, else `null`
 ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the hub writes in
 (as in the identity); `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:

@@ -45,7 +45,7 @@ async fn current(
         "session": { "id": user.session_id, "auth_time": user.auth_time },
         "hub": {
             "home": "/",
-            "account": "/settings",
+            "account": "/hub/account",
             "admin": user.is_admin().then_some("/admin"),
             "version": env!("CARGO_PKG_VERSION"),
         },

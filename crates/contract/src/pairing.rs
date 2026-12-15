@@ -12,7 +12,7 @@ use crate::Jwks;
 /// listed so that the list reads like the contract.
 pub const RESERVED_SLUGS: [&str; 24] = [
     "login",
-    "settings",
+    "hub",
     "confirm-email",
     "admin",
     "setup",
@@ -32,9 +32,9 @@ pub const RESERVED_SLUGS: [&str; 24] = [
     "branding",
     "error",
     "help",
-    "hub",
     "logout",
     "oauth",
+    "settings",
     "static",
 ];
 
@@ -218,7 +218,7 @@ mod tests {
     fn reserved_slugs() {
         for slug in [
             "login",
-            "settings",
+            "hub",
             "confirm-email",
             "admin",
             "setup",
@@ -233,9 +233,9 @@ mod tests {
             "branding",
             "error",
             "help",
-            "hub",
             "logout",
             "oauth",
+            "settings",
             "static",
         ] {
             assert!(is_valid_slug(slug) && is_reserved_slug(slug), "{slug}");

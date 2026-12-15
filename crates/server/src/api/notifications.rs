@@ -15,7 +15,7 @@
 //!   Streams`: sign-out, revocation, locking, maintenance mode).
 //! - `GET notifications/settings`, `PUT notifications/settings`: the topics
 //!   of the hub (`updates` only for administrators) and of the user's apps
-//!   with the user's channels (Settings › Notifications; the hub's own, not
+//!   with the user's channels (Account › Notifications; the hub's own, not
 //!   part of the contract). Digest and quiet hours are user settings
 //!   (`settings`), the browsers for push `push`.
 //! - `POST notifications/test-email`: a test notification by email to the
@@ -463,7 +463,7 @@ async fn set_channel(
 const TEST_EMAIL: Policy =
     Policy::rate("notifications.test_email", 3, Duration::from_secs(60 * 60));
 
-/// `POST notifications/test-email`: "Send test email" on Settings › Notifications.
+/// `POST notifications/test-email`: "Send test email" on Account › Notifications.
 async fn test_email(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -481,7 +481,7 @@ async fn test_email(
         title: crate::i18n::t(lang, "notification.test.title").to_owned(),
         text: crate::i18n::t(lang, "notification.test.text").to_owned(),
         source: APP_NAME.to_owned(),
-        path: Some("/settings/notifications".to_owned()),
+        path: Some("/hub/account/notifications".to_owned()),
         at: jiff::Timestamp::now(),
     };
     let to = user.email.clone();

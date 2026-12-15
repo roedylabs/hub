@@ -346,7 +346,7 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   const hub = menu.getByRole('menuitem', { name: 'Hub' });
   await expect(hub).toBeFocused();
   await expect(hub).toHaveAttribute('href', '/');
-  await expect(menu.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/settings');
+  await expect(menu.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/hub/account');
   const example = menu.getByRole('menuitem', { name: 'Example' });
   await expect(example).toHaveAttribute('aria-current', 'page');
   await expect(example).toHaveAttribute('href', '/example/');
