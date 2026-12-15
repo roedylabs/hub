@@ -801,7 +801,7 @@ pub(crate) mod tests {
         for path in [
             "/",
             "/login",
-            "/admin/users/01J",
+            "/hub/admin/users/01J",
             "/invite/abc.def",
             "/hub/account/",
             "/hub/account/profile",

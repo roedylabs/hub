@@ -220,7 +220,7 @@ async fn the_internal_endpoint_checks_secret_access_and_fields() {
     let fields = hub
         .send(
             &hub.max_id,
-            json!({ "topic": "other", "title": { "en": "Hi" }, "link": "/admin" }),
+            json!({ "topic": "other", "title": { "en": "Hi" }, "link": "/hub/admin" }),
         )
         .await;
     assert_eq!(fields.status, StatusCode::BAD_REQUEST, "{}", fields.body);

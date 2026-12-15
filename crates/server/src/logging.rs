@@ -147,7 +147,7 @@ mod tests {
             ("/invite", "/invite"),
             ("/login/reset", "/login/reset"),
             ("/login", "/login"),
-            ("/settings/profile", "/settings/profile"),
+            ("/hub/account/profile", "/hub/account/profile"),
             // The link of "Confirm email address" carries its token in the query, which the log leaves out.
             ("/confirm-email", "/confirm-email"),
         ] {

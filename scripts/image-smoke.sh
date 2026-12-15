@@ -222,7 +222,7 @@ check "internal port not published (TLS)" sh -c "! docker port '$tls' 8081/tcp >
 
 # Plain HTTP: a 308 to the same path and query under ROEDY_PUBLIC_URL for
 # everything – no web app, no API, no health – except ACME HTTP-01.
-for target in "/" "/login?next=%2Fadmin" "/api/v1/session" "/healthz" "/readyz" "/example/" "/internal/v1/jwks"; do
+for target in "/" "/login?next=%2Fhub%2Fadmin" "/api/v1/session" "/healthz" "/readyz" "/example/" "/internal/v1/jwks"; do
   actual=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$http_port$target" || true)
   check "HTTP $target → 308 $public$target (actual: $actual)" [ "$actual" = "308 $public$target" ]
 done

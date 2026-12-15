@@ -315,7 +315,7 @@ mod tests {
             icon: Some(ICON_PATH.into()),
             tag: "01J".into(),
             data: Data {
-                url: "/settings/security".into(),
+                url: "/hub/account/security".into(),
             },
         }
     }
@@ -331,7 +331,7 @@ mod tests {
                 "body": "Firefox on Linux",
                 "icon": "/_hub/app-icon-192.png",
                 "tag": "01J",
-                "data": { "url": "/settings/security" },
+                "data": { "url": "/hub/account/security" },
             })
         );
         let mut without = message(String::new());

@@ -46,7 +46,7 @@ async fn current(
         "hub": {
             "home": "/",
             "account": "/hub/account",
-            "admin": user.is_admin().then_some("/admin"),
+            "admin": user.is_admin().then_some("/hub/admin"),
             "version": env!("CARGO_PKG_VERSION"),
         },
     })))

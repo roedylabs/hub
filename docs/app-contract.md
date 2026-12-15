@@ -80,10 +80,10 @@ the app's business; it SHOULD redirect to `/<slug>/`.
 
 These first path segments belong to the hub and can never be a slug:
 
-`login`, `hub`, `confirm-email`, `admin`, `setup`, `invite`, `api`,
+`login`, `hub`, `confirm-email`, `setup`, `invite`, `api`,
 `internal`, `healthz`, `readyz`, `.well-known`, `_hub` (the hub's web app assets), `favicon.ico`,
 `robots.txt`, `service-worker.js` (the hub's service worker,
-[§ 3.6](#36-namespaces-in-the-browser)), and, kept free for later: `account`, `apps`, `auth`, `branding`,
+[§ 3.6](#36-namespaces-in-the-browser)), and, kept free for later: `account`, `admin`, `apps`, `auth`, `branding`,
 `error`, `help`, `logout`, `oauth`, `settings`, `static`.
 
 Inside an app's prefix, `/<slug>/_roedy/` is reserved for calls from the hub
@@ -473,8 +473,8 @@ into the hub:
 | Name, email address, profile picture | `/hub/account/profile` |
 | Password, two-factor authentication, signed-in devices | `/hub/account/security` |
 | Which notifications come where, quiet hours, pause | `/hub/account/notifications` |
-| Administration (only for `role` = `admin`) | `/admin` |
-| Access to this app (only for `role` = `admin`) | `/admin/apps/<slug>` |
+| Administration (only for `role` = `admin`) | `/hub/admin` |
+| Access to this app (only for `role` = `admin`) | `/hub/admin/apps/<slug>` |
 
 ### 5.5 The hub's frame
 
@@ -671,7 +671,7 @@ the hub.
 ```
 
 `hub.account` is `"/hub/account"`, the address of Account (the user's own
-settings), and `hub.admin` is `"/admin"` for administrators, else `null`
+settings), and `hub.admin` is `"/hub/admin"` for administrators, else `null`
 ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the hub writes in
 (as in the identity); `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:

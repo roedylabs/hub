@@ -358,7 +358,7 @@ pub fn update_available(
             HubTopic::Updates,
             &title,
             Some(&body),
-            Some("/admin/updates"),
+            Some("/hub/admin/updates"),
         )? {
             reached.push(admin.user.id);
         }
@@ -403,7 +403,7 @@ pub fn app_offline(conn: &Connection, name: &Texts, slug: &str) -> anyhow::Resul
         HubTopic::Apps,
         &title,
         &body,
-        &format!("/admin/apps/{slug}"),
+        &format!("/hub/admin/apps/{slug}"),
         None,
     )
 }
@@ -423,7 +423,7 @@ pub fn app_pending(
         HubTopic::Apps,
         &title,
         &body,
-        &format!("/admin/apps/{slug}"),
+        &format!("/hub/admin/apps/{slug}"),
         Some(by),
     )
 }
@@ -444,7 +444,14 @@ pub fn invite_accepted(conn: &Connection, name: &str, email: &str) -> anyhow::Re
             &[("email", &email)],
         )
     });
-    to_admins(conn, HubTopic::Users, &title, &body, "/admin/users", None)
+    to_admins(
+        conn,
+        HubTopic::Users,
+        &title,
+        &body,
+        "/hub/admin/users",
+        None,
+    )
 }
 
 /// "The invitation for ‹address› expired" (`users`).
@@ -457,7 +464,14 @@ pub fn invite_expired(conn: &Connection, email: &str) -> anyhow::Result<Vec<Stri
             &[("email", &email)],
         )
     });
-    to_admins(conn, HubTopic::Users, &title, &body, "/admin/users", None)
+    to_admins(
+        conn,
+        HubTopic::Users,
+        &title,
+        &body,
+        "/hub/admin/users",
+        None,
+    )
 }
 
 /// Wakes the streams of a user's browsers after a change of their
@@ -545,7 +559,7 @@ mod tests {
                 HubTopic::Updates,
                 &title,
                 None,
-                Some("/settings")
+                Some("/hub/account")
             )
             .unwrap()
         );
@@ -553,6 +567,38 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].topic, "security");
         assert_eq!(list[0].title, r#"{"de":"de","en":"en"}"#);
+    }
+
+    /// Each notice leads the administrators to the page it is about; other
+    /// users get none of them.
+    #[test]
+    fn administrators_are_led_to_the_page_of_the_notice() {
+        let conn = conn();
+        let alex = add(&conn, "alex@example.com", Role::Admin);
+        let kim = add(&conn, "kim@example.com", Role::User);
+        let name = texts(|_| "Notes".to_owned());
+        update_available(&conn, &name, "1.1.0").unwrap();
+        app_offline(&conn, &name, "notes").unwrap();
+        app_pending(&conn, "tasks", "tasks", &kim).unwrap();
+        invite_accepted(&conn, "Max Example", "max@example.com").unwrap();
+        invite_expired(&conn, "eva@example.com").unwrap();
+        let links: Vec<_> = repo::list(&conn, &alex, None, 10)
+            .unwrap()
+            .into_iter()
+            .rev()
+            .map(|n| n.link.unwrap())
+            .collect();
+        assert_eq!(
+            links,
+            [
+                "/hub/admin/updates",
+                "/hub/admin/apps/notes",
+                "/hub/admin/apps/tasks",
+                "/hub/admin/users",
+                "/hub/admin/users",
+            ]
+        );
+        assert!(repo::list(&conn, &kim, None, 10).unwrap().is_empty());
     }
 
     #[test]

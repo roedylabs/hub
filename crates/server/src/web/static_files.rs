@@ -367,7 +367,10 @@ mod tests {
         assert_eq!(target("/"), file(INDEX, false));
         assert_eq!(target("/index.html"), file(INDEX, false));
         assert_eq!(target("/login"), file("login", true));
-        assert_eq!(target("/admin/users/01J"), file("admin/users/01J", true));
+        assert_eq!(
+            target("/hub/admin/users/01J"),
+            file("hub/admin/users/01J", true)
+        );
         assert_eq!(
             target("/hub/account/profile"),
             file("hub/account/profile", true)
