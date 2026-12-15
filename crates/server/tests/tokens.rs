@@ -16,7 +16,7 @@ use axum::{
     http::{Method, Request, StatusCode, header},
     routing::get,
 };
-use common::{CLIENT, Env, PASSWORD, Reply, capture_logs, code, env, wrong_code};
+use common::{CLIENT, Captured, Env, PASSWORD, Reply, capture_logs, code, env, wrong_code};
 use fake_stalwart::{MAIL_PASSWORD, MAIL_USER, MailState, Server};
 use http_body_util::BodyExt as _;
 use roedy_hub_server::{
@@ -190,6 +190,25 @@ async fn mail(fake: &Server, to: &str) -> Value {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("no mail to {to}: {:?}", fake.mail().submitted);
+}
+
+/// Everything logged once the hub has sent the mail about a new token through
+/// `fake`: it logs that only after the server's answer, so later than [`mail`]
+/// finds the mail there. The address tells this hub from those of other tests.
+async fn logs_after_mail(logs: &Captured, fake: &Server) -> String {
+    for _ in 0..300 {
+        let text = logs.text();
+        let sent = text.lines().any(|line| {
+            ["system mail sent", "security_token", &fake.url]
+                .iter()
+                .all(|part| line.contains(part))
+        });
+        if sent {
+            return text;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the hub did not log that it sent the mail");
 }
 
 /// Gives background tasks time; then nothing more must have been sent.
@@ -837,8 +856,7 @@ async fn a_new_token_is_reported_without_the_token() {
     .await;
     assert!(audit.contains("Home Assistant"), "{audit}");
     let own_log = t.env.as_user(&t.user, Method::GET, "/auth/log", None).await;
-    let logs = logs.text();
-    assert!(logs.contains("system mail sent"), "logging captured");
+    let logs = logs_after_mail(&logs, &fake).await;
     for (what, text) in [
         ("the mail", &sent.to_string()),
         ("the bell", &bell),
