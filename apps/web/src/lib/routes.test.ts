@@ -7,11 +7,23 @@ describe('routes', () => {
       expect(isGuestPath(path), path).toBe(true);
       expect(needsUser(path), path).toBe(false);
     }
-    for (const path of ['/', '/settings', '/settings/security', '/admin', '/admin/users']) {
+    for (const path of ['/', '/hub/account', '/hub/account/security', '/admin', '/admin/users']) {
       expect(needsUser(path), path).toBe(true);
     }
     // Other paths belong to the apps (or are the router's 404).
-    for (const path of ['/mail/', '/settingsx', '/administrator', '/invite']) expect(needsUser(path), path).toBe(false);
+    for (const path of ['/mail/', '/hub', '/hub/accounts', '/administrator', '/invite']) {
+      expect(needsUser(path), path).toBe(false);
+    }
+  });
+
+  it('has no page and no redirect at `/settings`: the router’s 404, signed in or not', () => {
+    for (const path of ['/settings', '/settings/profile']) {
+      expect(needsUser(path), path).toBe(false);
+      expect(isGuestPath(path), path).toBe(false);
+      for (const authed of [true, false]) {
+        expect(redirectFor(path, { setupRequired: false, authed }), path).toBeNull();
+      }
+    }
   });
 
   it('redirects to the setup, the sign-in and on', () => {
@@ -20,9 +32,9 @@ describe('routes', () => {
     expect(redirectFor('/login', { setupRequired: true, authed: false })).toEqual({ to: 'setup' });
     expect(redirectFor('/setup', { setupRequired: true, authed: false })).toBeNull();
     expect(redirectFor('/', guest)).toEqual({ to: 'login', next: '/' });
-    expect(redirectFor('/settings', { ...guest, here: '/settings?x=1' })).toEqual({
+    expect(redirectFor('/hub/account', { ...guest, here: '/hub/account?x=1' })).toEqual({
       to: 'login',
-      next: '/settings?x=1',
+      next: '/hub/account?x=1',
     });
     expect(redirectFor('/setup', guest)).toEqual({ to: 'login', next: '/' });
     expect(redirectFor('/login', guest)).toBeNull();
@@ -44,13 +56,13 @@ describe('routes', () => {
   });
 
   it('names the account and administration pages and the start of their areas (WCAG 2.4.2)', () => {
-    expect(pageTitle({ path: '/settings/profile', appName: 'Roedy Hub' })).toBe('Profile · Account · Roedy Hub');
+    expect(pageTitle({ path: '/hub/account/profile', appName: 'Roedy Hub' })).toBe('Profile · Account · Roedy Hub');
     expect(pageTitle({ path: '/admin/audit-log', appName: 'Roedy Hub' })).toBe(
       'Audit log · Administration · Roedy Hub',
     );
     // A sub-page takes the page it belongs to.
     expect(pageTitle({ path: '/admin/apps/mail', appName: 'Roedy Hub' })).toBe('Apps · Administration · Roedy Hub');
-    expect(pageTitle({ path: '/settings', appName: 'Roedy Hub' })).toBe('Account · Roedy Hub');
+    expect(pageTitle({ path: '/hub/account', appName: 'Roedy Hub' })).toBe('Account · Roedy Hub');
     expect(pageTitle({ path: '/admin', appName: 'Roedy Hub' })).toBe('Administration · Roedy Hub');
     expect(pageTitle({ path: '/admin/users', appName: 'Roedy Hub', error: '403' })).toBe('Access denied – Roedy Hub');
   });

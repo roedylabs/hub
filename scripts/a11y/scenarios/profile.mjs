@@ -40,7 +40,7 @@ export default ({ mock, button, USER }) => {
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     'base64',
   );
-  const path = '/settings/profile';
+  const path = '/hub/account/profile';
   const api = (me = ME, routes = {}) =>
     mock({
       signedIn: true,

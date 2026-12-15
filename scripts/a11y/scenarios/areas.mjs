@@ -23,7 +23,7 @@ export default ({ mock, SESSION }) => {
     { id: 'area guest', path: '/login', accent: 'apricot', opts: mock() },
     {
       id: 'area account',
-      path: '/settings/general',
+      path: '/hub/account/general',
       accent: 'orchid',
       opts: signedIn(),
       prepare: (page) => page.getByRole('switch').first().waitFor(),
@@ -51,7 +51,7 @@ export default ({ mock, SESSION }) => {
       prepare: (page) => page.getByRole('switch', { name: 'Show banner' }).waitFor(),
     },
     // In place of an area's page: the hub's apricot.
-    { id: 'area error not found', path: '/settings/does-not-exist', accent: 'apricot', opts: signedIn() },
+    { id: 'area error not found', path: '/hub/account/does-not-exist', accent: 'apricot', opts: signedIn() },
     {
       id: 'area error access denied',
       path: '/admin/users',

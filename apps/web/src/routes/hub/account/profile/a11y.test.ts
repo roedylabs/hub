@@ -43,7 +43,7 @@ type Case = [name: string, show: () => Promise<View>];
 
 function open(me: ProfileMe | null, api: ApiRoutes = {}): View {
   return renderSignedIn(Page, {
-    path: '/settings/profile',
+    path: '/hub/account/profile',
     api: {
       'GET auth/me': [me ? { body: me } : { status: 500, body: {} }],
       'GET auth/totp/devices': [{ body: { devices: APPS, recovery: { unused: 2 } } }],

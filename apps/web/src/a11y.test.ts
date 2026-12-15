@@ -411,7 +411,7 @@ const appsMenu = () => {
 };
 
 const SHELL: Case[] = [
-  ['shell: page (desktop)', () => shell('/settings/profile')],
+  ['shell: page (desktop)', () => shell('/hub/account/profile')],
   [
     'shell: administration with updates (desktop)',
     () => shell('/admin/users', { routes: UPDATES, sees: 'nav .badge' }),
@@ -462,7 +462,7 @@ const SHELL: Case[] = [
   [
     'shell: apps menu open with the hub’s entries (desktop)',
     () =>
-      shell('/settings/profile', {
+      shell('/hub/account/profile', {
         then: appsMenu,
         sees: '[role="menu"] [aria-current="page"] [data-app="account"]',
       }),
@@ -477,7 +477,7 @@ const SHELL: Case[] = [
   ],
   [
     'shell: apps menu open for a user, without Admin (desktop)',
-    () => shell('/settings/profile', { role: 'user', then: appsMenu, sees: '[role="menu"] .sep' }),
+    () => shell('/hub/account/profile', { role: 'user', then: appsMenu, sees: '[role="menu"] .sep' }),
   ],
   [
     'shell: home page with "Roedy Hub" and the apps menu, Hub tilted (desktop)',
@@ -494,12 +494,16 @@ const SHELL: Case[] = [
     'shell: list of the area (mobile)',
     () => shell('/admin', { phone: true, routes: UPDATES, sees: 'main .index .badge' }),
   ],
-  ['shell: list of settings (mobile)', () => shell('/settings', { phone: true, sees: 'main .index .acct' })],
-  ['shell: page (mobile)', () => shell('/settings/security', { phone: true, sees: 'header.bar .back' })],
+  ['shell: list of settings (mobile)', () => shell('/hub/account', { phone: true, sees: 'main .index .acct' })],
+  ['shell: page (mobile)', () => shell('/hub/account/security', { phone: true, sees: 'header.bar .back' })],
   [
     'shell: account menu sheet (mobile)',
     () =>
-      shell('/settings/profile', { phone: true, then: () => (ui.menu = 'account'), sees: '[role="dialog"] .manage' }),
+      shell('/hub/account/profile', {
+        phone: true,
+        then: () => (ui.menu = 'account'),
+        sees: '[role="dialog"] .manage',
+      }),
   ],
   [
     'shell: confirmation (mobile)',
@@ -517,7 +521,7 @@ const SHELL: Case[] = [
           accountOpen: false,
           userName: 'Alex Example',
           initials: 'AE',
-          accountHref: '/settings/profile',
+          accountHref: '/hub/account/profile',
           adminHref: '/admin/users',
         }) as RenderResult<never>,
       );

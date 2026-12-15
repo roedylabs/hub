@@ -482,7 +482,7 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await expect.poll(() => unread(hubBell)).toBe(before);
 
   // Account › Notifications lists the example's topic.
-  await hub.goto('/settings/notifications');
+  await hub.goto('/hub/account/notifications');
   await state(hub, 'Notifications', 'notification settings');
   await expect(hub.getByRole('heading', { level: 2, name: 'Example' })).toBeVisible();
   await expect(hub.getByRole('checkbox', { name: 'Bell: Greetings' })).toBeChecked();
@@ -719,7 +719,7 @@ test('multi-factor required of everyone: an account without an app sets one up a
   await state(page, 'Hello, Sam', 'home page after the required setup');
 
   // Account › Security says so, and the only app can't be removed.
-  await page.goto('/settings/security');
+  await page.goto('/hub/account/security');
   await expect(page.getByText('Required by your administrator')).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'The last app can’t be removed: multi-factor is required' }),
@@ -862,7 +862,7 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   const memberNotices = memberPage.getByRole('region', { name: 'Notices' });
   await expect(memberNotices).toContainText('New: Calendar');
   await expect(memberNotices.getByRole('listitem')).toHaveCount(1);
-  await memberPage.goto('/settings/profile');
+  await memberPage.goto('/hub/account/profile');
   await state(memberPage, 'Down for maintenance', 'maintenance page of the hub');
   await expect(memberPage.getByText('New disks for the server.')).toBeVisible();
   await expect(memberNotices).toContainText('New: Calendar');
@@ -896,9 +896,12 @@ for (const look of LOOKS) {
       ['/admin/apps/example', 'Example'],
       ['/admin/users', 'Users'],
       ['/admin/security', 'Security'],
-      ['/settings/appearance', 'Appearance'],
-      ['/settings/language', 'Language & region'],
-      ['/settings/general', 'General'],
+      ['/hub/account/appearance', 'Appearance'],
+      ['/hub/account/language', 'Language & region'],
+      ['/hub/account/general', 'General'],
+      // Account lives under /hub/account only.
+      ['/settings', 'Page not found'],
+      ['/settings/profile', 'Page not found'],
       ['/example/', 'Example'],
     ] as const) {
       await page.goto(path);
@@ -970,7 +973,7 @@ test('adding a passkey in Account › Security with a virtual authenticator', as
   const page = await newPage(context);
   const device = await authenticator(context, page);
 
-  await page.goto('/settings/security');
+  await page.goto('/hub/account/security');
   await state(page, 'Security', 'security without passkeys');
   await page.getByRole('link', { name: 'Add passkey' }).click();
   await focused(page.locator('#st-f-pkname'));
@@ -1008,10 +1011,10 @@ test('signing in with the passkey: autofill, a fresh sign-in and the button', as
   // A fresh sign-in (reauth=1) of the same account confirms it with the passkey and keeps the session.
   const cookie = async () => (await context.cookies()).find((c) => c.name === '__Host-roedy_hub_session')?.value;
   const session = await cookie();
-  await page.goto('/login?reauth=1&next=%2Fsettings%2Fsecurity');
+  await page.goto('/login?reauth=1&next=%2Fhub%2Faccount%2Fsecurity');
   await state(page, 'Enter your password', 'fresh sign-in with a passkey');
   await page.getByRole('button', { name: 'Use a passkey instead' }).click();
-  await expect(page).toHaveURL(`${env.url}/settings/security`);
+  await expect(page).toHaveURL(`${env.url}/hub/account/security`);
   await state(page, 'Security', 'security after a fresh sign-in');
   expect(await cookie()).toBe(session);
   await expect(page.getByText('Work laptop', { exact: true })).toBeVisible();
@@ -1037,7 +1040,7 @@ test('removing the passkey in Account › Security; it no longer signs in', asyn
   const app = need(admin.app, 'authenticator app');
   const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
   const page = await newPage(context);
-  await page.goto('/settings/security');
+  await page.goto('/hub/account/security');
   await state(page, 'Security', 'security with a used passkey');
   await button(page, 'Remove passkey “Work laptop”').click();
   await focused(page.locator('#st-f-pkrmpw'));

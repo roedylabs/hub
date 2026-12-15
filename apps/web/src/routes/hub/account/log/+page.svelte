@@ -164,7 +164,7 @@
   function toPassword(event: MouseEvent) {
     event.preventDefault();
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the resolved security page with `?change=password`
-    void goto(resolve('/settings/security') + '?change=password');
+    void goto(resolve('/hub/account/security') + '?change=password');
   }
 
   const slots = $derived.by((): SettingsCardSlot[] => {
@@ -379,7 +379,7 @@
       label={m.log_help_pw()}
       desc={m.log_help_pw_desc()}
       tile={{ icon: 'ti-key' }}
-      nav={{ href: resolve('/settings/security') + '?change=password', label: m.log_help_pw(), onclick: toPassword }}
+      nav={{ href: resolve('/hub/account/security') + '?change=password', label: m.log_help_pw(), onclick: toPassword }}
       {isMobile}
     />
     <SettingsRow

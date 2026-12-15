@@ -52,7 +52,7 @@ import { forgetAccount } from '#lib/state/account.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 /** Address of the page (`next` of a fresh sign-in). */
-export const PROFILE_PATH = '/settings/profile';
+export const PROFILE_PATH = '/hub/account/profile';
 
 /** Pending change of the address (`api::email::open_json`). */
 export interface EmailChange {

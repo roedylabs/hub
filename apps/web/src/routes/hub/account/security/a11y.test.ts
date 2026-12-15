@@ -300,7 +300,7 @@ describe('Security page accessibility', () => {
           const mfa = state.mfa ?? MFA;
           const view = renderSignedIn(Page, {
             role: 'user',
-            path: '/settings/security',
+            path: '/hub/account/security',
             api: {
               'GET auth/totp/devices': [{ body: mfa }],
               'GET auth/sessions': [

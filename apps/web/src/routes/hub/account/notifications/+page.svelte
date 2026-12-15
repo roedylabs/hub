@@ -37,9 +37,9 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
-  import { when } from '../../../frame/bell.ts';
-  import { subscribe } from '../../../frame/live.ts';
-  import { BELL_MESSAGES } from '../../../frame/messages.ts';
+  import { when } from '../../../../frame/bell.ts';
+  import { subscribe } from '../../../../frame/live.ts';
+  import { BELL_MESSAGES } from '../../../../frame/messages.ts';
   import {
     NotificationSettings,
     type Channel,
@@ -165,7 +165,7 @@
   /** "Change address": the profile with its email form open. */
   function toAddress() {
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the resolved profile with `?change=email`
-    void goto(`${resolve('/settings/profile')}?change=email`);
+    void goto(`${resolve('/hub/account/profile')}?change=email`);
   }
 
   function resume() {

@@ -266,7 +266,7 @@ describe('Settings › Notifications', () => {
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Test email sent to alex@example.com'));
     expect(view.getByText('Sent just now. Not there? Check your spam folder.')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Change address' }));
-    expect(goto).toHaveBeenCalledWith('/settings/profile?change=email');
+    expect(goto).toHaveBeenCalledWith('/hub/account/profile?change=email');
   });
 
   it('lists the newest notices at the bell with the unread count', async () => {

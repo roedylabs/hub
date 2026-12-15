@@ -102,7 +102,7 @@ describe('Confirm email address page', () => {
     expect(view.getByText(/^The link is older than 24 hours/)).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Back to sign-in' })).toHaveAttribute('href', '/login');
     await fireEvent.click(view.getByRole('button', { name: 'Open profile' }));
-    expect(nav.goto).toHaveBeenCalledWith('/settings/profile');
+    expect(nav.goto).toHaveBeenCalledWith('/hub/account/profile');
   });
 
   it('names an address taken by another account, and one already confirmed', async () => {

@@ -54,7 +54,7 @@ afterEach(() => {
   resetSignedIn();
 });
 
-function renderPage(routes: ApiRoutes = {}, mfa = MFA, path = '/settings/security') {
+function renderPage(routes: ApiRoutes = {}, mfa = MFA, path = '/hub/account/security') {
   const twice = <T>(body: T) => [{ body }, { body }];
   return renderSignedIn(Page, {
     role: 'user',
@@ -96,7 +96,7 @@ describe('Security page', () => {
     expect(view.getByRole('status').closest('section')?.querySelector('.acts')).toBeNull();
     expect(view.getByText('This device').closest('.row')?.querySelector('.ctl')).toBeNull();
     expect(view.getByRole('button', { name: 'Sign out Safari on iPhone' })).toBeInTheDocument();
-    expect(view.getByRole('link', { name: 'Show all' })).toHaveAttribute('href', '/settings/log?cat=in,sec');
+    expect(view.getByRole('link', { name: 'Show all' })).toHaveAttribute('href', '/hub/account/log?cat=in,sec');
   });
 
   it('draws the recovery codes as ten slots, red while they run low, and none without codes', async () => {
@@ -168,7 +168,7 @@ describe('Security page', () => {
   });
 
   it('opens the password form from `?change=password`', async () => {
-    const view = renderPage({}, MFA, '/settings/security?change=password');
+    const view = renderPage({}, MFA, '/hub/account/security?change=password');
     expect(await view.findByLabelText('New password')).toBeInTheDocument();
   });
 
@@ -180,7 +180,7 @@ describe('Security page', () => {
     await input(view, 'Confirm new password', 'New-Password1');
     await input(view, 'Current password', 'Old-Password1');
     await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
-    await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fsettings%2Fsecurity'));
+    await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fhub%2Faccount%2Fsecurity'));
   });
 
   it('adds the first app from the banner: QR code, key and then the codes', async () => {

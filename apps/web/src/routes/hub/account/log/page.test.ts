@@ -63,7 +63,7 @@ afterEach(() => {
   resetSignedIn();
 });
 
-function renderPage(routes: ApiRoutes = {}, path = '/settings/log') {
+function renderPage(routes: ApiRoutes = {}, path = '/hub/account/log') {
   return renderSignedIn(Page, {
     role: 'user',
     path,
@@ -158,7 +158,7 @@ describe('Settings › Log', () => {
   });
 
   it('opens filtered to the categories of the address and follows a new address', async () => {
-    const view = renderPage({}, '/settings/log?cat=in,sec');
+    const view = renderPage({}, '/hub/account/log?cat=in,sec');
     await loaded(view);
     expect(chip(view, 'Sign-ins, 2 entries')).toBeChecked();
     expect(chip(view, 'Security, 2 entries')).toBeChecked();
@@ -170,7 +170,7 @@ describe('Settings › Log', () => {
       'An administrator gave you the Administrator role',
     ]);
 
-    page.url = new URL('http://localhost/settings/log?cat=prof');
+    page.url = new URL('http://localhost/hub/account/log?cat=prof');
     await vi.waitFor(() => expect(titles(view)).toEqual(['Profile picture changed']));
     expect(chip(view, 'Sign-ins, 2 entries')).not.toBeChecked();
   });
@@ -257,9 +257,9 @@ describe('Settings › Log', () => {
     await loaded(view);
     const help = view.getByRole('region', { name: 'Something unfamiliar?' });
     const password = within(help).getByRole('link', { name: 'Change password' });
-    expect(password).toHaveAttribute('href', '/settings/security?change=password');
+    expect(password).toHaveAttribute('href', '/hub/account/security?change=password');
     await fireEvent.click(password);
-    expect(goto).toHaveBeenCalledWith('/settings/security?change=password');
+    expect(goto).toHaveBeenCalledWith('/hub/account/security?change=password');
 
     expect(await within(help).findByText('2 other devices are signed in')).toBeInTheDocument();
     await fireEvent.click(within(help).getByRole('button', { name: 'Sign out all others' }));

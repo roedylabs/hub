@@ -135,7 +135,7 @@ export function securityDate(t: number, timeZone?: string, lang: string = prefs.
 export interface SecurityHooks {
   /**
    * The server asks for a fresh sign-in (`reauth_required`): the page sends the user to
-   * `/login?reauth=1&next=/settings/security`.
+   * `/login?reauth=1&next=/hub/account/security`.
    */
   reauth?: () => void;
   /** Moves the focus to the element with this ID once it shows (the passkeys' "Create passkey"). */

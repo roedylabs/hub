@@ -18,7 +18,7 @@ export const SETUP_PATH = '/setup';
 const GUEST_PREFIXES = ['/setup', '/login', '/invite/', '/confirm-email'];
 
 /** Pages that need a signed-in user (the sign-in comes first, with `next`). */
-const USER_PREFIXES = ['/settings', '/admin'];
+const USER_PREFIXES = ['/hub/account', '/admin'];
 
 function matches(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);

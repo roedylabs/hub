@@ -8,7 +8,7 @@
   went wrong" with "Try again", without an answer the offline page, which
   loads it again by itself and opens the page asked for once the hub answers.
 
-  Account (`/settings/…`) and administration (`/admin/…`) share the settings'
+  Account (`/hub/account/…`) and administration (`/admin/…`) share the settings'
   frame (canvas "Account" and "Administration"): on the desktop
   the header, the area's sidebar and the panel with the page. ≡ in the header
   or "[" (`ui.toggleSidebar`) folds the sidebar into the rail of its tiles and
@@ -18,20 +18,20 @@
   wherever the focus is. The shortcuts ("/", "[") only with the
   settings' keyboard shortcuts on (`ui.shortcuts`). On the phone a
   bar with Back, the title and the page's main action (`ui.pageAction`) over
-  the area's list (on `/settings` and `/admin`) or the page. A sub-page
+  the area's list (on `/hub/account` and `/admin`) or the page. A sub-page
   (`/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
   leads there. A page that is not rebuilt on the frame's cards yet keeps its
   old column inside it (`isLegacy`, `#lib/settings-nav.ts`). The home page
   gets the shell's header (the hub's logo and "Roedy Hub", bell, apps menu,
   account menu; on mobile brand, bell and avatar) above the page, without
   sidebar and panel. Account
-  (`/settings`) and Administration (`/admin`) are entries of the hub (decided
+  (`/hub/account`) and Administration (`/admin`) are entries of the hub (decided
   on 2026-12-09): their header starts, after ≡, with their plate and name
   ("Roedy Account", "Roedy Admin") in place of the brand, and no page of the
   hub has a gear – it opens the settings of the app that is open, and the hub
   has none of its own. "Manage account", the apps menu and Account's plate
   lead to Profile, Account's first page (it has no overview). On the
-  desktop `/settings` and `/admin` lead on to their first page. A user who is
+  desktop `/hub/account` and `/admin` lead on to their first page. A user who is
   no administrator sees "Access denied" in place of an administration page,
   without the sidebar, under the brand. Exactly one `main` per route: the
   shell's, otherwise the page's own (`#lib/landmark.ts`).
@@ -329,7 +329,7 @@
 
   // ---- Account and administration: the settings' frame (canvas "Account" and "Administration") ----
 
-  /** Area of the address (`/settings/…`, `/admin/…`); `null` for the other pages and the guest pages. */
+  /** Area of the address (`/hub/account/…`, `/admin/…`); `null` for the other pages and the guest pages. */
   const section = $derived(sectionOf(path));
   /** The frame: a signed-in account on a page of the area, no error page of the router or the gateway. */
   const shell = $derived(
@@ -351,7 +351,7 @@
   $effect(() => {
     if (inAdmin) untrack(() => void refreshUpdatesBadge());
   });
-  /** Mobile: the area's list on its start (`/settings`, `/admin`) instead of a page. */
+  /** Mobile: the area's list on its start (`/hub/account`, `/admin`) instead of a page. */
   const panelList = $derived(shell && !forbidden && ui.isMobile && isSectionHome(path));
   /** The home page of a signed-in account: the shell's header above the page. */
   const home = $derived(
@@ -418,7 +418,7 @@
         : m.settings_back_list(),
   );
 
-  /** The settings themselves (`/settings/…`): what is set and what needs a look, for the sidebar and the list. */
+  /** The settings themselves (`/hub/account/…`): what is set and what needs a look, for the sidebar and the list. */
   const settingsArea = $derived(shell && section === 'account');
   /**
    * A page not rebuilt on the frame's cards yet: its content keeps its 780 px column (on the phone its card)
@@ -487,8 +487,8 @@
       subs: section === 'admin' ? undefined : subs,
       hints: section === 'admin' ? undefined : hints,
       badges: section === 'admin' ? { updates: navBadge(updatesBadge.count) } : undefined,
-      href: (route) => resolve(route as '/settings/profile'),
-      open: (route) => go(resolve(route as '/settings/profile')),
+      href: (route) => resolve(route as '/hub/account/profile'),
+      open: (route) => go(resolve(route as '/hub/account/profile')),
     }),
   );
   /** The area's name: the sidebar's for screen readers, the list's heading and its bar. */
@@ -851,10 +851,10 @@
                   photo: session.avatar.photo,
                   bg: avatar.bg,
                   fg: avatar.fg,
-                  href: resolve('/settings/profile'),
+                  href: resolve('/hub/account/profile'),
                   onclick: (event: MouseEvent) => {
                     event.preventDefault();
-                    go(resolve('/settings/profile'));
+                    go(resolve('/hub/account/profile'));
                   },
                 }
               : null}

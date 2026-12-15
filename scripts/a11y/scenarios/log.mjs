@@ -55,11 +55,11 @@ export default ({ mock }) => {
   const ok = { body: { days: 90, more: false, entries: ENTRIES } };
   const loaded = (page) => page.getByText('Sign-in blocked').first().waitFor();
   return [
-    { id: 'log', path: '/settings/log', opts: api(ok), prepare: loaded },
-    { id: 'log sign-ins and security', path: '/settings/log?cat=in,sec', opts: api(ok), prepare: loaded },
+    { id: 'log', path: '/hub/account/log', opts: api(ok), prepare: loaded },
+    { id: 'log sign-ins and security', path: '/hub/account/log?cat=in,sec', opts: api(ok), prepare: loaded },
     {
       id: 'log only unusual',
-      path: '/settings/log',
+      path: '/hub/account/log',
       opts: api(ok),
       prepare: async (page) => {
         await loaded(page);
@@ -71,7 +71,7 @@ export default ({ mock }) => {
     },
     {
       id: 'log nothing found',
-      path: '/settings/log',
+      path: '/hub/account/log',
       opts: api(ok),
       prepare: async (page) => {
         await loaded(page);
@@ -81,13 +81,13 @@ export default ({ mock }) => {
     },
     {
       id: 'log more than 1000',
-      path: '/settings/log',
+      path: '/hub/account/log',
       opts: api({ body: { days: 90, more: true, entries: ENTRIES } }),
       prepare: loaded,
     },
     {
       id: 'log load error',
-      path: '/settings/log',
+      path: '/hub/account/log',
       opts: api({ status: 500, body: { error: 'internal' } }),
       prepare: (page) => page.getByText('Couldn’t load your log').first().waitFor(),
     },

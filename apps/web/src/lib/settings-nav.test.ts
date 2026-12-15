@@ -16,18 +16,18 @@ describe('settings navigation', () => {
       [
         'Personal',
         [
-          ['Profile', '/settings/profile', 'ti-user'],
-          ['Security', '/settings/security', 'ti-lock'],
-          ['Notifications', '/settings/notifications', 'ti-bell'],
-          ['Log', '/settings/log', 'ti-list-search'],
+          ['Profile', '/hub/account/profile', 'ti-user'],
+          ['Security', '/hub/account/security', 'ti-lock'],
+          ['Notifications', '/hub/account/notifications', 'ti-bell'],
+          ['Log', '/hub/account/log', 'ti-list-search'],
         ],
       ],
       [
         'Display & language',
         [
-          ['Appearance', '/settings/appearance', 'ti-palette'],
-          ['Language & region', '/settings/language', 'ti-language'],
-          ['General', '/settings/general', 'ti-adjustments-horizontal'],
+          ['Appearance', '/hub/account/appearance', 'ti-palette'],
+          ['Language & region', '/hub/account/language', 'ti-language'],
+          ['General', '/hub/account/general', 'ti-adjustments-horizontal'],
         ],
       ],
     ]);
@@ -55,28 +55,38 @@ describe('settings navigation', () => {
   });
 
   it('finds the area and the page of an address, also of subpages', () => {
-    expect(sectionOf('/settings')).toBe('account');
-    expect(sectionOf('/settings/security')).toBe('account');
+    expect(sectionOf('/hub/account')).toBe('account');
+    expect(sectionOf('/hub/account/security')).toBe('account');
     expect(sectionOf('/admin')).toBe('admin');
     expect(sectionOf('/admin/audit-log')).toBe('admin');
     // The guest page "Confirm email" has no shell.
     expect(sectionOf('/confirm-email')).toBeNull();
     expect(sectionOf('/')).toBeNull();
-    expect(sectionOf('/accounts')).toBeNull();
+    // Only the areas' own addresses: not the hub's segment alone, nor what merely starts alike.
+    expect(sectionOf('/hub')).toBeNull();
+    expect(sectionOf('/hub/accounts')).toBeNull();
     expect(sectionOf('/administration')).toBeNull();
-    expect(pageOf('/settings/profile')).toMatchObject({ id: 'profile', label: 'Profile' });
+    expect(pageOf('/hub/account/profile')).toMatchObject({ id: 'profile', label: 'Profile' });
     expect(pageOf('/admin/users/01J')?.id).toBe('users');
-    expect(pageOf('/settings')).toBeNull();
+    expect(pageOf('/hub/account')).toBeNull();
     expect(pageOf('/confirm-email')).toBeNull();
     expect(pageOf('/login')).toBeNull();
   });
 
+  it('knows Account under `/hub/account` only: `/settings` belongs to no area', () => {
+    for (const path of ['/settings', '/settings/', '/settings/profile']) {
+      expect(sectionOf(path), path).toBeNull();
+      expect(pageOf(path), path).toBeNull();
+      expect(isSectionHome(path), path).toBe(false);
+    }
+  });
+
   it('knows the start of each area and its first page', () => {
-    expect(isSectionHome('/settings')).toBe(true);
+    expect(isSectionHome('/hub/account')).toBe(true);
     expect(isSectionHome('/admin/')).toBe(true);
-    expect(isSectionHome('/settings/profile')).toBe(false);
+    expect(isSectionHome('/hub/account/profile')).toBe(false);
     expect(isSectionHome('/')).toBe(false);
-    expect(FIRST_PAGE).toEqual({ account: '/settings/profile', admin: '/admin/users' });
+    expect(FIRST_PAGE).toEqual({ account: '/hub/account/profile', admin: '/admin/users' });
     expect(sectionName('account')).toBe('Account');
     expect(sectionName('admin')).toBe('Administration');
   });
@@ -97,7 +107,7 @@ describe('settings navigation', () => {
     expect(parentOf('/admin/apps')).toBeNull();
     expect(parentOf('/admin/apps/')).toBeNull();
     expect(parentOf('/admin')).toBeNull();
-    expect(parentOf('/settings/profile')).toBeNull();
+    expect(parentOf('/hub/account/profile')).toBeNull();
     expect(parentOf('/')).toBeNull();
   });
 
@@ -110,8 +120,8 @@ describe('settings navigation', () => {
     // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users, a person's page and Security.
     expect(flagged('account')).toEqual(['appearance', 'language', 'general']);
     expect(flagged('admin')).toEqual(['apps', 'email', 'maintenance', 'updates', 'banner', 'audit-log']);
-    expect(isLegacy('/settings/profile')).toBe(false);
-    expect(isLegacy('/settings/general')).toBe(true);
+    expect(isLegacy('/hub/account/profile')).toBe(false);
+    expect(isLegacy('/hub/account/general')).toBe(true);
     expect(isLegacy('/admin/users')).toBe(false);
     // A sub-page has its own flag: an app's page is flagged, a person's page is built on the cards.
     expect(isLegacy('/admin/apps/mail')).toBe(true);

@@ -40,7 +40,7 @@ describe('signed-in test helpers', () => {
 
   it('resets session, address and window', () => {
     signIn();
-    page.url = new URL('http://localhost/settings');
+    page.url = new URL('http://localhost/hub/account');
     setPhone(true);
     resetSignedIn();
     expect(session.user).toBeNull();
