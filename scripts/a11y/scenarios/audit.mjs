@@ -61,13 +61,13 @@ export default ({ mock }) => {
   return [
     {
       id: 'audit',
-      path: '/admin/audit-log',
+      path: '/hub/admin/audit-log',
       opts: mock({ signedIn: true, routes: full }),
       prepare: (page) => page.getByText('Jordan Hale').first().waitFor(),
     },
     {
       id: 'audit search',
-      path: '/admin/audit-log',
+      path: '/hub/admin/audit-log',
       opts: mock({ signedIn: true, routes: full }),
       prepare: async (page) => {
         await page.getByText('Jordan Hale').first().waitFor();
@@ -77,7 +77,7 @@ export default ({ mock }) => {
     },
     {
       id: 'audit empty',
-      path: '/admin/audit-log',
+      path: '/hub/admin/audit-log',
       opts: mock({
         signedIn: true,
         routes: list({
@@ -90,7 +90,7 @@ export default ({ mock }) => {
     },
     {
       id: 'audit failed',
-      path: '/admin/audit-log',
+      path: '/hub/admin/audit-log',
       opts: mock({
         signedIn: true,
         routes: {
@@ -102,7 +102,7 @@ export default ({ mock }) => {
     },
     {
       id: 'audit german',
-      path: '/admin/audit-log',
+      path: '/hub/admin/audit-log',
       opts: mock({
         signedIn: true,
         routes: {

@@ -41,7 +41,7 @@ export default ({ mock }) => {
   ]);
   const OFF = view([HUB, item('mail', 'Mail')], { enabled: false, next_at: null });
   const routes = (body) => mock({ signedIn: true, routes: { 'GET admin/updates': { body } } });
-  const path = '/admin/updates';
+  const path = '/hub/admin/updates';
   const ready = (page) => page.getByRole('heading', { level: 2, name: 'Versions' }).waitFor();
   return [
     { id: 'updates current', path, opts: routes(CURRENT), prepare: ready },

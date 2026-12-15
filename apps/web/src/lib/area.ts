@@ -1,7 +1,7 @@
 /**
  * The accent of a page: the fixed colour of the area it belongs to
  * (`APP_COLORS` of `@roedy/tokens`), the same for everyone. Account
- * (`/hub/account/…`) is orchid and Administration (`/admin/…`) lavender;
+ * (`/hub/account/…`) is orchid and Administration (`/hub/admin/…`) lavender;
  * everything else – the hub's home, the guest pages (sign-in, setup,
  * invitation, password reset) and the error pages – is the hub's apricot.
  * Nobody chooses an accent, and no stored setting changes it.

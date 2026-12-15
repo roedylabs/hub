@@ -93,14 +93,23 @@ describe('`next` of the sign-in (docs/app-contract.md › Not signed in)', () =>
       '/login',
       '/hub/account/security',
       '/confirm-email?token=x',
-      '/admin',
+      '/hub/admin',
       '/setup',
       '/invite/abc',
       '/?x=1',
     ]) {
       expect(isHubPath(path), path).toBe(true);
     }
-    for (const path of ['/mail/', '/mail', '/contacts/x', '/hubx', '/settings/profile', '/login-help']) {
+    for (const path of [
+      '/mail/',
+      '/mail',
+      '/contacts/x',
+      '/hubx',
+      '/settings/profile',
+      '/admin',
+      '/admin/users',
+      '/login-help',
+    ]) {
       expect(isHubPath(path), path).toBe(false);
     }
   });

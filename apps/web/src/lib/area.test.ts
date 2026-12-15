@@ -13,17 +13,21 @@ describe('areaAccent', () => {
     ['/hub/account', 'orchid'],
     ['/hub/account/appearance', 'orchid'],
     ['/hub/account/security/passkeys', 'orchid'],
-    ['/admin', 'lavender'],
-    ['/admin/users/01J', 'lavender'],
+    ['/hub/admin', 'lavender'],
+    ['/hub/admin/users/01J', 'lavender'],
     // Only the area's own addresses, not what merely starts alike.
+    ['/hub', 'apricot'],
     ['/hub/accounts', 'apricot'],
+    ['/hub/administrator', 'apricot'],
     ['/settings/profile', 'apricot'],
-    ['/administration', 'apricot'],
+    ['/admin', 'apricot'],
+    ['/admin/users', 'apricot'],
   ] as const)('gives %s the colour %s', (path, accent) => {
     expect(areaAccent(path)).toBe(accent);
   });
 
   it('gives an error page the hub’s colour, whatever the address', () => {
-    for (const path of ['/', '/hub/account/profile', '/admin/users']) expect(areaAccent(path, true)).toBe('apricot');
+    for (const path of ['/', '/hub/account/profile', '/hub/admin/users'])
+      expect(areaAccent(path, true)).toBe('apricot');
   });
 });

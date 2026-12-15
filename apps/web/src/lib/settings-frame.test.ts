@@ -88,7 +88,7 @@ describe('the administration’s groups', () => {
   const args = { section: 'admin' as const, list: false, href: (route: string) => route, open: () => {} };
 
   it('come in the canvas’s two groups, "Directory" and "System", each page with what it is for', () => {
-    const groups = settingsGroups({ ...args, path: '/admin/users' });
+    const groups = settingsGroups({ ...args, path: '/hub/admin/users' });
     expect(groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
       ['Directory', ['users', 'apps']],
       ['System', ['security', 'email', 'maintenance', 'updates', 'banner', 'audit-log']],
@@ -98,7 +98,7 @@ describe('the administration’s groups', () => {
     const rows = groups.flatMap((g) => g.rows);
     expect(rows.find((r) => r.id === 'apps')).toMatchObject({
       icon: 'ti-grid-dots',
-      href: '/admin/apps',
+      href: '/hub/admin/apps',
       sub: 'Add, pair, and order apps; who gets access.',
       hint: '',
       warn: false,
@@ -107,16 +107,18 @@ describe('the administration’s groups', () => {
   });
 
   it('mark the page a sub-page belongs to', () => {
-    const rows = settingsGroups({ ...args, path: '/admin/apps/mail' }).flatMap((g) => g.rows);
+    const rows = settingsGroups({ ...args, path: '/hub/admin/apps/mail' }).flatMap((g) => g.rows);
     expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['apps']);
   });
 
   it('carry the count of updates as a badge, and none without updates', () => {
     const badge = { count: 2, label: '2 updates available' };
-    const rows = settingsGroups({ ...args, path: '/admin/users', badges: { updates: badge } }).flatMap((g) => g.rows);
+    const rows = settingsGroups({ ...args, path: '/hub/admin/users', badges: { updates: badge } }).flatMap(
+      (g) => g.rows,
+    );
     expect(rows.find((r) => r.id === 'updates')?.badge).toEqual(badge);
     expect(rows.filter((r) => r.badge).map((r) => r.id)).toEqual(['updates']);
-    const none = settingsGroups({ ...args, path: '/admin/users', badges: { updates: undefined } });
+    const none = settingsGroups({ ...args, path: '/hub/admin/users', badges: { updates: undefined } });
     expect(none.flatMap((g) => g.rows).some((r) => 'badge' in r)).toBe(false);
   });
 });

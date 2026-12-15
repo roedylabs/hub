@@ -1,0 +1,1715 @@
+<!--
+  Administration › Users (canvas "Administration", board `verwaltung-benutzer`):
+  everyone with an account and every open invitation in one list. Without
+  system email a notice above it leads to Administration › Email. The list is
+  one card named by the page's heading: the search and the status filter
+  (`SettingsFilterChips`, one status at a time, each with how many of the
+  search's hits it holds) on top,
+  on the desktop the head with "Select all" and the sortable columns Name,
+  Role and Status, then one row per person – the check box, the avatar (the
+  own account with the green dot), name and address, the role with the shield
+  for multi-factor, the status and under it when last active or what an
+  invitation needs. The row opens the person's page; on the phone the avatar
+  is the check box and role and status share a line. "Invite" is the page's
+  main action (`ui.pageAction`), not while the list failed to load. A slow
+  first load shows the list's skeleton, a failed one its card with "Try
+  again", busy until the answer.
+
+  A selection shows its bar at the bottom (`SettingsSelectionBar`): Change
+  role (a list above the bar: arrows move, Escape closes, a click elsewhere
+  too), App access, Suspend or Reactivate, Remove; Escape clears it. Invite,
+  its result (each address not sent by email with "Copy link") and the
+  selection's app access are form dialogs (`SettingsFormDialog` through
+  `ui.pageDialog`); each app's access is a menu, the last of more than two
+  opening upwards. When the connection returns (`network.onReturn`) the page
+  loads again. Flow and values in `#lib/users.svelte.ts`.
+-->
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import { resolve } from '$app/paths';
+  import {
+    Icon,
+    network,
+    radiogroup,
+    SettingsButton,
+    SettingsCard,
+    SettingsEmpty,
+    SettingsField,
+    SettingsFilterChips,
+    SettingsFormDialog,
+    SettingsPage,
+    SettingsRow,
+    SettingsSelect,
+    SettingsSelectionBar,
+    Skeleton,
+    tooltip,
+    ui,
+    type SettingsAction,
+    type SettingsCardSlot,
+    type SettingsSelectionAction,
+  } from '@roedy/ui';
+  import { m } from '#lib/paraglide/messages.js';
+  import {
+    rowsValues,
+    UsersPage,
+    usersValues,
+    type AccessMenu,
+    type RoleCard,
+    type UserRow,
+  } from '#lib/users.svelte.ts';
+
+  const p = new UsersPage();
+  /** Clock for the rows' times and the expiry of invitations, every 30 seconds. */
+  let now = $state(Date.now());
+  // The rows separately: typing in a dialog or in the search's field does not rebuild them.
+  const rows = $derived(rowsValues(p, now));
+  const v = $derived(usersValues(p));
+  const sel = $derived(v.selection);
+  const isMobile = $derived(ui.isMobile);
+  const failed = $derived(p.status === 'failed');
+
+  /** The tilt of the apps' tiles, as on the home page. */
+  const TILT = [-6, 5, -3, 6];
+
+  const action = $derived<SettingsAction | null>(
+    failed ? null : { id: 'ad-invite', label: m.users_invite(), icon: 'ti-user-plus', onclick: () => p.openInvite() },
+  );
+
+  onMount(() => {
+    p.start();
+    const clock = setInterval(() => (now = Date.now()), 30_000);
+    ui.pageAction = () => action;
+    const stopReturn = network.onReturn(() => p.reload());
+    return () => {
+      clearInterval(clock);
+      stopReturn();
+      ui.pageAction = null;
+      p.dispose();
+    };
+  });
+
+  /** The dialog over the page: "Invite people", its result, or the selection's app access. */
+  const dialog = $derived(v.invite ? 'invite' : v.result ? 'result' : v.bulkAccess ? 'access' : null);
+  $effect(() => {
+    const kind = dialog;
+    if (!kind) return;
+    untrack(() => {
+      ui.pageDialog = () => ({
+        title:
+          kind === 'invite'
+            ? m.users_invite_title()
+            : kind === 'result'
+              ? (v.result?.title ?? '')
+              : (v.bulkAccess?.title ?? ''),
+        close:
+          kind === 'invite'
+            ? () => p.closeInvite()
+            : kind === 'result'
+              ? () => p.closeResult()
+              : () => p.closeBulkAccess(),
+        content: kind === 'invite' ? inviteDialog : kind === 'result' ? resultDialog : accessDialog,
+        bare: true,
+      });
+    });
+    return () => {
+      ui.pageDialog = null;
+    };
+  });
+
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (failed) return [{ key: 'err', col: 'full', card: failedCard }];
+    // The list's skeleton only once the first load takes longer than the skeleton's delay.
+    if (p.status !== 'ready') return p.loading.slow ? [{ key: 'load', col: 'full', card: skeleton }] : [];
+    return [
+      ...(v.noMail ? [{ key: 'nomail', col: 'full' as const, card: noMail }] : []),
+      { key: 'people', col: 'full', card: list },
+    ];
+  });
+
+  const barActions = $derived.by((): SettingsSelectionAction[] => {
+    if (!sel) return [];
+    const out: SettingsSelectionAction[] = [
+      {
+        id: 'ad-sel-role',
+        icon: 'ti-user-cog',
+        label: m.users_role_change(),
+        short: m.users_head_role(),
+        popup: 'listbox',
+        expanded: sel.rolesOpen,
+        onclick: sel.toggleRoles,
+      },
+    ];
+    if (sel.canAccess) {
+      out.push({
+        id: 'ad-sel-acc',
+        icon: 'ti-grid-dots',
+        label: m.users_access_bulk(),
+        short: m.users_access_bulk_short(),
+        onclick: sel.access,
+      });
+    }
+    if (sel.canLock) out.push({ id: 'st-dlgo-lockMany', icon: 'ti-lock', label: m.users_lock(), onclick: sel.lock });
+    if (sel.canUnlock)
+      out.push({ id: 'ad-sel-unlock', icon: 'ti-lock-open', label: m.users_unlock(), onclick: sel.unlock });
+    out.push({ id: 'st-dlgo-removeMany', icon: 'ti-user-minus', label: m.users_remove(), onclick: sel.remove });
+    return out;
+  });
+
+  // ---- The search ----
+
+  let search = $state<HTMLInputElement>();
+
+  function searchKey(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !v.q) return;
+    event.preventDefault();
+    event.stopPropagation();
+    v.setQuery('');
+  }
+
+  function clearSearch() {
+    v.setQuery('');
+    search?.focus();
+  }
+
+  // ---- The selection's list of roles ----
+
+  let roles = $state<HTMLElement>();
+  const roleButton = () => document.getElementById('ad-sel-role');
+
+  // Opened, the list takes the focus on the chosen role (the first while the selection's roles differ).
+  $effect(() => {
+    const list = roles;
+    if (!list) return;
+    const timer = setTimeout(() => {
+      const options = list.querySelectorAll<HTMLElement>('[role="option"]');
+      (list.querySelector<HTMLElement>('[aria-selected="true"]') ?? options[0])?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  });
+
+  // A click elsewhere closes it, and so does the focus going elsewhere (Tab, Shift+Tab: Escape would no longer reach
+  // the list, and the bar leaves Escape to it); its own button toggles it. The window losing the focus does not.
+  $effect(() => {
+    if (!sel?.rolesOpen) return;
+    const away = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('#ad-roles, #ad-sel-role')) return;
+      p.closeRoles();
+    };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('focusin', away, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      document.removeEventListener('focusin', away, true);
+    };
+  });
+
+  function pickRole(role: RoleCard) {
+    role.pick();
+    roleButton()?.focus();
+  }
+
+  function rolesKey(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      p.closeRoles();
+      roleButton()?.focus();
+      return;
+    }
+    const options = [...(roles?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+    const at = options.indexOf(document.activeElement as HTMLElement);
+    const n = options.length;
+    let to: number | null = null;
+    if (event.key === 'ArrowDown') to = at < 0 ? 0 : (at + 1) % n;
+    else if (event.key === 'ArrowUp') to = at < 0 ? n - 1 : (at - 1 + n) % n;
+    else if (event.key === 'Home') to = 0;
+    else if (event.key === 'End') to = n - 1;
+    if (to === null) return;
+    event.preventDefault();
+    options[to]?.focus();
+  }
+
+  // ---- "Invite people" ----
+
+  let emails = $state<HTMLInputElement>();
+
+  /** A click into the addresses' frame (beside the chips) focuses the field. */
+  function boxClick(event: MouseEvent) {
+    if (event.target === event.currentTarget) emails?.focus();
+  }
+</script>
+
+{#snippet avatar(r: UserRow)}
+  <span class="av" class:locked={r.state === 'locked'} style:background={r.bg} style:color={r.fg} aria-hidden="true">
+    {#if r.photo}<img src={r.photo} alt="" />{:else}{r.initials}{/if}
+    {#if r.online}<span class="online"></span>{/if}
+  </span>
+{/snippet}
+
+{#snippet meChip(r: UserRow)}
+  {#if r.isMe}<span class="me">{m.users_me()}</span>{/if}
+{/snippet}
+
+{#snippet row(r: UserRow)}
+  <li class="row" class:sel={r.sel} class:mob={isMobile}>
+    <a class="go" href={resolve('/hub/admin/users/[id]', { id: r.id })} aria-label={r.aria}></a>
+    {#if !isMobile}
+      <span class="ck">
+        <button
+          type="button"
+          class="chk"
+          role="checkbox"
+          aria-checked={r.sel}
+          aria-disabled={r.isMe ? 'true' : undefined}
+          aria-label={r.ckLabel}
+          use:tooltip={r.isMe ? r.ckLabel : undefined}
+          onclick={r.togSel}
+        >
+          <span class="box" class:on={r.sel} aria-hidden="true"><Icon name="ti-check" /></span>
+        </button>
+      </span>
+      <div class="who">
+        {@render avatar(r)}
+        <span class="names">
+          <span class="nline"><span class="name">{r.name}</span>{@render meChip(r)}</span>
+          <span class="sub">{r.sub}</span>
+        </span>
+      </div>
+      <span class="role">
+        <span class="ricon" aria-hidden="true"><Icon name={r.roleIcon} /></span>
+        <span class="rl">{r.role}</span>
+        {#if r.mfa}
+          <span class="mfa" use:tooltip={m.users_mfa_on()}>
+            <Icon name="ti-shield-check" /><span class="sr-only">{m.users_mfa_on()}</span>
+          </span>
+        {/if}
+      </span>
+      <span class="status">
+        <span class="st {r.state}">
+          {#if r.state === 'locked'}<Icon name="ti-lock" />{:else}<span class="dot" aria-hidden="true"
+            ></span>{/if}{r.st}
+        </span>
+        <span class="last {r.lastTone}">{r.last}</span>
+      </span>
+    {:else}
+      <span class="ck">
+        <button
+          type="button"
+          class="mck"
+          role="checkbox"
+          aria-checked={r.sel}
+          aria-disabled={r.isMe ? 'true' : undefined}
+          aria-label={r.ckLabel}
+          onclick={r.togSel}
+        >
+          <span
+            class="mav"
+            class:on={r.sel}
+            class:locked={r.state === 'locked' && !r.sel}
+            style:background={r.sel ? undefined : r.bg}
+            style:color={r.sel ? undefined : r.fg}
+            aria-hidden="true"
+          >
+            {#if r.sel}<Icon name="ti-check" />{:else if r.photo}<img src={r.photo} alt="" />{:else}{r.initials}{/if}
+            {#if r.online}<span class="online"></span>{/if}
+          </span>
+        </button>
+      </span>
+      <div class="mtext">
+        <span class="nline"><span class="name">{r.name}</span>{@render meChip(r)}</span>
+        <span class="mline">
+          {r.role}{#if r.mfa}<span class="mmfa">
+              <Icon name="ti-shield-check" /><span class="sr-only">{m.users_mfa_on()}</span>
+            </span>{/if} · <span class="mst {r.state}">{r.st}</span>{#if r.extra}<span class="mx {r.lastTone}">
+              {` · ${r.extra}`}
+            </span>{/if}
+        </span>
+      </div>
+    {/if}
+    <span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
+  </li>
+{/snippet}
+
+{#snippet resetFilter()}
+  <SettingsButton label={m.users_reset_filter()} icon="ti-x" {isMobile} onclick={() => v.empty?.reset()} />
+{/snippet}
+
+{#snippet list()}
+  <SettingsCard id="people" labelledby="st-h1" pad="none" {isMobile}>
+    <div class="people" class:mob={isMobile}>
+      <div class="tools">
+        <div class="search" class:q={!!v.q}>
+          <label for="ad-q" class="sr-only">{m.users_search_label()}</label>
+          <span class="sicon" aria-hidden="true"><Icon name="ti-search" /></span>
+          <input
+            bind:this={search}
+            id="ad-q"
+            type="search"
+            value={v.q}
+            placeholder={isMobile ? m.users_search_placeholder_mobile() : m.users_search_placeholder()}
+            autocomplete="off"
+            spellcheck="false"
+            oninput={(event) => v.setQuery(event.currentTarget.value)}
+            onkeydown={searchKey}
+          />
+          {#if v.q}
+            <button
+              type="button"
+              class="qx"
+              aria-label={m.users_search_clear()}
+              use:tooltip={m.users_search_clear()}
+              onclick={clearSearch}
+            >
+              <Icon name="ti-x" />
+            </button>
+          {/if}
+        </div>
+        <div class="flt">
+          <SettingsFilterChips single label={m.users_filter_label()} {...v.filter} {isMobile} />
+        </div>
+      </div>
+      {#if v.hasRows && !isMobile}
+        <div class="thead">
+          <span class="ck">
+            <button
+              type="button"
+              class="chk"
+              role="checkbox"
+              aria-checked={v.all.on}
+              aria-disabled={v.all.disabled ? 'true' : undefined}
+              aria-label={m.users_select_all()}
+              use:tooltip={m.users_select_all()}
+              onclick={v.all.toggle}
+            >
+              <span class="box" class:on={v.all.on !== false} aria-hidden="true"><Icon name={v.all.icon} /></span>
+            </button>
+          </span>
+          {#each v.heads as h (h.key)}
+            <span class="hcell">
+              <button
+                type="button"
+                class="sort"
+                class:on={h.on}
+                class:asc={h.asc}
+                class:first={h.key === 'name'}
+                aria-pressed={h.on}
+                aria-label={h.aria}
+                onclick={h.sort}
+              >
+                <span>{h.label}</span><Icon name="ti-arrow-down" />
+              </button>
+            </span>
+          {/each}
+          <span></span>
+        </div>
+      {/if}
+      {#if v.empty}
+        <SettingsEmpty
+          icon={v.empty.query ? 'ti-user-search' : 'ti-users'}
+          title={v.empty.title}
+          text={v.empty.text}
+          actions={v.empty.canReset ? resetFilter : undefined}
+          {isMobile}
+        />
+      {:else}
+        <ul class="rows" aria-label={m.nav_users()}>
+          {#each rows as r (r.id)}
+            {@render row(r)}
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  </SettingsCard>
+{/snippet}
+
+{#snippet noMailGo()}
+  <SettingsButton
+    id="ad-nomail"
+    label={m.users_no_mail_go()}
+    icon="ti-mail-cog"
+    tone="ink"
+    href={resolve('/hub/admin/email')}
+    {isMobile}
+  />
+{/snippet}
+
+{#snippet noMail()}
+  <SettingsCard
+    id="nomail"
+    plain
+    banner={{
+      tone: 'info',
+      icon: 'ti-mail-off',
+      title: m.users_no_mail_title(),
+      text: m.users_no_mail_text(),
+      actions: noMailGo,
+    }}
+    {isMobile}
+  />
+{/snippet}
+
+{#snippet skeleton()}
+  <Skeleton set="list" {isMobile} />
+{/snippet}
+
+{#snippet failedCard()}
+  <SettingsEmpty
+    icon="ti-cloud-off"
+    tone="var(--danger)"
+    title={m.users_load_failed()}
+    text={p.failure}
+    alert
+    {isMobile}
+  >
+    {#snippet actions()}
+      <SettingsButton
+        label={p.retrying ? m.users_retrying() : m.error_retry()}
+        icon="ti-refresh"
+        busy={p.retrying}
+        {isMobile}
+        onclick={() => void p.retryList()}
+      />
+    {/snippet}
+  </SettingsEmpty>
+{/snippet}
+
+<!-- The apps' menus of a dialog, on its sunken box; the raised pill on the phone too. -->
+{#snippet accessBox(menus: AccessMenu[], mobile: boolean)}
+  <div class="abox">
+    {#each menus as a, i (a.slug)}
+      <SettingsRow
+        id="fm-{a.slug}"
+        first={i === 0}
+        label={a.name}
+        desc={a.desc || undefined}
+        weight={800}
+        tile={{
+          icon: 'ti-apps',
+          img: a.icon ?? undefined,
+          size: 38,
+          radius: 13,
+          bg: 'var(--surface)',
+          fg: 'var(--mfg)',
+          shadow: 'var(--sh-edge)',
+          rotate: TILT[i % TILT.length],
+        }}
+        stack="wide"
+        isMobile={mobile}
+      >
+        {#snippet extra()}
+          {#if a.err}<span class="aerr" role="alert">{a.err}</span>{/if}
+        {/snippet}
+        {#snippet controls()}
+          <SettingsSelect
+            id="st-pk-fm-{a.slug}"
+            labelledby="st-l-fm-{a.slug}"
+            options={a.options}
+            value={a.value}
+            muted={a.muted}
+            up={a.up}
+            wide={mobile}
+            isMobile={false}
+            onchange={a.pick}
+          />
+        {/snippet}
+      </SettingsRow>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet inviteDialog(mobile: boolean)}
+  {#if v.invite}
+    {@const f = v.invite}
+    <SettingsFormDialog
+      icon="ti-user-plus"
+      title={m.users_invite_title()}
+      text={f.text}
+      ok={f.ok}
+      okIcon={f.okIcon}
+      disabled={f.disabled}
+      busy={f.busy}
+      busyLabel={m.users_invite_sending()}
+      focus="ad-em"
+      onconfirm={f.send}
+      oncancel={f.cancel}
+      isMobile={mobile}
+    >
+      <div class="fgroup">
+        <label id="ad-em-l" for="ad-em" class="flabel">{m.users_invite_emails()}</label>
+        <!-- The frame only forwards a click beside the chips to the field, which has the keyboard. -->
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="emails" class:bad={f.errs.length > 0} class:mob={mobile} onclick={boxClick}>
+          {#each f.chips as c (c.email)}
+            <span class="chip" class:bad={c.bad}>
+              {#if c.bad}<Icon name="ti-alert-circle" />{/if}
+              <span class="ctext">{c.email}</span>
+              <button
+                type="button"
+                class="cx"
+                aria-label={c.rmLabel}
+                use:tooltip={c.rmLabel}
+                onclick={() => {
+                  c.remove();
+                  emails?.focus();
+                }}
+              >
+                <Icon name="ti-x" />
+              </button>
+            </span>
+          {/each}
+          <!-- Its blur may come once the dialog is gone (the focus goes back to "Invite"): through the page's values. -->
+          <input
+            bind:this={emails}
+            id="ad-em"
+            type="text"
+            inputmode="email"
+            bind:value={() => f.email, f.onEmail}
+            placeholder={f.placeholder}
+            aria-invalid={f.errs.length ? 'true' : undefined}
+            aria-describedby={f.errs.length ? 'ad-em-h ad-em-e' : 'ad-em-h'}
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            onkeydown={f.key}
+            onblur={() => v.invite?.blur()}
+          />
+        </div>
+        <span id="ad-em-h" class="fhint">{mobile ? f.hintMobile : f.hint}</span>
+        {#if f.errs.length}
+          <div id="ad-em-e" role="alert">
+            <ul class="ferrs">
+              {#each f.errs as e (e)}
+                <li><Icon name="ti-x" /><span>{e}</span></li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </div>
+      <SettingsField
+        id="ad-nm"
+        label={m.users_invite_name()}
+        optional
+        value={f.name}
+        oninput={f.onName}
+        placeholder={f.namePlaceholder}
+        disabled={f.nameOff}
+        onenter={f.send}
+        isMobile={mobile}
+      />
+      <div class="fgroup">
+        <span id="ad-r-l" class="flabel">{m.users_invite_role()}</span>
+        <div class="roles" class:mob={mobile} role="radiogroup" aria-labelledby="ad-r-l" use:radiogroup>
+          {#each f.roles as r (r.role)}
+            <SettingsRow
+              id="inv-r-{r.role}"
+              label={r.label}
+              desc={r.desc}
+              weight={800}
+              tile={{ icon: r.icon, size: 38, radius: 13 }}
+              radio={{ id: `ad-r-${r.role}`, checked: r.on, card: true, onpick: r.pick }}
+              isMobile={mobile}
+            />
+          {/each}
+        </div>
+      </div>
+      {#if f.access.length}
+        <div class="fgroup" role="group" aria-labelledby="ad-acc-l">
+          <div class="ahead">
+            <span id="ad-acc-l" class="flabel">{m.users_invite_access()}</span>
+            <span class="fhint">{m.users_invite_access_hint()}</span>
+          </div>
+          {@render accessBox(f.access, mobile)}
+        </div>
+      {/if}
+      {#if f.err}
+        <p class="ferr" role="alert"><Icon name="ti-alert-circle" /><span>{f.err}</span></p>
+      {/if}
+    </SettingsFormDialog>
+  {/if}
+{/snippet}
+
+{#snippet resultDialog(mobile: boolean)}
+  {#if v.result}
+    {@const r = v.result}
+    <SettingsFormDialog
+      icon={r.icon}
+      tile={r.off ? { bg: 'var(--surface2)', fg: 'var(--fg)' } : { bg: 'var(--honey)', fg: 'var(--honey-ink)' }}
+      title={r.title}
+      text={r.text}
+      ok={m.users_res_done()}
+      okIcon="ti-check"
+      single
+      onconfirm={r.close}
+      oncancel={r.close}
+      isMobile={mobile}
+    >
+      <div class="fgroup">
+        <span id="ad-res-l" class="flabel">{m.users_res_label()}</span>
+        <ul class="res" aria-labelledby="ad-res-l">
+          {#each r.rows as x (x.id)}
+            <li class:mob={mobile}>
+              <div class="rmain">
+                <span class="rtile" class:off={r.off} aria-hidden="true">
+                  <Icon name={r.off ? 'ti-mail-off' : 'ti-alert-circle'} />
+                </span>
+                <span class="rtext">
+                  <span class="remail">{x.email}</span>
+                  <span class="rst" class:off={r.off}>{r.off ? m.users_res_not_mailed() : m.users_unsent()}</span>
+                </span>
+              </div>
+              <SettingsButton
+                label={x.copied ? m.users_copied() : m.users_copy_link()}
+                icon={x.copied ? 'ti-check' : 'ti-link'}
+                tone={mobile ? 'tok' : 'quiet'}
+                height={40}
+                fontSize={13.5}
+                isMobile={mobile}
+                onclick={x.copy}
+              />
+            </li>
+          {/each}
+        </ul>
+      </div>
+    </SettingsFormDialog>
+  {/if}
+{/snippet}
+
+{#snippet accessDialog(mobile: boolean)}
+  {#if v.bulkAccess}
+    {@const b = v.bulkAccess}
+    <SettingsFormDialog
+      icon="ti-grid-dots"
+      title={b.title}
+      text={m.users_access_bulk_hint()}
+      ok={m.users_access_apply()}
+      okIcon="ti-check"
+      disabled={!b.canApply}
+      busy={b.busy}
+      busyLabel={m.users_access_applying()}
+      onconfirm={b.apply}
+      oncancel={b.cancel}
+      isMobile={mobile}
+    >
+      <div class="fgroup" role="group" aria-labelledby="ad-acc-l">
+        <span id="ad-acc-l" class="sr-only">{m.users_access_bulk()}</span>
+        {@render accessBox(b.access, mobile)}
+      </div>
+    </SettingsFormDialog>
+  {/if}
+{/snippet}
+
+{#snippet rolesList()}
+  {#if sel}
+    <div bind:this={roles} id="ad-roles" role="listbox" aria-label={sel.rolesTitle} tabindex="-1" onkeydown={rolesKey}>
+      <span class="rtitle" aria-hidden="true">{sel.rolesTitle}</span>
+      {#each sel.roles as o, i (o.role)}
+        <button
+          id="ad-rl-{i}"
+          type="button"
+          class="ropt"
+          class:on={o.on}
+          role="option"
+          aria-selected={o.on}
+          onclick={() => pickRole(o)}
+        >
+          <span class="otile" aria-hidden="true"><Icon name={o.icon} /></span>
+          <span class="otext"><span class="olbl">{o.label}</span><span class="odesc">{o.desc}</span></span>
+          <span class="ock" aria-hidden="true">
+            {#if o.on}<Icon name="ti-check" />{/if}
+          </span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+<SettingsPage
+  title={m.nav_users()}
+  lead={m.nav_users_desc()}
+  cards={slots}
+  busy={p.status === 'loading'}
+  {action}
+  bar={sel ? 'selection' : null}
+  {isMobile}
+/>
+{#if sel}
+  <SettingsSelectionBar
+    count={sel.count}
+    actions={barActions}
+    onclear={sel.clear}
+    above={sel.rolesOpen ? rolesList : undefined}
+    {isMobile}
+  />
+{/if}
+
+<style>
+  /* ---- The list's card ---- */
+
+  .people {
+    padding: 8px;
+  }
+
+  .people.mob {
+    padding: 6px;
+  }
+
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 6px 6px 8px;
+  }
+
+  .mob .tools {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 6px 4px 10px;
+  }
+
+  .search {
+    position: relative;
+    flex: 1 1 280px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .mob .search {
+    flex: 0 0 auto;
+  }
+
+  .sicon {
+    position: absolute;
+    left: 17px;
+    display: inline-flex;
+    color: var(--mfg);
+    font-size: 19px;
+    pointer-events: none;
+  }
+
+  .search input {
+    width: 100%;
+    height: 48px;
+    padding: 0 18px 0 48px;
+    border: 1.5px solid var(--bdhi);
+    border-radius: var(--radius-pill);
+    outline: none;
+    background: var(--surface);
+    color: var(--fg);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    transition:
+      border-color 220ms,
+      box-shadow 220ms,
+      background-color 300ms;
+  }
+
+  .search.q input {
+    padding-right: 50px;
+  }
+
+  .mob .search input {
+    background: var(--surface2);
+  }
+
+  .search input:focus {
+    border-color: var(--deep);
+    background: var(--surface);
+    box-shadow: 0 0 0 4px var(--accsoft);
+  }
+
+  .search input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .qx {
+    position: absolute;
+    right: 5px;
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-pill);
+    display: grid;
+    place-items: center;
+    color: var(--mfg);
+    font-size: 18px;
+    transition:
+      background-color 220ms,
+      color 220ms;
+  }
+
+  .flt {
+    flex-shrink: 0;
+  }
+
+  /* ---- Head and rows: check box, name, role, status, chevron ---- */
+
+  .thead,
+  .row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1.2fr) 20px;
+    column-gap: 14px;
+    align-items: center;
+    padding: 0 16px 0 4px;
+  }
+
+  .thead {
+    min-height: 46px;
+    margin: 2px 0 4px;
+    box-shadow: inset 0 -1px 0 var(--bd);
+  }
+
+  .hcell {
+    min-width: 0;
+    display: flex;
+  }
+
+  .sort {
+    height: 34px;
+    margin-left: -10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    color: var(--mfg);
+    font-size: 12.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transition:
+      background-color 200ms,
+      color 200ms;
+  }
+
+  .sort.first {
+    margin-left: 42px;
+  }
+
+  .sort.on {
+    color: var(--fg);
+  }
+
+  .sort :global(svg) {
+    font-size: 14px;
+    opacity: 0;
+    transition:
+      transform 220ms,
+      opacity 200ms;
+  }
+
+  .sort.on :global(svg) {
+    opacity: 1;
+  }
+
+  .sort.asc :global(svg) {
+    transform: rotate(180deg);
+  }
+
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .row {
+    position: relative;
+    min-height: 68px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    border-radius: 20px;
+    transition: background-color 200ms;
+  }
+
+  .row.mob {
+    grid-template-columns: 48px minmax(0, 1fr) 20px;
+    min-height: 70px;
+    padding: 6px 8px 6px 6px;
+  }
+
+  .row.sel {
+    background: var(--accsoft);
+  }
+
+  .row:active {
+    background: var(--hov);
+  }
+
+  /* The row's link lies under its content; the check box lies above it. */
+  .go {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+  }
+
+  .go:focus-visible {
+    outline: none;
+  }
+
+  .row:has(> .go:focus-visible) {
+    box-shadow: 0 0 0 3px var(--acc);
+  }
+
+  .ck {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+  }
+
+  .chk {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    transition: background-color 200ms;
+  }
+
+  .chk[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .chk:not([aria-disabled='true']):active .box {
+    transform: scale(0.9);
+  }
+
+  .box {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    color: var(--accink);
+    box-shadow: inset 0 0 0 1.5px var(--bdhi);
+    font-size: 15px;
+    transition:
+      background-color 200ms,
+      box-shadow 200ms,
+      transform 200ms;
+  }
+
+  .box :global(svg) {
+    opacity: 0;
+    transition: opacity 160ms;
+  }
+
+  .box.on {
+    background: var(--acc);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+  }
+
+  .box.on :global(svg) {
+    opacity: 1;
+  }
+
+  .who {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .av,
+  .mav {
+    position: relative;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+  }
+
+  .av {
+    width: 40px;
+    height: 40px;
+    border-radius: 14px;
+    font-size: 14px;
+    box-shadow: var(--sh-edge);
+    transition:
+      transform 260ms var(--ease-spring),
+      background-color 300ms;
+  }
+
+  /* A suspended account's avatar: grey, on desktop also faded (the phone's is the checkbox, only grey). */
+  .av.locked,
+  .mav.locked {
+    filter: grayscale(0.9);
+  }
+
+  .av.locked {
+    opacity: 0.75;
+  }
+
+  .av img,
+  .mav img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+  }
+
+  /* The green dot of the own account, ringed in the row's colour. */
+  .online {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 13px;
+    height: 13px;
+    border-radius: var(--radius-pill);
+    background: var(--okfg);
+    box-shadow: 0 0 0 3px var(--surface2);
+  }
+
+  .row.mob .online {
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+
+  .row.sel .online {
+    box-shadow: 0 0 0 3px var(--accsoft);
+  }
+
+  .names,
+  .mtext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .mtext {
+    gap: 2px;
+  }
+
+  .nline {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .name {
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob .name {
+    font-size: 15.5px;
+  }
+
+  .me {
+    flex-shrink: 0;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    background: var(--accsoft);
+    color: var(--deep);
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+
+  .sub {
+    font-size: 13.5px;
+    color: var(--mfg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .role {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .ricon {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--mfg);
+    font-size: 17px;
+  }
+
+  .rl {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mfa {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    flex-shrink: 0;
+    color: var(--okfg);
+    font-size: 16px;
+  }
+
+  .status {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .st {
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 11px 0 9px;
+    border-radius: var(--radius-pill);
+    font-size: 12.5px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .st :global(svg) {
+    flex-shrink: 0;
+    font-size: 13px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+  }
+
+  .st.active {
+    background: color-mix(in oklab, var(--sage) 18%, var(--surface));
+    color: var(--okfg);
+  }
+
+  .st.active .dot {
+    background: var(--okfg);
+  }
+
+  .st.invited {
+    background: var(--accsoft);
+    color: var(--deep);
+  }
+
+  .st.invited .dot {
+    background: var(--acc);
+  }
+
+  .st.expired {
+    background: var(--errsoft);
+    color: var(--errfg);
+  }
+
+  .st.expired .dot {
+    box-shadow: inset 0 0 0 2px var(--errfg);
+  }
+
+  .st.locked {
+    background: var(--sunken);
+    color: var(--mfg);
+  }
+
+  .last {
+    max-width: 100%;
+    padding: 0 2px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--mfg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .last.ok,
+  .last.err,
+  .last.deep {
+    font-weight: 800;
+  }
+
+  .ok {
+    color: var(--okfg);
+  }
+
+  .err {
+    color: var(--errfg);
+  }
+
+  .deep {
+    color: var(--deep);
+  }
+
+  .chev {
+    display: grid;
+    color: var(--dim);
+    font-size: 19px;
+    transition: transform 220ms;
+  }
+
+  /* The phone: the avatar is the check box. */
+  .mck {
+    width: 48px;
+    height: 48px;
+    border-radius: 17px;
+    display: grid;
+    place-items: center;
+  }
+
+  .mck[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .mav {
+    width: 44px;
+    height: 44px;
+    border-radius: 15px;
+    font-size: 15px;
+    transition:
+      background-color 220ms,
+      color 220ms,
+      transform 260ms var(--ease-spring);
+  }
+
+  .mav.on {
+    background: var(--acc);
+    color: var(--accink);
+    box-shadow: var(--sh-edge);
+    transform: rotate(-6deg);
+    font-size: 22px;
+  }
+
+  .mline {
+    min-width: 0;
+    color: var(--mfg);
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The shield for multi-factor after the role, as on the desktop; beneath the row's link, which
+     takes the tap. */
+  .mmfa {
+    position: relative;
+    display: inline-grid;
+    margin-left: 5px;
+    vertical-align: -3px;
+    color: var(--okfg);
+    font-size: 15px;
+  }
+
+  .mst.active {
+    color: var(--okfg);
+  }
+
+  .mst.invited {
+    color: var(--deep);
+  }
+
+  .mst.expired {
+    color: var(--errfg);
+  }
+
+  .mst.locked {
+    color: var(--mfg);
+  }
+
+  @media (hover: hover) {
+    .qx:hover {
+      background: var(--hov);
+      color: var(--fg);
+    }
+
+    .sort:hover {
+      background: var(--hov);
+      color: var(--fg);
+    }
+
+    .chk:not([aria-disabled='true']):hover {
+      background: var(--hov);
+    }
+
+    .row:hover {
+      background: var(--hov);
+    }
+
+    .row.sel:hover {
+      background: color-mix(in oklab, var(--acc) 30%, var(--surface));
+    }
+
+    .row:hover .av {
+      transform: rotate(-6deg);
+    }
+
+    .row:hover .chev {
+      transform: translateX(3px);
+    }
+
+    .mck:not([aria-disabled='true']):hover .mav {
+      transform: rotate(-6deg);
+    }
+  }
+
+  /* ---- The dialogs ---- */
+
+  .fgroup {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .flabel {
+    padding: 0 4px;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+
+  .fhint {
+    padding: 0 4px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--mfg);
+  }
+
+  .emails {
+    min-height: 54px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px 8px 8px;
+    border: 1.5px solid var(--bdhi);
+    border-radius: var(--radius-field);
+    background: var(--surface2);
+    cursor: text;
+    transition:
+      border-color 220ms,
+      box-shadow 220ms,
+      background-color 220ms;
+  }
+
+  .emails:focus-within {
+    border-color: var(--deep);
+    background: var(--surface);
+    box-shadow: 0 0 0 4px var(--accsoft);
+  }
+
+  .emails.bad {
+    border-color: var(--errfg);
+  }
+
+  .emails.bad:focus-within {
+    box-shadow: 0 0 0 4px var(--errsoft);
+  }
+
+  .emails input {
+    flex: 1 1 160px;
+    min-width: 120px;
+    height: 36px;
+    padding: 0 6px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .chip {
+    max-width: 100%;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 3px 0 13px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--fg);
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh1);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: default;
+    animation: suPop 240ms var(--ease-pop);
+  }
+
+  .chip.bad {
+    padding-left: 9px;
+    background: var(--errsoft);
+    color: var(--errfg);
+    box-shadow: inset 0 0 0 1.5px var(--errfg);
+  }
+
+  .chip > :global(svg) {
+    flex-shrink: 0;
+    font-size: 16px;
+  }
+
+  .ctext {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cx {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    display: grid;
+    place-items: center;
+    color: inherit;
+    font-size: 15px;
+    transition: background-color 200ms;
+  }
+
+  .ferrs {
+    margin: 0;
+    padding: 0 4px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ferrs li,
+  .ferr {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--errfg);
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.45;
+    animation: suPop 300ms var(--ease-pop);
+  }
+
+  .ferr {
+    margin: 0;
+    padding: 0 4px;
+  }
+
+  .ferrs :global(svg),
+  .ferr :global(svg) {
+    flex-shrink: 0;
+    margin-top: 2px;
+    font-size: 16px;
+  }
+
+  .roles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .roles.mob {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ahead {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 4px;
+  }
+
+  .ahead .flabel,
+  .ahead .fhint {
+    padding: 0;
+  }
+
+  .abox {
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    border-radius: 20px;
+    background: var(--surface2);
+  }
+
+  .aerr {
+    color: var(--errfg);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .res {
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    border-radius: 20px;
+    background: var(--surface2);
+  }
+
+  .res li {
+    display: flex;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 10px 10px 10px 12px;
+  }
+
+  .res li + li {
+    box-shadow: inset 0 1px 0 var(--bd);
+  }
+
+  .res li.mob {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rmain {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .rtile {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    background: var(--errsoft);
+    color: var(--errfg);
+    font-size: 19px;
+    transform: rotate(-6deg);
+  }
+
+  .rtile.off {
+    background: var(--surface);
+    color: var(--mfg);
+  }
+
+  .rtext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .remail {
+    font-size: 15px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .rst {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--errfg);
+  }
+
+  .rst.off {
+    color: var(--mfg);
+  }
+
+  @media (hover: hover) {
+    .cx:hover {
+      background: color-mix(in oklab, currentColor 12%, transparent);
+    }
+  }
+
+  /* ---- The selection's list of roles, above its bar ---- */
+
+  .rtitle {
+    display: block;
+    padding: 10px 12px 8px;
+    color: var(--mfg);
+    font-size: 12.5px;
+    font-weight: 800;
+  }
+
+  .ropt {
+    width: 100%;
+    min-height: 62px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px 8px 10px;
+    border-radius: 18px;
+    text-align: left;
+    transition: background-color 160ms;
+  }
+
+  .ropt.on,
+  .ropt:focus-visible {
+    background: var(--hov);
+  }
+
+  .otile {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    background: var(--surface2);
+    color: var(--fg);
+    font-size: 19px;
+    transition: transform 260ms var(--ease-spring);
+  }
+
+  .ropt.on .otile {
+    background: var(--acc);
+    color: var(--accink);
+    transform: rotate(-6deg);
+  }
+
+  .otext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .olbl {
+    font-size: 14.5px;
+    font-weight: 800;
+  }
+
+  .odesc {
+    color: var(--mfg);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .ock {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    color: var(--deep);
+    font-size: 17px;
+  }
+
+  @media (hover: hover) {
+    .ropt:hover {
+      background: var(--hov);
+    }
+  }
+</style>

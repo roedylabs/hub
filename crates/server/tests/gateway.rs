@@ -1759,7 +1759,10 @@ async fn maintenance_mode_keeps_everyone_but_administrators_out() {
         .env
         .as_user(&hub.anna, Method::GET, "/notices", None)
         .await;
-    assert_eq!(reply.json()["maintenance"]["manage"], "/admin/maintenance");
+    assert_eq!(
+        reply.json()["maintenance"]["manage"],
+        "/hub/admin/maintenance"
+    );
     let reply = hub
         .env
         .request(Method::GET, "/public/config", None, &[])

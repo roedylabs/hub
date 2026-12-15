@@ -84,7 +84,7 @@ const SESSION = {
   user: USER,
   prefs: PREFS,
   session: { id: '01JSESSION', auth_time: 1795600000 },
-  hub: { home: '/', account: '/hub/account', admin: '/admin', version: '1.0.0' },
+  hub: { home: '/', account: '/hub/account', admin: '/hub/admin', version: '1.0.0' },
 };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const ENROLL = { secret: SECRET, uri: `otpauth://totp/Roedy%20Hub:alex%40example.com?secret=${SECRET}` };
@@ -563,7 +563,7 @@ function errorPages() {
     // Not drawn: "Access denied" inside the settings' frame, the administration for an account without the rights.
     {
       id: 'access denied in the frame',
-      path: '/admin/users',
+      path: '/hub/admin/users',
       opts: mock({ signedIn: true, routes: { 'GET session': { body: member } } }),
     },
   ];

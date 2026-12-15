@@ -166,7 +166,7 @@ describe('search across apps', () => {
     expect(values(s).groups).toEqual([]);
     const admin = values(s, true);
     expect(admin.groups.map((g) => g.title)).toEqual(['Account and administration']);
-    expect(admin.groups[0]?.rows[0]).toMatchObject({ kind: 'page', route: '/admin/users', icon: 'ti-users' });
+    expect(admin.groups[0]?.rows[0]).toMatchObject({ kind: 'page', route: '/hub/admin/users', icon: 'ti-users' });
     expect(admin.groups[0]?.rows[0]?.pre + (admin.groups[0]?.rows[0]?.hit ?? '')).toBe('Administration › Users');
   });
 

@@ -69,11 +69,11 @@ describe('home page', () => {
     const note = await view.findByRole('note');
     expect(note).toHaveTextContent('wiki is waiting for pairing.');
     const open = view.getByRole('link', { name: 'Open' });
-    expect(open).toHaveAttribute('href', '/admin/apps');
+    expect(open).toHaveAttribute('href', '/hub/admin/apps');
     await fireEvent.click(open);
-    expect(nav.goto).toHaveBeenCalledWith('/admin/apps');
+    expect(nav.goto).toHaveBeenCalledWith('/hub/admin/apps');
     const manage = view.getByRole('link', { name: 'Manage apps' });
-    expect(manage).toHaveAttribute('href', '/admin/apps');
+    expect(manage).toHaveAttribute('href', '/hub/admin/apps');
     await fireEvent.click(manage);
     expect(nav.goto).toHaveBeenCalledTimes(2);
   });

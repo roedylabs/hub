@@ -72,7 +72,7 @@ describe('Profile page', () => {
     expect(view.getByRole('button', { name: 'Change email address' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Copy user ID' })).toBeInTheDocument();
     expect(view.getByText('Manages users, apps and settings for everyone')).toBeInTheDocument();
-    expect(view.getByRole('link', { name: 'Manage users' })).toHaveAttribute('href', '/admin/users');
+    expect(view.getByRole('link', { name: 'Manage users' })).toHaveAttribute('href', '/hub/admin/users');
     expect(view.getByRole('status')).toHaveTextContent('Your account is well protected');
     expect(view.getByRole('link', { name: 'Password: 6 days old – open in Security' })).toHaveAttribute(
       'href',

@@ -34,7 +34,7 @@
  * app removed meanwhile reload the apps and the list; in the invitation dialog
  * they show at the app (`fields["apps.<slug>"]`).
  *
- * A person's page (`/admin/users/[id]`, `show`) uses the same state for one row: the list (the only source of an
+ * A person's page (`/hub/admin/users/[id]`, `show`) uses the same state for one row: the list (the only source of an
  * invitation), the system mail and the apps load as on the list, and an account's details load once the list
  * has it. Its confirmations wait for the server – the dialog stays busy – and only then show the
  * change: "Suspend", "Reset multi-factor", "Password link" (`POST users/:id/password-link`: sent, or without

@@ -77,13 +77,17 @@ afterEach(() => {
 describe('parsing', () => {
   it('takes maintenance mode and banner, leaving out what does not fit', () => {
     const notices = parseNotices({
-      maintenance: { message: { en: 'Soon', de: 'Bald' }, until: '2026-11-28T19:30:00Z', manage: '/admin/maintenance' },
+      maintenance: {
+        message: { en: 'Soon', de: 'Bald' },
+        until: '2026-11-28T19:30:00Z',
+        manage: '/hub/admin/maintenance',
+      },
       banner: BANNER,
     });
     expect(notices.maintenance).toEqual({
       message: { en: 'Soon', de: 'Bald' },
       until: Date.parse('2026-11-28T19:30:00Z'),
-      manage: '/admin/maintenance',
+      manage: '/hub/admin/maintenance',
     });
     expect(notices.banner).toMatchObject({ revision: 3, tone: 'soft', icon: 'ti-calendar-event', closable: true });
 
@@ -103,7 +107,7 @@ describe('parsing', () => {
     expect(httpsLink('https://example.com/a b')).toBe('https://example.com/a%20b');
     expect(httpsLink('http://example.com')).toBeNull();
     expect(httpsLink('https://localhost')).toBeNull();
-    expect(httpsLink('/admin')).toBeNull();
+    expect(httpsLink('/hub/admin')).toBeNull();
     expect(httpsLink(7)).toBeNull();
   });
 
@@ -143,14 +147,14 @@ describe('rows', () => {
   });
 
   it('gives administrators their texts and "Manage", except on that page', () => {
-    const body = { maintenance: { ...MAINTENANCE, manage: '/admin/maintenance' } };
+    const body = { maintenance: { ...MAINTENANCE, manage: '/hub/admin/maintenance' } };
     const [row] = rowsOf(notices(body), ctx, t);
     expect(row).toMatchObject({
       title: t.maintAdminTitle,
       text: t.maintAdminText,
-      link: { href: '/admin/maintenance', label: 'Manage', external: false },
+      link: { href: '/hub/admin/maintenance', label: 'Manage', external: false },
     });
-    expect(rowsOf(notices(body), { ...ctx, path: '/admin/maintenance' }, t)[0]?.link).toBeNull();
+    expect(rowsOf(notices(body), { ...ctx, path: '/hub/admin/maintenance' }, t)[0]?.link).toBeNull();
   });
 
   it('shows the banner until it ends or is closed in its revision', () => {
@@ -222,14 +226,14 @@ describe('<roedy-notice-bar>', () => {
     expect(region(element).hidden).toBe(true);
     expect(rows(element)).toEqual([]);
 
-    reply.body = { maintenance: { ...MAINTENANCE, manage: '/admin/maintenance' }, banner: BANNER };
+    reply.body = { maintenance: { ...MAINTENANCE, manage: '/hub/admin/maintenance' }, banner: BANNER };
     await element.refresh();
     expect(region(element).hidden).toBe(false);
     expect(region(element).getAttribute('aria-label')).toBe('Notices');
     expect(rows(element).map((row) => row.dataset.notice)).toEqual(['maintenance', 'banner']);
     const [maintenance, banner] = rows(element);
     expect(maintenance?.textContent).toContain('Maintenance mode is on');
-    expect(maintenance?.querySelector('a')?.getAttribute('href')).toBe('/admin/maintenance');
+    expect(maintenance?.querySelector('a')?.getAttribute('href')).toBe('/hub/admin/maintenance');
     const link = banner?.querySelector('a');
     expect(link?.getAttribute('href')).toBe('https://example.com/calendar');
     expect(link?.target).toBe('_blank');
@@ -319,7 +323,7 @@ describe('<roedy-notice-bar>', () => {
   });
 
   it('keeps the focus in the bar after closing the banner', async () => {
-    mockNotices({ body: { maintenance: { ...MAINTENANCE, manage: '/admin/maintenance' }, banner: BANNER } });
+    mockNotices({ body: { maintenance: { ...MAINTENANCE, manage: '/hub/admin/maintenance' }, banner: BANNER } });
     const element = await mount();
     const close = shadow(element).querySelector<HTMLButtonElement>('[part="close"]')!;
     close.focus();
@@ -455,7 +459,7 @@ describe('<roedy-notice-bar>', () => {
   });
 
   it('has no axe violations, light and dark', async () => {
-    mockNotices({ body: { maintenance: { ...MAINTENANCE, manage: '/admin/maintenance' }, banner: BANNER } });
+    mockNotices({ body: { maintenance: { ...MAINTENANCE, manage: '/hub/admin/maintenance' }, banner: BANNER } });
     const main = document.createElement('main');
     document.body.append(main);
     const element = await mount({}, main);

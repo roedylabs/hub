@@ -52,10 +52,10 @@ export default ({ mock, button }) => {
   };
 
   return [
-    { id: 'apps list', path: '/admin/apps', opts: api(), prepare: loaded },
+    { id: 'apps list', path: '/hub/admin/apps', opts: api(), prepare: loaded },
     {
       id: 'apps add with errors',
-      path: '/admin/apps',
+      path: '/hub/admin/apps',
       opts: api(),
       prepare: async (page) => {
         await openAdd(page);
@@ -67,7 +67,7 @@ export default ({ mock, button }) => {
     },
     {
       id: 'apps pairing code',
-      path: '/admin/apps',
+      path: '/hub/admin/apps',
       opts: api({
         'POST admin/apps': {
           status: 201,
@@ -84,19 +84,19 @@ export default ({ mock, button }) => {
     },
     {
       id: 'apps empty',
-      path: '/admin/apps',
+      path: '/hub/admin/apps',
       opts: api({ 'GET admin/apps': { body: { apps: [] } } }),
       prepare: (page) => page.getByText('No apps yet').first().waitFor(),
     },
     {
       id: 'app paired',
-      path: '/admin/apps/mail',
+      path: '/hub/admin/apps/mail',
       opts: api(),
       prepare: (page) => page.getByText('5 of 6 with access, including open invitations.').first().waitFor(),
     },
     {
       id: 'app offline',
-      path: '/admin/apps/notes',
+      path: '/hub/admin/apps/notes',
       opts: api(),
       prepare: (page) =>
         page
@@ -106,7 +106,7 @@ export default ({ mock, button }) => {
     },
     {
       id: 'app pending with code',
-      path: '/admin/apps/calendar',
+      path: '/hub/admin/apps/calendar',
       opts: api(),
       prepare: async (page) => {
         await button(page, 'New pairing code');
@@ -115,7 +115,7 @@ export default ({ mock, button }) => {
     },
     {
       id: 'app not found',
-      path: '/admin/apps/nope',
+      path: '/hub/admin/apps/nope',
       opts: api(),
       prepare: (page) => page.getByText('It may have been removed in the meantime.').first().waitFor(),
     },

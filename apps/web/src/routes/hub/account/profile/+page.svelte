@@ -586,7 +586,7 @@
     >
       {#snippet controls()}
         {#if admin}
-          <SettingsButton label={m.prof_manage_users()} icon="ti-users" href={resolve('/admin/users')} {isMobile} />
+          <SettingsButton label={m.prof_manage_users()} icon="ti-users" href={resolve('/hub/admin/users')} {isMobile} />
         {/if}
       {/snippet}
     </SettingsRow>
@@ -705,7 +705,13 @@
 {/snippet}
 
 {#snippet onlyActions()}
-  <SettingsButton label={m.prof_manage_users()} tone="ink" icon="ti-users" href={resolve('/admin/users')} {isMobile} />
+  <SettingsButton
+    label={m.prof_manage_users()}
+    tone="ink"
+    icon="ti-users"
+    href={resolve('/hub/admin/users')}
+    {isMobile}
+  />
 {/snippet}
 
 <SettingsPage

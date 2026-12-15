@@ -18,7 +18,7 @@ export const SETUP_PATH = '/setup';
 const GUEST_PREFIXES = ['/setup', '/login', '/invite/', '/confirm-email'];
 
 /** Pages that need a signed-in user (the sign-in comes first, with `next`). */
-const USER_PREFIXES = ['/hub/account', '/admin'];
+const USER_PREFIXES = ['/hub/account', '/hub/admin'];
 
 function matches(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);
@@ -77,7 +77,7 @@ export function pageTitle(input: {
   path: string;
   appName: string;
   auth?: string | null;
-  /** Error page in place of the page (e.g. 403 on `/admin/…` for a user). */
+  /** Error page in place of the page (e.g. 403 on `/hub/admin/…` for a user). */
   error?: ErrorCode | null;
 }): string {
   if (input.error) return [ERRS[input.error].title(), input.appName].join(SEP);
