@@ -399,17 +399,19 @@ export function faviconSvg(): string {
 }
 
 /**
- * The web manifest: the hub's name and the plate's colour behind the icon of the start screen. No `theme_color`:
- * Chrome on Android would colour the navigation bar with it, one value for light and dark; without one it draws the
- * bar in the system's own colours, which follow the phone's light or dark mode.
+ * The web manifest: the hub's name and the plate's colour behind the icon of the start screen. The installed app starts
+ * on the home page, `/hub/`, but its `scope` is the whole origin: the sign-in, the setup, the invitation and the apps
+ * lie outside `/hub/` and would open with the browser's bar otherwise. No `theme_color`: Chrome on Android would colour
+ * the navigation bar with it, one value for light and dark; without one it draws the bar in the system's own colours,
+ * which follow the phone's light or dark mode.
  */
 export function manifest(): string {
   const value = {
-    id: '/',
+    id: '/hub/',
     name: en.app_name,
     short_name: en.app_name,
     dir: 'ltr',
-    start_url: '/',
+    start_url: '/hub/',
     scope: '/',
     display: 'standalone',
     background_color: PLATE,

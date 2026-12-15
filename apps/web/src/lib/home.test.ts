@@ -12,7 +12,7 @@ const NOTES: HomeApp = homeApp({ slug: 'notes', name: 'Notes', description: 'Sha
 const admin = (slug: string, state: 'pending' | 'paired', name?: string) =>
   ({ slug, state, name: name ? { en: name, de: name } : null }) as unknown as AdminApp;
 
-const ctx = { appsHref: '/admin/apps', openApps: vi.fn() };
+const ctx = { appsHref: '/hub/admin/apps', openApps: vi.fn() };
 
 afterEach(() => {
   resetSignedIn();
@@ -96,7 +96,11 @@ describe('home page', () => {
       'GET admin/apps': [{ body: { apps: [admin('mail', 'paired', 'Mail'), admin('wiki', 'pending')] } }],
     });
     await vi.waitFor(() => expect(p.pending).toEqual(['wiki']));
-    expect(v().pendingHint).toMatchObject({ text: 'wiki is waiting for pairing.', label: 'Open', href: '/admin/apps' });
+    expect(v().pendingHint).toMatchObject({
+      text: 'wiki is waiting for pairing.',
+      label: 'Open',
+      href: '/hub/admin/apps',
+    });
     v().pendingHint?.onClick();
     expect(ctx.openApps).toHaveBeenCalled();
     p.pending = ['wiki', 'chat'];

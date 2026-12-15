@@ -10,7 +10,12 @@ import { type ErrorCode, ERRS } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { pageOf, sectionOf } from '#lib/settings-nav.ts';
 
-export const HOME_PATH = '/';
+/**
+ * The hub's home page. The only address of the hub that ends with a slash, as every app's own start does (`/‹slug›/`);
+ * `/` leads here (`routes/+page.ts`). Links write it `resolve('hub/')`: SvelteKit knows the address with its slash as a
+ * path without the leading one, `/hub` is the route's ID.
+ */
+export const HOME_PATH = '/hub/';
 export const LOGIN_PATH = '/login';
 export const SETUP_PATH = '/setup';
 
@@ -28,10 +33,15 @@ export function isGuestPath(path: string): boolean {
   return GUEST_PREFIXES.some((prefix) => matches(path, prefix) || (prefix.endsWith('/') && path.startsWith(prefix)));
 }
 
+/** The home page, also without the slash at its end (`/hub`, which opens it too). */
+export function isHome(path: string): boolean {
+  return path === HOME_PATH || `${path}/` === HOME_PATH;
+}
+
 /** A page of the hub that needs a signed-in user. */
 export function needsUser(path: string): boolean {
   if (isGuestPath(path)) return false;
-  return path === HOME_PATH || USER_PREFIXES.some((prefix) => matches(path, prefix));
+  return isHome(path) || USER_PREFIXES.some((prefix) => matches(path, prefix));
 }
 
 export type Redirect = { to: 'setup' } | { to: 'login'; next: string } | { to: 'home' } | { to: 'next' };

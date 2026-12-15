@@ -185,7 +185,7 @@
                 id={appsId}
                 apps={props.apps}
                 current={props.entry === undefined ? 'home' : props.entry}
-                homeHref={props.homeHref ?? '/'}
+                homeHref={props.homeHref ?? '/hub/'}
                 goHome={props.goHome}
                 accountHref={props.accountHref}
                 openAccount={props.openAccount}

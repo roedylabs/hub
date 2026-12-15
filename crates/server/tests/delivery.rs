@@ -454,7 +454,7 @@ async fn the_test_message_reaches_this_browser() {
     let message = browser.read(&received[0].body);
     assert_eq!(message["title"], "Roedy Hub");
     assert_eq!(message["body"], test_text(Language::English));
-    assert_eq!(message["data"]["url"], "/");
+    assert_eq!(message["data"]["url"], "/hub/");
     let auth = received[0].headers[header::AUTHORIZATION].to_str().unwrap();
     assert!(auth.starts_with("vapid t="), "{auth}");
     assert_eq!(received[0].headers[header::CONTENT_ENCODING], "aes128gcm");

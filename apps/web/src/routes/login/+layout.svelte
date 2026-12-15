@@ -33,5 +33,5 @@
   }
 </script>
 
-<LoginPage {route} {navigate} home={() => void goto(resolve('/'))} />
+<LoginPage {route} {navigate} home={() => void goto(resolve('hub/'))} />
 {@render children()}

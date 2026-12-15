@@ -37,7 +37,7 @@ const navRow = (id: string, label: string, extra = {}) => ({
   id,
   label,
   icon: 'ti-lock' as const,
-  href: `/settings/${id}`,
+  href: `/hub/account/${id}`,
   current: false,
   ...extra,
 });
@@ -431,7 +431,7 @@ describe('SettingsSidebar', () => {
     const view = render(SettingsSidebar, {
       label: 'Settings',
       backLabel: 'Back to home',
-      homeHref: '/',
+      homeHref: '/hub/',
       goHome,
       groups: [
         {
@@ -458,7 +458,7 @@ describe('SettingsSidebar', () => {
     const links = within(nav).getAllByRole('link');
     const back = links.at(-1)!;
     expect(back).toHaveAccessibleName('Back to home');
-    expect(back).toHaveAttribute('href', '/');
+    expect(back).toHaveAttribute('href', '/hub/');
     await fireEvent.click(back);
     expect(goHome).toHaveBeenCalledOnce();
   });
@@ -467,7 +467,7 @@ describe('SettingsSidebar', () => {
     render(SettingsSidebar, {
       label: 'Administration',
       backLabel: 'Back to home',
-      homeHref: '/',
+      homeHref: '/hub/',
       groups: [
         { rows: [row('users', 'Users', { current: true }), row('apps', 'Apps')] },
         {
@@ -523,7 +523,7 @@ describe('SettingsIndex', () => {
     initials: 'AE',
     bg: 'var(--acc)',
     fg: 'var(--accink)',
-    href: '/settings/profile',
+    href: '/hub/account/profile',
   };
   const groups = [
     { rows: [navRow('users', 'Users', { sub: 'People and invitations' })] },
@@ -543,7 +543,7 @@ describe('SettingsIndex', () => {
     expect(view.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     const links = view.getAllByRole('link');
     expect(links[0]).toHaveAccessibleName('Ada Example ada@example.com');
-    expect(links[0]).toHaveAttribute('href', '/settings/profile');
+    expect(links[0]).toHaveAttribute('href', '/hub/account/profile');
     expect(view.getByText('Roedy Hub 1.0.0')).toBeInTheDocument();
   });
 

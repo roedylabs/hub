@@ -26,7 +26,7 @@ function values(patch: Partial<AccountMenuValues> = {}): AccountMenuValues {
       { id: 'de', code: 'DE', name: 'Deutsch', label: 'DE Deutsch', on: true, onClick: () => {} },
       { id: 'en', code: 'EN', name: 'English', label: 'EN English', on: false, onClick: () => {} },
     ],
-    accountHref: '/settings/profile',
+    accountHref: '/hub/account/profile',
     openAccountSettings: () => {},
     logout: () => {},
     ...patch,
@@ -71,7 +71,7 @@ describe('account menu', () => {
     expect(getByText('Appearance')).toBeInTheDocument();
     // "Manage account" leads to Account's Profile, a link the app opens itself; a modifier click is the browser's.
     const manage = getByRole('link', { name: 'Manage account' });
-    expect(manage).toHaveAttribute('href', '/settings/profile');
+    expect(manage).toHaveAttribute('href', '/hub/account/profile');
     await fireEvent.click(manage, { ctrlKey: true });
     expect(openAccountSettings).not.toHaveBeenCalled();
     await fireEvent.click(manage);
@@ -85,10 +85,10 @@ describe('account menu', () => {
 
   it('offers the administration to administrators, after “Manage account”', async () => {
     const openAdmin = vi.fn();
-    const { getAllByRole, getByRole } = render(AccountMenu, values({ adminHref: '/admin/users', openAdmin }));
+    const { getAllByRole, getByRole } = render(AccountMenu, values({ adminHref: '/hub/admin/users', openAdmin }));
     expect(getAllByRole('link').map((l) => l.textContent?.trim())).toEqual(['Manage account', 'Administration']);
     const admin = getByRole('link', { name: 'Administration' });
-    expect(admin).toHaveAttribute('href', '/admin/users');
+    expect(admin).toHaveAttribute('href', '/hub/admin/users');
     await fireEvent.click(admin);
     expect(openAdmin).toHaveBeenCalled();
   });
@@ -97,7 +97,7 @@ describe('account menu', () => {
     const openAdmin = vi.fn();
     const { queryByRole, getByRole, getAllByRole } = render(
       AccountMenu,
-      values({ isMobile: true, adminHref: '/admin/users', openAdmin }),
+      values({ isMobile: true, adminHref: '/hub/admin/users', openAdmin }),
     );
     expect(queryByRole('group', { name: 'Doe, Jane' })).toBeNull();
     expect(getByRole('button', { name: 'Sign out' })).toBeInTheDocument();

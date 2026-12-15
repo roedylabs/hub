@@ -65,13 +65,21 @@ describe('`next` of the sign-in (docs/app-contract.md › Not signed in)', () =>
   });
 
   it('goes home for a missing or refused `next`', () => {
-    expect(nextOf(at(''))).toBe('/');
+    expect(nextOf(at(''))).toBe('/hub/');
     expect(nextOf(at('?next=%2Fmail%2F'))).toBe('/mail/');
-    expect(nextOf(at('?next=https%3A%2F%2Fevil.example'))).toBe('/');
-    expect(nextOf(at('?next=%2F%2Fevil.example'))).toBe('/');
-    expect(nextOf(at('?next=%2F%5Cevil.example'))).toBe('/');
-    expect(nextOf(at('?next=%2F%0D%0Aevil'))).toBe('/');
-    expect(nextOf(at('?next=%2Fa%2F..%2F%2Fevil.example'))).toBe('/');
+    expect(nextOf(at('?next=https%3A%2F%2Fevil.example'))).toBe('/hub/');
+    expect(nextOf(at('?next=%2F%2Fevil.example'))).toBe('/hub/');
+    expect(nextOf(at('?next=%2F%5Cevil.example'))).toBe('/hub/');
+    expect(nextOf(at('?next=%2F%0D%0Aevil'))).toBe('/hub/');
+    expect(nextOf(at('?next=%2Fa%2F..%2F%2Fevil.example'))).toBe('/hub/');
+  });
+
+  it('opens the home page inside the web app for `next=/`, which leads there, and for `next=/hub/`', () => {
+    for (const next of ['/', '/hub/', '/hub']) {
+      const to = nextOf(at(`?next=${encodeURIComponent(next)}`));
+      expect(to).toBe(next);
+      expect(isHubPath(to), next).toBe(true);
+    }
   });
 
   it('knows a fresh sign-in only by `reauth=1`', () => {
@@ -81,7 +89,8 @@ describe('`next` of the sign-in (docs/app-contract.md › Not signed in)', () =>
   });
 
   it('builds the sign-in address with `next` and `reauth`', () => {
-    expect(loginHref('/')).toBe('/login');
+    // Home is where the sign-in leads by itself.
+    expect(loginHref('/hub/')).toBe('/login');
     expect(loginHref('/hub/account/security?tab=2')).toBe('/login?next=%2Fhub%2Faccount%2Fsecurity%3Ftab%3D2');
     expect(loginHref('/mail/', true)).toBe('/login?reauth=1&next=%2Fmail%2F');
     expect(nextOf(new URL(loginHref('/hub/account/x#y'), ORIGIN))).toBe('/hub/account/x#y');
@@ -90,6 +99,8 @@ describe('`next` of the sign-in (docs/app-contract.md › Not signed in)', () =>
   it('tells the hub’s own pages from the apps’', () => {
     for (const path of [
       '/',
+      '/hub/',
+      '/hub',
       '/login',
       '/hub/account/security',
       '/confirm-email?token=x',

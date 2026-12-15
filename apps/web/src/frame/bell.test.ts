@@ -563,7 +563,13 @@ describe('<roedy-notification-bell>', () => {
     const update = {
       ...LIST,
       notifications: [
-        { ...LIST.notifications[1]!, id: 'N9', topic: 'updates', title: 'Update available', link: '/admin/updates' },
+        {
+          ...LIST.notifications[1]!,
+          id: 'N9',
+          topic: 'updates',
+          title: 'Update available',
+          link: '/hub/admin/updates',
+        },
       ],
       unread: 1,
     };

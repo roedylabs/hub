@@ -44,7 +44,7 @@ const row = (id: string, label: string, extra = {}) => ({
   id,
   label,
   icon: 'ti-lock' as const,
-  href: `/settings/${id}`,
+  href: `/hub/account/${id}`,
   current: false,
   onclick: vi.fn((event: MouseEvent) => event.preventDefault()),
   ...extra,
@@ -68,7 +68,7 @@ const sidebar = (extra = {}) =>
     id: 'settings-sidebar',
     label: 'Settings',
     backLabel: 'Back to home',
-    homeHref: '/',
+    homeHref: '/hub/',
     groups: settingsGroups(),
     ...extra,
   });

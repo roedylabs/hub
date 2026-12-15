@@ -61,14 +61,18 @@ describe('settings navigation', () => {
     expect(sectionOf('/hub/admin/audit-log')).toBe('admin');
     // The guest page "Confirm email" has no shell.
     expect(sectionOf('/confirm-email')).toBeNull();
-    expect(sectionOf('/')).toBeNull();
-    // Only the areas' own addresses: not the hub's segment alone, nor what merely starts alike.
+    // Only the areas' own addresses: not the home page above them, nor what merely starts alike.
+    expect(sectionOf('/hub/')).toBeNull();
     expect(sectionOf('/hub')).toBeNull();
     expect(sectionOf('/hub/accounts')).toBeNull();
     expect(sectionOf('/hub/administrator')).toBeNull();
     expect(pageOf('/hub/account/profile')).toMatchObject({ id: 'profile', label: 'Profile' });
     expect(pageOf('/hub/admin/users/01J')?.id).toBe('users');
+    // With a slash at the end too.
+    expect(sectionOf('/hub/account/')).toBe('account');
+    expect(pageOf('/hub/account/profile/')?.id).toBe('profile');
     expect(pageOf('/hub/account')).toBeNull();
+    expect(pageOf('/hub/')).toBeNull();
     expect(pageOf('/confirm-email')).toBeNull();
     expect(pageOf('/login')).toBeNull();
   });
@@ -94,7 +98,7 @@ describe('settings navigation', () => {
     expect(isSectionHome('/hub/account')).toBe(true);
     expect(isSectionHome('/hub/admin/')).toBe(true);
     expect(isSectionHome('/hub/account/profile')).toBe(false);
-    expect(isSectionHome('/')).toBe(false);
+    expect(isSectionHome('/hub/')).toBe(false);
     expect(FIRST_PAGE).toEqual({ account: '/hub/account/profile', admin: '/hub/admin/users' });
     expect(sectionName('account')).toBe('Account');
     expect(sectionName('admin')).toBe('Administration');
@@ -117,7 +121,7 @@ describe('settings navigation', () => {
     expect(parentOf('/hub/admin/apps/')).toBeNull();
     expect(parentOf('/hub/admin')).toBeNull();
     expect(parentOf('/hub/account/profile')).toBeNull();
-    expect(parentOf('/')).toBeNull();
+    expect(parentOf('/hub/')).toBeNull();
   });
 
   it('flags the pages that still draw their own heading inside the frame', () => {
@@ -136,6 +140,6 @@ describe('settings navigation', () => {
     expect(isLegacy('/hub/admin/apps/mail')).toBe(true);
     expect(isLegacy('/hub/admin/users/01J')).toBe(false);
     expect(isLegacy('/hub/admin')).toBe(false);
-    expect(isLegacy('/')).toBe(false);
+    expect(isLegacy('/hub/')).toBe(false);
   });
 });

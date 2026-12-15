@@ -125,7 +125,7 @@
 
   /** Full page load: the home page may be another app's error page's address too. */
   function home() {
-    location.assign('/');
+    location.assign('/hub/');
   }
 
   /** To the previous page; without one (link opened directly) to the overview instead of leaving the hub. */

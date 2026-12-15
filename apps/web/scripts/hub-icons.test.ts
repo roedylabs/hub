@@ -176,13 +176,14 @@ describe('the favicon', () => {
 });
 
 describe('the manifest', () => {
-  it('names the hub, its colour and the icons of static/_hub, without a theme colour', () => {
+  it('names the hub, its home page, its colour and the icons of static/_hub, without a theme colour', () => {
     const value = JSON.parse(manifest()) as Record<string, unknown>;
     expect(value).toMatchObject({
-      id: '/',
+      id: '/hub/',
       name: 'Roedy Hub',
       short_name: 'Roedy Hub',
-      start_url: '/',
+      start_url: '/hub/',
+      // The whole origin: the sign-in, the setup, the invitation and the apps are not below `/hub/`.
       scope: '/',
       display: 'standalone',
       background_color: '#f5a06e',

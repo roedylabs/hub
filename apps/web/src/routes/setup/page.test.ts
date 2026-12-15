@@ -580,7 +580,7 @@ describe('Setup page', () => {
     expect(calls.filter((c) => c.path === 'setup/totp')).toHaveLength(1);
     // Enter on the heading finishes: "Setting up …" stays until the home page is there (no done screen).
     await fireEvent.keyDown(view.getByRole('heading', { level: 1 }), { key: 'Enter' });
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
     expect(view.getByRole('button', { name: 'Setting up …' })).toHaveAttribute('aria-busy', 'true');
     const complete = calls.find((c) => c.path === 'setup/complete');
     expect(complete?.headers['X-Setup-Token']).toBe('ABCD-EFGH-JKLM');
@@ -1089,7 +1089,7 @@ describe('Step 6: review', () => {
     // The server answers again: the sign-in goes on.
     configs.push(...Array.from({ length: 4 }, () => config));
     window.dispatchEvent(new Event('online'));
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
     expect(session.authed).toBe(true);
   });
 
@@ -1115,7 +1115,7 @@ describe('Step 6: review', () => {
     expect(guest.setupLeaving).toBe(true);
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledTimes(2));
-    expect(nav.goto).toHaveBeenLastCalledWith('/', { replace: true });
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/', { replace: true });
   });
 
   it('does not navigate once the page has gone during the sign-in', async () => {

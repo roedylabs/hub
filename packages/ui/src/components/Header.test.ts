@@ -15,8 +15,8 @@ function values(patch: Partial<HeaderValues> = {}): HeaderValues {
     accountOpen: false,
     userName: 'Doe, Jane',
     initials: 'DJ',
-    accountHref: '/settings/profile',
-    adminHref: '/admin/users',
+    accountHref: '/hub/account/profile',
+    adminHref: '/hub/admin/users',
     ...patch,
   };
 }
@@ -94,7 +94,7 @@ describe('header', () => {
     expect(view.queryByRole('button', { name: 'Roedy Hub' })).toBeNull();
     // After ≡; the plate is decoration, the link is named by the entry alone (the avatar names the user).
     const plate = view.getByRole('link', { name: 'Roedy Account' });
-    expect(plate).toHaveAttribute('href', '/settings/profile');
+    expect(plate).toHaveAttribute('href', '/hub/account/profile');
     expect(view.getByRole('button', { name: 'Expand sidebar' }).nextElementSibling).toBe(plate);
     // Account's logo on orchid fills the plate; the avatar's colour and the initials are the avatar's alone.
     const tile = plate.querySelector<HTMLElement>('.plate')!;
@@ -124,7 +124,7 @@ describe('header', () => {
     const view = render(Header, { ...values({ entry: 'admin' }), openAdmin });
     expect(view.queryByRole('button', { name: 'Roedy Hub' })).toBeNull();
     const plate = view.getByRole('link', { name: 'Roedy Admin' });
-    expect(plate).toHaveAttribute('href', '/admin/users');
+    expect(plate).toHaveAttribute('href', '/hub/admin/users');
     const logo = plate.querySelector<HTMLElement>('.plate .app-icon')!;
     expect(logo).toHaveAttribute('data-app', 'admin');
     expect(logo).toHaveAttribute('aria-hidden', 'true');
@@ -258,8 +258,10 @@ describe('header', () => {
     // The home page is open: its entry is marked.
     expect(items[0]).toHaveAttribute('aria-current', 'page');
     expect(items[1]).not.toHaveAttribute('aria-current');
-    expect(items[1]).toHaveAttribute('href', '/settings/profile');
-    expect(items[2]).toHaveAttribute('href', '/admin/users');
+    // Without `homeHref` the hub's own home page.
+    expect(items[0]).toHaveAttribute('href', '/hub/');
+    expect(items[1]).toHaveAttribute('href', '/hub/account/profile');
+    expect(items[2]).toHaveAttribute('href', '/hub/admin/users');
     expect(items[3]).toHaveAttribute('href', '/mail/');
     expect(items[4]).toHaveAttribute('href', '/webmail/calendar/');
     expect(items[4]).toHaveAccessibleDescription('Offline');
@@ -361,11 +363,11 @@ describe('header', () => {
     ];
     const { getAllByRole } = render(Header, {
       ...values({ apps, appsOpen: true, entry: 'admin' }),
-      homeHref: '/',
+      homeHref: '/hub/',
       toggleApps: vi.fn(),
     });
     const hub = getAllByRole('menuitem')[0]!;
-    expect(hub).toHaveAttribute('href', '/');
+    expect(hub).toHaveAttribute('href', '/hub/');
     // Not prevented: the link opens the home page itself.
     expect(await fireEvent.click(hub)).toBe(true);
   });
