@@ -8,20 +8,23 @@
  * Every change raises the banner's revision on the server, so that people who closed it see it again.
  *
  * Field errors are checked live like the server (`api::banner`): title at most 40, text 140, label 24 characters,
- * no control characters, the link `https://` with a dot in the host, the end in the future. A 422 from the server
- * shows at the field until it changes. "Closed in this browser" is the notice bar's `roedy.hub.banner.closed`; "Show
- * again" removes it.
+ * no control characters, the link `https://` with a dot in the host, the end in the future, and a title in one
+ * language at least while the banner is on. A 422 from the server shows at the field until it changes. Saving or
+ * turning on with one brings its language forward and jumps to the card of the field. "Closed in this browser" is the
+ * notice bar's `roedy.hub.banner.closed`; "Show again" removes it.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/banner.svelte.ts`) without the deferred saving with undo (the hub's
  * toasts only inform) and the account setting of the closed banner, with texts per language and the end.
  */
-import { api, failText, fieldsOf, isApiError, loadFailText, Loading, ui, type IconName } from '@roedy/ui';
+import { api, failText, fieldsOf, isApiError, loadFailText, ui, type IconName } from '@roedy/ui';
 import { CLOSED_KEY, readClosed, reopenBanner } from '../frame/notice-bar.ts';
+import { TONES as BAR_TONES } from '../frame/notice-styles.ts';
 import { refreshNotices } from '#lib/notices.ts';
 import { lostAccess } from '#lib/access.ts';
 import { fromLocalInput, INVALID, timeError, toLocalInput, type TimeError } from '#lib/datetime-input.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { trimWs } from '#lib/trim.ts';
 import { hostOf } from '#lib/url.ts';
 
@@ -188,16 +191,19 @@ export function closedRevision(): number | null {
 
 const queue = serial();
 
-export type BannerSection = 'status' | 'content' | 'look';
+/** The cards with fields: how it shows (its end) and what it says. */
+export type BannerSection = 'status' | 'content';
 
 export interface BannerContext {
+  /** Shows the card of a field with an error. */
   scrollTo: (section: BannerSection) => void;
 }
 
 export class BannerPage {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   failure = $state('');
-  readonly loading = new Loading();
+  /** "Try again" after a failed load is under way; its card stays, with the button busy. */
+  retrying = $state(false);
   saved = $state.raw<AdminBanner>(BANNER0);
   base = $derived(draftOf(this.saved));
   edits = $state.raw<Partial<BnDraft>>({});
@@ -206,17 +212,20 @@ export class BannerPage {
   dirty = $derived(
     KEYS.some((k) => !(isLabel(k) && !trimWs(this.draft.link)) && norm(k, this.draft[k]) !== norm(k, this.base[k])),
   );
-  /** Language of the content fields. */
-  lang = $state<BnLang>('en');
+  /** The language picked for the content fields and the preview; before that the interface's. */
+  #picked = $state<BnLang | null>(null);
   saving = $state(false);
   switching = $state(false);
   serverErrors = $state.raw<BnErrors>({});
+  /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
+  endsBad = $state(false);
   /** Clock for the end's check and status; set by the page. */
   now = $state(Date.now());
   /** Revision closed in this browser (the notice bar's). */
   closed = $state<number | null>(closedRevision());
-  /** "Enter a title" after an attempt to switch on without one. */
+  /** "Enter a title" also while the banner is off: after an attempt to switch on without one. */
   needTitle = $state(false);
+  readonly #titled = $derived(!!trimWs(this.draft.title_en) || !!trimWs(this.draft.title_de));
   errors = $derived.by((): BnErrors => {
     const out: BnErrors = {};
     // Without a link the label's fields are hidden and not sent: their errors do not count either.
@@ -228,10 +237,9 @@ export class BannerPage {
       const code = live ?? this.serverErrors[k];
       if (code) out[k] = code;
     }
-    if (this.needTitle && !trimWs(this.draft.title_en) && !trimWs(this.draft.title_de)) {
-      out.title_en ??= 'required';
-      out.title_de ??= 'required';
-    }
+    if (this.endsBad) out.ends = 'invalid';
+    // One language is enough: the error stands at the title being edited.
+    if ((this.saved.on || this.needTitle) && !this.#titled) out[`title_${this.lang}`] = 'required';
     return out;
   });
   /** Languages with an error in their fields. */
@@ -245,10 +253,20 @@ export class BannerPage {
     this.#ctx = ctx;
   }
 
+  /** Language of the content fields and the preview. */
+  get lang(): BnLang {
+    return this.#picked ?? prefs.lang;
+  }
+
+  set lang(lang: BnLang) {
+    this.#picked = lang;
+  }
+
   async load(): Promise<void> {
     const seq = ++this.#seq;
     try {
-      const banner = await this.loading.run(api<AdminBanner>('GET', 'admin/banner'));
+      // Behind the writes of an earlier visit of the page, so that it never shows a banner older than they set.
+      const banner = await queue(() => api<AdminBanner>('GET', 'admin/banner'));
       if (seq !== this.#seq || this.#disposed) return;
       this.saved = banner;
       this.status = 'ready';
@@ -260,23 +278,30 @@ export class BannerPage {
     }
   }
 
-  retry(): Promise<void> {
-    this.status = 'loading';
-    return this.load();
+  async retry(): Promise<void> {
+    if (this.retrying || this.#disposed) return;
+    this.retrying = true;
+    try {
+      await this.load();
+    } finally {
+      this.retrying = false;
+    }
   }
 
-  set<K extends BnKey>(key: K, value: BnDraft[K]): void {
+  /** An input; `bad` for the date field while its entry is incomplete (its value is empty then). */
+  set<K extends BnKey>(key: K, value: BnDraft[K], bad = false): void {
+    if (key === 'ends') this.endsBad = bad;
     this.edits = { ...this.edits, [key]: value };
-    const clear: BnKey[] = key === 'title_en' || key === 'title_de' ? ['title_en', 'title_de'] : [key];
-    if (clear.some((k) => this.serverErrors[k])) {
+    if (this.serverErrors[key]) {
       const rest = { ...this.serverErrors };
-      for (const k of clear) delete rest[k];
+      delete rest[key];
       this.serverErrors = rest;
     }
   }
 
   discard(): void {
     if (this.saving) return;
+    this.endsBad = false;
     this.edits = {};
     this.serverErrors = {};
     this.needTitle = false;
@@ -323,12 +348,12 @@ export class BannerPage {
     return { body, sent };
   }
 
-  /** Field errors block sending: toast, the language and section of the first one. */
+  /** Field errors block sending: toast, the language and card of the first one. */
   #blocked(): boolean {
     const e = this.errors;
     const first = KEYS.find((k) => e[k]);
     if (!first) return false;
-    ui.toasts.show(m.bn_check());
+    ui.toasts.error(m.bn_check());
     const bad = this.badLangs;
     if (bad.length && !bad.includes(this.lang)) this.lang = bad[0] as BnLang;
     this.#ctx.scrollTo(first === 'ends' || first === 'closable' ? 'status' : 'content');
@@ -351,14 +376,14 @@ export class BannerPage {
     const found = errorsOf(error);
     const fields: BnErrors = {};
     for (const k of KEYS) {
-      // `required` only while both titles are still empty; other errors while the field still holds what was sent.
-      const still =
-        found[k] === 'required'
-          ? !this.draft.title_en.trim() && !this.draft.title_de.trim()
-          : sent[k] !== undefined && this.draft[k] === sent[k];
-      if (found[k] && still) fields[k] = found[k];
+      // Only while the field still holds what was sent. Without a title: as after the switch, below.
+      if (found[k] && found[k] !== 'required' && sent[k] !== undefined && this.draft[k] === sent[k])
+        fields[k] = found[k];
     }
-    if (Object.keys(fields).length && !this.#disposed) {
+    // The banner went on elsewhere meanwhile, and no title was typed since.
+    const untitled = found.title_en === 'required' && !this.#titled;
+    if (untitled) this.needTitle = true;
+    if ((Object.keys(fields).length || untitled) && !this.#disposed) {
       this.serverErrors = { ...this.serverErrors, ...fields };
       const bad = this.badLangs;
       if (bad.length && !bad.includes(this.lang)) this.lang = bad[0] as BnLang;
@@ -369,7 +394,8 @@ export class BannerPage {
   }
 
   async save(): Promise<void> {
-    if (!this.dirty || this.saving || this.#blocked()) return;
+    // Not while the switch runs: turning on sends the same inputs.
+    if (!this.dirty || this.saving || this.switching || this.#blocked()) return;
     this.serverErrors = {};
     const { body, sent } = this.#body();
     this.saving = true;
@@ -388,19 +414,22 @@ export class BannerPage {
 
   /** The switch: off at once, on after the check and a confirmation, with the unsaved inputs. */
   toggle(): void {
-    if (this.switching) return;
+    // Not while a save runs: the confirmation compares the inputs with what is saved, which the save still changes.
+    if (this.switching || this.saving) return;
     if (this.saved.on) {
       void this.#switch(false);
       return;
     }
-    if (!trimWs(this.draft.title_en) && !trimWs(this.draft.title_de)) this.needTitle = true;
+    if (!this.#titled) this.needTitle = true;
     if (this.#blocked()) return;
     ui.ask({
       title: m.bn_on_title(),
       text: this.dirty ? m.bn_on_text_save() : m.bn_on_text(),
       icon: 'ti-speakerphone',
       ok: m.bn_on_ok(),
-      run: () => void this.#switch(true),
+      run: () => {
+        if (!this.saving && !this.switching) void this.#switch(true);
+      },
     });
   }
 
@@ -412,7 +441,8 @@ export class BannerPage {
       const banner = await queue(() => api<AdminBanner>('PUT', 'admin/banner', { ...body, on }));
       refreshNotices();
       this.#adopt(banner, sent);
-      ui.toasts.show(on ? m.bn_on_done() : m.bn_off_done());
+      if (on) ui.toasts.show(m.bn_on_done(), 'ti-speakerphone');
+      else ui.toasts.show(m.bn_off_done(), 'ti-eye-off');
     } catch (error) {
       this.#failed(error, sent);
     } finally {
@@ -444,13 +474,31 @@ export class BannerPage {
 
 /** A text of the draft in `lang`, else the other language's (as the notice bar shows it). */
 export function shownText(d: BnDraft, field: 'title' | 'text' | 'label', lang: BnLang): string {
-  const other: BnLang = lang === 'en' ? 'de' : 'en';
-  return trimWs(d[`${field}_${lang}`]) || trimWs(d[`${field}_${other}`]);
+  return trimWs(d[`${field}_${lang}`]) || otherText(d, field, lang);
+}
+
+/** The other language's text: what readers of `lang` see while theirs is empty. */
+export function otherText(d: BnDraft, field: 'title' | 'text' | 'label', lang: BnLang): string {
+  return trimWs(d[`${field}_${lang === 'en' ? 'de' : 'en'}`]);
 }
 
 /** The tone of a stored value; unknown as the accent colour (as the notice bar does). */
 export function toneOf(value: string): Tone {
   return (TONES as readonly string[]).includes(value) ? (value as Tone) : 'accent';
+}
+
+/**
+ * A tone's colours as the notice bar draws them (`frame/notice-styles.ts`), with the page's own tokens in place of the
+ * bar's private names: the background, the text, the fainter text of the description, the link's background.
+ */
+export function toneColors(tone: Tone): { bg: string; ink: string; sub: string; link: string } {
+  const [bg, ink, sub, share] = BAR_TONES[tone].map((value) => value.replaceAll('--_', '--')) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  return { bg, ink, sub, link: `color-mix(in oklab, ${ink} ${share}, transparent)` };
 }
 
 /** The icon of a stored value; unknown as the megaphone. */

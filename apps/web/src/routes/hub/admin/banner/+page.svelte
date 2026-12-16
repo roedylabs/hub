@@ -1,133 +1,98 @@
 <!--
-  Administration › Banner: preview, display (switch with status, closable,
-  end), content in English and German (a language switch above the fields;
-  the link is the same for both) and appearance (colour, icon), with the
-  "Unsaved changes" bar. Flow in `#lib/admin-banner.svelte.ts`.
+  Administration › Banner: the notice at the top of the hub and every app.
+  Four cards: a preview of the inputs over the whole width, with the saved
+  banner's state as a pill; how it shows (the switch with its state, "Show
+  again" where it was closed in this browser, whether people may close it,
+  its end); what it says in English and German (the link for both, the
+  button's label only with a link); and its look (the color as small bars in
+  their colors, the icon). On a wide desktop display and appearance stand on
+  the left, the content on the right. Flow in `#lib/admin-banner.svelte.ts`.
 
-  The preview draws the banner as the frame's notice bar does
-  (`apps/web/src/frame/notice-styles.ts`): full width, the tone's colours,
-  icon, title, text, the button and the close button; a language without a
-  text shows the other one's. Field errors: red ring and a text with
-  `role="alert"` below the field, which names it via `aria-describedby`; a
-  language with an error is marked on its switch.
-
-  Taken over from Roedy Mail (`apps/web/src/routes/admin/banner/+page.svelte`)
-  with texts per language and the end.
+  The switch applies at once: on after a check and a confirmation, which
+  takes unsaved inputs along, off without one. Unsaved inputs bring up the
+  bar "Unsaved changes"; saving or turning on with an error brings the
+  language with it forward and jumps to the card. A field left empty shows in
+  grey what its readers see instead: the other language's text; a language
+  with an error carries a dot.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { DirtyBar, FirstLoad, Icon, radiogroup, ui } from '@roedy/ui';
+  import { onMount, tick } from 'svelte';
   import {
+    DirtyBar,
+    Icon,
+    radiogroup,
+    SettingsButton,
+    SettingsCard,
+    SettingsEmpty,
+    SettingsField,
+    SettingsPage,
+    SettingsRow,
+    SettingsSegments,
+    SettingsSwitch,
+    tooltip,
+    ui,
+    type SettingsCardSlot,
+  } from '@roedy/ui';
+  import {
+    BannerPage,
     BN_ICONS,
     BN_LANGS,
-    BN_MAX,
-    BannerPage,
-    TONE_LABELS,
-    TONES,
     errorText,
     iconOf,
-    shownText,
+    otherText,
+    TONE_LABELS,
+    toneColors,
     toneOf,
-    type BannerContext,
+    TONES,
     type BannerSection,
     type BnKey,
     type BnLang,
   } from '#lib/admin-banner.svelte.ts';
-  import { whenText } from '#lib/datetime-input.ts';
+  import BannerPreview from '#lib/components/BannerPreview.svelte';
+  import { cardTime } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { scrollToSection } from '#lib/sections.ts';
-  import { pageOf } from '#lib/settings-nav.ts';
+  import { trimWs } from '#lib/trim.ts';
 
-  let root: HTMLElement | undefined = $state();
-  const ctx: BannerContext = {
-    scrollTo: (section: BannerSection) => scrollToSection(root, section, ui.motion),
-  };
-  const p = new BannerPage(ctx);
-  const uid = $props.id();
+  const p = new BannerPage({ scrollTo: (section) => void toCard(section) });
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/hub/admin/banner'));
+  const failed = $derived(p.status === 'failed');
+  const dirty = $derived(p.status === 'ready' && p.dirty);
+  const on = $derived(p.saved.on);
   const d = $derived(p.draft);
+  const editorPad = $derived(isMobile ? '14px 14px 16px' : '14px 16px 18px');
 
-  const tabs: readonly [BannerSection, () => string][] = [
-    ['status', m.bn_tab_status],
-    ['content', m.bn_tab_content],
-    ['look', m.bn_tab_look],
-  ];
-  const langName = (lang: BnLang): string => (lang === 'en' ? m.bn_lang_en() : m.bn_lang_de());
-
-  const endsAt = $derived(p.saved.ends_at ? Date.parse(p.saved.ends_at) : null);
-  const ended = $derived(endsAt !== null && endsAt <= p.now);
-  const hidden = $derived(p.saved.on && !ended && p.closed === p.saved.revision);
-  const status = $derived(
-    !p.saved.on
-      ? m.bn_status_off()
-      : ended && p.saved.ends_at
-        ? m.bn_status_ended({ time: whenText(p.saved.ends_at) })
-        : hidden
-          ? m.bn_status_hidden()
-          : p.saved.ends_at
-            ? m.bn_status_until({ time: whenText(p.saved.ends_at) })
-            : m.bn_status_on(),
-  );
-
-  const preview = $derived({
-    tone: toneOf(d.tone),
-    icon: iconOf(d.icon),
-    title: shownText(d, 'title', p.lang),
-    text: shownText(d, 'text', p.lang),
-    link: d.link.trim() ? shownText(d, 'label', p.lang) || m.bn_more() : null,
-    closable: d.closable,
+  /** What the saved banner does now. */
+  const ended = $derived(p.saved.ends_at !== null && Date.parse(p.saved.ends_at) <= p.now);
+  const hidden = $derived(on && !ended && p.closed === p.saved.revision);
+  const status = $derived.by(() => {
+    if (!on) return m.bn_status_off();
+    const time = p.saved.ends_at ? cardTime(p.saved.ends_at) : '';
+    if (ended) return m.bn_status_ended({ time });
+    if (hidden) return m.bn_status_hidden();
+    return time ? m.bn_status_until({ time }) : m.bn_status_on();
+  });
+  const pill = $derived.by(() => {
+    const quiet = { bg: 'var(--sunken)', fg: 'var(--mfg)' };
+    if (!on) return { label: m.bn_pill_off(), icon: 'ti-eye-off' as const, ...quiet };
+    if (ended) return { label: m.bn_pill_ended(), icon: 'ti-clock-x' as const, ...quiet };
+    const icon = hidden ? ('ti-eye-off' as const) : p.saved.ends_at ? ('ti-clock' as const) : ('ti-eye' as const);
+    return { label: m.bn_pill_on(), icon };
   });
 
-  interface Field {
-    key: BnKey;
-    label: string;
-    hint: string;
-    ph: string;
-    type: 'text' | 'url';
-    max: number;
-  }
+  const langName = (lang: BnLang): string => (lang === 'en' ? m.bn_lang_en() : m.bn_lang_de());
+  const tone = $derived(toneOf(d.tone));
+  const icon = $derived(iconOf(d.icon));
 
-  const fields = $derived<Field[]>([
-    {
-      key: `title_${p.lang}`,
-      label: m.bn_field_title(),
-      hint: m.bn_field_title_hint(),
-      ph: m.bn_field_title_ph(),
-      type: 'text',
-      max: BN_MAX.title,
-    },
-    {
-      key: `text_${p.lang}`,
-      label: m.bn_field_text(),
-      hint: m.bn_field_text_hint(),
-      ph: m.bn_field_text_ph(),
-      type: 'text',
-      max: BN_MAX.text,
-    },
-    {
-      key: 'link',
-      label: m.bn_field_link(),
-      hint: m.bn_field_link_hint(),
-      ph: 'https://',
-      type: 'url',
-      max: BN_MAX.link,
-    },
-    ...(d.link.trim()
-      ? [
-          {
-            key: `label_${p.lang}` as BnKey,
-            label: m.bn_field_label(),
-            hint: m.bn_field_label_hint(),
-            ph: m.bn_more(),
-            type: 'text' as const,
-            max: BN_MAX.label,
-          },
-        ]
-      : []),
-  ]);
+  /** What an empty field shows in grey: the other language's text, which its readers see then, else an example. */
+  const titleInstead = $derived(otherText(d, 'title', p.lang) || m.bn_field_title_ph({}, { locale: p.lang }));
+  const textInstead = $derived(otherText(d, 'text', p.lang) || m.bn_field_text_ph({}, { locale: p.lang }));
+  /** The button's label without its own: in the language being edited, as its readers see it. */
+  const labelInstead = $derived(otherText(d, 'label', p.lang) || m.bn_more({}, { locale: p.lang }));
 
-  const errId = (key: BnKey): string => `${uid}-${key}-err`;
+  const errorAt = (key: BnKey): string | null => {
+    const code = p.errors[key];
+    return code ? errorText(key, code) : null;
+  };
 
   onMount(() => {
     void p.load();
@@ -139,861 +104,462 @@
       p.dispose();
     };
   });
+
+  /** To the card with the field, once its error shows: its title at the top, instantly without animations. */
+  async function toCard(section: BannerSection) {
+    await tick();
+    const title = document.getElementById(section === 'status' ? 'st-g-ndisp' : 'st-g-ncont');
+    title?.scrollIntoView?.({ block: 'start', behavior: ui.motion ? 'smooth' : 'auto' });
+  }
+
+  /** The button goes with the row it stands in, so the switch takes the focus. */
+  function unhide() {
+    p.unhide();
+    document.getElementById('bn-sw')?.focus();
+  }
+
+  /** Empties the end; the button that did it goes with the value, so the field takes the focus. */
+  function clearEnd() {
+    p.set('ends', '');
+    document.getElementById('bn-ends')?.focus();
+  }
+
+  function discard() {
+    p.discard();
+    // An incomplete entry keeps the value `""`, which Svelte then does not write again: reset the field itself.
+    const field = document.getElementById('bn-ends');
+    if (field instanceof HTMLInputElement) field.value = p.draft.ends;
+  }
+
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (failed) return [{ key: 'err', col: 'full', card: failedCard }];
+    if (p.status !== 'ready') return [];
+    return [
+      { key: 'nprev', col: 'full', card: previewCard },
+      { key: 'ndisp', col: 'L', card: displayCard },
+      { key: 'ncont', col: 'R', card: contentCard },
+      { key: 'nlook', col: 'L', card: lookCard },
+    ];
+  });
 </script>
 
-{#snippet fieldError(key: BnKey)}
-  {@const code = p.errors[key]}
-  {#if code}<div role="alert" id={errId(key)} class="field-error">
-      <Icon name="ti-alert-circle" />{errorText(key, code)}
-    </div>{/if}
+{#snippet failedCard()}
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.bn_load_failed()}
+      titleId="st-err-title"
+      text={p.failure}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={m.prof_retry()}
+          icon="ti-refresh"
+          busy={p.retrying}
+          busyLabel={m.prof_retrying()}
+          {isMobile}
+          onclick={() => void p.retry()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
-{#snippet toggle(on: boolean, labelId: string, descId: string, onClick: () => void, busy = false)}
-  <button
-    type="button"
-    role="switch"
-    class="switch"
-    class:on
-    aria-checked={on}
-    aria-labelledby={labelId}
-    aria-describedby={descId}
-    aria-busy={busy}
-    onclick={onClick}
-  >
-    <span class="knob"></span>
-  </button>
-{/snippet}
-
-<div bind:this={root} class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
-  {/if}
-
-  <FirstLoad
-    status={p.status}
-    slow={p.loading.slow}
-    title={m.bn_load_failed()}
-    text={p.failure}
-    onRetry={() => void p.retry()}
+{#snippet previewCard()}
+  <SettingsCard
+    id="nprev"
+    title={m.bn_preview()}
+    desc={m.bn_preview_desc()}
+    tile={{ icon: 'ti-eye', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    {pill}
     {isMobile}
   >
-    <div class="tabs no-scrollbar">
-      {#each tabs as [key, label] (key)}
-        <button type="button" class="tab" onclick={() => ctx.scrollTo(key)}>{label()}</button>
-      {/each}
-    </div>
+    <BannerPreview draft={d} lang={p.lang} {isMobile} />
+  </SettingsCard>
+{/snippet}
 
-    <div class="preview" role="group" aria-label={m.bn_preview()} lang={p.lang}>
-      <div class="bar tone-{preview.tone}" class:closable={preview.closable}>
-        <span class="glyph"><Icon name={preview.icon} /></span>
-        <p class="body">
-          <strong class:faded={!preview.title}>{preview.title || m.bn_prev_title()}</strong>
-          {#if preview.text}<span class="sub">{preview.text}</span>{/if}
-        </p>
-        {#if preview.link}<span class="act">{preview.link}<Icon name="ti-external-link" /></span>{/if}
-        {#if preview.closable}<span class="close"><Icon name="ti-x" /></span>{/if}
-      </div>
-    </div>
-
-    <section data-sec="status" class="sec">
-      <h2 class="sec-title">{m.bn_tab_status()}</h2>
-      <p class="sec-desc">{m.bn_status_desc()}</p>
-      <div class="box">
-        <div class="mode-row">
-          <span class="tile" class:active={p.saved.on && !ended}><Icon name="ti-speakerphone" /></span>
-          <div class="row-text">
-            <div class="row-label" id="{uid}-show">{m.bn_show()}</div>
-            <div class="row-desc" id="{uid}-status">{status}</div>
-          </div>
-          {#if hidden}
-            <button type="button" class="ghost" onclick={() => p.unhide()}>{m.bn_unhide()}</button>
-          {/if}
-          {@render toggle(p.saved.on, `${uid}-show`, `${uid}-status`, () => p.toggle(), p.switching)}
-        </div>
-        <div class="sep"></div>
-        <div class="mode-row plain">
-          <div class="row-text">
-            <div class="row-label" id="{uid}-closable">{m.bn_closable()}</div>
-            <div class="row-desc" id="{uid}-closable-desc">{m.bn_closable_desc()}</div>
-          </div>
-          {@render toggle(d.closable, `${uid}-closable`, `${uid}-closable-desc`, () => p.set('closable', !d.closable))}
-        </div>
-        <div class="sep"></div>
-        <div class="row">
-          <div class="row-text">
-            <label class="row-label" for="{uid}-ends">{m.bn_ends()}</label>
-            <div class="row-desc">{m.bn_ends_desc()}</div>
-          </div>
-          <div class="when">
-            <input
-              id="{uid}-ends"
-              type="datetime-local"
-              value={d.ends}
-              class:bad={!!p.errors.ends}
-              aria-invalid={p.errors.ends ? 'true' : 'false'}
-              aria-describedby={p.errors.ends ? errId('ends') : undefined}
-              oninput={(e) => p.set('ends', e.currentTarget.value)}
-            />
-            {#if d.ends}
-              <button
-                type="button"
-                class="clear"
-                aria-label={m.bn_ends_clear_label()}
-                onclick={() => p.set('ends', '')}
-              >
-                <Icon name="ti-x" />
-              </button>
-            {/if}
-          </div>
-        </div>
-        {@render fieldError('ends')}
-      </div>
-    </section>
-
-    <section data-sec="content" class="sec">
-      <h2 class="sec-title">{m.bn_tab_content()}</h2>
-      <p class="sec-desc">{m.bn_content_desc()}</p>
-      <div role="radiogroup" use:radiogroup aria-label={m.bn_lang()} class="seg langs">
-        {#each BN_LANGS as lang (lang)}
-          {@const bad = p.badLangs.includes(lang)}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={p.lang === lang}
-            class:on={p.lang === lang}
-            onclick={() => (p.lang = lang)}
-          >
-            {langName(lang)}{#if bad}<span class="dot" aria-hidden="true"></span><span class="sr-only">
-                ({m.bn_lang_attention()})
-              </span>{/if}
-          </button>
-        {/each}
-      </div>
-      <div class="box">
-        {#each fields as f, i (f.key)}
-          {@const code = p.errors[f.key]}
-          {#if i > 0}<div class="sep"></div>{/if}
-          <div class="row">
-            <div class="row-text">
-              <label class="row-label" for="{uid}-{f.key}">{f.label}</label>
-              <div class="row-desc">{f.hint}</div>
-            </div>
-            <input
-              id="{uid}-{f.key}"
-              type={f.type}
-              class="text-in"
-              lang={f.key === 'link' ? undefined : p.lang}
-              value={d[f.key] as string}
-              placeholder={f.ph}
-              class:bad={!!code}
-              aria-invalid={code ? 'true' : 'false'}
-              aria-describedby={code ? errId(f.key) : undefined}
-              oninput={(e) => p.set(f.key, e.currentTarget.value)}
-            />
-          </div>
-          {@render fieldError(f.key)}
-        {/each}
-      </div>
-    </section>
-
-    <section data-sec="look" class="sec">
-      <h2 class="sec-title">{m.bn_tab_look()}</h2>
-      <p class="sec-desc">{m.bn_look_desc()}</p>
-      <div class="box">
-        <div class="pick">
-          <div class="row-label">{m.bn_color()}</div>
-          <div role="radiogroup" use:radiogroup aria-label={m.bn_color()} class="tones">
-            {#each TONES as tone (tone)}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={toneOf(d.tone) === tone}
-                class="tone tone-{tone}"
-                class:on={toneOf(d.tone) === tone}
-                onclick={() => p.set('tone', tone)}
-              >
-                <span class="swatch"><Icon name={toneOf(d.tone) === tone ? 'ti-check' : 'ti-speakerphone'} /></span>
-                <span class="tone-label">{TONE_LABELS[tone]()}</span>
-              </button>
-            {/each}
-          </div>
-        </div>
-        <div class="sep"></div>
-        <div class="pick">
-          <div class="row-label">{m.bn_symbol()}</div>
-          <div role="radiogroup" use:radiogroup aria-label={m.bn_symbol()} class="syms">
-            {#each BN_ICONS as [icon, label] (icon)}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={iconOf(d.icon) === icon}
-                aria-label={label()}
-                title={label()}
-                class="sym"
-                class:on={iconOf(d.icon) === icon}
-                onclick={() => p.set('icon', icon)}
-              >
-                <Icon name={icon} />
-              </button>
-            {/each}
-          </div>
-        </div>
-      </div>
-    </section>
-
-    {#if p.dirty}
-      <DirtyBar
-        {...p.saved.on ? { text: m.bn_unsaved_on() } : {}}
-        onDiscard={() => p.discard()}
-        onSave={() => void p.save()}
+{#snippet displayCard()}
+  <SettingsCard
+    id="ndisp"
+    title={m.bn_tab_status()}
+    desc={m.bn_status_desc()}
+    tile={{ icon: 'ti-speakerphone', bg: 'var(--acc)', fg: 'var(--accink)' }}
+    {isMobile}
+  >
+    <SettingsRow
+      id="bnon"
+      first
+      label={m.bn_show()}
+      desc={status}
+      tile={on
+        ? { icon: 'ti-speakerphone', bg: 'var(--acc)', fg: 'var(--accink)', shadow: 'var(--sh-edge)', rotate: -6 }
+        : { icon: 'ti-speakerphone' }}
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsSwitch
+          id="bn-sw"
+          {on}
+          labelledby="st-l-bnon"
+          describedby="st-d-bnon"
+          busy={p.switching}
+          onchange={() => p.toggle()}
+        />
+      {/snippet}
+    </SettingsRow>
+    {#if hidden}
+      <SettingsRow
+        id="bnhid"
+        label={m.bn_hidden()}
+        desc={m.bn_hidden_desc()}
+        tile={{ icon: 'ti-eye-off', bg: 'var(--sunken)', fg: 'var(--mfg)', shadow: 'none' }}
+        stack
         {isMobile}
-        saving={p.saving}
-      />
+      >
+        {#snippet controls()}
+          <SettingsButton label={m.bn_unhide()} icon="ti-eye" small {isMobile} onclick={unhide} />
+        {/snippet}
+      </SettingsRow>
     {/if}
-  </FirstLoad>
-</div>
+    <SettingsRow id="bnclose" label={m.bn_closable()} desc={m.bn_closable_desc()} tile={{ icon: 'ti-x' }} {isMobile}>
+      {#snippet controls()}
+        <SettingsSwitch
+          on={d.closable}
+          labelledby="st-l-bnclose"
+          describedby="st-d-bnclose"
+          onchange={() => p.set('closable', !d.closable)}
+        />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow id="bnends" bare label={m.bn_ends()} {editorPad} {isMobile}>
+      {#snippet editor()}
+        {@const error = errorAt('ends')}
+        <SettingsField
+          id="bn-ends"
+          type="datetime-local"
+          label={m.bn_ends()}
+          value={d.ends}
+          oninput={(value: string, bad?: true) => p.set('ends', value, bad)}
+          hint={error ? undefined : m.bn_ends_desc()}
+          {error}
+          {isMobile}
+        />
+        {#if d.ends}
+          <div class="btns">
+            <SettingsButton
+              label={m.bn_ends_clear()}
+              name={m.bn_ends_clear_label()}
+              tone="ghost"
+              icon="ti-x"
+              small
+              {isMobile}
+              onclick={clearEnd}
+            />
+          </div>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+{#snippet textEditor(name: 'title' | 'text' | 'label', label: string, hint: string, placeholder: string)}
+  {@const key = `${name}_${p.lang}` as const}
+  {@const error = errorAt(key)}
+  <SettingsField
+    id="bn-{name}"
+    {label}
+    lang={p.lang}
+    value={d[key]}
+    oninput={(value: string) => p.set(key, value)}
+    {placeholder}
+    hint={error ? undefined : hint}
+    {error}
+    {isMobile}
+  />
+{/snippet}
+
+{#snippet contentCard()}
+  <SettingsCard
+    id="ncont"
+    title={m.bn_tab_content()}
+    desc={m.bn_content_desc()}
+    tile={{ icon: 'ti-pencil', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    {isMobile}
+  >
+    <SettingsRow id="bnlang" first label={m.bn_lang()} stack="wide" {isMobile}>
+      {#snippet controls()}
+        <SettingsSegments
+          labelledby="st-l-bnlang"
+          options={BN_LANGS.map((lang) => ({ value: lang, label: langName(lang), warn: p.badLangs.includes(lang) }))}
+          value={p.lang}
+          warnLabel={m.bn_lang_attention()}
+          wide={isMobile}
+          onchange={(value) => (p.lang = value as BnLang)}
+        />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow id="bnfields" bare label={m.bn_tab_content()} {editorPad} {isMobile}>
+      {#snippet editor()}
+        {@const error = errorAt('link')}
+        <div class="fields">
+          {@render textEditor('title', m.bn_field_title(), m.bn_field_title_hint(), titleInstead)}
+          {@render textEditor('text', m.bn_field_text(), m.bn_field_text_hint(), textInstead)}
+          <SettingsField
+            id="bn-link"
+            type="url"
+            inputmode="url"
+            label={m.bn_field_link()}
+            value={d.link}
+            oninput={(value: string) => p.set('link', value)}
+            placeholder="https://"
+            hint={error ? undefined : m.bn_field_link_hint()}
+            {error}
+            {isMobile}
+          />
+          {#if trimWs(d.link)}
+            {@render textEditor(
+              'label',
+              m.bn_field_label(),
+              m.bn_field_label_hint({ label: labelInstead }),
+              labelInstead,
+            )}
+          {/if}
+        </div>
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+{#snippet lookCard()}
+  <SettingsCard
+    id="nlook"
+    title={m.bn_tab_look()}
+    desc={m.bn_look_desc()}
+    tile={{ icon: 'ti-palette', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    {isMobile}
+  >
+    <SettingsRow id="bntone" first label={m.bn_color()} {isMobile}>
+      {#snippet extra()}
+        <div class="tones" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bntone" use:radiogroup>
+          {#each TONES as option (option)}
+            {@const chosen = option === tone}
+            {@const colors = toneColors(option)}
+            <button
+              type="button"
+              class="tone"
+              class:on={chosen}
+              role="radio"
+              aria-checked={chosen}
+              onclick={() => {
+                if (!chosen) p.set('tone', option);
+              }}
+            >
+              <span class="mini" aria-hidden="true" style:background={colors.bg} style:color={colors.ink}>
+                <Icon name={icon} />
+                <span class="stroke"></span>
+                <span class="stroke sub" style:background={colors.sub}></span>
+              </span>
+              <span class="tname">
+                {#if chosen}<Icon name="ti-check" />{/if}{TONE_LABELS[option]()}
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow id="bnicon" label={m.bn_symbol()} {isMobile}>
+      {#snippet extra()}
+        <div class="icons" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bnicon" use:radiogroup>
+          {#each BN_ICONS as [option, label] (option)}
+            {@const chosen = option === icon}
+            <button
+              type="button"
+              class="icon"
+              class:on={chosen}
+              role="radio"
+              aria-checked={chosen}
+              aria-label={label()}
+              use:tooltip={label()}
+              onclick={() => {
+                if (!chosen) p.set('icon', option);
+              }}
+            >
+              <span class="tile" aria-hidden="true"><Icon name={option} /></span>
+            </button>
+          {/each}
+        </div>
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+<SettingsPage
+  title={m.nav_banner()}
+  lead={m.nav_banner_desc()}
+  cards={slots}
+  busy={p.status === 'loading' || p.retrying}
+  bar={dirty ? 'unsaved' : null}
+  {isMobile}
+/>
+{#if dirty}
+  <DirtyBar
+    pill
+    {...on ? { text: m.bn_unsaved_on() } : {}}
+    onDiscard={discard}
+    onSave={() => void p.save()}
+    saving={p.saving}
+    {isMobile}
+  />
+{/if}
 
 <style>
-  .title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--mfg);
-  }
-
-  .tabs {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 22px;
-  }
-
-  .mobile .tabs {
-    flex-wrap: nowrap;
-    margin: 20px -18px 0;
-    padding: 0 18px;
-    overflow-x: auto;
-  }
-
-  .tab {
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    background: var(--surface2);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .tab:hover {
-    background: var(--sunken);
-  }
-
-  .mobile .tab {
-    height: 38px;
-    flex-shrink: 0;
-    padding: 0 16px;
-    font-size: 13.5px;
-  }
-
-  /* Preview: the notice bar's look (`frame/notice-styles.ts`) */
-  .preview {
-    margin-top: 28px;
-    overflow: hidden;
-    border-radius: 22px;
-    background: var(--cnv);
-    box-shadow: var(--sh1);
-  }
-
-  .bar {
-    --n-bg: var(--acc);
-    --n-ink: var(--accink);
-    --n-sub: color-mix(in oklab, var(--accink) 78%, var(--acc));
-    position: relative;
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 6px 16px;
-    background: var(--n-bg);
-    color: var(--n-ink);
-    font-size: 13.5px;
-    line-height: 1.35;
-  }
-
-  .bar.tone-soft {
-    --n-bg: var(--accsoft);
-    --n-ink: var(--fg);
-    --n-sub: color-mix(in oklab, var(--fg) 76%, var(--accsoft));
-  }
-
-  .bar.tone-dark {
-    --n-bg: var(--ink);
-    --n-ink: var(--inkfg);
-    --n-sub: color-mix(in oklab, var(--inkfg) 72%, var(--ink));
-  }
-
-  .bar.tone-warning {
-    --n-bg: var(--danger);
-    --n-ink: var(--surface);
-    --n-sub: color-mix(in oklab, var(--surface) 92%, var(--danger));
-  }
-
-  .bar.closable {
-    padding-right: 44px;
-  }
-
-  .mobile .bar {
-    justify-content: flex-start;
-    padding: 8px 8px 8px 14px;
-  }
-
-  .glyph {
+  .fields {
     display: grid;
-    flex-shrink: 0;
-    font-size: 16px;
-  }
-
-  .body {
-    min-width: 0;
-    margin: 0;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile .body {
-    flex: 1;
-    text-align: left;
-  }
-
-  .body strong {
-    font-weight: 800;
-  }
-
-  /* The placeholder of an empty title: set apart without losing contrast */
-  .faded {
-    font-style: italic;
-  }
-
-  .sub {
-    margin-left: 0.3em;
-    font-weight: 600;
-    color: var(--n-sub);
-  }
-
-  .mobile .sub {
-    display: block;
-    margin-left: 0;
-  }
-
-  .act {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 12px;
-    border-radius: 9999px;
-    background: color-mix(in oklab, var(--n-ink) 10%, transparent);
-    font-size: 12.5px;
-    font-weight: 800;
-    white-space: nowrap;
-  }
-
-  /* Narrow: a long label wraps within its share of the row, as in the notice bar */
-  .mobile .act {
-    flex-shrink: 1;
-    max-width: 40%;
-    height: auto;
-    min-height: 28px;
-    padding: 4px 12px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: center;
-  }
-
-  .close {
-    position: absolute;
-    right: 8px;
-    top: 50%;
-    width: 28px;
-    height: 28px;
-    margin-top: -14px;
-    display: grid;
-    place-items: center;
-    font-size: 15px;
-  }
-
-  .mobile .bar.closable {
-    padding-right: 8px;
-  }
-
-  .mobile .close {
-    position: static;
-    margin: 0;
-    flex-shrink: 0;
-  }
-
-  /* Sections */
-  .sec {
-    margin-top: 40px;
-  }
-
-  .mobile .sec {
-    margin-top: 32px;
-  }
-
-  .sec-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile .sec-title {
-    font-size: 22px;
-  }
-
-  .sec-desc {
-    margin: 6px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .box {
-    margin-top: 18px;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 16px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .sep {
-    height: 1px;
-    background: var(--bd);
-    margin: 0 18px;
-  }
-
-  .mobile .sep {
-    margin: 0 14px;
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 24px;
-    padding: 16px 18px;
-    flex-wrap: wrap;
-  }
-
-  .mobile .row {
-    display: block;
-    padding: 14px 14px 12px;
-  }
-
-  .row-text {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-
-  .mode-row .row-text {
-    flex: 1;
-  }
-
-  .row-label {
-    display: block;
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .mobile .row-label {
-    font-size: 15px;
-  }
-
-  .row-desc {
-    margin-top: 3px;
-    font-size: 14px;
-    line-height: 1.45;
-    color: var(--mfg);
-  }
-
-  .mobile .row-desc {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  .mode-row {
-    display: flex;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
-    padding: 10px 18px 10px 10px;
   }
 
-  .mode-row.plain {
-    padding: 16px 18px;
-  }
-
-  .mobile .mode-row {
-    gap: 12px;
-    padding: 10px 12px 10px 10px;
-  }
-
-  .mobile .mode-row.plain {
-    padding: 14px;
-  }
-
-  .tile {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 15px;
-    background: var(--surface);
-    color: var(--fg);
-    box-shadow: var(--sh1);
-    display: grid;
-    place-items: center;
-    font-size: 21px;
-    transition:
-      background-color var(--dur, 220ms),
-      transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  .tile.active {
-    background: var(--acc);
-    color: var(--accink);
-    transform: rotate(-6deg);
-  }
-
-  .ghost {
-    height: 36px;
-    flex-shrink: 0;
-    padding: 0 14px;
-    border-radius: 9999px;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--mfg);
-  }
-
-  .ghost:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .switch {
-    width: 52px;
-    height: 32px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    position: relative;
-    flex-shrink: 0;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .switch.on {
-    background: var(--acc);
-  }
-
-  .switch[aria-busy='true'] {
-    cursor: progress;
-  }
-
-  .knob {
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 24px;
-    height: 24px;
-    border-radius: 9999px;
-    /* fixed values (switch) */
-    background: #fff;
-    box-shadow: 0 2px 4px rgba(60, 35, 10, 0.25);
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  .switch.on .knob {
-    transform: translateX(20px);
-  }
-
-  /* Fields */
-  .when {
-    flex: 0 1 300px;
-    min-width: 0;
+  .btns {
     display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .mobile .when {
-    margin-top: 12px;
-  }
-
-  input {
-    flex: 1;
-    min-width: 0;
-    height: 44px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--surface);
-    color: inherit;
-    box-shadow: var(--sh1);
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    outline: none;
-    transition: box-shadow var(--dur, 220ms);
-  }
-
-  .text-in {
-    flex: 0 1 320px;
-    width: 100%;
-  }
-
-  .mobile input {
-    display: block;
-    width: 100%;
-    height: 46px;
-    font-size: 16px;
-  }
-
-  .mobile .text-in {
-    margin-top: 12px;
-  }
-
-  input.bad {
-    box-shadow: 0 0 0 2px var(--danger);
-  }
-
-  input:focus-visible {
-    box-shadow: 0 0 0 3px var(--acc);
-  }
-
-  .clear {
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    color: var(--mfg);
-    font-size: 18px;
-  }
-
-  .clear:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .field-error {
-    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 0 18px 14px;
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.4;
-    text-align: right;
-    color: var(--danger);
   }
 
-  .mobile .field-error {
-    justify-content: flex-start;
-    padding: 0 14px 12px;
-    font-size: 13.5px;
-    text-align: left;
-  }
-
-  .field-error :global(svg) {
-    flex-shrink: 0;
-    font-size: 18px;
-  }
-
-  /* Language of the content */
-  .seg {
-    display: inline-flex;
-    gap: 2px;
-    margin-top: 16px;
-    padding: 4px;
-    border-radius: 9999px;
-    background: var(--sunken);
-  }
-
-  .seg button {
-    position: relative;
-    height: 36px;
-    padding: 0 16px;
-    border-radius: 9999px;
-    color: var(--mfg);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .seg button:hover,
-  .seg button.on {
-    color: var(--fg);
-  }
-
-  .seg button.on {
-    background: var(--surface);
-    box-shadow: var(--sh1);
-  }
-
-  .dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-left: 6px;
-    border-radius: 9999px;
-    background: var(--danger);
-    vertical-align: middle;
-  }
-
-  /* Appearance */
-  .pick {
-    padding: 16px 18px 18px;
-  }
-
-  .mobile .pick {
-    padding: 14px;
-  }
-
+  /* The colors: small bars in their colors, the name under each */
   .tones {
-    margin-top: 14px;
+    --chosen: var(--surface);
+    margin: 10px 0 2px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tones.mob {
+    --chosen: var(--surface2);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .tone {
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: 8px;
-    padding: 10px 6px;
+    padding: 8px;
     border-radius: 18px;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .tone:hover {
-    background: var(--hov);
-  }
-
-  .swatch {
-    width: 100%;
-    height: 40px;
-    border-radius: 12px;
-    display: grid;
-    place-items: center;
-    background: var(--n-bg);
-    color: var(--n-ink);
-    font-size: 18px;
-    box-shadow: var(--sh1);
-  }
-
-  .tone-accent {
-    --n-bg: var(--acc);
-    --n-ink: var(--accink);
-  }
-
-  .tone-soft {
-    --n-bg: var(--accsoft);
-    --n-ink: var(--fg);
-  }
-
-  .tone-dark {
-    --n-bg: var(--ink);
-    --n-ink: var(--inkfg);
-  }
-
-  .tone-warning {
-    --n-bg: var(--danger);
-    --n-ink: var(--surface);
-  }
-
-  .tone.on .swatch {
-    box-shadow:
-      0 0 0 2px var(--surface2),
-      0 0 0 4px var(--fg);
-  }
-
-  .tone-label {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--mfg);
-  }
-
-  .tone.on .tone-label {
-    color: var(--fg);
-  }
-
-  .syms {
-    margin-top: 14px;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
-    gap: 8px;
-  }
-
-  .sym {
-    height: 52px;
-    border-radius: 18px;
-    display: grid;
-    place-items: center;
-    color: var(--mfg);
-    font-size: 24px;
+    box-shadow: inset 0 0 0 1px var(--bd);
     transition:
-      background-color var(--dur, 220ms),
-      box-shadow var(--dur, 220ms);
+      background-color 220ms,
+      box-shadow 220ms;
   }
 
-  .sym:hover {
-    background: var(--hov);
-    color: var(--fg);
+  .tone.on {
+    background: var(--chosen);
+    box-shadow: inset 0 0 0 2px var(--acc);
   }
 
-  .sym.on {
+  .mini {
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  .mini > :global(svg) {
+    flex-shrink: 0;
+  }
+
+  .stroke {
+    width: 36%;
+    height: 6px;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0.85;
+  }
+
+  .stroke.sub {
+    width: 22%;
+    opacity: 0.7;
+  }
+
+  .tname {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .on .tname {
+    font-weight: 800;
+  }
+
+  .tname > :global(svg) {
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+
+  /* The icons, the chosen one in the accent and tilted */
+  .icons {
+    margin: 10px 0 2px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+    gap: 4px;
+  }
+
+  .icon {
+    min-width: 0;
+    height: 54px;
+    display: grid;
+    place-items: center;
+    border-radius: 16px;
+    transition: background-color 220ms;
+  }
+
+  .tile {
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
     background: var(--surface);
     color: var(--fg);
-    box-shadow:
-      var(--sh1),
-      0 0 0 2px var(--fg);
+    box-shadow: var(--sh1);
+    font-size: 20px;
+    transition:
+      box-shadow 220ms,
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+
+  .mob .tile {
+    background: var(--surface2);
+  }
+
+  .on .tile {
+    background: var(--acc);
+    color: var(--accink);
+    box-shadow: var(--sh-edge);
+    transform: rotate(-6deg);
+  }
+
+  @media (hover: hover) {
+    .tone:hover,
+    .icon:hover {
+      background: var(--hov);
+    }
+
+    .icon:hover .tile {
+      transform: rotate(-6deg) scale(1.05);
+    }
   }
 </style>

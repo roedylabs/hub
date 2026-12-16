@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@roedy/ui';
+import { ApiError, ui } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { closeBanner } from '../frame/notice-bar.ts';
+import { NOTICE_CSS } from '../frame/notice-styles.ts';
 import {
   BANNER0,
   BannerPage,
@@ -13,7 +15,10 @@ import {
   fieldError,
   iconOf,
   isBannerLink,
+  otherText,
   shownText,
+  TONES,
+  toneColors,
   toneOf,
 } from '#lib/admin-banner.svelte.ts';
 
@@ -60,10 +65,117 @@ describe('admin banner', () => {
     expect(shownText(d, 'title', 'de')).toBe('News');
     expect(shownText(d, 'text', 'en')).toBe('Neu');
     expect(shownText(d, 'label', 'en')).toBe('');
+    expect(shownText({ ...d, title_de: ' Neues ' }, 'title', 'de')).toBe('Neues');
+    expect(otherText(d, 'title', 'de')).toBe('News');
+    expect(otherText(d, 'title', 'en')).toBe('');
     expect(toneOf('pink')).toBe('accent');
     expect(toneOf('dark')).toBe('dark');
     expect(iconOf('ti-skull')).toBe('ti-speakerphone');
     expect(iconOf('ti-gift')).toBe('ti-gift');
+  });
+
+  it('draws the tones as the notice bar does, with the page’s own tokens', () => {
+    for (const tone of TONES) {
+      const { bg, ink, sub, link } = toneColors(tone);
+      const rule = NOTICE_CSS.match(new RegExp(`\\.n\\.${tone}\\{([^}]*)\\}`))?.[1]?.replaceAll('--_', '--');
+      expect(rule, tone).toContain(`--n-bg:${bg};--n-ink:${ink};--n-sub:${sub};`);
+      const share = rule?.match(/--n-link:([^;]+)/)?.[1];
+      expect(link, tone).toBe(`color-mix(in oklab, ${ink} ${share}, transparent)`);
+      // The bar's private names (`--_…`) mean nothing outside its shadow root.
+      expect(bg + ink + sub + link, tone).not.toContain('--_');
+    }
+  });
+
+  it('edits the interface’s language until another one is picked', () => {
+    const page = new BannerPage({ scrollTo: () => {} });
+    expect(page.lang).toBe('en');
+    prefs.set({ lang: 'de' });
+    expect(page.lang).toBe('de');
+    page.lang = 'de';
+    prefs.set({ lang: 'en' });
+    expect(page.lang).toBe('de');
+  });
+
+  it('needs a title in one language while the banner is on, at the one being edited', () => {
+    const page = new BannerPage({ scrollTo: () => {} });
+    page.saved = { ...BANNER0, on: true, title: { en: 'News', de: '' } };
+    expect(page.errors).toEqual({});
+    page.set('title_en', ' ');
+    expect(page.errors).toEqual({ title_en: 'required' });
+    page.lang = 'de';
+    expect(page.errors).toEqual({ title_de: 'required' });
+    expect(page.badLangs).toEqual(['de']);
+    page.set('title_de', 'Neues');
+    expect(page.errors).toEqual({});
+    // While it is off nobody sees it: no title is needed yet.
+    page.saved = BANNER0;
+    page.set('title_de', '');
+    expect(page.errors).toEqual({});
+  });
+
+  it('takes an incomplete end for an error until it is complete, empty or discarded', () => {
+    const page = new BannerPage({ scrollTo: () => {} });
+    page.set('ends', '', true);
+    expect(page.errors.ends).toBe('invalid');
+    page.set('ends', '');
+    expect(page.errors.ends).toBeUndefined();
+    page.set('ends', '', true);
+    // Another field leaves the date as it is.
+    page.set('closable', false);
+    expect(page.errors.ends).toBe('invalid');
+    page.discard();
+    expect(page.errors).toEqual({});
+    expect(page.dirty).toBe(false);
+  });
+
+  it('neither switches while it saves nor saves while it switches', async () => {
+    const saved = { ...BANNER0, title: { en: 'News', de: '' }, revision: 1 };
+    const { calls } = mockApi({
+      'PUT admin/banner': [{ body: { ...saved, link: 'https://example.com' } }, { body: { ...saved, on: true } }],
+    });
+    const page = new BannerPage({ scrollTo: () => {} });
+    page.saved = saved;
+    page.set('link', 'https://example.com');
+    const saving = page.save();
+    page.toggle();
+    expect(ui.confirm).toBeNull();
+    await saving;
+    expect(page.dirty).toBe(false);
+
+    page.toggle();
+    page.set('tone', 'dark');
+    ui.confirmOk();
+    expect(page.switching).toBe(true);
+    await page.save();
+    expect(calls).toHaveLength(2);
+    await vi.waitFor(() => expect(page.switching).toBe(false));
+    expect(calls.map((c) => c.body)).toEqual([{ link: 'https://example.com' }, { tone: 'dark', on: true }]);
+  });
+
+  it('keeps the failed state while it tries again, and loads behind a write under way', async () => {
+    let finish: (reply: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'GET admin/banner': [{ status: 500, body: { error: 'internal' } }, { body: { ...BANNER0, revision: 4 } }],
+      'PUT admin/banner': [() => new Promise((resolve) => (finish = resolve))],
+    });
+    const page = new BannerPage({ scrollTo: () => {} });
+    await page.load();
+    expect(page.status).toBe('failed');
+
+    // An earlier visit of the page still saves.
+    const earlier = new BannerPage({ scrollTo: () => {} });
+    earlier.set('tone', 'dark');
+    const saving = earlier.save();
+    const again = page.retry();
+    expect(page.retrying).toBe(true);
+    expect(page.status).toBe('failed');
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    finish({ body: { ...BANNER0, tone: 'dark', revision: 4 } });
+    await Promise.all([saving, again]);
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET']);
+    expect(page.status).toBe('ready');
+    expect(page.retrying).toBe(false);
+    expect(page.saved.revision).toBe(4);
   });
 
   it('follows the banner closed on this page or in another tab, and shows it again at once', () => {
@@ -133,22 +245,29 @@ describe('admin banner', () => {
     expect(page.dirty).toBe(false);
   });
 
-  it('drops “title required” from the server once a title was typed meanwhile', async () => {
-    mockApi({
-      'PUT admin/banner': [{ status: 422, body: { error: 'invalid', fields: { title: { code: 'required' } } } }],
-    });
-    const page = new BannerPage({ scrollTo: () => {} });
-    page.saved = { ...BANNER0, on: true, title: { en: 'News', de: '' } };
-    page.edits = { title_en: '' };
+  it('shows “title required” from the server, unless a title was typed meanwhile', async () => {
+    const refused = { status: 422, body: { error: 'invalid', fields: { title: { code: 'required' } } } };
+    mockApi({ 'PUT admin/banner': [refused, refused] });
+    const scrollTo = vi.fn();
+    const page = new BannerPage({ scrollTo });
+    // Here the banner is still off, so its title may go; someone turned it on elsewhere meanwhile.
+    page.saved = { ...BANNER0, title: { en: 'News', de: '' } };
+    page.set('title_en', '');
     const saving = page.save();
-    page.edits = { title_en: 'Fresh news' };
+    page.set('title_en', 'Fresh news');
     await saving;
-    expect(page.errors.title_en).toBeUndefined();
-    expect(page.errors.title_de).toBeUndefined();
+    expect(page.errors).toEqual({});
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    page.set('title_en', '');
+    await page.save();
+    expect(page.errors).toEqual({ title_en: 'required' });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith('content');
   });
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  prefs.set({ lang: 'en' });
 });

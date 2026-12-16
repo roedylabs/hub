@@ -38,6 +38,17 @@ describe('SettingsField', () => {
     expect(await violations(view)).toEqual([]);
   });
 
+  it('names the language of its value where the page has another one', async () => {
+    const view = field({ label: 'Title', lang: 'de', placeholder: 'Neue Funktion' });
+    expect(view.getByRole('textbox', { name: 'Title' })).toHaveAttribute('lang', 'de');
+    // Label and hint stay in the page's.
+    expect(view.container.querySelectorAll('[lang]')).toHaveLength(1);
+    await view.rerender({ lang: 'de', multiline: true });
+    expect(view.getByRole('textbox', { name: 'Title' })).toHaveAttribute('lang', 'de');
+    await view.rerender({ lang: undefined });
+    expect(view.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('lang');
+  });
+
   it('shows a password with the eye and hides it again', async () => {
     const view = field({ id: 'pw', label: 'App password', type: 'password', value: 'secret' });
     const input = view.getByLabelText('App password', { selector: 'input' });

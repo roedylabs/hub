@@ -50,6 +50,8 @@
     autocomplete?: HTMLInputElement['autocomplete'] | undefined;
     inputmode?: 'text' | 'email' | 'numeric' | 'search' | 'url' | null | undefined;
     placeholder?: string | undefined;
+    /** Language of the value where it is not the page's (the banner's German text in an English interface). */
+    lang?: string | undefined;
     maxlength?: number | undefined;
     mono?: boolean | undefined;
     error?: string | null | undefined;
@@ -80,6 +82,7 @@
     autocomplete = 'off',
     inputmode = null,
     placeholder = '',
+    lang,
     maxlength,
     mono = false,
     error = null,
@@ -142,6 +145,7 @@
         {value}
         oninput={(e) => oninput(e.currentTarget.value)}
         {placeholder}
+        {lang}
         {maxlength}
         {disabled}
         aria-invalid={error ? 'true' : undefined}
@@ -160,6 +164,7 @@
         autocapitalize="none"
         spellcheck="false"
         {placeholder}
+        {lang}
         {maxlength}
         {disabled}
         aria-invalid={error ? 'true' : undefined}

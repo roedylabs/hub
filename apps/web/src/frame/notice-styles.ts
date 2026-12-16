@@ -15,9 +15,9 @@ const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger'] as const;
 /**
  * Background, text and description per tone (Mail's `ANN_TONES`), and how much of the text's colour the link's
  * background takes, at rest and under the pointer: in the warning tone less, its description closer to the text, so
- * that both keep WCAG AA contrast.
+ * that both keep WCAG AA contrast. The preview on Administration › Banner draws with them too (`toneColors`).
  */
-const TONES = {
+export const TONES = {
   accent: ['var(--_acc)', 'var(--_accink)', 'color-mix(in oklab, var(--_accink) 78%, var(--_acc))', '14%', '22%'],
   soft: ['var(--_accsoft)', 'var(--_fg)', 'color-mix(in oklab, var(--_fg) 76%, var(--_accsoft))', '14%', '22%'],
   dark: ['var(--_ink)', 'var(--_inkfg)', 'color-mix(in oklab, var(--_inkfg) 72%, var(--_ink))', '14%', '22%'],
