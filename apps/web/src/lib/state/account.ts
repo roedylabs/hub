@@ -4,8 +4,8 @@
  * mail has reset (then the server has already ended all sessions).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/account.ts`) without
- * the state of mail accounts and notifications; push registers this browser
- * again after every sign-in.
+ * the state of mail accounts; push registers this browser again after every
+ * sign-in.
  */
 import { api, ApiError, ui } from '@roedy/ui';
 import { push } from '#lib/push.svelte.ts';
@@ -13,6 +13,7 @@ import { prefs } from '#lib/state/prefs.svelte.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { forgetRecent } from '#lib/search.svelte.ts';
+import { inbox } from '#lib/state/inbox.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 
@@ -55,13 +56,17 @@ session.onEnd((next) => {
   if (next) void loadSignedIn();
 });
 
-/** Discards the account's state: toasts, settings, the apps, the search and its recent searches, and the account. */
+/**
+ * Discards the account's state: toasts, settings, the apps, the notifications, the search and its recent searches, and
+ * the account.
+ */
 export function forgetAccount(): void {
   ui.reset();
   guest.reset();
   prefs.reset();
   push.reset();
   myApps.reset();
+  inbox.reset();
   hubSearch.reset();
   forgetRecent();
   session.forget();

@@ -213,7 +213,7 @@ test('the root and every spelling of the home page lead to /hub/, and Back does 
     await page.goto(path);
     await expect(page).toHaveURL(`${env.url}/hub/`);
     await expect(page.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
-    await expect(page).toHaveTitle('Roedy Hub');
+    await expect(page).toHaveTitle('Dashboard · Roedy Hub');
     await page.goBack();
     await expect(page).toHaveURL(`${env.url}/hub/account/profile`);
   }
@@ -559,6 +559,71 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await expect(app).toHaveURL(/\/example\/\?sent=1$/);
   expect(blocked).toEqual([]);
   await context.close();
+});
+
+test('the page Notifications follows live, opens what it is about, marks as read and removes', async ({ browser }) => {
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const page = await newPage(context);
+  await page.goto('/hub/');
+  await state(page, 'Hello, Alex', 'dashboard before the notifications');
+  const entry = page.getByRole('navigation', { name: 'Roedy Hub' }).getByRole('link', { name: /^Notifications/ });
+  await entry.click();
+  await expect(page).toHaveURL(`${env.url}/hub/notifications`);
+  await state(page, 'Notifications', 'notifications');
+  await expect(page).toHaveTitle('Notifications · Roedy Hub');
+
+  // All read: nothing is left under "Unread", nor the number in the sidebar.
+  await button(page, 'Mark all as read').click();
+  await expect(entry).toHaveAccessibleName('Notifications');
+  await page.getByRole('radio', { name: /^Unread/ }).click();
+  await expect(page.getByText('All caught up')).toBeVisible();
+  await expectAccessible(page, 'no unread notifications');
+
+  // What the example sends now shows without a reload.
+  const app = await newPage(context);
+  const send = async () => {
+    await app.goto('/example/');
+    await app.getByRole('button', { name: 'Send a test notification' }).click();
+    await expect(app).toHaveURL(/\/example\/\?sent=1$/);
+  };
+  const rows = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Hello from the example' });
+  await send();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(`A test notification for ${admin.name}.`);
+  await expect(rows.locator('img')).toHaveAttribute('src', /^\/api\/v1\/apps\/example\/icon\.svg\?v=/);
+  await expect(entry).toHaveAccessibleName('Notifications 1 unread');
+
+  // Opening it leads to the app and marks it as read.
+  await rows.getByRole('link').click();
+  await state(page, 'Example', 'example app from its notification');
+  await page.goBack();
+  await state(page, 'Notifications', 'notifications after the app');
+  await expect(entry).toHaveAccessibleName('Notifications');
+
+  // Removed for good.
+  const before = await rows.count();
+  await rows.first().getByRole('button', { name: 'Remove: Hello from the example' }).click();
+  await expect(rows).toHaveCount(before - 1);
+  await page.reload();
+  await state(page, 'Notifications', 'notifications after a reload');
+  await expect(rows).toHaveCount(before - 1);
+  await context.close();
+
+  // On the phone the page is a tab, and "Apps" beside it opens the app switcher as a sheet.
+  const phone = await newPage(
+    await newContext(browser, { view: 'mobile', theme: 'dark' }, need(admin.state, 'session')),
+  );
+  await phone.goto('/hub/');
+  await state(phone, 'Hello, Alex', 'dashboard on the phone');
+  const tabs = phone.getByRole('navigation', { name: 'Navigation' });
+  await tabs.getByRole('button', { name: /^Notifications/ }).click();
+  await state(phone, 'Notifications', 'notifications on the phone');
+  await tabs.getByRole('button', { name: 'Apps' }).click();
+  const sheet = phone.getByRole('dialog', { name: 'Apps' });
+  await expect(sheet.getByRole('link', { name: 'Hub' })).toHaveAttribute('aria-current', 'page');
+  await expectAccessible(phone, 'apps sheet');
+  await sheet.getByRole('link', { name: 'Example' }).click();
+  await state(phone, 'Example', 'example app from the apps sheet');
 });
 
 test('SSE and WebSocket through the browser', async ({ browser }) => {
@@ -943,6 +1008,7 @@ for (const look of LOOKS) {
     const page = await newPage(await newContext(browser, look, need(admin.state, 'session')));
     for (const [path, heading] of [
       ['/hub/', 'Hello, Alex'],
+      ['/hub/notifications', 'Notifications'],
       ['/hub/admin/apps', 'Apps'],
       ['/hub/admin/apps/example', 'Example'],
       ['/hub/admin/users', 'Users'],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_PATH, isGuestPath, isHome, needsUser, pageTitle, redirectFor } from '#lib/routes.ts';
+import { HOME_PATH, hubPageOf, isGuestPath, isHome, needsUser, pageTitle, redirectFor } from '#lib/routes.ts';
 
 describe('routes', () => {
   it('knows the guest pages and those that need a user', () => {
@@ -11,6 +11,8 @@ describe('routes', () => {
     for (const path of [
       '/hub/',
       '/hub',
+      '/hub/notifications',
+      '/hub/notifications/',
       '/hub/account',
       '/hub/account/',
       '/hub/account/security',
@@ -23,8 +25,26 @@ describe('routes', () => {
       expect(isGuestPath(path), path).toBe(false);
     }
     // Other paths belong to the apps (or are the router's 404); `/` only leads on to the home page.
-    for (const path of ['/', '/mail/', '/hubs/', '/hub/accounts', '/hub/administrator', '/invite']) {
+    for (const path of [
+      '/',
+      '/mail/',
+      '/hubs/',
+      '/hub/accounts',
+      '/hub/administrator',
+      '/hub/notifications/x',
+      '/invite',
+    ]) {
       expect(needsUser(path), path).toBe(false);
+    }
+  });
+
+  it('knows the hub’s own pages: the dashboard and Notifications', () => {
+    for (const path of ['/hub/', '/hub']) expect(hubPageOf(path), path).toBe('dashboard');
+    for (const path of ['/hub/notifications', '/hub/notifications/']) {
+      expect(hubPageOf(path), path).toBe('notifications');
+    }
+    for (const path of ['/', '/hub/notifications/x', '/hub/account/notifications', '/hub/admin', '/notifications']) {
+      expect(hubPageOf(path), path).toBeNull();
     }
   });
 
@@ -71,8 +91,9 @@ describe('routes', () => {
   });
 
   it('titles the pages', () => {
-    // The home page belongs neither to Account nor to Administration: only the hub's name.
-    expect(pageTitle({ path: '/hub/', appName: 'Roedy Hub' })).toBe('Roedy Hub');
+    // The hub's own pages belong neither to Account nor to Administration: only the page and the hub's name.
+    expect(pageTitle({ path: '/hub/', appName: 'Roedy Hub' })).toBe('Dashboard · Roedy Hub');
+    expect(pageTitle({ path: '/hub/notifications', appName: 'Roedy Hub' })).toBe('Notifications · Roedy Hub');
     expect(pageTitle({ path: '/login', appName: 'Roedy Hub', auth: 'Sign in · Roedy Hub' })).toBe(
       'Sign in · Roedy Hub',
     );

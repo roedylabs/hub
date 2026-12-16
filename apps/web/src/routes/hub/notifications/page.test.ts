@@ -1,0 +1,327 @@
+import { fireEvent, within } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { inbox } from '#lib/state/inbox.svelte.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
+import { INBOX, inboxBody, mixed, sent, type Sent } from '#lib/test/inbox.ts';
+import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import Page from './+page.svelte';
+
+// The live count: the tests play the stream.
+const live = vi.hoisted(() => ({ listeners: new Set<(unread: number) => void>() }));
+vi.mock('../../../frame/live.ts', () => ({
+  subscribe: (listener: (unread: number) => void) => {
+    live.listeners.add(listener);
+    return () => live.listeners.delete(listener);
+  },
+}));
+/** A new number of unread ones from the hub. */
+const count = (unread: number) => {
+  for (const listener of live.listeners) listener(unread);
+};
+
+beforeEach(() => {
+  // Noon, so that the hours before are today's.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 28, 12) });
+});
+
+afterEach(() => {
+  resetSignedIn();
+  vi.useRealTimers();
+});
+
+const show = (api: ApiRoutes, role: 'admin' | 'user' = 'user') =>
+  renderSignedIn(Page, { role, api, path: '/hub/notifications' });
+
+/** The page with this list, once it is there. */
+async function listed(notifications: Sent[], api: ApiRoutes = {}) {
+  const view = show({ [INBOX]: [{ body: inboxBody(notifications) }], ...api });
+  await view.findByRole('radio', { name: /^All/ });
+  return view;
+}
+
+const titles = (root: Element) => [...root.querySelectorAll('[data-row] .title')].map((title) => title.textContent);
+
+describe('notifications', () => {
+  test('lists them by day with where they come from, the unread ones marked', async () => {
+    const view = await listed(mixed());
+    expect(view.getByRole('heading', { level: 1, name: 'Notifications' })).toBeInTheDocument();
+    expect(view.getByText('What the hub and your apps have told you.')).toBeInTheDocument();
+    const today = view.getByRole('list', { name: 'Today' });
+    const before = view.getByRole('list', { name: 'Earlier' });
+    expect(titles(today)).toEqual(['Team meeting at 14:00', 'Robin Example has joined']);
+    expect(titles(before)).toEqual(['New sign-in', 'Update available']);
+
+    // Of an app: its icon and name, the link to what it is about.
+    const meeting = within(today).getByRole('link', { name: /^Unread: Team meeting/ });
+    expect(meeting).toHaveAttribute('href', '/calendar/event/1');
+    expect(meeting).toHaveTextContent('Room 2');
+    expect(meeting.querySelector('.meta')).toHaveTextContent('Calendar · 1 h');
+    expect(meeting.querySelector('img')).toHaveAttribute('src', '/api/v1/apps/calendar/icon.svg?v=1');
+    expect(meeting.querySelector('.dot')).not.toBeNull();
+    // Of the hub, without a link: a button; its entry and topic as the source.
+    const joined = within(today).getByRole('button', { name: /^Unread: Robin Example has joined/ });
+    expect(joined.querySelector('.meta')).toHaveTextContent('Admin · Users · 3 h');
+    expect(joined.querySelector('img')).toBeNull();
+    // Read ones: neither the dot nor the word; only security stands out.
+    const signIn = within(before).getByRole('link', { name: /^New sign-in/ });
+    expect(signIn.querySelector('.dot')).toBeNull();
+    expect(signIn.querySelector('.tile')).toHaveClass('danger');
+    expect(signIn.querySelector('time')).toHaveAttribute('title', expect.stringMatching(/Friday.*27 November 2026/));
+    expect(before.querySelector('[data-row="N1"] .tile')).not.toHaveClass('danger');
+    expect(before.querySelector('[data-row="N1"] .body')).toBeNull();
+
+    expect(view.getByRole('radio', { name: 'All 4' })).toBeChecked();
+    expect(view.getByRole('radio', { name: 'Unread 2' })).not.toBeChecked();
+    expect(view.getByRole('link', { name: 'Notification settings' })).toHaveAttribute(
+      'href',
+      '/hub/account/notifications',
+    );
+  });
+
+  test('asks the hub once for everything it keeps', async () => {
+    const view = await listed(mixed());
+    expect(view.calls.map((c) => `${c.method} ${c.path}`)).toEqual([INBOX]);
+  });
+
+  test('shows only the unread ones with the filter and all of them again', async () => {
+    const view = await listed(mixed());
+    await fireEvent.click(view.getByRole('radio', { name: 'Unread 2' }));
+    expect(view.getByRole('radio', { name: 'Unread 2' })).toBeChecked();
+    expect(titles(view.container)).toEqual(['Team meeting at 14:00', 'Robin Example has joined']);
+    expect(view.queryByRole('list', { name: 'Earlier' })).toBeNull();
+    // The numbers are those of the whole list. The arrow keys choose too.
+    expect(view.getByRole('radio', { name: 'All 4' })).toBeInTheDocument();
+    await fireEvent.keyDown(view.getByRole('radio', { name: 'Unread 2' }), { key: 'ArrowLeft' });
+    expect(view.getByRole('radio', { name: 'All 4' })).toBeChecked();
+    expect(view.getByRole('radio', { name: 'All 4' })).toHaveFocus();
+    expect(titles(view.container)).toHaveLength(4);
+  });
+
+  test('keeps the filter for the way back to the page', async () => {
+    const first = await listed(mixed());
+    await fireEvent.click(first.getByRole('radio', { name: 'Unread 2' }));
+    first.unmount();
+    const view = await listed(mixed());
+    expect(view.getByRole('radio', { name: 'Unread 2' })).toBeChecked();
+    expect(titles(view.container)).toHaveLength(2);
+  });
+
+  test('marks a row as read when it is opened; without a link that is all it does', async () => {
+    const view = await listed(mixed(), {
+      'POST notifications/read': [{ body: { unread: 1 } }, { body: { unread: 0 } }],
+      // Two in quick succession: the hub is asked which number holds.
+      [INBOX]: [{ body: inboxBody(mixed()) }, { body: inboxBody(mixed().map((n) => ({ ...n, read: true }))) }],
+    });
+    await fireEvent.click(view.getByRole('button', { name: /^Unread: Robin/ }));
+    const joined = view.getByRole('button', { name: /^Robin Example has joined/ });
+    expect(joined.querySelector('.dot')).toBeNull();
+    expect(view.getByRole('radio', { name: 'Unread 1' })).toBeInTheDocument();
+    const meeting = view.getByRole('link', { name: /^Unread: Team meeting/ });
+    meeting.addEventListener('click', (event) => event.preventDefault());
+    await fireEvent.click(meeting);
+    expect(view.getByRole('link', { name: /^Team meeting/ })).toBeInTheDocument();
+    expect(view.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { ids: ['N3'] },
+      { ids: ['N4'] },
+    ]);
+    await vi.waitFor(() => expect(inbox.unread).toBe(0));
+  });
+
+  test('moves the focus on when a row leaves the unread ones', async () => {
+    const view = await listed(mixed(), { 'POST notifications/read': [{ body: { unread: 1 } }] });
+    await fireEvent.click(view.getByRole('radio', { name: 'Unread 2' }));
+    const joined = view.getByRole('button', { name: /^Unread: Robin/ });
+    joined.focus();
+    await fireEvent.click(joined);
+    expect(titles(view.container)).toEqual(['Team meeting at 14:00']);
+    expect(view.getByRole('link', { name: /^Unread: Team meeting/ })).toHaveFocus();
+  });
+
+  test('marks all as read, then there is nothing left to mark', async () => {
+    const view = await listed(mixed(), { 'POST notifications/read': [{ body: { unread: 0 } }] });
+    const all = view.getByRole('button', { name: 'Mark all as read' });
+    expect(all).toHaveAttribute('aria-disabled', 'false');
+    await fireEvent.click(all);
+    expect(view.container.querySelector('.dot')).toBeNull();
+    expect(view.getByRole('radio', { name: 'Unread 0' })).toBeInTheDocument();
+    expect(all).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(all);
+    expect(view.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ all: true }]);
+  });
+
+  test('removes a row and moves the focus to the next one, at last to the empty card', async () => {
+    const view = await listed(mixed().slice(0, 2), {
+      'DELETE notifications/N4': [{ status: 204 }],
+      'DELETE notifications/N3': [{ status: 204 }],
+    });
+    const remove = view.getByRole('button', { name: 'Remove: Team meeting at 14:00' });
+    remove.focus();
+    await fireEvent.click(remove);
+    expect(titles(view.container)).toEqual(['Robin Example has joined']);
+    expect(view.getByRole('button', { name: /^Unread: Robin/ })).toHaveFocus();
+    expect(view.getByRole('radio', { name: 'All 1' })).toBeInTheDocument();
+    const last = view.getByRole('button', { name: 'Remove: Robin Example has joined' });
+    last.focus();
+    await fireEvent.click(last);
+    expect(view.getByRole('status')).toHaveTextContent('No notifications');
+    expect(view.getByRole('status').parentElement).toHaveFocus();
+    expect(view.calls.filter((c) => c.method === 'DELETE')).toHaveLength(2);
+  });
+
+  test('puts a row back that the hub does not remove', async () => {
+    let refuse = () => {};
+    const answer = new Promise<{ status: number; body: object }>((resolve) => {
+      refuse = () => resolve({ status: 500, body: { error: 'internal' } });
+    });
+    const view = await listed(mixed(), { 'DELETE notifications/N3': [() => answer] });
+    await fireEvent.click(view.getByRole('button', { name: 'Remove: Robin Example has joined' }));
+    expect(titles(view.container)).toHaveLength(3);
+    refuse();
+    await vi.waitFor(() => expect(titles(view.container)).toHaveLength(4));
+    expect(titles(view.container)[1]).toBe('Robin Example has joined');
+  });
+
+  test('says so when there is none, without "Show all"', async () => {
+    const view = await listed([]);
+    const empty = view.getByRole('status');
+    expect(empty).toHaveTextContent('No notifications');
+    expect(empty).toHaveTextContent('As soon as the hub or an app reports something, it shows here.');
+    expect(view.queryByRole('button', { name: 'Show all' })).toBeNull();
+    expect(view.getByRole('radio', { name: 'All 0' })).toBeChecked();
+    expect(view.getByRole('button', { name: 'Mark all as read' })).toHaveAttribute('aria-disabled', 'true');
+    // The same with the other filter: there is nothing to show.
+    await fireEvent.click(view.getByRole('radio', { name: 'Unread 0' }));
+    expect(view.getByRole('status')).toHaveTextContent('No notifications');
+  });
+
+  test('says so when all are read, with "Show all", which puts the focus on that choice', async () => {
+    const view = await listed(mixed().map((n) => ({ ...n, read: true })));
+    expect(titles(view.container)).toHaveLength(4);
+    await fireEvent.click(view.getByRole('radio', { name: 'Unread 0' }));
+    expect(view.getByRole('status')).toHaveTextContent('All caught up');
+    expect(view.getByRole('status')).toHaveTextContent('You have no unread notifications.');
+    await fireEvent.click(view.getByRole('button', { name: 'Show all' }));
+    expect(titles(view.container)).toHaveLength(4);
+    await vi.waitFor(() => expect(view.getByRole('radio', { name: 'All 4' })).toHaveFocus());
+  });
+
+  test('shows what arrives, and follows what is read or removed elsewhere', async () => {
+    const list = mixed();
+    const arrived = sent('N5', 0, { title: 'Just in' });
+    const view = await listed(list, {
+      [INBOX]: [
+        { body: inboxBody(list) },
+        { body: inboxBody([arrived, ...list]) },
+        { body: inboxBody([{ ...arrived, read: true }, ...list.slice(1)]) },
+      ],
+    });
+    count(3);
+    expect(await view.findByRole('link', { name: /^Unread: Just in/ })).toBeInTheDocument();
+    expect(titles(view.container)[0]).toBe('Just in');
+    expect(view.getByRole('radio', { name: 'All 5' })).toBeInTheDocument();
+    count(1);
+    await vi.waitFor(() => expect(titles(view.container)).toHaveLength(4));
+    expect(view.getByRole('link', { name: /^Just in/ })).toBeInTheDocument();
+  });
+
+  test('shows placeholders while it takes longer', async () => {
+    const view = show({ [INBOX]: [() => new Promise(() => {})] });
+    expect(view.queryByRole('status')).toBeNull();
+    expect(await view.findByRole('status', { name: 'Loading data from the server' })).toBeInTheDocument();
+    // Nothing to filter or to mark yet; the way to the settings is there.
+    expect(view.queryByRole('radiogroup')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Mark all as read' })).toBeNull();
+    expect(view.getByRole('link', { name: 'Notification settings' })).toBeInTheDocument();
+  });
+
+  test('offers "Try again" when the hub refuses the list, and puts the focus on the list then', async () => {
+    const view = show({
+      [INBOX]: [
+        { status: 500, body: { error: 'internal' } },
+        { status: 429, body: { error: 'rate_limited', retry_after: 30 } },
+        { body: inboxBody(mixed()) },
+      ],
+    });
+    const alert = await view.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t load your notifications');
+    const retry = view.getByRole('button', { name: 'Try again' });
+    retry.focus();
+    await fireEvent.click(retry);
+    // The card stays while it runs, its button busy; another refusal says its own reason.
+    expect(view.getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-busy', 'true');
+    await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent('30 seconds'));
+    expect(view.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toHaveFocus();
+    expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  test('keeps the list when fetching it again is refused', async () => {
+    const view = await listed(mixed(), {
+      [INBOX]: [{ body: inboxBody(mixed()) }, { status: 500, body: { error: 'internal' } }],
+    });
+    count(5);
+    await vi.waitFor(() => expect(inbox.failure?.status).toBe(500));
+    expect(titles(view.container)).toHaveLength(4);
+    expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  test('covers the page with "No connection" without an answer and loads once the hub answers', async () => {
+    const view = show({
+      [INBOX]: [() => Promise.reject(new TypeError('offline')), { body: inboxBody(mixed()) }],
+      'GET public/config': [{ body: { setup_required: false } }],
+    });
+    const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
+    expect(dialog).toHaveTextContent('Your notifications show again as soon as you’re back online.');
+    expect(view.queryByRole('alert')).toBeNull();
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('says nothing of a failure from before it opened', async () => {
+    const before = show({ [INBOX]: [{ status: 500, body: { error: 'internal' } }] });
+    await before.findByRole('alert');
+    before.unmount();
+    const view = show({ [INBOX]: [() => new Promise(() => {})] });
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(await view.findByRole('status')).toBeInTheDocument();
+  });
+
+  test('checks the session when the hub does not know the account any more', async () => {
+    const refresh = vi.spyOn(session, 'refreshUser').mockResolvedValue();
+    const view = show({ [INBOX]: [{ status: 401, body: { error: 'unauthorized' } }] });
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(view.queryByRole('alert')).toBeNull();
+    refresh.mockRestore();
+  });
+
+  test('has the actions as icons beside the title on the phone, and numbers at the groups', async () => {
+    setPhone(true);
+    const view = await listed(mixed(), { 'POST notifications/read': [{ body: { unread: 0 } }] });
+    const line = view.getByRole('heading', { level: 1 }).parentElement!;
+    const all = within(line).getByRole('button', { name: 'Mark all as read' });
+    expect(all).not.toHaveTextContent(/\S/);
+    expect(within(line).getByRole('link', { name: 'Notification settings' })).toBeInTheDocument();
+    expect([...view.container.querySelectorAll('.group')].map((group) => group.textContent.trim())).toEqual([
+      'Today 2',
+      'Earlier 2',
+    ]);
+    expect(view.getByRole('list', { name: 'Today' })).toBeInTheDocument();
+    await fireEvent.click(all);
+    expect(all).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('speaks German', async () => {
+    prefs.set({ lang: 'de' });
+    const view = await listed(mixed());
+    expect(view.getByRole('heading', { level: 1, name: 'Benachrichtigungen' })).toBeInTheDocument();
+    expect(view.getByText('Was der Hub und Ihre Apps Ihnen gemeldet haben.')).toBeInTheDocument();
+    expect(view.getByRole('radio', { name: 'Alle 4' })).toBeChecked();
+    expect(view.getByRole('radio', { name: 'Ungelesen 2' })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Alle als gelesen markieren' })).toBeInTheDocument();
+    expect(view.getByRole('list', { name: 'Heute' })).toBeInTheDocument();
+    expect(view.container.querySelector('[data-row="N3"] .meta')).toHaveTextContent('Admin · Benutzer · 3 Std.');
+  });
+});

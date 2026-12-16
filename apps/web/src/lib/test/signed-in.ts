@@ -11,6 +11,7 @@
 import { render } from '@testing-library/svelte';
 import { vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { inbox } from '#lib/state/inbox.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type Me, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { ui } from '@roedy/ui';
@@ -113,6 +114,7 @@ export function resetSignedIn(): void {
   // The shared preferences would keep colour scheme, language, font size and animations for the next test.
   localStorage.clear();
   prefs.reset();
+  inbox.reset();
   ui.reset();
   page.url = new URL('http://localhost/');
   page.params = {};

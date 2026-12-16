@@ -21,11 +21,18 @@
   the area's list (on `/hub/account` and `/hub/admin`) or the page. A sub-page
   (`/hub/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
   leads there. A page that is not rebuilt on the frame's cards yet keeps its
-  old column inside it (`isLegacy`, `#lib/settings-nav.ts`). The home page
-  (`/hub/`; `/` leads there, `routes/+page.ts`) gets the shell's header (the
-  hub's logo and "Roedy Hub", bell, apps menu, account menu; on mobile brand,
-  bell and avatar) above the page, without sidebar and panel. Account
-  (`/hub/account`) and Administration (`/hub/admin`) are entries of the hub (decided
+  old column inside it (`isLegacy`, `#lib/settings-nav.ts`).
+
+  The hub's own pages – the dashboard (`/hub/`; `/` leads there,
+  `routes/+page.ts`) and Notifications (`/hub/notifications`) – have the same
+  frame on the desktop, their sidebar lists the two with the number of unread
+  ones (`#lib/hub-nav.ts`). On the phone they have the brand, the bell and the
+  avatar over the page on its panel and the tabs under it: the two pages,
+  Search, whose screen takes the place of all of it, and Apps, which opens the
+  app switcher as a sheet and is the current tab meanwhile. The brand, and the
+  row or tab of the open page, lead back to its top.
+
+  Account (`/hub/account`) and Administration (`/hub/admin`) are entries of the hub (decided
   on 2026-12-09): their header starts, after ≡, with their plate and name
   ("Roedy Account", "Roedy Admin") in place of the brand, and no page of the
   hub has a gear – it opens the settings of the app that is open, and the hub
@@ -77,6 +84,7 @@
     applyDisplay,
     api,
     applyTheme,
+    AppsMenu,
     confirmValues,
     ErrorView,
     failText,
@@ -114,13 +122,14 @@
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
+  import { hubGroups, hubTabs } from '#lib/hub-nav.ts';
   import { langChoices } from '#lib/language.ts';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
   import { logout } from '#lib/logout.ts';
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, loginHref, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { isHome, pageTitle, redirectFor } from '#lib/routes.ts';
+  import { hubPageOf, pageTitle, redirectFor, type HubPage } from '#lib/routes.ts';
   import type { HubLinks } from '#lib/search.svelte.ts';
   import {
     FIRST_PAGE,
@@ -140,6 +149,7 @@
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
   import { guest } from '#lib/state/guest.svelte.ts';
+  import { inbox } from '#lib/state/inbox.svelte.ts';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { hubSearch } from '#lib/state/search.svelte.ts';
 
@@ -328,14 +338,17 @@
     void reconcile();
   }
 
-  // ---- Account and administration: the settings' frame (canvas "Account" and "Administration") ----
+  // ---- The frame: Account and the administration (the settings' frame), and the hub's own pages ----
 
   /** Area of the address (`/hub/account/…`, `/hub/admin/…`); `null` for the other pages and the guest pages. */
   const section = $derived(sectionOf(path));
-  /** The frame: a signed-in account on a page of the area, no error page of the router or the gateway. */
-  const shell = $derived(
-    !gatewayError && !page.error && ready && !target && !maintenancePage && session.authed && section !== null,
-  );
+  /** A signed-in account on a page of its own: no error page of the router or the gateway, nothing that redirects. */
+  const inside = $derived(!gatewayError && !page.error && ready && !target && !maintenancePage && session.authed);
+  /** The settings' frame: a page of an area. */
+  const shell = $derived(inside && section !== null);
+  /** The hub's own page that is open: the dashboard or Notifications. */
+  const hubPage = $derived(inside ? hubPageOf(path) : null);
+  const framed = $derived(shell || hubPage !== null);
   /** An administration page for an account without administrator rights: "Access denied" (the server says 403 too). */
   const forbidden = $derived(shell && section === 'admin' && !session.isAdmin);
   /**
@@ -354,12 +367,16 @@
   });
   /** Mobile: the area's list on its start (`/hub/account`, `/hub/admin`) instead of a page. */
   const panelList = $derived(shell && !forbidden && ui.isMobile && isSectionHome(path));
-  /** The home page of a signed-in account: the shell's header above the page. */
-  const home = $derived(
-    !gatewayError && !page.error && ready && !target && !maintenancePage && session.authed && isHome(path),
-  );
+  /** Phone, the hub's own pages: the search screen is open in place of the page and the bars around it. */
+  const searching = $derived(ui.isMobile && hubPage !== null && hubSearch.screen);
   // Exactly one `main` per route: the shell's around the page (`#lib/landmark.ts`).
-  setInMain(() => shell || home);
+  setInMain(() => framed);
+
+  // The number of unread notifications in the sidebar and on the phone's tab, also while the search screen is open.
+  const counting = $derived(hubPage !== null);
+  $effect(() => {
+    if (counting) return untrack(() => inbox.connect({}));
+  });
 
   // On the desktop the start of an area leads on to its first page, in place of its address.
   $effect(() => {
@@ -391,6 +408,23 @@
   }
 
   const HOME = resolve('hub/');
+
+  /** The address of one of the hub's own pages. */
+  function hubHref(to: HubPage): string {
+    return to === 'dashboard' ? HOME : resolve('/hub/notifications');
+  }
+
+  /** One of the hub's own pages from the sidebar, the tabs or the brand; the open one goes back to its top. */
+  function openHubPage(to: HubPage): void {
+    if (to === hubPage) {
+      ui.closeMenu();
+      scroller?.scrollTo({ top: 0, behavior: 'smooth' });
+    } else go(hubHref(to));
+  }
+
+  /** The brand: home; on the home page itself back to its top. */
+  const brandHome = () => openHubPage('dashboard');
+
   /**
    * Where Account opens – its plate, its item in the apps menu, "Manage account": its first page, Profile (it has no
    * overview), on the phone its list of pages.
@@ -479,21 +513,37 @@
         })
       : undefined,
   );
-  /** The sidebar's and the list's groups: the settings with what is set, the administration with its counts. */
+  /**
+   * The sidebar's and the list's groups: the settings with what is set, the administration with its counts, the hub's
+   * own pages with the unread notifications.
+   */
   const groups = $derived(
-    settingsGroups({
-      section: section ?? 'account',
-      path,
-      list: panelList,
-      subs: section === 'admin' ? undefined : subs,
-      hints: section === 'admin' ? undefined : hints,
-      badges: section === 'admin' ? { updates: navBadge(updatesBadge.count) } : undefined,
-      href: (route) => resolve(route as '/hub/account/profile'),
-      open: (route) => go(resolve(route as '/hub/account/profile')),
+    section
+      ? settingsGroups({
+          section,
+          path,
+          list: panelList,
+          subs: section === 'admin' ? undefined : subs,
+          hints: section === 'admin' ? undefined : hints,
+          badges: section === 'admin' ? { updates: navBadge(updatesBadge.count) } : undefined,
+          href: (route) => resolve(route as '/hub/account/profile'),
+          open: (route) => go(resolve(route as '/hub/account/profile')),
+        })
+      : hubGroups({ current: hubPage, unread: inbox.unread, href: hubHref, open: openHubPage }),
+  );
+  /** The area's name: the sidebar's for screen readers, the list's heading and its bar; on the hub's pages the hub's. */
+  const areaName = $derived(section ? sectionName(section) : session.appName);
+  /** The phone's tabs on the hub's own pages. */
+  const tabs = $derived(
+    hubTabs({
+      current: hubPage,
+      unread: inbox.unread,
+      open: openHubPage,
+      openSearch,
+      appsOpen: ui.menu === 'apps',
+      toggleApps,
     }),
   );
-  /** The area's name: the sidebar's for screen readers, the list's heading and its bar. */
-  const areaName = $derived(sectionName(section ?? 'account'));
   /**
    * Phone: the bar's title – the area on its list (and over "Access denied"), otherwise the open page; a sub-page
    * shows its own name once the page has registered it (`ui.pageName`: an app's name).
@@ -573,12 +623,10 @@
     ui.toggleMenu('apps');
   }
 
-  /** The brand: home; on the home page itself back to its top. */
-  function brandHome() {
-    if (isHome(path)) {
-      ui.closeMenu();
-      scroller?.scrollTo({ top: 0, behavior: 'smooth' });
-    } else go(HOME);
+  /** Phone: the search screen in place of the page. */
+  function openSearch() {
+    ui.closeMenu();
+    hubSearch.screen = true;
   }
 
   // The search is the signed-in user's: closed and empty on every other page.
@@ -591,8 +639,8 @@
   let searchInput = $state<HTMLInputElement | undefined>();
 
   /**
-   * "/" anywhere outside a field: the search (desktop: its field; phone, home page: the search screen); "[" the
-   * settings' sidebar (desktop, as ≡). No "," – it is the gear's, the settings of the app that is open, and the hub's
+   * "/" anywhere outside a field: the search (desktop: its field; phone, the hub's own pages: the search screen); "["
+   * the sidebar (desktop, as ≡). No "," – it is the gear's, the settings of the app that is open, and the hub's
    * pages have none. Only with the keyboard shortcuts of the settings on (`ui.shortcuts`, General: "Keys like / or
    * Ctrl K trigger commands in the apps"), as Roedy Mail's `gKeys`; the buttons and the search field stay. Not with ⌘
    * or Ctrl alone, but with Alt or AltGr (Ctrl+Alt on Windows): German keyboards type "[" so (AltGr+8, Option+5) – as
@@ -600,7 +648,7 @@
    */
   function onShortcut(event: KeyboardEvent) {
     const altGr = (event.ctrlKey && event.altKey) || event.getModifierState('AltGraph');
-    if (!(shell || home) || !ui.shortcuts || event.defaultPrevented) return;
+    if (!framed || !ui.shortcuts || event.defaultPrevented) return;
     if (event.metaKey || (event.ctrlKey && !altGr)) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
@@ -611,12 +659,11 @@
         event.preventDefault();
         ui.closeMenu();
         searchInput.focus();
-      } else if (ui.isMobile && home) {
+      } else if (ui.isMobile && hubPage) {
         event.preventDefault();
-        ui.closeMenu();
-        hubSearch.screen = true;
+        openSearch();
       }
-    } else if (event.key === '[' && shell && !forbidden && !ui.isMobile) {
+    } else if (event.key === '[' && !forbidden && !ui.isMobile) {
       event.preventDefault();
       ui.toggleSidebar();
       // Laid over the page (the narrow desktop), the sidebar takes the focus as Roedy Mail's drawer does (asked on
@@ -630,7 +677,7 @@
     }
   }
 
-  /** The settings' sidebar laid over the page by "[": the focus on the open page's row, else on its first. */
+  /** The sidebar laid over the page by "[": the focus on the open page's row, else on its first. */
   function focusSidebar() {
     const side = document.getElementById(SIDEBAR_ID);
     (side?.querySelector<HTMLElement>('[aria-current="page"]') ?? side?.querySelector<HTMLElement>('a'))?.focus();
@@ -668,8 +715,8 @@
 
   /** Open dialog of the page (`ui.pageDialog`). */
   const pageDialog = $derived(ui.pageDialog?.() ?? null);
-  /** Mobile sheet of the shell: the account menu or a page's select list. */
-  const sheet = $derived(ui.isMobile && (shell || home) ? ui.menu : null);
+  /** Mobile sheet of the shell: the account menu, the app switcher or a page's select list. */
+  const sheet = $derived(ui.isMobile && framed ? ui.menu : null);
 
   /** A click outside a popover closes it (`[data-pop]` marks the popovers and their toggles). */
   function onDocDown(event: MouseEvent) {
@@ -787,12 +834,13 @@
       signOut={logout}
     />
   </div>
-{:else if shell}
+{:else if framed}
   <!--
-    The settings' frame (canvas "Account" and "Administration"): on the desktop the header, the area's
-    sidebar and the panel with the page; on the phone a bar with Back, the title and the page's main action over the
-    area's list or the page. One tree for both: the page stays mounted across the breakpoint (unsaved inputs stay).
-    "Access denied" comes without the sidebar, Back leads home.
+    The frame of a signed-in account's pages: on the desktop the header, the area's (or the hub's own) sidebar and
+    the panel with the page. On the phone the settings have a bar with Back, the title and the page's main action over
+    the area's list or the page, the hub's own pages the brand over their panel and the tabs under it. One tree for
+    both: the page stays mounted across the breakpoint (unsaved inputs stay). "Access denied" comes without the
+    sidebar, Back leads home.
   -->
   <div class="app" class:mobile={ui.isMobile}>
     {@render notices()}
@@ -812,33 +860,40 @@
         sidebarExpanded={ui.sidebarExpanded}
         sidebarId={SIDEBAR_ID}
       />
+    {:else if hubPage && !searching}
+      <Header {...header} tools={bell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
       {#if ui.isMobile}
-        <SettingsBar
-          title={barTitle}
-          {backLabel}
-          backHref={backHome ? HOME : null}
-          onback={(event: MouseEvent) => {
-            event.preventDefault();
-            panelBack();
-          }}
-          action={pageAction}
-        />
+        {#if section}
+          <SettingsBar
+            title={barTitle}
+            {backLabel}
+            backHref={backHome ? HOME : null}
+            onback={(event: MouseEvent) => {
+              event.preventDefault();
+              panelBack();
+            }}
+            action={pageAction}
+          />
+        {/if}
       {:else if !forbidden}
         <SettingsSidebar id={SIDEBAR_ID} label={areaName} {groups} />
       {/if}
       <main
         class={[
           'no-scrollbar',
-          ui.isMobile ? 'st-m' : 'st-panel',
+          !ui.isMobile ? 'st-panel' : hubPage && !searching ? 'hub-panel' : 'st-m',
           ui.isMobile && (legacy || forbidden) && 'm-panel',
           !ui.isMobile && forbidden && 'wide',
         ]}
         bind:this={scroller}
         {@attach !ui.isMobile && scrollbar}
       >
-        {#if panelList}
+        {#if hubPage}
+          <!-- The phone's search screen takes the page's place in the one `main`. -->
+          {#if searching}<HubSearchScreen s={hubSearch} hub={hubLinks} {go} />{:else}{@render children()}{/if}
+        {:else if panelList}
           <SettingsIndex
             label={areaName}
             account={section === 'account'
@@ -870,9 +925,26 @@
     {#if !ui.isMobile}
       {#if pageDialog}{@render pageDialog.content(false)}{/if}
     {:else}
+      {#if hubPage && !searching}<TabBar label={m.tabs_label()} {tabs} />{/if}
       {#if sheet === 'account'}
         <Sheet label={session.userName} onclose={() => ui.closeMenu()}>
           <AccountMenu {...account} />
+        </Sheet>
+      {:else if sheet === 'apps'}
+        <Sheet label={m.tab_apps()} onclose={() => ui.closeMenu()}>
+          <AppsMenu
+            isMobile
+            apps={header.apps ?? []}
+            current={entry}
+            homeHref={HOME}
+            goHome={brandHome}
+            {accountHref}
+            openAccount={() => go(accountHref)}
+            adminHref={header.adminHref}
+            openAdmin={() => go(adminHref)}
+            close={() => ui.closeMenu()}
+            dismiss={() => ui.closeMenu()}
+          />
         </Sheet>
       {:else if sheet === 'pick' && ui.pick}
         {@const pick = ui.pick()}
@@ -898,64 +970,11 @@
     {/if}
     {@render overlays()}
   </div>
-{:else if home}
-  <div class="app" class:mobile={ui.isMobile}>
-    {@render notices()}
-    {#if !ui.isMobile}
-      <Header
-        {...header}
-        {accountPop}
-        {search}
-        tools={bell}
-        homeHref={HOME}
-        goHome={brandHome}
-        openAccount={() => go(accountHref)}
-        openAdmin={() => go(adminHref)}
-        toggleAccount={() => ui.toggleMenu('account')}
-        {toggleApps}
-      />
-    {:else if !hubSearch.screen}
-      <Header {...header} tools={bell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
-    {/if}
-    <!-- The phone's search screen takes the page's place in the one `main`. -->
-    <main class="home no-scrollbar" bind:this={scroller} {@attach !ui.isMobile && scrollbar}>
-      {#if ui.isMobile && hubSearch.screen}<HubSearchScreen
-          s={hubSearch}
-          hub={hubLinks}
-          {go}
-        />{:else}{@render children()}{/if}
-    </main>
-    {#if ui.isMobile && !hubSearch.screen}
-      <TabBar
-        label={m.tabs_label()}
-        tabs={[
-          { id: 'home', label: m.tab_home(), icon: 'ti-home', current: true, onClick: brandHome },
-          {
-            id: 'search',
-            label: m.tab_search(),
-            icon: 'ti-search',
-            current: false,
-            onClick: () => {
-              ui.closeMenu();
-              hubSearch.screen = true;
-            },
-          },
-          { id: 'more', label: m.tab_more(), icon: 'ti-dots', current: false, onClick: () => ui.toggleMenu('account') },
-        ]}
-      />
-    {/if}
-    {#if sheet === 'account'}
-      <Sheet label={session.userName} onclose={() => ui.closeMenu()}>
-        <AccountMenu {...account} />
-      </Sheet>
-    {/if}
-    {@render overlays()}
-  </div>
 {:else if showPage}
   <div class="page">{@render notices()}{@render children()}</div>
 {/if}
 
-{#if !shell && !home}<div class="layer">{@render overlays()}</div>{/if}
+{#if !framed}<div class="layer">{@render overlays()}</div>{/if}
 
 {#if ui.tip}
   <Tooltip tip={ui.tip} onplace={(tip: TipState) => (ui.tip = tip)} />
@@ -1015,7 +1034,7 @@
     transition: background-color 300ms;
   }
 
-  /* The settings on the phone: the page on the canvas (the cards carry their own surface) */
+  /* The phone's page on the canvas: the settings, whose cards carry their own surface, and the search screen */
   .st-m {
     position: relative;
     flex: 1;
@@ -1041,13 +1060,17 @@
     padding: 44px 40px 96px;
   }
 
-  /* Home page: below the header, scrolling on its own */
-  .home {
+  /* The hub's own pages on the phone: the page on a panel between the header and the tabs, as Roedy Mail's list */
+  .hub-panel {
     position: relative;
-    z-index: 1;
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    overflow: hidden auto;
+    margin: 6px 12px 0;
+    border-radius: 30px;
+    background: var(--surface);
+    box-shadow: var(--sh2);
+    transition: background-color 300ms;
   }
 
   .m-page {
