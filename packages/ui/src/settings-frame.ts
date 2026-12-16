@@ -37,6 +37,8 @@ export interface SettingsNavRow {
   warn?: boolean;
   /** A count at the row's end (updates available), in the sidebar and the phone's list. */
   badge?: SettingsNavBadge;
+  /** The rail's tooltip after the name in place of the hint (the unread notifications: "3 unread"). */
+  tip?: string;
   onclick?: (event: MouseEvent) => void;
 }
 

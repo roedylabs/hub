@@ -22,9 +22,10 @@
   note of 2026-12-10, as in Roedy Mail). The narrow desktop (`isNarrow`,
   without it `ui.isNarrow`: a window under NARROW px; canvas notes "Settings ·
   narrow desktop" and "Administration · narrow desktop") has the rail anyway.
-  The rail: a page's name – with its hint, "Name · hint" – in the tooltip and
-  for screen readers, no group labels but a line between the groups, a
-  warning as a dot and a count on the tile. On the narrow desktop ≡ or "["
+  The rail: a page's name – with its hint, "Name · hint", or what the row says
+  there instead (`tip`: "Notifications · 3 unread") – in the tooltip and for
+  screen readers, no group labels but a line between the groups, a warning as
+  a dot and a count on the tile. On the narrow desktop ≡ or "["
   lay the whole sidebar over the page instead (`ui.sidebarOpen`) – on the
   canvas colour, with a scrim behind it over the sidebar's positioned parent
   (the frame's body, under the header). The rail keeps its place, so the page
@@ -72,8 +73,8 @@
     ui.sidebarOpen = false;
   }
 
-  /** The rail's tooltip: the name, with the hint after it. */
-  const tipOf = (row: SettingsNavRow) => (row.hint ? `${row.label} · ${row.hint}` : row.label);
+  /** The rail's tooltip: the name, with the hint after it, or what the row says there instead. */
+  const tipOf = (row: SettingsNavRow) => [row.label, row.tip ?? row.hint].filter(Boolean).join(' · ');
 
   function choose(row: SettingsNavRow, event: MouseEvent) {
     close();

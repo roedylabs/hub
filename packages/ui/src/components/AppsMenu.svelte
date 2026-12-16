@@ -1,6 +1,7 @@
 <!--
-  The apps menu of the header (desktop), the same in every Roedy app (decided
-  on 2026-12-09): "Apps" over the hub's entries – Hub (to the home page),
+  The apps menu, the same in every Roedy app (decided on 2026-12-09): on the
+  desktop the popover under the header's button, on the phone the content of
+  a sheet (`isMobile`). "Apps" over the hub's entries – Hub (to the home page),
   Account and, for administrators, Admin, each with its logo (`AppIcon`) and
   by its short name without "Roedy", the same in every language –, a line,
   then the apps the user can open – of an app with entries
@@ -13,10 +14,12 @@
   Where none of the entries is open (`current: null`, "Access denied") none is
   marked and each one navigates.
 
-  Menu pattern (WAI-ARIA APG): the first item takes the focus when the menu
-  opens; ←/→ move by one item, ↑/↓ by a row (across the line too), Home/End
-  go to the ends; Tab closes it (`close`), Escape is the header's (focus back
-  to the button).
+  The popover follows the menu pattern (WAI-ARIA APG): the first item takes
+  the focus when the menu opens; ←/→ move by one item, ↑/↓ by a row (across
+  the line too), Home/End go to the ends; Tab closes it (`close`), Escape is
+  the header's (focus back to the button). In the sheet, a dialog of its own,
+  they are plain links, larger for the finger and none tilted, and the open
+  entry lets the sheet glide down (`sheetClose`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/AppsMenu.svelte`),
   in the design of the hub's home page (canvas "Startseite").
@@ -26,6 +29,7 @@
   import AppIcon from './AppIcon.svelte';
   import { texts } from '../i18n.ts';
   import type { AppsMenuItem, HubEntryKey } from '../shell.ts';
+  import { sheetClose } from '../sheet-close.ts';
   import { plainClick } from '../links.ts';
 
   const t = texts({
@@ -35,7 +39,10 @@
   });
 
   interface Props {
-    id: string;
+    /** The popover's id, for its button's `aria-controls`; the sheet needs none. */
+    id?: string | undefined;
+    /** The phone: the content of a sheet (`Sheet`) instead of the popover. */
+    isMobile?: boolean | undefined;
     apps: AppsMenuItem[];
     /** The hub's entry that is open: marked, and it only closes the menu; `null` where none of them is. */
     current: HubEntryKey | null;
@@ -54,6 +61,9 @@
 
   let props: Props = $props();
   const uid = $props.id();
+  const phone = $derived(!!props.isMobile);
+  /** In a sheet: how it closes as by its backdrop, gliding down first; the focus goes back by itself. */
+  const glide = sheetClose();
 
   const COLUMNS = 3;
 
@@ -69,7 +79,7 @@
       const current = entry.key === props.current;
       // The open entry only closes the menu (focus back on its button); another one closes it and runs its navigation.
       const run = current
-        ? props.dismiss
+        ? (glide ?? props.dismiss)
         : open &&
           (() => {
             props.close();
@@ -97,7 +107,7 @@
     return to.start + Math.min(index - from.start, to.length - 1);
   }
 
-  /** Focus on the first item when the menu opens; arrow keys move between the items. */
+  /** The popover: focus on the first item when the menu opens; arrow keys move between the items. */
   const menu: Attachment<HTMLElement> = (node) => {
     const items = () => [...node.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const sizes = () => [...node.querySelectorAll<HTMLElement>('.grid')].map((g) => g.childElementCount);
@@ -133,47 +143,57 @@
   };
 </script>
 
-<div class="pop" data-pop="1" id={props.id}>
-  <div class="title" id="{uid}-title">{t.title()}</div>
-  <div class="menu" role="menu" aria-labelledby="{uid}-title" tabindex="-1" {@attach menu}>
-    <div class="grid" role="none">
-      {#each hub as entry (entry.key)}
+{#snippet entries()}
+  <div class="grid" role={phone ? undefined : 'none'}>
+    {#each hub as entry (entry.key)}
+      <a
+        class="item"
+        role={phone ? undefined : 'menuitem'}
+        tabindex={phone ? undefined : -1}
+        href={entry.href}
+        aria-current={entry.current ? 'page' : undefined}
+        onclick={entry.onclick}
+      >
+        <span class="tile" aria-hidden="true">
+          <AppIcon app={entry.key === 'home' ? 'hub' : entry.key} fill />
+        </span>
+        <span class="name">{entry.name}</span>
+      </a>
+    {/each}
+  </div>
+  {#if props.apps.length > 0}
+    <div class="sep" role="separator"></div>
+    <div class="grid" role={phone ? undefined : 'none'}>
+      {#each props.apps as app (app.key)}
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path, outside the hub's routes -->
         <a
           class="item"
-          role="menuitem"
-          tabindex="-1"
-          href={entry.href}
-          aria-current={entry.current ? 'page' : undefined}
-          onclick={entry.onclick}
+          class:offline={app.offline}
+          role={phone ? undefined : 'menuitem'}
+          tabindex={phone ? undefined : -1}
+          href={app.url}
+          aria-describedby={app.offline ? `${uid}-off` : undefined}
         >
           <span class="tile" aria-hidden="true">
-            <AppIcon app={entry.key === 'home' ? 'hub' : entry.key} fill />
+            <img src={app.icon} alt="" width={phone ? 48 : 44} height={phone ? 48 : 44} />
           </span>
-          <span class="name">{entry.name}</span>
+          <span class="name">{app.name}</span>
         </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
       {/each}
     </div>
-    {#if props.apps.length > 0}
-      <div class="sep" role="separator"></div>
-      <div class="grid" role="none">
-        {#each props.apps as app (app.key)}
-          <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path, outside the hub's routes -->
-          <a
-            class="item"
-            class:offline={app.offline}
-            role="menuitem"
-            tabindex="-1"
-            href={app.url}
-            aria-describedby={app.offline ? `${uid}-off` : undefined}
-          >
-            <span class="tile" aria-hidden="true"><img src={app.icon} alt="" width="44" height="44" /></span>
-            <span class="name">{app.name}</span>
-          </a>
-          <!-- eslint-enable svelte/no-navigation-without-resolve -->
-        {/each}
-      </div>
-    {/if}
-  </div>
+  {/if}
+{/snippet}
+
+<div class={phone ? 'phone' : 'pop'} data-pop={phone ? undefined : '1'} id={props.id}>
+  <div class="title" id="{uid}-title">{t.title()}</div>
+  {#if phone}
+    {@render entries()}
+  {:else}
+    <div class="menu" role="menu" aria-labelledby="{uid}-title" tabindex="-1" {@attach menu}>
+      {@render entries()}
+    </div>
+  {/if}
   {#if props.apps.some((app) => app.offline)}<span id="{uid}-off" hidden>{t.offline()}</span>{/if}
 </div>
 
@@ -200,6 +220,12 @@
     font-family: var(--font-serif);
     font-size: 18px;
     padding: 0 4px 14px;
+  }
+
+  .phone .title {
+    padding: 4px 10px 14px;
+    font-size: 20px;
+    line-height: 1.3;
   }
 
   .menu {
@@ -235,23 +261,32 @@
       transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
   }
 
+  .phone .item {
+    border-radius: 22px;
+    padding: 16px 4px 14px;
+  }
+
   .item[aria-current='page'] {
     background: var(--surface2);
   }
 
   @media (hover: hover) {
-    .item:hover {
+    .pop .item:hover {
       background: var(--hov);
       transform: translateY(-2px);
     }
 
-    .item[aria-current='page']:hover {
+    .pop .item[aria-current='page']:hover {
       background: var(--sunken);
     }
   }
 
-  .item:active {
+  .pop .item:active {
     transform: scale(0.985);
+  }
+
+  .phone .item:active {
+    transform: scale(0.98);
   }
 
   .tile {
@@ -266,6 +301,12 @@
     box-shadow: var(--sh1);
   }
 
+  .phone .tile {
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-plate);
+  }
+
   .tile img {
     display: block;
     width: 100%;
@@ -277,8 +318,8 @@
     box-shadow: none;
   }
 
-  /* Only the open entry is tilted, as its plate in the header */
-  [aria-current='page'] .tile {
+  /* Only the open entry is tilted, as its plate in the header; in the sheet its ground alone marks it */
+  .pop [aria-current='page'] .tile {
     transform: rotate(-4deg);
   }
 
@@ -294,5 +335,9 @@
     white-space: nowrap;
     font-size: 12.5px;
     font-weight: 700;
+  }
+
+  .phone .name {
+    font-size: 13px;
   }
 </style>
