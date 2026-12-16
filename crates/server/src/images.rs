@@ -54,7 +54,7 @@ pub const MAX_DATA: usize = 4 * MAX_BYTES;
 pub const MAX_COST: usize = 20_000;
 const FILTER_COST: usize = 16;
 /// Turbulence computes once more over every pixel per octave.
-pub const MAX_OCTAVES: u32 = 10;
+pub const MAX_OCTAVES: i32 = 10;
 /// The backend reads no SVG nested deeper than this.
 const MAX_DEPTH: usize = 256;
 
@@ -250,15 +250,18 @@ fn has_entities(bytes: &[u8]) -> bool {
     bytes.windows(ENTITY.len()).any(|window| window == ENTITY)
 }
 
-/// Options for usvg: images only from data URLs, never from files. usvg
-/// reads nested SVGs (`<image>` with a data URL) only if `nested` accepts
-/// them, and never with entities – the check of the outer document only sees
-/// their base64.
-fn options_with(nested: impl Fn(&[u8]) -> bool + Send + Sync + 'static) -> usvg::Options<'static> {
+/// Resolvers for usvg: images only from data URLs, never from files – unlike
+/// `usvg::Resolvers::default()`, which reads them. usvg reads nested SVGs
+/// (`<image>` with a data URL) only if `nested` accepts them, and never with
+/// entities – the check of the outer document only sees their base64. A nested
+/// SVG gets the same resolvers handed on, so this holds at every depth.
+fn resolvers_with(
+    nested: impl Fn(&[u8]) -> bool + Send + Sync + 'static,
+) -> usvg::Resolvers<'static> {
     let data = usvg::ImageHrefResolver::default_data_resolver();
-    usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(move |mime, bytes, options| {
+    usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(move |mime, bytes, options, resolvers| {
                 let raster = matches!(
                     imagesize::image_type(&bytes),
                     Ok(imagesize::ImageType::Png
@@ -270,11 +273,10 @@ fn options_with(nested: impl Fn(&[u8]) -> bool + Send + Sync + 'static) -> usvg:
                 if !raster && (!nested(&bytes) || has_entities(&bytes)) {
                     return None;
                 }
-                data(mime, bytes, options)
+                data(mime, bytes, options, resolvers)
             }),
-            resolve_string: Box::new(|_, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        ..usvg::Options::default()
     }
 }
 
@@ -311,7 +313,7 @@ fn svg(data: &[u8]) -> Result<Image, Rejected> {
         problem: None,
         total: size,
     }));
-    let options = options_with({
+    let resolvers = resolvers_with({
         let nested = nested.clone();
         move |data| {
             let mut nested = nested.lock().unwrap_or_else(PoisonError::into_inner);
@@ -334,7 +336,8 @@ fn svg(data: &[u8]) -> Result<Image, Rejected> {
             }
         }
     });
-    let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| Rejected::Unreadable)?;
+    let tree = usvg::Tree::from_xmltree(&doc, &usvg::Options::default(), &resolvers)
+        .map_err(|_| Rejected::Unreadable)?;
     if let Some(rejected) = nested
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -481,20 +484,20 @@ impl<'a, 'input> Walk<'a, 'input> {
 /// draws them. Morphology, convolution and too many octaves are not
 /// supported: their effort per pixel does not depend on the file size.
 fn render_cost(group: &usvg::Group, left: &mut usize) -> Result<(), Rejected> {
-    use usvg::filter::Kind;
+    use usvg::filtra_types::Primitive;
     let spend = |cost: usize, left: &mut usize| {
         *left = left.checked_sub(cost).ok_or(Rejected::TooLarge)?;
         Ok::<_, Rejected>(())
     };
     for filter in group.filters() {
-        for primitive in filter.primitives() {
-            let cost = match primitive.kind() {
-                Kind::Turbulence(turbulence) if turbulence.num_octaves() <= MAX_OCTAVES => {
-                    FILTER_COST * turbulence.num_octaves().max(1) as usize
+        for node in filter.nodes() {
+            let cost = match &node.primitive {
+                Primitive::Turbulence(turbulence) if turbulence.num_octaves <= MAX_OCTAVES => {
+                    FILTER_COST * turbulence.num_octaves.max(1) as usize
                 }
-                Kind::Turbulence(_) | Kind::Morphology(_) | Kind::ConvolveMatrix(_) => {
-                    return Err(Rejected::Unsupported);
-                }
+                Primitive::Turbulence(_)
+                | Primitive::Morphology(_)
+                | Primitive::ConvolveMatrix(_) => return Err(Rejected::Unsupported),
                 _ => FILTER_COST,
             };
             spend(cost, left)?;
@@ -563,6 +566,11 @@ mod tests {
 
     fn svg_text(image: &Image) -> &str {
         std::str::from_utf8(&image.data).unwrap()
+    }
+
+    /// Reads an SVG with usvg, accepting every nested SVG.
+    fn read(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
+        usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers_with(|_| true))
     }
 
     #[test]
@@ -668,7 +676,7 @@ mod tests {
         assert!(clean.contains("<path"), "{clean}");
         assert!(clean.contains("linearGradient"), "{clean}");
         // usvg reads the result again.
-        assert!(usvg::Tree::from_str(clean, &options_with(|_| true)).is_ok());
+        assert!(read(clean.as_bytes()).is_ok());
     }
 
     #[test]
@@ -711,14 +719,49 @@ mod tests {
         );
         let text = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><text>Post</text></svg>"#;
         assert_eq!(check(Format::Svg, nesting(text)), Err(Rejected::SvgText));
+        // One level deeper too: usvg hands the resolvers on.
+        for (inner, reason) in [(entities, Rejected::Unreadable), (text, Rejected::SvgText)] {
+            let twice = String::from_utf8(nesting(inner)).unwrap();
+            assert_eq!(check(Format::Svg, nesting(&twice)), Err(reason));
+        }
         // Never with entities, even where `nested` accepts everything.
-        let tree = usvg::Tree::from_data(&nesting(entities), &options_with(|_| true)).unwrap();
+        let tree = read(&nesting(entities)).unwrap();
         assert!(
             tree.root()
                 .children()
                 .iter()
                 .all(|node| !matches!(node, usvg::Node::Image(_)))
         );
+    }
+
+    /// usvg's default resolvers would read the file: its image is too large,
+    /// so a check that finds it answers with `Dimensions`.
+    #[test]
+    fn svg_never_reads_files() {
+        let large = png(4097, 1);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("large.png");
+        std::fs::write(&path, &large).unwrap();
+        let source = |href: &str| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feImage href="{href}"/></filter><rect width="10" height="10" filter="url(#f)"/><image width="10" height="10" href="{href}"/></svg>"#
+            )
+        };
+        let levels = |href: &str| {
+            let outer = source(href);
+            let once = String::from_utf8(nesting(&outer)).unwrap();
+            let twice = String::from_utf8(nesting(&once)).unwrap();
+            [outer, once, twice]
+        };
+        for svg in levels(path.to_str().unwrap()) {
+            assert!(check(Format::Svg, svg.into_bytes()).is_ok());
+        }
+        for svg in levels(&data_url("image/png", &large)) {
+            assert_eq!(
+                check(Format::Svg, svg.into_bytes()),
+                Err(Rejected::Dimensions)
+            );
+        }
     }
 
     /// Limits on the effort: the check rejects quickly
@@ -755,6 +798,29 @@ mod tests {
         assert_eq!(
             filtered(r#"<feTurbulence numOctaves="4"/><feGaussianBlur stdDeviation="2"/>"#),
             Ok(())
+        );
+        for (octaves, result) in [
+            (-1, Ok(())),
+            (MAX_OCTAVES, Ok(())),
+            (MAX_OCTAVES + 1, Err(Rejected::Unsupported)),
+        ] {
+            let turbulence = format!(r#"<feTurbulence numOctaves="{octaves}"/>"#);
+            assert_eq!(filtered(&turbulence), result, "{octaves}");
+        }
+        // What `feImage` draws counts as well: an element with a filter of its
+        // own, and a raster image over the limit.
+        assert_eq!(
+            reject(
+                r##"<defs><filter id="m"><feMorphology radius="1"/></filter><rect id="a" width="1" height="1" filter="url(#m)"/></defs><filter id="f"><feImage href="#a"/></filter><rect width="10" height="10" filter="url(#f)"/>"##
+            ),
+            Err(Rejected::Unsupported)
+        );
+        assert_eq!(
+            filtered(&format!(
+                r#"<feImage href="{}"/>"#,
+                data_url("image/png", &png(4097, 1))
+            )),
+            Err(Rejected::Dimensions)
         );
         assert_eq!(
             reject(
