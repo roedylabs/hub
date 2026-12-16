@@ -37,6 +37,8 @@ export interface ToastItem {
 /** Action with undo; the caller has already made the local change. */
 export interface DeferredAction {
   text: string;
+  /** The symbol of what happened (a trash can); without one the check. */
+  icon?: IconName;
   /** Revert the local change: after "Undo" or if sending fails. */
   revert: () => void;
   /** Call to the server; without it the action is purely local. `keepalive` when leaving or hiding the page. */
@@ -133,7 +135,7 @@ export class Toasts {
   defer(action: DeferredAction): void {
     void this.flush();
     this.#pending = action;
-    this.#open(action.text, true, this.#undoMs());
+    this.#open(action.text, true, this.#undoMs(), false, null, action.icon);
   }
 
   /**

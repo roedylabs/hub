@@ -1,8 +1,8 @@
 /**
  * axe-core over Administration › Maintenance in every state (off, on with a
- * notice and end, unsaved changes, field errors, failed load), with backups
- * (restore locked while off) and without, desktop and mobile, light and
- * dark. Colour contrast is left to the browser audit
+ * notice and end, unsaved changes, field errors, an unknown schedule, failed
+ * load), with backups (restore locked while off) and without, desktop and
+ * mobile, light and dark. Colour contrast is left to the browser audit
  * (scripts/a11y/audit.mjs).
  */
 import { fireEvent, screen } from '@testing-library/svelte';
@@ -44,7 +44,7 @@ const BACKUPS = {
   next_at: '2026-11-29T03:00:00Z',
 };
 
-type State = 'off' | 'on' | 'dirty' | 'errors' | 'failed';
+type State = 'off' | 'on' | 'dirty' | 'errors' | 'schedule' | 'failed';
 
 async function show(state: State) {
   const view = renderSignedIn(Page, {
@@ -54,7 +54,11 @@ async function show(state: State) {
         state === 'failed' ? { status: 500, body: { error: 'internal' } } : { body: state === 'off' ? OFF : ON },
       ],
       // Without backups in the state with errors, so that the empty list is covered too.
-      'GET admin/backups': [{ body: state === 'errors' ? { ...BACKUPS, backups: [], auto: false } : BACKUPS }],
+      'GET admin/backups': [
+        { body: state === 'errors' ? { ...BACKUPS, backups: [], auto: false } : BACKUPS },
+        { status: 500, body: { error: 'internal' } },
+      ],
+      'PUT admin/backups/schedule': [{ status: 500, body: { error: 'internal' } }],
       'GET admin/storage': [{ body: STORAGE }],
     },
   });
@@ -62,12 +66,18 @@ async function show(state: State) {
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument());
     return view;
   }
-  await vi.waitFor(() => expect(screen.getByRole('switch', { name: 'Maintenance mode' })).toBeInTheDocument());
+  await vi.waitFor(() => expect(screen.getByRole('switch', { name: 'Administrators only' })).toBeInTheDocument());
   if (state === 'dirty')
     await fireEvent.input(screen.getByRole('textbox', { name: 'Notice in English' }), { target: { value: 'Soon' } });
   if (state === 'errors') {
     await fireEvent.input(screen.getByRole('textbox', { name: 'Notice in German' }), { target: { value: 'a\tb' } });
-    await fireEvent.input(screen.getByLabelText('Expected end'), { target: { value: '2020-01-01T10:00' } });
+    await fireEvent.input(screen.getByLabelText('Expected end', { selector: 'input' }), {
+      target: { value: '2020-01-01T10:00' },
+    });
+  }
+  if (state === 'schedule') {
+    await fireEvent.click(screen.getByRole('switch', { name: 'Back up automatically' }));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument());
   }
   return view;
 }
@@ -75,7 +85,7 @@ async function show(state: State) {
 describe('Maintenance page – axe', () => {
   for (const mobile of [false, true])
     for (const mode of ['light', 'dark'] as const)
-      for (const state of ['off', 'on', 'dirty', 'errors', 'failed'] as const)
+      for (const state of ['off', 'on', 'dirty', 'errors', 'schedule', 'failed'] as const)
         it(`${state}, ${mobile ? 'mobile' : 'desktop'}, ${mode}`, async () => {
           document.documentElement.dataset.mode = mode;
           prefs.set({ mode });

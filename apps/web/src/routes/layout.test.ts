@@ -619,7 +619,7 @@ describe('shell of settings and administration (desktop)', () => {
   });
 
   it('shows the administration in the settings’ frame, in the groups "Directory" and "System"', async () => {
-    const { view } = await shellAt('/hub/admin/maintenance');
+    const { view } = await shellAt('/hub/admin/updates');
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(
       within(side)

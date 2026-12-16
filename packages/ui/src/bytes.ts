@@ -20,15 +20,18 @@ const t = texts({
   },
 });
 
-/** Bytes as text with one decimal from KB on (1024-based). */
+/** Bytes as text, from KB on with one decimal ("5.0 MB"); a KB is 1000 bytes, as its unit says. */
 export function byteText(bytes: number, locale?: string): string {
   const units = [t.bytes, t.kb, t.mb, t.gb, t.tb] as const;
   let value = Math.max(0, bytes);
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
     unit++;
   }
-  const n = new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(value);
+  const n = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: unit === 0 ? 0 : 1,
+    maximumFractionDigits: unit === 0 ? 0 : 1,
+  }).format(value);
   return (units[unit] ?? t.bytes)({ n });
 }

@@ -12,10 +12,12 @@
     labelledby: string;
     describedby?: string | undefined;
     disabled?: boolean | undefined;
+    /** Its change is under way. */
+    busy?: boolean | undefined;
     onchange: () => void;
   }
 
-  let { on, labelledby, describedby, disabled = false, onchange }: Props = $props();
+  let { on, labelledby, describedby, disabled = false, busy = false, onchange }: Props = $props();
 </script>
 
 <button
@@ -28,6 +30,7 @@
   aria-labelledby={labelledby}
   aria-describedby={describedby}
   aria-disabled={disabled ? 'true' : undefined}
+  aria-busy={busy ? 'true' : undefined}
   onclick={() => {
     if (!disabled) onchange();
   }}

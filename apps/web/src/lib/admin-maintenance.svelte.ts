@@ -9,7 +9,8 @@
  * the mode is turned on; the bar only counts the notice.
  *
  * Field errors are checked live like the server (`api::maintenance`): at most 500 characters per notice, no control
- * characters but line breaks, an end in the future; a 422 from the server shows at the field until it changes.
+ * characters but line breaks, an end in the future; a 422 from the server shows at the field until it changes. Saving
+ * with one jumps to the card of the fields.
  * Requests run one after another; a response of the first load never overwrites a newer state.
  *
  * Backups (`api::backups`): "Back up now" and a restore exclude each other (the button shows "Running …"); the
@@ -189,6 +190,8 @@ export class MaintenancePage {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   failure = $state('');
   readonly loading = new Loading();
+  /** "Try again" after a failed load is under way; its card stays, with the button busy. */
+  retrying = $state(false);
   saved = $state.raw<MaintenanceMode>(MODE0);
   storage = $state.raw<StorageView | null>(null);
   edits = $state.raw<Partial<MtDraft>>({});
@@ -236,6 +239,12 @@ export class MaintenancePage {
 
   #seq = 0;
   #disposed = false;
+  readonly #toFields: () => void;
+
+  /** `toFields` shows the card with the fields, after saving found an error in one. */
+  constructor(toFields: () => void = () => {}) {
+    this.#toFields = toFields;
+  }
 
   async load(): Promise<void> {
     const seq = ++this.#seq;
@@ -264,9 +273,14 @@ export class MaintenancePage {
     }
   }
 
-  retry(): Promise<void> {
-    this.status = 'loading';
-    return this.load();
+  async retry(): Promise<void> {
+    if (this.retrying || this.#disposed) return;
+    this.retrying = true;
+    try {
+      await this.load();
+    } finally {
+      this.retrying = false;
+    }
   }
 
   /** An input; `bad` for the date field while its entry is incomplete (its value is empty then). */
@@ -332,6 +346,7 @@ export class MaintenancePage {
     }
     if (Object.keys(fields).length && !this.#disposed) {
       this.serverErrors = { ...this.serverErrors, ...fields };
+      this.#toFields();
       return;
     }
     ui.toasts.error(failText(error, m.error_act()));
@@ -343,7 +358,8 @@ export class MaintenancePage {
     if (!this.dirty || this.saving || this.switching) return;
     const withUntil = this.saved.on;
     if (this.#blocked(withUntil)) {
-      ui.toasts.show(m.mt_check());
+      ui.toasts.error(m.mt_check());
+      this.#toFields();
       return;
     }
     this.serverErrors = {};
@@ -371,7 +387,7 @@ export class MaintenancePage {
       return;
     }
     if (this.#blocked(true)) {
-      ui.toasts.show(m.mt_check());
+      ui.toasts.error(m.mt_check());
       return;
     }
     const { body } = this.#body(true);
@@ -394,7 +410,7 @@ export class MaintenancePage {
       const mode = await queue(() => api<MaintenanceMode>('PUT', 'admin/maintenance', { ...body, on }));
       refreshNotices();
       this.#adopt(mode, sent);
-      ui.toasts.show(on ? m.mt_on_done() : m.mt_off_done());
+      ui.toasts.show(on ? m.mt_on_done() : m.mt_off_done(), 'ti-tool');
     } catch (error) {
       this.#failed(error, sent);
     } finally {
@@ -402,13 +418,13 @@ export class MaintenancePage {
     }
   }
 
-  /** "Compact" after a confirmation; the toast names what was freed. */
+  /** "Compact" after a confirmation, while there is free space; the toast names what was freed. */
   compact(): void {
-    if (this.compacting) return;
+    if (this.compacting || !this.storage?.free) return;
     ui.ask({
       title: m.mt_st_compact_title(),
       text: m.mt_st_compact_text(),
-      icon: 'ti-arrows-minimize',
+      icon: 'ti-wand',
       ok: m.mt_st_compact(),
       run: () => void this.#compact(),
     });
@@ -423,6 +439,7 @@ export class MaintenancePage {
       const freed = storage.freed;
       ui.toasts.show(
         typeof freed === 'number' ? m.mt_st_compacted({ size: sizeText(freed) }) : m.mt_st_compacted_later(),
+        'ti-wand',
       );
     } catch (error) {
       if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
@@ -450,7 +467,7 @@ export class MaintenancePage {
       if (this.#disposed) return;
       const view = this.backupsView;
       if (view) this.backupsView = { ...view, backups: [row, ...view.backups.filter((b) => b.id !== row.id)] };
-      ui.toasts.show(m.mt_bk_created());
+      ui.toasts.show(m.mt_bk_created(), 'ti-database');
       void this.#refreshStorage();
     } catch (error) {
       if (lostAccess(error)) return;
@@ -474,6 +491,7 @@ export class MaintenancePage {
     try {
       const next = await queue(() => api<BackupsView>('PUT', `${BACKUPS}/schedule`, change));
       if (!this.#disposed) this.backupsView = next;
+      ui.toasts.show(m.mt_bk_sched_saved(), 'ti-calendar-time');
     } catch (error) {
       if (!lostAccess(error)) ui.toasts.error(failText(error, m.error_act()));
       await this.reloadSchedule();
@@ -494,13 +512,24 @@ export class MaintenancePage {
     }
   }
 
+  /** "Try again" while the schedule is unknown. */
+  async retrySchedule(): Promise<void> {
+    if (this.scheduling) return;
+    this.scheduling = true;
+    try {
+      await this.reloadSchedule();
+    } finally {
+      this.scheduling = false;
+    }
+  }
+
   /** "Restore": only in maintenance mode, always after a confirmation with the typed word. */
   restore(row: BackupRow, title: string): void {
     if (!this.saved.on || this.restoring || this.backingUp) return;
     ui.ask({
       title: m.mt_bk_restore_title(),
       text: `${m.mt_bk_restore_text({ at: title })} ${m.mt_bk_restore_note()}`,
-      icon: 'ti-history',
+      icon: 'ti-restore',
       ok: m.mt_bk_restore_ok(),
       danger: true,
       word: m.mt_bk_restore_word(),
@@ -515,7 +544,7 @@ export class MaintenancePage {
     try {
       const view = await queue(() => api<BackupsView>('POST', `${BACKUPS}/${id}/restore`));
       if (!this.#disposed) this.backupsView = view;
-      ui.toasts.show(m.mt_bk_restored());
+      ui.toasts.show(m.mt_bk_restored(), 'ti-restore');
       await this.#reloadAll();
     } catch (error) {
       if (lostAccess(error)) return;
@@ -543,6 +572,7 @@ export class MaintenancePage {
     const show = () => this.#hidden.delete(id);
     ui.toasts.defer({
       text: m.mt_bk_deleted(),
+      icon: 'ti-trash',
       revert: show,
       commit: async (keepalive) => {
         try {

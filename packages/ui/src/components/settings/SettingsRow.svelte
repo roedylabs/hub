@@ -15,8 +15,9 @@
   tilted accent tile while chosen. A locked option does not light up, and
   the ones not chosen are dimmed. An option may be a card of its own
   (`radio.card`: the role in "Invite people"; the page lays the cards out).
-  On the phone, `stack` puts the controls
-  under the text.
+  On the phone, `stack` puts the controls under the text. `off` dims a row
+  whose setting has no effect right now (how often the hub backs up, while it
+  doesn't by itself).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -76,8 +77,13 @@
     nav?: Nav | null | undefined;
     /** The row is an option of the card's radio group. */
     radio?: SettingsRadio | null | undefined;
-    /** Phone: the controls under the text – at their own width, or `wide` across the row (segments, menus). */
+    /**
+     * Phone: the controls under the text – at their own width (buttons), or `wide` across the row and closer to the
+     * text (segments, menus, swatches).
+     */
     stack?: boolean | 'wide' | undefined;
+    /** The setting has no effect right now: dimmed and announced as unavailable; its controls are locked by the page. */
+    off?: boolean | undefined;
     /** Hide the row's own line (only the editor shows: the log's search). */
     bare?: boolean | undefined;
     /** Minimum height in px instead of the density's. */
@@ -112,6 +118,7 @@
     nav = null,
     radio = null,
     stack = false,
+    off = false,
     bare = false,
     minHeight,
     isMobile,
@@ -161,6 +168,10 @@
   class:on={chosen}
   class:locked={!!radio?.disabled}
   class:dim={!!radio?.disabled && !radio.checked}
+  class:off
+  role={off ? 'group' : undefined}
+  aria-labelledby={off ? lid : undefined}
+  aria-disabled={off ? 'true' : undefined}
 >
   {#if nav}<a
       class="hit"
@@ -330,6 +341,7 @@
     align-items: center;
     gap: 16px;
     padding: 12px 16px;
+    transition: opacity 220ms;
   }
 
   :global([data-density='compact']) .main {
@@ -344,17 +356,20 @@
     padding: 12px 14px;
   }
 
-  .radio .main {
-    transition: opacity 220ms;
-  }
-
   .dim .main {
     opacity: 0.5;
+  }
+
+  .off .main {
+    opacity: 0.6;
   }
 
   .stack .main {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .wide .main {
     gap: 12px;
   }
 
@@ -373,14 +388,11 @@
     place-items: center;
     font-size: 16px;
     font-weight: 800;
+    transition: background-color 300ms;
   }
 
   .tile :global(svg) {
     font-size: 20px;
-  }
-
-  .radio .tile {
-    transition: background-color 300ms;
   }
 
   .tile img {

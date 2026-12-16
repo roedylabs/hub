@@ -1,14 +1,15 @@
 <!--
   A field of a settings editor (canvas "Settings › Account", `fld()`): the
-  label (with an optional link on the right, e.g. "Forgot password?"), the
-  input, and under it a hint, the password rules or the error – plain red
-  text after a red X, announced as an alert. A password field has the eye
-  that shows and hides it (`bind:shown`: a page hides it again once it is
-  saved). Enter runs `onenter` (the editor's main button).
+  label (with an optional link on the right, e.g. "Forgot password?", or an
+  action that looks like one, e.g. "Default text"), the input, and under it a
+  hint, the password rules or the error – plain red text after a red X,
+  announced as an alert. A password field has the eye that shows and hides it
+  (`bind:shown`: a page hides it again once it is saved). Enter runs `onenter`
+  (the editor's main button).
   Besides text, email, password and search it takes an address (`url`) and a
   date with its time (`datetime-local`, the browser's own picker). A longer
-  text is a text area (`multiline`: three lines, taller by dragging); there
-  Enter starts a new line. A field that may stay empty says so after its
+  text is a text area (`multiline`: three lines, taller with its text or by
+  dragging); there Enter starts a new line. A field that may stay empty says so after its
   label (`optional`); a greyed-out one (`disabled`) takes no input. Inside a
   form dialog it lies on the sunken surface (`--st-field-bg`).
 -->
@@ -30,7 +31,10 @@
 
   interface Link {
     label: string;
-    href: string;
+    /** Without it the link is a button: it changes the field instead of leading somewhere. */
+    href?: string | undefined;
+    /** The accessible name where the label alone says too little; it contains the label's words. */
+    name?: string | undefined;
     onclick?: ((event: MouseEvent) => void) | undefined;
   }
 
@@ -38,7 +42,8 @@
     id: string;
     label: string;
     value: string;
-    oninput: (value: string) => void;
+    /** `bad` while the date field holds an incomplete entry, which its value shows as empty (`validity.badInput`). */
+    oninput: (value: string, bad?: true) => void;
     type?: 'text' | 'email' | 'password' | 'search' | 'url' | 'datetime-local' | undefined;
     /** A text area instead of the input; `type`, `autocomplete`, `inputmode`, `mono` and `onenter` do not apply. */
     multiline?: boolean | undefined;
@@ -101,6 +106,12 @@
     if (focus && input) untrack(() => input?.focus());
   });
 
+  function typed(event: Event & { currentTarget: HTMLInputElement }) {
+    const { value: text, validity } = event.currentTarget;
+    if (validity.badInput) oninput(text, true);
+    else oninput(text);
+  }
+
   function keydown(event: KeyboardEvent) {
     if (event.key === 'Enter' && !event.isComposing && onenter) {
       event.preventDefault();
@@ -116,9 +127,13 @@
     <label for={id}>
       {#if optional}{`${label} `}<span class="opt">({t.optional()})</span>{:else}{label}{/if}
     </label>
-    {#if link}<a class="link" href={link.href} onclick={link.onclick}>{link.label}</a>{/if}
+    {#if link?.href}
+      <a class="link" href={link.href} aria-label={link.name} onclick={link.onclick}>{link.label}</a>
+    {:else if link}
+      <button type="button" class="link" aria-label={link.name} onclick={link.onclick}>{link.label}</button>
+    {/if}
   </div>
-  <div class="wrap">
+  <div class="wrap" class:multi={multiline}>
     {#if multiline}
       <textarea
         bind:this={input}
@@ -138,7 +153,7 @@
         {id}
         type={password && shown ? 'text' : type}
         {value}
-        oninput={(e) => oninput(e.currentTarget.value)}
+        oninput={typed}
         onkeydown={keydown}
         {autocomplete}
         {inputmode}
@@ -222,10 +237,24 @@
     white-space: nowrap;
   }
 
+  @media (hover: hover) {
+    .link:hover {
+      text-decoration: underline;
+      text-decoration-thickness: 2px;
+      text-underline-offset: 3px;
+    }
+  }
+
   .wrap {
     position: relative;
     display: flex;
     align-items: center;
+  }
+
+  /* Beside another text area (two fields in a grid's row) both are as tall as the taller one. */
+  .wrap.multi {
+    flex: 1 1 auto;
+    align-items: stretch;
   }
 
   input,
@@ -244,9 +273,12 @@
       background-color 220ms;
   }
 
+  /* As tall as its text or placeholder; a browser without `field-sizing` keeps the three lines. */
   textarea {
     height: auto;
     min-height: 104px;
+    max-height: 480px;
+    field-sizing: content;
     resize: vertical;
     padding: 13px 16px;
     line-height: 1.5;

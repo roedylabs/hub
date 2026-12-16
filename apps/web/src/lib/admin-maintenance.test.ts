@@ -66,7 +66,7 @@ describe('admin maintenance', () => {
 
   it('has inputs from the stored state and sizes as text', () => {
     expect(draftOf(MODE0)).toEqual({ en: '', de: '', until: '' });
-    expect(sizeText(1024 * 1024)).toBe('1 MB');
+    expect(sizeText(5_000_000)).toBe('5.0 MB');
   });
 
   it('saves nothing while the switch runs, and switches nothing while a save runs', async () => {
@@ -101,6 +101,7 @@ describe('admin maintenance', () => {
   it('says so when the server could not give the space back yet', async () => {
     mockApi({ 'POST admin/storage/compact': [{ body: { database: 6, free: 0, compacted_at: null, freed: null } }] });
     const page = new MaintenancePage();
+    page.storage = { database: 8, free: 2, compacted_at: null };
     page.compact();
     ui.confirmOk();
     await vi.waitFor(() => expect(page.compacting).toBe(false));
@@ -110,10 +111,22 @@ describe('admin maintenance', () => {
   it('names the bytes the server measured around “Compact”', async () => {
     mockApi({ 'POST admin/storage/compact': [{ body: { database: 6, free: 0, compacted_at: null, freed: 2048 } }] });
     const page = new MaintenancePage();
-    page.storage = { database: 1, free: 0, compacted_at: null };
+    page.storage = { database: 8, free: 2, compacted_at: null };
     page.compact();
     ui.confirmOk();
     await vi.waitFor(() => expect(page.compacting).toBe(false));
     expect(ui.toast?.text).toBe(`Database compacted, ${sizeText(2048)} freed`);
+  });
+
+  it('asks for “Compact” only while there is free space to give back', () => {
+    const page = new MaintenancePage();
+    page.compact();
+    expect(ui.confirm).toBeNull();
+    page.storage = { database: 6, free: 0, compacted_at: null };
+    page.compact();
+    expect(ui.confirm).toBeNull();
+    page.storage = { database: 8, free: 2, compacted_at: null };
+    page.compact();
+    expect(ui.confirm?.title).toBe('Compact the database?');
   });
 });

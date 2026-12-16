@@ -1,11 +1,10 @@
-import maintenance from './maintenance.mjs';
 import security from './security.mjs';
 import updates from './updates.mjs';
 
 // The settings' frame on the narrow desktop (canvas notes "Settings · narrow desktop" and "Administration · narrow
 // desktop"), a tablet in portrait: the sidebar as the rail of its tiles – with the dot of Security's codes running
-// low, the count of the updates available on the tile of Updates –, the whole sidebar laid over the page by ≡ in the
-// header, and the bar of unsaved changes over the page's one column. Only in the narrow view (`views`).
+// low, the count of the updates available on the tile of Updates – and the whole sidebar laid over the page by ≡ in the
+// header. Only in the narrow view (`views`). The bar of unsaved changes there: email.mjs, maintenance.mjs.
 export default (helpers) => {
   const pick = (list, id) => {
     const found = list.find((s) => s.id === id);
@@ -14,7 +13,6 @@ export default (helpers) => {
   };
   const low = pick(security(helpers), 'security codes running low');
   const available = pick(updates(helpers), 'updates available');
-  const unsaved = pick(maintenance(helpers), 'maintenance unsaved');
   /** ≡ in the header lays the whole sidebar over the page. */
   const expand = (base) => async (page) => {
     await base.prepare(page);
@@ -27,6 +25,5 @@ export default (helpers) => {
     { ...low, id: 'narrow settings sidebar over the page', views, prepare: expand(low) },
     { ...available, id: 'narrow administration rail', views },
     { ...available, id: 'narrow administration sidebar over the page', views, prepare: expand(available) },
-    { ...unsaved, id: 'narrow maintenance unsaved', views },
   ];
 };
