@@ -1,36 +1,57 @@
 <!--
   The search across apps in the desktop header (canvas "Startseite"): a 50 px
   pill with the magnifier, "Clear" while there is text and the scope button
-  ("Search in: …", a dot while one app is chosen) at its end. Focus opens the
+  ("Search in: …", a dot unless that is everywhere) at its end. Focus opens the
   popover under it (`SearchBody`); the field is a combobox over its listbox.
-  A press outside closes it; "/" anywhere focuses the field (the layout).
+  Tab goes on from the field to its buttons and the scopes; the popover closes
+  once the focus leaves the search, with Escape (the focus back in the field)
+  or a press outside. "/" anywhere focuses the field (the layout).
   Flow and values in `#lib/search.svelte.ts`.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
   import { Icon, ui } from '@roedy/ui';
   import SearchBody from './SearchBody.svelte';
-  import { fitQuery, searchKey, searchValues, type HubSearch, type SearchRow } from '#lib/search.svelte.ts';
+  import {
+    escapeAround,
+    fitQuery,
+    openRow,
+    searchKey,
+    searchValues,
+    type HubLinks,
+    type HubSearch,
+    type SearchRow,
+  } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  let { s, input = $bindable() }: { s: HubSearch; input?: HTMLInputElement | undefined } = $props();
+  let {
+    s,
+    hub,
+    go,
+    input = $bindable(),
+  }: {
+    s: HubSearch;
+    hub: HubLinks;
+    /** Opens an address of the hub in place. */
+    go: (href: string) => void;
+    input?: HTMLInputElement | undefined;
+  } = $props();
 
   const uid = $props.id();
   const listId = `${uid}-list`;
   const idBase = `${uid}-o`;
   let box: HTMLDivElement | undefined = $state();
 
-  const v = $derived(searchValues(s, { apps: myApps.apps, isAdmin: session.isAdmin, lang: prefs.lang }));
+  const v = $derived(searchValues(s, { apps: myApps.apps, hub, lang: prefs.lang }));
 
-  // A list that arrives (or changes) after the text was typed: the search follows it.
+  // Apps that arrive (or change) after the text was typed, or another role: the search follows.
   $effect(() => {
     void myApps.apps;
-    untrack(() => s.appsChanged());
+    void session.isAdmin;
+    untrack(() => s.accessChanged());
   });
 
   function openPop() {
@@ -53,30 +74,27 @@
     }
   }
 
-  function activate(row: SearchRow, event: MouseEvent) {
-    if (row.kind === 'recent') {
-      event.preventDefault();
-      s.setQuery(row.text);
-      input?.focus();
-      return;
-    }
-    s.remember();
-    if (row.kind === 'page' && row.route) {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      s.close();
-      void goto(resolve(row.route));
-    }
+  const focus = () => input?.focus();
+
+  /** Closes the popover from inside it: first the focus back to the field, which opens it. */
+  function close() {
+    focus();
+    s.close();
   }
 
   function onDown(event: PointerEvent) {
     if (s.open && box && event.target instanceof Node && !box.contains(event.target)) s.close();
   }
+
+  /** The focus goes on to something outside (not to nowhere, as with another window): the popover closes. */
+  function onLeave({ relatedTarget: to }: FocusEvent) {
+    if (to instanceof Node && !box?.contains(to)) s.close();
+  }
 </script>
 
 <svelte:document onpointerdown={onDown} />
 
-<div class="field" bind:this={box} data-pop="1">
+<div class="field" bind:this={box} data-pop="1" onfocusout={onLeave} {@attach escapeAround(s, () => input, close)}>
   <span class="mag" aria-hidden="true"><Icon name="ti-search" /></span>
   <input
     bind:this={input}
@@ -106,7 +124,7 @@
       title={m.search_clear()}
       onclick={() => {
         s.clear();
-        input?.focus();
+        focus();
       }}
     >
       <Icon name="ti-x" />
@@ -122,7 +140,7 @@
     title={m.search_scope_title()}
     onclick={() => {
       openPop();
-      input?.focus();
+      focus();
     }}
   >
     <Icon name="ti-adjustments-horizontal" />
@@ -137,9 +155,9 @@
         {idBase}
         pickScope={(key: string) => {
           s.setScope(key);
-          input?.focus();
+          focus();
         }}
-        {activate}
+        activate={(row: SearchRow, event: MouseEvent) => openRow(row, event, s, { focus, close, go })}
         hover={(row: SearchRow) => {
           if (s.idx !== row.n) s.idx = row.n;
         }}
@@ -247,6 +265,12 @@
   .scope.on {
     background: var(--accsoft);
     color: var(--deep);
+  }
+
+  .clear:focus-visible,
+  .scope:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
   }
 
   @media (hover: hover) {
