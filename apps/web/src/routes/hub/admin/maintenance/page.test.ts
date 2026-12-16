@@ -87,6 +87,26 @@ describe('Maintenance page', () => {
     expect(field('Hinweis auf Englisch')).toHaveAttribute('placeholder', english);
   });
 
+  it('shows in an empty notice the other language’s one, which its readers get, before the default text', async () => {
+    renderPage();
+    await loaded();
+    const type = (language: 'English' | 'German', value: string) =>
+      fireEvent.input(notice(language), { target: { value } });
+    const english = m.mt_msg_ph({}, { locale: 'en' });
+    const german = m.mt_msg_ph({}, { locale: 'de' });
+    await type('English', ' Back soon ');
+    expect(notice('German')).toHaveAttribute('placeholder', 'Back soon');
+    expect(notice('German')).toHaveValue('');
+    // Only spaces are no notice, as for the server.
+    await type('English', '  ');
+    expect(notice('German')).toHaveAttribute('placeholder', german);
+    await type('English', '');
+    await type('German', 'Gleich zurück');
+    expect(notice('English')).toHaveAttribute('placeholder', 'Gleich zurück');
+    await type('German', '');
+    expect(notice('English')).toHaveAttribute('placeholder', english);
+  });
+
   it('turns the mode on after a confirmation, with the unsaved notice and end', async () => {
     const until = later(2);
     const on: MaintenanceMode = {
@@ -126,12 +146,12 @@ describe('Maintenance page', () => {
     expect(ui.toast?.text).toBe('Maintenance mode ended');
   });
 
-  it('saves the notice with the bar and resets it to the default text', async () => {
+  it('saves the notice with the bar; “Remove” empties it', async () => {
     const saved: MaintenanceMode = { ...OFF, message: { en: '', de: 'Gleich zurück' } };
     const view = renderPage({ ...OFF, message: { en: 'Old', de: '' } }, { 'PUT admin/maintenance': [{ body: saved }] });
     await loaded();
     expect(notice('English')).toHaveValue('Old');
-    await fireEvent.click(view.getByRole('button', { name: 'Default text for “Notice in English”' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Remove “Notice in English”' }));
     expect(notice('English')).toHaveValue('');
     await fireEvent.input(notice('German'), { target: { value: 'Gleich zurück' } });
     // While off the end does not count for the bar.

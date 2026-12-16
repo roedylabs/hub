@@ -50,6 +50,22 @@ describe('datetime-input', () => {
     }
   });
 
+  it('takes the date and the clock from the same zone: the chosen one, while automatic the device’s', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      prefs.set({ lang: 'en', time_zone: 'Europe/Berlin', time_zone_auto: false, time_format: '12h' });
+      expect(cardTime('2026-12-06T02:00:00Z')).toBe('Dec 6, 2026, 3:00 AM');
+      // Automatic with another zone still stored, as after a save of the device's zone that failed.
+      prefs.set({ time_zone_auto: true });
+      expect(cardTime('2026-12-06T02:00:00Z')).toBe('Dec 5, 2026, 6:00 PM');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+      prefs.reset();
+    }
+  });
+
   it('refuses a local time that does not exist (a change to daylight saving time)', () => {
     const tz = process.env.TZ;
     process.env.TZ = 'Europe/Berlin';

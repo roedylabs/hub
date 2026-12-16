@@ -58,6 +58,9 @@
 
   const everyLabel = (every: BkEvery): string => (every === 'daily' ? m.mt_bk_daily() : m.mt_bk_weekly());
   const msgLabel = (lang: MtLang): string => (lang === 'en' ? m.mt_msg_en() : m.mt_msg_de());
+  /** What people of this language read while its notice is empty: the other language's, without one the default text. */
+  const msgInstead = (lang: MtLang): string =>
+    p.draft[lang === 'en' ? 'de' : 'en'].trim() || m.mt_msg_ph({}, { locale: lang });
   const status = $derived(on && p.saved.since ? m.mt_status_on({ time: cardTime(p.saved.since) }) : m.mt_status_off());
   const lastBackup = $derived.by(() => {
     const last = p.backups[0];
@@ -190,12 +193,12 @@
               label={msgLabel(lang)}
               value={p.draft[lang]}
               oninput={(value: string) => p.set(lang, value)}
-              placeholder={m.mt_msg_ph({}, { locale: lang })}
+              placeholder={msgInstead(lang)}
               error={err ? messageErrorText(err) : null}
               link={p.draft[lang]
                 ? {
-                    label: m.mt_msg_reset(),
-                    name: m.mt_msg_reset_label({ field: msgLabel(lang) }),
+                    label: m.mt_msg_clear(),
+                    name: m.mt_msg_clear_label({ field: msgLabel(lang) }),
                     onclick: () => clear(lang),
                   }
                 : null}

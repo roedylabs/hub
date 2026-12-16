@@ -51,14 +51,15 @@ export function timeErrorText(code: TimeError): string {
 
 /**
  * A time as the settings' cards write it ("Dec 6, 2026, 3:00 AM", "6. Dez. 2026, 03:00"): the date in the words of the
- * interface's language, the clock in the account's time format, both in the account's time zone.
+ * interface's language, the clock in the account's time format, both in the time zone that applies (`prefs.timeZone`;
+ * while it is automatic, another one may still be stored).
  */
 export function cardTime(at: string | number): string {
   const t = new Date(at).getTime();
   const options = { day: 'numeric', month: 'short', year: 'numeric' } as const;
   let date: Intl.DateTimeFormat;
   try {
-    date = new Intl.DateTimeFormat(prefs.lang, { ...options, timeZone: prefs.values.time_zone || undefined });
+    date = new Intl.DateTimeFormat(prefs.lang, { ...options, timeZone: prefs.timeZone || undefined });
   } catch {
     // An unknown time zone: the browser's, as `formatTime` does.
     date = new Intl.DateTimeFormat(prefs.lang, options);
