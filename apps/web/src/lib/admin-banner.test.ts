@@ -117,8 +117,11 @@ describe('admin banner', () => {
     const page = new BannerPage({ scrollTo: () => {} });
     page.set('ends', '', true);
     expect(page.errors.ends).toBe('invalid');
+    // There is something to discard, although the value is the saved one.
+    expect(page.dirty).toBe(true);
     page.set('ends', '');
     expect(page.errors.ends).toBeUndefined();
+    expect(page.dirty).toBe(false);
     page.set('ends', '', true);
     // Another field leaves the date as it is.
     page.set('closable', false);

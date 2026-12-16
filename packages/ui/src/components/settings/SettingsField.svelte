@@ -42,7 +42,10 @@
     id: string;
     label: string;
     value: string;
-    /** `bad` while the date field holds an incomplete entry, which its value shows as empty (`validity.badInput`). */
+    /**
+     * `bad` while the date field holds an incomplete entry, which its value shows as empty (`validity.badInput`);
+     * reported again when the field is left.
+     */
     oninput: (value: string, bad?: true) => void;
     type?: 'text' | 'email' | 'password' | 'search' | 'url' | 'datetime-local' | undefined;
     /** A text area instead of the input; `type`, `autocomplete`, `inputmode`, `mono` and `onenter` do not apply. */
@@ -109,10 +112,19 @@
     if (focus && input) untrack(() => input?.focus());
   });
 
+  /** The last report was of an incomplete date. */
+  let incomplete = false;
+
   function typed(event: Event & { currentTarget: HTMLInputElement }) {
     const { value: text, validity } = event.currentTarget;
-    if (validity.badInput) oninput(text, true);
+    incomplete = validity.badInput;
+    if (incomplete) oninput(text, true);
     else oninput(text);
+  }
+
+  /** A date begun in an empty field, or removed again, leaves the value empty: browsers send no `input` for it. */
+  function left(event: FocusEvent & { currentTarget: HTMLInputElement }) {
+    if (incomplete || event.currentTarget.validity.badInput) typed(event);
   }
 
   function keydown(event: KeyboardEvent) {
@@ -158,6 +170,7 @@
         type={password && shown ? 'text' : type}
         {value}
         oninput={typed}
+        onblur={left}
         onkeydown={keydown}
         {autocomplete}
         {inputmode}

@@ -249,16 +249,21 @@ describe('Banner page', () => {
     expect(bar()).not.toBeNull();
   });
 
-  it('takes an incomplete end for an error, and clears the field on "Discard"', async () => {
-    renderPage(ON);
+  it('takes an incomplete end for an unsaved error, and clears the field on "Discard"', async () => {
+    const view = renderPage(ON);
     await loaded();
     Object.defineProperty(end(), 'validity', { value: { badInput: true }, configurable: true });
-    await fireEvent.input(end(), { target: { value: '' } });
+    // A date begun in the empty field changes no value: no input event comes, the field is only left.
+    await fireEvent.blur(end());
     expect(end()).toHaveAccessibleDescription('Please enter a valid date and time.');
-    await type('Text', 'Later');
+    // The bar is there without another change; "Save" sends nothing.
+    const display = jumpsTo('Display');
     await save();
     expect(ui.toast).toMatchObject({ text: 'Please check the highlighted fields', error: true });
+    await vi.waitFor(() => expect(display).toHaveBeenCalledOnce());
+    expect(sent(view.calls)).toEqual([]);
     await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Discard' }));
+    expect(bar()).toBeNull();
     expect(end()).not.toHaveAttribute('aria-invalid');
     expect(end()).toHaveValue('');
   });

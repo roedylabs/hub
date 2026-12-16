@@ -208,17 +208,18 @@ export class BannerPage {
   base = $derived(draftOf(this.saved));
   edits = $state.raw<Partial<BnDraft>>({});
   draft = $derived<BnDraft>({ ...this.base, ...this.edits });
-  /** Changed inputs; the label's count only with a link (without one it is hidden and not sent). */
+  /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
+  endsBad = $state(false);
+  /** Changed inputs, also an incomplete end; the label's count only with a link (hidden and not sent without one). */
   dirty = $derived(
-    KEYS.some((k) => !(isLabel(k) && !trimWs(this.draft.link)) && norm(k, this.draft[k]) !== norm(k, this.base[k])),
+    this.endsBad ||
+      KEYS.some((k) => !(isLabel(k) && !trimWs(this.draft.link)) && norm(k, this.draft[k]) !== norm(k, this.base[k])),
   );
   /** The language picked for the content fields and the preview; before that the interface's. */
   #picked = $state<BnLang | null>(null);
   saving = $state(false);
   switching = $state(false);
   serverErrors = $state.raw<BnErrors>({});
-  /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
-  endsBad = $state(false);
   /** Clock for the end's check and status; set by the page. */
   now = $state(Date.now());
   /** Revision closed in this browser (the notice bar's). */

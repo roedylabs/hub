@@ -98,6 +98,20 @@ describe('admin maintenance', () => {
     expect(page.errors.until).toBeUndefined();
   });
 
+  it('counts an incomplete end as unsaved while the mode is on, although its value is the saved one', () => {
+    const page = new MaintenancePage();
+    page.saved = { ...MODE0, on: true };
+    page.set('until', '', true);
+    expect(page.dirty).toBe(true);
+    page.discard();
+    expect(page.errors).toEqual({});
+    expect(page.dirty).toBe(false);
+    // Off, the end goes along only when turning on.
+    page.saved = MODE0;
+    page.set('until', '', true);
+    expect(page.dirty).toBe(false);
+  });
+
   it('says so when the server could not give the space back yet', async () => {
     mockApi({ 'POST admin/storage/compact': [{ body: { database: 6, free: 0, compacted_at: null, freed: null } }] });
     const page = new MaintenancePage();

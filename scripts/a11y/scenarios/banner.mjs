@@ -1,6 +1,6 @@
 // Administration › Banner: off, on in each tone (the warning with its end and not dismissible), ended, closed in this
-// browser, unsaved changes (the bar), field errors, the confirmation of the switch, and the banner that doesn't load.
-// Each on the desktop, the narrow desktop (one column beside the rail) and the phone.
+// browser, unsaved changes (the bar), field errors, an incomplete end, the confirmation of the switch, and the banner
+// that doesn't load. Each on the desktop, the narrow desktop (one column beside the rail) and the phone.
 export default ({ mock }) => {
   const OFF = {
     on: false,
@@ -84,6 +84,19 @@ export default ({ mock }) => {
         // The language without an error is picked: the dot marks the other one.
         await page.getByRole('radio', { name: 'German' }).dispatchEvent('click');
         await page.getByRole('radio', { name: 'English, needs attention' }).waitFor();
+      },
+    },
+    {
+      id: 'banner incomplete end',
+      ...at(OFF),
+      prepare: async (page) => {
+        await ready(page);
+        // Typed, not filled: only the keyboard leaves a part of a date, and no input event comes for it.
+        await page.locator('#bn-ends').focus();
+        await page.keyboard.type('12');
+        await page.locator('#bn-ends').blur();
+        await page.getByRole('alert').waitFor();
+        await page.getByRole('region', { name: 'Unsaved changes' }).waitFor();
       },
     },
     {

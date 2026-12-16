@@ -84,6 +84,25 @@ describe('SettingsField', () => {
     expect(oninput).toHaveBeenLastCalledWith('', true);
   });
 
+  it('says so when the field is left, where the browser sent no input event', async () => {
+    const oninput = vi.fn();
+    const view = field({ id: 'end', label: 'Expected end', type: 'datetime-local', oninput });
+    const input = view.getByLabelText('Expected end');
+    const incomplete = (badInput: boolean) =>
+      Object.defineProperty(input, 'validity', { value: { badInput }, configurable: true });
+    await fireEvent.blur(input);
+    expect(oninput).not.toHaveBeenCalled();
+    // Begun in the empty field, then removed again: its value is empty all along.
+    incomplete(true);
+    await fireEvent.blur(input);
+    expect(oninput.mock.calls).toEqual([['', true]]);
+    incomplete(false);
+    await fireEvent.blur(input);
+    expect(oninput.mock.calls).toEqual([['', true], ['']]);
+    await fireEvent.blur(input);
+    expect(oninput).toHaveBeenCalledTimes(2);
+  });
+
   it('takes from outside whether the password shows', async () => {
     const view = field({ id: 'pw', label: 'App password', type: 'password', value: 'secret', shown: true });
     const input = view.getByLabelText('App password', { selector: 'input' });
