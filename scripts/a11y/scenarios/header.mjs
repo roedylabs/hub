@@ -1,5 +1,6 @@
+import de from '../../../apps/web/messages/de.json' with { type: 'json' };
+import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
-import maintenance from './maintenance.mjs';
 
 // The header with each of its menus open, in the hub, in Account and in Administration, on the desktop and the narrow
 // desktop, in English and in German: the apps menu (Hub, Account and Admin with their logos, the open one tilted; a
@@ -7,8 +8,7 @@ import maintenance from './maintenance.mjs';
 // On the phone the sheets of the hub's header; Account and Administration have neither bell nor avatar there.
 // Then the hub's frame in an app's page, which brings no tokens of its own: the app switcher with apps, without, signed
 // out and not loaded, and the bell. And the notice bar in its tones, those of the area's colour in each area.
-export default (helpers) => {
-  const { mock, SESSION } = helpers;
+export default ({ mock, SESSION }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const own = (id, topic, title, body, hours) => ({
     id,
@@ -49,18 +49,17 @@ export default (helpers) => {
     ...more,
   });
   const phone = (page) => page.viewportSize().width < 640;
-  const text = {
-    en: {
-      bell: /^Notifications/,
-      signOut: 'Sign out',
-      sources: ['Account · Security', 'Admin · Updates', 'Admin · Apps', 'Admin · Users'],
-    },
-    de: {
-      bell: /^Benachrichtigungen/,
-      signOut: 'Abmelden',
-      sources: ['Account · Sicherheit', 'Admin · Updates', 'Admin · Apps', 'Admin · Benutzer'],
-    },
-  };
+  /** The bell in the web app's own texts: its button's name, and where the hub's own notifications come from. */
+  const bellText = (m) => ({
+    button: m.bell_toggle_unread.replace('{count}', String(NOTIFICATIONS.unread)),
+    sources: [
+      [m.switcher_account, m.bell_topic_security],
+      [m.switcher_admin, m.bell_topic_updates],
+      [m.switcher_admin, m.bell_topic_apps],
+      [m.switcher_admin, m.bell_topic_users],
+    ].map((parts) => parts.join(' · ')),
+  });
+  const bell = { en: bellText(en), de: bellText(de) };
 
   /** What opens from the header: how, and what shows that it is there. */
   const menus = {
@@ -71,34 +70,34 @@ export default (helpers) => {
       const current = page.getByRole('menu').locator('[aria-current="page"]');
       if ((await current.textContent()).trim() !== open) throw new Error(`header.mjs: ${open} is not the marked entry`);
     },
-    'account menu': async (page, lang) => {
+    'account menu': async (page) => {
       await page.getByRole('button', { name: SESSION.user.name }).click();
-      await page.getByRole('button', { name: text[lang].signOut }).waitFor();
+      // Its last row, "Sign out", in either language.
+      await page.locator('button.logout').waitFor();
     },
     bell: async (page, lang) => {
-      await page.getByRole('button', { name: text[lang].bell }).click();
-      for (const source of text[lang].sources)
+      await page.getByRole('button', { name: bell[lang].button, exact: true }).click();
+      for (const source of bell[lang].sources)
         await page.locator('roedy-notification-bell').getByText(source, { exact: true }).waitFor();
     },
   };
-  const admin = maintenance(helpers).find((s) => s.id === 'maintenance off');
   const areas = [
     { area: 'hub', path: '/hub/', open: 'Hub', accent: 'apricot' },
     { area: 'account', path: '/hub/account/general', open: 'Account', accent: 'orchid' },
-    { area: 'administration', path: admin.path, routes: admin.opts, open: 'Admin', accent: 'lavender' },
+    { area: 'administration', path: '/hub/admin/apps', open: 'Admin', accent: 'lavender' },
   ];
   const languages = [
     ['en', ''],
     ['de', ' (German)'],
   ];
-  const open = areas.flatMap(({ area, path, routes, open: entry, accent }) =>
+  const open = areas.flatMap(({ area, path, open: entry, accent }) =>
     Object.entries(menus).flatMap(([menu, show]) =>
       languages.map(([lang, suffix]) => ({
         id: `header ${area} ${menu}${suffix}`,
         path,
         accent,
         views: area === 'hub' && menu !== 'apps menu' ? ['desktop', 'narrow', 'mobile'] : ['desktop', 'narrow'],
-        opts: mock({ signedIn: true, routes: { ...routes, ...answers(lang) } }),
+        opts: mock({ signedIn: true, routes: answers(lang) }),
         prepare: async (page) => {
           await page.locator(`html[lang="${lang}"]`).waitFor({ state: 'attached' });
           if (phone(page)) await page.getByRole('navigation').waitFor();
@@ -152,8 +151,8 @@ export default (helpers) => {
 
   const banner = (tone) => ({
     revision: 1,
-    title: { en: 'Calendar is here', de: 'Der Kalender ist da' },
-    text: { en: 'Plan meetings with your team.', de: 'Planen Sie Termine mit Ihrem Team.' },
+    title: { en: 'Calendar is here', de: 'Calendar is here' },
+    text: { en: 'Plan meetings with your team.', de: 'Plan meetings with your team.' },
     link: 'https://example.com/calendar',
     link_label: null,
     tone,
@@ -162,17 +161,14 @@ export default (helpers) => {
     ends_at: null,
   });
   // "Accent" and "soft" take the area's colour, "dark" and "warning" look the same everywhere.
-  const bar = areas.flatMap(({ area, path, routes, accent }) =>
+  const bar = areas.flatMap(({ area, path, accent }) =>
     (area === 'hub' ? ['accent', 'soft', 'dark', 'warning'] : ['accent', 'soft']).map((tone) => ({
       id: `notice bar ${area} ${tone}`,
       path,
       accent,
       opts: mock({
         signedIn: true,
-        routes: {
-          ...routes,
-          ...answers('en', { 'GET notices': { body: { maintenance: null, banner: banner(tone) } } }),
-        },
+        routes: answers('en', { 'GET notices': { body: { maintenance: null, banner: banner(tone) } } }),
       }),
       prepare: (page) => page.locator('roedy-notice-bar').getByRole('link', { name: 'Learn more' }).waitFor(),
     })),
