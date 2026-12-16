@@ -288,7 +288,9 @@ test('the tile on the home page opens the app with the identity', async ({ brows
   await state(page, 'Hello, Alex', 'home page after the app');
 });
 
-test('the search in the header finds the example’s notes through its own search', async ({ browser }) => {
+test('the search in the header finds the example’s notes through its own search, and the hub’s pages', async ({
+  browser,
+}) => {
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
@@ -306,6 +308,17 @@ test('the search in the header finds the example’s notes through its own searc
   await field.press('ArrowDown');
   await field.press('Enter');
   await expect(page).toHaveURL(`${env.url}/example/echo/notes/1`);
+
+  // A page of the hub, found by what is on it, opens in place; the search is empty again and closed.
+  await page.goto('/hub/');
+  await state(page, 'Hello, Alex', 'home page before the second search');
+  await field.fill('password');
+  await expect(page.getByRole('option', { name: /^Security/ })).toHaveAttribute('href', '/hub/account/security');
+  await field.press('Enter');
+  await expect(page).toHaveURL(`${env.url}/hub/account/security`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Security' })).toBeVisible();
+  await expect(field).toHaveValue('');
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('shared settings reach the example app and its backend', async ({ browser }) => {

@@ -6,4 +6,5 @@ import { session } from '#lib/state/session.svelte.ts';
 export const hubSearch = new HubSearch(
   () => myApps.apps,
   () => session.user?.id ?? null,
+  () => session.isAdmin,
 );

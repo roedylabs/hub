@@ -1585,6 +1585,114 @@ describe('header of the home page', () => {
     await fireEvent.keyDown(field, { key: 'Escape' });
   });
 
+  it('searches in one entry of the hub, with its logo, or in one app, with its icon', async () => {
+    const { view } = await homeAt(false);
+    const field = view.getByRole('combobox', { name: 'Search' });
+    await fireEvent.focus(field);
+    await view.findByRole('radio', { name: 'Mail' });
+    const chips = view.getAllByRole('radio');
+    // A user: no Admin.
+    expect(chips.map((chip) => chip.textContent.trim())).toEqual(['Everywhere', 'Hub', 'Account', 'Mail']);
+    expect(chips.map((chip) => chip.querySelector('.app-icon')?.getAttribute('data-app') ?? null)).toEqual([
+      null,
+      'hub',
+      'account',
+      null,
+    ]);
+    expect(chips.map((chip) => chip.querySelector('img')?.getAttribute('src') ?? null)).toEqual([
+      null,
+      null,
+      null,
+      '/api/v1/apps/mail/icon.svg',
+    ]);
+    expect(view.getByRole('button', { name: 'Search in: Everywhere' })).toBeInTheDocument();
+    await fireEvent.click(chips[2]!);
+    expect(view.getByRole('radio', { name: 'Account' })).toBeChecked();
+    expect(view.getByRole('button', { name: 'Search in: Account' })).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-expanded', 'true');
+    // Only Account's pages, not its entry.
+    await fireEvent.input(field, { target: { value: 'account' } });
+    expect(view.queryByRole('group', { name: 'Apps' })).toBeNull();
+    await fireEvent.input(field, { target: { value: 'password' } });
+    expect(view.getAllByRole('option').map((hit) => hit.getAttribute('href'))).toEqual(['/hub/account/security']);
+  });
+
+  it('opens a page found by what is on it, then the search is empty and everywhere again', async () => {
+    const { view } = await homeAt(false);
+    const field = view.getByRole('combobox', { name: 'Search' });
+    await fireEvent.focus(field);
+    await fireEvent.click(view.getByRole('radio', { name: 'Account' }));
+    await fireEvent.input(field, { target: { value: 'password' } });
+    const hit = within(view.getByRole('group', { name: 'Account' })).getByRole('option');
+    expect(hit).toHaveTextContent('Security');
+    expect(hit).toHaveTextContent('Password, multi-factor, sessions');
+    expect(hit).toHaveAttribute('href', '/hub/account/security');
+    await fireEvent.keyDown(field, { key: 'Enter' });
+    expect(nav.goto).toHaveBeenCalledExactlyOnceWith('/hub/account/security');
+    expect(field).toHaveValue('');
+    expect(field).toHaveAttribute('aria-expanded', 'false');
+    expect(view.getByRole('button', { name: 'Search in: Everywhere' })).toBeInTheDocument();
+  });
+
+  it('only closes the search for the entry that is open', async () => {
+    const { view } = await homeAt(false);
+    const field = view.getByRole('combobox', { name: 'Search' });
+    await fireEvent.focus(field);
+    await fireEvent.input(field, { target: { value: 'hub' } });
+    const hit = view.getByRole('option', { name: /^Hub/ });
+    expect(hit).toHaveAttribute('aria-current', 'page');
+    expect(hit.querySelector('.app-icon')).toHaveAttribute('data-app', 'hub');
+    await fireEvent.click(hit);
+    expect(nav.goto).not.toHaveBeenCalled();
+    expect(field).toHaveAttribute('aria-expanded', 'false');
+    expect(field).toHaveValue('hub');
+    expect(field).toHaveFocus();
+  });
+
+  it('starts every other page with an empty search', async () => {
+    const { view } = await homeAt(false);
+    const field = view.getByRole('combobox', { name: 'Search' });
+    await fireEvent.focus(field);
+    await fireEvent.click(view.getByRole('radio', { name: 'Hub' }));
+    await fireEvent.input(field, { target: { value: 'mail' } });
+    expect(view.getByRole('option', { name: /^Mail/ })).toBeInTheDocument();
+    page.url = new URL('http://localhost/hub/account/profile');
+    await vi.waitFor(() => expect(view.getByRole('combobox', { name: 'Search' })).toHaveValue(''));
+    expect(view.getByRole('combobox', { name: 'Search' })).toHaveAttribute('aria-expanded', 'false');
+    expect(view.getByRole('button', { name: 'Search in: Everywhere' })).toBeInTheDocument();
+  });
+
+  it('keeps the search open while the focus is in it: Tab leads to the scopes, Escape back to the field', async () => {
+    const { view } = await homeAt(false);
+    const field = view.getByRole('combobox', { name: 'Search' });
+    field.focus();
+    const open = () => field.getAttribute('aria-expanded');
+    expect(await view.findByRole('radio', { name: 'Mail' })).toBeInTheDocument();
+    await fireEvent.keyDown(field, { key: 'Tab' });
+    expect(open()).toBe('true');
+    // One tab stop, the chosen scope; the arrow keys move on and choose nothing yet. The hits are none.
+    const tabStops = () =>
+      [...view.container.querySelectorAll('.pop :is(a, button)')].filter((el) => el.getAttribute('tabindex') !== '-1');
+    expect(tabStops()).toEqual([view.getByRole('radio', { name: 'Everywhere' })]);
+    view.getByRole('radio', { name: 'Everywhere' }).focus();
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(view.getByRole('radio', { name: 'Hub' })).toHaveFocus();
+    expect(view.getByRole('radio', { name: 'Everywhere' })).toBeChecked();
+    expect(open()).toBe('true');
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(field).toHaveFocus();
+    expect(open()).toBe('false');
+    await fireEvent.input(field, { target: { value: 'security' } });
+    expect(open()).toBe('true');
+    expect(tabStops()).toEqual([view.getByRole('radio', { name: 'Everywhere' })]);
+    // On to the next tool of the header: closed.
+    view.getByRole('button', { name: 'Apps' }).focus();
+    await vi.waitFor(() => expect(open()).toBe('false'));
+    expect(view.getByRole('button', { name: 'Apps' })).toHaveFocus();
+    expect(field).toHaveValue('security');
+  });
+
   it('opens the apps menu with the hub’s entries first, a line, then the user’s apps', async () => {
     const { view } = await homeAt(false);
     await fireEvent.click(view.getByRole('button', { name: 'Apps' }));
@@ -1670,6 +1778,34 @@ describe('header of the home page', () => {
     expect(within(sheet).queryByRole('link', { name: 'Administration' })).toBeNull();
     await fireEvent.click(account);
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/account');
+  });
+
+  it('searches on the phone with the same scopes and hits; Account and Admin open their lists of pages', async () => {
+    const admin = { body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role: 'admin' }) };
+    const { view } = await homeAt(true, { 'GET session': [admin] });
+    const search = async (text: string) => {
+      hubSearch.screen = true;
+      const field = await view.findByRole('combobox', { name: 'Search' });
+      await fireEvent.input(field, { target: { value: text } });
+      return field;
+    };
+    const field = await search('ad');
+    const scopes = view.getAllByRole('radio').map((chip) => chip.textContent.trim());
+    expect(scopes.slice(0, 4)).toEqual(['Everywhere', 'Hub', 'Account', 'Admin']);
+    const hit = view.getByRole('option', { name: /^Admin/ });
+    expect(hit).toHaveAttribute('href', '/hub/admin');
+    expect(hit).toHaveTextContent('Users, apps, and system');
+    await fireEvent.keyDown(field, { key: 'Enter' });
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin');
+    // The screen gives way to the page.
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    await search('account');
+    expect(view.getByRole('option', { name: /^Account/ })).toHaveAttribute('href', '/hub/account');
+    // Escape leaves the screen from a scope too.
+    view.getByRole('radio', { name: 'Everywhere' }).focus();
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    expect(view.queryByRole('combobox', { name: 'Search' })).toBeNull();
   });
 
   it('opens the areas on their lists of pages on the phone, on their first pages on the desktop', async () => {

@@ -109,7 +109,7 @@ url = { version = "2.5.8", features = ["serde"] }
 # (`writer`), without text, system fonts and SVGZ; roxmltree and imagesize
 # are the versions usvg brings. png, zune-jpeg and image-webp decode a raster
 # image in full, so that a file with only a readable header is rejected.
-usvg = { version = "0.50.0", default-features = false, features = ["writer"] }
+usvg = { version = "0.51.0", default-features = false, features = ["writer"] }
 roxmltree = "0.21.2"
 imagesize = "0.15.0"
 png = "0.18.1"
