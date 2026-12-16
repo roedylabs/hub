@@ -1,944 +1,380 @@
 <!--
-  Administration › Email: the sending account of the system mails with status
-  and "Test connection", connection (server address, email address and app
-  password of the hub's own Stalwart account), sender, sending, test email and
-  the "Unsaved changes" bar. Flow and values in `#lib/system-mail.svelte.ts`.
-  The status, tile, ring and switch styles are classes derived from
-  `v.mSt.key`, `busy` and `on`. Field errors: red ring and text with
-  `role="alert"` below the field, on desktop right-aligned below the row, on
-  mobile directly below the field; the field names the text via
-  `aria-describedby`.
+  Administration › Email: the account the hub sends its system emails from.
+  Five cards: the status (how the hub reaches the stored account, in the
+  colours of the last check; with its result the server, the account and when
+  it was checked), the connection (server address, email address, app
+  password), the sender (name and reply-to address, under them the preview of
+  the From line), the delivery (a copy in "Sent") and the test email, open
+  once the account is connected. On a wide desktop status and connection stand
+  on the left, the rest on the right.
 
-  Taken over from Roedy Mail (`apps/web/src/routes/admin/email/+page.svelte`)
-  without the server list, sign-in by token and the template preview (the
-  hub's API has none).
+  "Test connection" is the page's main action (`ui.pageAction`): greyed out,
+  on the phone absent, until an account is stored, and not while the settings
+  failed to load (their card has "Try again", busy until the answer). Unsaved
+  inputs bring up the bar "Unsaved changes"; saving with an error shows it at
+  the field and jumps to the first card with one. State and values in
+  `#lib/system-mail.svelte.ts`.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { DirtyBar, FirstLoad, Icon, tooltip, ui } from '@roedy/ui';
-  import { m } from '#lib/paraglide/messages.js';
-  import { scrollToSection } from '#lib/sections.ts';
-  import { pageOf } from '#lib/settings-nav.ts';
+  import { onMount, tick } from 'svelte';
   import {
-    SystemMailPage,
-    systemMailValues,
-    type MailFieldState,
-    type SystemMailContext,
-  } from '#lib/system-mail.svelte.ts';
+    DirtyBar,
+    SettingsButton,
+    SettingsCard,
+    SettingsEmpty,
+    SettingsField,
+    SettingsPage,
+    SettingsRow,
+    SettingsSwitch,
+    ui,
+    type SettingsAction,
+    type SettingsCardSlot,
+  } from '@roedy/ui';
+  import { m } from '#lib/paraglide/messages.js';
+  import { SystemMailPage, systemMailValues, type MailSection, type MailStatusKey } from '#lib/system-mail.svelte.ts';
 
-  let root: HTMLElement | undefined = $state();
-  const ctx: SystemMailContext = {
-    scrollTo: (section) => scrollToSection(root, section, ui.motion),
+  /** The cards whose fields can carry an error. */
+  const CARDS: Record<MailSection, string> = { conn: 'mconn', sender: 'msend' };
+
+  /** Colours of the status: its row's tile (ground and symbol), then the card's. */
+  interface Tone {
+    row: readonly [string, string];
+    card: readonly [string, string];
+  }
+  const QUIET: Tone = { row: ['var(--sunken)', 'var(--mfg)'], card: ['var(--surface)', 'var(--fg)'] };
+  const TONES: Record<MailStatusKey, Tone> = {
+    busy: QUIET,
+    unchecked: QUIET,
+    none: { row: ['var(--accsoft)', 'var(--deep)'], card: ['var(--acc)', 'var(--accink)'] },
+    ok: {
+      row: ['color-mix(in oklab, var(--sage) 18%, var(--surface))', 'var(--okfg)'],
+      card: ['var(--sage)', 'var(--sage-ink)'],
+    },
+    err: { row: ['var(--errsoft)', 'var(--errfg)'], card: ['var(--errsoft)', 'var(--errfg)'] },
   };
-  const p = new SystemMailPage(ctx.scrollTo);
-  const uid = $props.id();
-  const errId = (field: string): string => `${uid}-${field}-err`;
-  /** "Last checked" follows the clock. */
+
+  const p = new SystemMailPage((section) => void toCard(CARDS[section]));
+  /** Clock for "Last checked", every 30 seconds. */
   let now = $state(Date.now());
-  const v = $derived(systemMailValues(p, { now }, ctx));
+  const v = $derived(systemMailValues(p, { now }));
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/hub/admin/email'));
+  const failed = $derived(p.status === 'failed');
+  const tone = $derived(TONES[v.mSt.key]);
+  const dirty = $derived(p.status === 'ready' && v.mailDirty);
+  const editorPad = $derived(isMobile ? '14px 14px 16px' : '14px 16px 18px');
+
+  const action = $derived<SettingsAction | null>(
+    failed
+      ? null
+      : {
+          id: 'ml-test',
+          label: m.email_test(),
+          icon: 'ti-plug-connected',
+          tone: 'quiet',
+          disabled: v.mailNone,
+          busy: v.mailBusy,
+          busyLabel: m.email_test_busy(),
+          onclick: v.mailTest,
+        },
+  );
 
   onMount(() => {
     void p.load();
     const clock = setInterval(() => (now = Date.now()), 30_000);
+    ui.pageAction = () => action;
     return () => {
       clearInterval(clock);
+      ui.pageAction = null;
       p.dispose();
     };
   });
+
+  /** To a card with an error, once it shows: its title at the top, instantly without animations. */
+  async function toCard(id: string) {
+    await tick();
+    const title = document.getElementById(`st-g-${id}`);
+    title?.scrollIntoView?.({ block: 'start', behavior: ui.motion ? 'smooth' : 'auto' });
+  }
+
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (failed) return [{ key: 'err', col: 'full', card: failedCard }];
+    if (p.status !== 'ready') return [];
+    return [
+      { key: 'mstatus', col: 'L', card: statusCard },
+      { key: 'mconn', col: 'L', card: connectionCard },
+      { key: 'msend', col: 'R', card: senderCard },
+      { key: 'mdeliv', col: 'R', card: deliveryCard },
+      { key: 'mtest', col: 'R', card: testCard },
+    ];
+  });
 </script>
 
-{#snippet rowText(label: string, desc: string, id?: string)}
-  <div class="row-text">
-    <div class="row-label" {id}>{label}</div>
-    <div class="row-desc">{desc}</div>
-  </div>
+{#snippet failedCard()}
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.email_load_failed()}
+      titleId="st-err-title"
+      text={p.failure}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={m.prof_retry()}
+          icon="ti-refresh"
+          busy={p.retrying}
+          busyLabel={m.prof_retrying()}
+          {isMobile}
+          onclick={() => void p.retry()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
-{#snippet fieldError(field: string, f: MailFieldState)}
-  <div role="alert" id={errId(field)} class="field-error"><Icon name="ti-alert-circle" />{f.err}</div>
-{/snippet}
-
-<div bind:this={root} class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
-  {/if}
-
-  <FirstLoad
-    status={p.status}
-    slow={p.loading.slow}
-    title={m.email_load_failed()}
-    text={p.failure}
-    onRetry={() => void p.retry()}
+{#snippet statusCard()}
+  <SettingsCard
+    id="mstatus"
+    title={m.email_status_title()}
+    desc={m.email_status_desc()}
+    tile={{ icon: v.mSt.icon, bg: tone.card[0], fg: tone.card[1] }}
     {isMobile}
   >
-    <div class="tabs no-scrollbar">
-      {#each v.mailTabs as t (t.label)}<button type="button" class="tab" onclick={t.onClick}>{t.label}</button>{/each}
-    </div>
+    <SettingsRow
+      id="mstat"
+      first
+      label={v.mSt.title}
+      desc={v.mSt.sub}
+      tile={{ icon: v.mSt.icon, bg: tone.row[0], fg: tone.row[1], shadow: 'none' }}
+      {isMobile}
+    />
+    {#each v.mailRows as row (row.id)}
+      <SettingsRow
+        id="mf-{row.id}"
+        label={row.label}
+        val={row.value}
+        valStyle={row.id === 'server' ? 'mono' : 'plain'}
+        minHeight={58}
+        {isMobile}
+      />
+    {/each}
+  </SettingsCard>
+{/snippet}
 
-    <section data-sec="status" class="sec first">
-      <h2 class="sec-title">{m.email_status_title()}</h2>
-      <div class="status st-{v.mSt.key}">
-        <span class="st-tile"><Icon name={v.mSt.icon} /></span>
-        <div class="st-text">
-          <div class="st-title">{v.mSt.title}</div>
-          <div class="st-sub">{v.mSt.sub}</div>
-        </div>
-        <button
-          type="button"
-          class="test"
-          class:busy={v.mailBusy}
-          aria-disabled={v.mailBusy}
-          aria-busy={v.mailBusy}
-          onclick={v.mailTest}
-        >
-          <span class="test-icon" style:--rot="{v.mailRot}deg"><Icon name="ti-refresh" /></span>{v.mailBtn}
-        </button>
-      </div>
-      {#if v.mailOk}
-        <div class="box rows">
-          {#each v.mailRows as r (r.k)}
-            <div>
-              {#if r.sep}<div class="sep"></div>{/if}
-              <div class="kv">
-                <span class="kv-k">{r.k}</span>
-                <span class="kv-v">{r.v}</span>
-              </div>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </section>
-
-    <section data-sec="conn" class="sec">
-      <h2 class="sec-title">{m.email_tab_conn()}</h2>
-      <p class="sec-desc">{m.email_conn_desc()}</p>
-      <div class="box">
-        <div class="row">
-          {@render rowText(m.email_url_label(), m.email_url_desc())}
-          <input
+{#snippet connectionCard()}
+  <SettingsCard
+    id="mconn"
+    title={m.email_conn_title()}
+    desc={m.email_conn_desc()}
+    tile={{ icon: 'ti-server', bg: 'var(--acc)', fg: 'var(--accink)' }}
+    {isMobile}
+  >
+    <SettingsRow id="mconn-f" bare label={m.email_conn_title()} {editorPad} {isMobile}>
+      {#snippet editor()}
+        <div class="fields">
+          <SettingsField
+            id="ml-url"
             type="url"
+            inputmode="url"
+            label={m.email_url_label()}
             value={v.mailF.url}
+            oninput={v.mailOn.url}
             placeholder={m.email_url_ph()}
-            aria-label={m.email_url_label()}
-            aria-invalid={v.mailErr.url.badA}
-            aria-describedby={v.mailErr.url.bad ? errId('url') : undefined}
-            class:bad={v.mailErr.url.bad}
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            oninput={(e) => v.mailOn.url(e.currentTarget.value)}
+            hint={v.mailErr.url ? undefined : m.email_url_desc()}
+            error={v.mailErr.url}
+            onenter={v.mailSave}
+            {isMobile}
           />
-          {#if v.mailErr.url.bad && isMobile}{@render fieldError('url', v.mailErr.url)}{/if}
-        </div>
-        {#if v.mailErr.url.bad && !isMobile}{@render fieldError('url', v.mailErr.url)}{/if}
-        <div class="sep"></div>
-        <div class="row">
-          {@render rowText(m.email_user_label(), m.email_user_desc())}
-          <input
+          <SettingsField
+            id="ml-user"
             type="email"
+            inputmode="email"
+            label={m.email_user_label()}
             value={v.mailF.user}
+            oninput={v.mailOn.user}
             placeholder={m.email_user_ph()}
-            aria-label={m.email_user_label()}
-            aria-invalid={v.mailErr.user.badA}
-            aria-describedby={v.mailErr.user.bad ? errId('user') : undefined}
-            class:bad={v.mailErr.user.bad}
-            autocomplete="username"
-            autocapitalize="off"
-            spellcheck="false"
-            oninput={(e) => v.mailOn.user(e.currentTarget.value)}
+            hint={v.mailErr.user ? undefined : m.email_user_desc()}
+            error={v.mailErr.user}
+            onenter={v.mailSave}
+            {isMobile}
           />
-          {#if v.mailErr.user.bad && isMobile}{@render fieldError('user', v.mailErr.user)}{/if}
+          <SettingsField
+            id="ml-pass"
+            type="password"
+            autocomplete="new-password"
+            label={m.email_secret_password()}
+            value={v.mailF.pass}
+            oninput={v.mailOn.pass}
+            placeholder={v.mailKept ? m.email_secret_stored_ph() : ''}
+            hint={v.mailErr.pass ? undefined : v.mailKept ? m.email_secret_keep_desc() : m.email_secret_password_desc()}
+            error={v.mailErr.pass}
+            onenter={v.mailSave}
+            bind:shown={p.showSecret}
+            {isMobile}
+          />
         </div>
-        {#if v.mailErr.user.bad && !isMobile}{@render fieldError('user', v.mailErr.user)}{/if}
-        <div class="sep"></div>
-        <div class="row">
-          {@render rowText(m.email_secret_password(), m.email_secret_password_desc())}
-          <div class="secret">
-            <input
-              type={v.mailSecret.type}
-              value={v.mailSecret.value}
-              placeholder={v.mailSecret.ph}
-              autocomplete="new-password"
-              aria-label={m.email_secret_password()}
-              aria-invalid={v.mailSecret.badA}
-              aria-describedby={v.mailSecret.bad ? errId('pass') : undefined}
-              class:bad={v.mailSecret.bad}
-              autocapitalize="off"
-              spellcheck="false"
-              oninput={(e) => v.mailSecret.onChange(e.currentTarget.value)}
-            />
-            <button
-              type="button"
-              class="eye"
-              aria-label={v.mailSecret.eyeTip}
-              use:tooltip={isMobile ? undefined : v.mailSecret.eyeTip}
-              onclick={v.mailSecret.onEye}
-            >
-              <Icon name={v.mailSecret.eyeIcon} />
-            </button>
-          </div>
-          {#if v.mailSecret.bad && isMobile}{@render fieldError('pass', v.mailSecret)}{/if}
-        </div>
-        {#if v.mailSecret.bad && !isMobile}{@render fieldError('pass', v.mailSecret)}{/if}
-      </div>
-    </section>
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
 
-    <section data-sec="sender" class="sec">
-      <h2 class="sec-title">{m.email_tab_sender()}</h2>
-      <p class="sec-desc">{m.email_sender_desc()}</p>
-      <div class="box">
-        <div class="row">
-          {@render rowText(m.email_name_label(), m.email_name_desc())}
-          <input
-            type="text"
+{#snippet senderCard()}
+  <SettingsCard
+    id="msend"
+    title={m.email_sender_title()}
+    desc={m.email_sender_desc()}
+    tile={{ icon: 'ti-id-badge-2', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    {isMobile}
+  >
+    <SettingsRow id="msend-f" bare label={m.email_sender_title()} {editorPad} {isMobile}>
+      {#snippet editor()}
+        <div class="fields">
+          <SettingsField
+            id="ml-name"
+            label={m.email_name_label()}
             value={v.mailF.name}
+            oninput={v.mailOn.name}
             placeholder={v.mailNamePh}
-            aria-label={m.email_name_label()}
-            aria-invalid={v.mailErr.name.badA}
-            aria-describedby={v.mailErr.name.bad ? errId('name') : undefined}
-            class:bad={v.mailErr.name.bad}
-            oninput={(e) => v.mailOn.name(e.currentTarget.value)}
+            hint={v.mailErr.name ? undefined : m.email_name_desc()}
+            error={v.mailErr.name}
+            onenter={v.mailSave}
+            {isMobile}
           />
-          {#if v.mailErr.name.bad && isMobile}{@render fieldError('name', v.mailErr.name)}{/if}
-        </div>
-        {#if v.mailErr.name.bad && !isMobile}{@render fieldError('name', v.mailErr.name)}{/if}
-        <div class="sep"></div>
-        <div class="row">
-          {@render rowText(m.email_reply_label(), m.email_reply_desc())}
-          <input
+          <SettingsField
+            id="ml-reply"
             type="email"
+            inputmode="email"
+            label={m.email_reply_label()}
             value={v.mailF.replyTo}
+            oninput={v.mailOn.replyTo}
             placeholder={m.email_reply_ph()}
-            aria-label={m.email_reply_label()}
-            aria-invalid={v.mailErr.replyTo.badA}
-            aria-describedby={v.mailErr.replyTo.bad ? errId('replyTo') : undefined}
-            class:bad={v.mailErr.replyTo.bad}
-            autocapitalize="off"
-            spellcheck="false"
-            oninput={(e) => v.mailOn.replyTo(e.currentTarget.value)}
+            hint={v.mailErr.replyTo ? undefined : m.email_reply_desc()}
+            error={v.mailErr.replyTo}
+            onenter={v.mailSave}
+            {isMobile}
           />
-          {#if v.mailErr.replyTo.bad && isMobile}{@render fieldError('replyTo', v.mailErr.replyTo)}{/if}
         </div>
-        {#if v.mailErr.replyTo.bad && !isMobile}{@render fieldError('replyTo', v.mailErr.replyTo)}{/if}
-        <div class="sep"></div>
-        <div class="preview">
-          <span class="row-label">{m.email_preview()}</span>
-          <span class="preview-from">{v.mailFrom}</span>
-        </div>
-      </div>
-    </section>
+      {/snippet}
+    </SettingsRow>
+    <!-- The From line as recipients see it, from the fields. -->
+    <SettingsRow
+      id="mprev"
+      cap={m.email_preview()}
+      label={v.mailFrom}
+      size={14.5}
+      desc={v.mailReply ? m.email_reply_to({ address: v.mailReply }) : undefined}
+      tile={{ icon: 'ti-mail' }}
+      {isMobile}
+    />
+  </SettingsCard>
+{/snippet}
 
-    <section data-sec="delivery" class="sec">
-      <h2 class="sec-title">{m.email_tab_delivery()}</h2>
-      <p class="sec-desc">{m.email_delivery_desc()}</p>
-      <div class="box">
-        <div class="row toggle">
-          {@render rowText(m.email_keep_sent(), m.email_keep_sent_desc())}
-          <button
-            type="button"
-            role="switch"
-            class="switch"
-            class:on={v.tgMailSent.on}
-            aria-checked={v.tgMailSent.on}
-            aria-label={m.email_keep_sent()}
-            onclick={v.tgMailSent.onClick}
-          >
-            <span class="knob"></span>
-          </button>
-        </div>
-      </div>
-    </section>
+{#snippet deliveryCard()}
+  <SettingsCard
+    id="mdeliv"
+    title={m.email_delivery_title()}
+    desc={m.email_delivery_desc()}
+    tile={{ icon: 'ti-send', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    {isMobile}
+  >
+    <SettingsRow
+      id="mkeep"
+      first
+      label={m.email_keep_sent()}
+      desc={m.email_keep_sent_desc()}
+      tile={{ icon: 'ti-folder' }}
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsSwitch
+          on={v.tgMailSent.on}
+          labelledby="st-l-mkeep"
+          describedby="st-d-mkeep"
+          onchange={v.tgMailSent.onClick}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
 
-    <section data-sec="test" class="sec">
-      <h2 class="sec-title">{m.email_test_title()}</h2>
-      <p class="sec-desc">{m.email_test_desc()}</p>
-      <div class="box">
-        <div class="row">
-          {@render rowText(m.email_to_label(), m.email_to_desc())}
-          <div class="to">
-            <input
-              type="email"
-              value={v.mailToVal}
-              aria-label={m.email_to_label()}
-              autocapitalize="off"
-              spellcheck="false"
-              oninput={(e) => v.onMailTo(e.currentTarget.value)}
-              onkeydown={v.mailToKey}
-            />
-            {#if !isMobile}
-              <button
-                type="button"
-                class="send"
-                class:on={!v.mailSendDis}
-                aria-disabled={v.mailSendDis}
-                onclick={v.mailSend}
-              >
-                <Icon name="ti-send" />{v.mailSendLabel}
-              </button>
-            {/if}
-          </div>
+{#snippet testCard()}
+  <SettingsCard
+    id="mtest"
+    title={m.email_test_title()}
+    desc={m.email_test_desc()}
+    tile={{ icon: 'ti-mail-check', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    {isMobile}
+  >
+    <SettingsRow id="mtest-f" bare label={m.email_test_title()} {editorPad} {isMobile}>
+      {#snippet editor()}
+        <SettingsField
+          id="ml-to"
+          type="email"
+          inputmode="email"
+          label={m.email_to_label()}
+          value={v.mailToVal}
+          oninput={v.onMailTo}
+          hint={v.mailToErr ? undefined : m.email_to_desc()}
+          error={v.mailToErr}
+          onenter={v.mailSend}
+          {isMobile}
+        />
+        <div class="btns">
+          {#if !v.mailOk}<span class="note">{m.email_send_hint()}</span>{/if}
+          <SettingsButton
+            id="ml-send"
+            label={m.email_send()}
+            tone="primary"
+            icon="ti-send"
+            disabled={!v.mailOk}
+            busy={v.mailSending}
+            busyLabel={m.email_sending()}
+            {isMobile}
+            onclick={v.mailSend}
+          />
         </div>
-        {#if !isMobile}
-          {#if v.mailNotOk}
-            <div class="sep"></div>
-            <div class="hint"><Icon name="ti-info-circle" />{m.email_send_hint()}</div>
-          {/if}
-        {:else}
-          <div class="m-send">
-            {#if v.mailNotOk}<div class="hint"><Icon name="ti-info-circle" />{m.email_send_hint()}</div>{/if}
-            <button
-              type="button"
-              class="send"
-              class:on={!v.mailSendDis}
-              aria-disabled={v.mailSendDis}
-              onclick={v.mailSend}
-            >
-              <Icon name="ti-send" />{v.mailSendLabel}
-            </button>
-          </div>
-        {/if}
-      </div>
-    </section>
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
 
-    {#if v.mailDirty}
-      <DirtyBar onDiscard={v.mailDiscard} onSave={v.mailSave} {isMobile} saving={v.mailSaving} />
-    {/if}
-  </FirstLoad>
-</div>
+<SettingsPage
+  title={m.nav_email()}
+  lead={m.nav_email_desc()}
+  cards={slots}
+  busy={p.status === 'loading' || p.retrying}
+  {action}
+  bar={dirty ? 'unsaved' : null}
+  {isMobile}
+/>
+{#if dirty}
+  <DirtyBar pill onDiscard={v.mailDiscard} onSave={v.mailSave} saving={v.mailSaving} {isMobile} />
+{/if}
 
 <style>
-  .title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--mfg);
-  }
-
-  /* Section tabs */
-  .tabs {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 22px;
-  }
-
-  .mobile .tabs {
-    flex-wrap: nowrap;
-    margin: 20px -18px 0;
-    padding: 0 18px;
-    overflow-x: auto;
-  }
-
-  .tab {
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    background: var(--surface2);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .tab:hover {
-    background: var(--sunken);
-  }
-
-  .mobile .tab {
-    height: 38px;
-    flex-shrink: 0;
-    padding: 0 16px;
-    font-size: 13.5px;
-    transition: none;
-  }
-
-  .mobile .tab:hover {
-    background: var(--surface2);
-  }
-
-  .mobile .tab:active {
-    background: var(--sunken);
-  }
-
-  /* Sections */
-  .sec {
-    margin-top: 44px;
-  }
-
-  .sec.first {
-    margin-top: 36px;
-  }
-
-  .mobile .sec {
-    margin-top: 34px;
-  }
-
-  .mobile .sec.first {
-    margin-top: 28px;
-  }
-
-  .sec-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile .sec-title {
-    font-size: 22px;
-  }
-
-  .sec-desc {
-    margin: 6px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .mobile .sec-desc {
-    margin-top: 5px;
-    font-size: 14px;
-  }
-
-  .box {
-    margin-top: 18px;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 16px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .box.rows {
-    margin-top: 12px;
-  }
-
-  .mobile .box.rows {
-    margin-top: 10px;
-  }
-
-  .sep {
-    height: 1px;
-    background: var(--bd);
-    margin: 0 18px;
-  }
-
-  .mobile .sep {
-    margin: 0 14px;
-  }
-
-  /* Status: colours per state (`mSt.bg`, `mSt.tile`, `mSt.ink`) */
-  .status {
-    --st-bg: var(--surface2);
-    --st-tile: var(--surface);
-    --st-ink: var(--fg);
-    margin-top: 18px;
-    display: flex;
-    align-items: center;
-    gap: 16px 18px;
-    flex-wrap: wrap;
-    padding: 20px 20px 20px 22px;
-    border-radius: 26px;
-    background: var(--st-bg);
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .status.st-busy,
-  .status.st-ok {
-    --st-bg: var(--accsoft);
-    --st-tile: var(--acc);
-    --st-ink: var(--accink);
-  }
-
-  .status.st-err {
-    --st-bg: color-mix(in oklab, var(--danger) 13%, var(--surface));
-    --st-tile: var(--danger);
-    --st-ink: var(--surface);
-  }
-
-  .mobile .status {
-    margin-top: 16px;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    gap: 0;
-    text-align: center;
-    padding: 24px 16px 16px;
-    border-radius: 24px;
-  }
-
-  .st-tile {
-    width: 56px;
-    height: 56px;
-    flex-shrink: 0;
-    border-radius: 19px;
-    background: var(--st-tile);
-    color: var(--st-ink);
+  .fields {
     display: grid;
-    place-items: center;
-    font-size: 28px;
-    transform: rotate(-6deg);
-    box-shadow: var(--sh1);
-    transition: background-color var(--dur, 220ms);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
 
-  .st-text {
-    flex: 1 1 220px;
-    min-width: 0;
-  }
-
-  .mobile .st-text {
-    flex: none;
-  }
-
-  .st-title {
-    font-family: var(--font-serif);
-    font-size: 24px;
-    line-height: 1.2;
-  }
-
-  .mobile .st-title {
-    margin-top: 14px;
-    font-size: 22px;
-  }
-
-  .st-sub {
-    margin-top: 4px;
-    font-size: 14.5px;
-    color: var(--fg);
-    text-wrap: pretty;
-  }
-
-  .mobile .st-sub {
-    font-size: 14px;
-  }
-
-  .test {
-    height: 44px;
+  /* The note gives way to the button: beside it, or above it on a small phone */
+  .btns {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    padding: 0 20px 0 16px;
-    border-radius: 9999px;
-    background: var(--ink);
-    color: var(--inkfg);
-    font-size: 14.5px;
-    font-weight: 800;
-    white-space: nowrap;
-    /* Fixed shadow */
-    box-shadow: 0 10px 24px -10px rgba(43, 34, 28, 0.5);
-  }
-
-  .test.busy {
-    cursor: progress;
-  }
-
-  .mobile .test {
-    margin-top: 18px;
-    align-self: stretch;
-  }
-
-  /* Rotates by the tile's tilt; without animations `--dur` is 0. */
-  .test-icon {
-    display: grid;
-    font-size: 18px;
-    transform: rotate(var(--rot));
-    transition: transform calc(var(--dur, 220ms) * 6.4) cubic-bezier(0.45, 0, 0.2, 1);
-  }
-
-  /* Rows session, account, last checked */
-  .kv {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 16px 18px;
-  }
-
-  .mobile .kv {
-    gap: 16px;
-    padding: 14px;
-  }
-
-  .kv-k {
-    flex-shrink: 0;
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .mobile .kv-k {
-    font-size: 15px;
-  }
-
-  .kv-v {
-    min-width: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--mfg);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile .kv-v {
-    font-size: 14.5px;
-  }
-
-  /* Fields: on desktop label left, field right; stacked on mobile */
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 24px;
-    padding: 16px 18px;
     flex-wrap: wrap;
-  }
-
-  .mobile .row {
-    display: block;
-    padding: 14px 14px 12px;
-  }
-
-  .row.toggle {
-    gap: 24px;
-    flex-wrap: nowrap;
-  }
-
-  .mobile .row.toggle {
-    display: flex;
-    gap: 16px;
-    padding: 14px;
-  }
-
-  .row-text {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-
-  .row.toggle .row-text {
-    flex: 1;
-  }
-
-  .row-label {
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .mobile .row-label {
-    font-size: 15px;
-  }
-
-  .row-desc {
-    font-size: 14px;
-    color: var(--mfg);
-    margin-top: 3px;
-  }
-
-  .mobile .row-desc {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  input {
-    flex: 0 1 320px;
-    min-width: 0;
-    width: 100%;
-    height: 44px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    font-size: 14px;
-    font-weight: 600;
-    outline: none;
-    transition: box-shadow var(--dur, 220ms);
-  }
-
-  .mobile input {
-    display: block;
-    height: 46px;
-    margin-top: 12px;
-    padding: 0 16px;
-    font-size: 16px;
-    transition: none;
-  }
-
-  input:focus-visible {
-    box-shadow: 0 0 0 3px var(--acc);
-  }
-
-  /* App password with "Show" */
-  .secret {
-    position: relative;
-    flex: 0 1 320px;
-    min-width: 0;
-    width: 100%;
-  }
-
-  .mobile .secret {
-    margin-top: 12px;
-  }
-
-  .secret input {
-    display: block;
-    padding-right: 50px;
-  }
-
-  .mobile .secret input {
-    margin-top: 0;
-    padding-right: 52px;
-  }
-
-  .eye {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 36px;
-    height: 36px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    font-size: 18px;
-    color: var(--mfg);
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .eye:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .mobile .eye {
-    top: 1px;
-    right: 1px;
-    width: 44px;
-    height: 44px;
-    font-size: 19px;
-    transition: none;
-  }
-
-  .mobile .eye:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  .mobile .eye:active {
-    background: var(--hov);
-  }
-
-  /* Sender preview */
-  .preview {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 24px;
-    padding: 16px 18px;
-    flex-wrap: wrap;
-  }
-
-  .mobile .preview {
-    display: block;
-    padding: 14px;
-  }
-
-  .preview-from {
-    min-width: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--mfg);
-    overflow-wrap: anywhere;
-  }
-
-  .mobile .preview-from {
-    display: block;
-    margin-top: 4px;
-    font-size: 14.5px;
-  }
-
-  /* Switch */
-  .switch {
-    width: 52px;
-    height: 32px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    position: relative;
-    flex-shrink: 0;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .switch.on {
-    background: var(--acc);
-  }
-
-  .knob {
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 24px;
-    height: 24px;
-    border-radius: 9999px;
-    /* fixed values (switch) */
-    background: #fff;
-    box-shadow: 0 2px 4px rgba(60, 35, 10, 0.25);
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  .switch.on .knob {
-    transform: translateX(20px);
-  }
-
-  /* Test email */
-  .to {
-    flex: 0 1 420px;
-    min-width: 0;
-    width: 100%;
-    display: flex;
-    gap: 8px;
-  }
-
-  .to input {
-    flex: 1;
-  }
-
-  .mobile .to {
-    display: block;
-  }
-
-  .send {
-    height: 44px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 20px 0 16px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    color: var(--dim);
-    cursor: default;
-    font-size: 14px;
-    font-weight: 800;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .send :global(svg) {
-    font-size: 17px;
-  }
-
-  .send.on {
-    background: var(--acc);
-    color: var(--accink);
-    cursor: pointer;
-  }
-
-  .mobile .send {
-    width: 100%;
-    height: 48px;
-    justify-content: center;
-    padding: 0;
-    font-size: 15px;
-  }
-
-  .mobile .send :global(svg) {
-    font-size: 18px;
-  }
-
-  .m-send {
-    padding: 0 10px 10px;
-  }
-
-  .hint {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 14px 18px;
-    font-size: 14px;
-    color: var(--mfg);
-  }
-
-  .hint :global(svg) {
-    font-size: 18px;
-    flex-shrink: 0;
-  }
-
-  .mobile .hint {
-    gap: 8px;
-    padding: 2px 4px 12px;
-  }
-
-  .mobile .hint :global(svg) {
-    font-size: 17px;
-  }
-
-  /* Field error: red ring, text below the row (desktop) or the field (mobile) */
-  input.bad {
-    box-shadow: 0 0 0 2px var(--danger);
-  }
-
-  input.bad:focus-visible {
-    box-shadow: 0 0 0 3px var(--acc);
-  }
-
-  .field-error {
-    display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 0 18px 14px;
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.4;
-    text-align: right;
-    color: var(--danger);
   }
 
-  .mobile .field-error {
-    margin-top: 10px;
-    align-items: flex-start;
-    justify-content: flex-start;
-    padding: 0;
-    font-size: 13.5px;
-    text-align: left;
-  }
-
-  .field-error :global(svg) {
-    flex-shrink: 0;
-    font-size: 18px;
+  .note {
+    flex: 1 1 200px;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--mfg);
   }
 </style>

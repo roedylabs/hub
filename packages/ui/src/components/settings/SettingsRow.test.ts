@@ -1,4 +1,5 @@
 // A radio option as a card of its own (the invitation's role): the whole card picks it, the chosen one lights up.
+// A value: muted, or a fact in the text's colour.
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { violations } from '../../testing/axe.ts';
@@ -16,6 +17,31 @@ const option = (checked: boolean, extra = {}) => {
   });
   return { view, onpick, row: view.container.querySelector('.row') };
 };
+
+describe('SettingsRow with a value', () => {
+  const row = (extra = {}) =>
+    render(SettingsRow, { id: 'srv', label: 'Server', val: 'mail.example.com', isMobile: false, ...extra });
+
+  it('is muted, at the end of the row on the desktop and under the label on the phone', () => {
+    const desktop = row();
+    expect(desktop.getByText('mail.example.com')).toHaveClass('val', 'muted');
+    expect(desktop.getByText('mail.example.com').closest('.text')).toBeNull();
+    desktop.unmount();
+    const phone = row({ isMobile: true });
+    expect(phone.getByText('mail.example.com')).toHaveClass('val2', 'muted');
+    expect(phone.getByText('mail.example.com').closest('.text')).not.toBeNull();
+  });
+
+  it('reads as a fact with `valStyle`, an address in the mono type, in both layouts', () => {
+    for (const isMobile of [false, true]) {
+      for (const valStyle of ['plain', 'mono'] as const) {
+        const view = row({ valStyle, isMobile });
+        expect(view.getByText('mail.example.com')).toHaveClass(isMobile ? 'val2' : 'val', valStyle);
+        view.unmount();
+      }
+    }
+  });
+});
 
 describe('SettingsRow as a card', () => {
   it('is a radio named by its label and described by its text, the card its own surface', async () => {

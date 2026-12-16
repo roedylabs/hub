@@ -1,14 +1,15 @@
+// Page tests of Administration › Email; the rules (requests, errors, races) are in `#lib/system-mail.test.ts`.
 import { fireEvent, screen, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { NO_MAIL, type SystemMail } from '#lib/system-mail.svelte.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
-const sections = vi.hoisted(() => ({ scrollToSection: vi.fn() }));
-vi.mock('#lib/sections.ts', () => sections);
 
+const NOW = Date.parse('2026-12-01T12:00:00Z');
 const IDS = [{ id: 'i1', name: 'Example Org', email: 'noreply@example.com' }];
 const STORED: SystemMail = {
   server_url: 'https://mail.example.com',
@@ -20,12 +21,25 @@ const STORED: SystemMail = {
   keep_sent: true,
   status: 'ok',
   reason: null,
-  checked_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+  checked_at: '2026-12-01T11:48:00Z',
   identities: IDS,
 };
 
+/** jsdom has no `scrollIntoView`: the titles the page jumped to. */
+const jumps: string[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  jumps.length = 0;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    jumps.push(this.textContent.trim());
+  };
+});
+
 afterEach(() => {
-  sections.scrollToSection.mockClear();
+  vi.useRealTimers();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   resetSignedIn();
 });
 
@@ -36,173 +50,253 @@ function renderPage(mail: SystemMail | null = STORED, routes: ApiRoutes = {}) {
   });
 }
 
-const field = (label: string) => screen.getByLabelText(label, { selector: 'input' });
-const bar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
-const ready = () =>
-  vi.waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Status' })).toBeInTheDocument());
+/** An answer given later. */
+function later() {
+  let answer: (reply: { status?: number; body?: unknown }) => void = () => {};
+  const reply = () => new Promise<{ status?: number; body?: unknown }>((resolve) => (answer = resolve));
+  return { reply, answer: (r: { status?: number; body?: unknown }) => answer(r) };
+}
 
-describe('Administration › Email page', () => {
-  it('shows heading, description and the skeleton until the first response, without tabs', () => {
+const card = (name: string) => screen.findByRole('region', { name });
+const field = (label: string) => screen.getByLabelText(label, { selector: 'input' });
+const type = (label: string, value: string) => fireEvent.input(field(label), { target: { value } });
+const bar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
+const press = (name: string) => fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name }));
+const testButton = () => screen.getByRole('button', { name: 'Test connection' });
+const send = () => screen.getByRole('button', { name: 'Send' });
+/** The facts of the status: label and value of each row. */
+const facts = (status: HTMLElement) =>
+  [...status.querySelectorAll('.row')]
+    .filter((row) => row.querySelector('.val, .val2'))
+    .map((row) => [row.querySelector('.lbl')?.textContent.trim(), row.querySelector('.val, .val2')?.textContent]);
+
+describe('Administration › Email', () => {
+  it('shows the heading and its lead, busy without cards until the first response', () => {
     const view = renderPage(null);
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Email');
     expect(view.getByText('Sending system emails via JMAP.')).toBeInTheDocument();
-    expect(view.queryByRole('button', { name: 'Connection' })).toBeNull();
+    expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
     expect(view.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(testButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('shows "Connected" with session, account and "Last checked" and the fields', async () => {
+  it('state "Connected": five cards, the stored account under the status, everything open', async () => {
     const view = renderPage();
-    await ready();
-    for (const tab of ['Connection', 'Sender', 'Delivery', 'Test'])
-      expect(view.getByRole('button', { name: tab })).toBeInTheDocument();
-    expect(view.getByText('Connected')).toBeInTheDocument();
-    expect(view.getByText('JMAP session with mail.example.com is active.')).toBeInTheDocument();
-    expect(view.getByText('https://mail.example.com/.well-known/jmap')).toBeInTheDocument();
-    expect(view.getByText('5 min ago')).toBeInTheDocument();
-    expect(field('Server address')).toHaveValue('https://mail.example.com');
-    expect(field('Server address')).toHaveAttribute('type', 'url');
+    const status = await card('Status');
+    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent.trim())).toEqual([
+      'Status',
+      'Connection',
+      'Sender',
+      'Delivery',
+      'Test email',
+    ]);
+    expect(within(status).getByText('How the hub reaches its sending account.')).toBeInTheDocument();
+    expect(within(status).getByText('Connected')).toBeInTheDocument();
+    expect(within(status).getByText('JMAP session with mail.example.com is active.')).toBeInTheDocument();
+    expect(facts(status)).toEqual([
+      ['Server', 'mail.example.com'],
+      ['Account', 'noreply@example.com'],
+      ['Last checked', '12 min ago'],
+    ]);
+    expect(testButton()).not.toHaveAttribute('aria-disabled', 'true');
+
+    const url = field('Server address');
+    expect(url).toHaveValue('https://mail.example.com');
+    expect(url).toHaveAttribute('type', 'url');
+    expect(url).toHaveAccessibleDescription('Address of the Stalwart server');
     expect(field('Email address')).toHaveValue('noreply@example.com');
     expect(field('Email address')).toHaveAttribute('type', 'email');
-    expect(field('App password')).toHaveValue('');
-    expect(field('App password')).toHaveAttribute('placeholder', '••••••••');
-    // Neither a server list nor a sign-in method.
-    expect(view.queryByRole('combobox')).toBeNull();
-    expect(view.queryByRole('group', { name: 'Sign-in' })).toBeNull();
+    const pass = field('App password');
+    expect(pass).toHaveValue('');
+    expect(pass).toHaveAttribute('placeholder', '••••••••');
+    expect(pass).toHaveAttribute('autocomplete', 'new-password');
+    expect(pass).toHaveAccessibleDescription('Leave empty to keep the saved one');
+
     expect(field('Sender name')).toHaveAttribute('placeholder', 'Example Org');
-    expect(view.getByText('Example Org <noreply@example.com>')).toBeInTheDocument();
-    expect(view.getByRole('switch', { name: 'Save a copy to Sent' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(await card('Sender')).getByText('Example Org <noreply@example.com>')).toBeInTheDocument();
+    expect(view.queryByText(/^Replies go to/)).toBeNull();
+    const keep = view.getByRole('switch', { name: 'Save a copy to Sent' });
+    expect(keep).toBeChecked();
+    expect(keep).toHaveAccessibleDescription('Otherwise the message is removed after sending');
+
     expect(field('Recipient')).toHaveValue('alex@example.com');
-    expect(view.getByRole('button', { name: 'Send' })).toHaveAttribute('aria-disabled', 'false');
+    expect(send()).not.toHaveAttribute('aria-disabled', 'true');
     expect(view.queryByText('Available after a successful connection test.')).toBeNull();
     expect(bar()).toBeNull();
-    // No template preview in the hub.
-    expect(view.queryByRole('tablist')).toBeNull();
   });
 
-  it('shows "Not set up" without an account and locks "Send" with a notice', async () => {
+  it('state "Not set up": nothing to test or to send with, the fields empty with their examples', async () => {
     const view = renderPage(NO_MAIL);
-    await ready();
-    expect(view.getByText('Not set up')).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Send' })).toHaveAttribute('aria-disabled', 'true');
-    expect(view.getByText('Available after a successful connection test.')).toBeInTheDocument();
+    const status = await card('Status');
+    expect(within(status).getByText('Not set up')).toBeInTheDocument();
+    expect(within(status).getByText(/^Invitations, confirmation links, and security notices won’t be sent\./)).toBe(
+      status.querySelector('.desc'),
+    );
+    expect(facts(status)).toEqual([]);
+    expect(testButton()).toHaveAttribute('aria-disabled', 'true');
     expect(field('Server address')).toHaveValue('');
     expect(field('Server address')).toHaveAttribute('placeholder', 'https://mail.example.com');
     expect(field('App password')).toHaveAttribute('placeholder', '');
+    expect(field('App password')).toHaveAccessibleDescription('An app password of this account from Stalwart');
+    expect(within(await card('Sender')).getByText('Roedy Hub')).toBeInTheDocument();
+    expect(send()).toHaveAttribute('aria-disabled', 'true');
+    expect(view.getByText('Available after a successful connection test.')).toBeInTheDocument();
   });
 
-  it('another server address drops the stored password; the stored one typed again brings it back', async () => {
-    const view = renderPage();
-    await ready();
-    await fireEvent.input(field('Server address'), { target: { value: 'https://other.example.com' } });
-    expect(view.getByText('Not checked')).toBeInTheDocument();
-    expect(field('App password')).toHaveAttribute('placeholder', '');
-    expect(bar()).not.toBeNull();
-    await fireEvent.input(field('Server address'), { target: { value: 'https://mail.example.com' } });
-    expect(field('App password')).toHaveAttribute('placeholder', '••••••••');
-    expect(view.getByText('Connected')).toBeInTheDocument();
-    expect(bar()).toBeNull();
-  });
-  it('asks for the server address on saving and marks an address without https', async () => {
-    const view = renderPage(NO_MAIL);
-    await ready();
-    await fireEvent.input(field('Email address'), { target: { value: 'noreply@example.com' } });
-    await fireEvent.input(field('App password'), { target: { value: 'pw' } });
-    await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Save' }));
-    expect(ui.toast).toMatchObject({ text: 'Please check the highlighted fields', error: false });
-    expect(sections.scrollToSection.mock.calls.at(-1)?.[1]).toBe('conn');
-    expect(view.getByRole('alert')).toHaveTextContent('Enter the server’s address.');
-    await fireEvent.input(field('Server address'), { target: { value: 'http://mail.example.com' } });
-    const alert = view.getByRole('alert');
-    expect(alert).toHaveTextContent('Enter the address with https://, for example https://mail.example.com.');
-    expect(field('Server address')).toHaveAttribute('aria-invalid', 'true');
-    expect(field('Server address')).toHaveAttribute('aria-describedby', alert.id);
-    expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
-    await fireEvent.input(field('Server address'), { target: { value: 'https://mail.example.com' } });
-    expect(view.queryByRole('alert')).toBeNull();
-  });
-  it('tests the connection and shows "No connection" with the reason', async () => {
-    const view = renderPage(STORED, {
-      'POST admin/system-mail/test': [{ status: 422, body: { error: 'mail_failed', reason: 'auth_failed' } }],
-    });
-    await ready();
-    await fireEvent.click(view.getByRole('button', { name: 'Test connection' }));
-    await vi.waitFor(() => expect(view.getByText('No connection')).toBeInTheDocument());
-    expect(view.getByText('Sign-in failed. The email address or app password is incorrect.')).toBeInTheDocument();
-    expect(ui.toast).toMatchObject({ text: 'Connection failed', error: true });
-  });
-
-  it('a changed email address shows "Not checked" and the bar, and discards', async () => {
-    const view = renderPage();
-    await ready();
-    await fireEvent.input(field('Email address'), { target: { value: 'other@example.com' } });
-    expect(view.getByText('Not checked')).toBeInTheDocument();
-    await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Discard' }));
-    expect(bar()).toBeNull();
-    expect(field('Email address')).toHaveValue('noreply@example.com');
-  });
-  it('shows and hides the secret', async () => {
-    const view = renderPage();
-    await ready();
-    expect(field('App password')).toHaveAttribute('type', 'password');
-    await fireEvent.click(view.getByRole('button', { name: 'Show' }));
-    expect(field('App password')).toHaveAttribute('type', 'text');
-    expect(view.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
-  });
-
-  it('shows field errors at the field, marks a missing password on saving and sends nothing', async () => {
-    const view = renderPage();
-    await ready();
-    await fireEvent.input(field('Email address'), { target: { value: 'no reply' } });
-    const input = field('Email address');
-    expect(input).toHaveAttribute('aria-invalid', 'true');
-    const alert = view.getByRole('alert');
-    expect(alert).toHaveTextContent('Please enter a valid email address.');
-    expect(input).toHaveAttribute('aria-describedby', alert.id);
-    expect(input.parentElement?.contains(alert)).toBe(false);
-
-    await fireEvent.input(field('Email address'), { target: { value: 'noreply@example.com' } });
-    expect(view.queryByRole('alert')).toBeNull();
-    await fireEvent.input(field('Server address'), { target: { value: 'https://other.example.com' } });
-    await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Save' }));
-    expect(ui.toast).toMatchObject({ text: 'Please check the highlighted fields', error: false });
-    expect(sections.scrollToSection.mock.calls.at(-1)?.[1]).toBe('conn');
-    expect(view.getByRole('alert')).toHaveTextContent('Enter the app password.');
-    expect(field('App password')).toHaveAttribute('aria-invalid', 'true');
-    expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
-    await fireEvent.input(field('App password'), { target: { value: 'pw' } });
-    expect(view.queryByRole('alert')).toBeNull();
-  });
-
-  it('saves with "Saving …" and "Checking …", then shows the result', async () => {
-    let answer: (reply: { body: unknown }) => void = () => {};
-    const view = renderPage(STORED, { 'PUT admin/system-mail': [() => new Promise((resolve) => (answer = resolve))] });
-    await ready();
-    await fireEvent.input(field('App password'), { target: { value: 'new-pw' } });
-    await fireEvent.input(field('Reply-to address'), { target: { value: 'help@example.com' } });
-    await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(view.getByText('Checking …')).toBeInTheDocument());
-    expect(within(bar() as HTMLElement).getByRole('button', { name: /Saving/ })).toHaveAttribute('aria-busy', 'true');
-    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { server_url: 'https://mail.example.com', app_password: 'new-pw', reply_to: 'help@example.com' },
+  it('state "No connection": the reason, the stored account, "Send" closed', async () => {
+    const view = renderPage({ ...STORED, status: 'err', reason: 'auth_failed', checked_at: '2026-12-01T11:55:00Z' });
+    const status = await card('Status');
+    expect(within(status).getByText('No connection')).toBeInTheDocument();
+    expect(
+      within(status).getByText('Sign-in failed. The email address or app password is incorrect.'),
+    ).toBeInTheDocument();
+    expect(facts(status)).toEqual([
+      ['Server', 'mail.example.com'],
+      ['Account', 'noreply@example.com'],
+      ['Last checked', '5 min ago'],
     ]);
-    answer({ body: { ...STORED, reply_to: 'help@example.com' } });
-    await vi.waitFor(() => expect(bar()).toBeNull());
-    expect(view.getByText('Connected')).toBeInTheDocument();
-    expect(field('App password')).toHaveValue('');
-    expect(ui.toast?.text).toBe('Changes saved');
+    expect(testButton()).not.toHaveAttribute('aria-disabled', 'true');
+    expect(send()).toHaveAttribute('aria-disabled', 'true');
+    expect(view.getByText('Available after a successful connection test.')).toBeInTheDocument();
   });
 
-  it('a save answered with another server drops a secret typed during the save', async () => {
-    let saved: (reply: { body: unknown }) => void = () => {};
-    renderPage(STORED, {
-      'PUT admin/system-mail': [() => new Promise((resolve) => (saved = resolve))],
+  it('state "Password unsaved": the bar, the status of the stored account stays; "Discard" empties the field', async () => {
+    const view = renderPage();
+    const status = await card('Status');
+    await type('App password', 'new-pw');
+    expect(bar()).not.toBeNull();
+    expect(within(status).getByText('Connected')).toBeInTheDocument();
+    expect(send()).not.toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(view.getByRole('button', { name: 'Show password' }));
+    expect(field('App password')).toHaveAttribute('type', 'text');
+    await press('Discard');
+    expect(bar()).toBeNull();
+    expect(field('App password')).toHaveValue('');
+    expect(field('App password')).toHaveAttribute('type', 'password');
+  });
+
+  it('state "Field error": marked while typing; saving reports it, jumps to the card and sends nothing', async () => {
+    const view = renderPage();
+    const status = await card('Status');
+    await type('Server address', 'mail.example.com');
+    await type('Reply-to address', 'support@');
+    expect(within(status).getByText('Connected')).toBeInTheDocument();
+    expect(view.getAllByRole('alert').map((a) => a.textContent.trim())).toEqual([
+      'Enter the address with https://, for example https://mail.example.com.',
+      'Please enter a valid email address.',
+    ]);
+    const url = field('Server address');
+    expect(url).toBeInvalid();
+    expect(url).toHaveAccessibleDescription('Enter the address with https://, for example https://mail.example.com.');
+    expect(field('Reply-to address')).toBeInvalid();
+    // The stored app password belongs to the stored server.
+    expect(field('App password')).toHaveAttribute('placeholder', '');
+
+    await press('Save');
+    expect(ui.toast).toMatchObject({ text: 'Please check the highlighted fields', error: true });
+    await vi.waitFor(() => expect(jumps).toEqual(['Connection']));
+    expect(field('App password')).toHaveAccessibleDescription('Enter the app password.');
+    expect(view.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+
+    // The stored address typed again brings the stored app password back; the sender's card is next.
+    await type('Server address', 'https://mail.example.com');
+    expect(field('App password')).toBeValid();
+    await press('Save');
+    await vi.waitFor(() => expect(jumps).toEqual(['Connection', 'Sender']));
+    await type('Reply-to address', 'support@example.com');
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(within(await card('Sender')).getByText('Replies go to support@example.com')).toBeInTheDocument();
+  });
+
+  it('state "Saving": the bar and the status say so, then the result', async () => {
+    const put = later();
+    const view = renderPage(STORED, { 'PUT admin/system-mail': [put.reply] });
+    const status = await card('Status');
+    await type('App password', 'new-pw');
+    await type('Sender name', 'Example Support');
+    await press('Save');
+    await vi.waitFor(() => expect(within(status).getByText('Checking …')).toBeInTheDocument());
+    expect(within(status).getByText('Connecting to mail.example.com.')).toBeInTheDocument();
+    expect(facts(status)).toEqual([]);
+    expect(within(bar() as HTMLElement).getByRole('button', { name: 'Saving …' })).toHaveAttribute('aria-busy', 'true');
+    expect(view.getByRole('button', { name: 'Checking' })).toHaveAttribute('aria-busy', 'true');
+    expect(send()).toHaveAttribute('aria-disabled', 'true');
+    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { server_url: 'https://mail.example.com', app_password: 'new-pw', sender_name: 'Example Support' },
+    ]);
+    put.answer({ body: { ...STORED, sender_name: 'Example Support' } });
+    await vi.waitFor(() => expect(bar()).toBeNull());
+    expect(within(status).getByText('Connected')).toBeInTheDocument();
+    expect(field('App password')).toHaveValue('');
+    expect(ui.toast).toMatchObject({ text: 'Changes saved', error: false });
+  });
+
+  it('state "Load error": one card without the main action; "Try again" is busy, then shows the page', async () => {
+    const again = later();
+    const view = renderPage(null, {
+      'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }, again.reply],
     });
-    await ready();
-    await fireEvent.input(field('Sender name'), { target: { value: 'Example' } });
-    await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Save' }));
+    const alert = await view.findByRole('alert');
+    expect(view.getByRole('region', { name: 'Couldn’t load the email settings' })).toContainElement(alert);
+    expect(view.queryByRole('button', { name: 'Test connection' })).toBeNull();
+    expect(view.queryByRole('region', { name: 'Status' })).toBeNull();
+    await fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(view.getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-busy', 'true');
+    again.answer({ body: STORED });
+    expect(within(await card('Status')).getByText('Connected')).toBeInTheDocument();
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(testButton()).toBeInTheDocument();
+  });
+
+  it('"Test connection" checks the stored account, busy meanwhile, and shows the reason', async () => {
+    const post = later();
+    const view = renderPage(STORED, { 'POST admin/system-mail/test': [post.reply] });
+    const status = await card('Status');
+    await type('App password', 'new-pw');
+    await fireEvent.click(testButton());
+    await vi.waitFor(() => expect(view.calls.at(-1)).toMatchObject({ method: 'POST', body: {} }));
+    expect(view.getByRole('button', { name: 'Checking' })).toHaveAttribute('aria-busy', 'true');
+    expect(within(status).getByText('Checking …')).toBeInTheDocument();
+    post.answer({ status: 422, body: { error: 'mail_failed', reason: 'auth_failed' } });
+    expect(await within(status).findByText('No connection')).toBeInTheDocument();
+    expect(facts(status).at(-1)).toEqual(['Last checked', 'just now']);
+    expect(ui.toast).toMatchObject({ text: 'Connection failed', error: true });
+    expect(field('App password')).toHaveValue('new-pw');
+  });
+
+  it('sends a test email with Enter; an address that isn’t one is marked at the field', async () => {
+    const view = renderPage(STORED, {
+      'POST admin/system-mail/test': [{ body: { identities: IDS, sent: true } }],
+    });
+    await card('Test email');
+    await type('Recipient', 'help');
+    await fireEvent.click(send());
+    expect(field('Recipient')).toHaveAccessibleDescription('Please enter a valid email address.');
+    await type('Recipient', 'help@example.com');
+    expect(field('Recipient')).toHaveAccessibleDescription('Address for the test message');
+    await fireEvent.keyDown(field('Recipient'), { key: 'Enter' });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Test email sent to help@example.com'));
+    expect(view.calls.at(-1)?.body).toEqual({ to: 'help@example.com' });
+  });
+
+  it('saves with Enter in a field', async () => {
+    const view = renderPage(STORED, { 'PUT admin/system-mail': [{ body: { ...STORED, sender_name: 'Example' } }] });
+    await card('Sender');
+    await type('Sender name', 'Example');
+    await fireEvent.keyDown(field('Sender name'), { key: 'Enter' });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Changes saved'));
+    expect(view.calls.at(-1)).toMatchObject({ method: 'PUT', body: { sender_name: 'Example' } });
+  });
+
+  it('a save answered with another server drops a password typed meanwhile', async () => {
+    const put = later();
+    renderPage(STORED, { 'PUT admin/system-mail': [put.reply] });
+    await card('Sender');
+    await type('Sender name', 'Example');
+    await press('Save');
     // Typed for the first server while the save runs; another administrator chose the other one meanwhile.
-    await fireEvent.input(field('App password'), { target: { value: 'for-the-first' } });
-    saved({
+    await type('App password', 'for-the-first');
+    put.answer({
       body: {
         ...STORED,
         server_url: 'https://other.example.com',
@@ -215,57 +309,35 @@ describe('Administration › Email page', () => {
     expect(field('App password')).toHaveValue('');
   });
 
-  it('sends a test email', async () => {
-    const view = renderPage(STORED, {
-      'POST admin/system-mail/test': [{ body: { identities: IDS, sent: true } }],
-    });
-    await ready();
-    await fireEvent.input(field('Recipient'), { target: { value: 'help@example.com' } });
-    await fireEvent.click(view.getByRole('button', { name: 'Send' }));
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('Test email sent to help@example.com'));
-    expect(view.calls.at(-1)?.body).toMatchObject({ to: 'help@example.com' });
-  });
-
-  it('scrolls to the section via the tabs', async () => {
-    const view = renderPage();
-    await ready();
-    await fireEvent.click(view.getByRole('button', { name: 'Delivery' }));
-    const [root, key] = sections.scrollToSection.mock.calls.at(-1) as [HTMLElement, string, boolean];
-    expect(key).toBe('delivery');
-    expect([...root.querySelectorAll('section')].map((s) => s.dataset.sec)).toEqual([
-      'status',
-      'conn',
-      'sender',
-      'delivery',
-      'test',
-    ]);
-  });
-
-  it('shows send below the field and errors directly below the field on mobile', async () => {
+  it('hands the main action to the phone’s bar and takes it back on leaving', async () => {
     setPhone(true);
-    const view = renderPage(NO_MAIL);
-    await ready();
-    const send = view.getByRole('button', { name: 'Send' });
-    expect(send.closest('.m-send')).not.toBeNull();
-    await fireEvent.input(field('Reply-to address'), { target: { value: 'no-at' } });
-    const alert = view.getByRole('alert');
-    expect(alert).toHaveTextContent('Please enter a valid email address.');
-    expect(field('Reply-to address').parentElement?.contains(alert)).toBe(true);
-    const region = bar() as HTMLElement;
-    expect(within(region).queryByText('Unsaved changes')).toBeNull();
+    const view = renderPage();
+    const status = await card('Status');
+    expect(view.queryByRole('button', { name: 'Test connection' })).toBeNull();
+    expect(ui.pageAction?.()).toMatchObject({ label: 'Test connection', tone: 'quiet', disabled: false, busy: false });
+    expect(facts(status)).toHaveLength(3);
+    await type('Sender name', 'Example');
+    expect(within(bar() as HTMLElement).queryByText('Unsaved changes')).toBeNull();
+    view.unmount();
+    expect(ui.pageAction).toBeNull();
   });
 
-  it('shows the card instead of tabs and sections when the first load fails, and reloads', async () => {
-    const view = renderSignedIn(Page, {
-      path: '/hub/admin/email',
-      api: {
-        'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }, { body: STORED }],
-      },
-    });
-    await vi.waitFor(() => expect(view.getByText('Couldn’t load the email settings')).toBeInTheDocument());
-    expect(view.queryByRole('button', { name: 'Connection' })).toBeNull();
-    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
-    await ready();
-    expect(view.getByText('Connected')).toBeInTheDocument();
+  it('the phone’s bar has no action without an account', async () => {
+    setPhone(true);
+    renderPage(NO_MAIL);
+    await card('Status');
+    expect(ui.pageAction?.()).toMatchObject({ disabled: true });
+  });
+
+  it('speaks German', async () => {
+    prefs.set({ lang: 'de' });
+    const view = renderPage(NO_MAIL);
+    const status = await card('Status');
+    expect(within(status).getByText('Wie der Hub sein Versandkonto erreicht.')).toBeInTheDocument();
+    expect(within(status).getByText('Nicht eingerichtet')).toBeInTheDocument();
+    expect(field('Serveradresse')).toHaveAttribute('placeholder', 'https://mail.beispiel.example');
+    expect(field('E-Mail-Adresse')).toHaveAttribute('placeholder', 'noreply@beispiel.example');
+    expect(field('Antwortadresse')).toHaveAttribute('placeholder', 'support@beispiel.example');
+    expect(view.getByRole('button', { name: 'Verbindung testen' })).toHaveAttribute('aria-disabled', 'true');
   });
 });

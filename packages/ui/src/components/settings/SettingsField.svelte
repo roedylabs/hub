@@ -3,7 +3,8 @@
   label (with an optional link on the right, e.g. "Forgot password?"), the
   input, and under it a hint, the password rules or the error – plain red
   text after a red X, announced as an alert. A password field has the eye
-  that shows and hides it. Enter runs `onenter` (the editor's main button).
+  that shows and hides it (`bind:shown`: a page hides it again once it is
+  saved). Enter runs `onenter` (the editor's main button).
   Besides text, email, password and search it takes an address (`url`) and a
   date with its time (`datetime-local`, the browser's own picker). A longer
   text is a text area (`multiline`: three lines, taller by dragging); there
@@ -59,6 +60,8 @@
     /** Greyed out, takes no input (an invitation's name while it has more than one address). */
     disabled?: boolean | undefined;
     onenter?: (() => void) | undefined;
+    /** Whether the password shows (the eye). */
+    shown?: boolean | undefined;
     isMobile: boolean;
   }
 
@@ -83,10 +86,10 @@
     optional = false,
     disabled = false,
     onenter,
+    shown = $bindable(false),
     isMobile,
   }: Props = $props();
 
-  let shown = $state(false);
   let input = $state<HTMLInputElement | HTMLTextAreaElement | undefined>();
   const password = $derived(type === 'password' && !multiline);
   const described = $derived(

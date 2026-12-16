@@ -1,6 +1,8 @@
-// Administration › Email in the Chromium audit (scripts/a11y/audit.mjs): load failed, connected, not set up,
-// no connection, another server with unsaved changes, field errors, and saving with "Checking …".
+// Administration › Email: the sending account connected, none set up, without a connection, with a new app password
+// not saved yet (the bar "Unsaved changes"), with field errors, while saving ("Checking …"), and the settings that
+// don't load. Each on the desktop, the narrow desktop (one column beside the rail) and the phone.
 export default ({ mock }) => {
+  const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
   const STORED = {
     server_url: 'https://mail.example.com',
     user: 'noreply@example.com',
@@ -11,8 +13,7 @@ export default ({ mock }) => {
     keep_sent: true,
     status: 'ok',
     reason: null,
-    checked_at: '2026-11-26T10:00:00Z',
-    identities: [{ id: 'i1', name: 'Example Org', email: 'noreply@example.com' }],
+    identities: [{ id: 'i1', name: 'Roedy Hub', email: 'noreply@example.com' }],
   };
   const NONE = {
     ...STORED,
@@ -21,69 +22,57 @@ export default ({ mock }) => {
     has_secret: false,
     identity_id: null,
     status: 'none',
-    checked_at: null,
     identities: [],
   };
-  const path = '/hub/admin/email';
-  const at = (mail, extra = {}) =>
-    mock({
-      signedIn: true,
-      routes: { 'GET admin/system-mail': mail, ...extra },
-    });
-  const ready = (page) => page.getByRole('heading', { level: 2, name: 'Status' }).waitFor();
-  const field = (page, name) => page.getByLabel(name, { exact: true });
+  const at = (answer, extra = {}) => ({
+    path: '/hub/admin/email',
+    views: ['desktop', 'narrow', 'mobile'],
+    opts: mock({ signedIn: true, routes: { 'GET admin/system-mail': answer, ...extra } }),
+  });
+  /** The stored account, checked `minutes` ago by the time of the request. */
+  const account = (mail = {}, minutes = 12) => {
+    return () => ({ body: { ...STORED, checked_at: minutesAgo(minutes), ...mail } });
+  };
+  const ready = (page) => page.getByRole('region', { name: 'Status' }).waitFor();
+  const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
   return [
+    { id: 'email connected', ...at(account()), prepare: ready },
+    { id: 'email not set up', ...at({ body: { ...NONE, checked_at: null } }), prepare: ready },
+    { id: 'email no connection', ...at(account({ status: 'err', reason: 'auth_failed' }, 5)), prepare: ready },
     {
-      id: 'email load failed',
-      path,
-      opts: at({ status: 500, body: { error: 'internal' } }),
-      prepare: (page) => page.getByRole('button', { name: 'Try again' }).waitFor(),
-    },
-    { id: 'email connected', path, opts: at({ body: STORED }), prepare: ready },
-    { id: 'email not set up', path, opts: at({ body: NONE }), prepare: ready },
-    {
-      id: 'email no connection',
-      path,
-      opts: at({ body: { ...STORED, status: 'err', reason: 'auth_failed' } }),
-      prepare: ready,
-    },
-    {
-      id: 'email other server unsaved',
-      path,
-      opts: at({ body: STORED }),
+      id: 'email password unsaved',
+      ...at(account()),
       prepare: async (page) => {
         await ready(page);
-        await field(page, 'Server address').fill('https://other.example.com');
-        await page.getByRole('region', { name: 'Unsaved changes' }).waitFor();
-        // The field in the middle: at the top the bar "Unsaved changes" would cover it.
-        await field(page, 'Server address').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await page.locator('#ml-pass').fill('new-password');
+        await bar(page).waitFor();
       },
     },
     {
-      id: 'email field errors',
-      path,
-      opts: at({ body: NONE }),
+      id: 'email field error',
+      ...at(account()),
       prepare: async (page) => {
         await ready(page);
-        await field(page, 'Server address').fill('http://mail.example.com');
-        await field(page, 'Email address').fill('no reply');
-        await field(page, 'Reply-to address').fill('no-at');
-        await page.getByRole('alert').first().waitFor();
+        await page.locator('#ml-url').fill('mail.example.com');
+        await page.locator('#ml-reply').fill('support@');
+        await page.getByRole('alert').nth(1).waitFor();
       },
     },
     {
       id: 'email saving',
-      path,
-      opts: at({ body: STORED }, { 'PUT admin/system-mail': () => new Promise(() => {}) }),
+      ...at(account(), { 'PUT admin/system-mail': () => new Promise(() => {}) }),
       prepare: async (page) => {
         await ready(page);
-        await field(page, 'App password').fill('new-password');
-        await page
-          .getByRole('region', { name: 'Unsaved changes' })
-          .getByRole('button', { name: 'Save' })
-          .dispatchEvent('click');
-        await page.getByText('Checking …').first().waitFor();
+        await page.locator('#ml-pass').fill('new-password');
+        await page.locator('#ml-name').fill('Example Support');
+        await bar(page).getByRole('button', { name: 'Save' }).dispatchEvent('click');
+        await page.getByText('Connecting to mail.example.com.').waitFor();
       },
+    },
+    {
+      id: 'email load failed',
+      ...at({ status: 500, body: { error: 'internal' } }),
+      prepare: (page) => page.getByRole('button', { name: 'Try again' }).waitFor(),
     },
   ];
 };

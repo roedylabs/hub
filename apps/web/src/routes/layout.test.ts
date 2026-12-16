@@ -601,8 +601,8 @@ describe('shell of settings and administration (desktop)', () => {
     await vi.waitFor(() => expect(document.title).toBe('Users · Administration · Roedy Hub'));
   });
 
-  it('shows the administration in the settings’ frame: the canvas’s groups, "Back to home"', async () => {
-    const { view } = await shellAt('/hub/admin/email');
+  it('shows the administration in the settings’ frame, in the groups "Directory" and "System"', async () => {
+    const { view } = await shellAt('/hub/admin/maintenance');
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(
       within(side)
