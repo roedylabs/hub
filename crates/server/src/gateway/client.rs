@@ -29,14 +29,14 @@ use hyper_util::{
 use rustls_platform_verifier::ConfigVerifierExt as _;
 use tokio::sync::oneshot;
 
+use crate::tls::provider;
+
 pub type AppClient = Client<Deadline<HttpsConnector<HttpConnector>>, Upload>;
 
 /// hyper's pooled client: HTTP/1.1 only (contract § 3.4), TLS for an
 /// `https` internal address with the system's roots, as the health checks.
 pub fn client(connect: Duration) -> anyhow::Result<AppClient> {
-    // As in `mailer::http_client`: ring for the whole process, if no
-    // provider is set yet.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    provider::install();
     let tls = rustls::ClientConfig::with_platform_verifier()
         .map_err(|error| anyhow::anyhow!("TLS for the apps not set up: {error}"))?;
     let mut http = HttpConnector::new();

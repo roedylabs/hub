@@ -32,6 +32,7 @@ use crate::{
     db::repo::apps::{self as repo, AccessDefault, Health, Status},
     images::{self, Format},
     random,
+    tls::provider,
 };
 
 /// An app as the gateway needs it.
@@ -348,9 +349,7 @@ pub fn probe_client() -> anyhow::Result<reqwest::Client> {
 }
 
 pub(crate) fn client_with(connect: Duration, total: Duration) -> anyhow::Result<reqwest::Client> {
-    // As in `mailer::http_client`: ring for the whole process, if no
-    // provider is set yet.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    provider::install();
     reqwest::Client::builder()
         .user_agent(concat!("Roedy-Hub/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(connect)

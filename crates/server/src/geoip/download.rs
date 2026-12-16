@@ -27,7 +27,7 @@ use reqwest::StatusCode;
 use tokio::io::AsyncWriteExt as _;
 
 use super::{GeoIp, Source, load};
-use crate::db;
+use crate::{db, tls::provider};
 
 /// DB-IP's downloads.
 pub const DBIP: &str = "https://download.db-ip.com/free/";
@@ -128,8 +128,7 @@ impl std::fmt::Display for Month {
 /// HTTP client for the download; it follows `HTTPS_PROXY` like the update
 /// check.
 pub fn client() -> anyhow::Result<reqwest::Client> {
-    // As in `mailer::http_client`: ring for the whole process.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    provider::install();
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .connect_timeout(CONNECT_TIMEOUT)

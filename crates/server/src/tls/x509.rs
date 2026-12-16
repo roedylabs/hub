@@ -527,6 +527,7 @@ mod tests {
     use sha2::{Digest as _, Sha256};
 
     use super::*;
+    use crate::tls::provider;
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
@@ -647,9 +648,7 @@ mod tests {
             u64::try_from(now.as_second()).unwrap(),
         ));
         cert.verify_for_usage(
-            rustls::crypto::ring::default_provider()
-                .signature_verification_algorithms
-                .all,
+            provider::ring().signature_verification_algorithms.all,
             &[anchor],
             &[],
             unix,

@@ -17,7 +17,7 @@ use anyhow::{Context as _, anyhow, bail};
 use rustls::{
     ClientConfig, DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{CryptoProvider, ring::default_provider},
+    crypto::CryptoProvider,
     pki_types::{CertificateDer, ServerName, UnixTime},
 };
 use tokio::{
@@ -28,6 +28,8 @@ use tokio::{
     net::TcpStream,
 };
 use tokio_rustls::TlsConnector;
+
+use crate::tls::provider;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -62,7 +64,7 @@ pub async fn check_tls(listen: SocketAddr, host: &str, timeout: Duration) -> any
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(" or ");
-    let provider = Arc::new(default_provider());
+    let provider = Arc::new(provider::ring());
     let config = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
         .dangerous()

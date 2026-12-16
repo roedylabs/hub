@@ -50,6 +50,7 @@ use super::{
     dns01::{self, Dns01},
     jose,
     key::P256Key,
+    provider,
     x509::{self, CertInfo},
 };
 use crate::{
@@ -87,7 +88,7 @@ const RETRY_KEY: &str = "tls_retry";
 /// HTTP client for the CA: rustls with ring and the system's roots (as
 /// for the mail servers), no redirects, a deadline per request.
 pub fn http_client() -> anyhow::Result<reqwest::Client> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    provider::install();
     reqwest::Client::builder()
         .user_agent(concat!("Roedy-Hub/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))

@@ -34,12 +34,12 @@ use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
 use roedy_hub_server::tls::{
     jose,
     key::P256Key,
+    provider,
     x509::{self, CertInfo, CertificateParams, CsrInfo, Extension},
 };
 use rustls::{
     ClientConfig, DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::ring::default_provider,
     pki_types::{CertificateDer, ServerName, UnixTime},
 };
 use serde_json::{Value, json};
@@ -482,7 +482,7 @@ impl FakeAcme {
             }
             "tls-alpn-01" => {
                 let target = tls_target.ok_or("connection refused")?;
-                let mut config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+                let mut config = ClientConfig::builder_with_provider(Arc::new(provider::ring()))
                     .with_safe_default_protocol_versions()
                     .unwrap()
                     .dangerous()

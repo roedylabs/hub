@@ -273,6 +273,8 @@ impl Example {
         );
         let hub = Url::parse(hub_internal)?;
         // As the hub: ring for the whole process if no provider is set yet.
+        // aws-lc-rs, the other provider, needs C tools for cross-compiling.
+        #[expect(deprecated, reason = "only for ring's lack of post-quantum algorithms")]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = reqwest::Client::builder()
             .user_agent(concat!("Roedy-Hub-Example/", env!("CARGO_PKG_VERSION")))

@@ -12,6 +12,7 @@
 //!   [`jose`], [`x509`] and [`der`]); with `ROEDY_ACME_CHALLENGE=dns-01` it
 //!   validates through a TXT record at deSEC ([`dns01`], [`desec`], [`dns`]).
 //!   [`files`] reads and reloads a certificate from files.
+//! - [`provider`] is the cryptography (ring), also for the hub's HTTP clients.
 //!
 //! ALPN offers `http/1.1` only: axum serves HTTP/1.1 here (no `http2`
 //! feature), and the gateway's WebSocket tunnel uses HTTP/1.1's `Upgrade`;
@@ -27,6 +28,7 @@ pub mod issuer;
 pub mod jose;
 pub mod key;
 pub mod listener;
+pub mod provider;
 pub mod redirect;
 pub mod x509;
 
@@ -38,7 +40,7 @@ use std::{
 
 use rustls::{
     ServerConfig,
-    crypto::ring::{default_provider, sign::any_supported_type},
+    crypto::ring::sign::any_supported_type,
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
     server::{ClientHello, ResolvesServerCert},
     sign::CertifiedKey,
@@ -198,7 +200,7 @@ enum Offer {
 /// (AEAD only, forward secrecy), ALPN `http/1.1` and `acme-tls/1`, the
 /// certificate from `resolver`.
 pub fn server_config(resolver: Arc<CertResolver>) -> anyhow::Result<Arc<ServerConfig>> {
-    let mut config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+    let mut config = ServerConfig::builder_with_provider(Arc::new(provider::ring()))
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])?
         .with_no_client_auth()
         .with_cert_resolver(resolver);
