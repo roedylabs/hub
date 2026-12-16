@@ -12,7 +12,8 @@
  * panel (design variant A of 2026-11-28, like the app switcher's menu):
  * title with "3 new", "Mark all as read" and the settings, the
  * notifications grouped by "Today" and "Earlier" – the sending app's icon
- * (or the hub's topic), title, text, time; unread ones marked with a dot.
+ * and name (of the hub's own the topic's icon, its entry and the topic:
+ * "Account · Security"), title, text, time; unread ones marked with a dot.
  * A row opens its link and marks it read; its × removes it. Narrower than
  * 640 px the panel is Roedy Webmail's bottom sheet over a scrim: it follows
  * the finger down and closes past 30 % or when flicked, springs back
@@ -46,7 +47,7 @@
  * `button`, `badge`, `panel`.
  */
 import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
-import { BELL_CSS, SHEET_BELOW } from './bell-styles.ts';
+import { BELL_CSS, LIST_MAX, SHEET_BELOW } from './bell-styles.ts';
 import { icon, type IconName } from './icons.ts';
 import { subscribe } from './live.ts';
 import { BELL_MESSAGES, fill, localeOf, type BellMessages, type Locale } from './messages.ts';
@@ -59,8 +60,10 @@ export const SETTINGS_PATH = '/hub/account/notifications';
 export const PAGE = 30;
 /** Data older than this is fetched again when the panel opens. */
 export const STALE_MS = 30_000;
-const GAP = 10;
+/** Distance of the panel from the button and from the edge of the window, and how far it reaches past the button, in px. */
+const GAP = 14;
 const EDGE = 12;
+const OVER = 6;
 
 /** The app that sent a notification (`null`: the hub). */
 export interface BellApp {
@@ -141,7 +144,11 @@ export function when(at: number, now: number, t: BellMessages, locale: Locale): 
   if (days <= 0) return fill(t.hours, { count: Math.floor(minutes / 60) });
   if (days === 1) return t.yesterday;
   const tag = locale === 'de' ? 'de-DE' : 'en-GB';
-  if (days < 7) return new Intl.DateTimeFormat(tag, { weekday: 'short' }).format(at);
+  if (days < 7) {
+    const weekday = new Intl.DateTimeFormat(tag, { weekday: 'short' }).format(at);
+    // German abbreviates with a period, which `Intl` leaves out of a weekday on its own ("Mo").
+    return locale === 'de' ? `${weekday.replace(/\.$/, '')}.` : weekday;
+  }
   return new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' }).format(at);
 }
 
@@ -189,18 +196,18 @@ function adoptStyles(root: ShadowRoot) {
 
 // A `Map`: an app's topic `constructor` must not find `Object`'s.
 const TOPIC_ICONS = new Map<string, IconName>([
-  ['security', 'shieldLock'],
+  ['security', 'shieldCheck'],
   ['updates', 'download'],
   ['apps', 'plug'],
   ['users', 'userPlus'],
 ]);
 
-/** The names of the hub's own topics, shown where an app's notification shows the app. */
-const HUB_TOPICS = new Map<string, (t: BellMessages) => string>([
-  ['security', (t) => t.topicSecurity],
-  ['updates', (t) => t.topicUpdates],
-  ['apps', (t) => t.topicApps],
-  ['users', (t) => t.topicUsers],
+/** Where the hub's own notifications show what an app's show as the app: the entry, as in the apps menu, and the topic. */
+const HUB_SOURCES = new Map<string, (t: BellMessages) => [entry: string, topic: string]>([
+  ['security', (t) => [t.account, t.topicSecurity]],
+  ['updates', (t) => [t.admin, t.topicUpdates]],
+  ['apps', (t) => [t.admin, t.topicApps]],
+  ['users', (t) => [t.admin, t.topicUsers]],
 ]);
 
 export class RoedyNotificationBell extends HTMLElement {
@@ -279,7 +286,7 @@ export class RoedyNotificationBell extends HTMLElement {
     grip.setAttribute('aria-hidden', 'true');
     this.#head = doc.createElement('div');
     this.#head.className = 'head';
-    // The list between the head and the room at the bottom: as a sheet it scrolls on its own.
+    // The list below the head: it scrolls on its own.
     this.#body = doc.createElement('div');
     this.#body.className = 'body';
     this.#pop.append(grip, this.#head, this.#body);
@@ -434,7 +441,7 @@ export class RoedyNotificationBell extends HTMLElement {
     }
     this.#opener = opener ?? null;
     this.#open = true;
-    this.#root.classList.toggle('still', !this.#motion());
+    this.#still();
     this.#render('none');
     // The scrim first: the panel lies above it.
     for (const layer of [this.#scrim, this.#pop]) {
@@ -479,6 +486,11 @@ export class RoedyNotificationBell extends HTMLElement {
   #motion(): boolean {
     if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
     return getComputedStyle(this).getPropertyValue('--dur').trim() !== '0ms';
+  }
+
+  /** Without animations nothing pops in or glides: the panel as it opens, the number as it appears. */
+  #still() {
+    this.#root.classList.toggle('still', !this.#motion());
   }
 
   readonly #onVisible = () => {
@@ -533,6 +545,7 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#toggle.setAttribute('aria-label', text);
     this.#toggle.title = text;
     this.#badge.textContent = this.#unread > 99 ? '99+' : String(this.#unread);
+    if (this.#badge.hidden && this.#unread > 0) this.#still();
     this.#badge.hidden = this.#unread === 0;
   }
 
@@ -759,7 +772,7 @@ export class RoedyNotificationBell extends HTMLElement {
     }
     const source = doc.createElement('span');
     source.className = 'src';
-    source.textContent = item.app?.name ?? HUB_TOPICS.get(item.topic)?.(t) ?? '';
+    source.textContent = item.app?.name ?? HUB_SOURCES.get(item.topic)?.(t).join(' · ') ?? '';
     if (source.textContent) text.append(source);
     if (!item.read) {
       const unread = doc.createElement('span');
@@ -1024,10 +1037,13 @@ export class RoedyNotificationBell extends HTMLElement {
     const viewWidth = this.ownerDocument.documentElement.clientWidth || view.innerWidth;
     const viewHeight = view.innerHeight;
     const start = this.getAttribute('align') === 'start';
-    const left = Math.max(EDGE, Math.min(start ? button.left : button.right - width, viewWidth - width - EDGE));
+    const wanted = start ? button.left - OVER : button.right + OVER - width;
+    const left = Math.max(EDGE, Math.min(wanted, viewWidth - width - EDGE));
     const below = viewHeight - button.bottom - GAP - EDGE;
     const above = button.top - GAP - EDGE;
-    const up = this.#pop.scrollHeight > below && above > below;
+    // The height the panel would take: the window may have shortened its list already.
+    const height = this.#pop.offsetHeight - this.#body.offsetHeight + Math.min(this.#body.scrollHeight, LIST_MAX);
+    const up = height > below && above > below;
     style.setProperty('left', `${Math.round(left)}px`);
     style.setProperty('max-height', `${Math.max(0, Math.floor(up ? above : below))}px`);
     if (up) {

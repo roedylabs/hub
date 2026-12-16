@@ -67,14 +67,12 @@ const sidebar = (extra = {}) =>
   render(SettingsSidebar, {
     id: 'settings-sidebar',
     label: 'Settings',
-    backLabel: 'Back to home',
-    homeHref: '/hub/',
     groups: settingsGroups(),
     ...extra,
   });
 
 describe('SettingsSidebar on the narrow desktop', () => {
-  it('is the rail of the tiles: the names for screen readers, a line between the groups, "Back to home" round', () => {
+  it('is the rail of the tiles: the names for screen readers, a line between the groups, nothing but the pages', () => {
     const view = sidebar();
     const nav = view.getByRole('navigation', { name: 'Settings' });
     expect(nav).toHaveAttribute('id', 'settings-sidebar');
@@ -98,8 +96,9 @@ describe('SettingsSidebar on the narrow desktop', () => {
     expect(labels.map((l) => l.textContent.trim())).toEqual(['Personal', 'Display & language']);
     expect(labels[0]).toHaveClass('first');
     expect(labels[1]).not.toHaveClass('first');
-    const back = within(nav).getByRole('link', { name: 'Back to home' });
-    expect(back.querySelector('.blbl')).toHaveClass('sr-only');
+    // The way home is not here: it is in the header's apps menu.
+    expect(within(nav).getAllByRole('link')).toHaveLength(4);
+    expect(nav.lastElementChild).toHaveClass('rows');
     expect(view.container.querySelector('.scrim')).toBeNull();
     expect(ui.sidebarExpanded).toBe(false);
   });
@@ -143,7 +142,7 @@ describe('SettingsSidebar on the narrow desktop', () => {
     ]);
   });
 
-  it('names a page in its tooltip, with its hint after it, and "Back to home" too', async () => {
+  it('names a page in its tooltip, with its hint after it', async () => {
     vi.useFakeTimers();
     const view = sidebar();
     const hover = async (name: string | RegExp) => {
@@ -159,7 +158,6 @@ describe('SettingsSidebar on the narrow desktop', () => {
     });
     expect((await hover('Notifications Paused until 08:00'))?.text).toBe('Notifications · Paused until 08:00');
     expect((await hover('Profile'))?.text).toBe('Profile');
-    expect((await hover('Back to home'))?.text).toBe('Back to home');
   });
 
   it('lies whole over the page by ≡, and Escape in it puts the focus back on ≡', async () => {
@@ -204,12 +202,14 @@ describe('SettingsSidebar on the narrow desktop', () => {
       const nav = view.getByRole('navigation', { name: 'Settings' });
       await fireEvent.click(toggle);
       // Tab within it keeps it open.
-      within(nav).getByRole('link', { name: 'Profile' }).focus();
-      const back = within(nav).getByRole('link', { name: 'Back to home' });
-      back.focus();
+      const first = within(nav).getByRole('link', { name: 'Profile' });
+      first.focus();
+      const last = within(nav).getAllByRole('link').at(-1)!;
+      expect(last).toHaveAccessibleName('Appearance');
+      last.focus();
       expect(ui.sidebarOpen).toBe(true);
       // The window losing the focus (Alt+Tab) leaves no target: it stays open.
-      await fireEvent.focusOut(back, { relatedTarget: null });
+      await fireEvent.focusOut(last, { relatedTarget: null });
       expect(ui.sidebarOpen).toBe(true);
       // The focus going to ≡ (a press on it) keeps it open, so that the click closes it and does not open it again.
       toggle.focus();
@@ -218,14 +218,18 @@ describe('SettingsSidebar on the narrow desktop', () => {
       expect(ui.sidebarOpen).toBe(false);
       await vi.waitFor(() => expect(nav).toHaveClass('rail'));
 
-      // Tab past "Back to home" into the page under it closes it: nothing focused lies hidden under it.
-      await fireEvent.click(toggle);
-      back.focus();
-      outside.focus();
-      await vi.waitFor(() => expect(nav).toHaveClass('rail'));
-      expect(ui.sidebarOpen).toBe(false);
-      expect(view.container.querySelector('.scrim')).toBeNull();
-      expect(document.activeElement).toBe(outside);
+      // Tab past the last page into the page under it closes it, and so does Shift+Tab past the first one into the
+      // header: nothing focused lies hidden under it.
+      for (const edge of [last, first]) {
+        await fireEvent.click(toggle);
+        edge.focus();
+        expect(nav).toHaveClass('open');
+        outside.focus();
+        await vi.waitFor(() => expect(nav).toHaveClass('rail'));
+        expect(ui.sidebarOpen).toBe(false);
+        expect(view.container.querySelector('.scrim')).toBeNull();
+        expect(document.activeElement).toBe(outside);
+      }
     } finally {
       outside.remove();
     }
@@ -304,11 +308,10 @@ describe('SettingsSidebar folded from NARROW on', () => {
     expect(slot).toHaveClass('folded');
     expect(slot).not.toHaveClass('narrow', 'open');
     expect(view.container.querySelector('.scrim')).toBeNull();
-    // It looks as on the narrow desktop: the names for screen readers, the warning as a dot, "Back to home" round.
+    // It looks as on the narrow desktop: the names for screen readers, the warning as a dot.
     const security = within(nav).getByRole('link', { name: 'Security Second step required' });
     expect(security.querySelector('.text')).toHaveClass('sr-only');
     expect(security.querySelector('.dot')).not.toBeNull();
-    expect(within(nav).getByRole('link', { name: 'Back to home' }).querySelector('.blbl')).toHaveClass('sr-only');
     expect(await violations(view)).toEqual([]);
 
     // Choosing a page keeps it folded, and so does another page opening.

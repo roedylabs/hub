@@ -1,5 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Header.test.ts`), trimmed to the hub's header.
 import { fireEvent, render, within } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Header from './Header.svelte';
@@ -237,7 +239,7 @@ describe('header', () => {
       },
     ];
     const actions = { toggleApps, goHome, openAccount };
-    const { getByRole, getAllByRole, rerender } = render(Header, { ...values({ apps }), ...actions });
+    const { getByRole, getAllByRole, getByText, rerender } = render(Header, { ...values({ apps }), ...actions });
     const button = getByRole('button', { name: 'Apps' });
     expect(button).toHaveAttribute('aria-haspopup', 'menu');
     expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -264,11 +266,17 @@ describe('header', () => {
     expect(items[2]).toHaveAttribute('href', '/hub/admin/users');
     expect(items[3]).toHaveAttribute('href', '/mail/');
     expect(items[4]).toHaveAttribute('href', '/webmail/calendar/');
+    // An app that is offline: its tile is pale, and its description says why; the word itself does not show.
+    expect(items[4]).toHaveAccessibleName('Calendar');
     expect(items[4]).toHaveAccessibleDescription('Offline');
-    // The hub's entries with their logos, shaped like every tile – no initials, no shield icon.
-    expect(items[0]!.querySelector('.tile .app-icon')).toHaveAttribute('data-app', 'hub');
-    expect(items[1]!.querySelector('.tile .app-icon')).toHaveAttribute('data-app', 'account');
-    expect(items[2]!.querySelector('.tile .app-icon')).toHaveAttribute('data-app', 'admin');
+    expect(getByText('Offline')).not.toBeVisible();
+    expect(items[3]).not.toHaveAttribute('aria-describedby');
+    // The hub's entries with their logos, each filling a tile like the apps' – no initials, no shield icon.
+    for (const [index, name] of ['hub', 'account', 'admin'].entries()) {
+      const logo = items[index]!.querySelector('.tile .app-icon');
+      expect(logo).toHaveAttribute('data-app', name);
+      expect(logo).toHaveClass('framed');
+    }
     expect(items[1]!.querySelector('.tile')).not.toHaveTextContent('DJ');
     expect(items[1]!.querySelector('.tile')).not.toHaveClass('me');
     expect(items[2]!.querySelector('.tabler-icon')).toBeNull();
@@ -313,7 +321,7 @@ describe('header', () => {
   it('marks the open entry, leaves Administration out for users and the line without apps', async () => {
     const goHome = vi.fn();
     const toggleApps = vi.fn();
-    const { getAllByRole, queryByRole } = render(Header, {
+    const { getAllByRole, queryByRole, queryByText } = render(Header, {
       ...values({ apps: [], appsOpen: true, entry: 'account', adminHref: null }),
       goHome,
       toggleApps,
@@ -324,6 +332,7 @@ describe('header', () => {
     expect(items[1]).toHaveAttribute('aria-current', 'page');
     expect(items[0]).not.toHaveAttribute('aria-current');
     expect(queryByRole('separator')).toBeNull();
+    expect(queryByText('Offline')).toBeNull();
     await fireEvent.click(items[0]!);
     expect(goHome).toHaveBeenCalled();
     expect(toggleApps).toHaveBeenCalled();
@@ -376,5 +385,26 @@ describe('header', () => {
     const search = createRawSnippet(() => ({ render: () => '<input aria-label="Search" />' }));
     const { getByRole } = render(Header, { ...values(), search });
     expect(getByRole('textbox', { name: 'Search' }).closest('.middle')).not.toBeNull();
+  });
+});
+
+describe('look of the header', () => {
+  const source = readFileSync(join(import.meta.dirname, 'Header.svelte'), 'utf8');
+  const css = source.slice(source.indexOf('<style>')).replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('tints and grows only under a pointer, so that nothing sticks after a tap; pressed, for a finger too', () => {
+    const touch = css.replace(/@media \(hover: hover\) \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '');
+    // What is left only takes the links' underline off.
+    expect(touch.match(/[^{}]*:hover[^{}]*\{[^}]*\}/g)?.map((rule) => rule.replace(/\s+/g, ' ').trim())).toEqual([
+      'a.brand, a.brand:hover { color: inherit; text-decoration: none; }',
+    ]);
+    for (const control of ['.sb-toggle', '.brand.desk', '.tool'])
+      expect(css).toContain(`${control}:active {\n    background: var(--hov);\n  }`);
+  });
+
+  it('keeps the phone’s bell as it is while its sheet is open', () => {
+    const rule = /\.m-tools :global\(roedy-notification-bell::part\(button\)\) \{([^}]*)\}/.exec(css)![1]!;
+    expect(rule).toContain('background: var(--surface);');
+    expect(rule).toContain('color: var(--mfg);');
   });
 });

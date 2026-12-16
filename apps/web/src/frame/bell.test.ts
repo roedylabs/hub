@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pointer, violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
+import { BELL_CSS } from './bell-styles.ts';
 import { BELL_MESSAGES } from './messages.ts';
 import { icon } from './icons.ts';
 
@@ -151,6 +152,7 @@ describe('when', () => {
     expect(when(NOW - 3 * 3_600_000, NOW, BELL_MESSAGES.de, 'de')).toBe('3 Std.');
     expect(when(NOW - 24 * 3_600_000, NOW, t, 'en')).toBe('Yesterday');
     expect(when(NOW - 3 * 86_400_000, NOW, t, 'en')).toBe('Wed');
+    expect(when(NOW - 3 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('Mi.');
     expect(when(NOW - 20 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('8. Nov.');
   });
 });
@@ -203,7 +205,7 @@ describe('<roedy-notification-bell>', () => {
     expect(first!.querySelector('a')!.getAttribute('href')).toBe('/calendar/events/1');
     expect(first!.textContent).toContain('Unread: Invitation: Team meeting5 minAnna Example invites youCalendar');
     expect(second!.querySelector('.tile.security')).not.toBeNull();
-    expect(second!.textContent).toContain('Security');
+    expect(second!.querySelector('.src')!.textContent).toBe('Account · Security');
     expect(third!.querySelector('button.open')).not.toBeNull();
     expect(third!.classList.contains('unread')).toBe(false);
     expect(first!.querySelector('.remove')!.getAttribute('aria-label')).toBe('Remove: Invitation: Team meeting');
@@ -559,29 +561,82 @@ describe('<roedy-notification-bell>', () => {
     expect(paths).toEqual([...icon(document, 'bell').querySelectorAll('path')].map((path) => path.getAttribute('d')));
   });
 
-  it('the hub’s update notices show the topic and its icon', async () => {
-    const update = {
-      ...LIST,
-      notifications: [
-        {
-          ...LIST.notifications[1]!,
-          id: 'N9',
-          topic: 'updates',
-          title: 'Update available',
-          link: '/hub/admin/updates',
-        },
-      ],
-      unread: 1,
-    };
-    mockHub([{ status: 200, body: update }]);
+  it.each([
+    ['security', 'shieldCheck', 'Account · Security', 'Account · Sicherheit'],
+    ['updates', 'download', 'Admin · Updates', 'Admin · Updates'],
+    ['apps', 'plug', 'Admin · Apps', 'Admin · Apps'],
+    ['users', 'userPlus', 'Admin · Users', 'Admin · Benutzer'],
+  ] as const)('the hub’s own notices on %s show the entry, the topic and its icon', async (topic, glyph, en, de) => {
+    const own = { ...LIST, notifications: [{ ...LIST.notifications[1]!, id: 'N9', topic }], unread: 1 };
+    mockHub([{ status: 200, body: own }]);
     const bell = await mount();
     toggle(bell).click();
-    const row = rows(bell)[0]!;
-    expect(row.querySelector('.src')!.textContent).toBe('Updates');
-    const paths = [...row.querySelectorAll('.tile path')].map((path) => path.getAttribute('d'));
-    expect(paths).toEqual(
-      [...icon(document, 'download').querySelectorAll('path')].map((path) => path.getAttribute('d')),
-    );
+    expect(rows(bell)[0]!.querySelector('.src')!.textContent).toBe(en);
+    const paths = [...rows(bell)[0]!.querySelectorAll('.tile path')].map((path) => path.getAttribute('d'));
+    expect(paths).toEqual([...icon(document, glyph).querySelectorAll('path')].map((path) => path.getAttribute('d')));
+    // The entries' names are names, the topic is translated.
+    bell.setAttribute('lang', 'de');
+    expect(rows(bell)[0]!.querySelector('.src')!.textContent).toBe(de);
+  });
+
+  it('a topic of the hub it does not know shows no source', async () => {
+    const own = { ...LIST, notifications: [{ ...LIST.notifications[1]!, topic: 'constructor' }], unread: 1 };
+    mockHub([{ status: 200, body: own }]);
+    const bell = await mount();
+    toggle(bell).click();
+    expect(rows(bell)[0]!.querySelector('.src')).toBeNull();
+  });
+
+  it('draws the number as a 19 px pill on the button, popping in unless animations are off', async () => {
+    const rule = /\n\.badge\{([^}]*)\}/.exec(BELL_CSS)![1]!;
+    for (const part of ['top:2px', 'right:1px', 'min-width:19px', 'height:19px', 'border-radius:9999px'])
+      expect(rule).toContain(part);
+    expect(rule).toContain('box-shadow:0 0 0 2.5px var(--_surface)');
+    expect(BELL_CSS).toContain('.still .pop,.still .scrim,.still .badge{animation:none}');
+    mockHub([{ status: 200, body: LIST }]);
+    document.body.style.setProperty('--dur', '0ms');
+    const bell = await mount();
+    expect(shadow(bell).querySelector('.badge')).not.toHaveAttribute('hidden');
+    expect(shadow(bell).querySelector('.root')).toHaveClass('still');
+    document.body.style.removeProperty('--dur');
+  });
+
+  it('lights a row up only under a pointer: nothing sticks after a tap, and the focus shows it for the keyboard', () => {
+    const touch = BELL_CSS.replace(/@media \(hover:hover\)\{(?:[^{}]*\{[^{}]*\})*\}/g, '');
+    expect(touch).not.toContain(':hover');
+    expect(touch).toContain('.row:focus-within{background:var(--_hov)}');
+    expect(BELL_CSS).toContain('.row:hover{background:var(--_hov)}');
+  });
+
+  it('lines up 6 px past the button and 14 px below it, above it where there is more room', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    const pop = panel(bell);
+    const list = pop.querySelector<HTMLElement>('.body')!;
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1200);
+    vi.stubGlobal('innerHeight', 800);
+    vi.spyOn(pop, 'offsetWidth', 'get').mockReturnValue(392);
+    // The head and the paddings take 70 px; the list has more than it shows, shortened to the window at first.
+    vi.spyOn(pop, 'offsetHeight', 'get').mockReturnValue(170);
+    vi.spyOn(list, 'offsetHeight', 'get').mockReturnValue(100);
+    vi.spyOn(list, 'scrollHeight', 'get').mockReturnValue(2000);
+    const place = (x: number, y: number) => {
+      vi.spyOn(toggle(bell), 'getBoundingClientRect').mockReturnValue(
+        DOMRect.fromRect({ x, y, width: 40, height: 40 }),
+      );
+      bell.close();
+      bell.show();
+      return [pop.style.left, pop.style.top, pop.style.bottom, pop.style.maxHeight];
+    };
+    expect(place(1000, 18)).toEqual(['654px', '72px', 'auto', '716px']);
+    expect(place(1150, 18)).toEqual(['796px', '72px', 'auto', '716px']);
+    // 490 px in all: room for them below a button in the middle, above one near the bottom.
+    expect(place(1000, 240)).toEqual(['654px', '294px', 'auto', '494px']);
+    expect(place(1000, 700)).toEqual(['654px', 'auto', '114px', '674px']);
+    bell.setAttribute('align', 'start');
+    expect(place(100, 18)[0]).toBe('94px');
+    // The list scrolls under the head; the panel itself does not.
+    expect(BELL_CSS).toContain('max-height:420px;overflow-y:auto');
   });
 
   it('a "mark all as read" answer older than a live count does not replace it', async () => {
@@ -1334,7 +1389,8 @@ describe('<roedy-notification-bell>', () => {
 
   it('uses only message keys that exist in both languages', () => {
     const keys = Object.keys(en).filter((k) => k.startsWith('bell_'));
-    expect(keys.length).toBe(Object.keys(BELL_MESSAGES.en).length);
+    // And the names of the hub's entries, which are the switcher's.
+    expect(keys.length + 2).toBe(Object.keys(BELL_MESSAGES.en).length);
     expect(Object.keys(de).filter((k) => k.startsWith('bell_'))).toEqual(keys);
   });
 });

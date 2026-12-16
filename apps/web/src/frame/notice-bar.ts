@@ -15,7 +15,8 @@
  * administrators in maintenance mode, the banner's link in a new tab) and
  * a close button (the banner, if the administrators allow it: closed until
  * its next change, remembered per browser under `roedy.hub.banner.closed`
- * in the hub's namespace). A region landmark ("Notices") holds the rows; a
+ * in the hub's namespace); on the phone title, text and link stand one below
+ * the other. A region landmark ("Notices") holds the rows; a
  * notice that appears later is announced politely, one that is there when
  * the page loads is not.
  *
@@ -462,22 +463,22 @@ export class RoedyNoticeBar extends HTMLElement {
     item.classList.toggle('closable', row.closable !== null);
     item.part.add('notice');
     item.dataset.notice = row.key;
-    const glyph = doc.createElement('span');
-    glyph.className = 'glyph';
-    glyph.append(icon(doc, row.glyph));
-    const body = doc.createElement('p');
+    const body = doc.createElement('div');
     body.className = 'body';
+    const head = doc.createElement('span');
+    head.className = 'head';
     const title = doc.createElement('strong');
     title.className = 'title';
     title.textContent = row.title;
-    body.append(title);
+    head.append(icon(doc, row.glyph), title);
+    body.append(head);
     if (row.text) {
       const text = doc.createElement('span');
       text.className = 'text';
       text.textContent = row.text;
       body.append(doc.createTextNode(' '), text);
     }
-    item.append(glyph, body);
+    item.append(body);
     if (row.link) {
       const link = doc.createElement('a');
       link.className = 'act';
@@ -488,9 +489,9 @@ export class RoedyNoticeBar extends HTMLElement {
       if (row.link.external) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.append(icon(doc, 'external'));
+        link.append(icon(doc, 'arrowUpRight'));
       }
-      item.append(link);
+      body.append(doc.createTextNode(' '), link);
     }
     if (row.closable !== null) {
       const revision = row.closable;

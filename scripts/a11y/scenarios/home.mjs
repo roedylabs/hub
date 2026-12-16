@@ -1,9 +1,7 @@
 // The home page (canvas "Startseite"): tiles with an offline app and the hint for apps waiting for pairing
 // (administrator), the placeholders while loading, the empty state of a user and of an administrator, a failed load
 // and "Try again" running, "No connection"; the header's search (recent searches, hits with an app that does not
-// answer, no hits), the apps menu (desktop: Hub, Account and Admin with their logos, Hub tilted as the open entry;
-// in German too, where the entries keep their names) and the account menu (desktop: popover, phone: sheet from
-// "More"). The header's brand is the hub's logo with "Roedy Hub".
+// answer, no hits). The header's brand is the hub's logo with "Roedy Hub"; its menus are in `header.mjs`.
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 const hit = (title, detail, path, icon, initials) => ({ title, detail, url: path, icon, initials: initials ?? null });
@@ -163,50 +161,6 @@ export default ({ mock, SESSION }) => {
         await openSearch(page);
         await page.getByRole('combobox', { name: 'Search' }).fill('xyzzy');
         await page.getByText('No results for “xyzzy”').first().waitFor();
-      },
-    },
-    {
-      id: 'home apps menu',
-      path: '/hub/',
-      opts: mock({ signedIn: true, routes: home }),
-      prepare: async (page) => {
-        await tiles(page);
-        // The phone has no apps menu: the page lists the apps.
-        if (phone(page)) return;
-        await page.getByRole('button', { name: 'Apps' }).click();
-        await page.getByRole('menuitem', { name: 'Calendar' }).waitFor();
-      },
-    },
-    {
-      id: 'home apps menu german',
-      path: '/hub/',
-      opts: mock({
-        signedIn: true,
-        routes: {
-          ...home,
-          'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } },
-        },
-      }),
-      prepare: async (page) => {
-        await page.getByRole('banner').getByRole('button', { name: 'Roedy Hub' }).waitFor();
-        await tiles(page);
-        if (phone(page)) return;
-        await page.getByRole('button', { name: 'Apps' }).click();
-        // Names, not translated: Hub, Account and Admin; the apps in German.
-        for (const name of ['Hub', 'Account', 'Admin'])
-          await page.getByRole('menuitem', { name, exact: true }).waitFor();
-      },
-    },
-    {
-      id: 'home account menu',
-      path: '/hub/',
-      opts: mock({ signedIn: true, routes: home }),
-      prepare: async (page) => {
-        await tiles(page);
-        if (phone(page))
-          await page.getByRole('navigation', { name: 'Navigation' }).getByRole('button', { name: 'More' }).click();
-        else await page.getByRole('button', { name: SESSION.user.name }).click();
-        await page.getByRole('button', { name: 'Sign out' }).waitFor();
       },
     },
   ];

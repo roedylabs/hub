@@ -1033,6 +1033,12 @@ test('adding a passkey in Account › Security with a virtual authenticator', as
   // Still there after a reload: stored on the server, with the date it was added.
   await page.reload();
   await expect(page.getByText(/^Only on one device · added on /)).toBeVisible();
+
+  // The bell tells about it, with the hub's entry and the topic where an app's notification names the app.
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  const notice = page.getByRole('dialog', { name: 'Notifications' }).getByRole('listitem');
+  await expect(notice.filter({ hasText: 'Passkey added' }).getByText('Account · Security')).toBeVisible();
+  await expectAccessible(page, 'bell with a notice of the hub');
 });
 
 test('signing in with the passkey: autofill, a fresh sign-in and the button', async ({ browser }) => {
