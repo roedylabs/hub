@@ -76,7 +76,7 @@ export default (helpers) => {
   return [
     ...both(
       {
-        path: '/',
+        path: '/hub/',
         opts: home,
         prepare: async (page) => {
           await tiles(page);
@@ -89,7 +89,7 @@ export default (helpers) => {
     ),
     ...both(
       {
-        path: '/',
+        path: '/hub/',
         opts: home,
         prepare: async (page) => {
           await tiles(page);

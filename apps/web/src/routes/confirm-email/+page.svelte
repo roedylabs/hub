@@ -122,7 +122,7 @@
               onclick: () => void flow.confirm(),
             }
           : done
-            ? { label: m.ce_continue({ app }), onclick: () => void goto(resolve('/')) }
+            ? { label: m.ce_continue({ app }), onclick: () => void goto(resolve('hub/')) }
             : { label: m.ce_profile(), icon: 'ti-user', onclick: () => void goto(resolve('/hub/account/profile')) },
   );
   /** Under the button: the check failed, the lock, or the confirmation failed. */

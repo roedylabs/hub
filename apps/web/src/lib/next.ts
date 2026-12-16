@@ -2,12 +2,13 @@
  * `?next=` of the sign-in (docs/app-contract.md › Not signed in): where the
  * sign-in leads afterwards. Only a path on the same origin counts – it starts
  * with exactly one `/`, contains no `\` and no control characters; anything
- * else leads to the home page `/`, so that a link from outside can never send
- * the browser to another site after the sign-in (open redirect).
+ * else leads to the home page `/hub/`, so that a link from outside can never
+ * send the browser to another site after the sign-in (open redirect).
  *
  * `?reauth=1` (› Fresh sign-in for sensitive actions) asks for password and
  * second factor again while the session is still valid.
  */
+import { HOME_PATH } from '#lib/routes.ts';
 
 /** Longest `next` that is followed; longer ones lead home. */
 export const MAX_NEXT = 2048;
@@ -47,7 +48,7 @@ export interface Address {
 
 /** Target after the sign-in: `next` of the address if it is safe, otherwise the home page. */
 export function nextOf(url: Address): string {
-  return safeNext(url.searchParams.get('next'), url.origin) ?? '/';
+  return safeNext(url.searchParams.get('next'), url.origin) ?? HOME_PATH;
 }
 
 /** A fresh sign-in was asked for (`reauth=1`). */
@@ -59,7 +60,7 @@ export function isReauth(url: Pick<Address, 'searchParams'>): boolean {
 export function loginHref(next: string, reauth = false): string {
   const params = new URLSearchParams();
   if (reauth) params.set('reauth', '1');
-  if (next !== '/') params.set('next', next);
+  if (next !== HOME_PATH) params.set('next', next);
   const query = params.toString();
   return query ? `/login?${query}` : '/login';
 }

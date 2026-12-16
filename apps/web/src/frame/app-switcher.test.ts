@@ -79,7 +79,7 @@ const WITH_ENTRIES = {
 };
 const SESSION = {
   user: { role: 'admin', name: 'Alex Example', avatar: { color: 'sage', photo: null } },
-  hub: { home: '/', account: '/hub/account', admin: '/hub/admin' },
+  hub: { home: '/hub/', account: '/hub/account', admin: '/hub/admin' },
 };
 
 type Reply = { status: number; body?: unknown };
@@ -196,26 +196,29 @@ describe('parsing', () => {
   });
 
   it('takes the hub links from the session, with defaults', () => {
-    expect(parseLinks(SESSION)).toEqual({ home: '/', account: '/hub/account', admin: '/hub/admin' });
+    expect(parseLinks(SESSION)).toEqual({ home: '/hub/', account: '/hub/account', admin: '/hub/admin' });
     expect(parseLinks({ hub: { account: '/\t/evil.example/', admin: '/hub/admin\u0000' } })).toEqual({
-      home: '/',
+      home: '/hub/',
       account: '/hub/account',
       admin: null,
     });
     expect(parseLinks({ hub: { home: 'https://evil.example/', admin: null } })).toEqual({
-      home: '/',
+      home: '/hub/',
       account: '/hub/account',
       admin: null,
     });
-    expect(parseLinks(null)).toEqual({ home: '/', account: '/hub/account', admin: null });
+    expect(parseLinks(null)).toEqual({ home: '/hub/', account: '/hub/account', admin: null });
   });
 
   it('finds the hub’s entry of a page: the home page itself, Account and Administration with their pages', () => {
-    const links = { home: '/', account: '/hub/account', admin: '/hub/admin' };
-    expect(currentHubEntry(links, '/')).toBe('home');
+    const links = { home: '/hub/', account: '/hub/account', admin: '/hub/admin' };
+    expect(currentHubEntry(links, '/hub/')).toBe('home');
+    expect(currentHubEntry(links, '/hub')).toBe('home');
     expect(currentHubEntry(links, '/hub/account')).toBe('account');
     expect(currentHubEntry(links, '/hub/account/profile')).toBe('account');
     expect(currentHubEntry(links, '/hub/admin/users')).toBe('admin');
+    // The home page only itself: the other pages below `/hub/` are not its own.
+    expect(currentHubEntry(links, '/hub/nowhere')).toBeNull();
     expect(currentHubEntry(links, '/hub/accounts')).toBeNull();
     expect(currentHubEntry(links, '/hub/administrator')).toBeNull();
     expect(currentHubEntry(links, '/admin/users')).toBeNull();
@@ -396,7 +399,7 @@ describe('<roedy-app-switcher>', () => {
     expect(contacts).toHaveAccessibleDescription('Offline');
     expect(contacts?.querySelector('.badge')).toHaveTextContent('Offline');
     expect(contacts?.querySelector('.badge')).toHaveAttribute('aria-hidden', 'true');
-    expect(home).toHaveAttribute('href', '/');
+    expect(home).toHaveAttribute('href', '/hub/');
     expect(account).toHaveAttribute('href', '/hub/account');
     expect(admin).toHaveAttribute('href', '/hub/admin');
     // Focus on the first item; the items are reached with the arrow keys, not Tab.
@@ -426,7 +429,7 @@ describe('<roedy-app-switcher>', () => {
 
   it('shows Hub and Account with the default links without a session', async () => {
     mockHub({ apps: { status: 200, body: APPS }, session: { status: 500 } });
-    history.replaceState(null, '', '/');
+    history.replaceState(null, '', '/hub/');
     const element = await mount();
     toggle(element).click();
     expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Mail', 'Contacts']);

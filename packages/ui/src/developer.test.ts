@@ -10,7 +10,7 @@ const ENV: ErrorEnv = {
   mobile: false,
   width: 1440.4,
   height: 899.6,
-  path: '/admin/developer',
+  path: '/hub/admin/developer',
   browser: 'Test Browser',
   timeZone: 'Europe/Berlin',
   language: 'de',
@@ -20,12 +20,12 @@ const ENV: ErrorEnv = {
 describe('debugBarValues', () => {
   it('shows layout, rounded window size and view, at the bottom', () => {
     expect(DEBUG_BOTTOM).toBe('18px');
-    expect(debugBarValues(ENV)).toEqual({ text: 'Desktop · 1440×900 · /admin/developer', bottom: '18px' });
+    expect(debugBarValues(ENV)).toEqual({ text: 'Desktop · 1440×900 · /hub/admin/developer', bottom: '18px' });
   });
 
   it('names the narrow layout and sits where the app says, e.g. above a tab bar', () => {
     expect(debugBarValues({ ...ENV, mobile: true }, '90px')).toEqual({
-      text: 'Narrow · 1440×900 · /admin/developer',
+      text: 'Narrow · 1440×900 · /hub/admin/developer',
       bottom: '90px',
     });
   });

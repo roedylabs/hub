@@ -10,7 +10,7 @@
  */
 
 /** Target without a link (like `push::START_PATH` on the server): the home page with the bell. */
-export const START_PATH = '/';
+export const START_PATH = '/hub/';
 
 export interface PushPayload {
   title: string;
@@ -33,8 +33,8 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /**
  * A path on the hub's origin from `data.url`: only "/…" (not "//…", with a
- * scheme, a backslash or control characters), otherwise `/` – a message must
- * not lead off the origin. Beyond the textual rules, the path must also
+ * scheme, a backslash or control characters), otherwise `/hub/` – a message
+ * must not lead off the origin. Beyond the textual rules, the path must also
  * resolve to the same origin (defence in depth for parser quirks).
  */
 export function safePath(url: unknown): string {

@@ -22,9 +22,9 @@
   (`/hub/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
   leads there. A page that is not rebuilt on the frame's cards yet keeps its
   old column inside it (`isLegacy`, `#lib/settings-nav.ts`). The home page
-  gets the shell's header (the hub's logo and "Roedy Hub", bell, apps menu,
-  account menu; on mobile brand, bell and avatar) above the page, without
-  sidebar and panel. Account
+  (`/hub/`; `/` leads there, `routes/+page.ts`) gets the shell's header (the
+  hub's logo and "Roedy Hub", bell, apps menu, account menu; on mobile brand,
+  bell and avatar) above the page, without sidebar and panel. Account
   (`/hub/account`) and Administration (`/hub/admin`) are entries of the hub (decided
   on 2026-12-09): their header starts, after ≡, with their plate and name
   ("Roedy Account", "Roedy Admin") in place of the brand, and no page of the
@@ -120,7 +120,7 @@
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, loginHref, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { HOME_PATH, pageTitle, redirectFor } from '#lib/routes.ts';
+  import { isHome, pageTitle, redirectFor } from '#lib/routes.ts';
   import {
     FIRST_PAGE,
     SECTION_HOME,
@@ -227,7 +227,7 @@
           void goto(resolve('/setup'), { replace: true });
           break;
         case 'home':
-          void goto(resolve('/'), { replace: true });
+          void goto(resolve('hub/'), { replace: true });
           break;
         case 'login':
           // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the checked `next`
@@ -355,7 +355,7 @@
   const panelList = $derived(shell && !forbidden && ui.isMobile && isSectionHome(path));
   /** The home page of a signed-in account: the shell's header above the page. */
   const home = $derived(
-    !gatewayError && !page.error && ready && !target && !maintenancePage && session.authed && path === HOME_PATH,
+    !gatewayError && !page.error && ready && !target && !maintenancePage && session.authed && isHome(path),
   );
   // Exactly one `main` per route: the shell's around the page (`#lib/landmark.ts`).
   setInMain(() => shell || home);
@@ -389,7 +389,7 @@
     } else go(to);
   }
 
-  const HOME = resolve('/');
+  const HOME = resolve('hub/');
   /**
    * Account's first page, Profile: "Manage account", Account's plate and its item in the apps menu, as on the canvas
    * (it has no overview).
@@ -565,7 +565,7 @@
 
   /** The brand: home; on the home page itself back to its top. */
   function brandHome() {
-    if (path === HOME_PATH) {
+    if (isHome(path)) {
       ui.closeMenu();
       scroller?.scrollTo({ top: 0, behavior: 'smooth' });
     } else go(HOME);

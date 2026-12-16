@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isGuestPath, needsUser, pageTitle, redirectFor } from '#lib/routes.ts';
+import { HOME_PATH, isGuestPath, isHome, needsUser, pageTitle, redirectFor } from '#lib/routes.ts';
 
 describe('routes', () => {
   it('knows the guest pages and those that need a user', () => {
@@ -7,12 +7,32 @@ describe('routes', () => {
       expect(isGuestPath(path), path).toBe(true);
       expect(needsUser(path), path).toBe(false);
     }
-    for (const path of ['/', '/hub/account', '/hub/account/security', '/hub/admin', '/hub/admin/users']) {
+    // With and without the slash at the end: the router opens both.
+    for (const path of [
+      '/hub/',
+      '/hub',
+      '/hub/account',
+      '/hub/account/',
+      '/hub/account/security',
+      '/hub/account/security/',
+      '/hub/admin',
+      '/hub/admin/users',
+      '/hub/admin/users/',
+    ]) {
       expect(needsUser(path), path).toBe(true);
+      expect(isGuestPath(path), path).toBe(false);
     }
-    // Other paths belong to the apps (or are the router's 404).
-    for (const path of ['/mail/', '/hub', '/hub/accounts', '/hub/administrator', '/invite']) {
+    // Other paths belong to the apps (or are the router's 404); `/` only leads on to the home page.
+    for (const path of ['/', '/mail/', '/hubs/', '/hub/accounts', '/hub/administrator', '/invite']) {
       expect(needsUser(path), path).toBe(false);
+    }
+  });
+
+  it('knows the home page with and without the slash at its end, and nothing else', () => {
+    expect(HOME_PATH).toBe('/hub/');
+    for (const path of ['/hub/', '/hub']) expect(isHome(path), path).toBe(true);
+    for (const path of ['/', '', '/hub//', '/hubs/', '/hub/account', '/mail/hub/']) {
+      expect(isHome(path), path).toBe(false);
     }
   });
 
@@ -31,12 +51,14 @@ describe('routes', () => {
     const user = { setupRequired: false, authed: true };
     expect(redirectFor('/login', { setupRequired: true, authed: false })).toEqual({ to: 'setup' });
     expect(redirectFor('/setup', { setupRequired: true, authed: false })).toBeNull();
-    expect(redirectFor('/', guest)).toEqual({ to: 'login', next: '/' });
+    expect(redirectFor('/hub/', { setupRequired: true, authed: false })).toEqual({ to: 'setup' });
+    expect(redirectFor('/hub/', guest)).toEqual({ to: 'login', next: '/hub/' });
+    expect(redirectFor('/hub', guest)).toEqual({ to: 'login', next: '/hub' });
     expect(redirectFor('/hub/account', { ...guest, here: '/hub/account?x=1' })).toEqual({
       to: 'login',
       next: '/hub/account?x=1',
     });
-    expect(redirectFor('/setup', guest)).toEqual({ to: 'login', next: '/' });
+    expect(redirectFor('/setup', guest)).toEqual({ to: 'login', next: '/hub/' });
     expect(redirectFor('/login', guest)).toBeNull();
     expect(redirectFor('/mail/', guest)).toBeNull();
     expect(redirectFor('/login', user)).toEqual({ to: 'next' });
@@ -44,11 +66,13 @@ describe('routes', () => {
     expect(redirectFor('/login/forgot', user)).toBeNull();
     expect(redirectFor('/setup', user)).toEqual({ to: 'home' });
     expect(redirectFor('/setup', { ...user, leavingSetup: true })).toBeNull();
-    expect(redirectFor('/', user)).toBeNull();
+    expect(redirectFor('/hub/', user)).toBeNull();
+    expect(redirectFor('/hub', user)).toBeNull();
   });
 
   it('titles the pages', () => {
-    expect(pageTitle({ path: '/', appName: 'Roedy Hub' })).toBe('Roedy Hub');
+    // The home page belongs neither to Account nor to Administration: only the hub's name.
+    expect(pageTitle({ path: '/hub/', appName: 'Roedy Hub' })).toBe('Roedy Hub');
     expect(pageTitle({ path: '/login', appName: 'Roedy Hub', auth: 'Sign in · Roedy Hub' })).toBe(
       'Sign in · Roedy Hub',
     );

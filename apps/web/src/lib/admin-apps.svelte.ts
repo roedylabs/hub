@@ -46,12 +46,11 @@ export type SlugError = 'required' | 'invalid' | 'reserved' | 'taken';
 /** Reasons of `fields.internal_url`. */
 export type UrlError = 'required' | 'invalid';
 
-/** First path segments the hub keeps (`RESERVED_SLUGS` of the contract crate). */
+/** First path segments the hub keeps (`RESERVED_SLUGS` of the contract crate, in its order). */
 export const RESERVED_SLUGS: readonly string[] = [
   'login',
-  'settings',
+  'hub',
   'confirm-email',
-  'admin',
   'setup',
   'invite',
   'api',
@@ -62,15 +61,17 @@ export const RESERVED_SLUGS: readonly string[] = [
   '_hub',
   'favicon.ico',
   'robots.txt',
+  // Kept free for later.
   'account',
+  'admin',
   'apps',
   'auth',
   'branding',
   'error',
   'help',
-  'hub',
   'logout',
   'oauth',
+  'settings',
   'static',
 ];
 

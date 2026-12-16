@@ -64,7 +64,7 @@ describe('Confirm email address page', () => {
     expect(heading()).toHaveFocus();
     expect(view.getByText('Your account now uses new@example.com. Sign in with it from now on.')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Continue to Roedy Hub' }));
-    expect(nav.goto).toHaveBeenCalledWith('/');
+    expect(nav.goto).toHaveBeenCalledWith('/hub/');
     expect(calls.map((c) => c.path)).toEqual(['auth/email/check', 'auth/email/confirm']);
   });
 

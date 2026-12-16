@@ -197,7 +197,7 @@ describe('error page', () => {
     expect(view.queryByRole('button', { name: 'Try again' })).toBeNull();
     // A full page load: the address may belong to an app behind the gateway.
     await fireEvent.click(view.getByRole('button', { name: 'Go to overview' }));
-    expect(nav.assign).toHaveBeenLastCalledWith('/');
+    expect(nav.assign).toHaveBeenLastCalledWith('/hub/');
     // Without history in the hub "Back" leads to the overview, otherwise back in the history.
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     expect(nav.assign).toHaveBeenCalledTimes(2);

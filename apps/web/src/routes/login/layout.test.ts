@@ -63,6 +63,6 @@ describe('Login routes', () => {
     session.user = sessionOf({ id: '01J', email: 'alex@example.net', name: 'Alex Example' }).user;
     const view = renderAt('/login/forgot');
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
-    expect(nav.goto).toHaveBeenCalledWith('/');
+    expect(nav.goto).toHaveBeenCalledWith('/hub/');
   });
 });

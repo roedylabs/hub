@@ -621,7 +621,7 @@ async fn session_describes_user_session_and_hub() {
             },
             "session": { "id": sid, "auth_time": body["session"]["auth_time"] },
             "hub": {
-                "home": "/", "account": "/hub/account", "admin": null,
+                "home": "/hub/", "account": "/hub/account", "admin": null,
                 "version": env!("CARGO_PKG_VERSION"),
             },
         })

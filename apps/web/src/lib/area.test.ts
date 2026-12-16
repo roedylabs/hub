@@ -3,7 +3,7 @@ import { areaAccent } from '#lib/area.ts';
 
 describe('areaAccent', () => {
   it.each([
-    ['/', 'apricot'],
+    ['/hub/', 'apricot'],
     ['/login', 'apricot'],
     ['/login/reset', 'apricot'],
     ['/setup', 'apricot'],
@@ -27,7 +27,7 @@ describe('areaAccent', () => {
   });
 
   it('gives an error page the hub’s colour, whatever the address', () => {
-    for (const path of ['/', '/hub/account/profile', '/hub/admin/users'])
+    for (const path of ['/hub/', '/hub/account/profile', '/hub/admin/users'])
       expect(areaAccent(path, true)).toBe('apricot');
   });
 });

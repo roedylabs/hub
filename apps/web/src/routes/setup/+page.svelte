@@ -162,7 +162,7 @@
     }
     if (!owns()) return;
     try {
-      await goto(resolve('/'), { replace: true });
+      await goto(resolve('hub/'), { replace: true });
       ui.toasts.show(m.setup_done_text({ app: session.appName }));
     } catch {
       // The page did not load (no answer): stay on the review and try again with the next answer.

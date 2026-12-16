@@ -28,7 +28,7 @@ export default ({ mock, SESSION }) => {
   return [
     {
       id: 'home',
-      path: '/',
+      path: '/hub/',
       opts: mock({ signedIn: true, routes: home }),
       prepare: async (page) => {
         await tiles(page);
@@ -37,7 +37,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home user',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: { ...ICONS, 'GET session': { body: asUser }, 'GET apps': { body: { apps: HOME_APPS.slice(0, 2) } } },
@@ -46,7 +46,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home loading',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: { 'GET apps': () => new Promise(() => {}), 'GET admin/apps': { body: { apps: [] } } },
@@ -55,13 +55,13 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home empty user',
-      path: '/',
+      path: '/hub/',
       opts: mock({ signedIn: true, routes: { 'GET session': { body: asUser }, 'GET apps': { body: { apps: [] } } } }),
       prepare: (page) => page.getByText('No apps yet').first().waitFor(),
     },
     {
       id: 'home empty admin',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: { 'GET apps': { body: { apps: [] } }, 'GET admin/apps': { body: { apps: [] } } },
@@ -70,7 +70,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home load failed',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: { 'GET apps': { status: 500, body: { error: 'internal' } }, 'GET admin/apps': { body: { apps: [] } } },
@@ -79,7 +79,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home retrying',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: {
@@ -94,7 +94,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home no connection',
-      path: '/',
+      path: '/hub/',
       opts: mock({ signedIn: true, routes: home }),
       prepare: async (page) => {
         await tiles(page);
@@ -104,7 +104,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home search recent',
-      path: '/',
+      path: '/hub/',
       opts: mock({ signedIn: true, routes: home }),
       prepare: async (page) => {
         await tiles(page);
@@ -122,7 +122,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home search results',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: {
@@ -150,7 +150,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home search none',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: {
@@ -167,7 +167,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home apps menu',
-      path: '/',
+      path: '/hub/',
       opts: mock({ signedIn: true, routes: home }),
       prepare: async (page) => {
         await tiles(page);
@@ -179,7 +179,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home apps menu german',
-      path: '/',
+      path: '/hub/',
       opts: mock({
         signedIn: true,
         routes: {
@@ -199,7 +199,7 @@ export default ({ mock, SESSION }) => {
     },
     {
       id: 'home account menu',
-      path: '/',
+      path: '/hub/',
       opts: mock({ signedIn: true, routes: home }),
       prepare: async (page) => {
         await tiles(page);

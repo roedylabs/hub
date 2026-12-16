@@ -1,9 +1,9 @@
 // The hub and the example app end to end, over HTTPS as deployed: plain HTTP
 // redirects with HSTS → the hub's icons and manifest → setup with the
-// mandatory authenticator app → sign-in with password and code → pairing the
-// example app from Administration › Apps → its tile on the home page opens it
-// through the gateway with the identity → SSE and WebSocket through the
-// browser → an invitation that leaves the
+// mandatory authenticator app → sign-in with password and code → every address
+// of the home page, with Back → pairing the example app from Administration ›
+// Apps → its tile on the home page opens it through the gateway with the
+// identity → SSE and WebSocket through the browser → an invitation that leaves the
 // authenticator app for later, a user without access gets the 403 page → the
 // administrator requires multi-factor of everyone, that account without an app
 // sets one up at sign-in → switching the example off (503 page) and on
@@ -103,8 +103,9 @@ test('the icons and the manifest the page links to come with the web app', async
     '/_hub/apple-touch-icon.png',
   ]);
   const manifest = await request.get(`${env.url}/_hub/manifest.webmanifest`);
-  const { name, icons } = (await manifest.json()) as { name: string; icons: { src: string }[] };
-  expect(name).toBe('Roedy Hub');
+  const { icons, ...app } = (await manifest.json()) as { icons: { src: string }[] };
+  // Installed, the hub starts on its home page and keeps the sign-in, the setup and the apps in its window.
+  expect(app).toMatchObject({ name: 'Roedy Hub', id: '/hub/', start_url: '/hub/', scope: '/' });
 
   // Fixed addresses without a version: the browser asks again whether they changed.
   for (const url of new Set([...linked, ...icons.map((icon) => new URL(icon.src, env.url).href)])) {
@@ -117,8 +118,11 @@ test('the icons and the manifest the page links to come with the web app', async
 
 test('setup with the mandatory authenticator app', async ({ browser }) => {
   const page = await newPage(await newContext(browser, { view: 'desktop', theme: 'light' }));
-  await page.goto('/');
-  await expect(page).toHaveURL(/\/setup$/);
+  // The home page waits for it, as does the root, which leads there.
+  for (const path of ['/hub/', '/']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(`${env.url}/setup`);
+  }
   await state(page, 'Set up Roedy Hub', 'setup token');
   await page.locator('#su-token').fill(env.setupToken);
   await button(page, 'Continue').click();
@@ -151,7 +155,7 @@ test('setup with the mandatory authenticator app', async ({ browser }) => {
   await button(page, 'Finish setup').click();
 
   // Signed in right away (no done screen): the home page without apps yet.
-  await expect(page).toHaveURL(`${env.url}/`);
+  await expect(page).toHaveURL(`${env.url}/hub/`);
   await state(page, 'Hello, Alex', 'home page without apps');
   await expect(page.getByText('Add your first app')).toBeVisible();
 });
@@ -185,6 +189,34 @@ test('sign-in with password and authenticator app', async ({ browser }) => {
   await expect(page).toHaveURL(`${env.url}/hub/admin/apps`);
   await state(page, 'Apps', 'apps without any');
   admin.state = await context.storageState();
+});
+
+test('the root and every spelling of the home page lead to /hub/, and Back does not stop on the way', async ({
+  browser,
+}) => {
+  // Signed out: the sign-in, without `next` – it leads home by itself.
+  const guest = await newPage(await newContext(browser, { view: 'mobile', theme: 'light' }));
+  for (const path of ['/', '/hub', '/hub/']) {
+    await guest.goto(path);
+    await expect(guest).toHaveURL(`${env.url}/login`);
+    await expect(guest.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
+  }
+
+  const page = await newPage(
+    await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
+  );
+  for (const path of ['/', '/hub', '/hub/', '/login', '/login?next=%2F', '/login?next=%2Fhub%2F']) {
+    // Only the home page's address ends with a slash: the pages below it drop theirs.
+    await page.goto('/hub/account/profile/');
+    await expect(page).toHaveURL(`${env.url}/hub/account/profile`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+    await page.goto(path);
+    await expect(page).toHaveURL(`${env.url}/hub/`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
+    await expect(page).toHaveTitle('Roedy Hub');
+    await page.goBack();
+    await expect(page).toHaveURL(`${env.url}/hub/account/profile`);
+  }
 });
 
 test('pairing the example app from Administration › Apps', async ({ browser }) => {
@@ -231,7 +263,7 @@ test('the tile on the home page opens the app with the identity', async ({ brows
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
-  await page.goto('/');
+  await page.goto('/hub/');
   await state(page, 'Hello, Alex', 'home page with the example');
   const tile = page.getByRole('link', { name: 'Example' });
   await expect(tile).toHaveAttribute('href', '/example/');
@@ -252,6 +284,7 @@ test('the tile on the home page opens the app with the identity', async ({ brows
   });
   // Its link back leads to the hub's home page.
   await page.getByRole('link', { name: 'Home' }).click();
+  await expect(page).toHaveURL(`${env.url}/hub/`);
   await state(page, 'Hello, Alex', 'home page after the app');
 });
 
@@ -259,7 +292,7 @@ test('the search in the header finds the example’s notes through its own searc
   const page = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
   );
-  await page.goto('/');
+  await page.goto('/hub/');
   await state(page, 'Hello, Alex', 'home page before the search');
   const field = page.getByRole('combobox', { name: 'Search' });
   await field.click();
@@ -349,7 +382,7 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expect(menu.getByRole('separator')).toHaveCount(1);
   const hub = menu.getByRole('menuitem', { name: 'Hub' });
   await expect(hub).toBeFocused();
-  await expect(hub).toHaveAttribute('href', '/');
+  await expect(hub).toHaveAttribute('href', '/hub/');
   await expect(menu.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/hub/account');
   const example = menu.getByRole('menuitem', { name: 'Example' });
   await expect(example).toHaveAttribute('aria-current', 'page');
@@ -396,6 +429,7 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expect(menu).toBeHidden();
   await button.click();
   await menu.getByRole('menuitem', { name: 'Hub' }).click();
+  await expect(page).toHaveURL(`${env.url}/hub/`);
   await state(page, 'Hello, Alex', 'home page after the switcher');
   expect(blocked).toEqual([]);
 
@@ -447,7 +481,7 @@ test('the example app sends a notification; the bell shows it live in every tab'
   // The bell's first load: its count is the baseline (sign-ins from new
   // devices put security notices on the bell before).
   const loaded = hub.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/notifications');
-  await hub.goto('/');
+  await hub.goto('/hub/');
   await state(hub, 'Hello, Alex', 'home page with the bell');
   const hubBell = hub.getByRole('button', { name: /^Notifications/ });
   const before = ((await (await loaded).json()) as { unread: number }).unread;
@@ -638,7 +672,7 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   await button(page, 'Activate account').click();
 
   // Signed in right away without apps; the example answers with the hub's 403 page.
-  await expect(page).toHaveURL(`${env.url}/`);
+  await expect(page).toHaveURL(`${env.url}/hub/`);
   await state(page, 'Hello, Sam', 'home page without access');
   await expect(page.getByText('No apps yet')).toBeVisible();
   const denied = await page.goto('/example/');
@@ -719,7 +753,7 @@ test('multi-factor required of everyone: an account without an app sets one up a
   await setUp(false);
   await page.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }).click();
   await button(page, 'Continue').click();
-  await expect(page).toHaveURL(`${env.url}/`);
+  await expect(page).toHaveURL(`${env.url}/hub/`);
   await state(page, 'Hello, Sam', 'home page after the required setup');
 
   // Account › Security says so, and the only app can't be removed.
@@ -759,7 +793,7 @@ test('switching the example off answers 503, on again it is back', async ({ brow
   const off = await page.goto('/example/');
   expect(off?.status()).toBe(503);
   await state(page, 'App switched off');
-  await page.goto('/');
+  await page.goto('/hub/');
   await state(page, 'Hello, Alex', 'home page with the example switched off');
   await expect(page.getByText('No apps yet')).toBeVisible();
 
@@ -793,7 +827,7 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   const adminPage = await newPage(
     await newContext(browser, { view: 'desktop', theme: 'dark' }, need(admin.state, 'session')),
   );
-  await adminPage.goto('/');
+  await adminPage.goto('/hub/');
   await state(adminPage, 'Hello, Alex', 'home page before maintenance');
   await adminPut(adminPage, 'banner', {
     on: true,
@@ -851,7 +885,7 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   // Closed, the banner stays closed until it changes; maintenance mode cannot be closed.
   await notices.getByRole('button', { name: 'Close notice' }).click();
   await expect(notices.getByRole('listitem')).toHaveCount(1);
-  await adminPage.goto('/');
+  await adminPage.goto('/hub/');
   await state(adminPage, 'Hello, Alex', 'home page in maintenance mode');
   await expect(adminPage.getByRole('region', { name: 'Notices' }).getByRole('listitem')).toHaveCount(1);
 
@@ -881,7 +915,7 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   // Off: the member goes on without signing in again.
   await adminPut(adminPage, 'maintenance', { on: false });
   await adminPut(adminPage, 'banner', { on: false });
-  await memberPage.goto('/');
+  await memberPage.goto('/hub/');
   await state(memberPage, 'Hello, Sam', 'home page after maintenance');
   await expect(memberPage.getByRole('region', { name: 'Notices' })).toBeHidden();
 });
@@ -895,7 +929,7 @@ for (const look of LOOKS) {
 
     const page = await newPage(await newContext(browser, look, need(admin.state, 'session')));
     for (const [path, heading] of [
-      ['/', 'Hello, Alex'],
+      ['/hub/', 'Hello, Alex'],
       ['/hub/admin/apps', 'Apps'],
       ['/hub/admin/apps/example', 'Example'],
       ['/hub/admin/users', 'Users'],
@@ -1037,7 +1071,7 @@ test('signing in with the passkey: autofill, a fresh sign-in and the button', as
   await state(signIn, 'Welcome back', 'sign-in with the passkey button');
   await expect(signIn.locator('#si-login')).toHaveAttribute('autocomplete', 'username webauthn');
   await signIn.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(signIn).toHaveURL(`${env.url}/`);
+  await expect(signIn).toHaveURL(`${env.url}/hub/`);
   await state(signIn, 'Hello, Alex', 'home after the passkey button');
   adminPasskey = (await second.credentials())[0];
 });
@@ -1103,7 +1137,7 @@ test('sign-out closes the streams and clears the site data', async ({ browser })
 
   // … then the sign-out on the hub's page in another tab.
   const hub = await newPage(context);
-  await hub.goto('/');
+  await hub.goto('/hub/');
   await state(hub, 'Hello, Alex');
   await hub.getByRole('banner').getByRole('button', { name: admin.name }).click();
   await expectAccessible(hub, 'account menu');

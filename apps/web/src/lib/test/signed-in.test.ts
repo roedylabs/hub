@@ -20,12 +20,12 @@ describe('signed-in test helpers', () => {
   it('renders a component signed in, with the address and the API answers', async () => {
     const { getByRole, calls, me } = renderSignedIn(ErrorView, {
       role: 'user',
-      path: '/admin/users',
+      path: '/hub/admin/users',
       props: { code: '403' },
       api: { 'GET admin/users': [{ status: 403, body: { error: 'forbidden' } }] },
     });
     expect(me.role).toBe('user');
-    expect(page.url.pathname).toBe('/admin/users');
+    expect(page.url.pathname).toBe('/hub/admin/users');
     expect(getByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
     await expect(fetch('/api/v1/admin/users')).resolves.toHaveProperty('status', 403);
     expect(calls.map((c) => c.path)).toEqual(['admin/users']);

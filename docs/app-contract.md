@@ -415,7 +415,8 @@ a page that needs a user – it navigates the whole page to:
 
 Example: `/login?next=%2Fmail%2Fmailbox%2Finbox`. The hub only follows `next`
 when it is a path on the same origin (starts with exactly one `/`, contains no
-`\`, no control characters); otherwise it goes to `/` after sign-in.
+`\`, no control characters); otherwise it goes to the home page `/hub/` after
+sign-in.
 
 ### 5.2 Fresh sign-in for sensitive actions
 
@@ -450,7 +451,7 @@ client-side storage being cleared at sign-out.
 
 ### 5.4 Links to the hub
 
-The app MUST show a visible link to the hub's home page `/` in its main
+The app MUST show a visible link to the hub's home page `/hub/` in its main
 navigation. It SHOULD offer the app switcher of the hub's
 frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
 `GET /api/v1/apps` ([§ 6](#6-browser-api-of-the-hub)).
@@ -468,7 +469,7 @@ into the hub:
 
 | Purpose | Link |
 |---|---|
-| Home page with all apps | `/` |
+| Home page with all apps | `/hub/` |
 | Account: profile, security, notifications, appearance, language | `/hub/account` |
 | Name, email address, profile picture | `/hub/account/profile` |
 | Password, two-factor authentication, signed-in devices | `/hub/account/security` |
@@ -665,11 +666,12 @@ the hub.
   },
   "session": { "id": "01JDX3…", "auth_time": 1795600000 },
   "hub": {
-    "home": "/", "account": "/hub/account", "admin": null, "version": "0.6.0"
+    "home": "/hub/", "account": "/hub/account", "admin": null, "version": "0.6.0"
   }
 }
 ```
 
+`hub.home` is `"/hub/"`, the address of the home page (`/` leads there),
 `hub.account` is `"/hub/account"`, the address of Account (the user's own
 settings), and `hub.admin` is `"/hub/admin"` for administrators, else `null`
 ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the hub writes in
@@ -1606,7 +1608,7 @@ An app in hub mode MUST:
 - [ ] sign out via `POST /api/v1/auth/logout` and cope with cleared client storage;
 - [ ] keep all client-side storage, service worker and manifest in its namespace, and leave the hub's service worker at `/` alone ([§ 3.6](#36-namespaces-in-the-browser));
 - [ ] check `Origin` on WebSocket upgrades;
-- [ ] show a link to the hub's home page `/`;
+- [ ] show a link to the hub's home page `/hub/`;
 - [ ] serve `GET /<slug>/healthz` and `GET /<slug>/readyz` without sign-in (`200` when healthy or ready);
 - [ ] pair with a code, store `app_secret` encrypted, and send its manifest on every start;
 - [ ] accept events at `POST /<slug>/_roedy/v1/events`, idempotently, answering `204`.

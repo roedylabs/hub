@@ -100,7 +100,7 @@ pub struct Data {
 }
 
 /// Target without a link: the hub's home page with the bell.
-pub const START_PATH: &str = "/";
+pub const START_PATH: &str = "/hub/";
 
 /// The hub's icon on the messages: a file of the web app
 /// (`apps/web/static/_hub/`), revalidated like its other files.
