@@ -97,8 +97,8 @@ describe('Maintenance page', () => {
     await type('English', ' Back soon ');
     expect(notice('German')).toHaveAttribute('placeholder', 'Back soon');
     expect(notice('German')).toHaveValue('');
-    // Only spaces are no notice, as for the server.
-    await type('English', '  ');
+    // Only white space is no notice, as for the server: also U+0085, which JavaScript's own `trim` keeps.
+    await type('English', ' \u0085 ');
     expect(notice('German')).toHaveAttribute('placeholder', german);
     await type('English', '');
     await type('German', 'Gleich zurück');

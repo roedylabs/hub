@@ -46,6 +46,7 @@
   } from '#lib/admin-maintenance.svelte.ts';
   import { cardTime, timeErrorText } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { trimWs } from '#lib/trim.ts';
 
   const p = new MaintenancePage(() => void toFields());
   const isMobile = $derived(ui.isMobile);
@@ -60,7 +61,7 @@
   const msgLabel = (lang: MtLang): string => (lang === 'en' ? m.mt_msg_en() : m.mt_msg_de());
   /** What people of this language read while its notice is empty: the other language's, without one the default text. */
   const msgInstead = (lang: MtLang): string =>
-    p.draft[lang === 'en' ? 'de' : 'en'].trim() || m.mt_msg_ph({}, { locale: lang });
+    trimWs(p.draft[lang === 'en' ? 'de' : 'en']) || m.mt_msg_ph({}, { locale: lang });
   const status = $derived(on && p.saved.since ? m.mt_status_on({ time: cardTime(p.saved.since) }) : m.mt_status_off());
   const lastBackup = $derived.by(() => {
     const last = p.backups[0];
