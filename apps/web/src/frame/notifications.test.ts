@@ -1,0 +1,427 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BELL_MESSAGES } from './messages.ts';
+
+// The live count: the test plays the stream.
+const live = vi.hoisted(() => ({ listeners: new Set<(unread: number) => void>() }));
+vi.mock('./live.ts', () => ({
+  subscribe: (listener: (unread: number) => void) => {
+    live.listeners.add(listener);
+    return () => live.listeners.delete(listener);
+  },
+}));
+
+const { ALL, byDay, localPath, Notifications, PAGE, parseList, READ_URL, sourceOf, when, whenExactly } =
+  await import('./notifications.ts');
+type Change = import('./notifications.ts').NotificationsChange;
+
+const NOW = Date.parse('2026-11-28T15:00:00Z');
+const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
+
+/** A notification as the hub sends it. */
+const sent = (id: string, age: number, read = false, more: object = {}) => ({
+  id,
+  app: null,
+  topic: 'updates',
+  title: `Title ${id}`,
+  body: null,
+  link: '/hub/admin/updates',
+  created_at: minutesAgo(age),
+  read,
+  ...more,
+});
+
+const listOf = (entries: ReturnType<typeof sent>[], more = false) => ({
+  notifications: entries,
+  unread: entries.filter((n) => !n.read).length,
+  more,
+});
+
+const LIST = listOf([sent('N3', 5), sent('N2', 180), sent('N1', 60 * 30, true)]);
+
+type Reply = Response | Promise<Response>;
+
+/** Answers the requests one after the other; a missing answer is no answer. */
+function mockHub(...replies: (Reply | undefined)[]) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init: RequestInit = {}) => {
+      calls.push(`${init.method ?? 'GET'} ${url}`);
+      return Promise.resolve(replies.shift() ?? Promise.reject(new TypeError('no answer')));
+    }),
+  );
+  return calls;
+}
+
+const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const pending = () => {
+  let answer: (response: Response) => void = () => {};
+  const response = new Promise<Response>((resolve) => (answer = resolve));
+  return { response, answer };
+};
+
+/** Lets the pending fetches and their answers finish. */
+async function settle() {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+const count = (unread: number) => {
+  for (const listener of live.listeners) listener(unread);
+};
+
+/** The IDs shown, the unread ones with a star. */
+const shown = (store: InstanceType<typeof Notifications>) =>
+  store.view.kind === 'ready' ? store.view.items.map((n) => `${n.id}${n.read ? '' : '*'}`).join(' ') : store.view.kind;
+
+let leave: (() => void)[] = [];
+/** Connects until the end of the test. */
+const connect = (store: InstanceType<typeof Notifications>, need = {}) => {
+  const stop = store.connect(need);
+  leave.push(stop);
+  return stop;
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+});
+
+afterEach(() => {
+  for (const stop of leave) stop();
+  leave = [];
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  live.listeners.clear();
+});
+
+describe('parseList', () => {
+  it('reads the list and leaves out what does not fit', () => {
+    const list = parseList({
+      ...LIST,
+      notifications: [
+        ...LIST.notifications,
+        { id: 'bad', title: 'No time' },
+        { id: 'N0', title: 'Foreign link', created_at: minutesAgo(1), link: '//evil.example/x', app: { slug: 1 } },
+      ],
+    });
+    expect(list?.items.map((n) => n.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
+    expect(list?.items[3]).toMatchObject({ link: null, app: null, read: false, body: null });
+    expect(list?.unread).toBe(2);
+    expect(parseList({})).toBeNull();
+  });
+
+  it('takes only paths of this origin as links', () => {
+    expect(localPath('/mail/inbox?q=1')).toBe('/mail/inbox?q=1');
+    for (const foreign of ['https://evil.example', '//evil.example', '/\\evil.example', '/a\nb', 'mail', 1, null])
+      expect(localPath(foreign)).toBeNull();
+  });
+});
+
+describe('when', () => {
+  const t = BELL_MESSAGES.en;
+  it('says how long ago', () => {
+    expect(when(NOW - 10_000, NOW, t, 'en')).toBe('Just now');
+    expect(when(NOW - 5 * 60_000, NOW, t, 'en')).toBe('5 min');
+    expect(when(NOW - 3 * 3_600_000, NOW, t, 'en')).toBe('3 h');
+    expect(when(NOW - 3 * 3_600_000, NOW, BELL_MESSAGES.de, 'de')).toBe('3 Std.');
+    expect(when(NOW - 24 * 3_600_000, NOW, t, 'en')).toBe('Yesterday');
+    expect(when(NOW - 3 * 86_400_000, NOW, t, 'en')).toBe('Wed');
+    expect(when(NOW - 3 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('Mi.');
+    expect(when(NOW - 20 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('8. Nov.');
+  });
+
+  it('names the day and the time in full', () => {
+    const noon = new Date(2026, 10, 28, 12, 5).getTime();
+    expect(whenExactly(noon, 'en')).toMatch(/Saturday.*28 November 2026.*12:05/);
+    expect(whenExactly(noon, 'de')).toMatch(/Samstag, 28\. November 2026.*12:05/);
+  });
+});
+
+describe('the groups and where a notification comes from', () => {
+  it('parts today’s from the earlier ones', () => {
+    const { items } = parseList(LIST)!;
+    const [today, earlier] = byDay(items, NOW);
+    expect(today.map((n) => n.id)).toEqual(['N3', 'N2']);
+    expect(earlier.map((n) => n.id)).toEqual(['N1']);
+  });
+
+  it('names the app, of the hub’s own the entry and the topic', () => {
+    const { items } = parseList(
+      listOf([
+        sent('a', 1, false, { app: { slug: 'mail', name: 'Mail', icon: null }, topic: 'security' }),
+        sent('b', 1, false, { topic: 'security' }),
+        sent('c', 1, false, { topic: 'users' }),
+        sent('d', 1, false, { topic: 'constructor' }),
+      ]),
+    )!;
+    expect(items.map((n) => sourceOf(n, BELL_MESSAGES.en))).toEqual([
+      'Mail',
+      'Account · Security',
+      'Admin · Users',
+      '',
+    ]);
+    expect(sourceOf(items[1]!, BELL_MESSAGES.de)).toBe('Account · Sicherheit');
+  });
+});
+
+describe('the notifications several parts of a page share', () => {
+  it('asks once, gives every one the same list and number and hears of the count while someone is there', async () => {
+    const calls = mockHub(ok(LIST));
+    const store = new Notifications();
+    const heard: Change[][] = [[], []];
+    store.listen((change) => heard[0]!.push(change));
+    const stop = store.listen((change) => heard[1]!.push(change));
+    expect(store.view).toEqual({ kind: 'loading' });
+    const first = connect(store);
+    const second = connect(store);
+    expect(live.listeners.size).toBe(1);
+    await settle();
+    expect(calls).toEqual([`GET /api/v1/notifications?limit=${PAGE}`]);
+    expect(shown(store)).toBe('N3* N2* N1');
+    expect(store.unread).toBe(2);
+    expect(heard[0]).toEqual([{ list: true, count: true, fresh: [] }]);
+    expect(heard[1]).toEqual(heard[0]);
+    stop();
+    store.markRead('N3');
+    expect(heard.map((changes) => changes.length)).toEqual([2, 1]);
+    first();
+    expect(live.listeners.size).toBe(1);
+    second();
+    expect(live.listeners.size).toBe(0);
+  });
+
+  it('fetches as many as the one who shows the most needs, also when that one comes later', async () => {
+    const all = [sent('N3', 5), sent('N2', 180), sent('N1', 60 * 30)];
+    const calls = mockHub(ok(listOf(all.slice(0, 2), true)), ok(listOf(all)), ok(listOf(all.slice(0, 2), true)));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    expect(shown(store)).toBe('N3* N2*');
+    const page = connect(store, { rows: ALL });
+    await settle();
+    expect(shown(store)).toBe('N3* N2* N1*');
+    expect(calls).toEqual(['GET /api/v1/notifications?limit=30', 'GET /api/v1/notifications?limit=200']);
+    // Nothing arrived: the older one was only not asked for before.
+    page();
+    await store.refresh();
+    expect(calls.at(-1)).toBe('GET /api/v1/notifications?limit=30');
+  });
+
+  it('does not ask again when one who needs more comes and the list is whole, or during the first fetch', async () => {
+    const whole = mockHub(ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    connect(store, { rows: ALL });
+    await settle();
+    expect(whole).toHaveLength(1);
+
+    const calls = mockHub(ok(LIST), ok(LIST));
+    const other = new Notifications();
+    connect(other, { rows: ALL });
+    connect(other);
+    await settle();
+    expect(calls).toEqual(['GET /api/v1/notifications?limit=200']);
+  });
+
+  it('asks again after a fetch under way that was for fewer', async () => {
+    const { response, answer } = pending();
+    const calls = mockHub(response, ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    connect(store, { rows: ALL });
+    answer(ok(listOf([sent('N3', 5)], true)));
+    await settle();
+    expect(calls).toEqual(['GET /api/v1/notifications?limit=30', 'GET /api/v1/notifications?limit=200']);
+    expect(shown(store)).toBe('N3* N2* N1');
+  });
+
+  it('shows the list there was to one who comes after a time without anyone, and fetches it again', async () => {
+    const calls = mockHub(ok(LIST), ok(listOf([sent('N4', 0), ...LIST.notifications])), ok(LIST));
+    const store = new Notifications();
+    const changes: Change[] = [];
+    store.listen((change) => changes.push(change));
+    // Left again before the hub has answered: what happens after that answer goes unheard.
+    connect(store)();
+    await settle();
+    expect(shown(store)).toBe('N3* N2* N1');
+    const stop = connect(store);
+    expect(shown(store)).toBe('N3* N2* N1');
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(shown(store)).toBe('N4* N3* N2* N1');
+    expect(changes.at(-1)?.fresh?.map((n) => n.id)).toEqual(['N4']);
+    stop();
+    connect(store);
+    await settle();
+    expect(calls).toHaveLength(3);
+  });
+});
+
+describe('the live count', () => {
+  it('fetches at once when it grows or someone shows the list, else it only marks it as out of date', async () => {
+    const calls = mockHub(ok(LIST), ok(LIST), ok(LIST), ok(LIST));
+    const store = new Notifications();
+    let open = false;
+    connect(store, { shown: () => open });
+    await settle();
+    count(1);
+    await settle();
+    expect(store.unread).toBe(1);
+    expect(calls).toHaveLength(1);
+    // Opened: now someone looks at it.
+    store.freshen();
+    await settle();
+    expect(calls).toHaveLength(2);
+    open = true;
+    count(0);
+    await settle();
+    expect(calls).toHaveLength(3);
+    open = false;
+    count(3);
+    await settle();
+    expect(calls).toHaveLength(4);
+  });
+
+  it('marks every row as read with a count of none', async () => {
+    mockHub(ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    count(0);
+    expect(shown(store)).toBe('N3 N2 N1');
+  });
+
+  it('tells what arrived: unread, not seen yet, and no older than the newest there was', async () => {
+    const rows = LIST.notifications;
+    mockHub(
+      ok(LIST),
+      ok(listOf([sent('N5', 1), sent('N4', 2, true), ...rows])),
+      ok(listOf([sent('N5', 1), sent('N4', 2, true), ...rows, sent('N0', 60 * 40)])),
+    );
+    const store = new Notifications();
+    const changes: Change[] = [];
+    store.listen((change) => changes.push(change));
+    connect(store);
+    await settle();
+    expect(changes.at(-1)?.fresh).toEqual([]);
+    count(3);
+    await settle();
+    expect(changes.at(-1)?.fresh?.map((n) => n.id)).toEqual(['N5']);
+    // An older one moves up as others are removed elsewhere: nothing new.
+    count(4);
+    await settle();
+    expect(changes.at(-1)?.fresh).toEqual([]);
+  });
+});
+
+describe('a fetch that fails', () => {
+  it('says why: the hub’s error, or no answer; and tries again', async () => {
+    const error = { error: 'unavailable', message: 'down' };
+    const calls = mockHub(new Response(JSON.stringify(error), { status: 503 }), undefined, ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    expect(store.view).toEqual({ kind: 'failed', status: 503, body: error });
+    expect(store.failure).toEqual(store.view);
+    await store.retry();
+    expect(store.view).toEqual({ kind: 'failed', status: null, body: {} });
+    const again = store.retry();
+    expect(store.view).toEqual({ kind: 'loading' });
+    await again;
+    expect(calls).toHaveLength(3);
+    expect(shown(store)).toBe('N3* N2* N1');
+    expect(store.failure).toBeNull();
+  });
+
+  it('is an error too when the answer is no list', async () => {
+    mockHub(new Response('<html>', { status: 200 }));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    expect(store.view).toEqual({ kind: 'failed', status: 200, body: {} });
+  });
+
+  it('keeps the list there is and says so', async () => {
+    mockHub(ok(LIST), undefined, ok(LIST));
+    const store = new Notifications();
+    const changes: Change[] = [];
+    store.listen((change) => changes.push(change));
+    connect(store);
+    await settle();
+    await store.refresh();
+    expect(shown(store)).toBe('N3* N2* N1');
+    expect(store.failure).toMatchObject({ status: null });
+    expect(changes.at(-1)).toEqual({});
+    await store.refresh();
+    expect(store.failure).toBeNull();
+  });
+
+  it('is none when the session is over: signed out, nothing unread', async () => {
+    mockHub(ok(LIST), new Response(null, { status: 401 }));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    await store.refresh();
+    expect(store.view).toEqual({ kind: 'signed-out' });
+    expect(store.failure).toBeNull();
+    expect(store.unread).toBe(0);
+  });
+});
+
+describe('reset', () => {
+  it('forgets everything and fetches anew for who is there', async () => {
+    const calls = mockHub(ok(LIST), ok(listOf([sent('M1', 1)])));
+    const store = new Notifications();
+    const changes: Change[] = [];
+    store.listen((change) => changes.push(change));
+    connect(store);
+    await settle();
+    store.reset();
+    expect(store.view).toEqual({ kind: 'loading' });
+    expect(store.unread).toBe(0);
+    expect(changes.at(-1)).toEqual({ list: true, count: true });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(shown(store)).toBe('M1*');
+    // Another account's: nothing that has just arrived.
+    expect(changes.at(-1)?.fresh).toEqual([]);
+  });
+
+  it('asks for nothing when nobody is there any more', async () => {
+    const calls = mockHub(ok(LIST));
+    const store = new Notifications();
+    const stop = connect(store);
+    await settle();
+    store.reset();
+    stop();
+    await settle();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('drops the answers to what was asked before it', async () => {
+    const [list, read, removed] = [pending(), pending(), pending()];
+    const calls = mockHub(ok(LIST), read.response, removed.response, list.response, ok(listOf([sent('M1', 1)])));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    store.markRead('N3');
+    void store.remove('N2');
+    void store.refresh();
+    store.reset();
+    await settle();
+    expect(shown(store)).toBe('M1*');
+    list.answer(ok(LIST));
+    read.answer(ok({ unread: 7 }));
+    removed.answer(new Response(null, { status: 500 }));
+    await settle();
+    expect(calls).toEqual([
+      'GET /api/v1/notifications?limit=30',
+      `POST ${READ_URL}`,
+      'DELETE /api/v1/notifications/N2',
+      'GET /api/v1/notifications?limit=30',
+      'GET /api/v1/notifications?limit=30',
+    ]);
+    expect(shown(store)).toBe('M1*');
+    expect(store.unread).toBe(1);
+  });
+});

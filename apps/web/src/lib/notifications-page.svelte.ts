@@ -7,7 +7,7 @@
  * pause) in `prefs`.
  */
 import { api, failText, formatTime, isApiError, loadFailText, ui } from '@roedy/ui';
-import { parseList, type BellItem } from '../frame/bell.ts';
+import { parseList, type NotificationItem } from '../frame/notifications.ts';
 import { CHANNELS, type NotificationSource, type NotificationTopic } from '#lib/notification-settings.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -126,7 +126,7 @@ export class TestEmail {
 
 /** The newest notices at the bell (`GET notifications`), again whenever the bell's count changes. */
 export class RecentNotices {
-  items = $state<BellItem[]>([]);
+  items = $state<NotificationItem[]>([]);
   unread = $state(0);
   loaded = $state(false);
   /** The list could not be read (and none was read before). */

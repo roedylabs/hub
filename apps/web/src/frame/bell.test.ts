@@ -15,7 +15,8 @@ vi.mock('./live.ts', () => ({
   },
 }));
 
-const { LIST_URL, READ_URL, RoedyNotificationBell, TAG, parseList, when } = await import('./bell.ts');
+const { RoedyNotificationBell, TAG } = await import('./bell.ts');
+const { LIST_URL, READ_URL, notifications } = await import('./notifications.ts');
 const { RoedyNotificationBell: FromFrame } = await import('./frame.ts');
 
 const NOW = Date.parse('2026-11-28T15:00:00Z');
@@ -124,37 +125,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   live.listeners.clear();
-});
-
-describe('parseList', () => {
-  it('reads the list and leaves out what does not fit', () => {
-    const list = parseList({
-      ...LIST,
-      notifications: [
-        ...LIST.notifications,
-        { id: 'bad', title: 'No time' },
-        { id: 'N0', title: 'Foreign link', created_at: minutesAgo(1), link: '//evil.example/x', app: { slug: 1 } },
-      ],
-    });
-    expect(list?.items.map((n) => n.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
-    expect(list?.items[3]).toMatchObject({ link: null, app: null, read: false, body: null });
-    expect(list?.unread).toBe(2);
-    expect(parseList({})).toBeNull();
-  });
-});
-
-describe('when', () => {
-  const t = BELL_MESSAGES.en;
-  it('says how long ago', () => {
-    expect(when(NOW - 10_000, NOW, t, 'en')).toBe('Just now');
-    expect(when(NOW - 5 * 60_000, NOW, t, 'en')).toBe('5 min');
-    expect(when(NOW - 3 * 3_600_000, NOW, t, 'en')).toBe('3 h');
-    expect(when(NOW - 3 * 3_600_000, NOW, BELL_MESSAGES.de, 'de')).toBe('3 Std.');
-    expect(when(NOW - 24 * 3_600_000, NOW, t, 'en')).toBe('Yesterday');
-    expect(when(NOW - 3 * 86_400_000, NOW, t, 'en')).toBe('Wed');
-    expect(when(NOW - 3 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('Mi.');
-    expect(when(NOW - 20 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('8. Nov.');
-  });
+  notifications.reset();
 });
 
 describe('<roedy-notification-bell>', () => {
