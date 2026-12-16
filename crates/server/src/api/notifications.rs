@@ -325,8 +325,8 @@ fn topic_json(
     })
 }
 
-/// The settings page: per source (the hub first, then the user's apps with
-/// topics) the topics with the user's channels.
+/// Account › Notifications: per source (the hub first, then the user's apps
+/// with topics) the topics with the user's channels.
 fn settings_json(conn: &Connection, user: &AuthUser) -> anyhow::Result<Value> {
     let user_id = user.id.as_str();
     let lang = settings::lang_of(conn, user_id)?;

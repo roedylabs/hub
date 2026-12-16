@@ -18,7 +18,7 @@ pub struct NewPasskey<'a> {
     pub name: &'a str,
 }
 
-/// A passkey for the list under Settings › Security.
+/// A passkey for the list under Account › Security.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passkey {
     pub id: String,

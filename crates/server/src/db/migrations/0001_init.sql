@@ -52,7 +52,7 @@ CREATE TABLE users (
     sign_in_lang        TEXT CHECK (sign_in_lang IN ('de', 'en'))
 ) STRICT;
 
--- The avatar per user (Settings › Profile): a colour from the palette for
+-- The avatar per user (Account › Profile): a colour from the palette for
 -- the initials (none: apricot, the hub's colour) and a photo, cut to a
 -- square and made small in the browser. `updated_at` versions the photo's
 -- address.

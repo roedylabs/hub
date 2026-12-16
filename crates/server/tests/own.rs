@@ -1,6 +1,6 @@
-//! What Settings › Account adds for the own account: the own log, the
-//! avatar, codes checked against the chosen authenticator app, and the
-//! administrators' notification topics.
+//! What the pages under Account do for the own account: the log (Log), the
+//! avatar (Profile), codes checked against the chosen authenticator app
+//! (Security), and the administrators' notification topics (Notifications).
 
 mod common;
 

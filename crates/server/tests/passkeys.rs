@@ -1,4 +1,4 @@
-//! Passkeys via the API: adding one under Settings › Security after password
+//! Passkeys via the API: adding one under Account › Security after password
 //! (and code), signing in with it without password or code, its challenges
 //! valid only once and only for their purpose, and removing it.
 

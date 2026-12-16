@@ -347,7 +347,7 @@ impl Clock {
     }
 }
 
-/// The starts of the quiet hours to choose from (Settings › Notifications).
+/// The starts of the quiet hours to choose from (Account › Notifications).
 pub const QUIET_FROM: [&str; 4] = ["20:00", "21:00", "22:00", "23:00"];
 /// Their ends.
 pub const QUIET_TO: [&str; 4] = ["06:00", "07:00", "08:00", "09:00"];
@@ -444,7 +444,7 @@ pub struct Settings {
     pub shortcuts: bool,
     /// Developer mode: the apps' developer tools.
     pub developer: bool,
-    // Notifications (Settings › Notifications)
+    // Notifications (Account › Notifications)
     /// How notifications by email arrive.
     pub email_digest: Digest,
     /// Quiet hours on: no email and no push (but security) from

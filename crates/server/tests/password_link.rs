@@ -239,7 +239,7 @@ async fn only_an_administrator_gets_one_and_only_for_another_active_account() {
         .await;
     assert_eq!(foreign.error(), "csrf");
 
-    // The own account: the password is changed under Settings › Security.
+    // The own account: the password is changed under Account › Security.
     let own = t.link_for(&t.admin_id).await;
     assert_eq!(
         (own.status, own.error().as_str()),

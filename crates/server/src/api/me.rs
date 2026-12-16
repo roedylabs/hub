@@ -1,7 +1,7 @@
-//! Own account: `GET auth/me`, `PATCH auth/me` (Settings › Profile, with the
+//! Own account: `GET auth/me`, `PATCH auth/me` (Account › Profile, with the
 //! email change of `api::email`), `DELETE auth/me` (delete account) and
 //! `PUT auth/password`, plus the check of password and code in an existing
-//! session ([`Reauth`]), which Settings › Security also uses for
+//! session ([`Reauth`]), which Account › Security also uses for
 //! authenticator apps and recovery codes (`api::mfa`), as does the email
 //! address change.
 //!
@@ -456,7 +456,7 @@ struct ProfileBody {
     code_app: Option<String>,
 }
 
-/// Settings › Profile: the display name applies immediately, a new email
+/// Account › Profile: the display name applies immediately, a new email
 /// address only after confirmation – in two steps (save the name, then
 /// confirm the address change):
 ///
@@ -624,7 +624,7 @@ struct PasswordBody {
     code_app: Option<String>,
 }
 
-/// "Change password" (Settings › Security): current password, a code with an
+/// "Change password" (Account › Security): current password, a code with an
 /// authenticator app, new password per the policy. All other sessions end –
 /// an attacker's too; the own one stays. The response states their number
 /// (`sessions_ended`): only if there were others does the page report that
