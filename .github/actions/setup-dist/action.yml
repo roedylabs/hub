@@ -37,6 +37,6 @@ runs:
         echo "$RUNNER_TEMP/zig" >>"$GITHUB_PATH"
         "$RUNNER_TEMP/zig/zig" version
     - name: Install cargo-zigbuild and cargo-auditable
-      uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
       with:
         tool: cargo-zigbuild@0.24.0,cargo-auditable@0.7.7
