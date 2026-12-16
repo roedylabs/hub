@@ -5,10 +5,13 @@
  *
  * The apps are what the user sees of them: an app with entries is its
  * entries, each like an app of its own (`shownEntries`). Where it looks
- * (`scope`): everywhere or in one app. Everywhere it finds the user's apps by
- * name and the hub's own pages (settings; administration for administrators)
- * by name and description – at once, in the browser – and asks every app
- * with `search` (`GET search/<slug>`, an entry with `&entry=<id>`) in
+ * (`scope`): everywhere, in one entry of the hub – Hub, Account and, for
+ * administrators, Admin, as in the apps menu – or in one app. The hub's own
+ * hits are found at once, in the browser: under "Apps" (Hub) its entries,
+ * then the user's apps, by name; under Account and Admin their pages, by name
+ * and by what is on them ({@link PAGE_WORDS}); three of each and "n more", in
+ * the entry chosen as the scope all of them. Every app with `search` is
+ * asked (`GET search/<slug>`, an entry with `&entry=<id>`) in
  * parallel, shortly after the last keystroke ({@link DEBOUNCE_MS}); each
  * app's group shows as soon as it answers, three hits and "n more in the
  * app". An app that does not answer (503 or no connection) is named below the
@@ -16,18 +19,26 @@
  * cancels the requests of the one before. The field takes at most
  * {@link MAX_QUERY_CHARS} characters ({@link limitQuery}), so the apps are
  * asked with exactly what the user sees. When
- * the user's apps change (`appsChanged`), a scope whose app is gone falls
+ * the user's apps or role change (`accessChanged`), a scope that is gone falls
  * back to everywhere and the current text asks the apps it did not ask yet.
  *
  * Without text the popover shows the recent searches ({@link RECENT_MAX}, in
  * this browser per account, `localStorage`) or a hint. The arrow keys move
  * over the rows (recent searches, otherwise the hits in order), Enter opens
  * the marked one or the first hit, Escape empties the field, then closes.
+ * Every other page starts with an empty search, everywhere ({@link
+ * HubSearch.reset}).
  */
-import { api, ApiError, type IconName } from '@roedy/ui';
+import type { Attachment } from 'svelte/attachments';
+import { api, ApiError, type HubEntryKey, type IconName } from '@roedy/ui';
 import { shownEntries, type HomeApp, type ShownEntry } from '#lib/apps.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { panelGroups, type PanelRoute } from '#lib/settings-nav.ts';
+import { panelGroups, sectionName, type PanelRoute } from '#lib/settings-nav.ts';
+
+/** The scope "Everywhere". */
+export const EVERYWHERE = '*';
+/** The scope of an entry of the hub, named like its logo: `hub` is the home page's. */
+export type HubScope = 'hub' | 'account' | 'admin';
 
 /** Wait after the last keystroke before the apps are asked. */
 export const DEBOUNCE_MS = 150;
@@ -91,7 +102,7 @@ export function fitQuery(
 
 /** Recent searches kept. */
 export const RECENT_MAX = 5;
-/** Hits shown per group. */
+/** Hits shown per group; in the entry of the hub that is chosen as the scope, all. */
 export const PER_GROUP = 3;
 export const RECENT_KEY = 'roedy.hub.recent-searches';
 
@@ -162,8 +173,11 @@ export function forgetRecent(): void {
 
 export class HubSearch {
   q = $state('');
-  /** `all` or an app's (entry's) `key`. */
-  scope = $state('all');
+  /**
+   * {@link EVERYWHERE}, a {@link HubScope} or an app's (entry's) `key`. No app's key is one of the hub's: "*" is no
+   * slug, the names of its entries are reserved ones (docs/app-contract.md › Reserved paths).
+   */
+  scope = $state<string>(EVERYWHERE);
   /** Desktop: the popover under the field is open. */
   open = $state(false);
   /** Mobile: the search screen is open. */
@@ -176,19 +190,26 @@ export class HubSearch {
 
   #apps: () => HomeApp[];
   #user: () => string | null;
+  #isAdmin: () => boolean;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #abort: AbortController | null = null;
   /** The text and the apps the last `#schedule` asked (`#asking`), so that an unchanged list asks nobody again. */
   #asked = '';
 
-  constructor(apps: () => HomeApp[], user: () => string | null) {
+  constructor(apps: () => HomeApp[], user: () => string | null, isAdmin: () => boolean) {
     this.#apps = apps;
     this.#user = user;
+    this.#isAdmin = isAdmin;
   }
 
-  /** The apps (entries) asked in the current scope. */
+  /** Whether the search looks in `scope`: there or everywhere. */
+  looksIn(scope: string): boolean {
+    return this.scope === EVERYWHERE || this.scope === scope;
+  }
+
+  /** The apps (entries) asked in the current scope; an entry of the hub asks none. */
   searchable(): ShownEntry[] {
-    return shownEntries(this.#apps()).filter((e) => e.search && (this.scope === 'all' || this.scope === e.key));
+    return shownEntries(this.#apps()).filter((e) => e.search && this.looksIn(e.key));
   }
 
   loadRecent(): void {
@@ -218,6 +239,14 @@ export class HubSearch {
   close(): void {
     this.open = false;
     this.idx = -1;
+  }
+
+  /** Another page or account: closed and empty, everywhere. */
+  reset(): void {
+    this.open = false;
+    this.screen = false;
+    this.scope = EVERYWHERE;
+    this.clear();
   }
 
   /** Mobile: leaves the search screen, empty. */
@@ -250,13 +279,27 @@ export class HubSearch {
     if (user) writeRecent(user, this.recent);
   }
 
-  /** The user's apps changed: drops a scope whose app is gone, asks the apps the current text did not ask yet. */
-  appsChanged(): void {
-    if (this.scope !== 'all' && !shownEntries(this.#apps()).some((e) => e.search && e.key === this.scope)) {
-      this.scope = 'all';
+  /** The user's apps or role changed: drops a scope that is gone, asks the apps the current text did not ask yet. */
+  accessChanged(): void {
+    if (!this.#offered()) {
+      this.scope = EVERYWHERE;
       this.idx = -1;
     }
     if (this.#asking().key !== this.#asked) this.#schedule();
+  }
+
+  /** The chosen scope is still there: Admin for an administrator, an app the user can open and search. */
+  #offered(): boolean {
+    switch (this.scope) {
+      case EVERYWHERE:
+      case 'hub':
+      case 'account':
+        return true;
+      case 'admin':
+        return this.#isAdmin();
+      default:
+        return this.searchable().length > 0;
+    }
   }
 
   dispose(): void {
@@ -314,7 +357,8 @@ export class HubSearch {
 export interface SearchRow {
   /** Position among the rows (`idx`). */
   n: number;
-  kind: 'recent' | 'app' | 'page' | 'hit';
+  /** `entry`: of the hub; `page`: of Account or Administration; `hit`: of an app. */
+  kind: 'recent' | 'entry' | 'app' | 'page' | 'hit';
   /** The title around the match: `pre`, the match itself, `post`; a recent search is `pre` only. */
   pre: string;
   hit: string;
@@ -322,10 +366,12 @@ export interface SearchRow {
   meta: string;
   /** Recent search: the text. */
   text: string;
-  /** Where the row leads: an app's address (`external`), a hub page (`route`). */
+  /** Where the row leads: an address of an app or of the hub. */
   href: string;
-  route: PanelRoute | null;
-  /** An app's icon (address); the symbol or initials of a hit. */
+  /** The entry that is open: it only closes the search. */
+  here: boolean;
+  /** An entry's logo; an app's icon (address); the symbol or initials of a hit. */
+  logo: HubScope | null;
   appIcon: string | null;
   icon: IconName | null;
   initials: string | null;
@@ -341,10 +387,11 @@ export interface SearchGroup {
 }
 
 export interface SearchScope {
-  /** `all` or an app's (entry's) `key`. */
+  /** {@link EVERYWHERE}, a {@link HubScope} or an app's (entry's) `key`. */
   key: string;
   label: string;
-  /** An app's (entry's) icon (address); `null` for "Everywhere". */
+  /** The logo of an entry of the hub, or an app's (entry's) icon (address); neither for "Everywhere". */
+  logo: HubScope | null;
   icon: string | null;
   on: boolean;
 }
@@ -368,11 +415,84 @@ export interface SearchView {
   active: number;
 }
 
+/** The hub's addresses as the layout opens them, its entries' the same as in the apps menu. */
+export interface HubLinks {
+  /** The entry that is open; `null` where none of them is ("Access denied"). */
+  current: HubEntryKey | null;
+  homeHref: string;
+  accountHref: string;
+  /** `null` without administrator rights, which leaves Admin and its pages out. */
+  adminHref: string | null;
+  pageHref: (route: PanelRoute) => string;
+}
+
 export interface SearchContext {
   apps: HomeApp[];
-  isAdmin: boolean;
+  hub: HubLinks;
   /** The hub's language, for the list of late apps. */
   lang: string;
+}
+
+/** What is on a page, in a few words: under its name in the hits, and what the search finds it by. */
+const PAGE_WORDS: Readonly<Record<PanelRoute, () => string>> = {
+  '/hub/account/profile': m.search_page_profile,
+  '/hub/account/security': m.search_page_security,
+  '/hub/account/notifications': m.search_page_notifications,
+  '/hub/account/log': m.search_page_log,
+  '/hub/account/appearance': m.search_page_appearance,
+  '/hub/account/language': m.search_page_language,
+  '/hub/account/general': m.search_page_general,
+  '/hub/admin/users': m.search_page_users,
+  '/hub/admin/apps': m.search_page_apps,
+  '/hub/admin/security': m.search_page_admin_security,
+  '/hub/admin/email': m.search_page_email,
+  '/hub/admin/maintenance': m.search_page_maintenance,
+  '/hub/admin/updates': m.search_page_updates,
+  '/hub/admin/banner': m.search_page_banner,
+  '/hub/admin/audit-log': m.search_page_audit,
+};
+
+/** An entry of the hub: its short name (the same in every language), what it is and where it leads. */
+interface HubEntry {
+  key: HubScope;
+  name: string;
+  /** Words it is found by too, from their start: the area's own name ("Administration"), "Settings" for Account. */
+  words: string[];
+  desc: string;
+  href: string;
+  here: boolean;
+}
+
+/** The hub's entries in the order of the apps menu. */
+function hubEntries({ current, homeHref, accountHref, adminHref }: HubLinks): HubEntry[] {
+  const entries: HubEntry[] = [
+    {
+      key: 'hub',
+      name: m.switcher_hub(),
+      words: [],
+      desc: m.search_hub_desc(),
+      href: homeHref,
+      here: current === 'home',
+    },
+    {
+      key: 'account',
+      name: m.switcher_account(),
+      words: [sectionName('account'), m.search_account_word()],
+      desc: m.search_account_desc(),
+      href: accountHref,
+      here: current === 'account',
+    },
+  ];
+  if (adminHref !== null)
+    entries.push({
+      key: 'admin',
+      name: m.switcher_admin(),
+      words: [sectionName('admin')],
+      desc: m.search_admin_desc(),
+      href: adminHref,
+      here: current === 'admin',
+    });
+  return entries;
 }
 
 /** `title` split around the first match of `q` (case-insensitive). */
@@ -393,11 +513,13 @@ function listOf(names: string[], lang: string): string {
 export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
   const q = s.q.trim();
   const lower = q.toLowerCase();
+  const found = (text: string) => text.toLowerCase().includes(lower);
   const idle = !q;
   const blank = {
     text: '',
     href: '',
-    route: null,
+    here: false,
+    logo: null,
     appIcon: null,
     icon: null,
     initials: null,
@@ -413,56 +535,62 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
     ? s.recent.map((text) => row({ ...blank, kind: 'recent', text, pre: text, hit: '', post: '' }))
     : [];
 
+  type Found = Omit<SearchRow, 'n' | 'selected'>;
   const groups: SearchGroup[] = [];
-  const push = (
-    key: string,
-    title: string,
-    rows: Omit<SearchRow, 'n' | 'selected'>[],
-    total: number,
-    more: (k: number) => string,
-  ) => {
-    if (!rows.length) return;
-    const shown = rows.slice(0, PER_GROUP);
-    const rest = Math.max(total, rows.length) - shown.length;
-    groups.push({ key, title, more: rest > 0 ? more(rest) : null, rows: shown.map(row) });
+  const push = (key: string, title: string, rows: Found[], rest: number, more: (k: number) => string) => {
+    if (rows.length) groups.push({ key, title, more: rest > 0 ? more(rest) : null, rows: rows.map(row) });
+  };
+  /** A group of the hub's own hits: all of them in the chosen scope, otherwise the first ones and "n more". */
+  const pushHub = (key: string, title: string, rows: Found[]) => {
+    const shown = s.scope === EVERYWHERE ? rows.slice(0, PER_GROUP) : rows;
+    push(key, title, shown, rows.length - shown.length, (k) => m.search_more_hub({ n: k }));
   };
 
   const shown = shownEntries(ctx.apps);
-  if (!idle && s.scope === 'all') {
-    const apps = shown.filter((a) => a.name.toLowerCase().includes(lower));
-    push(
-      'apps',
-      m.search_group_apps(),
-      apps.map((a) => ({
+  const entries = hubEntries(ctx.hub);
+  if (!idle && s.looksIn('hub')) {
+    const entryRow = (e: HubEntry): Found => ({
+      ...blank,
+      kind: 'entry',
+      ...marked(e.name, q),
+      meta: e.desc,
+      href: e.href,
+      here: e.here,
+      logo: e.key,
+    });
+    const appRow = (a: ShownEntry): Found => ({
+      ...blank,
+      kind: 'app',
+      ...marked(a.name, q),
+      meta: a.description,
+      href: a.url,
+      appIcon: a.icon,
+    });
+    // By name first: what an entry is found by otherwise must not come before an app ("Konto" before "Kontakte").
+    const byWord = (e: HubEntry) => !found(e.name) && e.words.some((w) => w.toLowerCase().startsWith(lower));
+    pushHub('apps', m.search_group_apps(), [
+      ...entries.filter((e) => found(e.name)).map(entryRow),
+      ...shown.filter((a) => found(a.name)).map(appRow),
+      ...entries.filter(byWord).map(entryRow),
+    ]);
+  }
+  for (const { key, name } of entries) {
+    if (idle || key === 'hub' || !s.looksIn(key)) continue;
+    const pages = panelGroups(key)
+      .flatMap((g) => g.pages)
+      .map((p) => ({ ...p, words: PAGE_WORDS[p.route]() }))
+      .filter((p) => found(p.label) || found(p.words));
+    pushHub(
+      key,
+      name,
+      pages.map((p) => ({
         ...blank,
-        kind: 'app',
-        ...marked(a.name, q),
-        meta: a.description,
-        href: a.url,
-        appIcon: a.icon,
+        kind: 'page',
+        ...marked(p.label, q),
+        meta: p.words,
+        href: ctx.hub.pageHref(p.route),
+        icon: p.icon,
       })),
-      apps.length,
-      (k) => m.search_more_hub({ n: k }),
-    );
-    const pages = (['account', 'admin'] as const)
-      .filter((section) => section === 'account' || ctx.isAdmin)
-      .flatMap((section) =>
-        panelGroups(section).flatMap((g) =>
-          g.pages.map((p) => ({
-            title: `${section === 'admin' ? m.search_prefix_admin() : m.search_prefix_account()} › ${p.label}`,
-            desc: p.desc,
-            route: p.route,
-            icon: p.icon,
-          })),
-        ),
-      )
-      .filter((p) => p.title.toLowerCase().includes(lower) || p.desc.toLowerCase().includes(lower));
-    push(
-      'pages',
-      m.search_group_pages(),
-      pages.map((p) => ({ ...blank, kind: 'page', ...marked(p.title, q), meta: p.desc, route: p.route, icon: p.icon })),
-      pages.length,
-      (k) => m.search_more_hub({ n: k }),
     );
   }
   const late: string[] = [];
@@ -470,10 +598,11 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
     const result = s.results[app.key];
     if (result?.state === 'late') late.push(app.name);
     if (result?.state !== 'done') continue;
+    const hits = result.hits.slice(0, PER_GROUP);
     push(
       app.key,
       app.name,
-      result.hits.map((h) => ({
+      hits.map((h) => ({
         ...blank,
         kind: 'hit',
         ...marked(h.title, q),
@@ -482,7 +611,7 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
         icon: h.initials ? null : (HIT_ICONS[h.icon ?? ''] ?? 'ti-file'),
         initials: h.initials,
       })),
-      result.total,
+      Math.max(result.total, result.hits.length) - hits.length,
       (k) => m.search_more({ n: k }),
     );
   }
@@ -490,9 +619,11 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
   const pending = !idle && s.searchable().some((a) => s.results[a.key]?.state === 'pending');
   const rows = idle ? recent : groups.flatMap((g) => g.rows);
   const scopes: SearchScope[] = [
-    { key: 'all', label: m.search_all(), icon: null, on: s.scope === 'all' },
-    ...shown.filter((a) => a.search).map((a) => ({ key: a.key, label: a.name, icon: a.icon, on: s.scope === a.key })),
-  ];
+    { key: EVERYWHERE, label: m.search_all(), logo: null, icon: null },
+    ...entries.map((e) => ({ key: e.key, label: e.name, logo: e.key, icon: null })),
+    ...shown.filter((a) => a.search).map((a) => ({ key: a.key, label: a.name, logo: null, icon: a.icon })),
+  ].map((x) => ({ ...x, on: s.scope === x.key }));
+  const scoped = s.scope !== EVERYWHERE;
   const scopeName = scopes.find((x) => x.on)?.label ?? m.search_all();
   return {
     idle,
@@ -501,23 +632,78 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
     rows,
     none: !idle && !pending && !groups.length,
     noneTitle: m.search_none_title({ q }),
-    noneText: s.scope === 'all' ? m.search_none_text_all() : m.search_none_text(),
+    noneText: scoped ? m.search_none_text() : m.search_none_text_all(),
     late: late.length
       ? late.length === 1
         ? m.search_late_one({ app: late[0] ?? '' })
         : m.search_late_many({ apps: listOf(late, ctx.lang) })
       : null,
     scopes,
-    scoped: s.scope !== 'all',
+    scoped,
     scopeLabel: m.search_scope_in({ scope: scopeName }),
     active: s.idx >= 0 && s.idx < rows.length ? s.idx : -1,
+  };
+}
+
+/** What a click on a row needs from the field or the screen around it. */
+export interface RowActions {
+  /** The focus into the search field. */
+  focus: () => void;
+  /** Closes the popover (desktop) or the search screen (phone). */
+  close: () => void;
+  /** Opens an address of the hub in place. */
+  go: (href: string) => void;
+}
+
+/**
+ * A click on a row. A recent search goes into the field. A hit is remembered; an app's address is the browser's to
+ * open. An entry or a page of the hub opens in place on a plain click, the search empty again – with a modifier key
+ * the browser follows the link –, and the entry that is open only closes the search, as in the apps menu.
+ */
+export function openRow(row: SearchRow, event: MouseEvent, s: HubSearch, on: RowActions): void {
+  if (row.kind === 'recent') {
+    event.preventDefault();
+    s.setQuery(row.text);
+    on.focus();
+    return;
+  }
+  s.remember();
+  if (row.kind !== 'entry' && row.kind !== 'page') return;
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (row.here) return on.close();
+  // Here too, not only with the new address: the hit may be the page that is open.
+  s.reset();
+  on.go(row.href);
+}
+
+/**
+ * Escape on the buttons and the scopes around the search `field` (its own keys: {@link searchKey}) closes the open
+ * search; while it is closed the key is the page's.
+ */
+export function escapeAround(
+  s: HubSearch,
+  field: () => HTMLElement | undefined,
+  close: () => void,
+): Attachment<HTMLElement> {
+  return (node) => {
+    function onkeydown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.target === field() || !(s.open || s.screen)) return;
+      event.preventDefault();
+      // The layout must not close anything else with the same press.
+      event.stopPropagation();
+      close();
+    }
+    node.addEventListener('keydown', onkeydown);
+    return () => node.removeEventListener('keydown', onkeydown);
   };
 }
 
 /**
  * Keys in the search field: ↑/↓ mark a row (round), Enter opens the marked
  * one or the first hit, Escape empties the field first, then closes (on the
- * phone it leaves the search screen), Tab closes the desktop popover.
+ * phone it leaves the search screen). Tab goes on to the field's buttons and
+ * the scopes; the desktop popover closes once the focus leaves the search.
  */
 export function searchKey(event: KeyboardEvent, s: HubSearch, v: SearchView, idBase: string, mobile: boolean): void {
   if (event.key === 'Escape') {
@@ -530,7 +716,6 @@ export function searchKey(event: KeyboardEvent, s: HubSearch, v: SearchView, idB
     (event.target as HTMLElement | null)?.blur();
     return;
   }
-  if (event.key === 'Tab' && !mobile) return s.close();
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     if (!v.rows.length) return;
     event.preventDefault();

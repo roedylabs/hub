@@ -62,7 +62,7 @@ export function forgetAccount(): void {
   prefs.reset();
   push.reset();
   myApps.reset();
-  hubSearch.clear();
+  hubSearch.reset();
   forgetRecent();
   session.forget();
   // Other tabs of the same account ask the server and discard their state as well.

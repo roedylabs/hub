@@ -1,15 +1,17 @@
 <!--
   The body of the search across apps, the same in the desktop popover and on
   the phone's search screen (`mobile`): where it looks (scopes as radio
-  chips, an app's chip with its icon), then the listbox – without text the
-  recent searches or a hint, with text the groups (the hub's apps and pages,
-  then each app's hits), "No results" or nothing while the apps still answer –
-  and the apps that did not answer; on the desktop the key hints at the foot.
-  Rows are options of the field's combobox (`aria-activedescendant`); their
-  ids are `<idBase>-<n>`.
+  chips, with the logo of the hub's entry or the app's icon), then the listbox
+  – without text the recent searches or a hint, with text the groups (the
+  hub's entries and the apps, the pages of Account and Admin, then each app's
+  hits), "No results" or nothing while the apps still answer – and the apps
+  that did not answer; on the desktop the key hints at the foot.
+  Rows are options of the field's combobox (`aria-activedescendant`) and no
+  tab stops; their ids are `<idBase>-<n>`. The scopes are one tab stop: the
+  arrow keys move between them, Space or Enter chooses.
 -->
 <script lang="ts">
-  import { Icon } from '@roedy/ui';
+  import { AppIcon, Icon, radiogroup } from '@roedy/ui';
   import type { SearchRow, SearchView } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -36,27 +38,30 @@
 </script>
 
 {#snippet tile(r: SearchRow)}
-  <span class="ico {r.kind}" aria-hidden="true">
-    {#if r.appIcon}<img src={r.appIcon} alt="" width="34" height="34" />{:else if r.initials}<span>
-        {r.initials}
-      </span>{:else if r.icon}<Icon name={r.icon} />{/if}
+  <span class="ico" class:quiet={r.kind === 'page'} aria-hidden="true">
+    {#if r.logo}<AppIcon app={r.logo} fill />{:else if r.appIcon}<img
+        src={r.appIcon}
+        alt=""
+        width="34"
+        height="34"
+      />{:else if r.initials}<span>{r.initials}</span>{:else if r.icon}<Icon name={r.icon} />{/if}
   </span>
 {/snippet}
 
 <div class="body" class:mobile>
-  <div class="scopes" role="radiogroup" aria-label={m.search_scope_title()}>
+  <div class="scopes" role="radiogroup" aria-label={m.search_scope_title()} use:radiogroup={{ select: false }}>
     {#each v.scopes as sc (sc.key)}
       <button
         type="button"
         class="chip"
         class:on={sc.on}
-        class:has-ico={!!sc.icon}
+        class:has-ico={sc.logo || sc.icon}
         role="radio"
         aria-checked={sc.on}
         onclick={() => pickScope(sc.key)}
       >
-        {#if sc.icon}<span class="chip-ico" aria-hidden="true">
-            <img src={sc.icon} alt="" width="24" height="24" />
+        {#if sc.logo || sc.icon}<span class="chip-ico" aria-hidden="true">
+            {#if sc.logo}<AppIcon app={sc.logo} fill />{:else}<img src={sc.icon} alt="" width="24" height="24" />{/if}
           </span>{/if}<span>{sc.label}</span>
       </button>
     {/each}
@@ -66,13 +71,14 @@
   <div id={listId} role="listbox" aria-label={m.search_label()} class="list" hidden={!v.rows.length}>
     {#if v.idle}
       {#if v.recent.length}
-        <div role="group" aria-labelledby="{idBase}-recent" class="group">
+        <div role="group" aria-labelledby="{idBase}-recent" class="group recents">
           <span id="{idBase}-recent" role="presentation" class="label">{m.search_recent()}</span>
           {#each v.recent as r (r.text)}
             <div role="presentation" class="recent-row">
               <a
                 id="{idBase}-{r.n}"
                 role="option"
+                tabindex="-1"
                 aria-selected={r.selected}
                 class="opt recent"
                 class:sel={r.selected}
@@ -109,14 +115,16 @@
           <span>{g.title}</span>{#if g.more}<span class="more">{g.more}</span>{/if}
         </span>
         {#each g.rows as r (r.n)}
-          <!-- eslint-disable svelte/no-navigation-without-resolve -- an app's own address, or a hub page opened by `activate` -->
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- an app's own address, or one the layout resolved -->
           <a
             id="{idBase}-{r.n}"
             role="option"
+            tabindex="-1"
             aria-selected={r.selected}
+            aria-current={r.here ? 'page' : undefined}
             class="opt hit"
             class:sel={r.selected}
-            href={r.route ?? r.href}
+            href={r.href}
             onclick={(e) => activate(r, e)}
             onpointermove={() => hover(r)}
           >
@@ -200,7 +208,7 @@
 
   .mobile .chip {
     height: 40px;
-    padding: 0 15px;
+    padding: 0 15px 0 14px;
     font-size: 14px;
   }
 
@@ -216,6 +224,11 @@
 
   .chip:active {
     transform: scale(0.98);
+  }
+
+  .chip:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
   }
 
   .chip-ico {
@@ -234,6 +247,12 @@
   .chip-ico img {
     width: 100%;
     height: 100%;
+  }
+
+  /* An entry's logo fills the chip's and the row's tile, as in the apps menu without the plate's edge */
+  .chip-ico :global(.app-icon),
+  .ico :global(.app-icon) {
+    box-shadow: none;
   }
 
   .list,
@@ -268,6 +287,20 @@
   .mobile .label {
     padding: 12px 12px 6px;
     font-size: 13px;
+  }
+
+  /* The recent searches close under the scopes, without a group's space below */
+  .recents,
+  .mobile .recents {
+    padding-bottom: 0;
+  }
+
+  .recents .label {
+    padding-top: 8px;
+  }
+
+  .mobile .recents .label {
+    padding-top: 10px;
   }
 
   .more {
@@ -417,11 +450,8 @@
     font-size: 13px;
   }
 
-  .ico.app {
-    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
-  }
-
-  .ico.page {
+  /* A page's symbol */
+  .ico.quiet {
     color: var(--mfg);
   }
 

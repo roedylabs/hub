@@ -7,29 +7,46 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
   import { Icon } from '@roedy/ui';
   import SearchBody from './SearchBody.svelte';
-  import { fitQuery, searchKey, searchValues, type HubSearch, type SearchRow } from '#lib/search.svelte.ts';
+  import {
+    escapeAround,
+    fitQuery,
+    openRow,
+    searchKey,
+    searchValues,
+    type HubLinks,
+    type HubSearch,
+    type SearchRow,
+  } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  let { s }: { s: HubSearch } = $props();
+  let {
+    s,
+    hub,
+    go,
+  }: {
+    s: HubSearch;
+    hub: HubLinks;
+    /** Opens an address of the hub in place. */
+    go: (href: string) => void;
+  } = $props();
 
   const uid = $props.id();
   const listId = `${uid}-list`;
   const idBase = `${uid}-o`;
   let input: HTMLInputElement | undefined = $state();
 
-  const v = $derived(searchValues(s, { apps: myApps.apps, isAdmin: session.isAdmin, lang: prefs.lang }));
+  const v = $derived(searchValues(s, { apps: myApps.apps, hub, lang: prefs.lang }));
 
-  // A list that arrives (or changes) after the text was typed: the search follows it.
+  // Apps that arrive (or change) after the text was typed, or another role: the search follows.
   $effect(() => {
     void myApps.apps;
-    untrack(() => s.appsChanged());
+    void session.isAdmin;
+    untrack(() => s.accessChanged());
   });
 
   $effect(() => {
@@ -49,28 +66,15 @@
     }
   }
 
-  function activate(row: SearchRow, event: MouseEvent) {
-    if (row.kind === 'recent') {
-      event.preventDefault();
-      s.setQuery(row.text);
-      input?.focus();
-      return;
-    }
-    s.remember();
-    if (row.kind === 'page' && row.route) {
-      event.preventDefault();
-      const route = row.route;
-      s.closeScreen();
-      void goto(resolve(route));
-    }
-  }
+  const focus = () => input?.focus();
+  const close = () => s.closeScreen();
 </script>
 
 <!-- The screen is the page while it is open (in the layout's `main`), with its own heading. -->
-<div class="screen">
+<div class="screen" {@attach escapeAround(s, () => input, close)}>
   <h1 class="sr-only">{m.search_label()}</h1>
   <div class="bar">
-    <button type="button" class="back" aria-label={m.search_back()} onclick={() => s.closeScreen()}>
+    <button type="button" class="back" aria-label={m.search_back()} onclick={close}>
       <Icon name="ti-arrow-left" />
     </button>
     <div class="wrap">
@@ -99,7 +103,7 @@
           aria-label={m.search_clear()}
           onclick={() => {
             s.clear();
-            input?.focus();
+            focus();
           }}
         >
           <Icon name="ti-x" />
@@ -115,9 +119,9 @@
       {idBase}
       pickScope={(key: string) => {
         s.setScope(key);
-        input?.focus();
+        focus();
       }}
-      {activate}
+      activate={(row: SearchRow, event: MouseEvent) => openRow(row, event, s, { focus, close, go })}
       hover={() => {}}
       forget={(text: string) => s.forget(text)}
     />
@@ -205,6 +209,12 @@
     place-items: center;
     color: var(--mfg);
     font-size: 18px;
+  }
+
+  .back:focus-visible,
+  .clear:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
   }
 
   .scroll {

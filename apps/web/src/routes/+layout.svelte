@@ -121,6 +121,7 @@
   import { isReauth, loginHref, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { isHome, pageTitle, redirectFor } from '#lib/routes.ts';
+  import type { HubLinks } from '#lib/search.svelte.ts';
   import {
     FIRST_PAGE,
     SECTION_HOME,
@@ -557,6 +558,15 @@
     })),
   });
 
+  /** The hub's entries and pages as the search finds them. */
+  const hubLinks: HubLinks = $derived({
+    current: entry,
+    homeHref: HOME,
+    accountHref,
+    adminHref: session.isAdmin ? adminHref : null,
+    pageHref: (route) => resolve(route),
+  });
+
   /** The apps menu: its apps, fresh when it opens. */
   function toggleApps() {
     if (ui.menu !== 'apps') void myApps.load();
@@ -574,10 +584,7 @@
   // The search is the signed-in user's: closed and empty on every other page.
   $effect(() => {
     void path;
-    untrack(() => {
-      hubSearch.close();
-      if (hubSearch.screen) hubSearch.closeScreen();
-    });
+    untrack(() => hubSearch.reset());
   });
   $effect(() => () => hubSearch.dispose());
 
@@ -729,7 +736,7 @@
     omit={maintenanceCard ? 'maintenance' : undefined}
   ></roedy-notice-bar>{/snippet}
 
-{#snippet search()}<HubSearchField s={hubSearch} bind:input={searchInput} />{/snippet}
+{#snippet search()}<HubSearchField s={hubSearch} hub={hubLinks} {go} bind:input={searchInput} />{/snippet}
 
 {#snippet bell()}<roedy-notification-bell theme={ui.dark ? 'dark' : 'light'} lang={prefs.lang}
   ></roedy-notification-bell>{/snippet}
@@ -912,7 +919,11 @@
     {/if}
     <!-- The phone's search screen takes the page's place in the one `main`. -->
     <main class="home no-scrollbar" bind:this={scroller} {@attach !ui.isMobile && scrollbar}>
-      {#if ui.isMobile && hubSearch.screen}<HubSearchScreen s={hubSearch} />{:else}{@render children()}{/if}
+      {#if ui.isMobile && hubSearch.screen}<HubSearchScreen
+          s={hubSearch}
+          hub={hubLinks}
+          {go}
+        />{:else}{@render children()}{/if}
     </main>
     {#if ui.isMobile && !hubSearch.screen}
       <TabBar
