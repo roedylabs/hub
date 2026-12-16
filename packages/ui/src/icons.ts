@@ -44,6 +44,7 @@ import IconBug from '@tabler/icons-svelte-runes/icons/bug';
 import IconBuilding from '@tabler/icons-svelte-runes/icons/building';
 import IconCalendar from '@tabler/icons-svelte-runes/icons/calendar';
 import IconCalendarEvent from '@tabler/icons-svelte-runes/icons/calendar-event';
+import IconCalendarOff from '@tabler/icons-svelte-runes/icons/calendar-off';
 import IconCalendarPlus from '@tabler/icons-svelte-runes/icons/calendar-plus';
 import IconCalendarTime from '@tabler/icons-svelte-runes/icons/calendar-time';
 import IconCalendarWeek from '@tabler/icons-svelte-runes/icons/calendar-week';
@@ -308,6 +309,7 @@ export const icons = registry({
   'ti-building': IconBuilding,
   'ti-calendar': IconCalendar,
   'ti-calendar-event': IconCalendarEvent,
+  'ti-calendar-off': IconCalendarOff,
   'ti-calendar-plus': IconCalendarPlus,
   'ti-calendar-time': IconCalendarTime,
   'ti-calendar-week': IconCalendarWeek,

@@ -1,5 +1,5 @@
 // A radio option as a card of its own (the invitation's role): the whole card picks it, the chosen one lights up.
-// A value: muted, or a fact in the text's colour.
+// A value: muted, or a fact in the text's colour. A row without effect right now.
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { violations } from '../../testing/axe.ts';
@@ -17,6 +17,34 @@ const option = (checked: boolean, extra = {}) => {
   });
   return { view, onpick, row: view.container.querySelector('.row') };
 };
+
+describe('SettingsRow without effect (`off`)', () => {
+  it('is dimmed and announced as unavailable, named by its label', async () => {
+    const view = render(SettingsRow, { id: 'keep', label: 'Keep for', off: true, isMobile: false });
+    const row = view.getByRole('group', { name: 'Keep for' });
+    expect(row).toHaveClass('off');
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    expect(await violations(view)).toEqual([]);
+    await view.rerender({ off: false });
+    expect(view.queryByRole('group')).toBeNull();
+  });
+});
+
+describe('SettingsRow with its controls under the text (`stack`)', () => {
+  it('stacks on the phone only: buttons at their own width, `wide` across the row', () => {
+    for (const [stack, isMobile, classes] of [
+      [true, true, ['stack']],
+      ['wide', true, ['stack', 'wide']],
+      [true, false, []],
+      ['wide', false, []],
+    ] as const) {
+      const view = render(SettingsRow, { id: 'keep', label: 'Keep for', stack, isMobile });
+      const row = view.container.querySelector('.row');
+      expect(['stack', 'wide'].filter((c) => row?.classList.contains(c))).toEqual(classes);
+      view.unmount();
+    }
+  });
+});
 
 describe('SettingsRow with a value', () => {
   const row = (extra = {}) =>

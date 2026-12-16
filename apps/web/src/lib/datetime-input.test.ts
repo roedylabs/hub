@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { fromLocalInput, INVALID, timeError, timeErrorText, toLocalInput, whenText } from '#lib/datetime-input.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+import {
+  cardTime,
+  fromLocalInput,
+  INVALID,
+  timeError,
+  timeErrorText,
+  toLocalInput,
+  whenText,
+} from '#lib/datetime-input.ts';
 
 describe('datetime-input', () => {
   it('turns RFC 3339 into the local field value and back', () => {
@@ -28,6 +37,17 @@ describe('datetime-input', () => {
     expect(timeErrorText('past')).toBe('Choose a time in the future.');
     expect(timeErrorText('invalid')).toBe('Please enter a valid date and time.');
     expect(whenText(now)).toMatch(/2026/);
+  });
+
+  it('writes a time as the cards do: the date in words, the clock and the zone of the account', () => {
+    try {
+      prefs.set({ lang: 'en', time_zone: 'Europe/Berlin', time_format: '12h' });
+      expect(cardTime('2026-12-06T02:00:00Z')).toBe('Dec 6, 2026, 3:00 AM');
+      prefs.set({ lang: 'de', time_format: '24h' });
+      expect(cardTime('2026-12-06T02:00:00Z')).toBe('6. Dez. 2026, 03:00');
+    } finally {
+      prefs.reset();
+    }
   });
 
   it('refuses a local time that does not exist (a change to daylight saving time)', () => {

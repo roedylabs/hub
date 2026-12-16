@@ -841,8 +841,8 @@ test('maintenance mode and the banner in the hub and in the example app', async 
   // Maintenance mode from its page: on after the confirmation, with the notice typed before.
   await adminPage.goto('/hub/admin/maintenance');
   await state(adminPage, 'Maintenance', 'maintenance page');
-  await adminPage.getByLabel('Notice in English').fill('New disks for the server.');
-  const toggle = adminPage.getByRole('switch', { name: 'Maintenance mode' });
+  await adminPage.getByRole('textbox', { name: 'Notice in English' }).fill('New disks for the server.');
+  const toggle = adminPage.getByRole('switch', { name: 'Administrators only' });
   await toggle.click();
   const dialog = adminPage.getByRole('alertdialog', { name: 'Turn on maintenance mode?' });
   await expect(dialog).toBeVisible();
@@ -865,9 +865,9 @@ test('maintenance mode and the banner in the hub and in the example app', async 
     manual.getByRole('link', { name: /^Download the backup of / }).click(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^roedy-hub-\d{8}T\d{6}Z-manual-[0-9A-Z]{26}\.tar\.gz$/);
-  await expect(manual.getByRole('button', { name: /^Restore the backup of / })).toHaveAttribute(
+  await expect(manual.getByRole('button', { name: /^Restore the backup of / })).not.toHaveAttribute(
     'aria-disabled',
-    'false',
+    'true',
   );
   await expectAccessible(adminPage, 'backups in maintenance mode');
 

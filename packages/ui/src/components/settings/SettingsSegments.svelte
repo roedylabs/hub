@@ -91,6 +91,10 @@
       box-shadow 220ms;
   }
 
+  .seg.wide {
+    flex: 1 1 auto;
+  }
+
   .wide .opt {
     flex: 1 1 0;
   }

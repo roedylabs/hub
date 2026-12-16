@@ -3,8 +3,10 @@
  * `datetime-local` field holds local time without a zone (`2026-11-28T21:30`); the server takes and returns RFC 3339
  * in UTC. Plus the checks the server applies (in the future, readable) and the text of a time.
  */
+import { formatTime } from '@roedy/ui';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 
 /** Reasons of a time field like the server's `past` and `invalid`. */
 export type TimeError = 'past' | 'invalid';
@@ -45,6 +47,23 @@ export function timeError(value: string, now = Date.now()): TimeError | null {
 
 export function timeErrorText(code: TimeError): string {
   return code === 'past' ? m.time_err_past() : m.time_err_invalid();
+}
+
+/**
+ * A time as the settings' cards write it ("Dec 6, 2026, 3:00 AM", "6. Dez. 2026, 03:00"): the date in the words of the
+ * interface's language, the clock in the account's time format, both in the account's time zone.
+ */
+export function cardTime(at: string | number): string {
+  const t = new Date(at).getTime();
+  const options = { day: 'numeric', month: 'short', year: 'numeric' } as const;
+  let date: Intl.DateTimeFormat;
+  try {
+    date = new Intl.DateTimeFormat(prefs.lang, { ...options, timeZone: prefs.values.time_zone || undefined });
+  } catch {
+    // An unknown time zone: the browser's, as `formatTime` does.
+    date = new Intl.DateTimeFormat(prefs.lang, options);
+  }
+  return `${date.format(t)}, ${formatTime(t)}`;
 }
 
 /** A time as text in the interface language ("28 Nov 2026, 21:30"). */

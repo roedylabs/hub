@@ -309,7 +309,7 @@
       {/snippet}
     </SettingsRow>
     {#if !me?.avatar.photo}
-      <SettingsRow id="avcol" label={m.prof_color()} desc={m.prof_color_desc()} stack {isMobile}>
+      <SettingsRow id="avcol" label={m.prof_color()} desc={m.prof_color_desc()} stack="wide" {isMobile}>
         {#snippet controls()}
           <!-- One tab stop; the arrow keys move and choose, as in a radio group. -->
           <div class="swatches" role="radiogroup" aria-labelledby="st-l-avcol" tabindex="-1" onkeydown={colorKey}>

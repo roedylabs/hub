@@ -8,8 +8,10 @@
   spinner and `busyLabel`; busy or greyed out it is `aria-disabled` and
   ignores clicks, but keeps the focus. With `href` it is a link (the app
   opens it itself through `onclick`). A page's main action beside its title
-  (`main`) is 48 px high with larger text and icon; `fontSize` sets the text
-  size alone (a form dialog's buttons).
+  (`main`) is 48 px high with larger text and icon; one in a row or a banner
+  (`small`) is 40 px high with smaller text; `fontSize` sets the text size
+  alone (a form dialog's buttons). `name` names a button whose label says too
+  little on its own ("Restore" in a list of backups).
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -21,6 +23,8 @@
     label: string;
     tone?: SettingsButtonTone | undefined;
     icon?: IconName | null | undefined;
+    /** The accessible name where the label alone says too little; it contains the label's words. */
+    name?: string | undefined;
     /** Only the icon; `label` names it. */
     iconOnly?: boolean | undefined;
     disabled?: boolean | undefined;
@@ -28,6 +32,8 @@
     /** Text while busy (e.g. "Saving …"); without it the label stays. */
     busyLabel?: string | undefined;
     href?: string | null | undefined;
+    /** The link saves what it leads to as a file (the browser's own download). */
+    download?: boolean | undefined;
     id?: string | undefined;
     /** Mobile: 46 px high, quiet buttons on the second surface. */
     isMobile?: boolean | undefined;
@@ -37,6 +43,8 @@
     height?: number | undefined;
     /** The page's main action beside its title: 48 px high, larger text and icon. */
     main?: boolean | undefined;
+    /** In a row or a banner: 40 px high, smaller text, less room at the sides. */
+    small?: boolean | undefined;
     /** Text size in px when it differs from the default (a form dialog's buttons: 15). */
     fontSize?: number | undefined;
     onclick?: ((event: MouseEvent) => void) | undefined;
@@ -44,6 +52,7 @@
 
   let {
     label,
+    name,
     tone = 'quiet',
     icon = null,
     iconOnly = false,
@@ -51,18 +60,20 @@
     busy = false,
     busyLabel,
     href = null,
+    download = false,
     id,
     isMobile = false,
     grow = false,
     height,
     main = false,
+    small = false,
     fontSize,
     onclick,
   }: Props = $props();
 
   const shown = $derived(busy && busyLabel ? busyLabel : label);
   const glyph = $derived<IconName | null>(busy ? 'ti-loader-2' : icon);
-  const h = $derived(height ?? (main ? 48 : iconOnly ? 40 : isMobile ? 46 : 42));
+  const h = $derived(height ?? (main ? 48 : iconOnly || small ? 40 : isMobile ? 46 : 42));
   const off = $derived(disabled || busy);
 
   function click(event: MouseEvent) {
@@ -82,12 +93,14 @@
 {#if href}
   <a
     {href}
+    download={download ? '' : undefined}
     {id}
     class="b {tone}"
     class:mob={isMobile}
     class:io={iconOnly}
     class:grow
     class:main
+    class:small
     class:off={disabled}
     class:busy
     style:height="{h}px"
@@ -95,7 +108,7 @@
     style:font-size={fontSize ? `${fontSize}px` : undefined}
     aria-disabled={off ? 'true' : undefined}
     aria-busy={busy ? 'true' : undefined}
-    aria-label={iconOnly ? label : undefined}
+    aria-label={iconOnly ? label : name}
     use:tooltip={iconOnly ? label : undefined}
     onclick={click}
   >
@@ -110,6 +123,7 @@
     class:io={iconOnly}
     class:grow
     class:main
+    class:small
     class:off={disabled}
     class:busy
     style:height="{h}px"
@@ -117,7 +131,7 @@
     style:font-size={fontSize ? `${fontSize}px` : undefined}
     aria-disabled={off ? 'true' : undefined}
     aria-busy={busy ? 'true' : undefined}
-    aria-label={iconOnly ? label : undefined}
+    aria-label={iconOnly ? label : name}
     use:tooltip={iconOnly ? label : undefined}
     onclick={click}
   >
@@ -163,6 +177,11 @@
   .main {
     padding: 0 22px;
     font-size: 15px;
+  }
+
+  .small {
+    padding: 0 14px;
+    font-size: 13.5px;
   }
 
   .main .ico {

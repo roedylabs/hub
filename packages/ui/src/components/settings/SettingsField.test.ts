@@ -48,6 +48,31 @@ describe('SettingsField', () => {
     expect(input).toHaveAttribute('type', 'password');
   });
 
+  it('takes an action beside the label: a button that names what it does', async () => {
+    const onclick = vi.fn();
+    const link = { label: 'Default text', name: 'Default text for “Notice”', onclick };
+    const view = field({ label: 'Notice', value: 'Back soon', multiline: true, link });
+    const action = view.getByRole('button', { name: 'Default text for “Notice”' });
+    expect(action).toHaveTextContent('Default text');
+    await fireEvent.click(action);
+    expect(onclick).toHaveBeenCalledOnce();
+    expect(await violations(view)).toEqual([]);
+    // Where it leads somewhere it is a link.
+    await view.rerender({ link: { label: 'Forgot password?', href: '/login/forgot' } });
+    expect(view.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/login/forgot');
+  });
+
+  it('says whether a date is incomplete, which its value shows as empty', async () => {
+    const oninput = vi.fn();
+    const view = field({ id: 'end', label: 'Expected end', type: 'datetime-local', oninput });
+    const input = view.getByLabelText('Expected end');
+    await fireEvent.input(input, { target: { value: '2026-12-06T14:00' } });
+    expect(oninput).toHaveBeenLastCalledWith('2026-12-06T14:00');
+    Object.defineProperty(input, 'validity', { value: { badInput: true } });
+    await fireEvent.input(input, { target: { value: '' } });
+    expect(oninput).toHaveBeenLastCalledWith('', true);
+  });
+
   it('takes from outside whether the password shows', async () => {
     const view = field({ id: 'pw', label: 'App password', type: 'password', value: 'secret', shown: true });
     const input = view.getByLabelText('App password', { selector: 'input' });

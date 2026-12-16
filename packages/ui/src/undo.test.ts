@@ -43,8 +43,8 @@ describe('Toasts', () => {
     toasts.show('Notice');
     expect(last()).toMatchObject({ error: false });
     const a = action();
-    toasts.defer(a);
-    expect(last()).toMatchObject({ undo: true, error: false });
+    toasts.defer({ ...a, icon: 'ti-trash' });
+    expect(last()).toMatchObject({ undo: true, error: false, icon: 'ti-trash' });
     toasts.error('That did not work. Please try again.');
     expect(last()).toMatchObject({
       text: 'That did not work. Please try again.',
