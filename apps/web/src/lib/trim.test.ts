@@ -13,4 +13,10 @@ describe('trimWs', () => {
     expect(trimWs(' New\u0085Ltd ')).toBe('New\u0085Ltd');
     expect(trimWs('﻿x﻿')).toBe('﻿x﻿');
   });
+
+  it('takes no longer for a long gap inside the text', () => {
+    // With a search for the end starting anew at each of its spaces, this takes seconds and times out.
+    const text = `x${' '.repeat(200_000)}y`;
+    expect(trimWs(` ${text} `)).toBe(text);
+  });
 });
