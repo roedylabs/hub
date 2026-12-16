@@ -29,7 +29,7 @@ use roedy_jmap as jmap;
 use tokio::sync::Mutex;
 use url::Url;
 
-use crate::api::ApiError;
+use crate::{api::ApiError, tls::provider};
 
 /// Connection and request timeouts for mail servers, as in Roedy Mail.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,9 +40,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// client follows them itself, only on the same origin). Taken over from
 /// Roedy Mail (`broker::http_client`).
 pub fn http_client() -> anyhow::Result<reqwest::Client> {
-    // With `rustls-no-provider` reqwest brings no cryptography; ring
-    // applies to the whole process. If a provider is already set, it stays.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    provider::install();
     reqwest::Client::builder()
         .user_agent(concat!("Roedy-Hub/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(CONNECT_TIMEOUT)

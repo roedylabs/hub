@@ -48,6 +48,7 @@ use crate::{
         },
     },
     notifications, outbound,
+    tls::provider,
 };
 
 /// The installed version of the hub.
@@ -100,8 +101,7 @@ impl Updates {
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
-    // As in `mailer::http_client`: ring for the whole process.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    provider::install();
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .connect_timeout(CONNECT_TIMEOUT)

@@ -18,6 +18,8 @@ use anyhow::Context as _;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use url::{Host, Url};
 
+use crate::tls::provider;
+
 /// Why an address is not allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blocked {
@@ -45,9 +47,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// and without a proxy (a proxy would resolve the name itself, bypassing
 /// this resolver). Follows no redirects.
 pub fn public_client() -> anyhow::Result<reqwest::Client> {
-    // With `rustls-no-provider` reqwest brings no cryptography; ring
-    // applies to the whole process. If a provider is already set, it stays.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    provider::install();
     let builder = reqwest::Client::builder()
         .user_agent(concat!("Roedy-Hub/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(CONNECT_TIMEOUT)

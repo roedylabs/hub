@@ -21,13 +21,13 @@ use roedy_hub_server::{
         self,
         issuer::{self, Issuer, Outcome},
         key::P256Key,
+        provider,
         x509::{self, CertInfo, CertificateParams, Extension},
     },
     web::static_files::WebAssets,
 };
 use rustls::{
     ClientConfig, RootCertStore,
-    crypto::ring::default_provider,
     pki_types::{CertificateDer, ServerName},
 };
 use tokio::{
@@ -176,7 +176,7 @@ async fn start(fake: &FakeAcme, data: &Path, secrets: SecretKey) -> Hub {
 async fn connect(addr: SocketAddr, name: &str, ca: &[u8]) -> std::io::Result<TlsStream<TcpStream>> {
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from(ca.to_vec())).unwrap();
-    let mut config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+    let mut config = ClientConfig::builder_with_provider(Arc::new(provider::ring()))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_root_certificates(roots)
