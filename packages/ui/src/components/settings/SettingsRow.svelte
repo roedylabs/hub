@@ -2,11 +2,12 @@
   A row of a settings card (canvas "Settings › Account", `row()`): an
   optional tile (icon, initials or a picture), a caption, the label with its
   chips, one or two lines of description, a value on the right (on the phone
-  under the description), the controls (`controls`: a switch, segments,
-  buttons …) and an editor that opens under the row (`editor`, a group named
-  by the label). Rows are divided by a hairline; `tok` makes the row a value
-  tile inside the card (outlined, tilted accent tile, large label), `add` the
-  dashed tile that adds one more. With `nav` the whole row is a link (the
+  under the description; `valStyle`: muted, or a fact in the text's colour),
+  the controls (`controls`: a switch, segments, buttons …) and an editor that
+  opens under the row (`editor`, a group named by the label). Rows are
+  divided by a hairline; `tok` makes the row a value tile inside the card
+  (outlined, tilted accent tile, large label), `add` the dashed tile that
+  adds one more. With `nav` the whole row is a link (the
   controls stay clickable above it) and ends in a chevron. With `radio` the
   row is one option of its card's radio group (canvas "Administration", a
   person's role; the card: `SettingsCard` with `radio`): the whole row picks
@@ -60,6 +61,8 @@
     desc2?: string | undefined;
     /** A value at the end of the row (desktop) or under the description (phone). */
     val?: string | undefined;
+    /** The value's look: `muted` (a time beside its entry), `plain` (a fact, in the text's colour) or `mono` (an address). */
+    valStyle?: 'muted' | 'plain' | 'mono' | undefined;
     tile?: Tile | null | undefined;
     variant?: 'plain' | 'tok' | 'add' | undefined;
     first?: boolean | undefined;
@@ -98,6 +101,7 @@
     desc,
     desc2,
     val,
+    valStyle = 'muted',
     tile = null,
     variant = 'plain',
     first = false,
@@ -216,11 +220,11 @@
           </div>
           {#if desc}<span id={did} class="desc">{desc}</span>{/if}
           {#if desc2}<span class="desc2">{desc2}</span>{/if}
-          {#if val && isMobile}<span class="val2">{val}</span>{/if}
+          {#if val && isMobile}<span class="val2 {valStyle}">{val}</span>{/if}
           {@render extra?.()}
         </div>
       </div>
-      {#if val && !isMobile}<span class="val">{val}</span>{/if}
+      {#if val && !isMobile}<span class="val {valStyle}">{val}</span>{/if}
       {#if controls}<div class="ctl">{@render controls()}</div>{/if}
       {#if nav}<span class="go" aria-hidden="true"><Icon name={nav.icon ?? 'ti-chevron-right'} /></span>{/if}
       {#if radio}<span class="mark" class:on={radio.checked} aria-hidden="true"><Icon name="ti-check" /></span>{/if}
@@ -458,6 +462,14 @@
 
   .val2 {
     line-height: 1.4;
+  }
+
+  :is(.val, .val2):is(.plain, .mono) {
+    color: var(--fg);
+  }
+
+  :is(.val, .val2).mono {
+    font-family: var(--font-mono);
   }
 
   .ctl {

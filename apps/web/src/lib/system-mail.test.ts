@@ -7,14 +7,12 @@ import { sessionOf } from '#lib/test/session.ts';
 import { serverOrigin } from '#lib/server-url.ts';
 import {
   changedBody,
-  connOf,
   draftOf,
   firstBadSection,
   liveErrors,
   mailErrorsOf,
   mailErrorText,
   NO_MAIL,
-  precheck,
   reasonText,
   requiredErrors,
   SystemMailPage,
@@ -66,11 +64,11 @@ async function loaded(mail: SystemMail = STORED, routes: Parameters<typeof mockA
   return { p, api };
 }
 
-const values = (p: SystemMailPage, now?: number) => systemMailValues(p, { now }, { scrollTo });
+const values = (p: SystemMailPage, now?: number) => systemMailValues(p, { now });
 
 const OTHER = 'https://other.example.com:8443';
 
-describe('draft, connection and body', () => {
+describe('draft and body', () => {
   it('draft from the stored account without secrets', () => {
     expect(draftOf(STORED)).toEqual({
       url: 'https://mail.example.com',
@@ -82,15 +80,6 @@ describe('draft, connection and body', () => {
     });
     expect(draftOf(NO_MAIL).url).toBe('');
   });
-  it('connection: server origin, email address and app password; the sender does not count', () => {
-    const d = draftOf(STORED);
-    expect(connOf({ ...d, url: OTHER })).not.toBe(connOf(d));
-    expect(connOf({ ...d, url: ' HTTPS://Mail.Example.com:443/ ' })).toBe(connOf(d));
-    expect(connOf({ ...d, user: ' noreply@example.com ' })).toBe(connOf(d));
-    expect(connOf({ ...d, name: 'Other' })).toBe(connOf(d));
-    expect(connOf({ ...d, pass: 'pw' })).not.toBe(connOf(d));
-  });
-
   it('server addresses like the backend: https, http only for this machine, nothing but the origin', () => {
     expect(serverOrigin(' https://Mail.Example.com/ ')).toEqual({ origin: 'https://mail.example.com' });
     expect(serverOrigin('https://mail.example.com:443')).toEqual({ origin: 'https://mail.example.com' });
@@ -153,7 +142,7 @@ describe('draft, connection and body', () => {
     expect(liveErrors({ ...d, pass: 'x'.repeat(1025) }).pass).toBe('invalid');
     expect(liveErrors({ ...d, pass: `a${String.fromCharCode(7)}b` }).pass).toBe('invalid');
     expect(liveErrors({ ...d, replyTo: `${'a'.repeat(250)}@example.org` }).replyTo).toBe('too_long');
-    // Empty fields are not a live error (only on saving or testing).
+    // Empty fields are not a live error (only on saving).
     expect(liveErrors({ ...d, url: '', user: '' })).toEqual({});
   });
   it('required: server address, email address, an app password – a stored one for the same server counts', () => {
@@ -169,18 +158,6 @@ describe('draft, connection and body', () => {
     expect(firstBadSection({ replyTo: 'invalid' })).toBe('sender');
     expect(firstBadSection({ replyTo: 'invalid', url: 'required' })).toBe('conn');
     expect(firstBadSection({})).toBeNull();
-  });
-  it('checks beforehand', () => {
-    const d = draftOf(STORED);
-    expect(precheck(d, STORED)).toBeNull();
-    expect(precheck({ ...d, url: '' }, STORED)).toBe('Enter the server’s address.');
-    expect(precheck({ ...d, url: 'mail.example.com' }, STORED)).toBe(
-      'Enter the address with https://, for example https://mail.example.com.',
-    );
-    expect(precheck({ ...d, user: '' }, STORED)).toBe('Sign-in failed. Enter the email address and app password.');
-    expect(precheck({ ...d, url: OTHER }, STORED)).toBe('Sign-in failed. Enter the email address and app password.');
-    expect(precheck({ ...d, user: 'no reply' }, STORED)).toBe('Please enter a valid email address.');
-    expect(precheck({ ...d, url: OTHER, pass: 'pw' }, STORED)).toBeNull();
   });
   it('texts per reason', () => {
     expect(reasonText('unreachable')).toBe('Can’t reach the server. Check the address.');
@@ -212,70 +189,71 @@ describe('draft, connection and body', () => {
 });
 
 describe('loading and status', () => {
-  it('connected: status, rows, sender', async () => {
+  it('connected: status, the stored account, sender', async () => {
     const { p, api } = await loaded();
     expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
     expect(p.status).toBe('ready');
     const v = values(p, Date.parse('2026-11-26T12:00:00Z'));
-    expect(v.mSt).toMatchObject({
+    expect(v.mSt).toEqual({
       key: 'ok',
+      icon: 'ti-plug-connected',
       title: 'Connected',
       sub: 'JMAP session with mail.example.com is active.',
     });
-    expect(v.mailRows.map((r) => [r.k, r.v])).toEqual([
-      ['Session', 'https://mail.example.com/.well-known/jmap'],
-      ['Account', 'noreply@example.com'],
-      ['Last checked', '2 hours ago'],
+    expect(v.mailRows).toEqual([
+      { id: 'server', label: 'Server', value: 'mail.example.com' },
+      { id: 'account', label: 'Account', value: 'noreply@example.com' },
+      { id: 'checked', label: 'Last checked', value: '2 hours ago' },
     ]);
-    expect(v.mailFrom).toBe('Example Org <noreply@example.com>');
-    expect(v.mailNamePh).toBe('Example Org');
-    expect(v.mailSecret).toMatchObject({ ph: '••••••••', type: 'password', bad: false });
+    expect(v).toMatchObject({ mailNone: false, mailBusy: false, mailOk: true, mailKept: true, mailDirty: false });
     expect(v.mailF.url).toBe('https://mail.example.com');
-    expect(v.mailDirty).toBe(false);
   });
 
-  it('without an account "Not set up"; a typed server is "Not checked"', async () => {
-    const { p } = await loaded(NO_MAIL);
-    expect(values(p).mSt).toMatchObject({ key: 'none', title: 'Not set up' });
-    expect(values(p).mailSecret.ph).toBe('');
-    expect(values(p).mailRows[0]?.v).toBe('');
+  it('without an account "Not set up", nothing to test, and it stays so while an account is typed', async () => {
+    const { p, api } = await loaded(NO_MAIL);
+    expect(values(p).mSt).toMatchObject({ key: 'none', icon: 'ti-mail-off', title: 'Not set up' });
+    expect(values(p)).toMatchObject({ mailNone: true, mailOk: false, mailKept: false, mailRows: [] });
     p.set('url', 'https://mail.example.com');
-    expect(values(p).mSt).toMatchObject({ key: 'new', title: 'Not checked' });
-    expect(values(p).mailRows[0]?.v).toBe('https://mail.example.com/.well-known/jmap');
+    p.set('user', 'noreply@example.com');
+    p.set('pass', 'pw');
+    expect(values(p).mSt.key).toBe('none');
+    expect(values(p).mailRows).toEqual([]);
+    await p.test();
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
+    expect(ui.toast).toBeNull();
   });
-  it('another server address drops the stored app password and names its host', async () => {
+
+  it('typed credentials leave the status with the stored account; another server drops the stored password', async () => {
     const { p } = await loaded(STORED);
     p.set('url', OTHER);
+    p.set('user', 'other@example.com');
+    p.set('pass', 'pw');
     const v = values(p);
-    expect(v.mailSecret.ph).toBe('');
-    expect(v.mailRows[0]?.v).toBe('https://other.example.com:8443/.well-known/jmap');
-    expect(v.mSt.key).toBe('new');
+    expect(v.mSt).toMatchObject({ key: 'ok', sub: 'JMAP session with mail.example.com is active.' });
+    expect(v.mailRows.slice(0, 2).map((r) => r.value)).toEqual(['mail.example.com', 'noreply@example.com']);
+    expect(v).toMatchObject({ mailOk: true, mailKept: false, mailDirty: true });
     p.set('url', 'https://mail.example.com/');
-    expect(values(p).mailSecret.ph).toBe('••••••••');
-    expect(values(p).mSt.key).toBe('ok');
+    expect(values(p).mailKept).toBe(true);
   });
-  it('an invalid address: marked live, saving and testing send nothing', async () => {
+
+  it('an invalid address: marked live, saving sends nothing', async () => {
     const { p, api } = await loaded(NO_MAIL);
     p.set('url', 'http://mail.example.com');
     p.set('user', 'noreply@example.com');
     p.set('pass', 'pw');
-    expect(values(p).mailErr.url).toMatchObject({
-      bad: true,
-      err: 'Enter the address with https://, for example https://mail.example.com.',
-    });
+    expect(values(p).mailErr.url).toBe('Enter the address with https://, for example https://mail.example.com.');
+    expect(values(p).mailErr.user).toBeNull();
     await p.save();
     expect(scrollTo).toHaveBeenCalledWith('conn');
-    await p.test();
-    expect(values(p).mSt).toMatchObject({
-      key: 'err',
-      sub: 'Enter the address with https://, for example https://mail.example.com.',
-    });
     expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
   });
+
   it('a stored error shows the reason and names `role`', async () => {
     const { p } = await loaded({ ...STORED, status: 'err', reason: 'no_mailbox', role: 'sent' });
-    expect(values(p).mSt).toMatchObject({ key: 'err', title: 'No connection' });
+    expect(values(p).mSt).toMatchObject({ key: 'err', icon: 'ti-plug-connected-x', title: 'No connection' });
     expect(values(p).mSt.sub).toMatch(/“Sent” mailbox/);
+    expect(values(p).mailRows.map((r) => r.id)).toEqual(['server', 'account', 'checked']);
+    expect(values(p).mailOk).toBe(false);
   });
 
   it('unchecked checks silently with the stored account after loading', async () => {
@@ -283,11 +261,16 @@ describe('loading and status', () => {
       { ...STORED, status: 'unchecked', checked_at: null, identities: [] },
       { 'POST admin/system-mail/test': [{ body: { identities: IDS, sent: false } }] },
     );
-    await vi.waitFor(() => expect(p.key).toBe('ok'));
-    expect(api.calls[1]).toMatchObject({
-      path: 'admin/system-mail/test',
-      body: { server_url: 'https://mail.example.com', user: 'noreply@example.com' },
+    expect(values(p).mSt).toMatchObject({
+      key: 'busy',
+      icon: 'ti-plug',
+      title: 'Checking …',
+      sub: 'Connecting to mail.example.com.',
     });
+    expect(values(p)).toMatchObject({ mailBusy: true, mailRows: [] });
+    await vi.waitFor(() => expect(p.key).toBe('ok'));
+    expect(api.calls[1]).toMatchObject({ method: 'POST', path: 'admin/system-mail/test', body: {} });
+    expect(p.identities).toEqual(IDS);
     expect(ui.toast).toBeNull();
   });
 
@@ -296,8 +279,10 @@ describe('loading and status', () => {
     await vi.waitFor(() => expect(p.busy).toBe(false));
     expect(values(p).mSt).toMatchObject({
       key: 'unchecked',
+      title: 'Not checked',
       sub: 'The sending account is saved but not checked yet. Test the connection.',
     });
+    expect(values(p).mailRows).toEqual([]);
     expect(ui.toast).toBeNull();
   });
 
@@ -314,17 +299,23 @@ describe('loading and status', () => {
     expect(sent(api.calls)).toEqual(['GET admin/system-mail', 'GET session']);
   });
 
-  it('"Try again" shows the skeleton again and loads', async () => {
-    mockApi({
-      'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }, { body: STORED }],
+  it('"Try again" keeps the card until the response, a second one does nothing meanwhile', async () => {
+    const again = later();
+    const api = mockApi({
+      'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }, again.reply],
     });
     const p = new SystemMailPage(scrollTo);
     await p.load();
     expect(p.status).toBe('failed');
     const run = p.retry();
-    expect(p.status).toBe('loading');
+    await p.retry();
+    expect(p.status).toBe('failed');
+    expect(p.retrying).toBe(true);
+    expect(api.calls).toHaveLength(2);
+    again.answer({ body: STORED });
     await run;
     expect(p.status).toBe('ready');
+    expect(p.retrying).toBe(false);
   });
 
   it('only the latest of two overlapping loads applies; nothing after leaving', async () => {
@@ -351,33 +342,23 @@ describe('loading and status', () => {
 });
 
 describe('test connection', () => {
-  it('checks the draft with the entered secret and remembers the connection', async () => {
-    const { p, api } = await loaded(NO_MAIL, {
-      'POST admin/system-mail/test': [{ body: { identities: IDS, sent: false } }],
-    });
-    p.set('url', 'https://mail.example.com');
-    p.set('user', ' noreply@example.com ');
+  it('checks the stored account, whatever is typed', async () => {
+    const { p, api } = await loaded(
+      { ...STORED, status: 'err', reason: 'unreachable', identities: [] },
+      { 'POST admin/system-mail/test': [{ body: { identities: IDS, sent: false } }] },
+    );
+    p.set('url', OTHER);
     p.set('pass', 'pw');
     await p.test();
-    expect(api.calls[1]).toMatchObject({
-      method: 'POST',
-      path: 'admin/system-mail/test',
-      body: { server_url: 'https://mail.example.com', user: 'noreply@example.com', app_password: 'pw' },
-    });
+    expect(api.calls[1]).toMatchObject({ method: 'POST', path: 'admin/system-mail/test', body: {} });
     expect(p.key).toBe('ok');
-    expect(ui.toast).toMatchObject({ text: 'Connection established', error: false });
-    expect(values(p).mailRows[0]?.v).toBe('https://mail.example.com/.well-known/jmap');
+    expect(p.identities).toEqual(IDS);
+    expect(values(p).mailRows[2]).toMatchObject({ label: 'Last checked' });
+    expect(ui.toast).toMatchObject({ text: 'Connection established', icon: 'ti-plug-connected', error: false });
+    expect(p.draft).toMatchObject({ url: OTHER, pass: 'pw' });
   });
 
-  it('pre-check without a request', async () => {
-    const { p, api } = await loaded(NO_MAIL);
-    await p.test();
-    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
-    expect(values(p).mSt).toMatchObject({ key: 'err', sub: 'Enter the server’s address.' });
-    expect(ui.toast).toMatchObject({ text: 'Connection failed', error: true });
-  });
-
-  it('rejected sign-in and lock with wait time; a good connection is no longer good', async () => {
+  it('rejected sign-in and lock with wait time: "No connection" with the reason', async () => {
     const { p } = await loaded(STORED, {
       'POST admin/system-mail/test': [
         { status: 422, body: { error: 'mail_failed', reason: 'auth_failed' } },
@@ -389,9 +370,9 @@ describe('test connection', () => {
       key: 'err',
       sub: 'Sign-in failed. The email address or app password is incorrect.',
     });
+    expect(ui.toast).toMatchObject({ text: 'Connection failed', error: true });
     await p.test();
     expect(values(p).mSt.sub).toBe('Too many failed attempts. Try again in 10 minutes.');
-    expect(p.good).toBeNull();
   });
 
   it('server error, 429 and no response keep the status, only an error toast', async () => {
@@ -435,23 +416,6 @@ describe('test connection', () => {
     expect(p.result).toBe('ok');
     expect(ui.toast).toBeNull();
   });
-
-  it('another account is checked with the first identity unless the check knew the stored one', async () => {
-    const { p, api } = await loaded(STORED, {
-      'POST admin/system-mail/test': [
-        { body: { identities: IDS, sent: false } },
-        { body: { identities: IDS, sent: false } },
-      ],
-      'PUT admin/system-mail': [{ body: { ...STORED, user: 'other@example.com' } }],
-    });
-    p.set('user', 'other@example.com');
-    p.set('pass', 'pw');
-    await p.test();
-    expect(api.calls[1]?.body).toMatchObject({ identity_id: null });
-    await p.test();
-    // The last check of this connection returned the stored identity: it stays.
-    expect(api.calls[2]?.body).not.toHaveProperty('identity_id');
-  });
 });
 
 describe('saving', () => {
@@ -460,6 +424,7 @@ describe('saving', () => {
     const { p, api } = await loaded(STORED, { 'PUT admin/system-mail': [put.reply] });
     p.set('pass', 'new-pw');
     p.set('name', ' Example ');
+    p.showSecret = true;
     const run = p.save();
     expect(p.saving).toBe(true);
     expect(p.key).toBe('busy');
@@ -473,8 +438,46 @@ describe('saving', () => {
     expect(p.saving).toBe(false);
     expect(p.dirty).toBe(false);
     expect(p.draft.pass).toBe('');
+    // The next app password typed is hidden again.
+    expect(p.showSecret).toBe(false);
     expect(p.key).toBe('ok');
     expect(ui.toast).toMatchObject({ text: 'Changes saved', error: false });
+  });
+
+  it('names the new server while a save checks it; another account goes with its first identity', async () => {
+    const put = later();
+    const { p, api } = await loaded(STORED, { 'PUT admin/system-mail': [put.reply] });
+    p.set('url', OTHER);
+    p.set('user', 'other@example.com');
+    p.set('pass', 'pw');
+    const run = p.save();
+    expect(values(p).mSt).toMatchObject({ key: 'busy', sub: 'Connecting to other.example.com:8443.' });
+    // What is typed meanwhile is not checked yet.
+    p.set('url', 'https://third.example.com');
+    expect(values(p).mSt.sub).toBe('Connecting to other.example.com:8443.');
+    expect(api.calls[1]?.body).toEqual({
+      server_url: OTHER,
+      user: 'other@example.com',
+      app_password: 'pw',
+      identity_id: null,
+    });
+    put.answer({ body: { ...STORED, server_url: OTHER, user: 'other@example.com', identity_id: null } });
+    await run;
+    expect(values(p).mailRows[0]?.value).toBe('other.example.com:8443');
+  });
+
+  it('the first account: "Checking …" names the server, then it is connected', async () => {
+    const put = later();
+    const { p } = await loaded(NO_MAIL, { 'PUT admin/system-mail': [put.reply] });
+    p.set('url', 'https://mail.example.com');
+    p.set('user', 'noreply@example.com');
+    p.set('pass', 'pw');
+    const run = p.save();
+    expect(values(p)).toMatchObject({ mailNone: true, mailBusy: true });
+    expect(values(p).mSt.sub).toBe('Connecting to mail.example.com.');
+    put.answer({ body: STORED });
+    await run;
+    expect(values(p)).toMatchObject({ mailNone: false, mailOk: true });
   });
 
   it('a new connection that fails: saved, status with the reason, error toast', async () => {
@@ -488,20 +491,20 @@ describe('saving', () => {
     expect(ui.toast).toMatchObject({ text: 'Changes saved, but the connection failed', error: true });
   });
 
-  it('with a missing secret or a field error: toast, jump, fields marked, nothing sent', async () => {
+  it('with a missing secret or a field error: error toast, jump, fields marked, nothing sent', async () => {
     const { p, api } = await loaded(STORED);
     p.set('url', OTHER);
     await p.save();
-    expect(ui.toast).toMatchObject({ text: 'Please check the highlighted fields', error: false });
+    expect(ui.toast).toMatchObject({ text: 'Please check the highlighted fields', error: true });
     expect(scrollTo).toHaveBeenCalledWith('conn');
     expect(p.errors).toEqual({ pass: 'required' });
-    expect(values(p).mailSecret).toMatchObject({ bad: true, err: 'Enter the app password.' });
+    expect(values(p).mailErr.pass).toBe('Enter the app password.');
     p.set('pass', 'pw');
     expect(p.errors).toEqual({});
     p.set('replyTo', 'no-at');
     await p.save();
     expect(scrollTo).toHaveBeenLastCalledWith('sender');
-    expect(values(p).mailErr.replyTo).toMatchObject({ bad: true, err: 'Please enter a valid email address.' });
+    expect(values(p).mailErr.replyTo).toBe('Please enter a valid email address.');
     expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
   });
 
@@ -531,10 +534,7 @@ describe('saving', () => {
     p.set('pass', 'pw');
     await p.save();
     expect(p.errors).toEqual({ pass: 'invalid' });
-    expect(values(p).mailSecret).toMatchObject({
-      bad: true,
-      err: 'The app password is too long or contains invalid characters.',
-    });
+    expect(values(p).mailErr.pass).toBe('The app password is too long or contains invalid characters.');
     p.set('pass', 'pw2');
     expect(p.errors).toEqual({});
     await p.save();
@@ -562,7 +562,7 @@ describe('saving', () => {
     p.set('pass', 'pw');
     await p.save();
     expect(p.identities).toEqual([]);
-    expect(values(p).mailFrom).toBe('sender@example.com');
+    expect(values(p).mailFrom).toBe('Roedy Hub <sender@example.com>');
   });
 
   it('a check that started before a save changed the connection is ignored', async () => {
@@ -583,7 +583,7 @@ describe('saving', () => {
     post.answer({ body: { identities: IDS, sent: false } });
     await testing;
     expect(p.key).toBe('err');
-    expect(values(p).mailSendDis).toBe(true);
+    expect(values(p).mailOk).toBe(false);
     expect(p.busy).toBe(false);
   });
 
@@ -710,10 +710,12 @@ describe('saving', () => {
   it('only whitespace changed: toast without a request', async () => {
     const { p, api } = await loaded({ ...STORED, sender_name: 'Example' });
     p.set('name', 'Example ');
+    p.showSecret = true;
     expect(p.dirty).toBe(true);
     await p.save();
     expect(ui.toast?.text).toBe('Changes saved');
     expect(p.dirty).toBe(false);
+    expect(p.showSecret).toBe(false);
     expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
   });
 
@@ -730,39 +732,58 @@ describe('saving', () => {
 });
 
 describe('test email', () => {
-  it('sends with the draft to the own address', async () => {
+  it('goes out from the stored account to the own address, whatever is typed', async () => {
     const { p, api } = await loaded(STORED, {
       'POST admin/system-mail/test': [{ body: { identities: IDS, sent: true } }],
     });
     p.set('name', 'Example');
-    // The sender name does not change the connection: still connected.
-    expect(p.key).toBe('ok');
+    p.set('pass', 'new');
+    expect(values(p)).toMatchObject({ mailToVal: 'alex@example.com', mailOk: true });
     await p.send();
-    expect(api.calls[1]?.body).toEqual({
-      server_url: 'https://mail.example.com',
-      user: 'noreply@example.com',
-      sender_name: 'Example',
-      reply_to: null,
-      keep_sent: true,
-      to: 'alex@example.com',
-    });
-    expect(ui.toast).toMatchObject({ text: 'Test email sent to alex@example.com', error: false });
+    expect(api.calls[1]?.body).toEqual({ to: 'alex@example.com' });
+    expect(ui.toast).toMatchObject({ text: 'Test email sent to alex@example.com', icon: 'ti-send', error: false });
   });
 
-  it('invalid address, not connected and the limit', async () => {
+  it('an invalid recipient is marked at the field until the next input, nothing is sent', async () => {
+    const { p, api } = await loaded(STORED);
+    values(p).onMailTo('nobody');
+    expect(values(p).mailToErr).toBeNull();
+    await p.send();
+    expect(values(p).mailToErr).toBe('Please enter a valid email address.');
+    expect(ui.toast).toBeNull();
+    values(p).onMailTo('nobody@example.com');
+    expect(values(p).mailToErr).toBeNull();
+    expect(sent(api.calls)).toEqual(['GET admin/system-mail']);
+  });
+
+  it('the limit is an error toast; without a connection nothing is sent', async () => {
     const { p, api } = await loaded(STORED, {
       'POST admin/system-mail/test': [{ status: 429, body: { error: 'rate_limited', retry_after: 300 } }],
     });
-    p.to = 'nobody';
-    await p.send();
-    expect(ui.toast?.text).toBe('Please enter a valid email address');
-    p.to = 'help@example.com';
     await p.send();
     expect(ui.toast).toMatchObject({ text: 'Too many requests. Try again in 5 minutes.', error: true });
     expect(p.key).toBe('ok');
-    p.set('pass', 'new');
-    await p.send();
+    const off = await loaded({ ...STORED, status: 'err', reason: 'unreachable' });
+    await off.p.send();
+    expect(sent(off.api.calls)).toEqual(['GET admin/system-mail']);
     expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('waits for a running save of the sender', async () => {
+    const put = later();
+    const { p, api } = await loaded(STORED, {
+      'PUT admin/system-mail': [put.reply],
+      'POST admin/system-mail/test': [{ body: { identities: IDS, sent: true } }],
+    });
+    p.set('name', 'Example');
+    const saving = p.save();
+    const sending = p.send();
+    expect(values(p).mailSending).toBe(true);
+    expect(sent(api.calls)).not.toContain('POST admin/system-mail/test');
+    put.answer({ body: { ...STORED, sender_name: 'Example' } });
+    await Promise.all([saving, sending]);
+    expect(sent(api.calls).at(-1)).toBe('POST admin/system-mail/test');
+    expect(values(p).mailSending).toBe(false);
   });
 
   it('if only the mail fails, the connection stays good; a sign-in failure ends it', async () => {
@@ -783,48 +804,72 @@ describe('test email', () => {
     expect(ui.toast?.text).toMatch(/“Sent” mailbox/);
   });
 
-  it('a rejected recipient is a toast; a rejected reply-to address is marked at the field', async () => {
-    const { p } = await loaded(STORED, {
+  it('a recipient the server rejects is marked at the field while it shows the sent address', async () => {
+    const post = later();
+    const { p, api } = await loaded(STORED, {
       'POST admin/system-mail/test': [
         { status: 422, body: { error: 'invalid', fields: { to: { code: 'invalid' } } } },
-        { status: 422, body: { error: 'invalid', fields: { reply_to: { code: 'invalid' } } } },
+        post.reply,
       ],
     });
     await p.send();
-    expect(ui.toast).toMatchObject({ text: 'Please enter a valid email address', error: true });
-    p.set('replyTo', 'help@example.com');
-    await p.send();
-    expect(p.errors).toEqual({ replyTo: 'invalid' });
+    expect(values(p).mailToErr).toBe('Please enter a valid email address.');
     expect(p.key).toBe('ok');
-    expect(scrollTo).toHaveBeenCalledWith('sender');
+    expect(ui.toast).toBeNull();
+    values(p).onMailTo('help@example.com');
+    const sending = p.send();
+    await vi.waitFor(() => expect(api.calls).toHaveLength(3));
+    values(p).onMailTo('other@example.com');
+    post.answer({ status: 422, body: { error: 'invalid', fields: { to: { code: 'invalid' } } } });
+    await sending;
+    expect(values(p).mailToErr).toBeNull();
+    expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
   });
 });
 
 describe('values', () => {
-  it('the eye shows the app password; inputs set the draft', async () => {
+  it('inputs set the draft, "Discard" drops them and hides the app password again', async () => {
     const { p } = await loaded(STORED);
     const v = values(p);
     v.mailOn.url(OTHER);
     v.mailOn.user('other@example.com');
-    v.mailSecret.onChange('pw');
+    v.mailOn.pass('pw');
     expect(p.draft).toMatchObject({ url: OTHER, user: 'other@example.com', pass: 'pw' });
-    expect(values(p).mailRows[1]?.v).toBe('other@example.com');
-    v.mailSecret.onEye();
-    expect(values(p).mailSecret).toMatchObject({ type: 'text', eyeTip: 'Hide', eyeIcon: 'ti-eye-off' });
     v.tgMailSent.onClick();
-    expect(p.draft.keepSent).toBe(false);
+    expect(values(p).tgMailSent.on).toBe(false);
+    p.showSecret = true;
     v.mailDiscard();
     expect(p.dirty).toBe(false);
+    expect(p.showSecret).toBe(false);
+    expect(values(p).tgMailSent.on).toBe(true);
   });
-  it('tabs scroll to their section; Enter in the recipient sends', async () => {
-    const { p } = await loaded(STORED, { 'POST admin/system-mail/test': [{ body: { identities: IDS, sent: true } }] });
-    const v = values(p);
-    expect(v.mailTabs.map((t) => t.label)).toEqual(['Connection', 'Sender', 'Delivery', 'Test']);
-    v.mailTabs[3]?.onClick();
-    expect(scrollTo).toHaveBeenCalledWith('test');
-    const prevent = vi.fn();
-    v.mailToKey({ key: 'Enter', preventDefault: prevent });
-    expect(prevent).toHaveBeenCalled();
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('Test email sent to alex@example.com'));
+
+  it('the preview carries the name of the account’s identity, a sender name in its place', async () => {
+    const { p } = await loaded(STORED);
+    expect(values(p)).toMatchObject({ mailNamePh: 'Example Org', mailFrom: 'Example Org <noreply@example.com>' });
+    p.set('name', ' Example Support ');
+    expect(values(p).mailFrom).toBe('Example Support <noreply@example.com>');
+    // The identity belongs to the stored account: another one typed has the hub's name until it is checked.
+    p.set('name', '');
+    p.set('user', 'other@example.com');
+    expect(values(p)).toMatchObject({ mailNamePh: 'Roedy Hub', mailFrom: 'Roedy Hub <other@example.com>' });
+    p.set('user', 'other@');
+    expect(values(p).mailFrom).toBe('Roedy Hub');
+  });
+
+  it('the preview without an account is the hub’s name; an identity without a name shows the address alone', async () => {
+    const none = await loaded(NO_MAIL);
+    expect(values(none.p)).toMatchObject({ mailNamePh: 'Roedy Hub', mailFrom: 'Roedy Hub' });
+    const { p } = await loaded({ ...STORED, identities: [{ id: 'i1', name: '', email: 'noreply@example.com' }] });
+    expect(values(p)).toMatchObject({ mailNamePh: '', mailFrom: 'noreply@example.com' });
+  });
+
+  it('the preview names a valid reply-to address only', async () => {
+    const { p } = await loaded(STORED);
+    expect(values(p).mailReply).toBe('');
+    p.set('replyTo', 'help@');
+    expect(values(p).mailReply).toBe('');
+    p.set('replyTo', ' help@example.com ');
+    expect(values(p).mailReply).toBe('help@example.com');
   });
 });

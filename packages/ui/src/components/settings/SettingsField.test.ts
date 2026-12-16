@@ -1,5 +1,5 @@
-// A field that may stay empty says so after its label; a greyed-out one takes no input.
-import { render } from '@testing-library/svelte';
+// A field that may stay empty says so after its label; a greyed-out one takes no input; a password field's eye.
+import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import { violations } from '../../testing/axe.ts';
@@ -36,5 +36,23 @@ describe('SettingsField', () => {
     expect(input).toHaveAttribute('placeholder', 'Only for a single address');
     expect(view.container.querySelector('.field')).toHaveClass('off');
     expect(await violations(view)).toEqual([]);
+  });
+
+  it('shows a password with the eye and hides it again', async () => {
+    const view = field({ id: 'pw', label: 'App password', type: 'password', value: 'secret' });
+    const input = view.getByLabelText('App password', { selector: 'input' });
+    expect(input).toHaveAttribute('type', 'password');
+    await fireEvent.click(view.getByRole('button', { name: 'Show password' }));
+    expect(input).toHaveAttribute('type', 'text');
+    await fireEvent.click(view.getByRole('button', { name: 'Hide password' }));
+    expect(input).toHaveAttribute('type', 'password');
+  });
+
+  it('takes from outside whether the password shows', async () => {
+    const view = field({ id: 'pw', label: 'App password', type: 'password', value: 'secret', shown: true });
+    const input = view.getByLabelText('App password', { selector: 'input' });
+    expect(input).toHaveAttribute('type', 'text');
+    await view.rerender({ shown: false });
+    expect(input).toHaveAttribute('type', 'password');
   });
 });

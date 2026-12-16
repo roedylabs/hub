@@ -1,23 +1,24 @@
 /**
- * axe-core over Administration › Email in every state (loading, load failed,
- * connected, not set up, missing server address, no connection, another
- * server with unsaved changes, field errors, saving),
- * desktop and mobile, light and dark. Colour contrast
- * is left to the browser audit (scripts/a11y/audit.mjs).
+ * axe-core over Administration › Email in every state (loading, connected,
+ * not set up, no connection, a password not saved yet, field errors while
+ * typing and after "Save", saving, loading failed), desktop and phone, light
+ * and dark, English and German. The colour contrast is left to the browser
+ * audit (`scripts/a11y/scenarios/email.mjs`).
  */
-import { fireEvent, screen } from '@testing-library/svelte';
+import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { violations } from '@roedy/ui/testing';
+import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { NO_MAIL, type SystemMail } from '#lib/system-mail.svelte.ts';
-import { violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 afterEach(() => {
-  resetSignedIn();
   delete document.documentElement.dataset.mode;
+  resetSignedIn();
 });
 
 const STORED: SystemMail = {
@@ -34,70 +35,90 @@ const STORED: SystemMail = {
   identities: [{ id: 'i1', name: 'Example Org', email: 'noreply@example.com' }],
 };
 
-const field = (label: string) => screen.getByLabelText(label, { selector: 'input' });
-const ready = () =>
-  vi.waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Status' })).toBeInTheDocument());
+type View = ReturnType<typeof renderSignedIn>;
+
+interface State {
+  name: string;
+  /** The stored account; without it the settings do not load. */
+  mail?: SystemMail;
+  routes?: () => ApiRoutes;
+  ready?: (view: View) => Promise<unknown>;
+}
+
 const never = () => new Promise<never>(() => {});
-/** The stored account. */
-const routes = (mail: SystemMail): ApiRoutes => ({ 'GET admin/system-mail': [{ body: mail }] });
+const loaded = (view: View) => view.findByRole('region', { name: m.email_status_title() });
+const type = (view: View, label: string, value: string) =>
+  fireEvent.input(view.getByLabelText(label, { selector: 'input' }), { target: { value } });
+const save = (view: View) => fireEvent.click(view.container.querySelector('.dirty-save') as HTMLElement);
 
-/** States; `api` builds fresh queues per test (`mockApi` consumes them). */
-const STATES: Record<string, { api: () => ApiRoutes; prepare?: () => Promise<unknown> }> = {
-  loading: { api: () => ({ 'GET admin/system-mail': [never] }) },
-  failed: {
-    api: () => ({ 'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }] }),
-    prepare: () => vi.waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()),
-  },
-  connected: { api: () => routes(STORED), prepare: ready },
-  'not set up': { api: () => routes(NO_MAIL), prepare: ready },
-  'no server address': {
-    api: () => routes(NO_MAIL),
-    prepare: async () => {
-      await ready();
-      await fireEvent.input(field('Email address'), { target: { value: 'noreply@example.com' } });
-      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+const STATES: State[] = [
+  { name: 'loading', routes: () => ({ 'GET admin/system-mail': [never] }) },
+  { name: 'connected', mail: STORED, ready: loaded },
+  { name: 'not set up', mail: NO_MAIL, ready: loaded },
+  { name: 'no connection', mail: { ...STORED, status: 'err', reason: 'auth_failed' }, ready: loaded },
+  {
+    name: 'password unsaved',
+    mail: STORED,
+    ready: async (view) => {
+      await loaded(view);
+      await type(view, m.email_secret_password(), 'new-pw');
     },
   },
-  'no connection': { api: () => routes({ ...STORED, status: 'err', reason: 'auth_failed' }), prepare: ready },
-  'other server, unsaved': {
-    api: () => routes(STORED),
-    prepare: async () => {
-      await ready();
-      await fireEvent.input(field('Server address'), { target: { value: 'https://other.example.com' } });
+  {
+    name: 'field error',
+    mail: STORED,
+    ready: async (view) => {
+      await loaded(view);
+      await type(view, m.email_url_label(), 'mail.example.com');
+      await type(view, m.email_reply_label(), 'support@');
     },
   },
-  'field errors': {
-    api: () => routes(STORED),
-    prepare: async () => {
-      await ready();
-      await fireEvent.input(field('Server address'), { target: { value: 'http://mail.example.com' } });
-      await fireEvent.input(field('Email address'), { target: { value: 'no reply' } });
-      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      await fireEvent.input(field('Reply-to address'), { target: { value: 'no-at' } });
-      await fireEvent.input(field('Sender name'), { target: { value: 'x'.repeat(101) } });
+  {
+    name: 'field error after "Save"',
+    mail: NO_MAIL,
+    ready: async (view) => {
+      await loaded(view);
+      await type(view, m.email_name_label(), 'x'.repeat(101));
+      await save(view);
+      await vi.waitFor(() => expect(view.getAllByRole('alert')).toHaveLength(4));
     },
   },
-  saving: {
-    api: () => ({ ...routes(STORED), 'PUT admin/system-mail': [never] }),
-    prepare: async () => {
-      await ready();
-      await fireEvent.input(field('App password'), { target: { value: 'new-pw' } });
-      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      await vi.waitFor(() => expect(document.querySelector('button[aria-busy="true"]')).not.toBeNull());
+  {
+    name: 'saving',
+    mail: STORED,
+    routes: () => ({ 'PUT admin/system-mail': [never] }),
+    ready: async (view) => {
+      await loaded(view);
+      await type(view, m.email_secret_password(), 'new-pw');
+      await save(view);
+      await view.findByText(m.email_st_busy());
     },
   },
-};
+  {
+    name: 'loading failed',
+    routes: () => ({ 'GET admin/system-mail': [{ status: 500, body: { error: 'internal' } }] }),
+    ready: (view) => view.findByRole('alert'),
+  },
+];
 
-describe('Email page – axe', () => {
-  for (const mobile of [false, true])
-    for (const mode of ['light', 'dark'] as const)
-      for (const [state, { api, prepare }] of Object.entries(STATES))
-        it(`${state}, ${mobile ? 'mobile' : 'desktop'}, ${mode}`, async () => {
-          document.documentElement.dataset.mode = mode;
-          prefs.set({ mode });
-          setPhone(mobile);
-          const view = renderSignedIn(Page, { path: '/hub/admin/email', api: api() });
-          await prepare?.();
-          expect(await violations(view)).toEqual([]);
-        });
+describe('Administration › Email has no axe violations', () => {
+  for (const lang of ['en', 'de'] as const) {
+    for (const mode of ['light', 'dark'] as const) {
+      for (const mobile of [false, true]) {
+        for (const state of STATES) {
+          it(`${state.name} (${lang}, ${mobile ? 'mobile' : 'desktop'}, ${mode})`, async () => {
+            setPhone(mobile);
+            document.documentElement.dataset.mode = mode;
+            prefs.set({ mode, lang });
+            const view = renderSignedIn(Page, {
+              path: '/hub/admin/email',
+              api: { 'GET admin/system-mail': [{ body: state.mail }], ...state.routes?.() },
+            });
+            await state.ready?.(view);
+            expect(await violations(view)).toEqual([]);
+          });
+        }
+      }
+    }
+  }
 });

@@ -244,6 +244,8 @@
     line-height: 1.25;
     color: var(--fg);
     text-wrap: balance;
+    /* A jump to the card (a field with an error) leaves room above its title: for its tile, on the phone for more. */
+    scroll-margin-top: 28px;
   }
 
   .htext p {
@@ -331,6 +333,7 @@
 
   .mob h2 {
     font-size: 21px;
+    scroll-margin-top: 84px;
   }
 
   .mob .htext p {

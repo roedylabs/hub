@@ -2,16 +2,16 @@
  * Administration › Email: the sending account of the system mails against
  * `GET/PUT admin/system-mail` and `POST admin/system-mail/test`: status,
  * connection (the address of a Stalwart server, the email address of the
- * hub's own account there and an app password of it), sender, sending, test
+ * hub's own account there and an app password of it), sender, delivery, test
  * email and the bar "Unsaved changes".
  *
- * Status: "Checking" during a check, "Connected" as long as the draft matches
- * the last successfully checked connection (`good`), "Not set up" without a
- * sending account, "Not checked" after changed credentials (`tested`),
- * otherwise the result of the last check. A stored account without a check
- * (`unchecked`) is checked silently by the page after loading, meanwhile
- * "Checking …"; if that does not work (no response), "Not checked" stays with
- * the text for `unchecked`.
+ * Status, "Test connection" and the test email belong to the stored account,
+ * the one the hub sends with, whatever the fields show; new credentials are
+ * checked by saving them. Status: "Checking" during a check, "Not set up"
+ * without a sending account, otherwise the result of the last check. A stored
+ * account without a check (`unchecked`) is checked silently by the page after
+ * loading, meanwhile "Checking …"; if that does not work (no response), "Not
+ * checked" stays.
  *
  * The page knows the app password only as input: an empty field keeps the
  * stored one as long as the server address stays (`has_secret`; another
@@ -26,9 +26,10 @@
  * Field errors: the page checks live per the backend's rules (server address,
  * email address, app password, sender name, reply-to address) and shows the
  * text at the field. Saving with an error – or without a field the account
- * needs – shows "Please check the highlighted fields", jumps to the section
- * and sends nothing. A 422 of the server shows the same texts at the field
- * until it is changed.
+ * needs – shows the error toast "Please check the highlighted fields", jumps
+ * to the first card with an error and sends nothing. A 422 of the server
+ * shows the same texts at the field until it is changed. The recipient of the
+ * test email is checked by "Send".
  *
  * Error texts per reason of `mail_failed`: in the status "No connection" and
  * in the error toast of "Send". "Test connection" only reports "Connection
@@ -38,8 +39,8 @@
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/system-mail.svelte.ts`)
  * without the server list, sign-in by token, the template preview (the hub's
- * API has none) and the deferred save with undo (the hub's toasts only
- * inform).
+ * API has none), the check of unsaved credentials and the deferred save with
+ * undo (the hub's toasts only inform).
  */
 import { lostAccess } from '#lib/access.ts';
 import {
@@ -51,7 +52,6 @@ import {
   type IconName,
   isApiError,
   loadFailText,
-  Loading,
   retryAfter,
   ui,
   waitText,
@@ -121,17 +121,10 @@ const API_FIELD: Record<MailField, string> = {
 const FIELD_ORDER: readonly MailField[] = ['url', 'user', 'pass', 'name', 'replyTo'];
 
 /** Status of the card; `unchecked` only while the silent check cannot run. */
-export type MailStatusKey = 'busy' | 'new' | 'unchecked' | 'none' | 'ok' | 'err';
+export type MailStatusKey = 'busy' | SystemMail['status'];
 
-export type MailSection = 'conn' | 'sender' | 'delivery' | 'test';
-
-/** Sections of the tabs. */
-const MAIL_TABS: readonly [MailSection, () => string][] = [
-  ['conn', () => m.email_tab_conn()],
-  ['sender', () => m.email_tab_sender()],
-  ['delivery', () => m.email_tab_delivery()],
-  ['test', () => m.email_tab_test()],
-];
+/** Cards whose fields can carry an error. */
+export type MailSection = 'conn' | 'sender';
 
 /**
  * Reasons that concern the connection: if the test email also fails because
@@ -191,36 +184,18 @@ export function draftOf(mail: SystemMail): MailDraft {
   };
 }
 
-/** Connection of the draft: server, email address, entered app password (empty = the stored one). */
-export function connOf(d: MailDraft): string {
-  return JSON.stringify([originOf(d.url), trimWs(d.user), d.pass]);
+/** Does the draft name the account `base` does (server and email address)? */
+function sameAccount(d: MailDraft, base: MailDraft): boolean {
+  return originOf(d.url) === originOf(base.url) && trimWs(d.user) === base.user;
 }
 
-/** Fields of the connection for `test`; a new app password always with the address the page shows. */
-function connBody(d: MailDraft): Record<string, unknown> {
-  return {
-    server_url: originOf(d.url),
-    user: trimWs(d.user),
-    ...(d.pass !== '' && { app_password: d.pass }),
-  };
-}
-
-/** The whole draft for the test email (sender and sending already apply to it). */
-function draftBody(d: MailDraft): Record<string, unknown> {
-  return {
-    ...connBody(d),
-    sender_name: trimWs(d.name) || null,
-    reply_to: trimWs(d.replyTo) || null,
-    keep_sent: d.keepSent,
-  };
-}
-
-/** Only the changed fields for `PUT`; a new app password with the server's address. */
+/** Only the changed fields for `PUT`; a new app password always with the address the page shows. */
 export function changedBody(d: MailDraft, base: MailDraft): Record<string, unknown> {
-  const conn = connBody(d);
+  const url = originOf(d.url);
+  const user = trimWs(d.user);
   const body: Record<string, unknown> = {};
-  if (conn.server_url !== originOf(base.url) || d.pass !== '') body.server_url = conn.server_url;
-  if (conn.user !== base.user) body.user = conn.user;
+  if (url !== originOf(base.url) || d.pass !== '') body.server_url = url;
+  if (user !== base.user) body.user = user;
   if (d.pass !== '') body.app_password = d.pass;
   const name = trimWs(d.name);
   const reply = trimWs(d.replyTo);
@@ -306,24 +281,11 @@ export function mailErrorsOf(error: unknown): MailErrors {
   return out;
 }
 
-/** Section of the first field with an error in page order. */
+/** Card of the first field with an error in page order. */
 export function firstBadSection(errors: MailErrors): MailSection | null {
   const first = FIELD_ORDER.find((k) => errors[k]);
   if (!first) return null;
   return first === 'name' || first === 'replyTo' ? 'sender' : 'conn';
-}
-
-/**
- * Check before the request: server address, email address and app password – a stored one for the same server
- * counts. Returns the text for the status.
- */
-export function precheck(d: MailDraft, saved: SystemMail): string | null {
-  const errors = { ...requiredErrors(d, saved), ...liveErrors(d) };
-  if (errors.url) return mailErrorText('url', errors.url);
-  if (errors.user === 'required' || errors.pass === 'required') return m.email_err_no_login();
-  if (errors.user) return mailErrorText('user', errors.user);
-  if (errors.pass) return mailErrorText('pass', errors.pass);
-  return null;
 }
 
 /** Details of the reason. */
@@ -408,8 +370,8 @@ export class SystemMailPage {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   /** Reason the first load failed (text of the card). */
   failure = $state('');
-  /** Skeleton only after the skeleton delay. */
-  readonly loading = new Loading();
+  /** The card's "Try again" is waiting for the response. */
+  retrying = $state(false);
   /** Stored state (after `PUT` the response). */
   saved = $state.raw<SystemMail>(NO_MAIL);
   /** Inputs on top of the stored state. */
@@ -417,11 +379,12 @@ export class SystemMailPage {
   base = $derived(draftOf(this.saved));
   draft = $derived<MailDraft>({ ...this.base, ...this.edits });
   dirty = $derived(DRAFT_KEYS.some((k) => this.draft[k] !== this.base[k]));
-  conn = $derived(connOf(this.draft));
   /** `PUT` is running ("Saving …" in the bar). */
   saving = $state(false);
   /** Errors from a 422 of the server; a field loses its error with the next input. */
   serverErrors = $state.raw<MailErrors>({});
+  /** The eye shows the typed app password; saving and discarding hide it again. */
+  showSecret = $state(false);
   /**
    * "Save" found a required field missing: from then on the fields the account needs show their error, derived
    * from the current draft and the stored account (the stored server address typed again brings the stored app
@@ -441,49 +404,35 @@ export class SystemMailPage {
     return out;
   });
 
-  /** Connection of the last check and of the last successful one. */
-  tested = $state<string | null>(null);
-  good = $state<string | null>(null);
-  /**
-   * Result of the last check with its text; `new` = none yet, `unchecked` =
-   * stored but never checked.
-   */
-  result = $state<'ok' | 'err' | 'new' | 'unchecked'>('new');
+  /** Result of the last check of the stored account; `none` without one, `unchecked` = stored but never checked. */
+  result = $state<SystemMail['status']>('none');
   errText = $state('');
   /** "Last checked" in ms. */
   checkedAt = $state<number | null>(null);
+  /** Identities of the stored account, as its last check found them. */
   identities = $state.raw<MailIdentity[]>([]);
   /** Running checks: "Test connection" and `PUT` with a new connection. */
   checks = $state(0);
+  /** Server address a running save checks; `null`: the stored one. */
+  checking = $state<string | null>(null);
   /** Check running. */
   busy = $derived(this.checks > 0);
-  /** Rotation of the icon in degrees. */
-  rot = $state(0);
+  key = $derived<MailStatusKey>(this.busy ? 'busy' : this.result);
+
   sending = $state(false);
   /** Recipient of the test email; `null` = the own address. */
   to = $state<string | null>(null);
-  showSecret = $state(false);
-
-  key = $derived.by((): MailStatusKey => {
-    const connNew = this.conn !== this.tested;
-    if (this.busy) return 'busy';
-    if (this.good !== null && this.conn === this.good) return 'ok';
-    // Without an account "Not set up", but not over the result of a check of the draft.
-    if (!connNew && this.saved.status === 'none' && this.result === 'new') return 'none';
-    return connNew ? 'new' : this.result;
-  });
+  /** "Send" found no valid address there; until the next input. */
+  toBad = $state(false);
 
   #scrollTo: (section: MailSection) => void;
   #seq = 0;
   #disposed = false;
-  /** The running `PUT`: checking and sending wait for it, otherwise they would use the old app password. */
+  /** The running `PUT`: checking and sending wait for it, its response holds the status from before them. */
   #inflight: Promise<unknown> | null = null;
   /** Counts saves: only the save that is still the latest clears `#inflight`. */
   #saveId = 0;
-  /**
-   * Counts saves that change the connection: a check that started before one says nothing about the stored
-   * credentials any more (the draft's key can be the same, an empty password field means "the stored one").
-   */
+  /** Counts saves that change the connection: a check that started before one says nothing about the stored one. */
   #credSeq = 0;
 
   constructor(scrollTo: (section: MailSection) => void = () => {}) {
@@ -494,7 +443,7 @@ export class SystemMailPage {
   async load(): Promise<void> {
     const seq = ++this.#seq;
     try {
-      const mail = await this.loading.run(api<SystemMail>('GET', 'admin/system-mail'));
+      const mail = await api<SystemMail>('GET', 'admin/system-mail');
       if (seq !== this.#seq || this.#disposed || this.saving) return;
       this.#adopt(mail);
       this.status = 'ready';
@@ -508,10 +457,15 @@ export class SystemMailPage {
     }
   }
 
-  /** "Try again" of the card: skeleton again until the response. */
-  retry(): Promise<void> {
-    this.status = 'loading';
-    return this.load();
+  /** "Try again" of the card: it stays, its button busy, until the response. */
+  async retry(): Promise<void> {
+    if (this.retrying || this.#disposed) return;
+    this.retrying = true;
+    try {
+      await this.load();
+    } finally {
+      this.retrying = false;
+    }
   }
 
   /** Take over the stored state with its status and identities (also none: they describe the stored connection). */
@@ -521,14 +475,10 @@ export class SystemMailPage {
     // The stored account names another server than the draft did (another administrator changed it): an app password
     // entered for the previous one goes (the first load, without a server before, keeps nothing to drop).
     if (before !== '' && originOf(this.draft.url) !== before) this.edits = { ...this.edits, pass: '' };
-    const k = connOf(draftOf(view));
-    this.tested = k;
-    this.result = view.status === 'none' ? 'new' : view.status;
+    this.result = view.status;
     // The stored status knows no wait time; without `role` "Drafts" applies.
     this.errText = view.status === 'err' ? reasonText(view.reason, { role: view.role ?? null }) : '';
-    if (view.status === 'ok') this.good = k;
-    else if (this.good === k) this.good = null;
-    this.checkedAt = view.checked_at ? Date.parse(view.checked_at) : this.checkedAt;
+    this.checkedAt = view.checked_at ? Date.parse(view.checked_at) : null;
     this.identities = view.identities;
   }
 
@@ -542,12 +492,23 @@ export class SystemMailPage {
     }
   }
 
-  /** "Discard" (not while saving: the bar blocks it). */
-  discard(): void {
-    if (this.saving) return;
+  /** Input in the field "Recipient". */
+  setTo(value: string): void {
+    this.to = value;
+    this.toBad = false;
+  }
+
+  /** The fields show the stored account again, without errors and with the app password hidden. */
+  #reset(): void {
     this.edits = {};
     this.serverErrors = {};
     this.showRequired = false;
+    this.showSecret = false;
+  }
+
+  /** "Discard" (not while saving: the bar blocks it). */
+  discard(): void {
+    if (!this.saving) this.#reset();
   }
 
   /** Waits for a running save. */
@@ -559,46 +520,29 @@ export class SystemMailPage {
    * Check failed: status "No connection" with reason and error toast
    * ("Connection failed", or the reason when sending a test email).
    */
-  #fail(conn: string, text: string, toast: string = m.email_test_failed()): void {
+  #fail(text: string, toast: string = m.email_test_failed()): void {
     this.result = 'err';
     this.errText = text;
-    this.tested = conn;
-    // If a previously good connection fails, it is no longer "Connected" (`good` becomes null).
-    if (this.good === conn) this.good = null;
     this.checkedAt = Date.now();
     ui.toasts.error(toast);
   }
 
-  /** "Test connection"; `quiet` reports only errors. */
+  /** "Test connection": checks the stored account; `quiet` reports only errors. */
   async test(quiet = false): Promise<void> {
-    if (this.busy) return;
-    // A stored new app password is only in the backend after the save: wait for it (it checks itself).
+    if (this.busy || this.saved.status === 'none') return;
     await this.#settle();
     if (this.busy || this.#disposed) return;
-    const d = this.draft;
-    const conn = connOf(d);
     const cred = this.#credSeq;
-    const local = precheck(d, this.saved);
-    if (local) {
-      this.#fail(conn, local);
-      return;
-    }
     this.checks++;
-    this.rot += 720;
     try {
-      const res = await api<{ identities: MailIdentity[] }>('POST', 'admin/system-mail/test', {
-        ...connBody(d),
-        ...this.#identityOf(d),
-      });
+      const res = await api<{ identities: MailIdentity[] }>('POST', 'admin/system-mail/test', {});
       // A save changed the connection meanwhile: its own check applies, this result is older.
       if (this.#disposed || cred !== this.#credSeq) return;
       this.identities = res.identities;
       this.result = 'ok';
       this.errText = '';
-      this.tested = conn;
-      this.good = conn;
       this.checkedAt = Date.now();
-      if (!quiet) ui.toasts.show(m.email_test_ok());
+      if (!quiet) ui.toasts.show(m.email_test_ok(), 'ti-plug-connected');
     } catch (error) {
       if (this.#disposed) return;
       if (lostAccess(error)) return;
@@ -609,49 +553,37 @@ export class SystemMailPage {
         if (!quiet || error instanceof ApiError) ui.toasts.error(toastText(error));
         return;
       }
-      this.#fail(conn, errorText(error));
+      this.#fail(errorText(error));
     } finally {
       this.checks--;
     }
   }
 
-  /**
-   * `identity_id` for checking and saving: another account (server or email
-   * address) might not know the stored identity, and the page has no
-   * selection. It then only applies if the last successful check of this
-   * connection returned it, otherwise the first one (`null`).
-   */
-  #identityOf(d: MailDraft): { identity_id?: null } {
-    const id = this.saved.identity_id;
-    const b = this.base;
-    const same = originOf(d.url) === originOf(b.url) && trimWs(d.user) === b.user;
-    if (id === null || same) return {};
-    return this.good === connOf(d) && this.identities.some((i) => i.id === id) ? {} : { identity_id: null };
+  /** Recipient of the test email as it goes out. */
+  #recipient(): string {
+    return trimWs(this.to ?? session.user?.email ?? '');
   }
 
   /**
-   * "Send" in the Test section: test email with the draft as long as it is
-   * checked. The backend signs in first for it; if that fails (reasons of the
-   * connection), the check counts as failed and the toast names the reason. If
-   * only the mail fails afterwards, the status stays ("… wasn’t sent").
+   * "Send": the test email from the stored account, as long as it is
+   * connected. The backend signs in first for it; if that fails (reasons of
+   * the connection), the check counts as failed and the toast names the
+   * reason. If only the mail fails afterwards, the status stays ("… wasn’t
+   * sent").
    */
   async send(): Promise<void> {
     if (this.key !== 'ok' || this.sending) return;
-    const to = trimWs(this.to ?? session.user?.email ?? '');
-    if (!isEmail(to)) {
-      ui.toasts.show(m.email_to_invalid());
-      return;
-    }
+    const to = this.#recipient();
+    this.toBad = !isEmail(to);
+    if (this.toBad) return;
     this.sending = true;
-    let d = this.draft;
     let cred = this.#credSeq;
     try {
       await this.#settle();
-      d = this.draft;
       cred = this.#credSeq;
       if (this.key !== 'ok' || this.#disposed) return;
-      await api('POST', 'admin/system-mail/test', { ...draftBody(d), ...this.#identityOf(d), to });
-      if (!this.#disposed) ui.toasts.show(m.email_sent({ to }));
+      await api('POST', 'admin/system-mail/test', { to });
+      if (!this.#disposed) ui.toasts.show(m.email_sent({ to }), 'ti-send');
     } catch (error) {
       if (this.#disposed) return;
       if (lostAccess(error)) return;
@@ -659,15 +591,13 @@ export class SystemMailPage {
         const text = errorText(error);
         // A save changed the connection meanwhile: its own check sets the status, only the toast stays.
         if (cred !== this.#credSeq) ui.toasts.error(text);
-        else this.#fail(connOf(d), text, text);
+        else this.#fail(text, text);
       } else if (error instanceof ApiError && error.code === 'mail_failed') {
         ui.toasts.error(m.email_send_failed({ to }));
-      } else if (error instanceof ApiError && fieldNames(error).includes('to')) {
-        ui.toasts.error(m.email_to_invalid());
+      } else if (error instanceof ApiError && fieldNames(error).includes('to') && this.#recipient() === to) {
+        this.toBad = true;
       } else {
-        const errors = mailErrorsOf(error);
-        if (Object.keys(errors).length > 0) this.#showErrors(errors, d);
-        else ui.toasts.error(toastText(error));
+        ui.toasts.error(toastText(error));
       }
     } finally {
       this.sending = false;
@@ -697,14 +627,16 @@ export class SystemMailPage {
     const bad = firstBadSection({ ...required, ...this.errors });
     if (bad) {
       if (Object.keys(required).length > 0) this.showRequired = true;
-      ui.toasts.show(m.email_check());
+      ui.toasts.error(m.email_check());
       this.#scrollTo(bad);
       return;
     }
-    const body: Record<string, unknown> = { ...changedBody(d, this.base), ...this.#identityOf(d) };
+    const body = changedBody(d, this.base);
+    // Another account might not know the stored identity, and the page has no selection: the first one applies.
+    if (this.saved.identity_id !== null && !sameAccount(d, this.base)) body.identity_id = null;
     // Only whitespace changed: nothing to send.
     if (Object.keys(body).length === 0) {
-      this.edits = {};
+      this.#reset();
       ui.toasts.show(m.email_saved());
       return;
     }
@@ -728,7 +660,7 @@ export class SystemMailPage {
     if (check) {
       this.#credSeq++;
       this.checks++;
-      this.rot += 720;
+      this.checking = typeof body.server_url === 'string' ? body.server_url : null;
     }
     try {
       const view = await api<SystemMail>('PUT', 'admin/system-mail', body);
@@ -743,9 +675,8 @@ export class SystemMailPage {
       // (another administrator changed it), the app password goes, as with `#adopt`.
       if (rest.url === undefined && originOf(d.url) !== (view.server_url ?? '')) delete rest.pass;
       this.#adopt(view);
+      this.#reset();
       this.edits = rest;
-      this.serverErrors = {};
-      this.showRequired = false;
       if (check && view.status === 'err') ui.toasts.error(m.email_saved_conn_failed());
       else ui.toasts.show(m.email_saved());
     } catch (error) {
@@ -755,7 +686,10 @@ export class SystemMailPage {
       if (Object.keys(errors).length > 0) this.#showErrors(errors, d);
       else ui.toasts.error(isApiError(error, 429) ? toastText(error) : failText(error, m.error_act()));
     } finally {
-      if (check) this.checks--;
+      if (check) {
+        this.checks--;
+        this.checking = null;
+      }
     }
   }
 
@@ -772,49 +706,42 @@ export interface MailStatusCard {
   sub: string;
 }
 
-/** Error state of a field for the page. */
-export interface MailFieldState {
-  /** Red ring and text below. */
-  bad: boolean;
-  badA: 'true' | 'false';
-  err: string;
-}
-
-export interface MailSecretValues extends MailFieldState {
+/** A fact of the stored account in the card "Status". */
+export interface MailFact {
+  id: 'server' | 'account' | 'checked';
+  label: string;
   value: string;
-  /** Placeholder while the stored app password applies. */
-  ph: string;
-  type: 'text' | 'password';
-  eyeIcon: IconName;
-  eyeTip: string;
-  onChange: (value: string) => void;
-  onEye: () => void;
 }
 
 /** Values of the page. */
 export interface SystemMailValues {
-  mailTabs: { label: string; onClick: () => void }[];
   mSt: MailStatusCard;
+  /** Server, account and "Last checked" once a check had a result. */
+  mailRows: MailFact[];
+  /** No account is stored: nothing to test. */
+  mailNone: boolean;
   mailBusy: boolean;
-  mailRot: number;
-  mailBtn: string;
   mailTest: () => void;
-  mailOk: boolean;
-  mailNotOk: boolean;
-  mailRows: { k: string; v: string; sep: boolean }[];
   mailF: MailDraft;
-  mailOn: Record<'url' | 'user' | 'name' | 'replyTo', (value: string) => void>;
-  mailErr: Record<'url' | 'user' | 'name' | 'replyTo', MailFieldState>;
-  mailSecret: MailSecretValues;
+  mailOn: Record<MailField, (value: string) => void>;
+  /** Text of each field's error. */
+  mailErr: Record<MailField, string | null>;
+  /** The stored app password applies: an empty field keeps it. */
+  mailKept: boolean;
+  /** The name the mails carry without a sender name. */
   mailNamePh: string;
+  /** The preview's From line. */
   mailFrom: string;
+  /** The preview's reply-to address, only a valid one. */
+  mailReply: string;
   tgMailSent: { on: boolean; onClick: () => void };
   mailToVal: string;
   onMailTo: (value: string) => void;
-  mailSendDis: boolean;
-  mailSendLabel: string;
+  mailToErr: string | null;
+  /** The account is connected: "Send" is open. */
+  mailOk: boolean;
+  mailSending: boolean;
   mailSend: () => void;
-  mailToKey: (event: { key: string; preventDefault: () => void }) => void;
   mailDirty: boolean;
   mailSaving: boolean;
   mailSave: () => void;
@@ -826,91 +753,84 @@ export interface SystemMailInput {
   now?: number | undefined;
 }
 
-export interface SystemMailContext {
-  scrollTo: (section: MailSection) => void;
+/** The From line of the preview: name and address, without a valid address only the name. */
+function fromLine(name: string, address: string): string {
+  if (!isEmail(address)) return name;
+  return name ? `${name} <${address}>` : address;
 }
 
-/** Sender of the preview: sender name or name of the identity with its address. */
-function fromOf(name: string, id: MailIdentity | undefined, user: string): string {
-  const shown = trimWs(name) || id?.name || '';
-  const email = id?.email ?? (isEmail(trimWs(user)) ? trimWs(user) : '');
-  if (!email) return shown;
-  return shown ? `${shown} <${email}>` : email;
+/** Host of a server address for the texts. */
+function hostText(url: string | null): string {
+  const server = serverOrigin(url ?? '');
+  return 'origin' in server ? hostOf(server.origin) : m.email_host_fallback();
 }
 
-export function systemMailValues(p: SystemMailPage, input: SystemMailInput, ctx: SystemMailContext): SystemMailValues {
+export function systemMailValues(p: SystemMailPage, input: SystemMailInput = {}): SystemMailValues {
   const d = p.draft;
-  const server = serverOrigin(d.url);
-  const origin = 'origin' in server ? server.origin : '';
-  const host = origin ? hostOf(origin) : '';
   const key = p.key;
-  const ok = key === 'ok';
-  const shownHost = host || m.email_host_fallback();
+  const host = hostText(p.saved.server_url);
   const card: Record<MailStatusKey, Omit<MailStatusCard, 'key'>> = {
-    busy: { icon: 'ti-search', title: m.email_st_busy(), sub: m.email_st_busy_sub({ host: shownHost }) },
-    new: { icon: 'ti-plug', title: m.email_st_new(), sub: m.email_st_new_sub() },
+    busy: {
+      icon: 'ti-plug',
+      title: m.email_st_busy(),
+      sub: m.email_st_busy_sub({ host: p.checking === null ? host : hostText(p.checking) }),
+    },
     unchecked: { icon: 'ti-plug', title: m.email_st_new(), sub: m.email_st_unchecked_sub() },
     none: { icon: 'ti-mail-off', title: m.email_st_none(), sub: m.email_st_none_sub() },
-    ok: { icon: 'ti-circle-check', title: m.email_st_ok(), sub: m.email_st_ok_sub({ host: shownHost }) },
-    err: { icon: 'ti-alert-triangle', title: m.email_st_err(), sub: p.errText },
+    ok: { icon: 'ti-plug-connected', title: m.email_st_ok(), sub: m.email_st_ok_sub({ host }) },
+    err: { icon: 'ti-plug-connected-x', title: m.email_st_err(), sub: p.errText },
   };
-  const errorOf = (k: MailField): MailFieldState => {
+  const rows: MailFact[] =
+    key === 'ok' || key === 'err'
+      ? [
+          { id: 'server', label: m.email_row_server(), value: host },
+          { id: 'account', label: m.email_row_account(), value: p.saved.user },
+        ]
+      : [];
+  if (rows.length > 0 && p.checkedAt !== null)
+    rows.push({ id: 'checked', label: m.email_row_checked(), value: ago(p.checkedAt, input.now) });
+  const errorOf = (k: MailField): string | null => {
     const code = p.errors[k];
-    return { bad: !!code, badA: code ? 'true' : 'false', err: code ? mailErrorText(k, code) : '' };
+    return code ? mailErrorText(k, code) : null;
   };
-  const id = p.identities.find((i) => i.id === p.saved.identity_id) ?? p.identities[0];
-  const toVal = p.to ?? session.user?.email ?? '';
-  const canSend = ok && !p.sending;
-  const send = () => void p.send();
+  // Without a sender name the mails carry the name of the account's identity, known from its last check and only as
+  // long as the fields show that account; until then the hub's.
+  const id = sameAccount(d, p.base)
+    ? (p.identities.find((i) => i.id === p.saved.identity_id) ?? p.identities[0])
+    : undefined;
+  const defaultName = id ? id.name : session.appName;
   return {
-    mailTabs: MAIL_TABS.map(([section, label]) => ({ label: label(), onClick: () => ctx.scrollTo(section) })),
     mSt: { key, ...card[key] },
+    mailRows: rows,
+    mailNone: p.saved.status === 'none',
     mailBusy: p.busy,
-    mailRot: p.rot,
-    mailBtn: p.busy ? m.email_test_busy() : m.email_test(),
     mailTest: () => void p.test(),
-    mailOk: ok,
-    mailNotOk: !ok,
-    mailRows: [
-      [m.email_row_session(), origin ? `${origin}/.well-known/jmap` : ''],
-      [m.email_row_account(), trimWs(d.user)],
-      [m.email_row_checked(), p.checkedAt === null ? '' : ago(p.checkedAt, input.now)],
-    ].map(([k = '', v = ''], i) => ({ k, v, sep: i > 0 })),
     mailF: d,
     mailOn: {
       url: (v) => p.set('url', v),
       user: (v) => p.set('user', v),
+      pass: (v) => p.set('pass', v),
       name: (v) => p.set('name', v),
       replyTo: (v) => p.set('replyTo', v),
     },
-    mailErr: { url: errorOf('url'), user: errorOf('user'), name: errorOf('name'), replyTo: errorOf('replyTo') },
-    mailSecret: {
-      value: d.pass,
-      ph: storedSecret(d, p.saved) ? m.email_secret_stored_ph() : '',
-      type: p.showSecret ? 'text' : 'password',
-      eyeIcon: p.showSecret ? 'ti-eye-off' : 'ti-eye',
-      eyeTip: p.showSecret ? m.email_secret_hide() : m.email_secret_show(),
-      onChange: (v) => p.set('pass', v),
-      onEye: () => {
-        p.showSecret = !p.showSecret;
-      },
-      ...errorOf('pass'),
+    mailErr: {
+      url: errorOf('url'),
+      user: errorOf('user'),
+      pass: errorOf('pass'),
+      name: errorOf('name'),
+      replyTo: errorOf('replyTo'),
     },
-    mailNamePh: id?.name ?? '',
-    mailFrom: fromOf(d.name, id, d.user),
+    mailKept: storedSecret(d, p.saved),
+    mailNamePh: defaultName,
+    mailFrom: fromLine(trimWs(d.name) || defaultName, id?.email ?? trimWs(d.user)),
+    mailReply: p.errors.replyTo ? '' : trimWs(d.replyTo),
     tgMailSent: { on: d.keepSent, onClick: () => p.set('keepSent', !p.draft.keepSent) },
-    mailToVal: toVal,
-    onMailTo: (v) => {
-      p.to = v;
-    },
-    mailSendDis: !canSend,
-    mailSendLabel: p.sending ? m.email_sending() : m.email_send(),
-    mailSend: send,
-    mailToKey: (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      send();
-    },
+    mailToVal: p.to ?? session.user?.email ?? '',
+    onMailTo: (v) => p.setTo(v),
+    mailToErr: p.toBad ? m.email_err_user() : null,
+    mailOk: key === 'ok',
+    mailSending: p.sending,
+    mailSend: () => void p.send(),
     mailDirty: p.dirty,
     mailSaving: p.saving,
     mailSave: () => void p.save(),
