@@ -218,6 +218,24 @@ describe('frame', () => {
   });
 });
 
+describe('look', () => {
+  it('sets title, text and link in a row of 14 px, on the phone one below the other', () => {
+    expect(NOTICE_CSS).toMatch(/\n\.n\{[^}]*min-height:36px;padding:4px 44px;[^}]*font-size:14px;line-height:1\.4;/);
+    expect(NOTICE_CSS).toMatch(
+      /\n\.body\{[^}]*flex-wrap:wrap;[^}]*justify-content:center;gap:3px 10px;text-align:center/,
+    );
+    const phone = NOTICE_CSS.slice(NOTICE_CSS.indexOf('@media (max-width:639.98px)'));
+    expect(phone).toContain('.n{padding:6px 42px 7px 14px}');
+    expect(phone).toContain('.body{flex-direction:column;');
+    expect(phone).toContain('.close{top:4px}');
+  });
+
+  it('tints the link less in the warning tone, where the text’s contrast is the smallest', () => {
+    expect(NOTICE_CSS).toMatch(/\.n\.accent\{[^}]*--n-link:14%/);
+    expect(NOTICE_CSS).toMatch(/\.n\.warning\{[^}]*--n-link:10%/);
+  });
+});
+
 describe('<roedy-notice-bar>', () => {
   it('is empty without notices, and a labelled region with them', async () => {
     const reply: { body: unknown } = { body: { maintenance: null, banner: null } };
@@ -239,6 +257,18 @@ describe('<roedy-notice-bar>', () => {
     expect(link?.target).toBe('_blank');
     expect(link?.rel).toBe('noopener noreferrer');
     expect(banner?.classList.contains('soft')).toBe(true);
+    // Icon and title, the text, the link; only the banner's, which leaves the page, has an arrow. Spaces between them
+    // for whoever reads the text alone.
+    expect([...banner!.querySelector('.body')!.children].map((part) => part.className)).toEqual([
+      'head',
+      'text',
+      'act',
+    ]);
+    expect(banner!.querySelector('.body')!.textContent).toBe('New: Calendar Plan together. Learn more');
+    expect(banner!.querySelector('.head svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(link?.querySelector('svg')).not.toBeNull();
+    expect(maintenance?.querySelector('a svg')).toBeNull();
+    expect(banner!.querySelector('.body')!.contains(shadow(element).querySelector('[part="close"]'))).toBe(false);
   });
 
   it('announces a notice that appears later, not one that is there at the start', async () => {

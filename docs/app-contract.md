@@ -523,14 +523,14 @@ the hub's own header. First come the hub's entries
 ([§ 5.4](#54-links-to-the-hub)), each by its short name, the same in every
 language: Hub (its logo on apricot, to the home page), Account (its logo on
 orchid, to `hub.account`) and, for administrators, Admin (its logo on
-lavender, to `hub.admin`). Then a line, then the apps the user can open –
-of an app with entries, its entries in its place – (icon and name,
-`Offline` for an app whose health check failed, with all its entries); with
-no apps, "No apps yet" under the line. The entry that is open is marked:
-the current app's (see `current`) or the hub's entry the page belongs to,
-whose tile is tilted as well.
+lavender, to `hub.admin`). Then, where there are any, a line and the apps
+the user can open – of an app with entries, its entries in its place –,
+each with its icon and name. An app whose health check failed shows a pale
+icon, with all its entries, and screen readers hear "Offline" after its
+name. The entry that is open is marked: the current app's (see `current`)
+or the hub's entry the page belongs to, whose tile is tilted as well.
 Signed out, it offers `/login?next=<the current page>`; when the hub cannot
-be reached, a retry; both with a link to the home page.
+be reached, a retry; both with Hub, the link to the home page.
 
 - **Attributes,** all optional:
 
@@ -560,8 +560,8 @@ tell everyone, from `GET /api/v1/notices` ([§ 6](#6-browser-api-of-the-hub)):
 maintenance mode ([§ 3.8](#38-maintenance-mode)) and the banner (a title,
 optionally a text, a link opened in a new tab and an end; its colour and
 icon). Without notices it is empty and takes no room; the app's layout
-needs no gap for it. Each notice is one row, centred; on narrow screens its
-text wraps below the title.
+needs no gap for it. Each notice is one row, centred; narrower than 640 px
+its title, text and link stand one below the other.
 
 - **Attributes,** all optional: `theme` and `lang` as for the app switcher.
 - **Script interface:** the method `refresh()` (fetch the notices again; the
@@ -588,7 +588,8 @@ A 40 × 40 px button with the number of the user's unread notifications
 of new ones, "Mark all as read", a link to Account › Notifications
 (`/hub/account/notifications`), and the notifications newest first, grouped by
 "Today" and "Earlier" – each with the sending app's icon and name (the
-hub's own with the icon of their topic), title, text and time, unread ones
+hub's own with the icon of their topic and the hub's entry they belong to:
+"Account · Security", "Admin · Updates"), title, text and time, unread ones
 marked. Opening a notification marks it as read and follows its link; its
 × removes it. Narrower than 640 px the panel is a bottom sheet over a scrim:
 edge to edge, its top corners rounded, with a grab handle; the list scrolls

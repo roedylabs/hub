@@ -485,7 +485,7 @@ const SHELL: Case[] = [
   ],
   [
     'shell: home page with "Roedy Hub" and the apps menu, Hub tilted (desktop)',
-    () => shell('/hub/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] .entry-tile [data-app="hub"]' }),
+    () => shell('/hub/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="hub"]' }),
   ],
   ['shell: home page with "Roedy Hub" (mobile)', () => shell('/hub/', { phone: true, sees: 'header.mobile .brand' })],
   [
