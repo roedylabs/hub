@@ -10,12 +10,11 @@
   a badge at the row's end, read as what it counts. A first group without a
   label starts at the top; a `tight` first label (the administration's
   "Directory") sits closer under the top and is left out in the rail, so that
-  its tiles start at the top there too. At the bottom "Back to
-  home" as a real button: the secondary pill over the bar's width with the
-  arrow before the label; lifts on hover, presses in. Its sizes are those of
-  Roedy Mail's settings navigation: rows of 44 px with 3 px between them (a
-  row with a hint grows), tiles of 32 px, the group labels 14 px in from the
-  edge.
+  its tiles start at the top there too. It holds the area's pages alone: the
+  way home is Hub in the apps menu, on the phone the arrow over the area's
+  list. Its sizes are those of Roedy Mail's settings navigation: rows of
+  44 px with 3 px between them (a row with a hint grows), tiles of 32 px, the
+  group labels 14 px in from the edge.
 
   ≡ in the header (`Header` with `toggleSidebar`, `ui.toggleSidebar`) or "["
   folds it into the rail of its tiles (`--rail-w`) from `NARROW` on and out
@@ -25,14 +24,13 @@
   narrow desktop" and "Administration · narrow desktop") has the rail anyway.
   The rail: a page's name – with its hint, "Name · hint" – in the tooltip and
   for screen readers, no group labels but a line between the groups, a
-  warning as a dot and a count on the tile, "Back to home" a round button
-  with its tooltip. On the narrow desktop ≡ or "[" lay the whole sidebar over
-  the page instead (`ui.sidebarOpen`) – on the canvas colour, with a scrim
-  behind it over the sidebar's positioned parent (the frame's body, under the
-  header). The rail keeps its place, so the page does not move. Choosing a
-  page (or another page opening), Escape (the focus back on ≡), a click on
-  the scrim, the focus going on outside it – but to ≡, whose click closes it
-  – and leaving the narrow desktop close it again.
+  warning as a dot and a count on the tile. On the narrow desktop ≡ or "["
+  lay the whole sidebar over the page instead (`ui.sidebarOpen`) – on the
+  canvas colour, with a scrim behind it over the sidebar's positioned parent
+  (the frame's body, under the header). The rail keeps its place, so the page
+  does not move. Choosing a page (or another page opening), Escape (the focus
+  back on ≡), a click on the scrim, the focus going on outside it – but to ≡,
+  whose click closes it – and leaving the narrow desktop close it again.
 -->
 <script lang="ts">
   import { tooltip } from '../../actions/tooltip.ts';
@@ -42,9 +40,6 @@
 
   interface Props {
     label: string;
-    backLabel: string;
-    homeHref: string;
-    goHome?: ((event: MouseEvent) => void) | undefined;
     groups: SettingsNavGroup[];
     /** The nav's id, for the header's ≡ (`aria-controls`); without it one of its own. */
     id?: string | undefined;
@@ -52,7 +47,7 @@
     isNarrow?: boolean | undefined;
   }
 
-  let { label, backLabel, homeHref, goHome, groups, id, isNarrow }: Props = $props();
+  let { label, groups, id, isNarrow }: Props = $props();
 
   const ownId = $props.id();
   const navId = $derived(id ?? ownId);
@@ -95,7 +90,7 @@
   }
 
   /**
-   * The focus going on outside it – Tab past "Back to home" into the page under it, Shift+Tab into the header – closes
+   * The focus going on outside it – Tab past its last row into the page under it, Shift+Tab into the header – closes
    * the sidebar laid over the page as a click beside it does: nothing focused lies hidden under it. Not the window
    * losing the focus, which leaves no target, nor the focus going to ≡, whose click closes it itself (and would open
    * it again).
@@ -153,16 +148,6 @@
         {#each group.rows as row (row.id)}{@render item(row)}{/each}
       </div>
     {/each}
-    <span class="gap" aria-hidden="true"></span>
-    <a
-      class="back"
-      href={homeHref}
-      onclick={goHome}
-      use:tooltip={rail ? { text: backLabel, side: 'right' } : undefined}
-    >
-      <span class="bico" aria-hidden="true"><Icon name="ti-arrow-left" /></span>
-      <span class="blbl" class:sr-only={rail}>{backLabel}</span>
-    </a>
   </nav>
 </div>
 {#if open}
@@ -224,60 +209,6 @@
     z-index: 49;
     background: var(--scrim);
     animation: suFade 220ms ease-out;
-  }
-
-  .gap {
-    flex: 0 0 16px;
-  }
-
-  .back {
-    height: 48px;
-    flex-shrink: 0;
-    margin-top: auto;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 0 20px;
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    color: var(--fg);
-    font-size: 14.5px;
-    font-weight: 800;
-    white-space: nowrap;
-    overflow: hidden;
-    transition:
-      transform 220ms,
-      background-color 300ms;
-  }
-
-  /* The rail: a round button */
-  .rail .back {
-    width: 48px;
-    align-self: center;
-    padding: 0;
-  }
-
-  .back:hover {
-    text-decoration: none;
-    transform: translateY(-2px);
-  }
-
-  .back:active {
-    transform: scale(0.98);
-  }
-
-  .bico {
-    display: inline-flex;
-    flex-shrink: 0;
-    font-size: 18px;
-  }
-
-  .blbl {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .glabel {

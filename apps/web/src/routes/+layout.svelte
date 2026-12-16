@@ -391,12 +391,12 @@
 
   const HOME = resolve('hub/');
   /**
-   * Account's first page, Profile: "Manage account", Account's plate and its item in the apps menu, as on the canvas
-   * (it has no overview).
+   * Where Account opens – its plate, its item in the apps menu, "Manage account": its first page, Profile (it has no
+   * overview), on the phone its list of pages.
    */
-  const ACCOUNT = resolve(FIRST_PAGE.account);
-  /** The administration's first page: its plate, its item in the apps menu and its row in the account menu. */
-  const ADMIN = resolve(FIRST_PAGE.admin);
+  const accountHref = $derived(resolve(ui.isMobile ? SECTION_HOME.account : FIRST_PAGE.account));
+  /** Where the administration opens – its plate, its item in the apps menu, its row in the account menu: the same. */
+  const adminHref = $derived(resolve(ui.isMobile ? SECTION_HOME.admin : FIRST_PAGE.admin));
   /** The sidebar's id: ≡ in the header controls it (`aria-controls`). */
   const SIDEBAR_ID = 'settings-sidebar';
   /** The page a sub-page belongs to (`/hub/admin/apps/[slug]` → Apps); `null` on a page itself. */
@@ -544,8 +544,8 @@
     avatarSoft: avatar.soft,
     avatarSoftFg: avatar.softFg,
     entry,
-    accountHref: ACCOUNT,
-    adminHref: session.isAdmin ? ADMIN : null,
+    accountHref,
+    adminHref: session.isAdmin ? adminHref : null,
     appsOpen: ui.menu === 'apps',
     apps: shownEntries(myApps.apps).map((e) => ({
       key: e.key,
@@ -652,10 +652,10 @@
     })),
     // The menu offers the codes only; "System" stays a choice under Account › Language.
     langSeg: langChoices(prefs.values.lang, prefs.browserLang, (patch) => prefs.set(patch)).filter((l) => l.code),
-    accountHref: ACCOUNT,
-    openAccountSettings: () => go(ACCOUNT),
-    adminHref: session.isAdmin ? ADMIN : undefined,
-    openAdmin: session.isAdmin ? () => go(ADMIN) : undefined,
+    accountHref,
+    openAccountSettings: () => go(accountHref),
+    adminHref: session.isAdmin ? adminHref : undefined,
+    openAdmin: session.isAdmin ? () => go(adminHref) : undefined,
     logout: () => void logout(),
   });
 
@@ -725,6 +725,7 @@
 
 {#snippet notices()}<roedy-notice-bar
     theme={ui.dark ? 'dark' : 'light'}
+    lang={prefs.lang}
     omit={maintenanceCard ? 'maintenance' : undefined}
   ></roedy-notice-bar>{/snippet}
 
@@ -796,8 +797,8 @@
         tools={bell}
         homeHref={HOME}
         goHome={brandHome}
-        openAccount={() => go(ACCOUNT)}
-        openAdmin={() => go(ADMIN)}
+        openAccount={() => go(accountHref)}
+        openAdmin={() => go(adminHref)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
         toggleSidebar={forbidden ? undefined : () => ui.toggleSidebar()}
@@ -818,17 +819,7 @@
           action={pageAction}
         />
       {:else if !forbidden}
-        <SettingsSidebar
-          id={SIDEBAR_ID}
-          label={areaName}
-          backLabel={m.shell_back_home()}
-          homeHref={HOME}
-          goHome={(event: MouseEvent) => {
-            event.preventDefault();
-            back(HOME);
-          }}
-          {groups}
-        />
+        <SettingsSidebar id={SIDEBAR_ID} label={areaName} {groups} />
       {/if}
       <main
         class={[
@@ -911,8 +902,8 @@
         tools={bell}
         homeHref={HOME}
         goHome={brandHome}
-        openAccount={() => go(ACCOUNT)}
-        openAdmin={() => go(ADMIN)}
+        openAccount={() => go(accountHref)}
+        openAdmin={() => go(adminHref)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
       />

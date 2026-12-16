@@ -146,8 +146,8 @@
           aria-current={entry.current ? 'page' : undefined}
           onclick={entry.onclick}
         >
-          <span class="tile entry-tile" aria-hidden="true">
-            <AppIcon app={entry.key === 'home' ? 'hub' : entry.key} />
+          <span class="tile" aria-hidden="true">
+            <AppIcon app={entry.key === 'home' ? 'hub' : entry.key} fill />
           </span>
           <span class="name">{entry.name}</span>
         </a>
@@ -174,7 +174,7 @@
       </div>
     {/if}
   </div>
-  <span class="sr-only" id="{uid}-off">{t.offline()}</span>
+  {#if props.apps.some((app) => app.offline)}<span id="{uid}-off" hidden>{t.offline()}</span>{/if}
 </div>
 
 <style>
@@ -272,9 +272,9 @@
     height: 100%;
   }
 
-  /* The hub's entries: the logo is the tile (`AppIcon`) */
-  .entry-tile {
-    background: none;
+  /* The hub's entries: the logo fills its tile (`AppIcon`), here without the plate's edge */
+  .tile :global(.app-icon) {
+    box-shadow: none;
   }
 
   /* Only the open entry is tilted, as its plate in the header */

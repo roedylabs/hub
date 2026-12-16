@@ -16,7 +16,8 @@
  * Admin (its logo on lavender; the logos since 2026-12-11, `APP_ICONS` of
  * `@roedy/tokens`), each by its short name, the same in every language –, a
  * line, then the apps the signed-in user can open (`GET /api/v1/apps`), of an
- * app with entries its entries in its place. The entry that is open is
+ * app with entries its entries in its place, an offline app pale; without
+ * apps the hub's entries alone. The entry that is open is
  * marked, and of the hub's entries it alone is tilted. The hub's links come
  * from `GET /api/v1/session`.
  * Plain DOM in a shadow root without dependencies, with a constructed style
@@ -49,9 +50,10 @@ export const APPS_URL = '/api/v1/apps';
 export const SESSION_URL = '/api/v1/session';
 /** Data older than this is fetched again when the menu opens. */
 export const STALE_MS = 30_000;
-/** Distance of the menu from the button and from the edge of the window, in px. */
-const GAP = 10;
+/** Distance of the menu from the button and from the edge of the window, and how far it reaches past the button, in px. */
+const GAP = 14;
 const EDGE = 12;
+const OVER = 6;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** An app of `GET /api/v1/apps` (contract § 6). */
@@ -431,25 +433,29 @@ export class RoedyAppSwitcher extends HTMLElement {
 
     if (view.kind === 'ready') {
       menu.append(this.#hubEntries(view.links, t));
+      parts.push(menu);
       if (view.apps.length > 0) {
         const apps = doc.createElement('div');
         apps.className = 'grid';
         apps.setAttribute('role', 'none');
         const current = this.#current();
         const path = doc.location.pathname;
-        let index = 0;
         for (const app of view.apps) {
           const marked = app.slug === current ? currentEntry(app.entries, path) : undefined;
-          for (const entry of app.entries) {
-            apps.append(this.#appItem(app, entry, index++, entry === marked, t));
-          }
+          for (const entry of app.entries) apps.append(this.#appItem(app, entry, entry === marked));
         }
-        menu.append(this.#line(true), apps);
-        parts.push(menu);
-      } else {
-        // No apps: below the hub's entries the line and the message.
-        menu.setAttribute('aria-describedby', 'msg');
-        parts.push(menu, this.#line(false), this.#message(t.empty, false));
+        const line = doc.createElement('div');
+        line.className = 'sep';
+        line.setAttribute('role', 'separator');
+        menu.append(line, apps);
+        if (view.apps.some((app) => app.status === 'offline')) {
+          // What the pale tiles say, for screen readers: the description of each item of an offline app.
+          const offline = doc.createElement('span');
+          offline.id = 'offline';
+          offline.hidden = true;
+          offline.textContent = t.offline;
+          parts.push(offline);
+        }
       }
     } else {
       const message = view.kind === 'loading' ? t.loading : view.kind === 'failed' ? t.failed : t.signedOut;
@@ -461,7 +467,7 @@ export class RoedyAppSwitcher extends HTMLElement {
         const next = encodeURIComponent(here.pathname + here.search + here.hash);
         menu.append(this.#row('sign-in', t.signIn, 'signIn', `/login?next=${next}`));
       }
-      menu.append(this.#row('home', t.home, 'home', DEFAULT_LINKS.home));
+      menu.append(this.#row('home', t.hub, 'home', DEFAULT_LINKS.home));
       parts.push(menu);
     }
     this.#pop.replaceChildren(...parts);
@@ -475,7 +481,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     }
   }
 
-  /** The message above the menu (or below the hub's entries), which describes it. */
+  /** The message above the menu, which describes it. */
   #message(text: string, live: boolean): HTMLElement {
     const message = this.ownerDocument.createElement('p');
     message.className = 'msg';
@@ -483,14 +489,6 @@ export class RoedyAppSwitcher extends HTMLElement {
     message.textContent = text;
     if (live) message.setAttribute('role', 'status');
     return message;
-  }
-
-  /** The line between the hub's entries and the apps; a separator inside the menu. */
-  #line(inMenu: boolean): HTMLElement {
-    const line = this.ownerDocument.createElement('div');
-    line.className = 'sep';
-    if (inMenu) line.setAttribute('role', 'separator');
-    return line;
   }
 
   /** The hub's entries: Hub, Account and, for administrators, Admin; the open one marked (and its tile tilted). */
@@ -501,12 +499,10 @@ export class RoedyAppSwitcher extends HTMLElement {
     grid.setAttribute('role', 'none');
     const open = currentHubEntry(links, doc.location.pathname);
     grid.append(
-      this.#item('home', t.hub, links.home, open === 'home', this.#logoTile('hub')).item,
-      this.#item('account', t.account, links.account, open === 'account', this.#logoTile('account')).item,
+      this.#item('home', t.hub, links.home, open === 'home', this.#logoTile('hub')),
+      this.#item('account', t.account, links.account, open === 'account', this.#logoTile('account')),
     );
-    if (links.admin) {
-      grid.append(this.#item('admin', t.admin, links.admin, open === 'admin', this.#logoTile('admin')).item);
-    }
+    if (links.admin) grid.append(this.#item('admin', t.admin, links.admin, open === 'admin', this.#logoTile('admin')));
     return grid;
   }
 
@@ -515,7 +511,7 @@ export class RoedyAppSwitcher extends HTMLElement {
    * screen readers. A name by `aria-labelledby` would leave visible text out of it, which axe in Chromium reports
    * (WCAG 2.5.3).
    */
-  #item(key: string, label: string, href: string, current: boolean, tile: HTMLElement) {
+  #item(key: string, label: string, href: string, current: boolean, tile: HTMLElement): HTMLAnchorElement {
     const doc = this.ownerDocument;
     const item = doc.createElement('a');
     item.className = 'app';
@@ -526,38 +522,27 @@ export class RoedyAppSwitcher extends HTMLElement {
     item.dataset.label = label;
     if (current) item.setAttribute('aria-current', 'page');
     tile.setAttribute('aria-hidden', 'true');
-    const text = doc.createElement('span');
-    text.className = 'text';
     const name = doc.createElement('span');
     name.className = 'name';
     name.textContent = label;
-    text.append(name);
-    item.append(tile, text);
-    return { item, text };
+    item.append(tile, name);
+    return item;
   }
 
-  /** An item of the apps: an app shown as itself, or one of its entries; the status is the app's. */
-  #appItem(app: HubApp, entry: HubEntry, index: number, current: boolean, t: Messages): HTMLAnchorElement {
-    const doc = this.ownerDocument;
+  /** An item of the apps: an app shown as itself, or one of its entries; offline (the app's status) it is pale. */
+  #appItem(app: HubApp, entry: HubEntry, current: boolean): HTMLAnchorElement {
     const key = entry.id === null ? `app:${app.slug}` : `app:${app.slug}/${entry.id}`;
-    const { item, text } = this.#item(key, entry.name, entry.url, current, this.#imageTile(entry.icon));
+    const item = this.#item(key, entry.name, entry.url, current, this.#imageTile(entry.icon));
     // The grid has no room for the description: a tooltip, and the item's description for screen readers.
     if (entry.description) item.title = entry.description;
     if (app.status === 'offline') {
       item.classList.add('offline');
-      const badge = doc.createElement('span');
-      badge.className = 'badge';
-      badge.id = `off-${index}`;
-      // It describes the item rather than naming it: hidden from the name, read as the description.
-      badge.setAttribute('aria-hidden', 'true');
-      badge.append(icon(doc, 'offline'), doc.createTextNode(t.offline));
-      text.append(badge);
-      item.setAttribute('aria-describedby', badge.id);
+      item.setAttribute('aria-describedby', 'offline');
     }
     return item;
   }
 
-  /** A tile with an image: an app's icon. */
+  /** A tile with an image: an app's icon, which fills it. */
   #imageTile(src: string): HTMLElement {
     const doc = this.ownerDocument;
     const tile = doc.createElement('span');
@@ -565,8 +550,8 @@ export class RoedyAppSwitcher extends HTMLElement {
     const img = doc.createElement('img');
     img.src = src;
     img.alt = '';
-    img.width = 40;
-    img.height = 40;
+    img.width = 44;
+    img.height = 44;
     img.decoding = 'async';
     tile.append(img);
     return tile;
@@ -679,7 +664,8 @@ export class RoedyAppSwitcher extends HTMLElement {
     const viewWidth = this.ownerDocument.documentElement.clientWidth || view.innerWidth;
     const viewHeight = view.innerHeight;
     const start = this.getAttribute('align') === 'start';
-    const left = Math.max(EDGE, Math.min(start ? button.left : button.right - width, viewWidth - width - EDGE));
+    const wanted = start ? button.left - OVER : button.right + OVER - width;
+    const left = Math.max(EDGE, Math.min(wanted, viewWidth - width - EDGE));
     const below = viewHeight - button.bottom - GAP - EDGE;
     const above = button.top - GAP - EDGE;
     const up = this.#pop.scrollHeight > below && above > below;

@@ -267,7 +267,9 @@ describe('frame', () => {
     expect(CSS).toContain('.logo.hub{--_plate:var(--apricot,#f5a06e);--_plateink:var(--apricot-ink,#3a1b06)}');
     expect(CSS).toContain('.logo.account{--_plate:var(--orchid,#da98d9);--_plateink:var(--orchid-ink,#3d103e)}');
     expect(CSS).toContain('.logo.admin{--_plate:var(--lavender,#b0a2f2);--_plateink:var(--lavender-ink,#21134d)}');
-    expect(CSS).toContain('.tile.logo{overflow:hidden;background:var(--_plate);color:var(--_plateink);');
+    expect(CSS).toContain('.tile.logo{background:var(--_plate);color:var(--_plateink)}');
+    // Only the logos the menu shows.
+    expect([...CSS.matchAll(/\.logo\.(\w+)\{/g)].map((match) => match[1])).toEqual(['hub', 'account', 'admin']);
     // The mark's layers: the back at 55 %, the front with a rim in the plate's colour.
     expect(CSS).toContain('.logo .back{fill:currentColor;opacity:.55}');
     expect(CSS).toContain('.logo .front{fill:currentColor;stroke:var(--_plate);');
@@ -276,6 +278,18 @@ describe('frame', () => {
     expect(CSS.match(/transform:rotate/g)).toHaveLength(1);
     // Account's tile is no avatar any more.
     expect(CSS).not.toContain('.me');
+  });
+
+  it('fills the tile with an app’s icon, shows an offline app pale and lifts an entry only under a pointer', () => {
+    expect(CSS).toContain('.tile img{display:block;width:100%;height:100%}');
+    expect(CSS).toContain('.offline .tile{filter:saturate(.15);opacity:.6}');
+    // After a tap nothing stays lifted or tinted; pressed, an entry gives way for a finger too.
+    const touch = CSS.replace(/@media \(hover:hover\)\{(?:[^{}]*\{[^{}]*\})*\}/g, '');
+    expect(touch).not.toContain(':hover');
+    expect(CSS).toContain('.app:hover{background:var(--_hov);transform:translateY(-2px)}');
+    expect(CSS).toContain('.app:active{transform:scale(.985)}');
+    // Reduced motion comes last: it undoes the transitions above it.
+    expect(CSS.trimEnd()).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^@]*\.app,\.row\{transition:none\}\}$/);
   });
 });
 
@@ -370,8 +384,8 @@ describe('<roedy-app-switcher>', () => {
     // No picture and no initials: Account's tile shows the same to everyone.
     expect(accountLogo.querySelector('img')).toBeNull();
     expect(accountLogo).toHaveTextContent('');
-    // Every item named by its content, the tile hidden. A name by `aria-labelledby` would leave visible text out of
-    // it – an offline badge –, which axe in Chromium reports (WCAG 2.5.3).
+    // Every item named by its content, the tile hidden: a name by `aria-labelledby` could leave visible text out of
+    // it, which axe in Chromium reports (WCAG 2.5.3).
     for (const item of items(element)) expect(item).not.toHaveAttribute('aria-labelledby');
     expect(admin).toHaveAccessibleName('Admin');
     const adminLogo = admin!.querySelector('.tile')!;
@@ -394,11 +408,13 @@ describe('<roedy-app-switcher>', () => {
     expect(mail).toHaveAttribute('title', 'Email for the team');
     expect(mail?.querySelector('img')).toHaveAttribute('src', '/api/v1/apps/mail/icon.svg?v=1');
     expect(contacts).not.toHaveAttribute('aria-current');
-    // Offline: the badge shows it and describes the item, out of its name.
+    // Offline: the tile is pale, and the item's description says why; its text is the name alone.
     expect(contacts).toHaveAccessibleName('Contacts');
+    expect(contacts).toHaveClass('offline');
     expect(contacts).toHaveAccessibleDescription('Offline');
-    expect(contacts?.querySelector('.badge')).toHaveTextContent('Offline');
-    expect(contacts?.querySelector('.badge')).toHaveAttribute('aria-hidden', 'true');
+    expect(contacts).toHaveTextContent(/^Contacts$/);
+    expect(mail).not.toHaveClass('offline');
+    expect(mail).not.toHaveAttribute('aria-describedby');
     expect(home).toHaveAttribute('href', '/hub/');
     expect(account).toHaveAttribute('href', '/hub/account');
     expect(admin).toHaveAttribute('href', '/hub/admin');
@@ -550,8 +566,12 @@ describe('<roedy-app-switcher>', () => {
     toggle(element).click();
     const menu = shadow(element).querySelector('[role="menu"]')!;
     expect(menu).toHaveAccessibleDescription('You’re not signed in');
-    expect(items(element).map(label)).toEqual(['Sign in', 'Home']);
+    expect(items(element).map(label)).toEqual(['Sign in', 'Hub']);
     expect(items(element)[0]).toHaveAttribute('href', `/login?next=${encodeURIComponent('/mail/inbox?q=1#top')}`);
+    expect(items(element)[1]).toHaveAttribute('href', '/hub/');
+    // The home page's short name is the same in German.
+    element.setAttribute('lang', 'de');
+    expect(items(element).map(label)).toEqual(['Anmelden', 'Hub']);
   });
 
   it('shows an error with a retry, and keeps shown apps when a refresh fails', async () => {
@@ -560,7 +580,7 @@ describe('<roedy-app-switcher>', () => {
     const element = await mount();
     toggle(element).click();
     expect(shadow(element).querySelector('[role="menu"]')).toHaveAccessibleDescription('Couldn’t load your apps');
-    expect(items(element).map(label)).toEqual(['Try again', 'Home']);
+    expect(items(element).map(label)).toEqual(['Try again', 'Hub']);
 
     replies.apps = { status: 200, body: APPS };
     replies.session = { status: 200, body: SESSION };
@@ -580,17 +600,37 @@ describe('<roedy-app-switcher>', () => {
     expect(items(element).map(label)).toContain('Mail');
   });
 
-  it('says when there are no apps', async () => {
+  it('shows the hub’s entries alone without apps: no line, no message', async () => {
     mockHub({ apps: { status: 200, body: { apps: [] } }, session: { status: 200, body: SESSION } });
     const element = await mount();
     toggle(element).click();
     const menu = menuOf(element);
-    expect(menu).toHaveAccessibleDescription('No apps yet');
     expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin']);
-    // The line and the message below the hub's entries, outside the menu.
-    expect(menu.querySelector('[role="separator"]')).toBeNull();
-    expect(menu.nextElementSibling).toHaveClass('sep');
-    expect(menu.nextElementSibling?.nextElementSibling).toHaveTextContent('No apps yet');
+    expect(menu).not.toHaveAttribute('aria-describedby');
+    expect(shadow(element).querySelector('.sep, .msg')).toBeNull();
+  });
+
+  it('lines up 6 px past the button and 14 px below it, at either edge and inside the window', async () => {
+    mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+    const element = await mount();
+    const button = toggle(element);
+    const pop = shadow(element).querySelector<HTMLElement>('.pop')!;
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1200);
+    vi.spyOn(pop, 'offsetWidth', 'get').mockReturnValue(300);
+    const place = (left: number) => {
+      vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(
+        DOMRect.fromRect({ x: left, y: 18, width: 40, height: 40 }),
+      );
+      element.close();
+      button.click();
+      return [pop.style.left, pop.style.top];
+    };
+    expect(place(1000)).toEqual(['746px', '72px']);
+    // Never closer than 12 px to the window's edge.
+    expect(place(1155)).toEqual(['888px', '72px']);
+    element.setAttribute('align', 'start');
+    expect(place(100)).toEqual(['94px', '72px']);
+    expect(place(10)).toEqual(['12px', '72px']);
   });
 
   it('speaks the language of the page or its own lang', async () => {

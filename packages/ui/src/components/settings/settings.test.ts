@@ -426,13 +426,9 @@ describe('SettingsEmpty', () => {
 describe('SettingsSidebar', () => {
   const row = navRow;
 
-  it('reads a row’s hint with its label, marks a warning and ends with "Back to home"', async () => {
-    const goHome = vi.fn((event: MouseEvent) => event.preventDefault());
+  it('reads a row’s hint with its label, marks a warning and ends with its last page', () => {
     const view = render(SettingsSidebar, {
       label: 'Settings',
-      backLabel: 'Back to home',
-      homeHref: '/hub/',
-      goHome,
       groups: [
         {
           label: 'Account',
@@ -455,19 +451,14 @@ describe('SettingsSidebar', () => {
     const notifications = within(nav).getByRole('link', { name: 'Notifications Bell off' });
     expect(notifications.querySelector('.hint.warn')).toBeNull();
     expect(notifications.querySelector('.mark')).toBeNull();
-    const links = within(nav).getAllByRole('link');
-    const back = links.at(-1)!;
-    expect(back).toHaveAccessibleName('Back to home');
-    expect(back).toHaveAttribute('href', '/hub/');
-    await fireEvent.click(back);
-    expect(goHome).toHaveBeenCalledOnce();
+    // No way home in it: that is the header's apps menu.
+    expect(within(nav).getAllByRole('link').at(-1)).toBe(notifications);
+    expect(nav.lastElementChild).toHaveClass('rows');
   });
 
   const sidebar = (extra = {}) =>
     render(SettingsSidebar, {
       label: 'Administration',
-      backLabel: 'Back to home',
-      homeHref: '/hub/',
       groups: [
         { rows: [row('users', 'Users', { current: true }), row('apps', 'Apps')] },
         {
@@ -508,7 +499,7 @@ describe('SettingsSidebar', () => {
     const names = within(nav)
       .getAllByRole('link')
       .map((l) => l.textContent?.trim());
-    expect(names).toEqual(['Profile', 'Appearance', 'Back to home']);
+    expect(names).toEqual(['Profile', 'Appearance']);
     const [personal, display] = [...view.container.querySelectorAll('.glabel')];
     expect(nav.firstElementChild).toBe(personal);
     expect(personal).toHaveClass('first');

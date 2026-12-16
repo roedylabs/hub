@@ -21,6 +21,7 @@ import {
   MODES,
   PALETTE,
   derivedAccentVars,
+  type AppIconName,
   type ModeName,
 } from '@roedy/tokens';
 
@@ -34,10 +35,8 @@ const USED = [
   '--mfg',
   '--hov',
   '--bd',
-  '--danger',
   '--sh1',
   '--sh3',
-  '--sh-edge',
 ] as const;
 
 /** Private name of a token: `--pop` → `--_pop`. */
@@ -61,18 +60,20 @@ export function modeVars(mode: ModeName, used: readonly (keyof (typeof MODES)[Mo
   return vars.map(([name, value]) => `${own(name)}:var(${name},${value});`).join('');
 }
 
+/** The logos the menu shows: the hub's entries. The apps bring their icons. */
+const LOGOS = ['hub', 'account', 'admin'] as const satisfies readonly AppIconName[];
+
 /**
  * The plates of the entries' logos (`APP_ICONS`), the same in light and dark: the plate's colour of the palette as
  * `--_plate` and the ink on it as `--_plateink`, the page's where it sets them –
  * `.logo.account{--_plate:var(--orchid,#da98d9);…}`.
  */
-export const logoPlates = (): string =>
-  Object.entries(APP_ICONS)
-    .map(([app, { plate }]) => {
-      const [fill, ink] = PALETTE[plate];
-      return `.logo.${app}{--_plate:var(--${plate},${fill});--_plateink:var(--${plate}-ink,${ink})}`;
-    })
-    .join('\n');
+const logoPlates = (): string =>
+  LOGOS.map((app) => {
+    const { plate } = APP_ICONS[app];
+    const [fill, ink] = PALETTE[plate];
+    return `.logo.${app}{--_plate:var(--${plate},${fill});--_plateink:var(--${plate}-ink,${ink})}`;
+  }).join('\n');
 
 export const CSS = `
 :host{display:inline-block;vertical-align:middle;line-height:normal}
@@ -88,29 +89,27 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 .toggle{width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;color:var(--_mfg);font-size:20px;transition:background-color var(--_dur),color var(--_dur)}
 .toggle[aria-expanded="true"]{background:var(--_accsoft);color:var(--_deep)}
 @media (hover:hover){.toggle:hover{background:var(--_hov);color:var(--_fg)}}
+.toggle:active{background:var(--_hov)}
 
-.pop{position:fixed;inset:auto;margin:0;border:0;padding:18px;width:min(300px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;border-radius:28px;background:var(--_pop);color:var(--_fg);box-shadow:var(--_sh3);cursor:default;animation:snPop 260ms cubic-bezier(.2,1.2,.3,1)}
+.pop{position:fixed;inset:auto;margin:0;border:0;padding:18px;width:min(300px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;border-radius:28px;background:var(--_pop);color:var(--_fg);box-shadow:0 0 0 1px var(--_bd),var(--_sh3);cursor:default;animation:snPop 260ms cubic-bezier(.2,1.2,.3,1)}
 .pop[hidden]{display:none}
 @keyframes snPop{${KEYFRAMES.snPop}}
-@media (prefers-reduced-motion:reduce){.pop{animation:none}.toggle{transition:none}}
 
-.title{font-family:var(--_serif);font-size:18px;line-height:1.3;padding:0 4px 14px}
+.title{font-family:var(--_serif);font-size:18px;padding:0 4px 14px}
 .msg{margin:0;padding:6px 4px 16px;font-size:14px;line-height:1.45;color:var(--_mfg)}
-.sep + .msg{padding-bottom:4px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .sep{height:1.5px;margin:10px 6px;border-radius:2px;background:var(--_bd)}
 
 .app,.row{outline-offset:-2px}
-.app{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:8px;border-radius:20px;padding:14px 4px 12px;transition:background-color var(--_dur)}
+.app{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:8px;border-radius:20px;padding:14px 4px 12px;transition:background-color var(--_dur),transform var(--_dur) cubic-bezier(.3,1.5,.5,1)}
 .app[aria-current="page"]{background:var(--_surface2)}
-.app:hover{background:var(--_hov)}
-.app[aria-current="page"]:hover{background:var(--_sunken)}
-.tile{width:44px;height:44px;flex-shrink:0;border-radius:15px;display:grid;place-items:center;background:var(--_surface);box-shadow:var(--_sh1)}
-.tile img{display:block;width:66%;height:66%}
-.offline .tile img{opacity:.5}
-.tile.glyph{font-size:22px;color:var(--_fg)}
+@media (hover:hover){.app:hover{background:var(--_hov);transform:translateY(-2px)}.app[aria-current="page"]:hover{background:var(--_sunken)}}
+.app:active{transform:scale(.985)}
+.tile{width:44px;height:44px;flex-shrink:0;border-radius:15px;overflow:hidden;display:grid;place-items:center;background:var(--_surface2);box-shadow:var(--_sh1)}
+.tile img{display:block;width:100%;height:100%}
+.offline .tile{filter:saturate(.15);opacity:.6}
 .hub-entries [aria-current="page"] .tile{transform:rotate(-4deg)}
-.tile.logo{overflow:hidden;background:var(--_plate);color:var(--_plateink);box-shadow:var(--_sh-edge),var(--_sh1)}
+.tile.logo{background:var(--_plate);color:var(--_plateink)}
 .logo svg{display:block;width:64%;height:64%;overflow:visible}
 .logo .back{fill:currentColor;opacity:.55}
 .logo .fill{fill:currentColor}
@@ -118,11 +117,12 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 .logo .outline{fill:none;stroke:var(--_plate);stroke-width:3;stroke-linejoin:round}
 .logo .line{fill:none;stroke:var(--_plate);stroke-linecap:round;stroke-linejoin:round}
 ${logoPlates()}
-.text{min-width:0;max-width:100%;display:flex;flex-direction:column;align-items:center;gap:2px}
 .name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:700}
-.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:var(--_danger)}
 
 .row{width:100%;height:44px;display:flex;align-items:center;gap:14px;padding:0 14px;border-radius:16px;font-size:14.5px;font-weight:600;text-align:left;transition:background-color var(--_dur)}
-.row:hover{background:var(--_hov)}
+@media (hover:hover){.row:hover{background:var(--_hov)}}
+.row:active{background:var(--_hov)}
 .row .icon{font-size:20px;color:var(--_mfg)}
+
+@media (prefers-reduced-motion:reduce){.pop{animation:none}.toggle,.app,.row{transition:none}}
 `;

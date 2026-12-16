@@ -5,26 +5,28 @@
  *
  * The tones of Roedy Mail's notice bar (`apps/web/src/lib/shell.ts` ›
  * `ANN_TONES`): accent, soft, dark and warning, each with its text, the
- * fainter text of the description and the button's background.
+ * fainter text of the description and the link's background.
  */
-import { ACCENTS, DEFAULT_ACCENT, FONT_SANS, KEYFRAMES } from '@roedy/tokens';
+import { ACCENTS, DEFAULT_ACCENT, FONT_SANS, KEYFRAMES, MOBILE_BP } from '@roedy/tokens';
 import { modeVars } from './styles.ts';
 
 const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger'] as const;
 
 /**
- * Background, text, description and button per tone (Mail's `ANN_TONES`); the warning tone's description and the
- * buttons' backgrounds lighter than Mail's, so that the texts keep WCAG AA contrast on narrow screens too.
+ * Background, text and description per tone (Mail's `ANN_TONES`), and how much of the text's colour the link's
+ * background takes, at rest and under the pointer: in the warning tone less, its description closer to the text, so
+ * that both keep WCAG AA contrast.
  */
 const TONES = {
-  accent: ['var(--_acc)', 'var(--_accink)', 'color-mix(in oklab, var(--_accink) 78%, var(--_acc))', 'var(--_accink)'],
-  soft: ['var(--_accsoft)', 'var(--_fg)', 'color-mix(in oklab, var(--_fg) 76%, var(--_accsoft))', 'var(--_fg)'],
-  dark: ['var(--_ink)', 'var(--_inkfg)', 'color-mix(in oklab, var(--_inkfg) 72%, var(--_ink))', 'var(--_inkfg)'],
+  accent: ['var(--_acc)', 'var(--_accink)', 'color-mix(in oklab, var(--_accink) 78%, var(--_acc))', '14%', '22%'],
+  soft: ['var(--_accsoft)', 'var(--_fg)', 'color-mix(in oklab, var(--_fg) 76%, var(--_accsoft))', '14%', '22%'],
+  dark: ['var(--_ink)', 'var(--_inkfg)', 'color-mix(in oklab, var(--_inkfg) 72%, var(--_ink))', '14%', '22%'],
   warning: [
     'var(--_danger)',
     'var(--_surface)',
     'color-mix(in oklab, var(--_surface) 92%, var(--_danger))',
-    'var(--_surface)',
+    '10%',
+    '18%',
   ],
 } as const;
 
@@ -32,8 +34,14 @@ export type Tone = keyof typeof TONES;
 export const TONE_NAMES = Object.keys(TONES) as Tone[];
 
 const tones = Object.entries(TONES)
-  .map(([name, [bg, ink, sub, act]]) => `.n.${name}{--n-bg:${bg};--n-ink:${ink};--n-sub:${sub};--n-act:${act}}`)
+  .map(
+    ([name, [bg, ink, sub, link, over]]) =>
+      `.n.${name}{--n-bg:${bg};--n-ink:${ink};--n-sub:${sub};--n-link:${link};--n-over:${over}}`,
+  )
   .join('');
+
+/** The text's colour at `share` over the tone's background: the link and the close button. */
+const tint = (share: string) => `color-mix(in oklab,var(--n-ink) ${share},transparent)`;
 
 export const NOTICE_CSS = `
 :host{display:block;line-height:normal}
@@ -49,30 +57,23 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 
 .list{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
 ${tones}
-.n{position:relative;display:flex;align-items:center;gap:10px;background:var(--n-bg);color:var(--n-ink);font-size:13.5px;line-height:1.35;animation:snFade 240ms ease-out}
+.n{position:relative;display:flex;align-items:center;min-height:36px;padding:4px 44px;background:var(--n-bg);color:var(--n-ink);font-size:14px;line-height:1.4;animation:snFade 240ms ease-out}
 @keyframes snFade{${KEYFRAMES.snFade}}
-.n .glyph{display:grid;flex-shrink:0;font-size:16px}
-.body{min-width:0;margin:0;overflow-wrap:anywhere}
-.title{font-weight:800}
-.text{font-weight:600;color:var(--n-sub)}
-.act{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:9999px;background:color-mix(in oklab,var(--n-act) 10%,transparent);font-size:12.5px;font-weight:800;white-space:nowrap;transition:background-color var(--_dur)}
-.act .icon{font-size:13px}
-.act:hover{background:color-mix(in oklab,var(--n-act) 18%,transparent)}
-.close{flex-shrink:0;width:28px;height:28px;border-radius:9999px;display:grid;place-items:center;font-size:15px;transition:background-color var(--_dur)}
-.close:hover{background:color-mix(in oklab,var(--n-act) 14%,transparent)}
+.body{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px 10px;text-align:center;overflow-wrap:anywhere}
+.head{min-width:0;display:inline-flex;align-items:center;gap:8px}
+.head .icon{font-size:17px}
+.title{min-width:0;font-weight:800}
+.text{min-width:0;font-weight:600;color:var(--n-sub)}
+.act{max-width:100%;display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 12px;border-radius:9999px;background:${tint('var(--n-link)')};font-weight:800;transition:background-color var(--_dur)}
+.act .icon{font-size:14px}
+.close{position:absolute;right:5px;top:calc(50% - 14px);width:28px;height:28px;border-radius:9999px;display:grid;place-items:center;font-size:16px;transition:background-color var(--_dur)}
+@media (hover:hover){.act:hover{background:${tint('var(--n-over)')}}.close:hover{background:${tint('14%')}}}
 @media (prefers-reduced-motion:reduce){.n{animation:none}.act,.close{transition:none}}
 
-/* Full width, centred (Roedy Mail's notice bar); narrow: the content wraps, the buttons stay at the end. */
-.n{justify-content:center;min-height:36px;padding:4px 16px}
-.n.closable{padding-right:44px}
-.close{position:absolute;right:5px;top:50%;margin-top:-14px}
-.body{text-align:center}
-@media (max-width:600px){
-.n{justify-content:flex-start;padding:6px 6px 6px 14px}
-.n.closable{padding-right:6px}
-.close{position:static;margin:0}
-.body{flex:1;text-align:left}
-.body .text{display:block}
-.act{flex-shrink:1;max-width:40%;height:auto;min-height:28px;padding:4px 12px;white-space:normal;overflow-wrap:anywhere;text-align:center}
+/* The phone: title, text and link one below the other, the close button in the corner. */
+@media (max-width:${MOBILE_BP - 0.02}px){
+.n{padding:6px 42px 7px 14px}
+.body{flex-direction:column;flex-wrap:nowrap;align-items:flex-start;text-align:left}
+.close{top:4px}
 }
 `;

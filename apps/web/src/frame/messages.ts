@@ -42,9 +42,7 @@ import {
   notice_region as enRegion,
   switcher_account as enAccount,
   switcher_admin as enAdmin,
-  switcher_empty as enEmpty,
   switcher_failed as enFailed,
-  switcher_home as enHome,
   switcher_hub as enHub,
   switcher_loading as enLoading,
   switcher_offline as enOffline,
@@ -92,9 +90,7 @@ import {
   notice_region as deRegion,
   switcher_account as deAccount,
   switcher_admin as deAdmin,
-  switcher_empty as deEmpty,
   switcher_failed as deFailed,
-  switcher_home as deHome,
   switcher_hub as deHub,
   switcher_loading as deLoading,
   switcher_offline as deOffline,
@@ -109,10 +105,8 @@ export type Locale = 'en' | 'de';
 export interface Messages {
   account: string;
   admin: string;
-  empty: string;
   failed: string;
-  home: string;
-  /** Hub's tile: the home page by its short name, the same in every language. */
+  /** The home page by its short name, the same in every language: its tile, and its row without the apps. */
   hub: string;
   loading: string;
   offline: string;
@@ -140,6 +134,9 @@ export interface NoticeMessages {
  * ([`fill`]).
  */
 export interface BellMessages {
+  /** The hub's entries by their short names (the switcher's): where a notification of the hub's own comes from. */
+  account: string;
+  admin: string;
   announce: string;
   announceMany: string;
   earlier: string;
@@ -171,6 +168,8 @@ export interface BellMessages {
 
 export const BELL_MESSAGES: Record<Locale, BellMessages> = {
   en: {
+    account: enAccount,
+    admin: enAdmin,
     announce: enBellAnnounce,
     announceMany: enBellAnnounceMany,
     earlier: enBellEarlier,
@@ -200,6 +199,8 @@ export const BELL_MESSAGES: Record<Locale, BellMessages> = {
     yesterday: enBellYesterday,
   },
   de: {
+    account: deAccount,
+    admin: deAdmin,
     announce: deBellAnnounce,
     announceMany: deBellAnnounceMany,
     earlier: deBellEarlier,
@@ -264,9 +265,7 @@ export const MESSAGES: Record<Locale, Messages> = {
   en: {
     account: enAccount,
     admin: enAdmin,
-    empty: enEmpty,
     failed: enFailed,
-    home: enHome,
     hub: enHub,
     loading: enLoading,
     offline: enOffline,
@@ -278,9 +277,7 @@ export const MESSAGES: Record<Locale, Messages> = {
   de: {
     account: deAccount,
     admin: deAdmin,
-    empty: deEmpty,
     failed: deFailed,
-    home: deHome,
     hub: deHub,
     loading: deLoading,
     offline: deOffline,

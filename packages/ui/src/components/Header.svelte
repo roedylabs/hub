@@ -291,6 +291,10 @@
     }
   }
 
+  .sb-toggle:active {
+    background: var(--hov);
+  }
+
   /* The search: up to 640 px between brand and toolbar */
   .middle {
     position: relative;
@@ -314,7 +318,13 @@
     transition: background-color var(--dur, 220ms);
   }
 
-  .brand.desk:hover {
+  @media (hover: hover) {
+    .brand.desk:hover {
+      background: var(--hov);
+    }
+  }
+
+  .brand.desk:active {
     background: var(--hov);
   }
 
@@ -426,6 +436,11 @@
     }
   }
 
+  /* Pressed, by a finger too */
+  .tool:active {
+    background: var(--hov);
+  }
+
   .avatar {
     position: relative;
     width: 46px;
@@ -443,8 +458,10 @@
       transform var(--dur, 220ms);
   }
 
-  .avatar:hover {
-    transform: scale(1.05);
+  @media (hover: hover) {
+    .desk .avatar:hover {
+      transform: scale(1.05);
+    }
   }
 
   .photo {
@@ -483,11 +500,7 @@
     height: 44px;
   }
 
-  .mobile-avatar:hover {
-    transform: none;
-  }
-
-  /* Mobile: the bell in a bordered circle, its count on the corner */
+  /* Mobile: the bell in a bordered circle that keeps its look under the open sheet, its count on the corner */
   .m-tools {
     display: flex;
     flex-shrink: 0;
@@ -499,15 +512,13 @@
     background: var(--surface);
     border: 1px solid var(--bd);
     box-shadow: var(--sh1);
+    color: var(--mfg);
   }
 
   .m-tools :global(roedy-notification-bell::part(badge)) {
     top: -3px;
     right: -3px;
-    min-width: 19px;
-    height: 19px;
-    line-height: 19px;
-    border-radius: 9999px;
     box-shadow: 0 0 0 2.5px var(--cnv);
+    animation: none;
   }
 </style>
