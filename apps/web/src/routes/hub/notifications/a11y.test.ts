@@ -5,7 +5,7 @@
  * is left to the browser audit (`scripts/a11y/scenarios/inbox.mjs`).
  */
 import { fireEvent, type RenderResult } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { violations } from '@roedy/ui/testing';
 import { INBOX, inboxBody, mixed } from '#lib/test/inbox.ts';
@@ -14,8 +14,14 @@ import Page from './+page.svelte';
 
 type View = RenderResult<never>;
 
+beforeEach(() => {
+  // Noon, so that the hours before are today's.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 28, 12) });
+});
+
 afterEach(() => {
   resetSignedIn();
+  vi.useRealTimers();
   delete document.documentElement.dataset.mode;
 });
 
