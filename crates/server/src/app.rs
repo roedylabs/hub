@@ -54,6 +54,7 @@ use crate::{
     gateway::Gateway,
     geoip::{GeoIp, Place},
     identity::Identities,
+    image_check::Checker,
     instance::Instance,
     internal, jobs,
     locks::KeyedLocks,
@@ -130,6 +131,9 @@ pub struct AppState {
     /// The copies of the accounts' data in the data directory
     /// (`data_export`).
     pub exports: Arc<Exports>,
+    /// Checks of uploaded images, each in a process of its own
+    /// (`image_check`).
+    pub images: Arc<Checker>,
     /// Built-in TLS (`tls`); `None` with `ROEDY_TLS=off`. Set by `serve`.
     pub tls: Option<Arc<Tls>>,
     /// Places of client IPs (`geoip`); `None` while off. Set by `serve`.
@@ -235,6 +239,7 @@ impl AppState {
             push: Arc::new(Push::new()?),
             backups: Arc::new(Backups::new(&config.data_dir)),
             exports: Arc::new(Exports::new(&config.data_dir)),
+            images: Arc::default(),
             tls: None,
             geoip: None,
             background: Background::default(),

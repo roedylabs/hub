@@ -4,7 +4,7 @@
 > update check, pairing an app, maintenance mode and the banner, the gateway, events, health and the resource budgets. Installation, backup and update steps are
 > taken over from Roedy Mail's `docs/ops.md` and adapted.
 
-Roedy Hub is a single process with an embedded web app and an SQLite database. It needs no reverse proxy: it
+Roedy Hub is a single binary with an embedded web app and an SQLite database. It needs no reverse proxy: it
 terminates TLS itself and gets its certificate from an ACME CA such as Let's Encrypt on its own ([TLS](#tls)). It
 listens on three ports: the **public** HTTPS port, a plain **HTTP** port that only answers ACME challenges and
 redirects to HTTPS, and the **internal** one, which only the apps reach over the private network
@@ -323,7 +323,9 @@ Roedy Mail.
 **Commands:** `roedy-hub serve` starts the server, `roedy-hub healthcheck` checks it ([Health](#health)),
 `roedy-hub migrate` applies pending database migrations (`serve` does that as well) and `roedy-hub setup-token` shows
 the setup token. All of them read the same variables. On `SIGTERM` or `SIGINT` the server stops accepting connections
-on all ports, closes the open streams and WebSockets to the apps and gives open requests 8 seconds to finish.
+on all ports, closes the open streams and WebSockets to the apps and gives open requests 8 seconds to finish. When
+somebody uploads a photo or an app sends its icons, the server starts `roedy-hub check-image` for a moment: it checks
+every image in a process of its own, with limits for time and memory, one at a time.
 
 **Lost administrator access:** `roedy-hub reset-admin` restores an administrator's access – for example when the only
 administrator lost both password and authenticator app. It sets a new random password and prints it, removes the

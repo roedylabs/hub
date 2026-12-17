@@ -40,7 +40,7 @@ use crate::{
             avatars::{self, Avatar},
         },
     },
-    images,
+    images::{self, Image, Rejected},
 };
 
 pub fn routes() -> Router<AppState> {
@@ -64,6 +64,19 @@ fn photo_url(user_id: &str, version: &str) -> String {
     format!("/api/v1/users/{user_id}/avatar?v={version}")
 }
 
+/// Checks an uploaded photo (a data URL), in a process of its own
+/// (`image_check`): no SVG for a person's picture, whatever it would draw,
+/// and a square one, as the contract promises – the web app crops before the
+/// upload, other clients get `not_square`.
+pub fn check_photo(url: &str) -> Result<Image, &'static str> {
+    let image = images::raster_from_data_url(url).map_err(Rejected::code)?;
+    if imagesize::blob_size(&image.data).is_ok_and(|size| size.width == size.height) {
+        Ok(image)
+    } else {
+        Err("not_square")
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PhotoBody {
@@ -83,18 +96,7 @@ async fn set_photo(
     if body.id != user.id {
         return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
     }
-    // No SVG for a person's picture, whatever it would draw.
-    let checked = images::raster_from_data_url(&body.image);
-    // A square picture, as the contract promises: the web app crops before
-    // the upload, other clients get `not_square`.
-    let checked = checked.map_err(images::Rejected::code).and_then(|image| {
-        if imagesize::blob_size(&image.data).is_ok_and(|size| size.width == size.height) {
-            Ok(image)
-        } else {
-            Err("not_square")
-        }
-    });
-    let image = checked.map_err(|code| {
+    let image = state.images.photo(&body.image).await?.map_err(|code| {
         let mut errors = FieldErrors::default();
         errors.code("image", code);
         errors.into_error()

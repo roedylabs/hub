@@ -12,7 +12,7 @@ use crate::{
     app,
     auth::{password::Hasher, session::Token},
     config::Config,
-    db, healthcheck, logging,
+    db, healthcheck, image_check, logging,
     reset_admin::{self, Reset, Secret},
     setup_token,
 };
@@ -58,14 +58,24 @@ pub enum Command {
     },
     /// Show the setup token for the initial setup
     SetupToken,
+    /// Check an uploaded image from stdin; the server starts it for every
+    /// upload
+    #[command(hide = true)]
+    CheckImage { kind: image_check::Kind },
+}
+
+/// The configuration, with logging set up by it.
+fn configured() -> anyhow::Result<Config> {
+    let config = Config::load()?;
+    logging::init(&config)?;
+    Ok(config)
 }
 
 pub async fn run(cli: Cli) -> anyhow::Result<()> {
-    let config = Config::load()?;
-    logging::init(&config)?;
     match cli.command {
-        Command::Serve => app::serve(config).await,
+        Command::Serve => app::serve(configured()?).await,
         Command::Healthcheck => {
+            let config = configured()?;
             match config.tls_host().filter(|_| config.tls.enabled()) {
                 Some(host) => {
                     healthcheck::check_tls(config.listen, &host, healthcheck::DEFAULT_TIMEOUT)
@@ -77,22 +87,24 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Migrate => {
-            let version = migrate(config).await?;
+            let version = migrate(configured()?).await?;
             println!("Database schema: version {version}");
             Ok(())
         }
         Command::ResetAdmin { user, link } => {
-            let reset = reset_admin(config, user, link).await?;
+            let reset = reset_admin(configured()?, user, link).await?;
             print!("{}", describe(&reset));
             Ok(())
         }
-        Command::SetupToken => match setup_token(config).await? {
+        Command::SetupToken => match setup_token(configured()?).await? {
             Some(token) => {
                 println!("Setup-Token: {token}");
                 Ok(())
             }
             None => bail!("Setup is complete; there is no setup token anymore."),
         },
+        // Without configuration: the server starts it without environment.
+        Command::CheckImage { kind } => image_check::run(kind),
     }
 }
 
@@ -214,6 +226,13 @@ mod tests {
             Command::ResetAdmin { user: Some(u), link: true } if u == "max"
         ));
         assert!(Cli::try_parse_from(["roedy-hub"]).is_err());
+        for (name, expected) in [
+            ("icon", image_check::Kind::Icon),
+            ("photo", image_check::Kind::Photo),
+        ] {
+            let cli = Cli::try_parse_from(["roedy-hub", "check-image", name]).unwrap();
+            assert!(matches!(cli.command, Command::CheckImage { kind } if kind == expected));
+        }
     }
 
     fn config(data_dir: &std::path::Path) -> Config {

@@ -1,6 +1,6 @@
 //! Checking uploaded images, up to 1 MB: the avatar's photo (PNG, JPG or
 //! WebP as a data URL, `api::avatar`) and the SVG icons of an app's manifest
-//! (`apps::sanitize_icon`).
+//! (`apps::sanitize_icon`), each in a process of its own (`image_check`).
 //!
 //! - Raster images: format by content, at most [`MAX_SIDE`] pixels per
 //!   side, fully decoded.
