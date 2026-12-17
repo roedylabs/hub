@@ -7,7 +7,7 @@
 //!   the web app cuts it to a square and scales it to 512 px first, which
 //!   also drops metadata such as the place it was taken. 422 with
 //!   `fields.image` = `unsupported`, `too_large`, `unreadable` or
-//!   `dimensions`.
+//!   `dimensions`; 503 `busy` while too many photos wait for their check.
 //! - `DELETE auth/me/avatar`: back to the initials.
 //! - `PUT auth/me/avatar/color` (`{color}`): one of [`avatars::COLORS`], or
 //!   `null` for apricot; 422 `fields.color` = `invalid`.

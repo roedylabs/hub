@@ -84,7 +84,8 @@ fn invalid_manifest(fields: impl IntoIterator<Item = (String, &'static str)>) ->
 
 /// The manifest as the hub stores it: checked, with its icon and its
 /// entries' icons sanitized (every icon that fails is named, `icon` or
-/// `entries.<n>.icon`), each in a process of its own (`image_check`).
+/// `entries.<n>.icon`), each in a process of its own (`image_check`);
+/// `503 busy` while too many icons wait for their check.
 async fn accept_manifest(images: &Checker, value: Option<Value>) -> Result<Manifest, ApiError> {
     let Some(value) = value else {
         return Err(invalid_manifest([("manifest".to_owned(), "required")]));

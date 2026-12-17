@@ -11,7 +11,9 @@
 //! - An image that takes the process to one of its limits is `too_large`,
 //!   one the check panics on `unreadable`. Any other failure is the hub's
 //!   own error.
-//! - One check runs at a time, the others wait for their turn.
+//! - One check runs at a time. A fixed number of others wait for their turn
+//!   ([`Kind::places`]), as the hub keeps their uploads in memory; one more is
+//!   refused at once ([`Busy`]).
 
 use std::{
     io::{Read as _, Write as _},
@@ -29,6 +31,7 @@ use tokio::{io::AsyncWriteExt as _, process::Command, sync::Semaphore};
 use crate::{
     api::avatar,
     apps,
+    auth::password::Busy,
     images::{Format, Image, Rejected},
 };
 
@@ -77,6 +80,16 @@ impl Kind {
         match self {
             Self::Icon => (1, 256 * MIB),
             Self::Photo => (2, 1024 * MIB),
+        }
+    }
+
+    /// How many checks there may be at a time, the one that runs and those
+    /// that wait. An app's icons are checked one after another, so their
+    /// places do for as many apps that start together.
+    pub fn places(self) -> usize {
+        match self {
+            Self::Icon => 32,
+            Self::Photo => 8,
         }
     }
 
@@ -150,6 +163,10 @@ pub struct Checker {
     /// The hub's binary.
     program: PathBuf,
     turn: Semaphore,
+    /// Free places ([`Kind::places`]), separate ones: however many photos
+    /// wait, an app's icons still get in.
+    icons: Semaphore,
+    photos: Semaphore,
     /// How long to wait for an answer.
     pub deadline: Duration,
 }
@@ -171,12 +188,14 @@ impl Checker {
         Self {
             program,
             turn: Semaphore::new(1),
+            icons: Semaphore::new(Kind::Icon.places()),
+            photos: Semaphore::new(Kind::Photo.places()),
             deadline: DEADLINE,
         }
     }
 
     /// An app's icon, sanitized ([`apps::sanitize_icon`]), or the code of
-    /// the rejection.
+    /// the rejection; [`Busy`] while all places are taken.
     pub async fn icon(&self, svg: &str) -> anyhow::Result<Result<String, &'static str>> {
         Ok(match self.check(Kind::Icon, svg).await? {
             Ok(image) => Ok(String::from_utf8(image.data)?),
@@ -185,7 +204,7 @@ impl Checker {
     }
 
     /// A user's photo from a data URL ([`avatar::check_photo`]), or the code
-    /// of the rejection.
+    /// of the rejection; [`Busy`] while all places are taken.
     pub async fn photo(&self, url: &str) -> anyhow::Result<Result<Image, &'static str>> {
         self.check(Kind::Photo, url).await
     }
@@ -207,6 +226,11 @@ impl Checker {
     }
 
     async fn check(&self, kind: Kind, upload: &str) -> anyhow::Result<Result<Image, &'static str>> {
+        let places = match kind {
+            Kind::Icon => &self.icons,
+            Kind::Photo => &self.photos,
+        };
+        let _place = places.try_acquire().map_err(|_| Busy)?;
         let _turn = self.turn.acquire().await?;
         let mut process = self
             .command(kind)

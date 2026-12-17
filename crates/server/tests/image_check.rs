@@ -1,13 +1,20 @@
 //! Checks of uploaded images in a process of their own (`image_check`), with
 //! the hub's binary.
 
+mod common;
+
 use std::time::{Duration, Instant};
 
+use axum::http::{Method, StatusCode};
+use futures_util::{FutureExt as _, future::join_all};
 use roedy_hub_server::{
     apps,
+    auth::password::Busy,
+    db::repo::users::Role,
     image_check::{Checker, Kind},
     images::Format,
 };
+use serde_json::json;
 
 const HUB: &str = env!("CARGO_BIN_EXE_roedy-hub");
 
@@ -49,6 +56,58 @@ async fn the_hub_waits_only_until_the_deadline() {
     assert!(checker.icon(ICON).await.unwrap().is_ok());
     // Nothing to start: the hub's own error, not the image's.
     assert!(Checker::new("/nowhere".into()).icon(ICON).await.is_err());
+}
+
+/// As many checks as there are places wait for their turn, one more is
+/// refused at once. Photos and icons have places of their own.
+#[tokio::test]
+async fn only_so_many_wait_for_their_turn() {
+    let checker = Checker::new(HUB.into());
+    let mut photos: Vec<_> = (0..Kind::Photo.places())
+        .map(|_| Box::pin(checker.photo(PHOTO)))
+        .collect();
+    // None of them goes on before it is polled again.
+    assert!(
+        photos
+            .iter_mut()
+            .all(|check| check.now_or_never().is_none())
+    );
+    let refused = checker
+        .photo(PHOTO)
+        .now_or_never()
+        .expect("an answer at once");
+    assert!(refused.unwrap_err().is::<Busy>());
+    let (photos, icon) = tokio::join!(join_all(photos), checker.icon(ICON));
+    assert!(photos.into_iter().all(|photo| photo.unwrap().is_ok()));
+    assert!(icon.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn a_photo_without_a_place_is_refused_for_now() {
+    let env = common::env().await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    let session = env.session_for("max@example.com").await;
+    let upload = || {
+        let body = json!({ "image": PHOTO, "id": id });
+        env.as_user(&session, Method::PUT, "/auth/me/avatar", Some(body))
+    };
+    let mut waiting: Vec<_> = (0..Kind::Photo.places())
+        .map(|_| Box::pin(env.state.images.photo(PHOTO)))
+        .collect();
+    assert!(
+        waiting
+            .iter_mut()
+            .all(|check| check.now_or_never().is_none())
+    );
+    let reply = tokio::time::timeout(Duration::from_secs(30), upload())
+        .await
+        .unwrap();
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(reply.json(), json!({ "error": "busy" }));
+    // The others gave up: their places are free.
+    drop(waiting);
+    let reply = upload().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 }
 
 /// The process has its limits before it reads the upload, and a signal ends
