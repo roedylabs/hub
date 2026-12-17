@@ -68,7 +68,8 @@ const make = (apps: () => HomeApp[] = () => APPS) =>
   );
 const values = (s: HubSearch, hub = USER, apps = APPS) => searchValues(s, { apps, hub, lang: 'en' });
 /** The apps' groups: without the hub's pages, whose words are not these tests' matter. */
-const appGroups = (s: HubSearch, apps = APPS) => values(s, USER, apps).groups.filter((g) => g.key !== 'account');
+const appGroups = (s: HubSearch, apps = APPS) =>
+  values(s, USER, apps).groups.filter((g) => !['hub', 'account'].includes(g.key));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -203,10 +204,11 @@ describe('search across apps', () => {
   it('knows the entry that is open', () => {
     const s = make();
     s.setQuery('hub');
-    expect(values(s).rows.map((r) => [r.meta, r.href, r.here])).toEqual([['Start page with the apps', '/hub/', true]]);
+    const entries = (hub: HubLinks) => values(s, hub).rows.filter((r) => r.kind === 'entry');
+    expect(entries(USER).map((r) => [r.meta, r.href, r.here])).toEqual([['Start page with the apps', '/hub/', true]]);
     // On an account page, and where none of the entries is open.
-    expect(values(s, { ...USER, current: 'account' }).rows.map((r) => r.here)).toEqual([false]);
-    expect(values(s, { ...USER, current: null }).rows.map((r) => r.here)).toEqual([false]);
+    expect(entries({ ...USER, current: 'account' }).map((r) => r.here)).toEqual([false]);
+    expect(entries({ ...USER, current: null }).map((r) => r.here)).toEqual([false]);
     s.setQuery('account');
     expect(values(s, { ...USER, current: 'account' }).rows[0]).toMatchObject({ kind: 'entry', here: true });
   });
@@ -233,6 +235,44 @@ describe('search across apps', () => {
     });
     expect(found('invitations', USER)).toEqual([]);
     expect(found('invitations', ADMIN)).toEqual([['Admin', 'Users[]']]);
+  });
+
+  it('finds the hub’s page Notifications in a group of its own, also by what its settings are about', () => {
+    const s = make();
+    const groups = (q: string, hub = ADMIN) => {
+      s.setQuery(q);
+      return values(s, hub).groups.map((g) => [g.key, g.title, ...g.rows.map((r) => r.href)]);
+    };
+    const hub = ['hub', 'Hub', '/hub/notifications'];
+    const settings = ['account', 'Account', '/hub/account/notifications'];
+    expect(groups('notif')).toEqual([hub, settings]);
+    expect(groups('notif', USER)).toEqual([hub, settings]);
+    expect(values(s).rows[0]).toMatchObject({
+      kind: 'page',
+      pre: '',
+      hit: 'Notif',
+      post: 'ications',
+      meta: 'What the hub and your apps have told you.',
+      icon: 'ti-bell',
+      logo: null,
+      here: false,
+    });
+    // By its own words, and by those of its settings, which its row does not show.
+    expect(groups('told you')).toEqual([hub]);
+    expect(groups('channels')).toEqual([hub, settings]);
+    // Between the entries and Account's pages; in the scope Hub without those.
+    expect(groups('a').map(([key]) => key)).toEqual(['apps', 'hub', 'account', 'admin']);
+    s.setScope('hub');
+    expect(groups('notif')).toEqual([hub]);
+    s.setScope('account');
+    expect(groups('notif')).toEqual([settings]);
+    const locale = getLocale;
+    overwriteGetLocale(() => 'de');
+    s.setScope(EVERYWHERE);
+    expect(groups('benach')).toEqual([hub, settings]);
+    expect(groups('kanäle')).toEqual([hub, settings]);
+    expect(values(s).rows[0]!.meta).toBe('Was der Hub und Ihre Apps Ihnen gemeldet haben.');
+    overwriteGetLocale(locale);
   });
 
   it('finds Account and Admin by their longer names too, after what is found by name', () => {
@@ -278,10 +318,13 @@ describe('search across apps', () => {
     expect(v).toMatchObject({ scoped: true, scopeLabel: 'Search in: Admin', none: false });
     s.setScope('account');
     expect(values(s, ADMIN).groups.map((g) => g.key)).toEqual(['account']);
-    // Hub: its entries and the apps, by name.
+    // Hub: its entries and the apps, by name, and its page.
     s.setScope('hub');
     s.setQuery('a');
-    expect(values(s, ADMIN).groups.map((g) => [g.key, g.rows.length, g.more])).toEqual([['apps', 4, null]]);
+    expect(values(s, ADMIN).groups.map((g) => [g.key, g.rows.length, g.more])).toEqual([
+      ['apps', 4, null],
+      ['hub', 1, null],
+    ]);
     // Nothing found: at once, without waiting for an app.
     s.setQuery('zz');
     expect(values(s, ADMIN)).toMatchObject({ none: true, noneText: 'Check the spelling or search everywhere.' });
@@ -308,7 +351,7 @@ describe('search across apps', () => {
     s.setQuery('a');
     const v = values(s, ADMIN, []);
     const keys = [...v.scopes.map((x) => x.key), ...v.groups.map((g) => g.key)];
-    expect(keys).toEqual([EVERYWHERE, 'hub', 'account', 'admin', 'apps', 'account', 'admin']);
+    expect(keys).toEqual([EVERYWHERE, 'hub', 'account', 'admin', 'apps', 'hub', 'account', 'admin']);
     expect(keys.filter((key) => slugError(key) === null)).toEqual([]);
     // The server reserves them; `slugError` has a copy of its list.
     const contract = readFileSync(join(import.meta.dirname, '../../../../crates/contract/src/pairing.rs'), 'utf8');

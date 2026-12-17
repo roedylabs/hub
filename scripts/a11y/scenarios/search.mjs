@@ -4,10 +4,10 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 // The header's search in each of its states, in English and in German: the popover under the field on the desktop and
 // the narrow desktop, the search screen on the phone. Without text the recent searches, one of them marked, or the
-// hint; with text the hits everywhere (an app that does not answer), all hits of Hub, Account and Admin and those of
-// an app, each chosen as the scope, no hits everywhere and in a scope, and the search of a user, who has no Admin.
-// Then the keyboard among the scopes, and the search in Account and Administration with the open entry marked – on the
-// phone these two have none.
+// hint; with text the hits everywhere (an app that does not answer), all hits of Hub (its entries, the apps and its
+// page Notifications), Account and Admin and those of an app, each chosen as the scope, no hits everywhere and in a
+// scope, and the search of a user, who has no Admin. Then the keyboard among the scopes, and the search in Account and
+// Administration with the open entry marked – on the phone these two have none.
 export default ({ mock, SESSION }) => {
   const hit = (title, detail, path, icon, initials) => ({ title, detail, url: path, icon, initials: initials ?? null });
   const MAIL_HITS = [
@@ -68,10 +68,15 @@ export default ({ mock, SESSION }) => {
       shows: (m) => [fit(m.search_more, { n: 4 }), fit(m.search_late_one, { app: 'Calendar' })],
       keys: ['ArrowDown'],
     },
-    // The hub's own hits: its entries before the apps, the pages of Account and Admin, three of each and "n more".
-    'results of the hub': { text: 'a', shows: (m) => [m.search_admin_desc, m.search_page_users] },
+    // The hub's own hits: its entries before the apps, its page, the pages of Account and Admin, three of each and
+    // "n more".
+    'results of the hub': { text: 'a', shows: (m) => [m.search_admin_desc, m.inbox_lead, m.search_page_users] },
     none: { text: 'xyzzy', shows: (m) => [fit(m.search_none_title, { q: 'xyzzy' }), m.search_none_text_all] },
-    'in Hub': { scope: 'Hub', text: 'a', shows: (m) => [m.search_account_desc, m.search_admin_desc] },
+    'in Hub': {
+      scope: 'Hub',
+      text: 'a',
+      shows: (m) => [m.search_account_desc, m.search_admin_desc, m.inbox_lead],
+    },
     'in Account': { scope: 'Account', text: 'a', shows: (m) => [m.search_page_profile], keys: ['ArrowDown'] },
     'in Admin': { scope: 'Admin', text: 'a', shows: (m) => [m.search_page_users], keys: ['ArrowDown'] },
     'in an app': { scope: 'Mail', text: 'sam', mail: true, hits: 3, shows: (m) => [fit(m.search_more, { n: 4 })] },

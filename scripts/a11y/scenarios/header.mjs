@@ -5,9 +5,11 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 // The header with each of its menus open, in the hub, in Account and in Administration, on the desktop and the narrow
 // desktop, in English and in German: the apps menu (Hub, Account and Admin with their logos, the open one tilted; a
 // line; the apps, one of them offline), the account menu, the bell with notifications of apps and of the hub itself.
-// On the phone the sheets of the hub's header; Account and Administration have neither bell nor avatar there.
-// Then the hub's frame in an app's page, which brings no tokens of its own: the app switcher with apps, without, signed
-// out and not loaded, and the bell. And the notice bar in its tones, those of the area's colour in each area.
+// On the phone the account sheet of the hub's header, whose bell is a link there (`inbox.mjs`); Account and
+// Administration have neither bell nor avatar there. Then the hub's frame in an app's page, which brings no tokens of
+// its own: the app switcher with apps, without, signed out and not loaded, the bell with notifications, without, while
+// it loads, not loaded, trying again, as high as before, and signed out – on the phone its sheet. And the notice bar in
+// its tones, those of the area's colour in each area.
 export default ({ mock, SESSION }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const own = (id, topic, title, body, hours) => ({
@@ -51,6 +53,7 @@ export default ({ mock, SESSION }) => {
   const phone = (page) => page.viewportSize().width < 640;
   /** The bell in the web app's own texts: its button's name, and where the hub's own notifications come from. */
   const bellText = (m) => ({
+    texts: m,
     button: m.bell_toggle_unread.replace('{count}', String(NOTIFICATIONS.unread)),
     sources: [
       [m.switcher_account, m.bell_topic_security],
@@ -79,6 +82,7 @@ export default ({ mock, SESSION }) => {
       await page.getByRole('button', { name: bell[lang].button, exact: true }).click();
       for (const source of bell[lang].sources)
         await page.locator('roedy-notification-bell').getByText(source, { exact: true }).waitFor();
+      await page.getByRole('link', { name: bell[lang].texts.bell_all, exact: true }).waitFor();
     },
   };
   const areas = [
@@ -96,7 +100,7 @@ export default ({ mock, SESSION }) => {
         id: `header ${area} ${menu}${suffix}`,
         path,
         accent,
-        views: area === 'hub' && menu !== 'apps menu' ? ['desktop', 'narrow', 'mobile'] : ['desktop', 'narrow'],
+        views: area === 'hub' && menu === 'account menu' ? ['desktop', 'narrow', 'mobile'] : ['desktop', 'narrow'],
         opts: mock({ signedIn: true, routes: answers(lang) }),
         prepare: async (page) => {
           await page.locator(`html[lang="${lang}"]`).waitFor({ state: 'attached' });
@@ -122,9 +126,29 @@ export default ({ mock, SESSION }) => {
         }),
     );
   const unauthorized = { status: 401, body: { error: 'unauthorized' } };
+  const refused = { status: 500, body: { error: 'internal' } };
+  const pending = () => new Promise(() => {});
   const switcher = async (page) => {
     await page.getByRole('button', { name: 'Apps', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Hub', exact: true }).waitFor();
+  };
+  /** Opens the bell without a list: `text` stands in its place, and below it the link, except signed out. */
+  const without = (text) => async (page, lang) => {
+    const { texts } = bell[lang];
+    await page.getByRole('button', { name: texts.bell_toggle, exact: true }).click();
+    await page.getByText(texts[text], { exact: true }).waitFor();
+    const links = await page.getByRole('link', { name: texts.bell_all, exact: true }).count();
+    if (links !== (text === 'bell_signed_out' ? 0 : 1)) throw new Error(`header.mjs: ${links} links below ${text}`);
+  };
+  /** "Try again" after a failed load: the panel keeps its height. */
+  const again = async (page, lang) => {
+    const { texts } = bell[lang];
+    await without('bell_failed')(page, lang);
+    const height = async () => (await page.locator('roedy-notification-bell [part~="panel"]').boundingBox()).height;
+    const before = await height();
+    await page.getByRole('button', { name: texts.bell_retry, exact: true }).click();
+    await page.getByText(texts.bell_loading, { exact: true }).waitFor();
+    if ((await height()) !== before) throw new Error(`header.mjs: the bell's panel changed its height (${before} px)`);
   };
   const frame = [
     ['switcher', {}, (page) => menus['apps menu'](page, 'en', 'Mail')],
@@ -134,8 +158,21 @@ export default ({ mock, SESSION }) => {
       { 'GET apps': unauthorized, 'GET session': unauthorized, 'GET notifications': unauthorized },
       switcher,
     ],
-    ['switcher not loaded', { 'GET apps': { status: 500, body: { error: 'internal' } } }, switcher],
+    ['switcher not loaded', { 'GET apps': refused }, switcher],
     ['bell', {}, menus.bell],
+    [
+      'bell without notifications',
+      { 'GET notifications': { body: { notifications: [], unread: 0, more: false } } },
+      without('bell_empty_title'),
+    ],
+    ['bell loading', { 'GET notifications': pending }, without('bell_loading')],
+    ['bell not loaded', { 'GET notifications': refused }, without('bell_failed')],
+    ['bell trying again', { 'GET notifications': [refused, pending] }, again],
+    [
+      'bell signed out',
+      { 'GET apps': unauthorized, 'GET session': unauthorized, 'GET notifications': unauthorized },
+      without('bell_signed_out'),
+    ],
   ].flatMap(([id, more, show]) =>
     languages.map(([lang, suffix]) => ({
       id: `frame ${id}${suffix}`,

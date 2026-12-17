@@ -26,11 +26,12 @@
   The hub's own pages – the dashboard (`/hub/`; `/` leads there,
   `routes/+page.ts`) and Notifications (`/hub/notifications`) – have the same
   frame on the desktop, their sidebar lists the two with the number of unread
-  ones (`#lib/hub-nav.ts`). On the phone they have the brand, the bell and the
+  ones (`#lib/hub-nav.ts`). On the phone they have the brand, the bell – there
+  the way to Notifications, without a panel of its own (`HubBell`) – and the
   avatar over the page on its panel and the tabs under it: the two pages,
   Search, whose screen takes the place of all of it, and Apps, which opens the
   app switcher as a sheet and is the current tab meanwhile. The brand, and the
-  row or tab of the open page, lead back to its top.
+  row, tab or bell of the open page, lead back to its top.
 
   Account (`/hub/account`) and Administration (`/hub/admin`) are entries of the hub (decided
   on 2026-12-09): their header starts, after ≡, with their plate and name
@@ -120,6 +121,7 @@
   import { shownEntries } from '#lib/apps.ts';
   import { areaAccent } from '#lib/area.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
+  import HubBell from '#lib/components/HubBell.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
   import { hubGroups, hubTabs } from '#lib/hub-nav.ts';
@@ -414,7 +416,7 @@
     return to === 'dashboard' ? HOME : resolve('/hub/notifications');
   }
 
-  /** One of the hub's own pages from the sidebar, the tabs or the brand; the open one goes back to its top. */
+  /** One of the hub's own pages from the sidebar, the tabs, the phone's bell or the brand; the open one goes back to its top. */
   function openHubPage(to: HubPage): void {
     if (to === hubPage) {
       ui.closeMenu();
@@ -787,6 +789,12 @@
 
 {#snippet bell()}<roedy-notification-bell theme={ui.dark ? 'dark' : 'light'} lang={prefs.lang}
   ></roedy-notification-bell>{/snippet}
+{#snippet hubBell()}<HubBell
+    href={hubHref('notifications')}
+    open={() => openHubPage('notifications')}
+    current={hubPage === 'notifications'}
+    unread={inbox.unread}
+  />{/snippet}
 {#snippet accountPop(id: string)}<AccountMenu {...account} {id} />{/snippet}
 
 <!-- Toast and confirmation, in the shell and above the pages without it. -->
@@ -861,7 +869,7 @@
         sidebarId={SIDEBAR_ID}
       />
     {:else if hubPage && !searching}
-      <Header {...header} tools={bell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
+      <Header {...header} tools={hubBell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
       {#if ui.isMobile}

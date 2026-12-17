@@ -15,6 +15,11 @@ import { modeVars } from './styles.ts';
 export const SHEET_BELOW = 640;
 /** The panel's list scrolls from this height on (px); the sheet's takes the room there is. */
 export const LIST_MAX = 420;
+/**
+ * Height of what stands in place of the list (px): that of the tallest, the failed load with its title on two lines.
+ * Loading, failing and trying again do not move the panel that way.
+ */
+const STATE_HEIGHT = 200;
 
 const USED = [
   '--surface',
@@ -72,7 +77,8 @@ button:disabled{cursor:default;opacity:.45}
 @keyframes snFade{${KEYFRAMES.snFade}}
 @keyframes glide{from{transform:translateY(100%)}to{transform:none}}
 .still .pop,.still .scrim,.still .badge{animation:none}
-@media (prefers-reduced-motion:reduce){.pop,.pop.sheet,.scrim,.badge{animation:none}.toggle{transition:none}}
+.still .all{transition:none}
+@media (prefers-reduced-motion:reduce){.pop,.pop.sheet,.scrim,.badge{animation:none}.toggle,.all{transition:none}}
 
 .head{flex-shrink:0;display:flex;align-items:center;gap:10px;padding:2px 8px 8px 12px}
 .title{margin:0;font-family:var(--_serif);font-size:18px;font-weight:400;line-height:1.3}
@@ -105,11 +111,17 @@ button:disabled{cursor:default;opacity:.45}
 @media (hover:hover){.row:hover{background:var(--_hov)}.row:hover .remove{opacity:1}.row:hover .time{visibility:hidden}}
 @media (hover:none){.remove{opacity:1}.time{margin-right:34px}.row .time{visibility:visible!important}}
 
-.state{display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px 16px 24px;text-align:center}
+.state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:${STATE_HEIGHT}px;padding:20px 16px 24px;text-align:center}
 .art{width:52px;height:52px;border-radius:18px;display:grid;place-items:center;background:var(--_surface2);color:var(--_mfg);font-size:24px;margin-bottom:6px}
 .s-title{margin:0;font-weight:800;font-size:15px}
 .s-text{margin:0;font-size:13.5px;line-height:1.45;color:var(--_mfg)}
 .btn{margin-top:10px;display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border-radius:9999px;background:var(--_accsoft);color:var(--_deep);font-size:14px;font-weight:800}
-.more{display:block;margin:6px auto 4px;height:36px;padding:0 16px;border-radius:9999px;font-size:13.5px;font-weight:800;color:var(--_deep)}
-@media (hover:hover){.more:hover,.btn:hover{background:var(--_hov)}}
+@media (hover:hover){.btn:hover{background:var(--_hov)}}
+
+.all{flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:8px;height:44px;margin:8px 6px 2px;border-radius:9999px;background:var(--_surface);box-shadow:var(--_sh1);font-size:14px;font-weight:800;white-space:nowrap;transition:transform 260ms cubic-bezier(.3,1.5,.5,1)}
+.all[hidden]{display:none}
+.all:active{transform:scale(.98)}
+.all .icon{font-size:16px}
+.sheet .all{height:48px;margin:10px 6px 0;background:var(--_surface2);box-shadow:none;font-size:14.5px}
+.sheet .all .icon{font-size:17px}
 `;

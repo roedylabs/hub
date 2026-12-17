@@ -3,9 +3,9 @@
   the phone's search screen (`mobile`): where it looks (scopes as radio
   chips, with the logo of the hub's entry or the app's icon), then the listbox
   – without text the recent searches or a hint, with text the groups (the
-  hub's entries and the apps, the pages of Account and Admin, then each app's
-  hits), "No results" or nothing while the apps still answer – and the apps
-  that did not answer; on the desktop the key hints at the foot.
+  hub's entries and the apps, the pages of the hub, of Account and of Admin,
+  then each app's hits), "No results" or nothing while the apps still answer –
+  and the apps that did not answer; on the desktop the key hints at the foot.
   Rows are options of the field's combobox (`aria-activedescendant`) and no
   tab stops; their ids are `<idBase>-<n>`. The scopes are one tab stop: the
   arrow keys move between them, Space or Enter chooses.
