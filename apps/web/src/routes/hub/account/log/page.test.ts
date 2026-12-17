@@ -1,4 +1,5 @@
-// Page tests of Settings › Log; the entries' texts and the filters' rules are in `#lib/own-log.test.ts`.
+// Page tests of Account › Log (`DialogHost` renders `ui.pageDialog` as the layout does); the entries' texts and the
+// filters' rules are in `#lib/own-log.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
@@ -6,7 +7,7 @@ import { ui } from '@roedy/ui';
 import type { LogDevice, LogEntry } from '#lib/own-log.svelte.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
-import Page from './+page.svelte';
+import DialogHost from './DialogHost.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 // The stand-in is imported lazily: the page loads `$app/state` before it.
@@ -64,7 +65,7 @@ afterEach(() => {
 });
 
 function renderPage(routes: ApiRoutes = {}, path = '/hub/account/log') {
-  return renderSignedIn(Page, {
+  return renderSignedIn(DialogHost, {
     role: 'user',
     path,
     api: {
@@ -75,9 +76,27 @@ function renderPage(routes: ApiRoutes = {}, path = '/hub/account/log') {
   });
 }
 
+/** An answer of the API that comes when the test says so (`answer`). */
+function later() {
+  type Answer = { status?: number; body?: unknown };
+  let answer: (value: Answer) => void = () => {};
+  const promise = new Promise<Answer>((resolve) => (answer = resolve));
+  return { answer, reply: () => promise };
+}
+
 type View = ReturnType<typeof renderPage>;
 const loaded = (view: View) => view.findByText('Sign-in blocked');
 const chip = (view: View, name: string) => view.getByRole('checkbox', { name });
+/** Whether the page says that it is loading (`aria-busy`). */
+const busy = (view: View) => view.container.querySelector('[aria-busy]')?.getAttribute('aria-busy');
+const helpCard = (view: View) => view.getByRole('region', { name: 'Something unfamiliar?' });
+/** Opens the confirmation of "Sign out other devices" once the devices are known. */
+async function askToSignOut(view: View): Promise<HTMLElement> {
+  await fireEvent.click(await within(helpCard(view)).findByRole('button', { name: 'Sign out all others' }));
+  return view.findByRole('alertdialog', { name: 'Sign out all other devices?' });
+}
+/** How often the other devices were signed out. */
+const signedOut = (view: View) => view.calls.filter((call) => call.path === 'auth/sessions/revoke-others').length;
 /** The titles of the entries that show, in their order. */
 const titles = (view: View) =>
   [...view.container.querySelectorAll('[id^="st-l-ev-"]')].map((label) => label.textContent.trim());
@@ -90,7 +109,7 @@ const ALL = [
   'An administrator gave you the Administrator role',
 ];
 
-describe('Settings › Log', () => {
+describe('Account › Log', () => {
   it('shows the entries by period: the last seven days, then each month', async () => {
     const view = renderPage();
     await loaded(view);
@@ -201,11 +220,10 @@ describe('Settings › Log', () => {
     await loaded(view);
     await fireEvent.input(view.getByRole('searchbox', { name: 'Search' }), { target: { value: 'Tokyo' } });
     expect(titles(view)).toEqual([]);
-    expect(view.getByText('No entries')).toBeInTheDocument();
-    expect(view.getByText('Nothing matches these filters in the last 90 days.')).toBeInTheDocument();
+    const none = view.getByRole('region', { name: 'No entries' });
+    expect(within(none).getByText('Nothing matches these filters in the last 90 days.')).toBeInTheDocument();
     expect(view.getByText('0 of 6 entries')).toBeInTheDocument();
-    const reset = view.getAllByRole('button', { name: 'Reset filters' });
-    await fireEvent.click(reset.at(-1)!);
+    await fireEvent.click(within(none).getByRole('button', { name: 'Reset filters' }));
     expect(titles(view)).toEqual(ALL);
   });
 
@@ -237,35 +255,119 @@ describe('Settings › Log', () => {
     expect(within(view.getByRole('region', { name: 'Last 7 days' })).queryByText(/newest 1000/)).toBeNull();
   });
 
+  it('is busy until the entries are there, without calling the log empty', async () => {
+    const { answer, reply } = later();
+    const view = renderPage({ 'GET auth/log': [reply] });
+    expect(busy(view)).toBe('true');
+    expect(titles(view)).toEqual([]);
+    expect(view.queryByRole('region', { name: 'No entries' })).toBeNull();
+    expect(view.queryByRole('alert')).toBeNull();
+    answer({ body: { days: 90, more: false, entries: ENTRIES } });
+    await loaded(view);
+    expect(busy(view)).toBe('false');
+    expect(titles(view)).toEqual(ALL);
+  });
+
   it('says that loading failed and tries again', async () => {
+    const { answer, reply } = later();
     const view = renderPage({
       'GET auth/log': [
         { status: 500, body: { error: 'internal' } },
+        reply,
         { body: { days: 90, more: false, entries: ENTRIES } },
       ],
     });
-    expect(await view.findByRole('alert')).toHaveTextContent('Couldn’t load your log');
+    const failed = await view.findByRole('region', { name: 'Couldn’t load your log' });
+    expect(within(failed).getByRole('alert')).toHaveTextContent('That didn’t work. Please try again.');
+    // Nothing else shows, neither the filters nor the help.
     expect(view.queryByRole('group', { name: 'Category' })).toBeNull();
-    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    expect(view.getAllByRole('region')).toEqual([failed]);
+    expect(busy(view)).toBe('false');
+
+    // While it tries again, another click sends nothing.
+    await fireEvent.click(within(failed).getByRole('button', { name: 'Try again' }));
+    const trying = within(failed).getByRole('button', { name: 'Loading …' });
+    expect(trying).toHaveAttribute('aria-busy', 'true');
+    expect(busy(view)).toBe('true');
+    await fireEvent.click(trying);
+    expect(view.calls.filter((call) => call.path === 'auth/log')).toHaveLength(2);
+
+    answer({ status: 500, body: { error: 'internal' } });
+    await fireEvent.click(await within(failed).findByRole('button', { name: 'Try again' }));
     await loaded(view);
     expect(view.queryByRole('alert')).toBeNull();
     expect(titles(view)).toEqual(ALL);
   });
 
-  it('leads to the password and signs the other devices out after a confirmation', async () => {
+  it('leads to the password when something looks unfamiliar', async () => {
     const view = renderPage();
     await loaded(view);
-    const help = view.getByRole('region', { name: 'Something unfamiliar?' });
-    const password = within(help).getByRole('link', { name: 'Change password' });
+    const password = within(helpCard(view)).getByRole('link', { name: 'Change password' });
     expect(password).toHaveAttribute('href', '/hub/account/security?change=password');
     await fireEvent.click(password);
     expect(goto).toHaveBeenCalledWith('/hub/account/security?change=password');
+  });
 
+  it('signs the other devices out after a confirmation', async () => {
+    const { answer, reply } = later();
+    const view = renderPage({ 'POST auth/sessions/revoke-others': [reply] });
+    await loaded(view);
+    const help = helpCard(view);
     expect(await within(help).findByText('2 other devices are signed in')).toBeInTheDocument();
-    await fireEvent.click(within(help).getByRole('button', { name: 'Sign out all others' }));
+    const dialog = await askToSignOut(view);
     expect(ui.pageDialog?.()).toMatchObject({ title: 'Sign out all other devices?', bare: true });
-    ui.pageDialog?.()?.close();
-    await vi.waitFor(() => expect(ui.pageDialog).toBeNull());
+    expect(dialog).toHaveAccessibleDescription(/^Every device except this one will be signed out\./);
+    expect(signedOut(view)).toBe(0);
+
+    // While it signs them out, neither another click nor Cancel does anything.
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out all others' }));
+    const running = within(dialog).getByRole('button', { name: 'Signing out …' });
+    await fireEvent.click(running);
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(dialog).toBeInTheDocument();
+    expect(signedOut(view)).toBe(1);
+
+    answer({ status: 204 });
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(ui.toast?.text).toBe('Other devices signed out');
+    expect(within(help).getByText('Only this device is signed in')).toBeInTheDocument();
+    expect(within(help).queryByRole('button', { name: 'Sign out all others' })).toBeNull();
+  });
+
+  it('signs nothing out after Cancel', async () => {
+    const view = renderPage();
+    await loaded(view);
+    const dialog = await askToSignOut(view);
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(ui.pageDialog).toBeNull();
+    expect(signedOut(view)).toBe(0);
+    expect(within(helpCard(view)).getByText('2 other devices are signed in')).toBeInTheDocument();
+  });
+
+  it('keeps asking when signing the others out failed', async () => {
+    const view = renderPage({
+      'POST auth/sessions/revoke-others': [{ status: 500, body: { error: 'internal' } }, { status: 204 }],
+    });
+    await loaded(view);
+    const dialog = await askToSignOut(view);
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out all others' }));
+    await vi.waitFor(() => expect(ui.toast?.error).toBe(true));
+    expect(dialog).toBeInTheDocument();
+    expect(within(helpCard(view)).getByText('2 other devices are signed in')).toBeInTheDocument();
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out all others' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(within(helpCard(view)).getByText('Only this device is signed in')).toBeInTheDocument();
+  });
+
+  it('names a single other device', async () => {
+    const view = renderPage({
+      'GET auth/sessions': [{ body: { sessions: [{ current: true }, { current: false }] } }],
+    });
+    await loaded(view);
+    const help = helpCard(view);
+    expect(await within(help).findByText('1 other device is signed in')).toBeInTheDocument();
+    expect(within(help).getByRole('button', { name: 'Sign out all others' })).toBeInTheDocument();
   });
 
   it('offers nothing to sign out while this is the only device', async () => {
@@ -273,6 +375,15 @@ describe('Settings › Log', () => {
     await loaded(view);
     expect(await view.findByText('Only this device is signed in')).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Sign out all others' })).toBeNull();
+  });
+
+  it('offers it without a number when the devices could not be loaded', async () => {
+    const view = renderPage({ 'GET auth/sessions': [{ status: 500, body: { error: 'internal' } }] });
+    await loaded(view);
+    const help = helpCard(view);
+    expect(await within(help).findByRole('button', { name: 'Sign out all others' })).toBeInTheDocument();
+    expect(within(help).queryByText(/signed in$/)).toBeNull();
+    expect(titles(view)).toEqual(ALL);
   });
 
   describe('on the phone', () => {
