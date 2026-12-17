@@ -24,7 +24,7 @@ todo = "warn"
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+panic = "unwind"
 strip = true
 
 # Only line tables for our own crates, no debug info for dependencies:
