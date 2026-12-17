@@ -1976,7 +1976,9 @@ describe('frame of the hub’s own pages', () => {
 
   it('counts on the phone’s bell up to 99 and says politely what arrives', async () => {
     const list = notificationsBody(0);
-    const sent = (id: string) => ({ ...list.notifications[0]!, id, title: `Title ${id}`, read: false });
+    // Later than every one of the list, whose times can differ by a millisecond: what is older does not count as new.
+    const created_at = new Date(Date.now() + 1000).toISOString();
+    const sent = (id: string) => ({ ...list.notifications[0]!, id, title: `Title ${id}`, created_at, read: false });
     const body = (ids: string[], count: number) => ({
       body: { notifications: [...ids.map(sent), ...list.notifications], unread: count, more: false },
     });
