@@ -1021,11 +1021,11 @@ describe('<roedy-notification-bell>', () => {
     toggle(bell).click();
     shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
     await settle();
-    // The older N0 is removed; a refresh shows the first page only, its count still with N0.
+    // The older N0 is removed; a refresh shows the first page only, the hub's count still with N0.
     rows(bell).at(-1)!.querySelector<HTMLButtonElement>('.remove')!.click();
     expect(bell.unread).toBe(2);
     await bell.refresh();
-    expect(bell.unread).toBe(3);
+    expect(bell.unread).toBe(2);
     deletes[0]!(new Response(null, { status: 204 }));
     await settle();
     expect(gets).toBe(4);

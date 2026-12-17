@@ -10,7 +10,7 @@ vi.mock('./live.ts', () => ({
   },
 }));
 
-const { ALL, byDay, localPath, Notifications, PAGE, parseList, READ_URL, sourceOf, when, whenExactly } =
+const { ALL, byDay, localPath, newest, Notifications, PAGE, parseList, READ_URL, sourceOf, when, whenExactly } =
   await import('./notifications.ts');
 type Change = import('./notifications.ts').NotificationsChange;
 
@@ -114,6 +114,22 @@ describe('parseList', () => {
     expect(localPath('/mail/inbox?q=1')).toBe('/mail/inbox?q=1');
     for (const foreign of ['https://evil.example', '//evil.example', '/\\evil.example', '/a\nb', 'mail', 1, null])
       expect(localPath(foreign)).toBeNull();
+  });
+});
+
+describe('newest', () => {
+  it('gives the newest rows of a list that has as many or all there are, else none', () => {
+    const { items } = parseList(LIST)!;
+    const ids = (more: boolean, limit: number, rows: number) =>
+      newest({ kind: 'ready', items, more, limit }, rows)?.map((n) => n.id);
+    // Older ones loaded after them are left out.
+    expect(ids(true, 2, 2)).toEqual(['N3', 'N2']);
+    expect(ids(false, 2, 2)).toEqual(['N3', 'N2']);
+    // Fewer than asked for: some of them were removed since, or these are all.
+    expect(ids(true, ALL, ALL)).toEqual(['N3', 'N2', 'N1']);
+    expect(ids(false, PAGE, ALL)).toEqual(['N3', 'N2', 'N1']);
+    expect(ids(true, PAGE, ALL)).toBeUndefined();
+    expect(newest({ kind: 'loading' }, PAGE)).toBeNull();
   });
 });
 
@@ -256,6 +272,46 @@ describe('the notifications several parts of a page share', () => {
     connect(store, { rows: ALL, shown: () => true });
     await settle();
     expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    { does: 'keeps the list there is when the shorter one has more', more: true, rows: 'N3* N2* N1' },
+    { does: 'takes the shorter one when it is whole', more: false, rows: 'N4* N3*' },
+  ])('$does, for one who comes back during a fetch for fewer', async ({ more, rows }) => {
+    const fewer = pending();
+    const calls = mockHub(ok(listOf([sent('N3', 5)], true)), ok({ ...LIST, more: true }), fewer.response);
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    const page = connect(store, { rows: ALL, shown: () => true });
+    await settle();
+    page();
+    // Something new while only the number shows: a fetch for the first ones.
+    count(3);
+    connect(store, { rows: ALL, shown: () => true });
+    expect(shown(store)).toBe('N3* N2* N1');
+    fewer.answer(ok(listOf([sent('N4', 0), sent('N3', 5)], more)));
+    await settle();
+    // Then one for all of them, which fails here.
+    expect(calls.slice(2)).toEqual(['GET /api/v1/notifications?limit=30', 'GET /api/v1/notifications?limit=200']);
+    expect(store.failure).not.toBeNull();
+    expect(shown(store)).toBe(rows);
+    expect(newest(store.view, ALL)).not.toBeNull();
+  });
+
+  it('takes the list of a fetch for fewer if the one there is has too few rows as well', async () => {
+    const fewer = pending();
+    mockHub(ok(listOf([sent('N3', 5)], true)), fewer.response);
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    void store.refresh();
+    connect(store, { rows: ALL });
+    fewer.answer(ok(listOf([sent('N4', 0), sent('N3', 5)], true)));
+    await settle();
+    // The one for all of them fails here.
+    expect(store.failure).not.toBeNull();
+    expect(shown(store)).toBe('N4* N3*');
   });
 
   it('asks again after a fetch under way that was for fewer', async () => {
@@ -498,6 +554,90 @@ describe('removing while something else is under way', () => {
     await settle();
     expect(shown(store)).toBe('N4* N3* N2* N1');
     expect(store.unread).toBe(3);
+  });
+
+  it.each([
+    { hub: 'still counts it', unread: 3 },
+    { hub: 'has removed it already', unread: 2 },
+  ])('takes it out of the number of a list that ends before it, if the hub $hub', async ({ unread }) => {
+    const removal = pending();
+    const store = new Notifications();
+    const [first, second] = LIST.notifications as [object, object, object];
+    const next = { notifications: [sent('N4', 0), first], more: true };
+    const calls = mockHub(
+      ok({ notifications: [first, second], unread: 2, more: true }),
+      removal.response,
+      ok({ ...next, unread }),
+      ok({ ...next, unread: 2 }),
+    );
+    connect(store);
+    await settle();
+    void store.remove('N2');
+    expect(store.unread).toBe(1);
+    // N4 came and took the place of N2, the last one the list had.
+    await store.refresh();
+    expect(shown(store)).toBe('N4* N3*');
+    expect(store.unread).toBe(2);
+    // The list cannot tell which of the two it was: the hub is asked once it has answered.
+    removal.answer(removed());
+    await settle();
+    expect(calls).toHaveLength(4);
+    expect(store.unread).toBe(2);
+  });
+
+  it('counts it again when the hub refuses and the list ends before it', async () => {
+    const removal = pending();
+    const store = new Notifications();
+    const [first, second] = LIST.notifications as [object, object, object];
+    mockHub(
+      ok({ notifications: [first, second], unread: 2, more: true }),
+      removal.response,
+      ok({ notifications: [sent('N4', 0), first], unread: 3, more: true }),
+    );
+    connect(store);
+    await settle();
+    void store.remove('N2');
+    await store.refresh();
+    expect(store.unread).toBe(2);
+    removal.answer(refused());
+    await settle();
+    expect(shown(store)).toBe('N4* N3*');
+    expect(store.unread).toBe(3);
+  });
+
+  it('leaves the number of a list that ends before it alone if it was read', async () => {
+    const store = new Notifications();
+    const first = sent('N3', 5);
+    // Two unread ones more than the list has.
+    mockHub(
+      ok({ notifications: [first, sent('N2', 180, true)], unread: 3, more: true }),
+      pending().response,
+      ok({ notifications: [sent('N4', 0), first], unread: 4, more: true }),
+    );
+    connect(store);
+    await settle();
+    void store.remove('N2');
+    await store.refresh();
+    expect(shown(store)).toBe('N4* N3*');
+    expect(store.unread).toBe(4);
+  });
+
+  it('believes the number of a list that goes further back than the row it no longer has', async () => {
+    const removal = pending();
+    const store = new Notifications();
+    const [first, second] = LIST.notifications as [object, object, object];
+    // Three unread ones more than the list has.
+    mockHub(
+      ok({ notifications: [first, second], unread: 5, more: true }),
+      removal.response,
+      ok({ notifications: [second, sent('N0', 60 * 40)], unread: 4, more: true }),
+    );
+    connect(store);
+    await settle();
+    void store.remove('N3');
+    await store.refresh();
+    expect(shown(store)).toBe('N2* N0*');
+    expect(store.unread).toBe(4);
   });
 
   it('leaves it out of older ones as well', async () => {

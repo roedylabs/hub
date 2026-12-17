@@ -1,4 +1,5 @@
 import { fireEvent, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
@@ -6,6 +7,7 @@ import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { INBOX, inboxBody, mixed, sent, type Sent } from '#lib/test/inbox.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { ALL, notifications } from '../../../frame/notifications.ts';
 import Page from './+page.svelte';
 
 // The live count: the tests play the stream.
@@ -108,6 +110,19 @@ describe('notifications', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Remove: Team meeting at 14:00' }));
     expect(view.getByRole('radio', { name: 'All 3' })).toBeInTheDocument();
     expect(titles(view.container)).toHaveLength(3);
+  });
+
+  test('shows no more than the hub lists at once, also when the bell has added older ones', async () => {
+    const all = Array.from({ length: ALL + 1 }, (_, i) => sent(`N${i}`, i));
+    const view = await listed([], {
+      [INBOX]: [{ body: { ...inboxBody(all.slice(0, ALL)), more: true } }],
+      [`GET notifications?limit=30&before=N${ALL - 1}`]: [{ body: inboxBody(all.slice(ALL)) }],
+    });
+    expect((await notifications.loadMore())?.id).toBe(`N${ALL}`);
+    expect(inbox.view).toMatchObject({ items: { length: ALL + 1 }, more: false });
+    await tick();
+    expect(titles(view.container)).toHaveLength(ALL);
+    expect(view.getByRole('radio', { name: `All ${ALL}` })).toBeInTheDocument();
   });
 
   test('shows only the unread ones with the filter and all of them again', async () => {

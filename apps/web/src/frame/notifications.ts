@@ -21,8 +21,8 @@
  * them. A count or a list from the hub that came meanwhile holds: which of
  * two is later cannot be told from outside, so where they differ the hub is
  * asked again – also where a count came during the fetch of a list. Only a
- * row whose removal is under way stays out of every list until the hub has
- * answered; it keeps its place for the case that it comes back.
+ * row whose removal is under way stays out of every list and its number until
+ * the hub has answered; it keeps its place for the case that it comes back.
  */
 import { subscribe } from './live.ts';
 import { fill, type BellMessages, type Locale } from './messages.ts';
@@ -199,12 +199,23 @@ async function unreadOf(response: Response): Promise<number | null> {
   return typeof unread === 'number' ? unread : null;
 }
 
-/** The rows of `view` if they are the newest `rows` ones, or all there are; `null` for a list of fewer, or none. */
+/**
+ * The newest `rows` ones of `view`, or all there are; `null` for a list of fewer, or none. Older ones that the bell has
+ * added for itself (`loadMore`) are left out.
+ */
 export function newest(view: NotificationsView, rows: number): NotificationItem[] | null {
-  return view.kind === 'ready' && (!view.more || view.limit >= rows) ? view.items : null;
+  return view.kind === 'ready' && (!view.more || view.limit >= rows) ? view.items.slice(0, rows) : null;
 }
 
 type Loaded = LoadFailure | { kind: 'signed-out' } | ({ kind: 'ready' } & NotificationList);
+
+/** A removal the hub has not answered yet. */
+interface Removal {
+  /** The row in the list it was removed from: one fetched since may end before it. */
+  item: NotificationItem;
+  /** `#counted` as of the number that is without the row. */
+  counted: number;
+}
 
 /** Loads the newest `limit` notifications (older than `before`). */
 async function loadList(limit: number, before?: string): Promise<Loaded> {
@@ -247,8 +258,8 @@ export class Notifications {
   #answered = 0;
   /** Lists from the server shown so far: a rollback applies only to what is still the same list. */
   #lists = 0;
-  /** Removals sent and not answered yet, by ID: `#counted` as of the number that is without the row. */
-  readonly #removing = new Map<string, number>();
+  /** Removals sent and not answered yet, by ID. */
+  readonly #removing = new Map<string, Removal>();
   /** The IDs seen so far and the time of the newest one: what is neither is new; `null` before the first list. */
   #seen: { ids: Set<string>; newest: number } | null = null;
   /** Counts `reset`: an answer to a request from before it is dropped. */
@@ -337,8 +348,14 @@ export class Notifications {
     this.#loading = loadList(limit).then((loaded) => {
       if (generation !== this.#generation) return;
       this.#loading = null;
-      // The server confirmed a change meanwhile that this list may lack: fetch once more instead.
-      if (loaded.kind === 'ready' && this.#list.kind === 'ready' && this.#answered !== answered) {
+      // Fetch once more instead: the server confirmed a change meanwhile that this list may lack, or someone came
+      // meanwhile for whom it has too few rows, unlike the one there is.
+      const rows = this.#rows();
+      if (
+        loaded.kind === 'ready' &&
+        this.#list.kind === 'ready' &&
+        (this.#answered !== answered || (newest(this.#list, rows) && !newest({ ...loaded, limit }, rows)))
+      ) {
         this.#again = false;
         return this.refresh();
       }
@@ -465,7 +482,8 @@ export class Notifications {
   async remove(id: string): Promise<void> {
     const item = this.#find(id);
     if (!item) return;
-    this.#removing.set(id, this.#counted);
+    const removal: Removal = { item, counted: this.#counted };
+    this.#removing.set(id, removal);
     this.#emit({ list: true, count: !item.read && this.#setUnread(Math.max(0, this.#unread - 1)) });
     const generation = this.#generation;
     let gone = false;
@@ -476,22 +494,24 @@ export class Notifications {
       // No answer: not gone, as far as this one knows.
     }
     if (generation !== this.#generation) return;
-    // The number is without it, unless a count came since that may or may not hold it: the stream's, a read's, or
-    // that of a list without the row, which may just end before it.
-    const without = this.#removing.get(id) === this.#counted;
+    // Whether the number there is went down for it. One that came since did not: the stream's or a read's, which may
+    // or may not hold the row, or that of a list from after the removal.
+    const without = removal.counted === this.#counted;
     this.#removing.delete(id);
     const list = this.#list;
     const row = list.kind === 'ready' ? list.items.find((n) => n.id === id) : undefined;
+    const { read } = row ?? item;
     if (!gone) {
-      // Back in its place and in the number, if the list still has it; then the server's state.
-      if (row?.read) this.#emit({ list: true });
-      else if (row) this.#takeBack(without ? this.#unread + 1 : this.#unread);
+      // Back in its place, if the list still has it, and in the number; then the server's state.
+      if (!read && (row || without)) this.#takeBack(without ? this.#unread + 1 : this.#unread);
+      else if (row) this.#emit({ list: true });
       void this.refresh();
       return;
     }
     this.#answered += 1;
     if (list.kind === 'ready' && row) this.#list = { ...list, items: list.items.filter((n) => n !== row) };
-    if (without || (row ?? item).read) return;
+    // That the number held a row which the list ends before was only likely (`#takeNumber`).
+    if (read || (without && row)) return;
     // The server's state decides; if that fetch fails, the next look at the list asks again.
     this.#stale = true;
     void this.refresh();
@@ -564,14 +584,21 @@ export class Notifications {
    * stays, and the hub is asked again.
    */
   #takeNumber(list: NotificationList, overtaken: boolean): boolean {
-    const leaving = list.items.filter((n) => !n.read && this.#removing.has(n.id));
+    // How many unread ones come after the end of the list. A row it lacks is taken for one of them if it is older than
+    // the last one; any other the hub has no more.
+    let older = list.unread - list.items.filter((n) => !n.read).length;
+    const end = list.items.at(-1)?.createdAt ?? 0;
+    const leaving = [...this.#removing.values()].filter(({ item }) => {
+      const row = list.items.find((n) => n.id === item.id);
+      return row ? !row.read : !item.read && item.createdAt <= end && older-- > 0;
+    });
     const unread = Math.max(0, list.unread - leaving.length);
     if (overtaken && unread !== this.#unread) {
       this.#again = true;
       return this.#setUnread(this.#unread);
     }
     this.#counted += 1;
-    for (const { id } of leaving) this.#removing.set(id, this.#counted);
+    for (const removal of leaving) removal.counted = this.#counted;
     return this.#setUnread(unread);
   }
 
