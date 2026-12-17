@@ -1,7 +1,9 @@
 <!--
   The phone's bottom bar: one button per tab with its icon on a tile and its
   label; the current tab's tile in the accent, tilted (`aria-current="page"`).
-  A count shows on the tile's corner and in the name.
+  A count shows on the tile's corner, and what it counts in the name
+  ("Notifications 3 unread"). The bar has no ground of its own: it lies on the
+  canvas under the page's panel, as Roedy Mail's.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/TabBar.svelte`),
   in the design of the hub's home page (canvas "Startseite").
@@ -9,6 +11,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import type { IconName } from '../icons.ts';
+  import type { SettingsNavBadge } from '../settings-frame.ts';
 
   export interface Tab {
     id: string;
@@ -16,8 +19,8 @@
     icon: IconName;
     current: boolean;
     onClick: () => void;
-    /** A count on the tile (unread …); left out at 0. */
-    count?: number;
+    /** A count on the tile (unread …) and what it counts, for the tab's name. */
+    badge?: SettingsNavBadge;
   }
 
   let { label, tabs }: { label: string; tabs: Tab[] } = $props();
@@ -25,18 +28,13 @@
 
 <nav aria-label={label}>
   {#each tabs as tab (tab.id)}
-    <button
-      type="button"
-      class:on={tab.current}
-      aria-current={tab.current ? 'page' : undefined}
-      aria-label={tab.count ? `${tab.label}, ${tab.count}` : tab.label}
-      onclick={tab.onClick}
-    >
+    <button type="button" class:on={tab.current} aria-current={tab.current ? 'page' : undefined} onclick={tab.onClick}>
       <span class="tile">
         <Icon name={tab.icon} />
-        {#if tab.count}<span class="n" aria-hidden="true">{tab.count}</span>{/if}
+        {#if tab.badge}<span class="n" aria-hidden="true">{tab.badge.count}</span>{/if}
       </span>
       <span class="label">{tab.label}</span>
+      {#if tab.badge}<span class="sr-only">{tab.badge.label}</span>{/if}
     </button>
   {/each}
 </nav>
@@ -48,12 +46,7 @@
     flex-shrink: 0;
     display: flex;
     align-items: flex-end;
-    padding: 12px 6px;
-    border-radius: 26px 26px 0 0;
-    background: var(--surface);
-    box-shadow:
-      0 -1px 0 var(--bd),
-      0 -10px 28px -14px rgba(0, 0, 0, 0.35);
+    padding: 10px 6px;
   }
 
   button {

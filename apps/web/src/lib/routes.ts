@@ -16,6 +16,8 @@ import { pageOf, sectionOf } from '#lib/settings-nav.ts';
  * path without the leading one, `/hub` is the route's ID.
  */
 export const HOME_PATH = '/hub/';
+/** The hub's page with all notifications of the signed-in user. */
+export const NOTIFICATIONS_PATH = '/hub/notifications';
 export const LOGIN_PATH = '/login';
 export const SETUP_PATH = '/setup';
 
@@ -38,10 +40,24 @@ export function isHome(path: string): boolean {
   return path === HOME_PATH || `${path}/` === HOME_PATH;
 }
 
+/** A page of the hub itself, beside Account and the administration: its dashboard (the home page) or Notifications. */
+export type HubPage = 'dashboard' | 'notifications';
+
+/** The hub's own page at `path`, also with a slash at its end; `null` on every other one. */
+export function hubPageOf(path: string): HubPage | null {
+  if (isHome(path)) return 'dashboard';
+  return path === NOTIFICATIONS_PATH || path === `${NOTIFICATIONS_PATH}/` ? 'notifications' : null;
+}
+
+/** The page's name: in the sidebar, on the phone's tab and in the title. */
+export function hubPageName(page: HubPage): string {
+  return page === 'dashboard' ? m.nav_dashboard() : m.nav_notifications();
+}
+
 /** A page of the hub that needs a signed-in user. */
 export function needsUser(path: string): boolean {
   if (isGuestPath(path)) return false;
-  return isHome(path) || USER_PREFIXES.some((prefix) => matches(path, prefix));
+  return hubPageOf(path) !== null || USER_PREFIXES.some((prefix) => matches(path, prefix));
 }
 
 export type Redirect = { to: 'setup' } | { to: 'login'; next: string } | { to: 'home' } | { to: 'next' };
@@ -78,10 +94,10 @@ export function redirectFor(
 const SEP = ' – ';
 
 /**
- * Document title: the guest page's own (`auth`, set by its shell on `/setup`, `/login…` and `/invite/…`), in the
- * settings and the administration "‹Page› · ‹Area› · ‹Hub name›" (their start: "‹Area› · ‹Hub name›"), otherwise
- * "‹Page› – ‹Hub name›" (the error page's title instead of the page: "Access denied – Roedy Hub") or only the
- * hub's name.
+ * Document title: the guest page's own (`auth`, set by its shell on `/setup`, `/login…` and `/invite/…`), on the
+ * hub's own pages "‹Page› · ‹Hub name›", in the settings and the administration "‹Page› · ‹Area› · ‹Hub name›"
+ * (their start: "‹Area› · ‹Hub name›"), otherwise "‹Page› – ‹Hub name›" (the error page's title instead of the page:
+ * "Access denied – Roedy Hub") or only the hub's name.
  */
 export function pageTitle(input: {
   path: string;
@@ -101,5 +117,7 @@ export function pageTitle(input: {
     if (section === 'admin') return page ? m.admin_doc_title({ page: page.label, app }) : m.admin_doc_index({ app });
     return page ? m.settings_doc_title({ page: page.label, app }) : m.settings_doc_index({ app });
   }
+  const own = hubPageOf(input.path);
+  if (own) return m.hub_doc_title({ page: hubPageName(own), app: input.appName });
   return input.path === '/confirm-email' ? [m.ce_confirm(), input.appName].join(SEP) : input.appName;
 }

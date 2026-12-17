@@ -2,7 +2,9 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, mount, unmount, type Snippet } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { inbox } from '#lib/state/inbox.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
+import { forgetAccount } from '#lib/state/account.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
@@ -45,6 +47,7 @@ afterEach(() => {
   session.failure = null;
   localStorage.clear();
   prefs.reset();
+  inbox.reset();
   ui.reset();
   // What a test's requests showed about the connection does not carry over to the next.
   network.epoch++;
@@ -214,7 +217,7 @@ describe('root layout', () => {
       'session',
       'settings',
     ]);
-    expect(document.title).toBe('Roedy Hub');
+    expect(document.title).toBe('Dashboard · Roedy Hub');
     // The apps read the shared settings before their first request.
     const shared = JSON.parse(localStorage.getItem('roedy.hub.prefs') ?? '{}') as Record<string, unknown>;
     expect(shared).toMatchObject({ theme: 'dark', language: 'en', font_size: 'medium', date_format: 'iso' });
@@ -341,8 +344,8 @@ describe('root layout', () => {
     home.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { maintenance: true, banner: false } }));
     await vi.advanceTimersByTimeAsync(0);
     expect(configs()).toBe(2);
-    // … but not once the settings show their own bar, which has shown nothing of the kind.
-    page.url = new URL('http://localhost/hub/account/profile');
+    // … but not once a page outside the frame shows its own bar, which has shown nothing of the kind.
+    page.url = new URL('http://localhost/confirm-email?token=tok');
     await vi.advanceTimersByTimeAsync(0);
     expect(home.isConnected).toBe(false);
     expect(view.container.querySelector('roedy-notice-bar')).not.toBeNull();
@@ -796,7 +799,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.queryByRole('main')).toBeNull();
   });
 
-  it('puts the header above the home page, without navigation, with one main', async () => {
+  it('puts the header and the hub’s sidebar around the home page, with one main', async () => {
     page.url = new URL('http://localhost/hub/');
     mockApi({
       'GET public/config': [{ body: CONFIG }],
@@ -808,7 +811,7 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getByRole('banner')).toBeInTheDocument();
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.getByRole('main')).toHaveTextContent('Page content');
-    expect(view.queryByRole('navigation')).toBeNull();
+    expect(view.getByRole('navigation', { name: 'Roedy Hub' })).toBeInTheDocument();
     // A user: the brand – the hub's logo and "Roedy Hub" –, no gear (the hub has no settings of its own), no
     // administration.
     expect(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' })).toBeInTheDocument();
@@ -1435,11 +1438,7 @@ describe('shell of settings and administration (≡ from 1000 px on)', () => {
     expect(side).toHaveClass('rail');
   });
 
-  it('has no ≡ where there is no sidebar: the home page, "Access denied", the phone', async () => {
-    const home = await homeAt(false);
-    expect(home.view.getByRole('banner')).toBeInTheDocument();
-    expect(home.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
-    home.view.unmount();
+  it('has no ≡ where there is no sidebar: "Access denied", the phone', async () => {
     const denied = await shellAt('/hub/admin/users', 'user');
     expect(await denied.view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
     expect(denied.view.queryByRole('button', { name: /sidebar/ })).toBeNull();
@@ -1734,14 +1733,19 @@ describe('header of the home page', () => {
   it.each([
     ['the brand', false],
     ['the brand', true],
-    ['the tab "Home"', true],
+    ['its row in the sidebar', false],
+    ['its tab', true],
   ] as const)('scrolls back to the top with %s instead of opening the page again (phone: %s)', async (which, phone) => {
     const { view } = await homeAt(phone);
     const scrollTo = vi.fn();
     Object.assign(view.getByRole('main'), { scrollTo });
-    const name = which === 'the brand' ? 'Roedy Hub' : 'Home';
-    const bar = which === 'the brand' ? view.getByRole('banner') : view.getByRole('navigation', { name: 'Navigation' });
-    await fireEvent.click(within(bar).getByRole('button', { name }));
+    const control =
+      which === 'the brand'
+        ? within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' })
+        : which === 'its tab'
+          ? within(view.getByRole('navigation', { name: 'Navigation' })).getByRole('button', { name: 'Dashboard' })
+          : within(view.getByRole('navigation', { name: 'Roedy Hub' })).getByRole('link', { name: 'Dashboard' });
+    await fireEvent.click(control);
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'smooth' });
     expect(nav.goto).not.toHaveBeenCalled();
   });
@@ -1753,10 +1757,12 @@ describe('header of the home page', () => {
     expect(nav.goto).not.toHaveBeenCalled();
   });
 
-  it('shows the tab bar on the phone: Search opens the search screen, More the account sheet', async () => {
+  it('shows the tab bar on the phone: Search opens the search screen; the avatar opens the account sheet', async () => {
     const { view } = await homeAt(true);
     const tabs = view.getByRole('navigation', { name: 'Navigation' });
-    expect(within(tabs).getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+    const names = within(tabs).getAllByRole('button');
+    expect(names.map((tab) => tab.textContent.trim())).toEqual(['Dashboard', 'Notifications', 'Search', 'Apps']);
+    expect(within(tabs).getByRole('button', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
     await fireEvent.click(within(tabs).getByRole('button', { name: 'Search' }));
     const field = await view.findByRole('combobox', { name: 'Search' });
     expect(field).toHaveAttribute('placeholder', 'Search everything');
@@ -1767,9 +1773,7 @@ describe('header of the home page', () => {
     expect(within(view.getByRole('main')).getByRole('heading', { level: 1, name: 'Search' })).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     expect(await view.findByText('Page content')).toBeInTheDocument();
-    await fireEvent.click(
-      within(view.getByRole('navigation', { name: 'Navigation' })).getByRole('button', { name: 'More' }),
-    );
+    await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Alex Example' }));
     const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
     // A user: "Manage account" to Account's list of pages, no own "Settings" row and no administration.
     const account = within(sheet).getByRole('link', { name: 'Manage account' });
@@ -1830,6 +1834,161 @@ describe('header of the home page', () => {
   });
 });
 
+/** The newest notifications as the hub sends them: `unread` of them unread. */
+const notificationsBody = (unread: number) => ({
+  notifications: Array.from({ length: 3 }, (_, i) => ({
+    id: `N${i}`,
+    app: null,
+    topic: 'security',
+    title: `Notification ${i}`,
+    body: null,
+    link: null,
+    created_at: new Date().toISOString(),
+    read: i >= unread,
+  })),
+  unread,
+  more: false,
+});
+
+describe('frame of the hub’s own pages', () => {
+  const unread = (n: number) => ({ 'GET notifications?limit=30': [{ body: notificationsBody(n) }] });
+  afterEach(() => {
+    hubSearch.closeScreen();
+    myApps.reset();
+  });
+
+  it('lists the dashboard and Notifications in the sidebar, with the number of unread ones', async () => {
+    const { view } = await homeAt(false, unread(2));
+    const side = view.getByRole('navigation', { name: 'Roedy Hub' });
+    const bell = await within(side).findByRole('link', { name: 'Notifications 2 unread' });
+    expect(bell.querySelector('.badge')).toHaveTextContent(/^2$/);
+    expect(bell).toHaveAttribute('href', '/hub/notifications');
+    const dashboard = within(side).getByRole('link', { name: 'Dashboard' });
+    expect(dashboard).toHaveAttribute('href', '/hub/');
+    expect(dashboard).toHaveAttribute('aria-current', 'page');
+    expect(within(side).getAllByRole('link')).toHaveLength(2);
+    // One group without a label, and the page on the panel beside it.
+    expect(side.querySelector('.glabel')).toBeNull();
+    expect(view.getByRole('main')).toHaveClass('st-panel');
+    expect(view.queryByRole('navigation', { name: 'Navigation' })).toBeNull();
+
+    await fireEvent.click(bell);
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/notifications');
+    page.url = new URL('http://localhost/hub/notifications');
+    await vi.waitFor(() => expect(document.title).toBe('Notifications · Roedy Hub'));
+    expect(bell).toHaveAttribute('aria-current', 'page');
+    expect(dashboard).not.toHaveAttribute('aria-current');
+    // The brand stays the hub's, and leads home from here.
+    await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+  });
+
+  it('counts nothing without unread ones', async () => {
+    const { view, calls } = await homeAt(false, unread(0));
+    await vi.waitFor(() => expect(calls.some((c) => c.path === 'notifications?limit=30')).toBe(true));
+    const side = view.getByRole('navigation', { name: 'Roedy Hub' });
+    await vi.waitFor(() => expect(inbox.view.kind).toBe('ready'));
+    expect(within(side).getByRole('link', { name: 'Notifications' }).querySelector('.badge')).toBeNull();
+    // The bell in the header and the sidebar share the one list.
+    expect(calls.filter((c) => c.path.startsWith('notifications'))).toHaveLength(1);
+  });
+
+  it('folds the sidebar by ≡ and "[", and names the count in the rail’s tooltip', async () => {
+    const { view } = await homeAt(false, unread(1));
+    const side = view.getByRole('navigation', { name: 'Roedy Hub' });
+    const toggle = view.getByRole('button', { name: 'Collapse sidebar' });
+    expect(toggle).toHaveAttribute('aria-controls', side.id);
+    await fireEvent.click(toggle);
+    expect(side).toHaveClass('rail');
+    await fireEvent.keyDown(document.body, { key: '[' });
+    expect(side).not.toHaveClass('rail');
+    await fireEvent.keyDown(document.body, { key: '[' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const bell = within(side).getByRole('link', { name: 'Notifications 1 unread' });
+    await fireEvent.pointerEnter(bell, { pointerType: 'mouse' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ui.tip?.text).toBe('Notifications · 1 unread');
+  });
+
+  it('is the rail on the narrow desktop, which ≡ lays over the page', async () => {
+    const { view } = await homeAt(false, unread(1));
+    setNarrow(true);
+    const side = view.getByRole('navigation', { name: 'Roedy Hub' });
+    await vi.waitFor(() => expect(side).toHaveClass('rail'));
+    await fireEvent.click(view.getByRole('button', { name: 'Expand sidebar' }));
+    expect(side).toHaveClass('open');
+  });
+
+  it('puts the phone’s page on a panel over the tabs, Notifications with the number of unread ones', async () => {
+    const { view } = await homeAt(true, unread(3));
+    expect(view.getByRole('main')).toHaveClass('hub-panel');
+    expect(view.queryByRole('navigation', { name: 'Roedy Hub' })).toBeNull();
+    const tabs = view.getByRole('navigation', { name: 'Navigation' });
+    const bell = await within(tabs).findByRole('button', { name: 'Notifications 3 unread' });
+    await fireEvent.click(bell);
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/notifications');
+    page.url = new URL('http://localhost/hub/notifications');
+    await vi.waitFor(() => expect(bell).toHaveAttribute('aria-current', 'page'));
+    expect(within(tabs).getByRole('button', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
+    // "/" opens the search here as on the dashboard; the number comes back with the tabs.
+    await fireEvent.keyDown(document.body, { key: '/' });
+    expect(await view.findByRole('combobox', { name: 'Search' })).toBeInTheDocument();
+    expect(view.getByRole('main')).not.toHaveClass('hub-panel');
+    await fireEvent.click(view.getByRole('button', { name: 'Back' }));
+    expect(await view.findByRole('button', { name: 'Notifications 3 unread' })).toBeInTheDocument();
+  });
+
+  it.each(['admin', 'user'] as const)('opens the app switcher as a sheet with the tab Apps (%s)', async (role) => {
+    const { view, calls } = await homeAt(true, {
+      'GET session': [{ body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role }) }],
+      'GET apps': [{ body: { apps: [...APPS, homeEntriesApp()] } }],
+    });
+    const tabs = view.getByRole('navigation', { name: 'Navigation' });
+    const apps = within(tabs).getByRole('button', { name: 'Apps' });
+    await fireEvent.click(apps);
+    const sheet = await view.findByRole('dialog', { name: 'Apps' });
+    // It loads the apps, as the desktop's menu; meanwhile Apps is the one current tab.
+    await within(sheet).findByRole('link', { name: 'Calendar' });
+    expect(calls.filter((c) => c.path === 'apps')).toHaveLength(1);
+    expect(tabs.querySelectorAll('[aria-current]')).toHaveLength(1);
+    expect(apps).toHaveAttribute('aria-current', 'page');
+    const links = within(sheet).getAllByRole('link');
+    expect(links.map((link) => [link.querySelector('.name')?.textContent, link.getAttribute('href')])).toEqual([
+      ['Hub', '/hub/'],
+      ['Account', '/hub/account'],
+      ...(role === 'admin' ? [['Admin', '/hub/admin']] : []),
+      ['Mail', '/mail/'],
+      ['Mail', '/webmail/mail/'],
+      ['Calendar', '/webmail/calendar/'],
+      ['Contacts', '/webmail/contacts/'],
+    ]);
+    expect(links[0]).toHaveAttribute('aria-current', 'page');
+    // The open entry only closes it.
+    await fireEvent.click(links[0]!);
+    await vi.waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
+    expect(nav.goto).not.toHaveBeenCalled();
+    expect(within(tabs).getByRole('button', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+    // Another one opens its page and closes it.
+    await fireEvent.click(apps);
+    await fireEvent.click(
+      within(await view.findByRole('dialog', { name: 'Apps' })).getByRole('link', { name: 'Account' }),
+    );
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/account');
+    await vi.waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
+  });
+
+  it('forgets the notifications of the account that signs out', async () => {
+    await homeAt(false, unread(2));
+    await vi.waitFor(() => expect(inbox.unread).toBe(2));
+    inbox.filter = 'unread';
+    forgetAccount();
+    expect(inbox.unread).toBe(0);
+    expect(inbox.view.kind).toBe('loading');
+    expect(inbox.filter).toBe('all');
+  });
+});
+
 describe('accent of the area', () => {
   afterEach(() => {
     delete document.documentElement.dataset.accent;
@@ -1837,6 +1996,7 @@ describe('accent of the area', () => {
 
   it.each([
     ['/hub/', true, 'apricot'],
+    ['/hub/notifications', true, 'apricot'],
     ['/login', false, 'apricot'],
     ['/login/reset', false, 'apricot'],
     ['/invite/abc', false, 'apricot'],

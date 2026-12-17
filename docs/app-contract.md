@@ -456,13 +456,13 @@ navigation. It SHOULD offer the app switcher of the hub's
 frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
 `GET /api/v1/apps` ([§ 6](#6-browser-api-of-the-hub)).
 
-The hub's pages are the hub's entries, as an app's pages are its own:
-Roedy Hub (the home page), Account (the user's profile, security,
-notifications, appearance and language) and, for administrators,
-Administration. They have no settings of their own. An app's gear – and
-its shortcut `,`, if it has one – SHOULD open the settings of that app,
-never Account; an app without settings of its own shows no gear. Account
-is reached through the app switcher and the account menu behind the
+The hub's pages are the hub's entries, as an app's pages are its own: Roedy
+Hub (the home page and the notifications), Account (the user's profile,
+security, notification settings, appearance and language) and, for
+administrators, Administration. They have no settings of their own. An app's
+gear – and its shortcut `,`, if it has one – SHOULD open the settings of
+that app, never Account; an app without settings of its own shows no gear.
+Account is reached through the app switcher and the account menu behind the
 avatar ("Manage account", `hub.account` of `GET /api/v1/session`), which
 also leads administrators to the administration (`hub.admin`). Other links
 into the hub:
@@ -470,7 +470,8 @@ into the hub:
 | Purpose | Link |
 |---|---|
 | Home page with all apps | `/hub/` |
-| Account: profile, security, notifications, appearance, language | `/hub/account` |
+| Every notification of the hub and of the apps | `/hub/notifications` |
+| Account: profile, security, notification settings, appearance, language | `/hub/account` |
 | Name, email address, profile picture | `/hub/account/profile` |
 | Password, two-factor authentication, signed-in devices | `/hub/account/security` |
 | Which notifications come where, quiet hours, pause | `/hub/account/notifications` |

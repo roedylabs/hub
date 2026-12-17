@@ -2,10 +2,11 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 import security from './security.mjs';
 import users from './users.mjs';
 
-// Bottom sheets on the phone (the shell boards' "Bottom sheets (2026-12-14)"): the account menu from "More", the
-// notification bell with a list longer than the sheet, the pick list "Country or region" of Language & region, the
-// confirmation "Sign out all others" of Security and the form "Invite people" of Users – each open, and held 120 px
-// down by the finger, the backdrop fading along. Only in the phone's view (`views`).
+// Bottom sheets on the phone (the shell boards' "Bottom sheets (2026-12-14)"): the app switcher from "Apps" in the
+// bottom bar, the account menu from the avatar, the notification bell with a list longer than the sheet, the pick list
+// "Country or region" of Language & region, the confirmation "Sign out all others" of Security and the form "Invite
+// people" of Users – each open, and held 120 px down by the finger, the backdrop fading along. Only in the phone's view
+// (`views`). The app switcher without administrator rights: `inbox.mjs`.
 export default (helpers) => {
   const { mock } = helpers;
   const views = ['mobile'];
@@ -80,7 +81,20 @@ export default (helpers) => {
         opts: home,
         prepare: async (page) => {
           await tiles(page);
-          await page.getByRole('navigation', { name: 'Navigation' }).getByRole('button', { name: 'More' }).click();
+          await page.getByRole('navigation', { name: 'Navigation' }).getByRole('button', { name: 'Apps' }).click();
+          await page.getByRole('dialog', { name: 'Apps' }).getByRole('link', { name: 'Mail' }).waitFor();
+        },
+      },
+      'sheet apps',
+      (page) => page.getByRole('dialog', { name: 'Apps' }),
+    ),
+    ...both(
+      {
+        path: '/hub/',
+        opts: home,
+        prepare: async (page) => {
+          await tiles(page);
+          await page.getByRole('button', { name: helpers.SESSION.user.name }).click();
           await page.getByRole('button', { name: 'Sign out' }).waitFor();
         },
       },

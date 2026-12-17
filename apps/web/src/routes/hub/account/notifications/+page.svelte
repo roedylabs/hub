@@ -37,9 +37,9 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
-  import { when } from '../../../../frame/bell.ts';
   import { subscribe } from '../../../../frame/live.ts';
   import { BELL_MESSAGES } from '../../../../frame/messages.ts';
+  import { when } from '../../../../frame/notifications.ts';
   import {
     NotificationSettings,
     type Channel,

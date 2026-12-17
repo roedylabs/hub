@@ -15,7 +15,8 @@ vi.mock('./live.ts', () => ({
   },
 }));
 
-const { LIST_URL, READ_URL, RoedyNotificationBell, TAG, parseList, when } = await import('./bell.ts');
+const { RoedyNotificationBell, TAG } = await import('./bell.ts');
+const { LIST_URL, READ_URL, notifications } = await import('./notifications.ts');
 const { RoedyNotificationBell: FromFrame } = await import('./frame.ts');
 
 const NOW = Date.parse('2026-11-28T15:00:00Z');
@@ -124,37 +125,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   live.listeners.clear();
-});
-
-describe('parseList', () => {
-  it('reads the list and leaves out what does not fit', () => {
-    const list = parseList({
-      ...LIST,
-      notifications: [
-        ...LIST.notifications,
-        { id: 'bad', title: 'No time' },
-        { id: 'N0', title: 'Foreign link', created_at: minutesAgo(1), link: '//evil.example/x', app: { slug: 1 } },
-      ],
-    });
-    expect(list?.items.map((n) => n.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
-    expect(list?.items[3]).toMatchObject({ link: null, app: null, read: false, body: null });
-    expect(list?.unread).toBe(2);
-    expect(parseList({})).toBeNull();
-  });
-});
-
-describe('when', () => {
-  const t = BELL_MESSAGES.en;
-  it('says how long ago', () => {
-    expect(when(NOW - 10_000, NOW, t, 'en')).toBe('Just now');
-    expect(when(NOW - 5 * 60_000, NOW, t, 'en')).toBe('5 min');
-    expect(when(NOW - 3 * 3_600_000, NOW, t, 'en')).toBe('3 h');
-    expect(when(NOW - 3 * 3_600_000, NOW, BELL_MESSAGES.de, 'de')).toBe('3 Std.');
-    expect(when(NOW - 24 * 3_600_000, NOW, t, 'en')).toBe('Yesterday');
-    expect(when(NOW - 3 * 86_400_000, NOW, t, 'en')).toBe('Wed');
-    expect(when(NOW - 3 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('Mi.');
-    expect(when(NOW - 20 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('8. Nov.');
-  });
+  notifications.reset();
 });
 
 describe('<roedy-notification-bell>', () => {
@@ -882,7 +853,7 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).filter((r) => r.classList.contains('unread'))).toHaveLength(0);
   });
 
-  it('a removal that goes through takes out the row a refresh brought back meanwhile', async () => {
+  it('a refresh does not bring back a row whose removal is under way', async () => {
     const deletes: ((reply: Response) => void)[] = [];
     const fetch = vi.fn((url: string, init: RequestInit = {}) => {
       if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
@@ -892,10 +863,10 @@ describe('<roedy-notification-bell>', () => {
     const bell = await mount();
     toggle(bell).click();
     rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
-    // A refresh fetched before the removal shows N3 again.
+    // A refresh fetched before the removal still has N3.
     await bell.refresh();
-    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1']);
-    expect(bell.unread).toBe(2);
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
+    expect(bell.unread).toBe(1);
     deletes[0]!(new Response(null, { status: 204 }));
     await settle();
     expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
@@ -950,9 +921,9 @@ describe('<roedy-notification-bell>', () => {
     const bell = await mount();
     toggle(bell).click();
     rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
-    // A refresh fetched before the removal shows N3 again; then the live count without it (its refresh fails).
+    // A refresh fetched before the removal still counts N3; then the live count without it (its refresh fails).
     await bell.refresh();
-    expect(bell.unread).toBe(2);
+    expect(bell.unread).toBe(1);
     for (const listener of live.listeners) listener(1);
     await settle();
     expect(bell.unread).toBe(1);
@@ -970,7 +941,7 @@ describe('<roedy-notification-bell>', () => {
     const fetch = vi.fn((url: string, init: RequestInit = {}) => {
       if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
       gets += 1;
-      // The list, the refresh with N3 back, two failed fetches, then the server's state.
+      // The list, the refresh that still has N3, two failed fetches, then the server's state.
       const body = gets <= 2 ? LIST : gets >= 5 ? after : null;
       return Promise.resolve(new Response(body && JSON.stringify(body), { status: body ? 200 : 500 }));
     });
@@ -978,7 +949,7 @@ describe('<roedy-notification-bell>', () => {
     const bell = await mount();
     toggle(bell).click();
     rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
-    // A refresh fetched before the removal shows N3 again; then a live count from before it (its refresh fails).
+    // A refresh fetched before the removal still has N3; then a live count from before it (its refresh fails).
     await bell.refresh();
     for (const listener of live.listeners) listener(2);
     await settle();
@@ -1050,11 +1021,11 @@ describe('<roedy-notification-bell>', () => {
     toggle(bell).click();
     shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
     await settle();
-    // The older N0 is removed; a refresh shows the first page only, its count still with N0.
+    // The older N0 is removed; a refresh shows the first page only, the hub's count still with N0.
     rows(bell).at(-1)!.querySelector<HTMLButtonElement>('.remove')!.click();
     expect(bell.unread).toBe(2);
     await bell.refresh();
-    expect(bell.unread).toBe(3);
+    expect(bell.unread).toBe(2);
     deletes[0]!(new Response(null, { status: 204 }));
     await settle();
     expect(gets).toBe(4);

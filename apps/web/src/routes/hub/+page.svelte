@@ -5,9 +5,9 @@
   grid, on the phone two columns. Loading: shimmering placeholders; failed:
   the load card with "Try again"; none: the empty card, for administrators
   with "Manage apps". Without a connection "No connection" covers the page
-  and loads it again once the hub answers. The layout puts the shell's header
-  with the search above it (on the phone also the tab bar below). Flow and
-  values in `#lib/home.svelte.ts`.
+  and loads it again once the hub answers. The layout puts it on the hub's
+  panel, beside the sidebar on the desktop, over the tabs on the phone. Flow
+  and values in `#lib/home.svelte.ts`.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -246,8 +246,7 @@
     gap: 16px;
     padding: 22px;
     border-radius: 28px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
+    background: var(--surface2);
     animation: snPop 420ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
     transition:
       box-shadow var(--dur, 220ms),
@@ -318,7 +317,7 @@
     display: grid;
     place-items: center;
     border-radius: 18px;
-    background: var(--surface2);
+    background: var(--surface);
   }
 
   .mobile .icon {
@@ -373,7 +372,7 @@
     height: 28px;
     padding: 0 12px;
     border-radius: 9999px;
-    background: var(--surface2);
+    background: var(--surface);
     color: var(--danger);
     font-size: 12.5px;
     font-weight: 800;

@@ -1,7 +1,8 @@
 /**
  * The notification bell of the hub's frame (`frame.ts`, served as `GET
  * /api/v1/frame.js`; docs/app-contract.md › Notification bell). Its texts
- * are the `bell_*` keys of `messages/{en,de}.json`.
+ * are the `bell_*` keys of `messages/{en,de}.json`, its data and what happens
+ * to them `notifications.ts`.
  *
  * ```html
  * <script type="module" src="/api/v1/frame.js"></script>
@@ -49,134 +50,25 @@
 import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
 import { BELL_CSS, LIST_MAX, SHEET_BELOW } from './bell-styles.ts';
 import { icon, type IconName } from './icons.ts';
-import { subscribe } from './live.ts';
 import { BELL_MESSAGES, fill, localeOf, type BellMessages, type Locale } from './messages.ts';
+import {
+  byDay,
+  notifications,
+  sourceOf,
+  when,
+  whenExactly,
+  type NotificationItem,
+  type NotificationsChange,
+  type NotificationsNeed,
+  type NotificationsView,
+} from './notifications.ts';
 
 export const TAG = 'roedy-notification-bell';
-export const LIST_URL = '/api/v1/notifications';
-export const READ_URL = '/api/v1/notifications/read';
 export const SETTINGS_PATH = '/hub/account/notifications';
-/** Notifications per page. */
-export const PAGE = 30;
-/** Data older than this is fetched again when the panel opens. */
-export const STALE_MS = 30_000;
 /** Distance of the panel from the button and from the edge of the window, and how far it reaches past the button, in px. */
 const GAP = 14;
 const EDGE = 12;
 const OVER = 6;
-
-/** The app that sent a notification (`null`: the hub). */
-export interface BellApp {
-  slug: string;
-  name: string;
-  icon: string | null;
-}
-
-/** A notification of `GET /api/v1/notifications`. */
-export interface BellItem {
-  id: string;
-  app: BellApp | null;
-  topic: string;
-  title: string;
-  body: string | null;
-  link: string | null;
-  createdAt: number;
-  read: boolean;
-}
-
-export interface BellList {
-  items: BellItem[];
-  unread: number;
-  more: boolean;
-}
-
-export type BellView =
-  { kind: 'loading' } | { kind: 'failed' } | { kind: 'signed-out' } | ({ kind: 'ready' } & BellList);
-
-/** A path on this origin (as the switcher's links), else `null`. */
-export function localPath(value: unknown): string | null {
-  return typeof value === 'string' &&
-    /^\/(?![/\\])/.test(value) &&
-    !value.includes('\\') &&
-    // eslint-disable-next-line no-control-regex -- control characters are what it looks for
-    !/[\u0000-\u001f\u007f]/.test(value)
-    ? value
-    : null;
-}
-
-function parseApp(value: unknown): BellApp | null {
-  const app = value as Record<string, unknown> | null;
-  if (typeof app?.slug !== 'string' || typeof app.name !== 'string') return null;
-  return { slug: app.slug, name: app.name, icon: localPath(app.icon) };
-}
-
-/** The list of a `GET /api/v1/notifications` body; entries without the needed fields are left out. */
-export function parseList(body: unknown): BellList | null {
-  const b = body as { notifications?: unknown; unread?: unknown; more?: unknown } | null;
-  if (!Array.isArray(b?.notifications)) return null;
-  const items = b.notifications.flatMap((entry: Record<string, unknown> | null): BellItem[] => {
-    const createdAt = typeof entry?.created_at === 'string' ? Date.parse(entry.created_at) : NaN;
-    if (typeof entry?.id !== 'string' || typeof entry.title !== 'string' || !Number.isFinite(createdAt)) return [];
-    return [
-      {
-        id: entry.id,
-        app: parseApp(entry.app),
-        topic: typeof entry.topic === 'string' ? entry.topic : '',
-        title: entry.title,
-        body: typeof entry.body === 'string' && entry.body ? entry.body : null,
-        link: localPath(entry.link),
-        createdAt,
-        read: entry.read === true,
-      },
-    ];
-  });
-  const unread = typeof b.unread === 'number' && b.unread >= 0 ? b.unread : items.filter((n) => !n.read).length;
-  return { items, unread, more: b.more === true };
-}
-
-/** "Just now", "5 min", "3 h" (today), "Yesterday", a weekday within a week, else the date. */
-export function when(at: number, now: number, t: BellMessages, locale: Locale): string {
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return t.now;
-  if (minutes < 60) return fill(t.minutes, { count: minutes });
-  const day = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
-  const days = Math.round((day(now) - day(at)) / 86_400_000);
-  if (days <= 0) return fill(t.hours, { count: Math.floor(minutes / 60) });
-  if (days === 1) return t.yesterday;
-  const tag = locale === 'de' ? 'de-DE' : 'en-GB';
-  if (days < 7) {
-    const weekday = new Intl.DateTimeFormat(tag, { weekday: 'short' }).format(at);
-    // German abbreviates with a period, which `Intl` leaves out of a weekday on its own ("Mo").
-    return locale === 'de' ? `${weekday.replace(/\.$/, '')}.` : weekday;
-  }
-  return new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' }).format(at);
-}
-
-function isToday(at: number, now: number): boolean {
-  return new Date(at).toDateString() === new Date(now).toDateString();
-}
-
-async function request(url: string, init: RequestInit = {}): Promise<Response> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (init.method && init.method !== 'GET') headers['X-Requested-With'] = 'fetch';
-  if (init.body) headers['Content-Type'] = 'application/json';
-  return fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init, headers });
-}
-
-/** Loads a page of notifications (older than `before`); on a network or server error `failed`. */
-export async function loadList(before?: string): Promise<BellView> {
-  try {
-    const query = new URLSearchParams({ limit: String(PAGE) });
-    if (before) query.set('before', before);
-    const response = await request(`${LIST_URL}?${query.toString()}`);
-    if (response.status === 401) return { kind: 'signed-out' };
-    if (!response.ok) return { kind: 'failed' };
-    const list = parseList(await response.json());
-    return list ? { kind: 'ready', ...list } : { kind: 'failed' };
-  } catch {
-    return { kind: 'failed' };
-  }
-}
 
 let sharedSheet: CSSStyleSheet | undefined;
 
@@ -202,14 +94,6 @@ const TOPIC_ICONS = new Map<string, IconName>([
   ['users', 'userPlus'],
 ]);
 
-/** Where the hub's own notifications show what an app's show as the app: the entry, as in the apps menu, and the topic. */
-const HUB_SOURCES = new Map<string, (t: BellMessages) => [entry: string, topic: string]>([
-  ['security', (t) => [t.account, t.topicSecurity]],
-  ['updates', (t) => [t.admin, t.topicUpdates]],
-  ['apps', (t) => [t.admin, t.topicApps]],
-  ['users', (t) => [t.admin, t.topicUsers]],
-]);
-
 export class RoedyNotificationBell extends HTMLElement {
   static readonly observedAttributes = ['theme', 'lang', 'align'];
 
@@ -225,33 +109,14 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #scrim: HTMLDivElement;
   readonly #live: HTMLDivElement;
   readonly #popover: boolean;
-  #view: BellView = { kind: 'loading' };
-  #unread = 0;
-  #loadedAt = 0;
-  #stale = false;
-  #loading: Promise<void> | null = null;
-  #again = false;
   #open = false;
-  /** Counts from the server so far (stream, list, read answers): an optimistic change before the latest one is in it. */
-  #counted = 0;
-  /** Read requests so far (single and "all"), in the order they were sent. */
-  #reads = 0;
-  /** The latest "Mark all as read" that went through, as its number in `#reads`: it covers the reads sent before it. */
-  #allReadUpTo = 0;
-  /** Changes the server confirmed so far (reads, "all", removals): a list fetched before the latest one may lack it. */
-  #answered = 0;
-  /** Lists from the server shown so far: a rollback applies only to what is still the same list. */
-  #lists = 0;
-  /** `#counted` as the latest list from the server came: a count after it is newer than that list. */
-  #listCounted = 0;
-  /** Removals sent and not answered yet, by ID. */
-  readonly #removing = new Map<string, BellItem>();
+  /** The bell needs the newest notifications, and shows them while its panel is open. */
+  readonly #need: NotificationsNeed = { shown: () => this.#open };
   /** The pointer is down on the button. */
   #pressing = false;
   /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
   #opener: HTMLElement | null = null;
-  #known: Set<string> | null = null;
-  #unsubscribe: (() => void) | null = null;
+  #leave: (() => void) | null = null;
   #scheme: MediaQueryList | null = null;
 
   constructor() {
@@ -340,26 +205,26 @@ export class RoedyNotificationBell extends HTMLElement {
 
   /** How many notifications are unread. */
   get unread(): number {
-    return this.#unread;
+    return notifications.unread;
   }
 
   connectedCallback() {
     this.#scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
     this.#scheme?.addEventListener('change', this.#applyTheme);
     this.#applyTheme();
+    const leave = notifications.connect(this.#need);
+    const unlisten = notifications.listen(this.#onChange);
+    this.#leave = () => {
+      unlisten();
+      leave();
+    };
     this.#label();
-    this.#unsubscribe = subscribe(this.#onCount);
-    this.ownerDocument.addEventListener('visibilitychange', this.#onVisible);
-    addEventListener('online', this.#onVisible);
-    if (!this.#loadedAt) void this.refresh();
   }
 
   disconnectedCallback() {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
-    this.#unsubscribe?.();
-    this.#unsubscribe = null;
-    this.ownerDocument.removeEventListener('visibilitychange', this.#onVisible);
-    removeEventListener('online', this.#onVisible);
+    this.#leave?.();
+    this.#leave = null;
     this.close();
   }
 
@@ -374,39 +239,7 @@ export class RoedyNotificationBell extends HTMLElement {
 
   /** Fetches the newest notifications again (a call during a fetch fetches once more after it). */
   refresh(): Promise<void> {
-    if (this.#loading) {
-      this.#again = true;
-      return this.#loading;
-    }
-    const answered = this.#answered;
-    this.#loading = loadList().then((view) => {
-      this.#loading = null;
-      // The server confirmed a change meanwhile that this list may lack: fetch once more instead.
-      if (view.kind === 'ready' && this.#view.kind === 'ready' && this.#answered !== answered) {
-        this.#again = false;
-        return this.refresh();
-      }
-      this.#loadedAt = Date.now();
-      this.#stale = false;
-      // A failed refresh keeps what is shown.
-      if (view.kind !== 'failed' || this.#view.kind !== 'ready') this.#view = view;
-      if (view.kind === 'ready') {
-        this.#counted += 1;
-        this.#lists += 1;
-        this.#listCounted = this.#counted;
-        this.#announce(view.items);
-        this.#setUnread(view.unread);
-      } else if (view.kind === 'signed-out') this.#setUnread(0);
-      if (this.#open) {
-        this.#render('keep');
-        this.#place();
-      }
-      if (this.#again) {
-        this.#again = false;
-        return this.refresh();
-      }
-    });
-    return this.#loading;
+    return notifications.refresh();
   }
 
   /** Closes the panel; focus stays where it is (Escape returns it to the button itself). */
@@ -456,7 +289,7 @@ export class RoedyNotificationBell extends HTMLElement {
     addEventListener('scroll', this.#place, { passive: true, capture: true });
     this.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
     this.dispatchEvent(new Event('toggle'));
-    if (this.#stale || Date.now() - this.#loadedAt > STALE_MS) void this.refresh();
+    notifications.freshen();
   }
 
   readonly #onOutside = (event: Event) => {
@@ -493,18 +326,19 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#root.classList.toggle('still', !this.#motion());
   }
 
-  readonly #onVisible = () => {
-    if (this.ownerDocument.visibilityState === 'visible' && Date.now() - this.#loadedAt > STALE_MS) void this.refresh();
-  };
-
-  /** A new count from the stream: the list changed somewhere. */
-  readonly #onCount = (unread: number) => {
-    this.#counted += 1;
-    const grew = unread > this.#unread;
-    this.#setUnread(unread);
-    this.#stale = true;
-    // Open, or with something new to announce: fetch now.
-    if (this.#open || grew) void this.refresh();
+  /** The notifications changed, here or on the hub's page: the number, and the panel while it is open. */
+  readonly #onChange = ({ list, count, fresh }: NotificationsChange) => {
+    if (fresh) this.#announce(fresh);
+    this.#label();
+    if (this.#open) {
+      if (list) {
+        this.#render('keep');
+        this.#place();
+      } else this.#update();
+    }
+    if (count) {
+      this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { unread: notifications.unread } }));
+    }
   };
 
   readonly #applyTheme = () => {
@@ -522,44 +356,22 @@ export class RoedyNotificationBell extends HTMLElement {
     return BELL_MESSAGES[this.#locale()];
   }
 
-  /** A count the server answered (a read or "all read"): the base later rollbacks keep. */
-  #serverCount(unread: number) {
-    this.#counted += 1;
-    this.#setUnread(unread);
-  }
-
-  #setUnread(unread: number) {
-    const changed = unread !== this.#unread;
-    this.#unread = unread;
-    if (this.#view.kind === 'ready') this.#view = { ...this.#view, unread };
-    this.#label();
-    if (changed) {
-      if (this.#open) this.#renderHead();
-      this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { unread } }));
-    }
-  }
-
   #label() {
     const t = this.#messages();
-    const text = this.#unread > 0 ? fill(t.toggleUnread, { count: this.#unread }) : t.toggle;
+    const { unread } = notifications;
+    const text = unread > 0 ? fill(t.toggleUnread, { count: unread }) : t.toggle;
     this.#toggle.setAttribute('aria-label', text);
     this.#toggle.title = text;
-    this.#badge.textContent = this.#unread > 99 ? '99+' : String(this.#unread);
-    if (this.#badge.hidden && this.#unread > 0) this.#still();
-    this.#badge.hidden = this.#unread === 0;
+    this.#badge.textContent = unread > 99 ? '99+' : String(unread);
+    if (this.#badge.hidden && unread > 0) this.#still();
+    this.#badge.hidden = unread === 0;
   }
 
-  /** Announces notifications that arrived since the last fetch (not those of the first one). */
-  #announce(items: BellItem[]) {
-    const ids = new Set(items.map((n) => n.id));
-    if (this.#known) {
-      const fresh = items.filter((n) => !n.read && !this.#known?.has(n.id));
-      const t = this.#messages();
-      if (fresh.length === 1 && fresh[0]) this.#live.textContent = fill(t.announce, { title: fresh[0].title });
-      else if (fresh.length > 1) this.#live.textContent = fill(t.announceMany, { count: fresh.length });
-      for (const id of this.#known) ids.add(id);
-    }
-    this.#known = ids;
+  /** Announces notifications that arrived since the last fetch. */
+  #announce(fresh: NotificationItem[]) {
+    const t = this.#messages();
+    if (fresh.length === 1 && fresh[0]) this.#live.textContent = fill(t.announce, { title: fresh[0].title });
+    else if (fresh.length > 1) this.#live.textContent = fill(t.announceMany, { count: fresh.length });
   }
 
   /** The panel's control with this `data-key`. */
@@ -571,16 +383,19 @@ export class RoedyNotificationBell extends HTMLElement {
     return [...this.#pop.querySelectorAll<HTMLElement>('.open')];
   }
 
-  #renderHead() {
+  /** The number in the head, and the rows that turned read, where they are. */
+  #update() {
+    const { unread, view } = notifications;
     const pill = this.#pop.querySelector<HTMLElement>('.pill');
     const markAll = this.#pop.querySelector<HTMLButtonElement>('.mark-all');
     if (pill) {
-      pill.textContent = fill(this.#messages().new, { count: this.#unread });
-      pill.hidden = this.#unread === 0;
+      pill.textContent = fill(this.#messages().new, { count: unread });
+      pill.hidden = unread === 0;
     }
-    if (markAll) markAll.disabled = this.#unread === 0;
-    for (const row of this.#pop.querySelectorAll<HTMLElement>('.row')) {
-      if (this.#unread === 0) this.#markRow(row);
+    if (markAll) markAll.disabled = unread === 0;
+    const read = new Set(view.kind === 'ready' ? view.items.filter((n) => n.read).map((n) => n.id) : []);
+    for (const row of this.#pop.querySelectorAll<HTMLElement>('.row.unread')) {
+      if (read.has(row.dataset.id ?? '')) this.#markRow(row);
     }
   }
 
@@ -589,7 +404,7 @@ export class RoedyNotificationBell extends HTMLElement {
     const doc = this.ownerDocument;
     const t = this.#messages();
     const locale = this.#locale();
-    const view = this.#view;
+    const { unread, view } = notifications;
     const active = this.#shadow.activeElement;
     const activeKey = active instanceof HTMLElement ? active.dataset.key : undefined;
     // A focus from the keyboard comes back into view; otherwise the list stays where it was scrolled to.
@@ -603,8 +418,8 @@ export class RoedyNotificationBell extends HTMLElement {
     title.textContent = t.toggle;
     const pill = doc.createElement('span');
     pill.className = 'pill';
-    pill.textContent = fill(t.new, { count: this.#unread });
-    pill.hidden = this.#unread === 0;
+    pill.textContent = fill(t.new, { count: unread });
+    pill.hidden = unread === 0;
     const acts = doc.createElement('span');
     acts.className = 'acts';
     if (view.kind === 'ready') {
@@ -614,9 +429,9 @@ export class RoedyNotificationBell extends HTMLElement {
       markAll.dataset.key = 'mark-all';
       markAll.setAttribute('aria-label', t.markAll);
       markAll.title = t.markAll;
-      markAll.disabled = this.#unread === 0;
+      markAll.disabled = unread === 0;
       markAll.append(icon(doc, 'checks'));
-      markAll.addEventListener('click', () => void this.#markAll());
+      markAll.addEventListener('click', () => this.#markAll());
       acts.append(markAll);
     }
     const settings = doc.createElement('a');
@@ -632,9 +447,10 @@ export class RoedyNotificationBell extends HTMLElement {
 
     if (view.kind === 'ready' && view.items.length > 0) {
       const now = Date.now();
-      const groups: [string, BellItem[]][] = [
-        [t.today, view.items.filter((n) => isToday(n.createdAt, now))],
-        [t.earlier, view.items.filter((n) => !isToday(n.createdAt, now))],
+      const [today, earlier] = byDay(view.items, now);
+      const groups: [string, NotificationItem[]][] = [
+        [t.today, today],
+        [t.earlier, earlier],
       ];
       groups.forEach(([label, items], g) => {
         if (items.length === 0) return;
@@ -667,7 +483,7 @@ export class RoedyNotificationBell extends HTMLElement {
     }
   }
 
-  #state(view: BellView, t: BellMessages): HTMLElement {
+  #state(view: NotificationsView, t: BellMessages): HTMLElement {
     const doc = this.ownerDocument;
     const box = doc.createElement('div');
     box.className = 'state';
@@ -694,11 +510,7 @@ export class RoedyNotificationBell extends HTMLElement {
       retry.className = 'btn';
       retry.dataset.key = 'retry';
       retry.append(icon(doc, 'retry'), doc.createTextNode(t.retry));
-      retry.addEventListener('click', () => {
-        this.#view = { kind: 'loading' };
-        this.#render('none');
-        void this.refresh().then(() => this.#pop.focus());
-      });
+      retry.addEventListener('click', () => void notifications.retry().then(() => this.#pop.focus()));
       box.append(art('bellOff'), text('p', 's-title', t.failed), retry);
     } else if (view.kind === 'signed-out') {
       const here = doc.location;
@@ -714,7 +526,7 @@ export class RoedyNotificationBell extends HTMLElement {
     return box;
   }
 
-  #row(item: BellItem, now: number, t: BellMessages, locale: Locale): HTMLLIElement {
+  #row(item: NotificationItem, now: number, t: BellMessages, locale: Locale): HTMLLIElement {
     const doc = this.ownerDocument;
     const row = doc.createElement('li');
     row.className = item.read ? 'row' : 'row unread';
@@ -725,7 +537,7 @@ export class RoedyNotificationBell extends HTMLElement {
     if (open instanceof HTMLButtonElement) open.type = 'button';
     open.className = 'open';
     open.dataset.key = `open:${item.id}`;
-    open.addEventListener('click', () => this.#openItem(item, row));
+    open.addEventListener('click', () => this.#openItem(item));
 
     const tile = doc.createElement('span');
     tile.className = item.app ? 'tile' : `tile ${item.topic}`;
@@ -758,10 +570,7 @@ export class RoedyNotificationBell extends HTMLElement {
     time.className = 'time';
     time.dateTime = new Date(item.createdAt).toISOString();
     time.textContent = when(item.createdAt, now, t, locale);
-    time.title = new Intl.DateTimeFormat(locale === 'de' ? 'de-DE' : 'en-GB', {
-      dateStyle: 'full',
-      timeStyle: 'short',
-    }).format(item.createdAt);
+    time.title = whenExactly(item.createdAt, locale);
     line.append(title, time);
     text.append(line);
     if (item.body) {
@@ -772,7 +581,7 @@ export class RoedyNotificationBell extends HTMLElement {
     }
     const source = doc.createElement('span');
     source.className = 'src';
-    source.textContent = item.app?.name ?? HUB_SOURCES.get(item.topic)?.(t).join(' · ') ?? '';
+    source.textContent = sourceOf(item, t);
     if (source.textContent) text.append(source);
     if (!item.read) {
       const unread = doc.createElement('span');
@@ -790,7 +599,7 @@ export class RoedyNotificationBell extends HTMLElement {
     remove.setAttribute('aria-label', label);
     remove.title = t.remove;
     remove.append(icon(doc, 'close'));
-    remove.addEventListener('click', () => void this.#remove(item, row));
+    remove.addEventListener('click', () => this.#remove(item, row));
     row.append(open, remove);
     return row;
   }
@@ -802,188 +611,31 @@ export class RoedyNotificationBell extends HTMLElement {
     row.querySelector('.state-unread')?.remove();
   }
 
-  #openItem(item: BellItem, row: HTMLElement) {
-    if (!item.read) {
-      item.read = true;
-      this.#markRow(row);
-      this.#setUnread(Math.max(0, this.#unread - 1));
-      const counted = this.#counted;
-      const sent = ++this.#reads;
-      // `keepalive`: the request outlives the navigation the link starts.
-      // Failed: unread again, and the server's state. The count back as
-      // well (a refresh that fails too keeps what is shown) – unless a
-      // count from the server replaced the optimistic one meanwhile.
-      const failed = () => {
-        // A "Mark all as read" sent after it went through: read on the server anyway.
-        if (item.read && this.#allReadUpTo < sent) {
-          item.read = false;
-          // At least the unread rows shown, whatever counts came meanwhile.
-          const view = this.#view;
-          const shown = view.kind === 'ready' ? view.items.filter((n) => !n.read).length : 1;
-          const back = this.#counted === counted ? this.#unread + 1 : this.#unread;
-          this.#setUnread(Math.max(back, shown));
-          if (this.#open) this.#render('keep');
-        }
-        void this.refresh();
-      };
-      void request(READ_URL, { method: 'POST', body: JSON.stringify({ ids: [item.id] }), keepalive: true })
-        .then(async (response) => {
-          if (!response.ok) return failed();
-          this.#answered += 1;
-          const unread = ((await response.json()) as { unread?: unknown }).unread;
-          if (typeof unread !== 'number') return;
-          // A newer count came meanwhile: which is later is unknown, so the server's state decides.
-          if (this.#counted === counted) this.#serverCount(unread);
-          else void this.refresh();
-        })
-        .catch(failed);
-    }
-    if (!item.link) return;
-    this.close();
+  #openItem(item: NotificationItem) {
+    notifications.markRead(item.id);
+    if (item.link) this.close();
   }
 
-  async #markAll() {
-    const view = this.#view;
-    if (view.kind !== 'ready') return;
-    const flipped = view.items.filter((n) => !n.read);
-    for (const item of flipped) item.read = true;
+  #markAll() {
     // The button is disabled now: keep focus in the panel.
     const hadFocus = this.#shadow.activeElement?.classList.contains('mark-all');
-    const before = this.#unread;
-    this.#setUnread(0);
-    this.#renderHead();
+    void notifications.markAll();
     if (hadFocus) this.#pop.focus();
-    const sent = ++this.#reads;
-    // What it covers: the rows shown and those whose removal is under way (one that fails comes back).
-    const covered = new Set([...view.items.map((n) => n.id), ...this.#removing.keys()]);
-    const [counted, lists] = [this.#counted, this.#lists];
-    // Failed: unread again what it marked, as long as no list from the server replaced it and no later
-    // "Mark all as read" went through; then the server's state.
-    const failed = () => {
-      if (this.#lists === lists && this.#allReadUpTo < sent) {
-        for (const item of flipped) item.read = false;
-        const now = this.#view;
-        const ids = new Set(now.kind === 'ready' ? now.items.map((n) => n.id) : []);
-        const shown = now.kind === 'ready' ? now.items.filter((n) => !n.read).length : 0;
-        // Rows removed meanwhile no longer count (one whose removal fails counts again as it comes back).
-        const gone = flipped.filter((n) => !ids.has(n.id)).length;
-        this.#setUnread(this.#counted === counted ? Math.max(before - gone, shown) : Math.max(this.#unread, shown));
-        if (this.#open) this.#render('keep');
-      }
-      void this.refresh();
-    };
-    try {
-      const response = await request(READ_URL, { method: 'POST', body: JSON.stringify({ all: true }) });
-      const unread = response.ok ? ((await response.json()) as { unread?: unknown }).unread : null;
-      if (typeof unread !== 'number') return failed();
-      this.#answered += 1;
-      this.#allReadUpTo = Math.max(this.#allReadUpTo, sent);
-      // A newer count came meanwhile: which is later is unknown, so the server's state decides.
-      if (this.#counted === counted) this.#serverCount(unread);
-      else void this.refresh();
-      // Read again what a read that failed meanwhile showed as unread; newer ones stay as they are.
-      const now = this.#view;
-      const stale = now.kind === 'ready' ? now.items.filter((n) => !n.read && covered.has(n.id)) : [];
-      for (const item of stale) item.read = true;
-      if (stale.length > 0 && this.#open) this.#render('keep');
-    } catch {
-      failed();
-    }
   }
 
-  async #remove(item: BellItem, row: HTMLElement) {
-    const view = this.#view;
-    if (view.kind !== 'ready') return;
+  #remove(item: NotificationItem, row: HTMLElement) {
     // Focus moves to the next row (else the previous one, else the panel): the row goes at once.
     const rows = this.#openItems();
     const at = rows.findIndex((open) => row.contains(open));
-    const next = rows[at + 1] ?? rows[at - 1];
+    const key = (rows[at + 1] ?? rows[at - 1])?.dataset.key;
     const hadFocus = row.contains(this.#shadow.activeElement);
-    const index = view.items.indexOf(item);
-    const items = view.items.filter((n) => n.id !== item.id);
-    this.#view = { ...view, items };
-    if (!item.read) this.#setUnread(Math.max(0, this.#unread - 1));
-    const key = next?.dataset.key;
-    this.#render('none');
-    if (hadFocus) {
-      ((key && this.#byKey(key)) || this.#pop).focus();
-    }
-    const [lists, reads, counted] = [this.#lists, this.#reads, this.#counted];
-    this.#removing.set(item.id, item);
-    // Failed: back in its place (and in the count, unless a count from the server came meanwhile, which may
-    // hold it already), as long as no list from the server replaced the one shown – read if a "Mark all as
-    // read" sent after it went through; then the server's state.
-    const failed = () => {
-      const now = this.#view;
-      if (this.#lists === lists && now.kind === 'ready' && !now.items.some((n) => n.id === item.id)) {
-        if (this.#allReadUpTo > reads) item.read = true;
-        const restored = [...now.items];
-        restored.splice(Math.min(index, restored.length), 0, item);
-        this.#view = { ...now, items: restored };
-        if (!item.read) {
-          const shown = restored.filter((n) => !n.read).length;
-          this.#setUnread(this.#counted === counted ? this.#unread + 1 : Math.max(this.#unread, shown));
-        }
-        if (this.#open) this.#render('keep');
-      }
-      void this.refresh();
-    };
-    try {
-      const response = await request(`${LIST_URL}/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-      this.#removing.delete(item.id);
-      if (!response.ok && response.status !== 404) return failed();
-      this.#answered += 1;
-      // A list from the server shown meanwhile may hold it again (fetched before the removal): out again.
-      const now = this.#view;
-      const back = this.#lists !== lists && now.kind === 'ready' ? now.items.find((n) => n.id === item.id) : undefined;
-      if (now.kind === 'ready' && back) {
-        this.#view = { ...now, items: now.items.filter((n) => n !== back) };
-        if (this.#open) this.#render('keep');
-      }
-      // The count: without a count from the server since, the optimistic one holds; with only that
-      // list's, which held it, it goes out of that. Any other may or may not hold the removal (a list
-      // without it may just end before it): the server's state decides, and if that fetch fails, the
-      // next opening asks again.
-      if ((back ? back.read : item.read) || this.#counted === counted) return;
-      if (back && this.#counted === this.#listCounted) {
-        this.#setUnread(Math.max(0, this.#unread - 1));
-        return;
-      }
-      const shown = this.#lists;
-      void this.refresh().then(() => {
-        if (this.#lists === shown) this.#stale = true;
-      });
-    } catch {
-      this.#removing.delete(item.id);
-      failed();
-    }
+    void notifications.remove(item.id);
+    if (hadFocus) ((key && this.#byKey(key)) || this.#pop).focus();
   }
 
   async #loadMore() {
-    const view = this.#view;
-    if (view.kind !== 'ready') return;
-    const last = view.items.at(-1);
-    const answered = this.#answered;
-    const page = await loadList(last?.id);
-    // A refresh in between replaced the list: this page no longer follows
-    // it (the next "Show older" asks from the new end). A change the server
-    // confirmed meanwhile may be missing from it: "Show older" asks again.
-    if (
-      page.kind !== 'ready' ||
-      this.#view.kind !== 'ready' ||
-      this.#view.items.at(-1)?.id !== last?.id ||
-      this.#answered !== answered
-    ) {
-      return;
-    }
-    const known = new Set(this.#view.items.map((n) => n.id));
-    const first = page.items.find((n) => !known.has(n.id));
-    this.#view = {
-      ...this.#view,
-      items: [...this.#view.items, ...page.items.filter((n) => !known.has(n.id))],
-      more: page.more,
-    };
-    this.#render('none');
+    const first = await notifications.loadMore();
+    if (first === undefined) return;
     ((first && this.#byKey(`open:${first.id}`)) || this.#pop).focus();
   }
 

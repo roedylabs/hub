@@ -1,7 +1,8 @@
 <!--
   Card below the head of a settings page: rotated tile, heading and text.
   With `onRetry` loading failed: tile in `--danger`, `role="alert"` and "Try
-  again"; otherwise an empty state or "not available". Presentational only.
+  again"; otherwise an empty state or "not available", with `action` a way out
+  of it ("Show all" where a filter leaves nothing). Presentational only.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/MailLoadCard.svelte`),
   trimmed to "Try again": no "Sign in again" and "Go to connection" of the
@@ -34,9 +35,19 @@
     busy?: boolean;
     /** An empty state that tells what the page shows (`role="status"`). */
     status?: boolean;
+    /** A button under the text of an empty state. */
+    action?: { label: string; onClick: () => void } | null;
   }
 
-  let { icon = 'ti-cloud-off', title, text, onRetry = null, busy = false, status = false }: Props = $props();
+  let {
+    icon = 'ti-cloud-off',
+    title,
+    text,
+    onRetry = null,
+    busy = false,
+    status = false,
+    action = null,
+  }: Props = $props();
 </script>
 
 <div class="card" class:fail={!!onRetry} role={onRetry ? 'alert' : status ? 'status' : undefined}>
@@ -58,6 +69,10 @@
           ? t.retrying()
           : t.retry()}
       </button>
+    </div>
+  {:else if action}
+    <div class="actions">
+      <button type="button" class="btn act" onclick={() => action.onClick()}>{action.label}</button>
     </div>
   {/if}
 </div>
@@ -141,6 +156,15 @@
 
   .retry {
     padding: 0 18px 0 14px;
+  }
+
+  .act {
+    padding: 0 18px;
+    transition: transform 260ms var(--ease-spring);
+  }
+
+  .act:active {
+    transform: scale(0.98);
   }
 
   @media (hover: hover) {

@@ -23,4 +23,17 @@ describe('load card', () => {
     expect(queryByRole('button')).toBeNull();
     expect(getByText('No users yet')).toBeInTheDocument();
   });
+
+  it('offers a way out of an empty state', async () => {
+    const onClick = vi.fn();
+    const { getByRole } = render(LoadCard, {
+      title: 'All caught up',
+      text: 'Nothing unread.',
+      status: true,
+      action: { label: 'Show all', onClick },
+    });
+    expect(getByRole('status')).toHaveTextContent('All caught up');
+    await fireEvent.click(getByRole('button', { name: 'Show all' }));
+    expect(onClick).toHaveBeenCalledOnce();
+  });
 });

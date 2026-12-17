@@ -160,6 +160,15 @@ describe('SettingsSidebar on the narrow desktop', () => {
     expect((await hover('Profile'))?.text).toBe('Profile');
   });
 
+  it('names in the tooltip what a row says there instead, as what its count on the tile means', async () => {
+    vi.useFakeTimers();
+    const badge = { count: 3, label: '3 unread' };
+    const view = sidebar({ groups: [{ rows: [row('notifications', 'Notifications', { badge, tip: '3 unread' })] }] });
+    await fireEvent.pointerEnter(view.getByRole('link', { name: 'Notifications 3 unread' }), { pointerType: 'mouse' });
+    vi.advanceTimersByTime(TIP_DELAY);
+    expect(ui.tip?.text).toBe('Notifications · 3 unread');
+  });
+
   it('lies whole over the page by ≡, and Escape in it puts the focus back on ≡', async () => {
     const view = sidebar();
     const nav = view.getByRole('navigation', { name: 'Settings' });
