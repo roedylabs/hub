@@ -40,7 +40,7 @@ use crate::{
             avatars::{self, Avatar},
         },
     },
-    images::{self, Format},
+    images,
 };
 
 pub fn routes() -> Router<AppState> {
@@ -84,22 +84,7 @@ async fn set_photo(
         return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
     }
     // No SVG for a person's picture, whatever it would draw.
-    let svg = body
-        .image
-        .get(..14)
-        .is_some_and(|start| start.eq_ignore_ascii_case("data:image/svg"));
-    let checked = if svg {
-        Err(images::Rejected::Unsupported)
-    } else {
-        images::from_data_url(&body.image)
-    }
-    .and_then(|image| {
-        if image.format == Format::Svg {
-            Err(images::Rejected::Unsupported)
-        } else {
-            Ok(image)
-        }
-    });
+    let checked = images::raster_from_data_url(&body.image);
     // A square picture, as the contract promises: the web app crops before
     // the upload, other clients get `not_square`.
     let checked = checked.map_err(images::Rejected::code).and_then(|image| {

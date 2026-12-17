@@ -130,17 +130,28 @@ impl Rejected {
     }
 }
 
+/// The type a data URL declares, without its parameters.
+fn declared_type(url: &str) -> Option<&str> {
+    let (scheme, rest) = url.split_at_checked(5)?;
+    let mime = rest.split([';', ',']).next().unwrap_or_default().trim();
+    scheme.eq_ignore_ascii_case("data:").then_some(mime)
+}
+
+/// Checks a data URL (`data:<mime>;base64,<data>`) with a PNG, JPG or WebP:
+/// an SVG is [`Rejected::Unsupported`] by its declared type, unread.
+pub fn raster_from_data_url(url: &str) -> Result<Image, Rejected> {
+    if declared_type(url).and_then(Format::of_mime) == Some(Format::Svg) {
+        return Err(Rejected::Unsupported);
+    }
+    from_data_url(url)
+}
+
 /// Checks a data URL (`data:<mime>;base64,<data>`).
 pub fn from_data_url(url: &str) -> Result<Image, Rejected> {
-    let rest = url
-        .get(..5)
-        .filter(|scheme| scheme.eq_ignore_ascii_case("data:"))
-        .map(|_| &url[5..])
-        .ok_or(Rejected::Unreadable)?;
-    let (meta, payload) = rest.split_once(',').ok_or(Rejected::Unreadable)?;
-    let mut params = meta.split(';');
-    let mime = params.next().unwrap_or_default().trim();
+    let mime = declared_type(url).ok_or(Rejected::Unreadable)?;
+    let (meta, payload) = url.split_once(',').ok_or(Rejected::Unreadable)?;
     let declared = Format::of_mime(mime).ok_or(Rejected::Unsupported)?;
+    let mut params = meta.split(';').skip(1);
     if !params.any(|param| param.trim().eq_ignore_ascii_case("base64")) {
         return Err(Rejected::Unreadable);
     }
