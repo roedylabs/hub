@@ -826,7 +826,8 @@ export class LoginFlow {
   }
 
   async submitForgot(): Promise<void> {
-    if (this.fgLoading || this.fgLocked) return;
+    // Without a system mail the server accepts the request all the same, but no link goes out.
+    if (this.fgLoading || this.fgLocked || !session.systemMail) return;
     const email = this.ident.trim();
     if (!isEmail(email)) {
       this.fgErr = email ? 'invalid' : 'required';

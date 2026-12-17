@@ -5,6 +5,7 @@
 import { violations } from '@roedy/ui/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefs } from '#lib/state/prefs.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
 import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
@@ -28,6 +29,10 @@ describe('Notifications page accessibility', () => {
           api: { 'GET notifications/settings': [{ body: { sources: sourcesOf() } }] },
         });
         await view.findByRole('heading', { level: 2, name: 'Calendar' });
+        expect(await violations(view)).toEqual([]);
+        // Without a system mail: the reason in the address's tile, the test email greyed out.
+        session.setSystemMail(false);
+        await view.findByText(/^System email isn’t set up:/);
         expect(await violations(view)).toEqual([]);
       });
     }

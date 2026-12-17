@@ -11,6 +11,12 @@
  *   one request (`PATCH auth/me` with password and code). Until the link is
  *   opened the tile says so, with "Resend link" (`POST auth/me/email/resend`)
  *   and "Discard change" (`DELETE auth/me/email`).
+ * - Without a system mail (`system_mail_configured`) no link can go out: the
+ *   server keeps the new address unconfirmed beside the current one, without
+ *   a link (`expires_at: null`), until it is discarded or – once there is a
+ *   system mail – its first link is sent ("Send confirmation link", the same
+ *   request as "Resend link"). A link sent before stays valid when the system
+ *   mail goes away; only a new one can't go out.
  * - The avatar: a photo (JPG, PNG or WebP up to 10 MB), cut to a square and
  *   scaled to 512 px in the browser before it goes up – which also drops its
  *   metadata –, or the initials on a colour of the palette.
@@ -57,7 +63,8 @@ export const PROFILE_PATH = '/hub/account/profile';
 /** Pending change of the address (`api::email::open_json`). */
 export interface EmailChange {
   email: string;
-  expires_at: string;
+  /** Until when the link is valid; `null`: kept without a link, as there was no system mail to send one. */
+  expires_at: string | null;
 }
 
 /** User like `user_json` of the backend. */
@@ -77,6 +84,8 @@ export interface ProfileMe extends ProfileUser {
   sole_admin: boolean;
   avatar: AvatarValues;
   created_at: string;
+  /** Administration › Email is set up: confirmation links can go out. */
+  system_mail_configured: boolean;
 }
 
 /** An authenticator app (`GET auth/totp/devices`). */
@@ -89,7 +98,7 @@ export interface ProfileApp {
 
 /** Response of `PATCH auth/me`. */
 interface ProfileResponse {
-  status: 'ok' | 'reauth_required' | 'email_sent';
+  status: 'ok' | 'reauth_required' | 'email_sent' | 'email_unconfirmed';
   user: ProfileUser;
   email_change?: EmailChange;
 }
@@ -175,7 +184,7 @@ export class ProfilePage {
   codeApp = $state<string | null>(null);
   emErr = $state<EmailErrors>({});
   sending = $state(false);
-  /** "Confirmation pending": its error under the buttons. */
+  /** The change of address not confirmed yet: the error of sending its link, above the buttons. */
   pendErr = $state<string | null>(null);
   resending = $state(false);
   /** "Discard change" is checking the server's state first. */
@@ -370,7 +379,11 @@ export class ProfilePage {
     if (this.emErr[key]) this.emErr = { ...this.emErr, [key]: undefined };
   }
 
-  /** "Send confirmation link": checks the form, then the server checks password and code and sends both mails. */
+  /**
+   * "Send confirmation link", without a system mail "Change address": checks the form, then the server checks
+   * password and code and sends both mails – or keeps the address without a link (`email_unconfirmed`). What it did
+   * decides, not what the page knew about the system mail.
+   */
   async sendLink(): Promise<void> {
     const em = this.em;
     const me = this.me;
@@ -399,11 +412,17 @@ export class ProfilePage {
       // A form opened again in the meantime stays with its inputs.
       if (this.em === em) this.closeEmail();
       this.pendErr = null;
-      if (res.status === 'email_sent') {
+      if (res.status === 'email_sent' || res.status === 'email_unconfirmed') {
+        const sent = res.status === 'email_sent';
         // Only the address: a name saved meanwhile stays (this answer may have read the earlier one).
         const name = this.me?.display_name ?? res.user.display_name;
-        this.#applyUser({ ...res.user, display_name: name }, res.email_change ?? null);
-        if (!this.#disposed) ui.toasts.show(m.prof_em_sent(), 'ti-send');
+        this.#applyUser(
+          { ...res.user, display_name: name },
+          { email_change: res.email_change ?? null, system_mail_configured: sent },
+        );
+        if (this.#disposed) return;
+        if (sent) ui.toasts.show(m.prof_em_sent(), 'ti-send');
+        else ui.toasts.show(m.prof_em_saved(), 'ti-circle-check');
       } else {
         // The address already applies in the meantime (confirmed elsewhere): reload the account.
         this.#applyUser(res.user);
@@ -452,12 +471,16 @@ export class ProfilePage {
     this.#unexpected(error);
   }
 
-  // ---- Confirmation pending ----
+  // ---- Change not confirmed yet ----
 
-  /** "Resend link": new link with a new 24 hours; if it fails, everything stays. */
+  /**
+   * "Resend link": new link with a new 24 hours; if it fails, everything stays. "Send confirmation link" of an
+   * address kept without a link: the first one.
+   */
   async resend(): Promise<void> {
     const before = this.me;
     if (!before?.email_change || this.resending || this.checking || this.sending) return;
+    const first = before.email_change.expires_at === null;
     this.resending = true;
     this.pendErr = null;
     try {
@@ -466,13 +489,16 @@ export class ProfilePage {
       });
       const me = this.me;
       if (this.#disposed || !me || !this.#unchanged(before)) return;
-      this.#write({ ...me, email_change: open });
-      ui.toasts.show(m.prof_em_resent(), 'ti-send');
+      this.#write({ ...me, email_change: open, system_mail_configured: true });
+      ui.toasts.show(first ? m.prof_em_sent() : m.prof_em_resent(), 'ti-send');
     } catch (error) {
       if (this.#disposed || !this.#unchanged(before)) return;
       if (isApiError(error, 502, 'mail_failed')) {
         this.pendErr =
           error.body.previous_link_valid === true ? m.profile_resend_failed_valid() : m.profile_resend_failed();
+        // Perhaps there is no system mail anymore: then the tile says so and offers no link. Not awaited, the buttons
+        // stay usable meanwhile.
+        void this.#reread(before);
       } else if (isApiError(error, 422, 'email_taken')) {
         this.pendErr = m.profile_email_taken();
       } else if (isApiError(error, 429)) {
@@ -754,8 +780,9 @@ export class ProfilePage {
   }
 
   /**
-   * Reads `auth/me` for "Confirmation pending" and applies address, pending change and `mfa_enabled`. `null`: the
-   * page changed in the meantime, the newer state stays and decides; `error`: no answer, nothing changed.
+   * Reads `auth/me` for a change not confirmed yet and applies address, pending change, `mfa_enabled` and
+   * `system_mail_configured`. `null`: the page changed in the meantime, the newer state stays and decides; `error`:
+   * no answer, nothing changed.
    */
   async #reread(before: ProfileMe): Promise<Read> {
     let read: ProfileMe;
@@ -771,7 +798,13 @@ export class ProfilePage {
       this.#syncSession();
       return null;
     }
-    const merged = { ...now, email: read.email, email_change: read.email_change, mfa_enabled: read.mfa_enabled };
+    const merged = {
+      ...now,
+      email: read.email,
+      email_change: read.email_change,
+      mfa_enabled: read.mfa_enabled,
+      system_mail_configured: read.system_mail_configured,
+    };
     this.#write(merged);
     if (read.email !== before.email) this.#syncSession();
     return { me: merged };
@@ -800,11 +833,11 @@ export class ProfilePage {
     ui.toasts.show(m.profile_email_gone());
   }
 
-  /** Takes over the response with the user (`user_json`); the other fields of `auth/me` stay. */
-  #applyUser(user: ProfileUser, emailChange?: EmailChange | null): void {
+  /** Takes over the response with the user (`user_json`) and what else it says; the other fields of `auth/me` stay. */
+  #applyUser(user: ProfileUser, more: Partial<ProfileMe> = {}): void {
     const now = this.me;
     if (!now || now.id !== user.id) return;
-    this.#write({ ...now, ...user, ...(emailChange === undefined ? {} : { email_change: emailChange }) });
+    this.#write({ ...now, ...user, ...more });
   }
 
   /** Reloads the session's account (header, account menu); without a session the layout shows the sign-in. */

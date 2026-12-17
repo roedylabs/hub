@@ -53,7 +53,9 @@ const THEMES = ['light', 'dark'];
 // --- Made-up data (only against the mocked API) ---------------------------
 
 // The public configuration as the server sends it.
-const CONFIG = { setup_required: false };
+const CONFIG = { setup_required: false, system_mail_configured: true };
+/** Without a system mail (Administration › Email not set up): the pages say so instead of promising an email. */
+const NO_MAIL = { 'GET public/config': { body: { ...CONFIG, system_mail_configured: false } } };
 const USER = {
   id: '01JUSER',
   email: 'alex@example.com',
@@ -640,6 +642,7 @@ async function pageScenarios() {
     USER,
     SESSION,
     CONFIG,
+    NO_MAIL,
     ENROLL,
     CODES,
     PASSWORD,
@@ -652,7 +655,7 @@ async function pageScenarios() {
  * The invitation's states: its six steps (with placeholders while it loads, an administrator's and an orphaned
  * invitation, an invalid name, the key's lock, a wrong code, the app the organization does not require with
  * "Set up later" and the review without it, maintenance on "Activate account"), no connection, and the pages beside
- * the steps (expired with its request's answers, request sent, invalid, not loaded).
+ * the steps (expired with its request's answers, request sent, also without a system mail, invalid, not loaded).
  */
 function invitation() {
   const flow = {
@@ -696,10 +699,10 @@ function invitation() {
   });
   const optional = { 'GET invites/x': { body: { ...INVITE, mfa_required: false } } };
   const expired = { 'GET invites/x': { body: { ...INVITE, expired: true } } };
-  const request = (id, answer, wait) => ({
+  const request = (id, answer, wait, routes = {}) => ({
     id: `invitation ${id}`,
     path: '/invite/x',
-    opts: mock({ routes: { ...expired, 'POST invites/x/request': answer } }),
+    opts: mock({ routes: { ...expired, 'POST invites/x/request': answer, ...routes } }),
     prepare: async (page) => {
       await page.getByText('Invitation expired').first().waitFor();
       await button(page, 'Request a new invitation');
@@ -779,6 +782,12 @@ function invitation() {
       page.locator('#in-req-msg').waitFor(),
     ),
     request('requested', { status: 202 }, (page) => page.getByText('Request sent').first().waitFor()),
+    request(
+      'requested without a system mail',
+      { status: 202 },
+      (page) => page.getByText('they’ll pass the link on to you.').first().waitFor(),
+      NO_MAIL,
+    ),
     {
       id: 'invitation invalid',
       path: '/invite/x',
@@ -858,6 +867,12 @@ function passwordReset() {
         await page.locator('#si-form-msg').waitFor();
       },
     })),
+    {
+      id: 'forgot password without a system mail',
+      path: '/login/forgot',
+      opts: mock({ routes: NO_MAIL }),
+      prepare: (page) => page.getByText('Password reset by email isn’t set up.').first().waitFor(),
+    },
     {
       id: 'forgot password no connection',
       path: '/login/forgot',

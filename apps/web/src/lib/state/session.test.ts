@@ -41,6 +41,18 @@ describe('session', () => {
     expect(notice(session)).toBe('start');
   });
 
+  it('knows whether the system mail is set up: yes until known, and from a newer answer than the configuration’s', () => {
+    const session = new Session();
+    expect(session.systemMail).toBe(true);
+    // Without a configuration there is nothing to update.
+    session.setSystemMail(false);
+    expect([session.config, session.systemMail]).toEqual([null, true]);
+    session.config = { ...config('start'), system_mail_configured: false };
+    expect(session.systemMail).toBe(false);
+    session.setSystemMail(true);
+    expect([session.systemMail, notice(session)]).toEqual([true, 'start']);
+  });
+
   it('names the hub "Roedy Hub"', () => {
     expect(new Session().appName).toBe('Roedy Hub');
   });

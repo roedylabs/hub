@@ -6,22 +6,25 @@
  * administration's pages with what each is for (`sub`) and a count where one
  * has it (`badge`: the updates available). Multi-factor comes from the server
  * when the settings open (`load`); the rest from the session and the
- * settings.
+ * settings. The same answer keeps `session.systemMail` current for the pages:
+ * the configuration is from the start of the web app.
  */
-import { api, type SettingsNavBadge, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
+import { api, effectiveZone, type SettingsNavBadge, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
 import { modeLabel } from '#lib/appearance.ts';
 import { langName } from '#lib/language.ts';
 import { pauseText } from '#lib/notifications-page.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { panelGroups, pageOf, type PanelSection } from '#lib/settings-nav.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
 import { zoneLabel } from '#lib/timezone.ts';
 
-/** What `auth/me` says about multi-factor. */
-interface MeMfa {
+/** What `auth/me` says about multi-factor and the system mail. */
+interface MeInfo {
   mfa_enabled: boolean;
   mfa_required: boolean;
   recovery_unused: number | null;
+  system_mail_configured: boolean;
 }
 
 /** Multi-factor, loaded when the settings open. */
@@ -37,9 +40,9 @@ export class SettingsFrameData {
   /** Loads it; a failure leaves the line and the hint out (the page itself reports its errors). */
   async load(): Promise<void> {
     const seq = ++this.#seq;
-    let me: MeMfa | null = null;
+    let me: MeInfo | null = null;
     try {
-      me = await api<MeMfa>('GET', 'auth/me');
+      me = await api<MeInfo>('GET', 'auth/me');
     } catch {
       // The line stays empty.
     }
@@ -47,6 +50,7 @@ export class SettingsFrameData {
     this.mfa = me?.mfa_enabled ?? null;
     this.mfaRequired = me?.mfa_required ?? false;
     this.recoveryUnused = me?.recovery_unused ?? null;
+    if (me) session.setSystemMail(me.system_mail_configured);
   }
 
   /** Signed out or another account: nothing of the previous one stays. */
@@ -93,7 +97,7 @@ export const CODES_LOW = 2;
 /** "Paused until …" while a pause runs; otherwise empty. */
 function pausedText(values: Settings, now: number): string {
   const pause = values.pause_until ? Date.parse(values.pause_until) : NaN;
-  return pause > now ? m.settings_sub_paused({ t: pauseText(pause, now, values.time_zone) }) : '';
+  return pause > now ? m.settings_sub_paused({ t: pauseText(pause, now, effectiveZone(values)) }) : '';
 }
 
 function codesText(n: number): string {

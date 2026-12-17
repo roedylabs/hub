@@ -19,6 +19,8 @@ import { m } from '#lib/paraglide/messages.js';
  */
 export interface PublicConfig {
   setup_required: boolean;
+  /** The system mail is set up (Administration › Email): the hub can send emails. */
+  system_mail_configured?: boolean;
   /** Maintenance mode; `null` (or missing) while it is off. */
   maintenance?: MaintenanceInfo | null;
 }
@@ -74,6 +76,8 @@ export class Session {
   setupRequired = $derived(this.config?.setup_required ?? false);
   /** Maintenance mode is on: everyone but administrators sees the maintenance page. */
   maintenance = $derived(this.config?.maintenance ?? null);
+  /** The hub can send emails (Administration › Email); until known: yes, so that no page denies it by mistake. */
+  systemMail = $derived(this.config?.system_mail_configured ?? true);
   userName = $derived(this.user?.name ?? '');
   initials = $derived(initialsOf(this.userName));
   /** The avatar: a photo or the initials on a colour; changed on Account › Profile (`setAvatar`). */
@@ -150,6 +154,12 @@ export class Session {
     } catch {
       // The page shows without it.
     }
+  }
+
+  /** What a newer answer than the configuration's (`GET auth/me`) says about the system mail, for every page. */
+  setSystemMail(configured: boolean): void {
+    if (this.config && this.config.system_mail_configured !== configured)
+      this.config = { ...this.config, system_mail_configured: configured };
   }
 
   /** Reloads `session`, e.g. after sign-in. */

@@ -1170,6 +1170,15 @@ const CASES: Case[] = [
   ['reset password: locked', () => reset('forgot', { status: 429, body: { error: 'rate_limited', retry_after: 360 } })],
   ['reset password: server error', () => reset('forgot', { status: 500, body: { error: 'internal' } })],
   [
+    'reset password: without a system mail',
+    async () => {
+      const view = await reset('forgot');
+      session.config = { ...CONFIG, system_mail_configured: false };
+      await view.findByText(m.login_forgot_no_mail());
+      return view;
+    },
+  ],
+  [
     'reset password: no connection',
     async () => {
       const view = await reset('forgot');
@@ -1247,6 +1256,16 @@ const CASES: Case[] = [
       const view = await invite('expired', { 'POST invites/tok/request': [{ status: 202 }] });
       await fireEvent.click(view.getByRole('button', { name: 'Request a new invitation' }));
       await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Request sent'));
+      return view;
+    },
+  ],
+  [
+    'invitation: request sent without a system mail',
+    async () => {
+      const view = await invite('expired', { 'POST invites/tok/request': [{ status: 202 }] });
+      session.config = { ...CONFIG, system_mail_configured: false };
+      await fireEvent.click(view.getByRole('button', { name: 'Request a new invitation' }));
+      await view.findByText(m.invite_requested_no_mail());
       return view;
     },
   ],

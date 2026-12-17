@@ -4,17 +4,18 @@
   says what reaches you (or, while paused, with the bell off or only security
   left, the one step that changes it), then a card per part. Channels: the
   bell, the address the emails go to (test email, change address, how emails
-  arrive) and push on this device. Do not disturb: pause for a while, quiet
-  hours. Then a table per source – the hub, Administration (administrators),
-  each app with topics – with a check box per channel (bell, email, push),
-  closed up on a small phone so that the topics keep their words whole;
-  security is always on at the bell and by email. Last, the newest notices at
-  the bell. Desktop: banner, hub, administration and every other app on the
-  left; channels, do not disturb, the apps in between and the recent notices
-  on the right. Flows in `#lib/notification-settings.svelte.ts` (topics),
-  `#lib/notifications-page.svelte.ts` (banner, pause, test email, recent),
-  `#lib/push.svelte.ts` (this browser) and `prefs` (bell, digest, quiet
-  hours, pause).
+  arrive; without a system mail it says that none go out, as does the banner
+  with the bell off) and push on this device. Do not disturb: pause for a
+  while, quiet hours. Then a table per source – the hub, Administration
+  (administrators), each app with topics – with a check box per channel (bell,
+  email, push), closed up on a small phone so that the topics keep their words
+  whole; security is always on at the bell and by email. Last, the newest
+  notices at the bell. Desktop: banner, hub, administration and every other
+  app on the left; channels, do not disturb, the apps in between and the
+  recent notices on the right. Flows in `#lib/notification-settings.svelte.ts`
+  (topics), `#lib/notifications-page.svelte.ts` (banner, pause, test email,
+  recent), `#lib/push.svelte.ts` (this browser) and `prefs` (bell, digest,
+  quiet hours, pause).
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
@@ -70,7 +71,7 @@
   const app = $derived(session.appName);
   const addr = $derived(session.user?.email ?? '');
   const v = $derived(prefs.values);
-  const tz = $derived(v.time_zone);
+  const tz = $derived(prefs.timeZone);
   const h12 = $derived(uiSettings().timeFormat() === '12h');
   const hm = (t: string) => clockLabel(t, h12);
 
@@ -107,6 +108,11 @@
   let recommending = $state(false);
   /** The account's devices with push (`GET push/subscriptions`); `null` while unknown (not read, or the read failed). */
   let pushDevices = $state<number | null>(null);
+  /**
+   * Push does not depend on the bell: with the bell off the banner names it when this browser or another device of the
+   * account gets it. Unknown devices do not rule push out.
+   */
+  const pushToo = $derived(counts.push > 0 && (push.status === 'active' || pushDevices === null || pushDevices > 0));
   /** Only the newest read writes: an earlier answer may come after one read since. */
   let pushRead = 0;
   function loadPushDevices() {
@@ -318,6 +324,35 @@
   </SettingsEmpty>
 {/snippet}
 
+{#snippet bannerFix()}
+  {#if tone === 'pause'}
+    <SettingsButton label={m.nt_resume()} tone="primary" icon="ti-bell-ringing" {isMobile} onclick={resume} />
+  {:else if tone === 'off'}
+    <SettingsButton
+      label={m.nt_bell_on()}
+      tone="primary"
+      icon="ti-bell"
+      {isMobile}
+      onclick={() => set({ bell: true }, m.nt_bell_on_done(), 'ti-bell-ringing')}
+    />
+  {:else if tone === 'min'}
+    <SettingsButton
+      label={m.nt_defaults()}
+      tone="primary"
+      icon="ti-restore"
+      busy={recommending}
+      {isMobile}
+      onclick={async () => {
+        // The page shows the defaults at once; "restored" once the server saved every one.
+        recommending = true;
+        const saved = await p.recommend();
+        recommending = false;
+        if (saved) ui.toasts.show(m.nt_defaults_done(), 'ti-restore');
+      }}
+    />
+  {/if}
+{/snippet}
+
 {#snippet banner()}
   <SettingsCard id="nguard" bare {isMobile}>
     <SettingsHero
@@ -337,18 +372,28 @@
         : tone === 'pause'
           ? m.nt_paused_text()
           : tone === 'off'
-            ? // Push does not depend on the bell: named when this browser or another device of the account gets it.
-              // Unknown devices do not rule push out.
-              counts.push > 0 && (push.status === 'active' || pushDevices === null || pushDevices > 0)
-              ? m.nt_off_text_push({ addr })
-              : m.nt_off_text({ addr })
+            ? session.systemMail
+              ? pushToo
+                ? m.nt_off_text_push({ addr })
+                : m.nt_off_text({ addr })
+              : pushToo
+                ? m.nt_off_text_push_no_mail()
+                : m.nt_off_text_no_mail()
             : m.nt_min_text()}
       tile={tone === 'ok'
         ? { icon: 'ti-bell-ringing', bg: 'var(--acc)', fg: 'var(--accink)' }
         : tone === 'pause'
           ? { icon: 'ti-hourglass', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }
           : { icon: tone === 'off' ? 'ti-bell-off' : 'ti-shield-lock', bg: 'var(--surface)', fg: 'var(--mfg)' }}
-      badge={tone === 'ok' ? 'ti-check' : tone === 'pause' ? 'ti-moon' : tone === 'off' ? 'ti-mail' : 'ti-bell-off'}
+      badge={tone === 'ok'
+        ? 'ti-check'
+        : tone === 'pause'
+          ? 'ti-moon'
+          : tone === 'min'
+            ? 'ti-bell-off'
+            : session.systemMail
+              ? 'ti-mail'
+              : 'ti-mail-off'}
       facts={tone === 'ok'
         ? [
             { icon: 'ti-bell', label: m.nt_f_bell({ n: counts.bell }), fg: 'var(--deep)' },
@@ -368,37 +413,9 @@
           ]
         : []}
       status
+      actions={tone === 'ok' ? undefined : bannerFix}
       {isMobile}
-    >
-      {#snippet actions()}
-        {#if tone === 'pause'}
-          <SettingsButton label={m.nt_resume()} tone="primary" icon="ti-bell-ringing" {isMobile} onclick={resume} />
-        {:else if tone === 'off'}
-          <SettingsButton
-            label={m.nt_bell_on()}
-            tone="primary"
-            icon="ti-bell"
-            {isMobile}
-            onclick={() => set({ bell: true }, m.nt_bell_on_done(), 'ti-bell-ringing')}
-          />
-        {:else if tone === 'min'}
-          <SettingsButton
-            label={m.nt_defaults()}
-            tone="primary"
-            icon="ti-restore"
-            busy={recommending}
-            {isMobile}
-            onclick={async () => {
-              // The page shows the defaults at once; "restored" once the server saved every one.
-              recommending = true;
-              const saved = await p.recommend();
-              recommending = false;
-              if (saved) ui.toasts.show(m.nt_defaults_done(), 'ti-restore');
-            }}
-          />
-        {/if}
-      {/snippet}
-    </SettingsHero>
+    />
   </SettingsCard>
 {/snippet}
 
@@ -444,7 +461,7 @@
       cap={m.nt_mail_cap()}
       label={addr}
       size={15.5}
-      desc={test.sent ? m.nt_test_desc() : m.nt_mail_desc()}
+      desc={!session.systemMail ? m.nt_mail_desc_no_mail() : test.sent ? m.nt_test_desc() : m.nt_mail_desc()}
       chips={test.sent ? [{ label: m.nt_test_chip(), tone: 'ok', icon: 'ti-circle-check' }] : []}
       tile={{ icon: 'ti-mail' }}
       editorPad={isMobile ? '2px 14px 16px' : '0 16px 16px'}
@@ -456,6 +473,7 @@
           tone="tok"
           icon="ti-send"
           iconOnly
+          disabled={!session.systemMail}
           busy={test.busy}
           busyLabel={m.nt_test_busy()}
           {isMobile}

@@ -26,8 +26,11 @@ const ME: ProfileMe = {
   sole_admin: false,
   avatar: { photo: null, color: null },
   created_at: '2026-01-10T10:00:00Z',
+  system_mail_configured: true,
 };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
+/** The new address kept without a link, as there was no system mail. */
+const KEPT = { email: 'new@example.com', expires_at: null };
 const APPS = [
   { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
   { id: 't2', name: 'Laptop', created_at: '2026-09-02T10:00:00Z', last_used_at: null },
@@ -109,6 +112,18 @@ const STATES: Case[] = [
       return view;
     },
   ],
+  [
+    'email form without a system mail',
+    async () => {
+      const view = await ready({ ...ME, system_mail_configured: false });
+      await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+      await view.findByRole('button', { name: 'Change address' });
+      return view;
+    },
+  ],
+  ['new address kept without a link', () => ready({ ...ME, email_change: KEPT, system_mail_configured: false })],
+  ['first link of a new address can go out', () => ready({ ...ME, email_change: KEPT })],
+  ['link sent, no system mail anymore', () => ready({ ...ME, email_change: OPEN, system_mail_configured: false })],
   [
     'photo refused',
     async () => {

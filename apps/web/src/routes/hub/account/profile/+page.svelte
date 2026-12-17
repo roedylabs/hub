@@ -3,9 +3,10 @@
   hero (avatar with its camera button, name, address, role and since when),
   the profile picture (photo or initials on a colour), the personal details
   as value tiles (display name, email address with its form and "Confirmation
-  pending", user ID), role and access, a summary of sign-in and security and
-  "Delete account". Desktop: two columns; phone: one stack in the same order.
-  Flow and values in `#lib/profile.svelte.ts`.
+  pending" – "Not confirmed" for a new address kept without a link, as no
+  system mail is set up –, user ID), role and access, a summary of sign-in and
+  security and "Delete account". Desktop: two columns; phone: one stack in the
+  same order. Flow and values in `#lib/profile.svelte.ts`.
 -->
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -72,10 +73,32 @@
           day: 'numeric',
           month: 'short',
           year: 'numeric',
-          timeZone: prefs.values.time_zone,
+          timeZone: prefs.timeZone,
         }).format(Date.parse(at))
       : '';
   const since = $derived(dateText(me?.created_at));
+
+  /** A system mail is set up: confirmation links can go out. */
+  const canMail = $derived(me?.system_mail_configured ?? true);
+  /** The new address is kept without a link, as there was no system mail to send one. */
+  const held = $derived(me?.email_change?.expires_at === null);
+  /** Under the address: what it is for, or where its change stands. */
+  const emailDesc = $derived.by(() => {
+    const addr = me?.email_change?.email;
+    if (addr === undefined) return m.prof_email_desc();
+    if (held) return canMail ? m.prof_em_held_text({ addr }) : m.prof_em_held_no_mail({ addr });
+    return canMail ? m.prof_em_pend_text({ addr }) : m.prof_em_pend_no_mail({ addr });
+  });
+  /** Above the form: what confirms the change, and what happens then. */
+  const emailNote = $derived(
+    p.mfa
+      ? canMail
+        ? m.prof_em_note()
+        : m.prof_em_note_no_mail()
+      : canMail
+        ? m.prof_em_note_pw()
+        : m.prof_em_note_pw_no_mail(),
+  );
 
   let fileInput = $state<HTMLInputElement | undefined>();
   function pickPhoto() {
@@ -335,6 +358,18 @@
   </SettingsCard>
 {/snippet}
 
+{#snippet emailEdit()}
+  <SettingsButton
+    id="st-b-email"
+    label={m.prof_email_edit()}
+    tone="tok"
+    icon="ti-pencil"
+    iconOnly
+    {isMobile}
+    onclick={() => p.openEmail()}
+  />
+{/snippet}
+
 {#snippet details()}
   <SettingsCard
     id="me"
@@ -405,32 +440,23 @@
         {/if}
       {/snippet}
     </SettingsRow>
-    <!-- Email: Change opens the form inside the tile; afterwards the tile keeps the current address with Discard and Resend -->
+    <!-- Email: Change opens the form inside the tile; afterwards the tile keeps the current address with Discard and,
+         with a system mail, the button that sends the link (again). Without Change the text takes its room. -->
     <SettingsRow
       id="email"
       variant="tok"
       cap={m.prof_email()}
       label={me?.email ?? ''}
       size={15.5}
-      desc={me?.email_change ? m.prof_em_pend_text({ addr: me.email_change.email }) : m.prof_email_desc()}
-      chips={me?.email_change ? [{ label: m.prof_em_pend(), tone: 'acc', icon: 'ti-clock' }] : []}
+      desc={emailDesc}
+      chips={me?.email_change
+        ? [{ label: held ? m.prof_em_held() : m.prof_em_pend(), tone: 'acc', icon: 'ti-clock' }]
+        : []}
       tile={{ icon: 'ti-mail' }}
       editorOpen={!!p.em || !!me?.email_change}
+      controls={p.em || me?.email_change ? undefined : emailEdit}
       {isMobile}
     >
-      {#snippet controls()}
-        {#if !p.em && !me?.email_change}
-          <SettingsButton
-            id="st-b-email"
-            label={m.prof_email_edit()}
-            tone="tok"
-            icon="ti-pencil"
-            iconOnly
-            {isMobile}
-            onclick={() => p.openEmail()}
-          />
-        {/if}
-      {/snippet}
       {#snippet editor()}
         {#if me?.email_change}
           {#if p.pendErr}<span class="msg" role="alert">
@@ -444,17 +470,19 @@
               {isMobile}
               onclick={() => void p.discardChange()}
             />
-            <SettingsButton
-              label={m.prof_em_resend()}
-              icon="ti-send"
-              busy={p.resending}
-              busyLabel={m.prof_sending()}
-              {isMobile}
-              onclick={() => void p.resend()}
-            />
+            {#if canMail}
+              <SettingsButton
+                label={held ? m.prof_em_send() : m.prof_em_resend()}
+                icon="ti-send"
+                busy={p.resending}
+                busyLabel={m.prof_sending()}
+                {isMobile}
+                onclick={() => void p.resend()}
+              />
+            {/if}
           </div>
         {:else if p.em}
-          <p class="note">{p.mfa ? m.prof_em_note() : m.prof_em_note_pw()}</p>
+          <p class="note">{emailNote}</p>
           <div class="grid" class:one={isMobile}>
             <SettingsField
               id="st-f-em"
@@ -522,11 +550,11 @@
               }}
             />
             <SettingsButton
-              label={m.prof_em_send()}
+              label={canMail ? m.prof_em_send() : m.prof_em_save()}
               tone="primary"
-              icon="ti-send"
+              icon={canMail ? 'ti-send' : 'ti-check'}
               busy={p.sending}
-              busyLabel={m.prof_sending()}
+              busyLabel={canMail ? m.prof_sending() : m.prof_saving()}
               {isMobile}
               onclick={() => void p.sendLink()}
             />

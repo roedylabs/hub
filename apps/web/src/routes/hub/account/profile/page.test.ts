@@ -3,6 +3,7 @@ import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
 import type { ProfileApp, ProfileMe } from '#lib/profile.svelte.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -25,9 +26,12 @@ const ME: ProfileMe = {
   sole_admin: false,
   avatar: { photo: null, color: null },
   created_at: '2026-01-10T10:00:00Z',
+  system_mail_configured: true,
 };
 const USER = { id: ME.id, email: ME.email, display_name: ME.display_name, role: 'admin' };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
+/** The new address kept without a link, as there was no system mail. */
+const KEPT = { email: 'new@example.com', expires_at: null };
 const APPS: ProfileApp[] = [
   { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
 ];
@@ -60,6 +64,12 @@ type View = ReturnType<typeof show>;
 const loaded = (view: View) => view.findByRole('button', { name: 'Edit display name' });
 const input = (view: View, label: string, value: string) =>
   fireEvent.input(view.getByLabelText(label), { target: { value } });
+/** The tile of the email address, and the labels of its buttons. */
+const emailTile = (view: View) => view.getByText('Email address').closest('.row') as HTMLElement;
+const emailButtons = (view: View) =>
+  within(emailTile(view))
+    .getAllByRole('button')
+    .map((b) => b.textContent?.trim());
 
 describe('Profile page', () => {
   it('shows the account, its details, the access, the security summary and "Delete account"', async () => {
@@ -81,6 +91,22 @@ describe('Profile page', () => {
     expect(view.getByRole('link', { name: 'Multi-factor: On · 1 app – open in Security' })).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Devices: 2 signed in – open in Security' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Delete account' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('names the day since when in the time zone that applies, shortly before and after midnight', async () => {
+    // The device's zone applies (the tests': Europe/Berlin), not the stored one, where it is another day.
+    for (const [time_zone, created_at, day] of [
+      ['Asia/Tokyo', '2026-01-10T22:59:00Z', 'Jan 10, 2026'],
+      ['America/New_York', '2026-01-10T23:01:00Z', 'Jan 11, 2026'],
+    ] as const) {
+      const view = show({ ...ME, created_at });
+      prefs.set({ time_zone });
+      await loaded(view);
+      expect(view.getByText(`Member since ${day}`)).toBeInTheDocument();
+      expect(view.getByText(day)).toBeInTheDocument();
+      view.unmount();
+      resetSignedIn();
+    }
   });
 
   it('warns without multi-factor and marks the stat that needs attention', async () => {
@@ -163,7 +189,7 @@ describe('Profile page', () => {
     const pending = { ...ME, email_change: OPEN };
     const view = show(pending, {
       'POST auth/me/email/resend': [{ status: 502, body: { error: 'mail_failed', previous_link_valid: true } }],
-      'GET auth/me': [{ body: pending }],
+      'GET auth/me': [{ body: pending }, { body: pending }],
       'DELETE auth/me/email': [{ status: 204 }],
     });
     await fireEvent.click(await view.findByRole('button', { name: 'Resend link' }));
@@ -174,6 +200,72 @@ describe('Profile page', () => {
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Change discarded'));
     expect(view.queryByText('Confirmation pending')).toBeNull();
     expect(view.getByRole('button', { name: 'Change email address' })).toBeInTheDocument();
+  });
+
+  it('without a system mail keeps a new address unconfirmed beside the current one, only to discard', async () => {
+    const view = show(
+      { ...ME, system_mail_configured: false },
+      { 'PATCH auth/me': [{ body: { status: 'email_unconfirmed', user: USER, email_change: KEPT } }] },
+    );
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+    expect(
+      view.getByText(
+        'Confirm the change with your password and a code from your authenticator app. System email isn’t set up, so your current address stays valid until the new one can be confirmed.',
+      ),
+    ).toBeInTheDocument();
+    expect(view.queryByRole('button', { name: 'Send confirmation link' })).toBeNull();
+    await input(view, 'New email address', 'new@example.com');
+    await input(view, 'Repeat new email address', 'new@example.com');
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'One-time code', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Change address' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('New address saved'));
+    expect(emailTile(view)).toHaveTextContent('alex@example.com');
+    expect(emailTile(view)).toHaveTextContent('Not confirmed');
+    expect(emailTile(view)).toHaveTextContent(
+      'new@example.com is saved, but can’t be confirmed while system email isn’t set up. Until then, your current address stays valid.',
+    );
+    expect(emailButtons(view)).toEqual(['Discard change']);
+    // The text takes the room of "Change email address".
+    expect(emailTile(view).querySelector('.ctl')).toBeNull();
+  });
+
+  it('without a system mail and multi-factor asks only for the password', async () => {
+    const view = show({ ...ME, mfa_enabled: false, system_mail_configured: false });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+    expect(
+      view.getByText(
+        'Confirm the change with your password. System email isn’t set up, so your current address stays valid until the new one can be confirmed.',
+      ),
+    ).toBeInTheDocument();
+    expect(view.queryByLabelText('One-time code')).toBeNull();
+  });
+
+  it('sends the first link of an address kept without one, once there is a system mail', async () => {
+    const view = show({ ...ME, email_change: KEPT }, { 'POST auth/me/email/resend': [{ body: OPEN }] });
+    await loaded(view);
+    expect(emailTile(view)).toHaveTextContent('Not confirmed');
+    expect(emailTile(view)).toHaveTextContent(
+      'new@example.com isn’t confirmed yet. Until you open the link, your current address stays valid.',
+    );
+    expect(emailButtons(view)).toEqual(['Discard change', 'Send confirmation link']);
+    await fireEvent.click(view.getByRole('button', { name: 'Send confirmation link' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Confirmation link sent'));
+    expect(emailTile(view)).toHaveTextContent('Confirmation pending');
+    expect(emailTile(view)).toHaveTextContent('Link sent to new@example.com.');
+    expect(emailButtons(view)).toEqual(['Discard change', 'Resend link']);
+  });
+
+  it('a link sent before stays valid without a system mail, but no new one is offered', async () => {
+    const view = show({ ...ME, email_change: OPEN, system_mail_configured: false });
+    await loaded(view);
+    expect(emailTile(view)).toHaveTextContent('Confirmation pending');
+    expect(emailTile(view)).toHaveTextContent(
+      'Link sent to new@example.com. Until you open it, your current address stays valid. System email isn’t set up, so no new link can be sent right now.',
+    );
+    expect(emailButtons(view)).toEqual(['Discard change']);
   });
 
   it('refuses a photo of another type under the row', async () => {
