@@ -35,7 +35,15 @@
     ui,
   } from '@roedy/ui';
   import { BELL_MESSAGES } from '../../../frame/messages.ts';
-  import { ALL, byDay, sourceOf, when, whenExactly, type NotificationItem } from '../../../frame/notifications.ts';
+  import {
+    ALL,
+    byDay,
+    newest,
+    sourceOf,
+    when,
+    whenExactly,
+    type NotificationItem,
+  } from '../../../frame/notifications.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { keepPlace } from '#lib/keep-place.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -63,8 +71,11 @@
   const past = inbox.failure;
   onDestroy(inbox.connect({ rows: ALL, shown: () => true }));
 
-  /** Every notification there is; `null` until they are here (the bell may know only the newest ones). */
-  const items = $derived(inbox.view.kind === 'ready' && !inbox.view.more ? inbox.view.items : null);
+  /**
+   * The notifications, as many as the hub lists at once: what is older it deletes within a day. `null` until they are
+   * here (the bell may know only the first few of them).
+   */
+  const items = $derived(newest(inbox.view, ALL));
   const failure = $derived(inbox.failure === past ? null : inbox.failure);
   /** The hub's answer in place of the list. */
   const refused = $derived(

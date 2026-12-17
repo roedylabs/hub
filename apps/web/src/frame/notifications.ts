@@ -13,13 +13,16 @@
  * (something new to announce), when the tab is visible again or the
  * connection is back with data older than 30 s, and on `refresh`; otherwise a
  * count only marks it stale (`freshen`). A fetch that fails keeps the list
- * there is. It belongs to the account: the hub's web app forgets it when that
- * changes (`reset`); an app's page is loaded anew after a sign-in.
+ * there is, and that mark with it. It belongs to the account: the hub's web
+ * app forgets it when that changes (`reset`); an app's page is loaded anew
+ * after a sign-in.
  *
  * Reading and removing show at once and are taken back when the hub refuses
  * them. A count or a list from the hub that came meanwhile holds: which of
  * two is later cannot be told from outside, so where they differ the hub is
- * asked again.
+ * asked again – also where a count came during the fetch of a list. Only a
+ * row whose removal is under way stays out of every list until the hub has
+ * answered; it keeps its place for the case that it comes back.
  */
 import { subscribe } from './live.ts';
 import { fill, type BellMessages, type Locale } from './messages.ts';
@@ -28,7 +31,10 @@ export const LIST_URL = '/api/v1/notifications';
 export const READ_URL = '/api/v1/notifications/read';
 /** Notifications per page of the list. */
 export const PAGE = 30;
-/** The most the hub lists at once, which is also the most it keeps per user: all of them. */
+/**
+ * The most the hub lists at once, which is also the most it keeps per user: all of them. It deletes older ones only
+ * once a day, though; until then there are `more`.
+ */
 export const ALL = 200;
 /** Data older than this is fetched again when someone looks at it. */
 export const STALE_MS = 30_000;
@@ -71,7 +77,8 @@ export type NotificationsView =
   | { kind: 'loading' }
   | LoadFailure
   | { kind: 'signed-out' }
-  | { kind: 'ready'; items: NotificationItem[]; more: boolean };
+  /** The newest ones, `limit` of them asked for; without `more` these are all. */
+  | { kind: 'ready'; items: NotificationItem[]; more: boolean; limit: number };
 
 /** What changed; without any of them a fetch has failed and the list stays. */
 export interface NotificationsChange {
@@ -192,6 +199,11 @@ async function unreadOf(response: Response): Promise<number | null> {
   return typeof unread === 'number' ? unread : null;
 }
 
+/** The rows of `view` if they are the newest `rows` ones, or all there are; `null` for a list of fewer, or none. */
+export function newest(view: NotificationsView, rows: number): NotificationItem[] | null {
+  return view.kind === 'ready' && (!view.more || view.limit >= rows) ? view.items : null;
+}
+
 type Loaded = LoadFailure | { kind: 'signed-out' } | ({ kind: 'ready' } & NotificationList);
 
 /** Loads the newest `limit` notifications (older than `before`). */
@@ -215,7 +227,8 @@ async function loadList(limit: number, before?: string): Promise<Loaded> {
 }
 
 export class Notifications {
-  #view: NotificationsView = { kind: 'loading' };
+  /** The list as the hub sent it, also with the rows whose removal is under way (`view` is without them). */
+  #list: NotificationsView = { kind: 'loading' };
   #unread = 0;
   #failure: LoadFailure | null = null;
   #loadedAt = 0;
@@ -234,10 +247,8 @@ export class Notifications {
   #answered = 0;
   /** Lists from the server shown so far: a rollback applies only to what is still the same list. */
   #lists = 0;
-  /** `#counted` as the latest list from the server came: a count after it is newer than that list. */
-  #listCounted = 0;
-  /** Removals sent and not answered yet, by ID. */
-  readonly #removing = new Map<string, NotificationItem>();
+  /** Removals sent and not answered yet, by ID: `#counted` as of the number that is without the row. */
+  readonly #removing = new Map<string, number>();
   /** The IDs seen so far and the time of the newest one: what is neither is new; `null` before the first list. */
   #seen: { ids: Set<string>; newest: number } | null = null;
   /** Counts `reset`: an answer to a request from before it is dropped. */
@@ -247,7 +258,9 @@ export class Notifications {
   #unsubscribe: (() => void) | null = null;
 
   get view(): NotificationsView {
-    return this.#view;
+    const list = this.#list;
+    if (list.kind !== 'ready' || this.#removing.size === 0) return list;
+    return { ...list, items: list.items.filter((n) => !this.#removing.has(n.id)) };
   }
 
   /** How many are unread, also among those the list does not hold. */
@@ -278,10 +291,9 @@ export class Notifications {
       document.addEventListener('visibilitychange', this.#onVisible);
       addEventListener('online', this.#onVisible);
     }
-    const view = this.#view;
-    const short = this.#rows() > this.#asked;
-    if (this.#loading) this.#again ||= first || short;
-    else if (view.kind !== 'ready' || (first && this.#stale) || (view.more && short)) void this.refresh();
+    const rows = this.#rows();
+    if (this.#loading) this.#again ||= first || rows > this.#asked;
+    else if (!newest(this.#list, rows) || (first && this.#stale)) void this.refresh();
     else if (need.shown?.()) this.freshen();
     return () => {
       if (!this.#needs.delete(need) || this.#needs.size > 0) return;
@@ -297,7 +309,7 @@ export class Notifications {
   /** Forgets everything (signed out, another account); who is connected then gets the list anew. */
   reset(): void {
     const generation = ++this.#generation;
-    this.#view = { kind: 'loading' };
+    this.#list = { kind: 'loading' };
     this.#failure = null;
     this.#loadedAt = 0;
     this.#stale = false;
@@ -319,33 +331,39 @@ export class Notifications {
       this.#again = true;
       return this.#loading;
     }
-    const [answered, generation] = [this.#answered, this.#generation];
-    this.#asked = this.#rows();
-    this.#loading = loadList(this.#asked).then((loaded) => {
+    const [answered, counted, generation] = [this.#answered, this.#counted, this.#generation];
+    const limit = this.#rows();
+    this.#asked = limit;
+    this.#loading = loadList(limit).then((loaded) => {
       if (generation !== this.#generation) return;
       this.#loading = null;
       // The server confirmed a change meanwhile that this list may lack: fetch once more instead.
-      if (loaded.kind === 'ready' && this.#view.kind === 'ready' && this.#answered !== answered) {
+      if (loaded.kind === 'ready' && this.#list.kind === 'ready' && this.#answered !== answered) {
         this.#again = false;
         return this.refresh();
       }
       this.#loadedAt = Date.now();
-      // Everyone has left meanwhile: nobody hears of the counts after it.
-      this.#stale = this.#needs.size === 0;
       this.#failure = loaded.kind === 'failed' ? loaded : null;
+      // A count came meanwhile: the list may be from before it.
+      const overtaken = this.#counted !== counted;
       const change: NotificationsChange = {};
-      // A failed refresh keeps what is shown.
-      if (loaded.kind !== 'failed' || this.#view.kind !== 'ready') {
-        this.#view = loaded.kind === 'ready' ? { kind: 'ready', items: loaded.items, more: loaded.more } : loaded;
+      // Everyone has left meanwhile: nobody hears of the counts after it. A failed refresh changes nothing about it.
+      if (loaded.kind !== 'failed') this.#stale = overtaken || this.#needs.size === 0;
+      if (loaded.kind === 'ready') {
+        this.#list = { kind: 'ready', items: loaded.items, more: loaded.more, limit };
+        this.#lists += 1;
+        change.list = true;
+        change.count = this.#takeNumber(loaded, overtaken);
+        change.fresh = this.#arrived(loaded.items);
+      } else if (loaded.kind === 'signed-out') {
+        this.#list = loaded;
+        change.list = true;
+        change.count = this.#setUnread(0);
+      } else if (this.#list.kind !== 'ready') {
+        // A failed refresh keeps what is shown.
+        this.#list = loaded;
         change.list = true;
       }
-      if (loaded.kind === 'ready') {
-        this.#counted += 1;
-        this.#lists += 1;
-        this.#listCounted = this.#counted;
-        change.fresh = this.#arrived(loaded.items);
-        change.count = this.#setUnread(loaded.unread);
-      } else if (loaded.kind === 'signed-out') change.count = this.#setUnread(0);
       this.#emit(change);
       if (this.#again) {
         this.#again = false;
@@ -362,7 +380,7 @@ export class Notifications {
 
   /** "Try again" after the first fetch failed: loading anew. */
   retry(): Promise<void> {
-    this.#view = { kind: 'loading' };
+    this.#list = { kind: 'loading' };
     this.#emit({ list: true });
     return this.refresh();
   }
@@ -377,17 +395,14 @@ export class Notifications {
     const sent = ++this.#reads;
     // Failed: unread again, and the server's state. The count back as
     // well (a refresh that fails too keeps what is shown) – unless a
-    // count from the server replaced the optimistic one meanwhile.
+    // count from the server replaced the optimistic one meanwhile, or the
+    // row is gone: one whose removal fails counts again as it comes back.
     const failed = () => {
       if (generation !== this.#generation) return;
       // A "Mark all as read" sent after it went through: read on the server anyway.
       if (item.read && this.#allReadUpTo < sent) {
         item.read = false;
-        // At least the unread rows shown, whatever counts came meanwhile.
-        const view = this.#view;
-        const shown = view.kind === 'ready' ? view.items.filter((n) => !n.read).length : 1;
-        const back = this.#counted === counted ? this.#unread + 1 : this.#unread;
-        this.#emit({ list: true, count: this.#setUnread(Math.max(back, shown)) });
+        this.#takeBack(this.#counted === counted && this.#find(id) ? this.#unread + 1 : this.#unread);
       }
       void this.refresh();
     };
@@ -404,7 +419,7 @@ export class Notifications {
 
   /** "Mark all as read". */
   async markAll(): Promise<void> {
-    const view = this.#view;
+    const view = this.view;
     if (view.kind !== 'ready') return;
     const flipped = view.items.filter((n) => !n.read);
     for (const item of flipped) item.read = true;
@@ -420,13 +435,10 @@ export class Notifications {
       if (generation !== this.#generation) return;
       if (this.#lists === lists && this.#allReadUpTo < sent) {
         for (const item of flipped) item.read = false;
-        const now = this.#view;
-        const ids = new Set(now.kind === 'ready' ? now.items.map((n) => n.id) : []);
-        const shown = now.kind === 'ready' ? now.items.filter((n) => !n.read).length : 0;
-        // Rows removed meanwhile no longer count (one whose removal fails counts again as it comes back).
-        const gone = flipped.filter((n) => !ids.has(n.id)).length;
-        const back = this.#counted === counted ? before - gone : this.#unread;
-        this.#emit({ list: true, count: this.#setUnread(Math.max(back, shown)) });
+        // Rows removed meanwhile no longer count (one whose removal fails counts again as it comes back); a row
+        // whose own read or removal failed meanwhile counts already.
+        const gone = flipped.filter((n) => !this.#find(n.id)).length;
+        this.#takeBack(this.#counted === counted ? this.#unread + before - gone : this.#unread);
       }
       void this.refresh();
     };
@@ -438,9 +450,10 @@ export class Notifications {
       this.#answered += 1;
       this.#allReadUpTo = Math.max(this.#allReadUpTo, sent);
       this.#serverCount(unread, counted, generation);
-      // Read again what a read that failed meanwhile showed as unread; newer ones stay as they are.
-      const now = this.#view;
-      const stale = now.kind === 'ready' ? now.items.filter((n) => !n.read && covered.has(n.id)) : [];
+      // Read again what a read that failed meanwhile showed as unread, also a row that may come back; newer ones
+      // stay as they are.
+      const rows = this.#list.kind === 'ready' ? this.#list.items : [];
+      const stale = rows.filter((n) => !n.read && covered.has(n.id));
       for (const item of stale) item.read = true;
       if (stale.length > 0) this.#emit({});
     } catch {
@@ -448,35 +461,13 @@ export class Notifications {
     }
   }
 
-  /** Removes one. */
+  /** Removes one: at once out of the list and every one fetched until the hub has answered. */
   async remove(id: string): Promise<void> {
-    const view = this.#view;
     const item = this.#find(id);
-    if (view.kind !== 'ready' || !item) return;
-    const index = view.items.indexOf(item);
-    this.#view = { ...view, items: view.items.filter((n) => n !== item) };
+    if (!item) return;
+    this.#removing.set(id, this.#counted);
     this.#emit({ list: true, count: !item.read && this.#setUnread(Math.max(0, this.#unread - 1)) });
-    const [lists, reads, counted, generation] = [this.#lists, this.#reads, this.#counted, this.#generation];
-    this.#removing.set(id, item);
-    // Failed: back in its place (and in the count, unless a count from the server came meanwhile, which may
-    // hold it already), as long as no list from the server replaced the one shown – read if a "Mark all as
-    // read" sent after it went through; then the server's state.
-    const failed = () => {
-      const now = this.#view;
-      if (this.#lists === lists && now.kind === 'ready' && !now.items.some((n) => n.id === id)) {
-        if (this.#allReadUpTo > reads) item.read = true;
-        const restored = [...now.items];
-        restored.splice(Math.min(index, restored.length), 0, item);
-        this.#view = { ...now, items: restored };
-        let count = false;
-        if (!item.read) {
-          const shown = restored.filter((n) => !n.read).length;
-          count = this.#setUnread(this.#counted === counted ? this.#unread + 1 : Math.max(this.#unread, shown));
-        }
-        this.#emit({ list: true, count });
-      }
-      void this.refresh();
-    };
+    const generation = this.#generation;
     let gone = false;
     try {
       const response = await request(`${LIST_URL}/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -485,26 +476,25 @@ export class Notifications {
       // No answer: not gone, as far as this one knows.
     }
     if (generation !== this.#generation) return;
+    // The number is without it, unless a count came since that may or may not hold it: the stream's, a read's, or
+    // that of a list without the row, which may just end before it.
+    const without = this.#removing.get(id) === this.#counted;
     this.#removing.delete(id);
-    if (!gone) return failed();
+    const list = this.#list;
+    const row = list.kind === 'ready' ? list.items.find((n) => n.id === id) : undefined;
+    if (!gone) {
+      // Back in its place and in the number, if the list still has it; then the server's state.
+      if (row?.read) this.#emit({ list: true });
+      else if (row) this.#takeBack(without ? this.#unread + 1 : this.#unread);
+      void this.refresh();
+      return;
+    }
     this.#answered += 1;
-    // A list from the server shown meanwhile may hold it again (fetched before the removal): out again.
-    const now = this.#view;
-    const back = this.#lists !== lists && now.kind === 'ready' ? now.items.find((n) => n.id === id) : undefined;
-    if (now.kind === 'ready' && back) this.#view = { ...now, items: now.items.filter((n) => n !== back) };
-    // The count: without a count from the server since, the optimistic one holds; with only that
-    // list's, which held it, it goes out of that. Any other may or may not hold the removal (a list
-    // without it may just end before it): the server's state decides, and if that fetch fails, the
-    // next look at the list asks again.
-    const settled = (back ?? item).read || this.#counted === counted;
-    const ofList = !settled && back !== undefined && this.#counted === this.#listCounted;
-    const count = ofList && this.#setUnread(Math.max(0, this.#unread - 1));
-    if (back) this.#emit({ list: true, count });
-    if (settled || ofList) return;
-    const shown = this.#lists;
-    void this.refresh().then(() => {
-      if (this.#lists === shown) this.#stale = true;
-    });
+    if (list.kind === 'ready' && row) this.#list = { ...list, items: list.items.filter((n) => n !== row) };
+    if (without || (row ?? item).read) return;
+    // The server's state decides; if that fetch fails, the next look at the list asks again.
+    this.#stale = true;
+    void this.refresh();
   }
 
   /**
@@ -512,27 +502,27 @@ export class Notifications {
    * list is another one by now or the fetch failed (then it can be asked again).
    */
   async loadMore(): Promise<NotificationItem | null | undefined> {
-    const last = this.#view.kind === 'ready' ? this.#view.items.at(-1) : undefined;
+    const last = this.#shown().at(-1);
     const [answered, generation] = [this.#answered, this.#generation];
     const page = await loadList(PAGE, last?.id);
-    const view = this.#view;
+    const list = this.#list;
     // A refresh in between replaced the list: this page no longer follows
     // it (the next "Show older" asks from the new end). A change the server
     // confirmed meanwhile may be missing from it: "Show older" asks again.
     if (
       page.kind !== 'ready' ||
-      view.kind !== 'ready' ||
+      list.kind !== 'ready' ||
       generation !== this.#generation ||
-      view.items.at(-1)?.id !== last?.id ||
+      this.#shown().at(-1)?.id !== last?.id ||
       this.#answered !== answered
     ) {
       return undefined;
     }
-    const known = new Set(view.items.map((n) => n.id));
+    const known = new Set(list.items.map((n) => n.id));
     const older = page.items.filter((n) => !known.has(n.id));
-    this.#view = { kind: 'ready', items: [...view.items, ...older], more: page.more };
+    this.#list = { ...list, items: [...list.items, ...older], more: page.more };
     this.#emit({ list: true });
-    return older[0] ?? null;
+    return older.find((n) => !this.#removing.has(n.id)) ?? null;
   }
 
   /** How many the one who shows the most needs. */
@@ -540,8 +530,14 @@ export class Notifications {
     return Math.max(PAGE, ...[...this.#needs].map((need) => need.rows ?? PAGE));
   }
 
+  /** The rows as they are shown. */
+  #shown(): NotificationItem[] {
+    const view = this.view;
+    return view.kind === 'ready' ? view.items : [];
+  }
+
   #find(id: string): NotificationItem | undefined {
-    return this.#view.kind === 'ready' ? this.#view.items.find((n) => n.id === id) : undefined;
+    return this.#shown().find((n) => n.id === id);
   }
 
   #emit(change: NotificationsChange): void {
@@ -552,8 +548,31 @@ export class Notifications {
   #setUnread(unread: number): boolean {
     const changed = unread !== this.#unread;
     this.#unread = unread;
-    if (unread === 0 && this.#view.kind === 'ready') for (const item of this.#view.items) item.read = true;
+    if (unread === 0) for (const item of this.#shown()) item.read = true;
     return changed;
+  }
+
+  /** Takes back what the hub refused: `unread` ones again, but at least the rows shown as such, whatever counts came. */
+  #takeBack(unread: number): void {
+    const shown = this.#shown().filter((n) => !n.read).length;
+    this.#emit({ list: true, count: this.#setUnread(Math.max(unread, shown)) });
+  }
+
+  /**
+   * Takes over the number of unread ones from a list just fetched, without the rows whose removal is under way;
+   * returns whether it is another one. Where a count came during the fetch (`overtaken`) and says otherwise, that one
+   * stays, and the hub is asked again.
+   */
+  #takeNumber(list: NotificationList, overtaken: boolean): boolean {
+    const leaving = list.items.filter((n) => !n.read && this.#removing.has(n.id));
+    const unread = Math.max(0, list.unread - leaving.length);
+    if (overtaken && unread !== this.#unread) {
+      this.#again = true;
+      return this.#setUnread(this.#unread);
+    }
+    this.#counted += 1;
+    for (const { id } of leaving) this.#removing.set(id, this.#counted);
+    return this.#setUnread(unread);
   }
 
   /** The count a read was answered with; a newer one came meanwhile: the server's state decides. */

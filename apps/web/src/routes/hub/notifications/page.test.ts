@@ -1,5 +1,6 @@
 import { fireEvent, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -38,6 +39,13 @@ async function listed(notifications: Sent[], api: ApiRoutes = {}) {
   const view = show({ [INBOX]: [{ body: inboxBody(notifications) }], ...api });
   await view.findByRole('radio', { name: /^All/ });
   return view;
+}
+
+/** What the bell and the sidebar know before the page opens: the newest ones, with older ones after them. */
+async function bellKnows(notifications: Sent[]) {
+  mockApi({ 'GET notifications?limit=30': [{ body: { ...inboxBody(notifications), more: true } }] });
+  onTestFinished(inbox.connect({}));
+  await vi.waitFor(() => expect(inbox.view.kind).toBe('ready'));
 }
 
 const titles = (root: Element) => [...root.querySelectorAll('[data-row] .title')].map((title) => title.textContent);
@@ -82,6 +90,24 @@ describe('notifications', () => {
   test('asks the hub once for everything it keeps', async () => {
     const view = await listed(mixed());
     expect(view.calls.map((c) => `${c.method} ${c.path}`)).toEqual([INBOX]);
+  });
+
+  test('shows the newest ones the hub lists when it has more, but not the first few of the bell', async () => {
+    await bellKnows(mixed().slice(0, 2));
+    let answer = () => {};
+    const list = new Promise<{ body: object }>((resolve) => {
+      answer = () => resolve({ body: { ...inboxBody(mixed()), more: true } });
+    });
+    const view = show({ [INBOX]: [() => list], 'DELETE notifications/N4': [{ status: 204 }] });
+    expect(view.queryByRole('radiogroup')).toBeNull();
+    expect(titles(view.container)).toEqual([]);
+    answer();
+    expect(await view.findByRole('radio', { name: 'All 4' })).toBeChecked();
+    expect(titles(view.container)).toHaveLength(4);
+    // One fewer than asked for, and still all the page shows.
+    await fireEvent.click(view.getByRole('button', { name: 'Remove: Team meeting at 14:00' }));
+    expect(view.getByRole('radio', { name: 'All 3' })).toBeInTheDocument();
+    expect(titles(view.container)).toHaveLength(3);
   });
 
   test('shows only the unread ones with the filter and all of them again', async () => {
@@ -287,6 +313,17 @@ describe('notifications', () => {
     const view = show({ [INBOX]: [() => new Promise(() => {})] });
     expect(view.queryByRole('alert')).toBeNull();
     expect(await view.findByRole('status')).toBeInTheDocument();
+  });
+
+  test('loads the list again on the way back when that had failed before', async () => {
+    await bellKnows(mixed().slice(0, 2));
+    const before = show({ [INBOX]: [{ status: 500, body: { error: 'internal' } }] });
+    await before.findByRole('alert');
+    before.unmount();
+    const view = show({ [INBOX]: [{ body: inboxBody(mixed()) }] });
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(await view.findByRole('radio', { name: 'All 4' })).toBeChecked();
+    expect(view.calls).toHaveLength(1);
   });
 
   test('checks the session when the hub does not know the account any more', async () => {

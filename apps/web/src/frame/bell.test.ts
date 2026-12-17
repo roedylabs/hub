@@ -853,7 +853,7 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).filter((r) => r.classList.contains('unread'))).toHaveLength(0);
   });
 
-  it('a removal that goes through takes out the row a refresh brought back meanwhile', async () => {
+  it('a refresh does not bring back a row whose removal is under way', async () => {
     const deletes: ((reply: Response) => void)[] = [];
     const fetch = vi.fn((url: string, init: RequestInit = {}) => {
       if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
@@ -863,10 +863,10 @@ describe('<roedy-notification-bell>', () => {
     const bell = await mount();
     toggle(bell).click();
     rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
-    // A refresh fetched before the removal shows N3 again.
+    // A refresh fetched before the removal still has N3.
     await bell.refresh();
-    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1']);
-    expect(bell.unread).toBe(2);
+    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
+    expect(bell.unread).toBe(1);
     deletes[0]!(new Response(null, { status: 204 }));
     await settle();
     expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
@@ -921,9 +921,9 @@ describe('<roedy-notification-bell>', () => {
     const bell = await mount();
     toggle(bell).click();
     rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
-    // A refresh fetched before the removal shows N3 again; then the live count without it (its refresh fails).
+    // A refresh fetched before the removal still counts N3; then the live count without it (its refresh fails).
     await bell.refresh();
-    expect(bell.unread).toBe(2);
+    expect(bell.unread).toBe(1);
     for (const listener of live.listeners) listener(1);
     await settle();
     expect(bell.unread).toBe(1);
@@ -941,7 +941,7 @@ describe('<roedy-notification-bell>', () => {
     const fetch = vi.fn((url: string, init: RequestInit = {}) => {
       if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
       gets += 1;
-      // The list, the refresh with N3 back, two failed fetches, then the server's state.
+      // The list, the refresh that still has N3, two failed fetches, then the server's state.
       const body = gets <= 2 ? LIST : gets >= 5 ? after : null;
       return Promise.resolve(new Response(body && JSON.stringify(body), { status: body ? 200 : 500 }));
     });
@@ -949,7 +949,7 @@ describe('<roedy-notification-bell>', () => {
     const bell = await mount();
     toggle(bell).click();
     rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
-    // A refresh fetched before the removal shows N3 again; then a live count from before it (its refresh fails).
+    // A refresh fetched before the removal still has N3; then a live count from before it (its refresh fails).
     await bell.refresh();
     for (const listener of live.listeners) listener(2);
     await settle();

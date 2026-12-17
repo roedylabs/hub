@@ -54,6 +54,7 @@ function mockHub(...replies: (Reply | undefined)[]) {
 }
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const refused = () => new Response(null, { status: 500 });
 const pending = () => {
   let answer: (response: Response) => void = () => {};
   const response = new Promise<Response>((resolve) => (answer = resolve));
@@ -223,6 +224,40 @@ describe('the notifications several parts of a page share', () => {
     expect(calls).toEqual(['GET /api/v1/notifications?limit=200']);
   });
 
+  it('asks again for one who comes back after the fetch for more had failed', async () => {
+    const calls = mockHub(ok(listOf([sent('N3', 5)], true)), undefined, ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    const page = connect(store, { rows: ALL, shown: () => true });
+    await settle();
+    expect(store.failure).toMatchObject({ status: null });
+    page();
+    // At once, not only once the data is older than 30 s: the list there is holds the first ones only.
+    connect(store, { rows: ALL, shown: () => true });
+    await settle();
+    expect(calls).toEqual([
+      'GET /api/v1/notifications?limit=30',
+      'GET /api/v1/notifications?limit=200',
+      'GET /api/v1/notifications?limit=200',
+    ]);
+    expect(shown(store)).toBe('N3* N2* N1');
+  });
+
+  it('does not ask again for one who comes back to as many as it needs, also when there are more', async () => {
+    const calls = mockHub(ok(listOf([sent('N3', 5)], true)), ok(listOf(LIST.notifications, true)));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    connect(store, { rows: ALL, shown: () => true })();
+    await settle();
+    // Left before the answer; it counts all the same.
+    expect(shown(store)).toBe('N3* N2* N1');
+    connect(store, { rows: ALL, shown: () => true });
+    await settle();
+    expect(calls).toHaveLength(2);
+  });
+
   it('asks again after a fetch under way that was for fewer', async () => {
     const { response, answer } = pending();
     const calls = mockHub(response, ok(LIST));
@@ -289,6 +324,58 @@ describe('the live count', () => {
     await settle();
     count(0);
     expect(shown(store)).toBe('N3 N2 N1');
+  });
+
+  it('keeps a count that came during a fetch whose list says otherwise, and asks again', async () => {
+    const [before, after] = [pending(), pending()];
+    const calls = mockHub(ok(LIST), before.response, after.response);
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    void store.refresh();
+    // All of them read in another tab, after the hub had put this list together.
+    count(0);
+    before.answer(ok(LIST));
+    await settle();
+    expect(store.unread).toBe(0);
+    expect(shown(store)).toBe('N3 N2 N1');
+    expect(calls).toHaveLength(3);
+    // Without another count meanwhile the list's number holds again.
+    after.answer(ok(listOf([sent('N4', 0), ...LIST.notifications.map((n) => ({ ...n, read: true }))])));
+    await settle();
+    expect(store.unread).toBe(1);
+    expect(shown(store)).toBe('N4* N3 N2 N1');
+    expect(calls).toHaveLength(3);
+  });
+
+  it('leaves a list out of date that a count overtook, until the hub has answered again', async () => {
+    const [same, other] = [pending(), pending()];
+    const calls = mockHub(ok(LIST), same.response, ok(LIST), other.response, undefined, ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    void store.refresh();
+    // The same number, but maybe of others: the next look asks, nothing else does.
+    count(2);
+    same.answer(ok(LIST));
+    await settle();
+    expect(calls).toHaveLength(2);
+    store.freshen();
+    await settle();
+    expect(calls).toHaveLength(3);
+    store.freshen();
+    expect(calls).toHaveLength(3);
+    // Another number: asked again at once, without an answer on the next look.
+    void store.refresh();
+    count(1);
+    other.answer(ok(LIST));
+    await settle();
+    expect(calls).toHaveLength(5);
+    expect(store.unread).toBe(1);
+    store.freshen();
+    await settle();
+    expect(calls).toHaveLength(6);
+    expect(store.unread).toBe(2);
   });
 
   it('tells what arrived: unread, not seen yet, and no older than the newest there was', async () => {
@@ -366,6 +453,141 @@ describe('a fetch that fails', () => {
     expect(store.failure).toBeNull();
     expect(store.unread).toBe(0);
   });
+});
+
+describe('removing while something else is under way', () => {
+  const removed = () => new Response(null, { status: 204 });
+
+  /** The list, then these answers; everything after them gets none. */
+  async function listed(...replies: Reply[]) {
+    const calls = mockHub(ok(LIST), ...replies);
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    return { calls, store };
+  }
+
+  it('leaves the row out of a list fetched before the hub removed it, and out of its number once', async () => {
+    const removal = pending();
+    const { calls, store } = await listed(removal.response, ok(LIST));
+    void store.remove('N3');
+    await store.refresh();
+    expect(shown(store)).toBe('N2* N1');
+    expect(store.unread).toBe(1);
+    // Nothing to remove twice.
+    void store.remove('N3');
+    removal.answer(removed());
+    await settle();
+    expect(shown(store)).toBe('N2* N1');
+    expect(store.unread).toBe(1);
+    expect(calls).toEqual([
+      'GET /api/v1/notifications?limit=30',
+      'DELETE /api/v1/notifications/N3',
+      'GET /api/v1/notifications?limit=30',
+    ]);
+  });
+
+  it('puts it back from that list when the hub refuses', async () => {
+    const removal = pending();
+    const { store } = await listed(removal.response, ok(listOf([sent('N4', 1), ...LIST.notifications])));
+    void store.remove('N3');
+    await store.refresh();
+    expect(shown(store)).toBe('N4* N2* N1');
+    expect(store.unread).toBe(2);
+    removal.answer(refused());
+    await settle();
+    expect(shown(store)).toBe('N4* N3* N2* N1');
+    expect(store.unread).toBe(3);
+  });
+
+  it('leaves it out of older ones as well', async () => {
+    const removal = pending();
+    const store = new Notifications();
+    const [first, second, third] = LIST.notifications as [object, object, object];
+    const calls = mockHub(
+      ok({ ...LIST, notifications: [first, second], more: true }),
+      removal.response,
+      ok({ ...LIST, notifications: [second, third] }),
+    );
+    connect(store);
+    await settle();
+    void store.remove('N2');
+    // The last one shown is N3: the hub still has N2 after it.
+    expect((await store.loadMore())?.id).toBe('N1');
+    expect(calls.at(-1)).toBe('GET /api/v1/notifications?limit=30&before=N3');
+    expect(shown(store)).toBe('N3* N1');
+    removal.answer(refused());
+    await settle();
+    expect(shown(store)).toBe('N3* N2* N1');
+  });
+
+  it.each([
+    { order: 'the read first', readFirst: true },
+    { order: 'the removal first', readFirst: false },
+  ])('counts a row whose read fails only as long as it is there ($order)', async ({ readFirst }) => {
+    for (const [gone, rows, unread] of [
+      [true, 'N2* N1', 1],
+      [false, 'N3* N2* N1', 2],
+    ] as const) {
+      const [read, removal] = [pending(), pending()];
+      const { store } = await listed(read.response, removal.response);
+      store.markRead('N3');
+      void store.remove('N3');
+      expect(store.unread).toBe(1);
+      const answers = [() => read.answer(refused()), () => removal.answer(gone ? removed() : refused())];
+      if (!readFirst) answers.reverse();
+      answers[0]!();
+      await settle();
+      expect(store.unread).toBe(1);
+      answers[1]!();
+      await settle();
+      expect(shown(store)).toBe(rows);
+      expect(store.unread).toBe(unread);
+    }
+  });
+
+  it.each([
+    ['N3', 'N2'],
+    ['N2', 'N3'],
+  ] as const)('puts several back in their places, %s first', async (first, second) => {
+    const removals = { N3: pending(), N2: pending() };
+    const { store } = await listed(removals.N3.response, removals.N2.response);
+    void store.remove('N3');
+    void store.remove('N2');
+    expect(shown(store)).toBe('N1');
+    removals[first].answer(refused());
+    await settle();
+    expect(shown(store)).toBe(`${first}* N1`);
+    removals[second].answer(refused());
+    await settle();
+    expect(shown(store)).toBe('N3* N2* N1');
+    expect(store.unread).toBe(2);
+  });
+});
+
+describe('a "Mark all as read" that fails', () => {
+  it.each(['read', 'removal'])(
+    'counts a row whose own %s failed meanwhile along with all it had taken',
+    async (own) => {
+      const [change, all] = [pending(), pending()];
+      // Five unread ones, two of them in the list; nothing but the two changes is answered after it.
+      mockHub(ok({ ...listOf(LIST.notifications, true), unread: 5 }), change.response, all.response);
+      const store = new Notifications();
+      connect(store);
+      await settle();
+      if (own === 'read') store.markRead('N3');
+      else void store.remove('N3');
+      void store.markAll();
+      expect(store.unread).toBe(0);
+      change.answer(refused());
+      await settle();
+      expect(store.unread).toBe(1);
+      all.answer(refused());
+      await settle();
+      expect(shown(store)).toBe('N3* N2* N1');
+      expect(store.unread).toBe(5);
+    },
+  );
 });
 
 describe('reset', () => {
