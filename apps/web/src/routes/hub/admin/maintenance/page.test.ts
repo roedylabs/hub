@@ -194,6 +194,21 @@ describe('Maintenance page', () => {
     expect(notice('German')).not.toHaveAttribute('aria-invalid');
   });
 
+  it('takes an incomplete end for an unsaved error, and clears the field on "Discard"', async () => {
+    const view = renderPage({ ...OFF, on: true, since: new Date().toISOString() });
+    await loaded();
+    Object.defineProperty(end(), 'validity', { value: { badInput: true }, configurable: true });
+    // A date begun in the empty field changes no value: no input event comes, the field is only left.
+    await fireEvent.blur(end());
+    expect(end()).toHaveAccessibleDescription('Please enter a valid date and time.');
+    await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Save' }));
+    expect(puts(view.calls)).toEqual([]);
+    await fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Discard' }));
+    expect(bar()).toBeNull();
+    expect(end()).not.toHaveAttribute('aria-invalid');
+    expect(end()).toHaveValue('');
+  });
+
   it('compacts after a confirmation and names what was freed', async () => {
     const compacted: StorageView = {
       database: 3_800_000,

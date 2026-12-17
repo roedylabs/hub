@@ -129,7 +129,7 @@ function adminGroups(): PanelGroup[] {
         page('email', '/hub/admin/email', m.nav_email(), 'ti-mail', m.nav_email_desc()),
         page('maintenance', '/hub/admin/maintenance', m.nav_maintenance(), 'ti-tool', m.nav_maintenance_desc()),
         page('updates', '/hub/admin/updates', m.nav_updates(), 'ti-cloud-download', m.nav_updates_desc(), OLD),
-        page('banner', '/hub/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc(), OLD),
+        page('banner', '/hub/admin/banner', m.nav_banner(), 'ti-speakerphone', m.nav_banner_desc()),
         page('audit-log', '/hub/admin/audit-log', m.nav_audit(), 'ti-list-details', m.nav_audit_desc(), OLD),
       ],
     },

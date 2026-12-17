@@ -19,6 +19,7 @@ import SettingsRow from './SettingsRow.svelte';
 import SettingsSegments from './SettingsSegments.svelte';
 import SettingsSelect from './SettingsSelect.svelte';
 import SettingsSidebar from './SettingsSidebar.svelte';
+import SettingsSwitch from './SettingsSwitch.svelte';
 
 /** The window's width (jsdom: 1024 px, the desktop). */
 const jsdomWidth = window.innerWidth;
@@ -809,6 +810,23 @@ describe('SettingsPage', () => {
     listsOpen = false;
     await view.rerender({ isNarrow: true });
     await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('button', { name: 'c after' })));
+  });
+});
+
+describe('SettingsSwitch', () => {
+  it('takes an ID, so that the focus can go to it, and a click unless it is locked', async () => {
+    const onchange = vi.fn();
+    const view = render(SettingsSwitch, { id: 'sw', on: true, labelledby: 'sw-l', onchange });
+    const button = view.getByRole('switch');
+    expect(button).toBeChecked();
+    document.getElementById('sw')?.focus();
+    expect(button).toHaveFocus();
+    await fireEvent.click(button);
+    expect(onchange).toHaveBeenCalledOnce();
+    await view.rerender({ id: undefined, disabled: true });
+    expect(button).not.toHaveAttribute('id');
+    await fireEvent.click(button);
+    expect(onchange).toHaveBeenCalledOnce();
   });
 });
 

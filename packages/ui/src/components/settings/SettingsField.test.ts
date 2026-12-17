@@ -38,6 +38,17 @@ describe('SettingsField', () => {
     expect(await violations(view)).toEqual([]);
   });
 
+  it('names the language of its value where the page has another one', async () => {
+    const view = field({ label: 'Title', lang: 'de', placeholder: 'Neue Funktion' });
+    expect(view.getByRole('textbox', { name: 'Title' })).toHaveAttribute('lang', 'de');
+    // Label and hint stay in the page's.
+    expect(view.container.querySelectorAll('[lang]')).toHaveLength(1);
+    await view.rerender({ lang: 'de', multiline: true });
+    expect(view.getByRole('textbox', { name: 'Title' })).toHaveAttribute('lang', 'de');
+    await view.rerender({ lang: undefined });
+    expect(view.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('lang');
+  });
+
   it('shows a password with the eye and hides it again', async () => {
     const view = field({ id: 'pw', label: 'App password', type: 'password', value: 'secret' });
     const input = view.getByLabelText('App password', { selector: 'input' });
@@ -71,6 +82,25 @@ describe('SettingsField', () => {
     Object.defineProperty(input, 'validity', { value: { badInput: true } });
     await fireEvent.input(input, { target: { value: '' } });
     expect(oninput).toHaveBeenLastCalledWith('', true);
+  });
+
+  it('says so when the field is left, where the browser sent no input event', async () => {
+    const oninput = vi.fn();
+    const view = field({ id: 'end', label: 'Expected end', type: 'datetime-local', oninput });
+    const input = view.getByLabelText('Expected end');
+    const incomplete = (badInput: boolean) =>
+      Object.defineProperty(input, 'validity', { value: { badInput }, configurable: true });
+    await fireEvent.blur(input);
+    expect(oninput).not.toHaveBeenCalled();
+    // Begun in the empty field, then removed again: its value is empty all along.
+    incomplete(true);
+    await fireEvent.blur(input);
+    expect(oninput.mock.calls).toEqual([['', true]]);
+    incomplete(false);
+    await fireEvent.blur(input);
+    expect(oninput.mock.calls).toEqual([['', true], ['']]);
+    await fireEvent.blur(input);
+    expect(oninput).toHaveBeenCalledTimes(2);
   });
 
   it('takes from outside whether the password shows', async () => {

@@ -7,6 +7,8 @@
   import Icon from '../Icon.svelte';
 
   interface Props {
+    /** ID of the switch, for moving the focus to it. */
+    id?: string | undefined;
     on: boolean;
     /** Ids of the row's label and description. */
     labelledby: string;
@@ -17,11 +19,12 @@
     onchange: () => void;
   }
 
-  let { on, labelledby, describedby, disabled = false, busy = false, onchange }: Props = $props();
+  let { id, on, labelledby, describedby, disabled = false, busy = false, onchange }: Props = $props();
 </script>
 
 <button
   type="button"
+  {id}
   class="sw"
   class:on
   class:off={disabled}

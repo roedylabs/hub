@@ -196,11 +196,13 @@ export class MaintenancePage {
   storage = $state.raw<StorageView | null>(null);
   edits = $state.raw<Partial<MtDraft>>({});
   draft = $derived<MtDraft>({ ...draftOf(this.saved), ...this.edits });
-  /** Unsaved changes for the bar: the notice, and the end only while the mode is on. */
+  /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
+  untilBad = $state(false);
+  /** Unsaved changes for the bar: the notice, and the end (also an incomplete one) only while the mode is on. */
   dirty = $derived(
     trimWs(this.draft.en) !== this.saved.message.en ||
       trimWs(this.draft.de) !== this.saved.message.de ||
-      (this.saved.on && this.draft.until !== toLocalInput(this.saved.until)),
+      (this.saved.on && (this.untilBad || this.draft.until !== toLocalInput(this.saved.until))),
   );
   saving = $state(false);
   switching = $state(false);
@@ -218,8 +220,6 @@ export class MaintenancePage {
   /** The schedule's state on the server is not known (a change and the reload after it failed). */
   scheduleUnknown = $state(false);
   serverErrors = $state.raw<MtErrors>({});
-  /** The date field holds an incomplete entry (`validity.badInput`), which its value shows as empty. */
-  untilBad = $state(false);
   /** Clock for the check of the end; set by the page. */
   now = $state(Date.now());
   errors = $derived.by((): MtErrors => {
