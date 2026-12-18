@@ -1,6 +1,6 @@
 #!/bin/sh
 # A self-signed certificate for tests of the built-in TLS with ROEDY_TLS=files
-# (scripts/image-smoke.sh, scripts/compose-smoke.sh, deploy/compose.test.yml):
+# (scripts/image-smoke.sh, scripts/compose-smoke.sh, apps/e2e/compose.test.yml):
 # ECDSA P-256, valid for 30 days from now, the given host names as DNS names.
 # Writes <dir>/cert.pem and <dir>/key.pem; clients trust cert.pem itself (e.g.
 # `curl --cacert <dir>/cert.pem`). Never for production.

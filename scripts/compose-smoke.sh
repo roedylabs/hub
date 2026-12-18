@@ -1,15 +1,16 @@
 #!/bin/sh
 # Smoke test of deploy/compose.yml (ci.yml, locally `just smoke-compose`):
-# validates the compose files and the production settings (only the hub
-# publishes ports, 443 → 8443 and 80 → 8080, ROEDY_TLS=acme, no trusted
-# proxy; DNS-01 with deSEC through compose.dns01.yml), starts the hub and the example app with deploy/compose.test.yml –
-# the hub with the built-in TLS from a self-signed certificate
-# (scripts/test-cert.sh) – and checks HTTPS with that certificate for the
-# public host only, HSTS, the redirect and the ACME path on plain HTTP, the
-# healthcheck over TLS and the network layout: the hub's internal listener
-# reachable from the apps' network only, never published, the apps reachable
-# from the apps' network only. Then a backup and restore round trip with
-# deploy/restore.sh. Needs no setup of the hub; needs curl, jq and openssl.
+# validates the production setup as an operator starts it from .env.example
+# (the hub alone, ports 443 → 8443 and 80 → 8080, ROEDY_TLS=acme, no trusted
+# proxy, the network roedy-apps; DNS-01 with deSEC only with a token),
+# starts the hub and the example app with apps/e2e/compose.test.yml – the hub
+# with the built-in TLS from a self-signed certificate (scripts/test-cert.sh) –
+# and checks HTTPS with that certificate for the public host only, HSTS, the
+# redirect and the ACME path on plain HTTP, the healthcheck over TLS and the
+# network layout: the hub's internal listener reachable from the apps' network
+# only, never published, the apps reachable from the apps' network only. Then a
+# backup and restore round trip with deploy/restore.sh. Needs no setup of the
+# hub; needs curl, jq and openssl.
 #
 #   scripts/compose-smoke.sh
 #
@@ -32,7 +33,7 @@ alpine=$(sed -n 's/^FROM --platform=$BUILDPLATFORM \(alpine:[^ ]*\) AS rootfs$/\
 }
 
 export ROEDY_PUBLIC_URL=https://localhost:8443
-# The test certificate for compose.test.yml, made below.
+# The test certificate for compose.test.yml and the .env files, made below.
 certs=$(mktemp -d)
 export ROEDY_TEST_TLS_DIR="$certs"
 remove_certs() { rm -rf "$certs"; }
@@ -41,7 +42,7 @@ trap remove_certs EXIT
 # (project roedy). The fixed container names would collide, so the test
 # refuses to run next to one (see below) instead of replacing it.
 project=roedy-smoke
-compose() { docker compose -p "$project" -f deploy/compose.yml -f deploy/compose.test.yml --profile example "$@"; }
+compose() { docker compose -p "$project" -f deploy/compose.yml -f apps/e2e/compose.test.yml "$@"; }
 
 fail() {
   echo "Smoke test failed: $*" >&2
@@ -62,16 +63,26 @@ check() { # <description> <command …>
   "$@" || fail "$what"
 }
 
-# The production file alone, also with Roedy Mail, and with the override.
-production() { env ROEDY_PUBLIC_URL=https://app.example.com docker compose -f deploy/compose.yml --profile mail "$@"; }
-check "compose.yml is valid" env ROEDY_PUBLIC_URL=https://app.example.com \
-  docker compose -f deploy/compose.yml config -q
-check "compose.yml with the profile mail is valid" production config -q
-check "compose.test.yml is valid" compose config -q
-# Every app has its profile: without one only the hub runs.
-check "without a profile only the hub runs" [ "$(env -u COMPOSE_PROFILES ROEDY_PUBLIC_URL=https://app.example.com \
-  ROEDY_TEST_TLS_DIR=/nonexistent docker compose -f deploy/compose.yml -f deploy/compose.test.yml config --services)" = roedy-hub ]
-config=$(production config --format json)
+# Valid and without a warning, e.g. about a variable that is not set.
+silent() { # <command …>
+  if out=$("$@" 2>&1) && [ -z "$out" ]; then return; fi
+  printf '%s\n' "$out" >&2
+  return 1
+}
+
+# Production: compose.yml with .env.example as .env, only the two required
+# settings filled in (ROEDY_PUBLIC_URL is, with an example).
+sed 's/^ROEDY_ACME_AGREE_TOS=$/&true/' deploy/.env.example >"$certs/.env"
+production() { # <.env file> <arguments for docker compose …>
+  env_file=$1
+  shift
+  (cd deploy && env -u ROEDY_PUBLIC_URL docker compose --env-file "$env_file" "$@")
+}
+check "compose.yml with .env.example is valid" silent production "$certs/.env" config -q
+check "compose.test.yml is valid" silent compose config -q
+config=$(production "$certs/.env" config --format json)
+services=$(printf '%s' "$config" | jq -r '.services | keys | join(" ")')
+check "compose.yml runs the hub alone (actual: $services)" [ "$services" = roedy-hub ]
 # Only the hub publishes, TCP 443 → 8443 and 80 → 8080; never 8081.
 # "<service> [<host_ip>:]<published>:<target>/<protocol>" per published port.
 ports_of='.services | to_entries[] | {name: .key, port: (.value.ports // [])[]} |
@@ -79,36 +90,36 @@ ports_of='.services | to_entries[] | {name: .key, port: (.value.ports // [])[]} 
 published=$(printf '%s' "$config" | jq -r "$ports_of" | sort | tr '\n' ' ')
 check "only the hub publishes 443:8443 and 80:8080 (actual: $published)" \
   [ "$published" = "roedy-hub 443:8443/tcp roedy-hub 80:8080/tcp " ]
-setting() { printf '%s' "$config" | jq -r ".services[\"$1\"].environment.$2 // \"\""; }
-check "the hub gets its certificate by ACME (actual: $(setting roedy-hub ROEDY_TLS))" [ "$(setting roedy-hub ROEDY_TLS)" = acme ]
-check "the hub trusts no proxy (actual: $(setting roedy-hub ROEDY_TRUST_PROXY))" [ -z "$(setting roedy-hub ROEDY_TRUST_PROXY)" ]
-check "Mail trusts the hub only (actual: $(setting roedy-mail ROEDY_TRUST_PROXY))" [ "$(setting roedy-mail ROEDY_TRUST_PROXY)" = 1 ]
+setting() { printf '%s' "$config" | jq -r ".services[\"roedy-hub\"].environment.$1 // \"\""; }
+acme="$(setting ROEDY_TLS) $(setting ROEDY_ACME_AGREE_TOS)"
+check "the hub gets its certificate by ACME, the terms accepted (actual: $acme)" [ "$acme" = "acme true" ]
+check "the hub trusts no proxy (actual: $(setting ROEDY_TRUST_PROXY))" [ -z "$(setting ROEDY_TRUST_PROXY)" ]
+# The Compose files of the apps name this network as external.
+network=$(printf '%s' "$config" | jq -r '.networks.apps.name')
+check "the apps' network is called roedy-apps (actual: $network)" [ "$network" = roedy-apps ]
 check "the hub needs no capability" [ "$(printf '%s' "$config" | jq -c '.services["roedy-hub"].cap_add // []')" = "[]" ]
-# The DNS-01 override: deSEC's token as a Docker secret, the same ports.
-printf 'smoke-test-token\n' >"$certs/desec_token"
-dns01() {
-  env ROEDY_PUBLIC_URL=https://app.example.com ROEDY_DESEC_TOKEN_SECRET="$certs/desec_token" \
-    docker compose -f deploy/compose.yml -f deploy/compose.dns01.yml "$@"
-}
-check "compose.dns01.yml is valid" dns01 config -q
-dns01_config=$(dns01 config --format json)
-dns01_setting() { printf '%s' "$dns01_config" | jq -r ".services[\"roedy-hub\"].environment.$1 // \"\""; }
-dns01_actual="$(dns01_setting ROEDY_ACME_CHALLENGE) $(dns01_setting ROEDY_ACME_DNS_PROVIDER) $(dns01_setting ROEDY_DESEC_TOKEN_FILE)"
-check "DNS-01 with deSEC and the token file (actual: $dns01_actual)" \
-  [ "$dns01_actual" = "dns-01 desec /run/secrets/desec_token" ]
-dns01_secret=$(printf '%s' "$dns01_config" | jq -r '[.services["roedy-hub"].secrets[].source] + [.secrets.desec_token.file] | join(" ")')
-check "the token is the secret desec_token from its file (actual: $dns01_secret)" \
-  [ "$dns01_secret" = "desec_token $certs/desec_token" ]
-dns01_published=$(printf '%s' "$dns01_config" | jq -r "$ports_of" | sort | tr '\n' ' ')
-check "DNS-01 publishes the same ports (actual: $dns01_published)" [ "$dns01_published" = "$published" ]
-check "the hub's other settings stay with DNS-01" \
-  [ "$(printf '%s' "$dns01_config" | jq -r '.services["roedy-hub"].environment.ROEDY_TLS')" = acme ]
+# DNS-01 with deSEC: off without a token. Once .env names its file, as in
+# .env.example, the hub gets it as the secret desec_token; nothing else changes.
+dns01_of='[(.services["roedy-hub"] | .environment.ROEDY_ACME_CHALLENGE, .environment.ROEDY_ACME_DNS_PROVIDER,
+  .environment.ROEDY_DESEC_TOKEN_FILE, .secrets[].source), .secrets.desec_token.file] | join("|")'
+others_of='del(.secrets, .services["roedy-hub"].environment["ROEDY_ACME_CHALLENGE", "ROEDY_ACME_DNS_PROVIDER",
+  "ROEDY_DESEC_TOKEN_FILE"])'
+dns01=$(printf '%s' "$config" | jq -r "$dns01_of")
+check "no DNS-01 without a token (actual: $dns01)" [ "$dns01" = "|||desec_token|/dev/null" ]
+sed 's|^ROEDY_DESEC_TOKEN_SECRET=$|&./desec_token|' "$certs/.env" >"$certs/dns01.env"
+check "compose.yml with a deSEC token is valid" silent production "$certs/dns01.env" config -q
+dns01_config=$(production "$certs/dns01.env" config --format json)
+dns01=$(printf '%s' "$dns01_config" | jq -r "$dns01_of")
+check "DNS-01 with deSEC, the token from its file (actual: $dns01)" \
+  [ "$dns01" = "dns-01|desec|/run/secrets/desec_token|desec_token|$PWD/deploy/desec_token" ]
+check "DNS-01 changes nothing else" \
+  [ "$(printf '%s' "$dns01_config" | jq -S "$others_of")" = "$(printf '%s' "$config" | jq -S "$others_of")" ]
 
 test_published=$(compose config --format json | jq -r "$ports_of" | sort | tr '\n' ' ')
 check "the test setup publishes the hub on loopback only (actual: $test_published)" \
   [ "$test_published" = "roedy-hub 127.0.0.1:8080:8080/tcp roedy-hub 127.0.0.1:8443:8443/tcp " ]
 
-for container in roedy-hub roedy-hub-example roedy-mail; do
+for container in roedy-hub roedy-hub-example; do
   if docker container inspect "$container" >/dev/null 2>&1 &&
     [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$container")" != "$project" ]; then
     echo "Smoke test not run: container $container exists outside this test; remove it or run the test elsewhere" >&2
@@ -158,7 +169,7 @@ check "roedy-hub-example publishes no port" [ -z "$(docker port roedy-hub-exampl
 # The apps' network reaches the example app and the hub's internal listener; a
 # container outside it reaches neither, not even at the hub's address there.
 hub_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${project}_apps\").IPAddress}}" roedy-hub)
-check "the hub has its fixed address on the apps' network (actual: $hub_ip)" [ "$hub_ip" = 172.30.240.2 ]
+check "the hub has its fixed address on the apps' network (actual: $hub_ip)" [ "$hub_ip" = 172.30.240.254 ]
 check "the apps' network reaches the example app" \
   docker run --rm --network "${project}_apps" "$alpine" wget -q -T 5 -O /dev/null http://roedy-hub-example:8080/example/healthz
 check "the apps' network reaches the internal listener" sh -c \

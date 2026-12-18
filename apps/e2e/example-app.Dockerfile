@@ -1,9 +1,10 @@
-# Image of the example app (crates/example-app) for deploy/compose.test.yml and
-# the end-to-end tests; never published. Like the hub's Dockerfile it only
-# packages the static binary built beforehand with `just dist-example`
-# (dist/<amd64|arm64>/roedy-hub-example). Build context is the repository root:
+# Image of the example app (crates/example-app) for compose.test.yml, i.e. the
+# end-to-end suite and the Compose smoke test; never published. Like the hub's
+# Dockerfile it only packages the static binary built beforehand with
+# `just dist-example` (dist/<amd64|arm64>/roedy-hub-example). Build context is
+# the repository root:
 #
-#   docker buildx build --load -f deploy/example-app.Dockerfile -t roedy-hub-example:dev .
+#   docker buildx build --load -f apps/e2e/example-app.Dockerfile -t roedy-hub-example:dev .
 #
 # The example keeps its pairing in memory only and needs no data directory.
 
