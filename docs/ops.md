@@ -57,7 +57,7 @@ and 80.
    [`deploy/.env.example`](../deploy/.env.example):
 
    ```sh
-   for f in compose.yml compose.dns01.yml .env.example; do
+   for f in compose.yml .env.example; do
      curl -fsSLO "https://raw.githubusercontent.com/roedylabs/hub/main/deploy/$f"
    done
    cp .env.example .env && chmod 600 .env
@@ -79,18 +79,22 @@ and 80.
    Pre-releases such as `0.2.0-rc.1` are only available under their own name.
 
    **Recommended with the domain at [deSEC](https://desec.io):** validate by DNS-01, so the CA never has to reach
-   the host. Create a [scoped token](#dns-01-with-desec), store it next to `compose.yml` for the hub's user only, and
-   add the override [`deploy/compose.dns01.yml`](../deploy/compose.dns01.yml) in `.env`:
+   the host. Create a [scoped token](#dns-01-with-desec) and store it next to `compose.yml` for the hub's user only:
 
    ```sh
    sudo sh -c 'umask 077 && cat > desec_token'   # paste the token, then Ctrl-D
    sudo chown 65532:65532 desec_token            # ROEDY_UID:ROEDY_GID if you changed them
-   echo 'COMPOSE_FILE=compose.yml:compose.dns01.yml' >> .env
    ```
 
-   The override sets `ROEDY_ACME_CHALLENGE=dns-01`, `ROEDY_ACME_DNS_PROVIDER=desec` and
-   `ROEDY_DESEC_TOKEN_FILE=/run/secrets/desec_token`, the token mounted as the Docker secret `desec_token` (another
-   host path: `ROEDY_DESEC_TOKEN_SECRET` in `.env`). The token file belongs in no repository and no backup of `.env`.
+   Then name this file in `.env`, which turns DNS-01 on:
+
+   ```sh
+   ROEDY_DESEC_TOKEN_SECRET=./desec_token
+   ```
+
+   With it, `compose.yml` sets `ROEDY_ACME_CHALLENGE=dns-01`, `ROEDY_ACME_DNS_PROVIDER=desec` and
+   `ROEDY_DESEC_TOKEN_FILE=/run/secrets/desec_token`, the file mounted as the Docker secret `desec_token`. It may also
+   lie elsewhere on the host, but belongs in no repository and no backup of `.env`.
 
 2. Make sure the DNS name points at the host and ports 443 and 80 reach it from the internet (firewall, cloud
    security group) – with DNS-01 the CA does not need them, only your users need 443, and 80 just redirects –,
@@ -110,10 +114,9 @@ and 80.
 3. Open `https://app.example.com/setup` and enter the setup token to create the first administrator. Then pair the
    apps ([Pairing an app](#pairing-an-app)).
 
-The commands here run in the directory of `compose.yml`; from another directory use `-f <path>/compose.yml` – with
-DNS-01 also `-f <path>/compose.dns01.yml`, because `-f` replaces `COMPOSE_FILE` from `.env`. The project is called
-`roedy`, so the hub's volume is `roedy_roedy-hub-data`; the network is called `roedy-apps` whatever the project's name,
-because the Compose files of the apps refer to it.
+The commands here run in the directory of `compose.yml`; from another directory use `-f <path>/compose.yml`. The
+project is called `roedy`, so the hub's volume is `roedy_roedy-hub-data`; the network is called `roedy-apps` whatever
+the project's name, because the Compose files of the apps refer to it.
 
 **Subnet:** the network `roedy-apps` has the fixed subnet `172.30.240.0/24` for the hub's fixed address in it,
 `172.30.240.254`. If it collides with a network of the host or another Docker network (`Pool overlaps with other one on
@@ -509,8 +512,9 @@ and start again; `GET …/auth/tokens/$TOKEN_ID/policies/rrsets/` shows what a t
 Such a token can still read the account's domains and records (the hub needs that to find the domain and its name
 servers), but change nothing else. You may also limit it to the server's addresses (`allowed_subnets` when creating
 it). Store its secret in a file readable only by the hub's user (`0400`, owner `65532` in the image) and pass it as a
-Docker secret – with Compose, [`deploy/compose.dns01.yml`](../deploy/compose.dns01.yml) does that and sets the other
-variables ([Installation](#with-docker-compose), step 1). Never put the token into `.env` or a repository.
+Docker secret – [`deploy/compose.yml`](../deploy/compose.yml) does that and sets the other variables once
+`ROEDY_DESEC_TOKEN_SECRET` in `.env` names the file ([Installation](#with-docker-compose), step 1). Never put the token
+itself into `.env` or a repository.
 
 The hub reads the file at the start; after replacing the token, restart it. If deSEC refuses the token, the log says
 `deSEC answered 401 (the token is not valid)` or `403 (the token may not do this)` – check the policy's domain and

@@ -151,7 +151,7 @@ release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on np
 | `packages/tokens` | `@roedy/tokens`: design tokens as CSS and TypeScript constants, the source for all Roedy apps ([README](packages/tokens/README.md)) |
 | `packages/ui` | `@roedy/ui`: Svelte 5 components, actions and helpers that every Roedy app shares, with their own English and German texts ([README](packages/ui/README.md)) |
 | `docs/` | App contract, operator documentation ([`ops.md`](docs/ops.md)) |
-| `deploy/` | What an operator needs to run the hub with Docker Compose, nothing else: `compose.yml`, `compose.dns01.yml` for DNS-01, `.env.example` and `restore.sh` for backups. Every app brings a Compose file of its own |
+| `deploy/` | What an operator needs to run the hub with Docker Compose, nothing else: `compose.yml`, `.env.example` and `restore.sh` for backups. Every app brings a Compose file of its own |
 | `Dockerfile` | The image: packages `dist/<arch>/roedy-hub` on `scratch` |
 | `scripts/` | Git hooks, smoke tests of the image and the Compose setup, release and package scripts (`packages/consumer`: the app that checks the packed packages) and developer tooling |
 

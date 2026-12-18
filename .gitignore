@@ -18,7 +18,7 @@ apps/web/project.inlang/cache/
 *.sqlite3
 *.sqlite3-*
 secret.key
-# deSEC's API token for deploy/compose.dns01.yml
+# deSEC's API token for deploy/compose.yml
 desec_token
 .env
 .env.*

@@ -28,6 +28,10 @@ services:
       ROEDY_ACME_AGREE_TOS: ${ROEDY_ACME_AGREE_TOS:-}
       ROEDY_ACME_EMAIL: ${ROEDY_ACME_EMAIL:-}
       ROEDY_ACME_DIRECTORY: ${ROEDY_ACME_DIRECTORY:-}
+      # DNS-01 with deSEC, as soon as .env names the file with the token.
+      ROEDY_ACME_CHALLENGE: ${ROEDY_DESEC_TOKEN_SECRET:+dns-01}
+      ROEDY_ACME_DNS_PROVIDER: ${ROEDY_DESEC_TOKEN_SECRET:+desec}
+      ROEDY_DESEC_TOKEN_FILE: ${ROEDY_DESEC_TOKEN_SECRET:+/run/secrets/desec_token}
       ROEDY_TLS_CERT_FILE: ${ROEDY_TLS_CERT_FILE:-}
       ROEDY_TLS_KEY_FILE: ${ROEDY_TLS_KEY_FILE:-}
       ROEDY_LOG: ${ROEDY_LOG:-}
@@ -47,6 +51,8 @@ services:
       - "80:8080" # HTTP: ACME HTTP-01 and the redirect to HTTPS
     volumes:
       - roedy-hub-data:/data
+    secrets:
+      - desec_token
     networks:
       apps:
         # At the end of the subnet: Docker gives the apps the first free
@@ -83,3 +89,8 @@ networks:
 
 volumes:
   roedy-hub-data:
+
+secrets:
+  # deSEC's token for DNS-01. A secret needs a file: /dev/null without a token.
+  desec_token:
+    file: ${ROEDY_DESEC_TOKEN_SECRET:-/dev/null}
