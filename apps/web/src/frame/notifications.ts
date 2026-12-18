@@ -607,14 +607,14 @@ export class Notifications {
   };
 
   /**
-   * Whether the bell's oldest one may be unread, as far as the list tells: one older than its end is, or it is full
-   * itself and ends in one.
+   * Whether the oldest one there is to see may be unread: the last of the list or, where older ones follow, one of
+   * those. Whether the bell is full the list does not tell: one that is hidden with its app has a place there too.
    */
   #oldestUnread(): boolean {
     const { view } = this;
     if (view.kind !== 'ready') return false;
-    if (!view.more) return view.items.length >= ALL && !view.items.at(-1)?.read;
-    return this.#unread > view.items.filter((n) => !n.read).length;
+    if (view.more) return this.#unread > view.items.filter((n) => !n.read).length;
+    return view.items.at(-1)?.read === false;
   }
 
   /** A new count from the stream: the list changed somewhere. */

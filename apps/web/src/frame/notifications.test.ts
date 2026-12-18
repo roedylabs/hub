@@ -474,9 +474,12 @@ describe('a new one at a full bell, where the oldest leaves for it', () => {
     // The number would have grown.
     { bell: 'the older ones read', unread: 3, list: newestOf(PAGE, (row) => row < 3), asks: false },
     { bell: 'none unread', unread: 0, list: newestOf(PAGE, () => false), asks: false },
-  ])('is told though the number stays, if that may be: $bell', async ({ unread, list, asks }) => {
+    // The other places are taken by notifications of an app that is hidden: the list is all there is to see.
+    { bell: 'three shown, the last unread', unread: 2, list: newestOf(3, (row) => row > 0), more: false, asks: true },
+    { bell: 'three shown, the last read', unread: 2, list: newestOf(3, (row) => row < 2), more: false, asks: false },
+  ])('is told though the number stays, if that may be: $bell', async ({ unread, list, more = true, asks }) => {
     const fresh = sent('NEW', 0);
-    const calls = mockHub(ok({ ...listOf(list, true), unread }), ok({ ...listOf([fresh, ...list], true), unread }));
+    const calls = mockHub(ok({ ...listOf(list, more), unread }), ok({ ...listOf([fresh, ...list], more), unread }));
     const store = new Notifications();
     const arrived: string[] = [];
     store.listen((change) => arrived.push(...(change.fresh ?? []).map((n) => n.id)));
@@ -490,16 +493,18 @@ describe('a new one at a full bell, where the oldest leaves for it', () => {
   });
 
   it.each([
-    { ends: 'in an unread one', last: true, asks: true },
-    { ends: 'in a read one', last: false, asks: false },
-  ])('is told after the page with all of them was left, if their list ends $ends', async ({ last, asks }) => {
-    const list = listOf(newestOf(ALL, (row) => row === 0 || (last && row === ALL - 1)));
+    { ends: 'in an unread one', rows: ALL, last: true, asks: true },
+    { ends: 'in a read one', rows: ALL, last: false, asks: false },
+    // One more has a place, hidden with its app.
+    { ends: 'in an unread one, a row short of the full bell', rows: ALL - 1, last: true, asks: true },
+  ])('is told after the page with all of them was left, if their list ends $ends', async ({ rows, last, asks }) => {
+    const list = listOf(newestOf(rows, (row) => row === 0 || (last && row === rows - 1)));
     const calls = mockHub(ok(list), ok(list));
     const store = new Notifications();
     connect(store);
     connect(store, { rows: ALL })();
     await store.refresh();
-    expect(store.view).toMatchObject({ more: false, items: { length: ALL } });
+    expect(store.view).toMatchObject({ more: false, items: { length: rows } });
     const before = calls.length;
     count(list.unread);
     await settle();
