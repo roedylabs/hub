@@ -227,7 +227,7 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   await state(page, 'Apps', 'apps without any');
   await button(page, 'Add app').click();
 
-  const form = page.getByRole('form', { name: 'Add app' });
+  const form = page.getByRole('dialog', { name: 'Add app' });
   await expect(form).toBeVisible();
   await focused(form.getByLabel('Address', { exact: true }));
   await expectAccessible(page, 'add app');
@@ -235,25 +235,29 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   await form.getByLabel('Internal address').fill(env.exampleInternal);
   await form.getByRole('button', { name: 'Add', exact: true }).click();
 
-  // The code is shown once; the example app pairs with it at its start.
-  const shown = page.getByRole('region', { name: 'Pairing code for example' });
+  // The dialog turns into the code, shown this once; the example app pairs with it at its start.
+  const shown = page.getByRole('dialog', { name: 'Pairing code for example' });
   await expect(shown).toBeVisible();
+  await focused(shown.getByRole('button', { name: 'Copy' }));
   await expectAccessible(page, 'pairing code');
   const code = (await shown.getByRole('code').innerText()).replace(/\s/g, '');
   expect(code).toMatch(/^rhp_[0-9A-Z]+$/);
-  await expect(page.getByRole('button', { name: /^example \/example\/ Waiting for pairing$/ })).toBeVisible();
+  await shown.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('code')).toHaveCount(0);
+  await focused(button(page, 'Add app'));
+  await expect(page.getByRole('link', { name: 'example, /example/, Waiting for pairing', exact: true })).toBeVisible();
   await pairExample(code);
 
   // Paired with its manifest's name, and reachable.
   await expect(async () => {
     await page.reload();
-    await expect(page.getByRole('button', { name: /^Example \/example\/ · 1 user Online$/ })).toBeVisible({
+    await expect(page.getByRole('link', { name: 'Example, /example/ · 1 user, Online', exact: true })).toBeVisible({
       timeout: 1000,
     });
   }).toPass({ timeout: 30_000 });
   await state(page, 'Apps', 'apps with the example');
 
-  await page.getByRole('button', { name: /^Example / }).click();
+  await page.getByRole('link', { name: /^Example, / }).click();
   await expect(page).toHaveURL(/\/hub\/admin\/apps\/example$/);
   await state(page, 'Example', 'app details');
   await expect(page.getByText('roedy.example')).toBeVisible();
