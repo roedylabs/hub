@@ -59,6 +59,7 @@ use crate::{
             events,
         },
     },
+    image_check::Checker,
     rate_limit::{Key, Policy},
 };
 
@@ -83,38 +84,34 @@ fn invalid_manifest(fields: impl IntoIterator<Item = (String, &'static str)>) ->
 
 /// The manifest as the hub stores it: checked, with its icon and its
 /// entries' icons sanitized (every icon that fails is named, `icon` or
-/// `entries.<n>.icon`). Runs the SVG checks off the async threads.
-async fn accept_manifest(value: Option<Value>) -> Result<Manifest, ApiError> {
+/// `entries.<n>.icon`), each in a process of its own (`image_check`);
+/// `503 busy` while too many icons wait for their check.
+async fn accept_manifest(images: &Checker, value: Option<Value>) -> Result<Manifest, ApiError> {
     let Some(value) = value else {
         return Err(invalid_manifest([("manifest".to_owned(), "required")]));
     };
-    tokio::task::spawn_blocking(move || {
-        let mut manifest = Manifest::parse(&value).map_err(|error| match error {
-            ManifestError::UnsupportedContract => {
-                ApiError::rejected(StatusCode::BAD_REQUEST, "unsupported_contract")
-                    .with("supported", json!(SUPPORTED_CONTRACTS))
-            }
-            ManifestError::Invalid(fields) => invalid_manifest(fields),
-        })?;
-        let mut broken = Vec::new();
-        match apps::sanitize_icon(&manifest.icon) {
-            Ok(icon) => manifest.icon = icon,
-            Err(code) => broken.push(("icon".to_owned(), code)),
+    let mut manifest = Manifest::parse(&value).map_err(|error| match error {
+        ManifestError::UnsupportedContract => {
+            ApiError::rejected(StatusCode::BAD_REQUEST, "unsupported_contract")
+                .with("supported", json!(SUPPORTED_CONTRACTS))
         }
-        for (i, entry) in manifest.entries.iter_mut().enumerate() {
-            match apps::sanitize_icon(&entry.icon) {
-                Ok(icon) => entry.icon = icon,
-                Err(code) => broken.push((format!("entries.{i}.icon"), code)),
-            }
+        ManifestError::Invalid(fields) => invalid_manifest(fields),
+    })?;
+    let entries = manifest.entries.iter_mut().enumerate();
+    let icons = std::iter::once(("icon".to_owned(), &mut manifest.icon))
+        .chain(entries.map(|(i, entry)| (format!("entries.{i}.icon"), &mut entry.icon)));
+    let mut broken = Vec::new();
+    for (field, icon) in icons {
+        match images.icon(icon).await? {
+            Ok(clean) => *icon = clean,
+            Err(code) => broken.push((field, code)),
         }
-        if broken.is_empty() {
-            Ok(manifest)
-        } else {
-            Err(invalid_manifest(broken))
-        }
-    })
-    .await
-    .map_err(|error| ApiError::Internal(error.into()))?
+    }
+    if broken.is_empty() {
+        Ok(manifest)
+    } else {
+        Err(invalid_manifest(broken))
+    }
 }
 
 /// JSON from the body, read like axum's `Json` extractor reads the API's
@@ -192,7 +189,7 @@ pub async fn pair(
     .await?
     .ok_or_else(invalid_code)?;
 
-    let manifest = accept_manifest(request.remove("manifest")).await?;
+    let manifest = accept_manifest(&state.images, request.remove("manifest")).await?;
 
     let expected = api::apps::public_url(&state, &app.slug);
     if request.get("public_url").and_then(Value::as_str) != Some(expected.as_str()) {
@@ -265,7 +262,7 @@ pub async fn put_manifest(
     body: Bytes,
 ) -> Result<Json<ManifestAccepted>, ApiError> {
     let ip = ClientIp(peer.ip());
-    let manifest = accept_manifest(Some(json_value(&body)?)).await?;
+    let manifest = accept_manifest(&state.images, Some(json_value(&body)?)).await?;
     let table = state.apps.clone();
     let app = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;

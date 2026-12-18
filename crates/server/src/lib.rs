@@ -19,6 +19,7 @@ pub mod geoip;
 pub mod healthcheck;
 pub mod i18n;
 pub mod identity;
+pub mod image_check;
 pub mod images;
 pub mod instance;
 pub mod internal;

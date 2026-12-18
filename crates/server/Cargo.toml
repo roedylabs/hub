@@ -95,7 +95,9 @@ sha2 = "0.11.1"
 tar = { version = "0.4.46", default-features = false }
 # Authenticator apps (`auth::totp`): RFC 6238 and otpauth URIs as in Roedy Mail.
 totp-rs = { version = "6.0.0", default-features = false, features = ["otpauth"] }
-tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# `process`: an uploaded image is checked in a process of its own
+# (`image_check`); no further crate.
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7.1", features = ["set-header", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
@@ -115,6 +117,11 @@ imagesize = "0.15.0"
 png = "0.18.1"
 zune-jpeg = "0.5.15"
 image-webp = "0.2.4"
+
+# The limits that process sets itself (`image_check`): std has no call for
+# them, and `unsafe` is forbidden. The tests' tempfile uses the same crate.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["process", "std"] }
 
 [dev-dependencies]
 figment = { version = "0.10.19", features = ["env", "test"] }

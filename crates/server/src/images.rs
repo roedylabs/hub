@@ -1,6 +1,6 @@
 //! Checking uploaded images, up to 1 MB: the avatar's photo (PNG, JPG or
 //! WebP as a data URL, `api::avatar`) and the SVG icons of an app's manifest
-//! (`apps::sanitize_icon`).
+//! (`apps::sanitize_icon`), each in a process of its own (`image_check`).
 //!
 //! - Raster images: format by content, at most [`MAX_SIDE`] pixels per
 //!   side, fully decoded.
@@ -12,12 +12,12 @@
 //!   gradients, masks, filters and images as data URLs; scripts, events,
 //!   `foreignObject`, links and external references are dropped.
 //! - SVG with limits on the effort: at most [`MAX_ELEMENTS`]
-//!   elements and [`MAX_DATA`] bytes of geometry after resolving `use`
-//!   and nested SVGs (before usvg, which creates every use as its own
-//!   node), at most [`MAX_COST`] when drawing; without markers
-//!   (one copy per point of the path), morphology and convolution (effort per
-//!   pixel grows with the radius or the size of the matrix) and without turbulence with
-//!   more than [`MAX_OCTAVES`] octaves.
+//!   elements and [`MAX_DATA`] bytes of attributes after resolving `use`,
+//!   the references between gradients and nested SVGs (before usvg, which
+//!   resolves every reference anew), at most [`MAX_COST`] when drawing;
+//!   without markers (one copy per point of the path), morphology and
+//!   convolution (effort per pixel grows with the radius or the size of the
+//!   matrix) and without turbulence with more than [`MAX_OCTAVES`] octaves.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/logo/upload.rs`); markers
 //! and text are rejected without the SVG namespace too, and references are
@@ -43,10 +43,10 @@ pub const MAX_SIDE: usize = 4096;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
 
-/// At most this many elements after resolving `use` and
-/// nested SVGs, together with at most [`MAX_DATA`] bytes in `d`,
-/// `points` and data URLs: nested `use` multiply, and
-/// usvg creates every use as its own node.
+/// At most this many elements after resolving `use`, the references between
+/// gradients and nested SVGs, together with at most [`MAX_DATA`] bytes in
+/// their attributes (paths, transforms, data URLs …): nested references
+/// multiply, and usvg resolves each of them anew.
 pub const MAX_ELEMENTS: usize = 10_000;
 pub const MAX_DATA: usize = 4 * MAX_BYTES;
 /// Effort when drawing ([`render_cost`]): a shape counts 1, a
@@ -130,17 +130,28 @@ impl Rejected {
     }
 }
 
+/// The type a data URL declares, without its parameters.
+fn declared_type(url: &str) -> Option<&str> {
+    let (scheme, rest) = url.split_at_checked(5)?;
+    let mime = rest.split([';', ',']).next().unwrap_or_default().trim();
+    scheme.eq_ignore_ascii_case("data:").then_some(mime)
+}
+
+/// Checks a data URL (`data:<mime>;base64,<data>`) with a PNG, JPG or WebP:
+/// an SVG is [`Rejected::Unsupported`] by its declared type, unread.
+pub fn raster_from_data_url(url: &str) -> Result<Image, Rejected> {
+    if declared_type(url).and_then(Format::of_mime) == Some(Format::Svg) {
+        return Err(Rejected::Unsupported);
+    }
+    from_data_url(url)
+}
+
 /// Checks a data URL (`data:<mime>;base64,<data>`).
 pub fn from_data_url(url: &str) -> Result<Image, Rejected> {
-    let rest = url
-        .get(..5)
-        .filter(|scheme| scheme.eq_ignore_ascii_case("data:"))
-        .map(|_| &url[5..])
-        .ok_or(Rejected::Unreadable)?;
-    let (meta, payload) = rest.split_once(',').ok_or(Rejected::Unreadable)?;
-    let mut params = meta.split(';');
-    let mime = params.next().unwrap_or_default().trim();
+    let mime = declared_type(url).ok_or(Rejected::Unreadable)?;
+    let (meta, payload) = url.split_once(',').ok_or(Rejected::Unreadable)?;
     let declared = Format::of_mime(mime).ok_or(Rejected::Unsupported)?;
+    let mut params = meta.split(';').skip(1);
     if !params.any(|param| param.trim().eq_ignore_ascii_case("base64")) {
         return Err(Rejected::Unreadable);
     }
@@ -364,7 +375,8 @@ fn svg(data: &[u8]) -> Result<Image, Rejected> {
     })
 }
 
-/// Size of an SVG after resolving `use`.
+/// Size of an SVG after resolving its references ([`Walk::size`]): elements
+/// and bytes in their attributes.
 #[derive(Debug, Clone, Copy)]
 struct Size {
     elements: usize,
@@ -392,12 +404,13 @@ impl Size {
 }
 
 /// Size of the document as usvg builds it: every `use` (and `feImage`
-/// on an element) counts its target once more. Computed once per
-/// element; a reference to itself is unreadable, a marker not
-/// supported.
+/// on an element) counts its target once more, and so does a gradient,
+/// pattern or filter that takes its attributes from another one, with the
+/// whole chain behind it. Computed once per element; a reference to itself
+/// is unreadable, a marker not supported.
 fn expanded(doc: &roxmltree::Document<'_>) -> Result<Size, Rejected> {
     // With duplicate IDs as in usvg: `use` resolves to the first element
-    // (when reading the XML). `feImage` takes the last one usvg itself knows
+    // (when reading the XML). All others take the last one usvg itself knows
     // (`element_by_id`, without `style` and unknown elements); instead of rebuilding
     // this list, the check counts the largest one there.
     let mut first: HashMap<&str, roxmltree::Node<'_, '_>> = HashMap::new();
@@ -446,16 +459,13 @@ impl<'a, 'input> Walk<'a, 'input> {
                     .find(|a| a.name() == "href" && a.namespace() == Some(XLINK_NS))
             })
             .map(|a| a.value());
-        let data = ["d", "points"]
-            .iter()
-            .filter_map(|name| node.attribute(*name))
-            .chain(href.filter(|href| href.trim_start().starts_with("data:")))
-            .map(str::len)
-            .sum();
+        let data = node.attributes().map(|a| a.value().len()).sum();
         let mut size = Size { elements: 1, data };
         let candidates: Vec<_> = match (name.name(), href.and_then(fragment)) {
             ("use", Some(id)) => self.first.get(id).copied().into_iter().collect(),
-            ("feImage", Some(id)) => self.all.get(id).cloned().unwrap_or_default(),
+            ("feImage" | "linearGradient" | "radialGradient" | "pattern" | "filter", Some(id)) => {
+                self.all.get(id).cloned().unwrap_or_default()
+            }
             _ => Vec::new(),
         };
         let mut target: Option<Size> = None;
@@ -920,6 +930,36 @@ mod tests {
             reject(r##"<g id="a"><use href="#a"/></g>"##),
             Err(Rejected::Unreadable)
         );
+        // A gradient counts the one it refers to as well, with the whole chain
+        // behind it; many that share one stay far below the limit.
+        let stops = r#"<linearGradient id="g0"><stop/><stop offset="1"/></linearGradient>"#;
+        let gradients = |count: usize, target: fn(usize) -> usize| {
+            let mut body = stops.to_owned();
+            for i in 1..=count {
+                body += &format!(
+                    r##"<linearGradient id="g{i}" href="#g{}"/><path d="M0 0h1v1" fill="url(#g{i})"/>"##,
+                    target(i)
+                );
+            }
+            body
+        };
+        assert_eq!(reject(&gradients(200, |_| 0)), Ok(()));
+        assert_eq!(reject(&gradients(5, |i| i - 1)), Ok(()));
+        assert_eq!(reject(&gradients(200, |i| i - 1)), Err(Rejected::TooLarge));
+        // Attributes count with every reference to their element: a transform
+        // of 8 KB, a thousand times.
+        let transform = "scale(1)".repeat(1024);
+        let moved = |uses: usize| {
+            let path = format!(r#"<path id="t" transform="{transform}" d="M0 0h1v1"/>"#);
+            path + &r##"<use href="#t"/>"##.repeat(uses)
+        };
+        assert_eq!(reject(&moved(10)), Ok(()));
+        assert_eq!(reject(&moved(1000)), Err(Rejected::TooLarge));
+        let shared = gradients(1000, |_| 0).replace(
+            r#"id="g0""#,
+            &format!(r#"id="g0" gradientTransform="{transform}""#),
+        );
+        assert_eq!(reject(&shared), Err(Rejected::TooLarge));
         // More elements than allowed, even without `use`.
         let many = r#"<rect width="1" height="1"/>"#.repeat(MAX_ELEMENTS);
         assert_eq!(reject(&many), Err(Rejected::TooLarge));

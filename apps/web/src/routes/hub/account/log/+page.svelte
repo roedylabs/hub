@@ -1,6 +1,6 @@
 <!--
-  Settings › Log (canvas "Settings › Account", artboard "Log"): what happened
-  in the account in the last 90 days (`GET auth/log`, `#lib/own-log.svelte.ts`).
+  Account › Log: what happened in the account in the last 90 days
+  (`GET auth/log`, `#lib/own-log.svelte.ts`).
   Desktop: the entries on the left, one card per period (the last seven days,
   then each month); on the right the filters – search, categories as chips
   (several at once, All clears them, each with its count), period, device,
@@ -196,24 +196,28 @@
 {/snippet}
 
 {#snippet failed()}
-  <SettingsEmpty
-    icon="ti-cloud-off"
-    tone="var(--danger)"
-    title={m.log_load_failed()}
-    text={m.log_load_failed_text()}
-    alert
-    {isMobile}
-  >
-    {#snippet actions()}
-      <SettingsButton
-        label={log.retrying ? m.log_retrying() : m.log_retry()}
-        icon="ti-refresh"
-        busy={log.retrying}
-        {isMobile}
-        onclick={() => log.retry()}
-      />
-    {/snippet}
-  </SettingsEmpty>
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.log_load_failed()}
+      titleId="st-err-title"
+      text={m.log_load_failed_text()}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={log.retrying ? m.log_retrying() : m.log_retry()}
+          icon="ti-refresh"
+          busy={log.retrying}
+          {isMobile}
+          onclick={() => log.retry()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
 {#snippet filters()}
@@ -323,8 +327,15 @@
 {/snippet}
 
 {#snippet none()}
-  <SettingsCard id="lgnone" bare {isMobile}>
-    <SettingsEmpty icon="ti-search-off" title={m.log_none_title()} text={m.log_none_text()} {isMobile}>
+  <!-- In a card without a head as well. -->
+  <SettingsCard id="lgnone" labelledby="st-lgnone-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-search-off"
+      title={m.log_none_title()}
+      titleId="st-lgnone-title"
+      text={m.log_none_text()}
+      {isMobile}
+    >
       {#snippet actions()}
         <SettingsButton label={m.log_reset()} icon="ti-x" {isMobile} onclick={reset} />
       {/snippet}

@@ -312,6 +312,25 @@ async fn add_sign_in_and_remove() {
         actions.contains(&"auth.passkey_remove".to_owned()),
         "{actions:?}"
     );
+
+    // The own log has both, with the passkey's name and the browser.
+    let log = env
+        .as_user(&session, Method::GET, "/auth/log", None)
+        .await
+        .json();
+    let entries: Vec<&Value> = log["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["action"].as_str().unwrap().contains("passkey"))
+        .collect();
+    let actions: Vec<&Value> = entries.iter().map(|entry| &entry["action"]).collect();
+    assert_eq!(actions, ["auth.passkey_remove", "auth.passkey_add"]);
+    for entry in entries {
+        assert_eq!(entry["cat"], "sec");
+        assert_eq!(entry["details"], json!({ "name": "Firefox on Linux" }));
+        assert_eq!(entry["device"]["label"], "Firefox on Linux");
+    }
 }
 
 #[tokio::test]

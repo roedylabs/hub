@@ -21,13 +21,14 @@ const MAX_CONCURRENT: usize = 2;
 /// How long a request waits for a free slot, then [`Busy`].
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// All slots are taken; the API answers with 503 `busy`.
+/// All slots are taken, here or for the checks of uploaded images
+/// (`image_check`); the API answers with 503 `busy`.
 #[derive(Debug)]
 pub struct Busy;
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("too many concurrent password checks")
+        f.write_str("too many concurrent checks")
     }
 }
 

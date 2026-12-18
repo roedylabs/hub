@@ -381,6 +381,8 @@ pub const OWN_ACTIONS: &[&str] = &[
     "auth.sessions_revoke",
     "auth.totp_add",
     "auth.totp_remove",
+    "auth.passkey_add",
+    "auth.passkey_remove",
     "auth.token_create",
     "auth.token_revoke",
     "users.invite_accept",

@@ -994,7 +994,9 @@ Body: the manifest ([§ 8](#8-manifest)). Response `200`:
 If `public_url` differs from the app's `ROEDY_PUBLIC_URL` (the administrator
 changed the slug), the app logs an error and SHOULD refuse to start.
 Errors: `400 invalid_manifest` with `fields` ([§ 8](#8-manifest)),
-`400 unsupported_contract` with `supported`, `401 invalid_app_credentials`.
+`400 unsupported_contract` with `supported`, `401 invalid_app_credentials`,
+`503 busy` while too many icons wait for their check; the app SHOULD then try
+again after a few seconds.
 
 ### `GET /internal/v1/users`
 
@@ -1345,6 +1347,7 @@ instance key); the hub keeps only a hash and cannot show it again. It stores
 | `400 invalid_manifest` | Manifest breaks the rules; `fields` names them |
 | `400 unsupported_contract` | Contract version not supported; `supported` lists the versions |
 | `429 rate_limited` | Too many attempts; `retry_after` in seconds |
+| `503 busy` | Too many icons wait for their check; try again with the same code after a few seconds |
 
 ### Before and after pairing
 

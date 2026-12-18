@@ -30,7 +30,8 @@ pub enum ApiError {
     NotFound,
     /// 429 `rate_limited` with `Retry-After` and `retry_after` (seconds).
     RateLimited(Duration),
-    /// 503 `busy`: all slots for password hashing are taken.
+    /// 503 `busy`: all slots for password hashing or for the checks of
+    /// uploaded images are taken; trying again helps.
     Busy,
     /// 503 `maintenance` with `Retry-After`: maintenance mode is on, and
     /// the request does not come from an administrator (`crate::maintenance`).
