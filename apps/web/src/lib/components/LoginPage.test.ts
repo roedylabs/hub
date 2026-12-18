@@ -5,7 +5,7 @@ import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import type { LoginRoute } from '#lib/login.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { RESET0, prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { ui } from '@roedy/ui';
@@ -1016,6 +1016,9 @@ function atForgot(routes: Parameters<typeof mockApi>[0] = {}) {
   return { ...view, calls };
 }
 
+/** What the page sent, without the configuration it asks for on opening. */
+const posted = (view: { calls: Call[] }) => view.calls.filter((c) => c.method === 'POST').map((c) => c.body);
+
 /** Sends the link from `/login/forgot` up to "Check your inbox". */
 async function atSent(routes: Parameters<typeof mockApi>[0] = {}) {
   const view = atForgot({ 'POST auth/password/forgot': [{ status: 202 }], ...routes });
@@ -1088,7 +1091,7 @@ describe('page reset password', () => {
       expect(view.container.querySelector('#si-fg-err')).toBeNull();
       await fireEvent.submit(field.closest('form')!);
       expect(view.container.querySelector('#si-fg-err')).toHaveTextContent('Enter a valid email address.');
-      expect(view.calls).toHaveLength(0);
+      expect(posted(view)).toEqual([]);
     });
   });
 
@@ -1121,6 +1124,40 @@ describe('page reset password', () => {
     vi.advanceTimersByTime(360_000);
     await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).toBeNull());
     expect(view.getByRole('button', { name: 'Send link' })).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('says who can help without a system mail: "Send link" greyed out, the field stays editable', async () => {
+    const view = atForgot({ 'POST auth/password/forgot': [{ status: 202 }] });
+    session.config = { ...CONFIG, system_mail_configured: false };
+    expect(
+      await view.findByText('Password reset by email isn’t set up. Ask your administrator for a reset link.'),
+    ).toBeInTheDocument();
+    expect(view.queryByText(m.login_forgot_intro())).toBeNull();
+    const send = view.getByRole('button', { name: 'Send link' });
+    expect(send).toHaveAttribute('aria-disabled', 'true');
+    expect(send).toHaveClass('off');
+    const field = view.getByLabelText('Email address');
+    expect(field).not.toBeDisabled();
+    // Neither Enter nor the button sends or checks anything, an empty field included.
+    await fireEvent.submit(field.closest('form')!);
+    await type('Email address', 'max@example.net');
+    expect(field).toHaveValue('max@example.net');
+    await fireEvent.keyDown(field, { key: 'Enter' });
+    await fireEvent.click(send);
+    expect(view.container.querySelector('#si-fg-err')).toBeNull();
+    expect(posted(view)).toEqual([]);
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Reset password');
+    // "Back" still leads to the sign-in.
+    await fireEvent.click(view.getByRole('button', { name: 'Back' }));
+    expect(view.navigate).toHaveBeenLastCalledWith('login');
+  });
+
+  it('asks the hub on opening whether the system mail is set up, signed in too', async () => {
+    session.user = SESSION.user;
+    const view = atForgot({ 'GET public/config': [{ body: { ...CONFIG, system_mail_configured: false } }] });
+    expect(view.getByText(m.login_forgot_intro())).toBeInTheDocument();
+    expect(await view.findByText(m.login_forgot_no_mail())).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Send link' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('says "Something went wrong" under the field after an unexpected answer', async () => {
@@ -1211,7 +1248,7 @@ describe('page check your inbox', () => {
     expect(busy.querySelector('.spin')).not.toBeNull();
     answer();
     expect(await view.findByRole('button', { name: 'Resend in 0:30' })).toHaveAttribute('aria-busy', 'false');
-    expect(view.calls.map((c) => c.body)).toEqual([{ email: 'max@example.net' }, { email: 'max@example.net' }]);
+    expect(posted(view)).toEqual([{ email: 'max@example.net' }, { email: 'max@example.net' }]);
     const sent = view.getByRole('status');
     expect(sent).toHaveTextContent('Email sent again.');
     expect(sent).toHaveClass('ok');

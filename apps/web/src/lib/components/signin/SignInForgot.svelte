@@ -6,11 +6,13 @@
   or the request lock (429, per IP) with its time ("Send link" greyed out,
   the field stays editable; screen readers hear a still sentence). "Back"
   returns to the sign-in, or to the home page when the page was opened
-  signed in.
+  signed in. Without a system mail the hub cannot send a link: the intro says
+  who can help instead, and "Send link" is greyed out.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInForgot.svelte`).
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import { Icon } from '@roedy/ui';
@@ -26,6 +28,9 @@
     hidden = false,
   }: { flow: LoginFlow; values: LoginPageValues; targets: SignInTargets; hidden?: boolean } = $props();
 
+  // The configuration is from the start of the web app, which may be long ago: the system mail may have come or gone.
+  onMount(() => void session.refreshConfig());
+
   const err = $derived(flow.fgMsg);
   /** The sentence under the field: the lock, or "Something went wrong" (the field's own error has its own line). */
   const note = $derived(flow.fgLocked ? flow.fgLockText : flow.fgSrv ? m.login_server_error() : '');
@@ -37,7 +42,7 @@
 <SignInShell
   docTitle={m.login_doc_title({ screen: m.login_forgot_title(), app: session.appName })}
   title={m.login_forgot_title()}
-  intro={m.login_forgot_intro()}
+  intro={session.systemMail ? m.login_forgot_intro() : m.login_forgot_no_mail()}
   tile={{ icon: 'ti-key' }}
   {hidden}
   back={() => flow.fgBack(values.fgAuthed)}
@@ -45,7 +50,7 @@
     label: m.login_send(),
     busyLabel: m.login_sending(),
     busy: flow.fgLoading,
-    off: flow.fgLocked,
+    off: flow.fgLocked || !session.systemMail,
     icon: 'ti-send',
   }}
   onsubmit={() => void flow.submitForgot()}

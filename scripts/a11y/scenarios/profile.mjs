@@ -1,9 +1,10 @@
 import { HOME_APPS, ICONS } from '../apps-data.mjs';
 
 // Settings › Profile: every state of the artboard "Profile" – loaded, with a photo, a refused photo, the name being
-// edited, the email form with a wrong password, confirmation pending, without multi-factor, the question before
-// "Delete account", the only administrator, and loading failed.
-export default ({ mock, button, USER }) => {
+// edited, the email form with a wrong password, confirmation pending, without a system mail (the form, the new address
+// kept without a link, a link sent before), the kept address whose first link can go out, without multi-factor, the
+// question before "Delete account", the only administrator, and loading failed.
+export default ({ mock, button, USER, NO_MAIL }) => {
   const ME = {
     id: '0193a5e2-7c41-7b2e-9f3d-5a8c1e4b6d20',
     email: USER.email,
@@ -15,7 +16,11 @@ export default ({ mock, button, USER }) => {
     sole_admin: false,
     avatar: { photo: null, color: null },
     created_at: '2026-11-12T10:00:00Z',
+    system_mail_configured: true,
   };
+  /** The new address with its link sent, and kept without one (no system mail to send it with). */
+  const SENT = { email: 'new@example.com', expires_at: '2026-12-03T10:00:00Z' };
+  const KEPT = { email: 'new@example.com', expires_at: null };
   const APPS = {
     devices: [
       {
@@ -109,11 +114,34 @@ export default ({ mock, button, USER }) => {
         await page.getByText('The password is incorrect.').first().waitFor();
       },
     },
+    { id: 'profile email pending', path, opts: api({ ...ME, email_change: SENT }), prepare: loaded },
     {
-      id: 'profile email pending',
+      id: 'profile change email without a system mail',
       path,
-      opts: api({ ...ME, email_change: { email: 'new@example.com', expires_at: '2026-12-03T10:00:00Z' } }),
-      prepare: loaded,
+      opts: api({ ...ME, system_mail_configured: false }, NO_MAIL),
+      prepare: async (page) => {
+        await loaded(page);
+        await button(page, 'Change email address');
+        await page.getByText('System email isn’t set up', { exact: false }).first().waitFor();
+      },
+    },
+    {
+      id: 'profile email kept without a system mail',
+      path,
+      opts: api({ ...ME, email_change: KEPT, system_mail_configured: false }, NO_MAIL),
+      prepare: (page) => page.getByText('Not confirmed', { exact: true }).first().waitFor(),
+    },
+    {
+      id: 'profile email kept with a system mail',
+      path,
+      opts: api({ ...ME, email_change: KEPT }),
+      prepare: (page) => page.getByRole('button', { name: 'Send confirmation link' }).first().waitFor(),
+    },
+    {
+      id: 'profile email pending without a system mail',
+      path,
+      opts: api({ ...ME, email_change: SENT, system_mail_configured: false }, NO_MAIL),
+      prepare: (page) => page.getByText('no new link can be sent', { exact: false }).first().waitFor(),
     },
     { id: 'profile without multi-factor', path, opts: api({ ...ME, mfa_enabled: false }), prepare: loaded },
     {

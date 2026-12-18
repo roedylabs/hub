@@ -19,6 +19,8 @@ import { m } from '#lib/paraglide/messages.js';
  */
 export interface PublicConfig {
   setup_required: boolean;
+  /** The system mail is set up (Administration › Email): the hub can send emails. */
+  system_mail_configured?: boolean;
   /** Maintenance mode; `null` (or missing) while it is off. */
   maintenance?: MaintenanceInfo | null;
 }
@@ -74,6 +76,8 @@ export class Session {
   setupRequired = $derived(this.config?.setup_required ?? false);
   /** Maintenance mode is on: everyone but administrators sees the maintenance page. */
   maintenance = $derived(this.config?.maintenance ?? null);
+  /** The hub can send emails (Administration › Email); until known: yes, so that no page denies it by mistake. */
+  systemMail = $derived(this.config?.system_mail_configured ?? true);
   userName = $derived(this.user?.name ?? '');
   initials = $derived(initialsOf(this.userName));
   /** The avatar: a photo or the initials on a colour; changed on Account › Profile (`setAvatar`). */
@@ -83,6 +87,9 @@ export class Session {
   #loadSeq = 0;
   /** Counts requests and commits of the configuration: a response applies only if nothing newer started or landed. */
   #configSeq = 0;
+  /** Numbers the requests that report the system mail (`askSystemMail`) and keeps the latest one answered. */
+  #mailAsked = 0;
+  #mailAnswered = 0;
   #meSeq = 0;
   #ended: ((next: Me | null) => void) | null = null;
   /** `onEnd` is running: then this tab announces nothing; the others find out themselves or already know. */
@@ -99,6 +106,7 @@ export class Session {
     if (this.status === 'idle') this.status = 'loading';
     const options: ApiOptions = signal ? { signal } : {};
     const load = ++this.#loadSeq;
+    const asked = this.askSystemMail();
     try {
       const config = await api<PublicConfig>('GET', 'public/config', undefined, options);
       if (load !== this.#loadSeq) return;
@@ -106,7 +114,7 @@ export class Session {
       const info = config.setup_required ? null : await this.#fetch(options);
       if (load !== this.#loadSeq) return;
       // Both at once, otherwise the layout would redirect in between after half the state.
-      this.config = config;
+      this.#setConfig(config, asked);
       this.#configSeq++;
       if (seq === this.#meSeq) this.#settle(info);
       this.status = 'ready';
@@ -126,9 +134,10 @@ export class Session {
   async refreshConfig(): Promise<boolean> {
     const load = this.#loadSeq;
     const own = ++this.#configSeq;
+    const asked = this.askSystemMail();
     try {
       const config = await api<PublicConfig>('GET', 'public/config');
-      if (load === this.#loadSeq && own === this.#configSeq && this.status === 'ready') this.config = config;
+      if (load === this.#loadSeq && own === this.#configSeq && this.status === 'ready') this.#setConfig(config, asked);
       return true;
     } catch {
       return false;
@@ -150,6 +159,32 @@ export class Session {
     } catch {
       // The page shows without it.
     }
+  }
+
+  /** A request whose answer reports the system mail starts: its number, for `setSystemMail`. */
+  askSystemMail(): number {
+    return ++this.#mailAsked;
+  }
+
+  /**
+   * What another answer than the configuration's says about the system mail (`GET auth/me`, a link sent or not), for
+   * every page. `asked` is the number of its request: the answer to a later one stays, whichever arrives first.
+   */
+  setSystemMail(configured: boolean, asked = this.askSystemMail()): void {
+    if (!this.config || asked < this.#mailAnswered) return;
+    this.#mailAnswered = asked;
+    if (this.config.system_mail_configured !== configured)
+      this.config = { ...this.config, system_mail_configured: configured };
+  }
+
+  /** Applies the configuration of request `asked`; what a later request said about the system mail stays. */
+  #setConfig(config: PublicConfig, asked: number): void {
+    if (this.config && asked < this.#mailAnswered) {
+      this.config = { ...config, system_mail_configured: this.systemMail };
+      return;
+    }
+    this.#mailAnswered = asked;
+    this.config = config;
   }
 
   /** Reloads `session`, e.g. after sign-in. */

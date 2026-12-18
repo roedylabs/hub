@@ -7,6 +7,7 @@ import { ui } from '@roedy/ui';
 import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
 import { push } from '#lib/push.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
+import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
 import {
   renderSignedIn,
@@ -21,13 +22,20 @@ import Page from './+page.svelte';
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.mocked(goto).mockClear();
   resetSignedIn();
 });
 
-function show(sources: NotificationSource[] | null = sourcesOf(), api: ApiRoutes = {}, role: Role = 'user') {
+function show(
+  sources: NotificationSource[] | null = sourcesOf(),
+  api: ApiRoutes = {},
+  role: Role = 'user',
+  config: Partial<PublicConfig> = {},
+) {
   return renderSignedIn(Page, {
     role,
+    config,
     api: {
       'GET notifications/settings': [sources ? { body: { sources } } : { status: 500, body: {} }],
       'GET notifications': [{ body: { notifications: [], unread: 0 } }],
@@ -49,6 +57,8 @@ describe('Settings › Notifications', () => {
     expect(view.getByRole('status')).toHaveTextContent('You’re in the loop');
     expect(view.getByText('All 3 kinds of notice are on')).toBeInTheDocument();
     expect(view.getByText('3 at the bell')).toBeInTheDocument();
+    // Nothing to change: no room is kept for a button.
+    expect(view.getByRole('status').closest('section')?.querySelector('.acts')).toBeNull();
     expect(view.getByText('alex@example.com')).toBeInTheDocument();
     expect(view.getByRole('switch', { name: 'Notification bell' })).toHaveAttribute('aria-checked', 'true');
     expect(view.getByRole('radio', { name: 'Daily at 07:00' })).toHaveAttribute('aria-checked', 'true');
@@ -247,6 +257,28 @@ describe('Settings › Notifications', () => {
     expect(view.getByRole('status')).toHaveTextContent('You’re in the loop');
   });
 
+  it('pauses until the next morning in the time zone that applies, shortly before and after midnight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // The device's zone applies (the tests': Europe/Berlin), not the stored one, where it is another day.
+    for (const [time_zone, now, end] of [
+      ['Asia/Tokyo', '2026-10-26T22:59:00Z', '2026-10-27T07:00:00.000Z'],
+      ['America/New_York', '2026-10-26T23:01:00Z', '2026-10-28T07:00:00.000Z'],
+    ] as const) {
+      vi.setSystemTime(Date.parse(now));
+      const view = show();
+      prefs.set({ time_zone });
+      await loaded(view);
+      await fireEvent.click(view.getByRole('button', { name: 'Pause' }));
+      await fireEvent.click(view.getByRole('radio', { name: 'Until tomorrow, 08:00' }));
+      await fireEvent.click(view.getByRole('button', { name: 'Pause' }));
+      expect(prefs.values.pause_until).toBe(end);
+      expect(view.getByRole('status')).toHaveTextContent('Paused until tomorrow, 08:00');
+      expect(ui.toast?.text).toBe('Paused until tomorrow, 08:00');
+      view.unmount();
+      resetSignedIn();
+    }
+  });
+
   it('turns on quiet hours with their choices', async () => {
     const view = show();
     await loaded(view);
@@ -267,6 +299,43 @@ describe('Settings › Notifications', () => {
     expect(view.getByText('Sent just now. Not there? Check your spam folder.')).toBeInTheDocument();
     await fireEvent.click(view.getByRole('button', { name: 'Change address' }));
     expect(goto).toHaveBeenCalledWith('/hub/account/profile?change=email');
+  });
+
+  it('says that no emails go out without a system mail and locks the test email', async () => {
+    const view = show(sourcesOf(), {}, 'user', { system_mail_configured: false });
+    await loaded(view);
+    const text = 'System email isn’t set up: no emails go out right now, not even a test email.';
+    expect(view.getByText(text)).toBeInTheDocument();
+    expect(view.queryByText(/^Security notices always; everything else/)).toBeNull();
+    const test = view.getByRole('button', { name: 'Send test email' });
+    expect(test).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(test);
+    expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    // The address can still be changed, and how emails arrive be chosen.
+    expect(view.getByRole('button', { name: 'Change address' })).not.toHaveAttribute('aria-disabled');
+    expect(view.getByRole('radio', { name: 'Daily at 07:00' })).toBeInTheDocument();
+    // Set up meanwhile (the settings ask on every page).
+    session.setSystemMail(true);
+    await vi.waitFor(() => expect(view.queryByText(text)).toBeNull());
+    expect(view.getByRole('button', { name: 'Send test email' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('promises no emails with the bell off and no system mail, only push when a device gets it', async () => {
+    for (const [devices, text] of [
+      [[], 'System email isn’t set up, so no notices reach you right now'],
+      [[{ id: 'other' }], 'System email isn’t set up, so notices only arrive by push'],
+    ] as const) {
+      const sources = sourcesOf();
+      sources[1]!.topics[0]!.channels = ['app', 'push'];
+      const api = { 'GET push/subscriptions': [{ body: { subscriptions: devices } }] };
+      const view = show(sources, api, 'user', { system_mail_configured: false });
+      await loaded(view);
+      await fireEvent.click(view.getByRole('switch', { name: 'Notification bell' }));
+      await vi.waitFor(() => expect(view.getByText(text)).toBeInTheDocument());
+      expect(view.queryByText(/only arrive by email/)).toBeNull();
+      view.unmount();
+      resetSignedIn();
+    }
   });
 
   it('lists the newest notices at the bell with the unread count', async () => {
