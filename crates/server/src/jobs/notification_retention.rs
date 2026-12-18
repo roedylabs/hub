@@ -1,9 +1,10 @@
 //! Notification retention (daily): deletes notifications older than
 //! [`KEEP_DAYS`], removed ones after [`KEY_DAYS`] (their key no longer
-//! counts) and, per user, those beyond the newest [`MAX_PER_USER`] – the
-//! bell shows no more than that anyway (one with a key younger than
-//! [`KEY_DAYS`] is only marked removed). Open bells of the users affected
-//! get the new count.
+//! counts) and, per user, those beyond the newest [`MAX_PER_USER`] (one with
+//! a key younger than [`KEY_DAYS`] is only marked removed). The bell does not
+//! wait for it: it holds no more than that at any time
+//! (`notifications::send`). Open bells of the users affected get the new
+//! count.
 //!
 //! Taken over from Roedy Mail (`jobs/notification_cleanup.rs`).
 

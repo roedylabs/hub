@@ -3,9 +3,10 @@
 //!
 //! - `GET notifications?before=<id>&limit=<n>`: the newest visible ones,
 //!   texts in the user's language, with the sending app (`null`: the hub),
-//!   `unread` and `more`.
+//!   `unread`, `more` and the request's `session`.
 //! - `POST notifications/read`: `{"ids": […]}` marks those, `{"all": true}`
-//!   all as read; answers `unread`.
+//!   all as read; answers `unread`. With the `session` of the list they are
+//!   in, only as long as that is the request's ([`same_session`]).
 //! - `DELETE notifications/<id>`: removes one (`204`, `404` for one that is
 //!   not the user's or not shown).
 //! - `GET notifications/stream`: Server-Sent Events, `event: unread` with
@@ -142,16 +143,19 @@ async fn list(
             "limit must be 1 to {MAX_PER_USER}"
         )));
     }
-    let body = db::call(&state.db, move |conn| {
+    let session = user.session_id.clone();
+    let mut body = db::call(&state.db, move |conn| {
         page_json(conn, &user.id, page.before.as_deref(), limit)
     })
     .await?;
+    body["session"] = session.into();
     Ok(Json(body))
 }
 
-/// A page of the bell, newest first, as `GET notifications` answers it: at
-/// most `limit` notifications before `before` (from the newest without it),
-/// `unread` and `more`. Also the bell in the copy of the account's data.
+/// A page of the bell, newest first, as `GET notifications` answers it but
+/// for the `session`: at most `limit` notifications before `before` (from the
+/// newest without it), `unread` and `more`. Also the bell in the copy of the
+/// account's data.
 pub(crate) fn page_json(
     conn: &Connection,
     user_id: &str,
@@ -174,6 +178,17 @@ pub(crate) fn page_json(
     Ok(json!({ "notifications": items, "unread": unread, "more": more }))
 }
 
+/// Refuses a change made in another session (`made_in`, as the page sends it;
+/// `None`: it names none) than the one the request comes with by now –
+/// another tab signed in, or the account signed in again: nothing changes,
+/// 409 `session_mismatch`.
+fn same_session(made_in: Option<&str>, user: &AuthUser) -> Result<(), ApiError> {
+    if made_in.is_some_and(|session| session != user.session_id) {
+        return Err(ApiError::rejected(StatusCode::CONFLICT, "session_mismatch"));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReadBody {
@@ -181,6 +196,9 @@ struct ReadBody {
     ids: Option<Vec<String>>,
     #[serde(default)]
     all: bool,
+    /// The session of the list they are in ([`same_session`]).
+    #[serde(default)]
+    session: Option<String>,
 }
 
 async fn mark_read(
@@ -188,6 +206,7 @@ async fn mark_read(
     CurrentUser(user): CurrentUser,
     JsonBody(body): JsonBody<ReadBody>,
 ) -> Result<Json<Value>, ApiError> {
+    same_session(body.session.as_deref(), &user)?;
     let mut errors = FieldErrors::default();
     match (&body.ids, body.all) {
         (Some(_), true) => errors.code("all", "conflict"),
@@ -393,10 +412,7 @@ struct ChannelBody {
     topic: String,
     /// The channels; `null` goes back to the topic's defaults.
     channels: Option<Vec<String>>,
-    /// The session the change was made in (the web app sends it): if the
-    /// request comes with another session by now – another tab signed in, or
-    /// the account signed in again –, nothing changes: 409
-    /// `session_mismatch`.
+    /// The session the change was made in ([`same_session`]).
     #[serde(default)]
     session: Option<String>,
 }
@@ -408,9 +424,7 @@ async fn set_channel(
     CurrentUser(user): CurrentUser,
     JsonBody(body): JsonBody<ChannelBody>,
 ) -> Result<Json<Value>, ApiError> {
-    if body.session.as_ref().is_some_and(|s| *s != user.session_id) {
-        return Err(ApiError::rejected(StatusCode::CONFLICT, "session_mismatch"));
-    }
+    same_session(body.session.as_deref(), &user)?;
     let mut errors = FieldErrors::default();
     let channels = match &body.channels {
         None => None,

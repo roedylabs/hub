@@ -21,8 +21,10 @@
 //!   security notices have their own mails (`notices`), so their `email`
 //!   is not queued.
 //! - **Storage:** texts by language (`{"en": …, "de": …}`), picked when
-//!   reading in the user's language (`db::repo::notifications`, retention by
-//!   the job `notification_retention`).
+//!   reading in the user's language (`db::repo::notifications`). The bell
+//!   holds a user's newest [`MAX_PER_USER`](repo::MAX_PER_USER): for one
+//!   more, [`send`] takes the oldest off it, which stays stored for its key
+//!   and its deliveries until the job `notification_retention` deletes it.
 //! - **Live:** [`Notifier`] wakes the user's streams
 //!   (`GET /api/v1/notifications/stream`) after every change that was
 //!   committed – new, read or removed.
@@ -206,11 +208,12 @@ impl Sent {
 }
 
 /// Sends a notification on `channels` (the user's for its topic) in the
-/// caller's transaction: stores it – at the bell with `app` – and queues it
-/// for email and push (push only if the user has a subscribed browser). A
-/// key used before gives the earlier notification and queues nothing. Wakes
-/// the job `push_sender`, which reads after the commit; the caller wakes the
-/// user's streams after the commit ([`Sent::at_bell`]).
+/// caller's transaction: stores it – at the bell with `app`, where the oldest
+/// one makes room for it beyond the limit – and queues it for email and push
+/// (push only if the user has a subscribed browser). A key used before gives
+/// the earlier notification and queues nothing. Wakes the job `push_sender`,
+/// which reads after the commit; the caller wakes the user's streams after
+/// the commit ([`Sent::at_bell`]).
 pub fn send(conn: &Connection, n: &Notification<'_>, channels: &[Channel]) -> anyhow::Result<Sent> {
     // With the bell turned off nothing shows there, the security notices neither.
     let bell = channels.contains(&Channel::App) && settings::load(conn, n.user_id)?.settings.bell;
@@ -252,6 +255,9 @@ pub fn send(conn: &Connection, n: &Notification<'_>, channels: &[Channel]) -> an
         },
     )?;
     if let Inserted::New(id) = &stored {
+        if bell {
+            repo::trim_bell(conn, n.user_id, repo::MAX_PER_USER)?;
+        }
         if queue_email {
             notification_deliveries::insert(conn, id, n.user_id, Channel::Email)?;
         }

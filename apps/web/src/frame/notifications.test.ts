@@ -30,10 +30,14 @@ const sent = (id: string, age: number, read = false, more: object = {}) => ({
   ...more,
 });
 
+/** The session the hub answers in. */
+const SESSION = 'S1';
+
 const listOf = (entries: ReturnType<typeof sent>[], more = false) => ({
   notifications: entries,
   unread: entries.filter((n) => !n.read).length,
   more,
+  session: SESSION,
 });
 
 const LIST = listOf([sent('N3', 5), sent('N2', 180), sent('N1', 60 * 30, true)]);
@@ -107,6 +111,8 @@ describe('parseList', () => {
     expect(list?.items.map((n) => n.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
     expect(list?.items[3]).toMatchObject({ link: null, app: null, read: false, body: null });
     expect(list?.unread).toBe(2);
+    expect(list?.session).toBe(SESSION);
+    expect(parseList({ ...LIST, session: undefined })?.session).toBeNull();
     expect(parseList({})).toBeNull();
   });
 
@@ -121,7 +127,7 @@ describe('newest', () => {
   it('gives the newest rows of a list that has as many or all there are, else none', () => {
     const { items } = parseList(LIST)!;
     const ids = (more: boolean, limit: number, rows: number) =>
-      newest({ kind: 'ready', items, more, limit }, rows)?.map((n) => n.id);
+      newest({ kind: 'ready', items, more, limit, session: SESSION }, rows)?.map((n) => n.id);
     // The list may hold more, for one who shows more.
     expect(ids(true, 2, 2)).toEqual(['N3', 'N2']);
     expect(ids(false, 2, 2)).toEqual(['N3', 'N2']);
@@ -457,6 +463,55 @@ describe('the live count', () => {
   });
 });
 
+describe('a new one at a full bell, where the oldest leaves for it', () => {
+  /** The newest `rows` of a full bell. */
+  const newestOf = (rows: number, unread: (row: number) => boolean) =>
+    Array.from({ length: rows }, (_, i) => sent(`N${ALL - i}`, i + 1, !unread(i)));
+
+  it.each([
+    { bell: 'all of them unread', unread: ALL, list: newestOf(PAGE, () => true), asks: true },
+    { bell: 'the oldest unread, newer ones read', unread: 150, list: newestOf(PAGE, (row) => row > 20), asks: true },
+    // The number would have grown.
+    { bell: 'the older ones read', unread: 3, list: newestOf(PAGE, (row) => row < 3), asks: false },
+    { bell: 'none unread', unread: 0, list: newestOf(PAGE, () => false), asks: false },
+    // The other places are taken by notifications of an app that is hidden: the list is all there is to see.
+    { bell: 'three shown, the last unread', unread: 2, list: newestOf(3, (row) => row > 0), more: false, asks: true },
+    { bell: 'three shown, the last read', unread: 2, list: newestOf(3, (row) => row < 2), more: false, asks: false },
+  ])('is told though the number stays, if that may be: $bell', async ({ unread, list, more = true, asks }) => {
+    const fresh = sent('NEW', 0);
+    const calls = mockHub(ok({ ...listOf(list, more), unread }), ok({ ...listOf([fresh, ...list], more), unread }));
+    const store = new Notifications();
+    const arrived: string[] = [];
+    store.listen((change) => arrived.push(...(change.fresh ?? []).map((n) => n.id)));
+    connect(store);
+    await settle();
+    count(unread);
+    await settle();
+    expect(calls).toHaveLength(asks ? 2 : 1);
+    expect(arrived).toEqual(asks ? ['NEW'] : []);
+    expect(store.unread).toBe(unread);
+  });
+
+  it.each([
+    { ends: 'in an unread one', rows: ALL, last: true, asks: true },
+    { ends: 'in a read one', rows: ALL, last: false, asks: false },
+    // One more has a place, hidden with its app.
+    { ends: 'in an unread one, a row short of the full bell', rows: ALL - 1, last: true, asks: true },
+  ])('is told after the page with all of them was left, if their list ends $ends', async ({ rows, last, asks }) => {
+    const list = listOf(newestOf(rows, (row) => row === 0 || (last && row === rows - 1)));
+    const calls = mockHub(ok(list), ok(list));
+    const store = new Notifications();
+    connect(store);
+    connect(store, { rows: ALL })();
+    await store.refresh();
+    expect(store.view).toMatchObject({ more: false, items: { length: rows } });
+    const before = calls.length;
+    count(list.unread);
+    await settle();
+    expect(calls).toHaveLength(before + (asks ? 1 : 0));
+  });
+});
+
 describe('a fetch that fails', () => {
   it('says why: the hub’s error, or no answer; and tries again', async () => {
     const error = { error: 'unavailable', message: 'down' };
@@ -707,6 +762,55 @@ describe('a "Mark all as read" that fails', () => {
       expect(store.unread).toBe(5);
     },
   );
+});
+
+describe('the session of the list', () => {
+  /** What was sent with the requests. */
+  const sentBodies = () => {
+    const { calls } = vi.mocked(fetch).mock;
+    return calls.flatMap(([, init]): unknown[] => (typeof init?.body === 'string' ? [JSON.parse(init.body)] : []));
+  };
+
+  it.each([
+    { hub: 'names it', session: SESSION, named: { session: SESSION } },
+    { hub: 'does not say', session: undefined, named: {} },
+  ])('goes along with what is read in it, if the hub $hub', async ({ session, named }) => {
+    mockHub(ok({ ...LIST, session }), ok({ unread: 1 }), ok({ unread: 0 }));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    store.markRead('N3');
+    await settle();
+    await store.markAll();
+    expect(sentBodies()).toEqual([
+      { ids: ['N3'], ...named },
+      { all: true, ...named },
+    ]);
+  });
+
+  it.each([
+    { what: 'one', read: (store: InstanceType<typeof Notifications>) => store.markRead('N3') },
+    { what: 'all', read: (store: InstanceType<typeof Notifications>) => void store.markAll() },
+  ])('keeps $what read from another account signed in since, and shows that one’s', async ({ read }) => {
+    const theirs = pending();
+    const mismatch = new Response(JSON.stringify({ error: 'session_mismatch' }), { status: 409 });
+    const calls = mockHub(ok(LIST), mismatch, theirs.response, ok({ unread: 0 }));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    read(store);
+    await settle();
+    // Taken back, and asked anew.
+    expect(shown(store)).toBe('N3* N2* N1');
+    expect(store.unread).toBe(2);
+    expect(calls.slice(1)).toEqual([`POST ${READ_URL}`, `GET /api/v1/notifications?limit=${PAGE}`]);
+    theirs.answer(ok({ ...listOf([sent('M1', 1)]), session: 'S2' }));
+    await settle();
+    expect(shown(store)).toBe('M1*');
+    await store.markAll();
+    expect(sentBodies().at(-1)).toEqual({ all: true, session: 'S2' });
+    expect(shown(store)).toBe('M1');
+  });
 });
 
 describe('reset', () => {

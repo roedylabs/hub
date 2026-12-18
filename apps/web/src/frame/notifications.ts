@@ -10,12 +10,12 @@
  * count (`live.ts`), the last one to leave ends that. The list holds the
  * newest ones, as many as the one who shows the most needs. It is fetched
  * again when a count comes while someone shows it or one that has grown
- * (something new to announce), when the tab is visible again or the
- * connection is back with data older than 30 s, and on `refresh`; otherwise a
- * count only marks it stale (`freshen`). A fetch that fails keeps the list
- * there is, and that mark with it. It belongs to the account: the hub's web
- * app forgets it when that changes (`reset`); an app's page is loaded anew
- * after a sign-in.
+ * (something new to announce; at a full bell it need not grow for that), when
+ * the tab is visible again or the connection is back with data older than
+ * 30 s, and on `refresh`; otherwise a count only marks it stale (`freshen`).
+ * A fetch that fails keeps the list there is, and that mark with it. It
+ * belongs to the account: the hub's web app forgets it when that changes
+ * (`reset`); an app's page is loaded anew after a sign-in.
  *
  * Reading and removing show at once and are taken back when the hub refuses
  * them. A count or a list from the hub that came meanwhile holds: which of
@@ -23,6 +23,10 @@
  * asked again – also where a count came during the fetch of a list. Only a
  * row whose removal is under way stays out of every list and its number until
  * the hub has answered; it keeps its place for the case that it comes back.
+ *
+ * What is read names the session of its list. With another one signed in by
+ * now, in another tab for instance, the hub refuses it, so that nothing of
+ * that account turns read, and the list is fetched anew.
  */
 import { subscribe } from './live.ts';
 import { fill, type BellMessages, type Locale } from './messages.ts';
@@ -31,10 +35,7 @@ export const LIST_URL = '/api/v1/notifications';
 export const READ_URL = '/api/v1/notifications/read';
 /** The bell shows this many of the newest ones; no list is fetched for fewer. */
 export const PAGE = 30;
-/**
- * The most the hub lists at once, which is also the most it keeps per user: all of them. It deletes older ones only
- * once a day, though; until then there are `more`.
- */
+/** The most the hub lists at once, which is also the most the bell holds: all of them. The oldest leaves for a new one. */
 export const ALL = 200;
 /** Data older than this is fetched again when someone looks at it. */
 export const STALE_MS = 30_000;
@@ -64,6 +65,8 @@ export interface NotificationList {
   unread: number;
   /** There are older ones. */
   more: boolean;
+  /** The ID of the session the hub answered in; `null` if it does not say. */
+  session: string | null;
 }
 
 /** Why a list could not be fetched: the hub's error, or no answer at all (`status` `null`). */
@@ -77,8 +80,8 @@ export type NotificationsView =
   | { kind: 'loading' }
   | LoadFailure
   | { kind: 'signed-out' }
-  /** The newest ones, `limit` of them asked for; without `more` these are all. */
-  | { kind: 'ready'; items: NotificationItem[]; more: boolean; limit: number };
+  /** The newest ones, `limit` of them asked for; without `more` these are all. `session`: as in `NotificationList`. */
+  | { kind: 'ready'; items: NotificationItem[]; more: boolean; limit: number; session: string | null };
 
 /** What changed; without any of them a fetch has failed and the list stays. */
 export interface NotificationsChange {
@@ -117,7 +120,7 @@ function parseApp(value: unknown): NotificationApp | null {
 
 /** The list of a `GET /api/v1/notifications` body; entries without the needed fields are left out. */
 export function parseList(body: unknown): NotificationList | null {
-  const b = body as { notifications?: unknown; unread?: unknown; more?: unknown } | null;
+  const b = body as { notifications?: unknown; unread?: unknown; more?: unknown; session?: unknown } | null;
   if (!Array.isArray(b?.notifications)) return null;
   const items = b.notifications.flatMap((entry: Record<string, unknown> | null): NotificationItem[] => {
     const createdAt = typeof entry?.created_at === 'string' ? Date.parse(entry.created_at) : NaN;
@@ -136,7 +139,7 @@ export function parseList(body: unknown): NotificationList | null {
     ];
   });
   const unread = typeof b.unread === 'number' && b.unread >= 0 ? b.unread : items.filter((n) => !n.read).length;
-  return { items, unread, more: b.more === true };
+  return { items, unread, more: b.more === true, session: typeof b.session === 'string' ? b.session : null };
 }
 
 /** "Just now", "5 min", "3 h" (today), "Yesterday", a weekday within a week, else the date. */
@@ -191,6 +194,12 @@ async function request(url: string, init: RequestInit = {}): Promise<Response> {
   if (init.method && init.method !== 'GET') headers['X-Requested-With'] = 'fetch';
   if (init.body) headers['Content-Type'] = 'application/json';
   return fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init, headers });
+}
+
+/** Marks `what` as read, as long as the `session` of its list is the one signed in: else the hub refuses it (409). */
+function postRead(what: { ids: string[] } | { all: true }, session: string | null, init: RequestInit = {}) {
+  const body = JSON.stringify(session === null ? what : { ...what, session });
+  return request(READ_URL, { method: 'POST', body, ...init });
 }
 
 /** The number of unread ones in the answer to reading them, else `null`. */
@@ -365,7 +374,8 @@ export class Notifications {
       // Everyone has left meanwhile: nobody hears of the counts after it. A failed refresh changes nothing about it.
       if (loaded.kind !== 'failed') this.#stale = overtaken || this.#needs.size === 0;
       if (loaded.kind === 'ready') {
-        this.#list = { kind: 'ready', items: loaded.items, more: loaded.more, limit };
+        const { items, more, session } = loaded;
+        this.#list = { kind: 'ready', items, more, limit, session };
         this.#lists += 1;
         change.list = true;
         change.count = this.#takeNumber(loaded, overtaken);
@@ -402,8 +412,9 @@ export class Notifications {
 
   /** Marks one as read. The request outlives a navigation that follows (`keepalive`). */
   markRead(id: string): void {
+    const { view } = this;
     const item = this.#find(id);
-    if (!item || item.read) return;
+    if (view.kind !== 'ready' || !item || item.read) return;
     item.read = true;
     this.#emit({ count: this.#setUnread(Math.max(0, this.#unread - 1)) });
     const [counted, generation] = [this.#counted, this.#generation];
@@ -421,7 +432,7 @@ export class Notifications {
       }
       void this.refresh();
     };
-    void request(READ_URL, { method: 'POST', body: JSON.stringify({ ids: [id] }), keepalive: true })
+    void postRead({ ids: [id] }, view.session, { keepalive: true })
       .then(async (response) => {
         if (generation !== this.#generation) return;
         if (!response.ok) return failed();
@@ -458,7 +469,7 @@ export class Notifications {
       void this.refresh();
     };
     try {
-      const response = await request(READ_URL, { method: 'POST', body: JSON.stringify({ all: true }) });
+      const response = await postRead({ all: true }, view.session);
       const unread = response.ok ? await unreadOf(response) : null;
       if (unread === null) return failed();
       if (generation !== this.#generation) return;
@@ -595,10 +606,22 @@ export class Notifications {
     if (document.visibilityState === 'visible' && Date.now() - this.#loadedAt > STALE_MS) void this.refresh();
   };
 
+  /**
+   * Whether the oldest one there is to see may be unread: the last of the list or, where older ones follow, one of
+   * those. Whether the bell is full the list does not tell: one that is hidden with its app has a place there too.
+   */
+  #oldestUnread(): boolean {
+    const { view } = this;
+    if (view.kind !== 'ready') return false;
+    if (view.more) return this.#unread > view.items.filter((n) => !n.read).length;
+    return view.items.at(-1)?.read === false;
+  }
+
   /** A new count from the stream: the list changed somewhere. */
   readonly #onCount = (unread: number) => {
     this.#counted += 1;
-    const grew = unread > this.#unread;
+    // The same number can be a new one too: at a full bell the oldest leaves for it, and may have counted as well.
+    const grew = unread > this.#unread || (unread === this.#unread && this.#oldestUnread());
     this.#emit({ count: this.#setUnread(unread) });
     this.#stale = true;
     // Shown, or with something new to announce: fetch now.
