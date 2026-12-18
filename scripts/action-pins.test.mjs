@@ -7,20 +7,20 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 const root = join(import.meta.dirname, '..');
 
-/** Tracked and new (not ignored) files of the repository. */
+/** Tracked and new (not ignored) files of the repository, without deleted ones that are not staged yet. */
 function repoFiles() {
   return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd: root,
     encoding: 'utf8',
   })
     .split('\0')
-    .filter(Boolean);
+    .filter((path) => path && existsSync(join(root, path)));
 }
 
 /** Workflows and composite actions (action.yml anywhere). */
