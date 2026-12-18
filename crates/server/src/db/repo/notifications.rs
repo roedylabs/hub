@@ -3,11 +3,13 @@
 //!
 //! An app's notification is shown while the user has access to the app and
 //! the app is paired and switched on; otherwise it is hidden, not deleted,
-//! and comes back with the access. A notification the user removes is only
-//! marked ([`delete`]) and kept [`KEY_DAYS`], so that its sender's key still
-//! finds it; the job `notification_retention` deletes it then, and every
-//! notification after [`KEEP_DAYS`] or beyond the newest [`MAX_PER_USER`]
-//! ([`retain`]).
+//! and comes back with the access. The bell holds a user's newest
+//! [`MAX_PER_USER`]: an older one leaves it as soon as a newer one comes
+//! ([`trim_bell`]) and is from then on like one that was only delivered. A
+//! notification the user removes is only marked ([`delete`]) and kept
+//! [`KEY_DAYS`], so that its sender's key still finds it; the job
+//! `notification_retention` deletes it then, and every notification after
+//! [`KEEP_DAYS`] or beyond the newest [`MAX_PER_USER`] ([`retain`]).
 //!
 //! Taken over from Roedy Mail (`db/repo/notifications.rs`) with texts by
 //! language instead of an event and its details, the sending app and the
@@ -20,7 +22,8 @@ use rusqlite::{Connection, OptionalExtension as _};
 
 /// Notifications are kept this many days.
 pub const KEEP_DAYS: u32 = 90;
-/// At most this many per user; older ones go first.
+/// At most this many per user; older ones go first: off the bell at once
+/// ([`trim_bell`]), deleted once a day ([`retain`]).
 pub const MAX_PER_USER: usize = 200;
 /// A removed notification is kept this many days for its key.
 pub const KEY_DAYS: u32 = 7;
@@ -94,6 +97,24 @@ pub fn insert(conn: &Connection, new: New<'_>) -> rusqlite::Result<Inserted> {
     by_key(conn, new.user_id, new.app_id, new.key)?
         .map(Inserted::Existing)
         .ok_or(rusqlite::Error::QueryReturnedNoRows)
+}
+
+/// Takes the user's notifications beyond the newest `max` off the bell;
+/// returns how many. Newest by insertion, as in [`list`]. Those hidden with
+/// their app count, since they come back with it; those the user removed and
+/// those that were only delivered do not. What leaves the bell is neither
+/// deleted nor marked removed: its key still answers, and an email or push
+/// that waits for its time still goes out.
+pub fn trim_bell(conn: &Connection, user_id: &str, max: usize) -> rusqlite::Result<usize> {
+    let max = i64::try_from(max).unwrap_or(i64::MAX);
+    conn.execute(
+        "UPDATE notifications SET bell = 0 \
+         WHERE user_id = ?1 AND bell = 1 AND deleted_at IS NULL AND id NOT IN ( \
+           SELECT id FROM notifications \
+           WHERE user_id = ?1 AND bell = 1 AND deleted_at IS NULL \
+           ORDER BY rowid DESC LIMIT ?2)",
+        (user_id, max),
+    )
 }
 
 /// The notification the sender's key gave the user before, also a removed
@@ -527,6 +548,81 @@ pub(crate) mod tests {
         assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N2", "N1"]);
         assert_eq!(mark_read(&conn, &alex, None).unwrap(), 1);
         assert_eq!(unread(&conn, &alex).unwrap(), 0);
+    }
+
+    #[test]
+    fn the_bell_holds_the_newest() {
+        let (conn, app) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        let kim = add(&conn, "kim", Role::User);
+        // Neither the IDs nor the times follow the order they came in.
+        for (id, app) in [
+            ("N5", None),
+            ("N4", None),
+            ("N3", None),
+            ("N2", Some(&*app)),
+            ("N1", None),
+        ] {
+            insert(&conn, new(id, &alex, app, None)).unwrap();
+        }
+        conn.execute(
+            "UPDATE notifications SET created_at = '2999-01-01T00:00:00.000Z' WHERE id = 'N5'",
+            [],
+        )
+        .unwrap();
+        for id in ["K2", "K1"] {
+            insert(&conn, new(id, &kim, None, None)).unwrap();
+        }
+        // Neither a removed one nor one that is only delivered has a place at
+        // the bell.
+        assert!(delete(&conn, &alex, "N3").unwrap());
+        let delivered = New {
+            bell: false,
+            ..new("N0", &alex, None, None)
+        };
+        insert(&conn, delivered).unwrap();
+        assert_eq!(trim_bell(&conn, &alex, 4).unwrap(), 0);
+        // One hidden with its app has: it comes back.
+        app_access::set(&conn, &alex, &app, None).unwrap();
+        assert_eq!(trim_bell(&conn, &alex, 2).unwrap(), 2);
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N1"]);
+        app_access::set(&conn, &alex, &app, Some("user")).unwrap();
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N1", "N2"]);
+        assert_eq!(unread(&conn, &alex).unwrap(), 2);
+        // Another user's stay.
+        assert_eq!(ids(&list(&conn, &kim, None, 50).unwrap()), ["K1", "K2"]);
+    }
+
+    #[test]
+    fn what_leaves_the_bell_stays_stored() {
+        let (conn, _) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        insert(&conn, new("N1", &alex, None, Some("k1"))).unwrap();
+        insert(&conn, new("N2", &alex, None, None)).unwrap();
+        assert_eq!(trim_bell(&conn, &alex, 1).unwrap(), 1);
+        assert_eq!(ids(&list(&conn, &alex, None, 50).unwrap()), ["N2"]);
+        // Its key still answers, and it is not marked removed: its deliveries
+        // go out.
+        assert_eq!(
+            insert(&conn, new("N3", &alex, None, Some("k1"))).unwrap(),
+            Inserted::Existing("N1".into())
+        );
+        let removed: bool = conn
+            .query_row(
+                "SELECT deleted_at IS NOT NULL FROM notifications WHERE id = 'N1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!removed);
+        // At the bell it is gone for good: neither read nor removed there, nor
+        // back once there is room.
+        let id = ["N1".to_owned()];
+        assert_eq!(mark_read(&conn, &alex, Some(&id)).unwrap(), 0);
+        assert!(!delete(&conn, &alex, "N1").unwrap());
+        assert!(delete(&conn, &alex, "N2").unwrap());
+        assert!(list(&conn, &alex, None, 50).unwrap().is_empty());
+        assert_eq!(trim_bell(&conn, &alex, 1).unwrap(), 0);
     }
 
     #[test]

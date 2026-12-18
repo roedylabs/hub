@@ -2,9 +2,9 @@
 //! service and a mail server in the test: the push API (VAPID key,
 //! subscriptions per session, the test message, the end with the session),
 //! a notification of an app on every channel, the bell switched off, quiet
-//! hours and the digest, security at once, retries and unsubscribed
-//! browsers. The "browser" decrypts every message like a real one
-//! (RFC 8291).
+//! hours and the digest – also for what has left the full bell –, security at
+//! once, retries and unsubscribed browsers. The "browser" decrypts every
+//! message like a real one (RFC 8291).
 //!
 //! Taken over in part from Roedy Mail (`crates/server/tests/push.rs`).
 
@@ -35,9 +35,9 @@ use ring::{
 use roedy_hub_server::{
     api::push::test_text,
     app::internal_router,
-    db::repo::{push_subscriptions, users::Role},
+    db::repo::{notifications::MAX_PER_USER, push_subscriptions, users::Role},
     jobs::{notification_mailer, push_sender},
-    notifications::{self, HubTopic},
+    notifications::{self, Channel, HubTopic, Notification},
     push::ece,
     settings::Language,
     signing,
@@ -593,6 +593,61 @@ async fn quiet_hours_and_the_digest_wait() {
     let text = MailState::text(&digests[0]);
     assert!(text.contains("2 new notifications"), "{text}");
     assert!(text.contains("* Hello (Example, 11 hours ago)"), "{text}");
+    assert_eq!(hub.env.count("notification_deliveries").await, 0);
+}
+
+/// A newer one at the full bell takes nothing out of the digest; the user,
+/// who removes one, does.
+#[tokio::test]
+async fn what_leaves_the_full_bell_stays_in_the_digest() {
+    let hub = hub().await;
+    hub.settings(json!({ "email_digest": "daily" })).await;
+    hub.channels(json!("mail"), "greetings", json!(["app", "email"]))
+        .await;
+    let oldest = hub.greet().await.json();
+    assert_eq!(oldest["channels"], json!(["app", "email"]));
+    let removed = hub
+        .internal(
+            &format!("/users/{}/notifications", hub.alex_id),
+            Some(&hub.secret),
+            json!({ "topic": "greetings", "title": { "en": "Bye", "de": "Tschüss" } }),
+        )
+        .await
+        .json();
+    let path = |sent: &Value| format!("/notifications/{}", sent["id"].as_str().unwrap());
+    let reply = hub.alex(Method::DELETE, &path(&removed), None).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    // As many newer ones as the bell holds, which go nowhere else.
+    let alex = hub.alex_id.clone();
+    hub.env
+        .sql(move |c| {
+            let tx = c.unchecked_transaction()?;
+            let title = notifications::texts(|_| "New sign-in".to_owned());
+            for _ in 0..MAX_PER_USER {
+                let new = Notification {
+                    user_id: &alex,
+                    app_id: None,
+                    topic: HubTopic::Security.id(),
+                    title: &title,
+                    body: None,
+                    link: None,
+                    key: None,
+                };
+                notifications::send(&tx, &new, &[Channel::App]).unwrap();
+            }
+            tx.commit()
+        })
+        .await;
+    let reply = hub.alex(Method::DELETE, &path(&oldest), None).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "no longer at the bell");
+
+    hub.sent_at(EVENING).await;
+    hub.mail_at(MORNING).await;
+    let digests = hub.mails("Your Roedy Hub digest");
+    assert_eq!(digests.len(), 1);
+    let text = MailState::text(&digests[0]);
+    assert!(text.contains("* Hello (Example"), "{text}");
+    assert!(!text.contains("Bye"), "{text}");
     assert_eq!(hub.env.count("notification_deliveries").await, 0);
 }
 

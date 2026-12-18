@@ -28,10 +28,14 @@ export const sent = (id: string, hours: number, more: Partial<Sent> = {}): Sent 
   ...more,
 });
 
+/** The session the list comes from; what is read in it names it. */
+export const INBOX_SESSION = 'S1';
+
 export const inboxBody = (notifications: Sent[], unread = notifications.filter((n) => !n.read).length) => ({
   notifications,
   unread,
   more: false,
+  session: INBOX_SESSION,
 });
 
 /** The request of the page: everything the hub keeps. */

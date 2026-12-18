@@ -917,7 +917,8 @@ them answer `401 {"error": "unauthorized"}` when signed out.
       "read": false }
   ],
   "unread": 3,
-  "more": false
+  "more": false,
+  "session": "01JDX3…"
 }
 ```
 
@@ -930,11 +931,15 @@ an invitation, or an invitation expired). `body` and `link`
 may be `null`. Notifications of an app the user no longer has access to,
 or that is switched off ([§ 3.7](#37-switched-off)), are hidden, not
 deleted: they come back with the access. `unread` counts every shown
-unread notification; `more` says whether older ones follow.
+unread notification; `more` says whether older ones follow; `session` is the
+session they were listed in (`session.id` of `GET /api/v1/session`).
 
 **`POST /api/v1/notifications/read`** – `{"ids": ["01JDX9…"]}` marks these
 (at most 200; unknown ones and those of others are skipped), `{"all": true}`
 all as read; answers `{"unread": n}`. Both at once or neither: `422 invalid`.
+With `"session"` (optional), that of the list the user saw, only in that
+session: once another one has taken its place – a sign-in in another tab,
+say – nothing is marked, and the answer is `409 {"error": "session_mismatch"}`.
 
 **`DELETE /api/v1/notifications/<id>`** – removes one; `204`, or
 `404 {"error": "not_found"}` for one that is not the user's or not shown.
@@ -946,7 +951,8 @@ every 30 s keeps it open. It ends with the session (sign-out, revocation,
 locking) and in maintenance mode, like the gateway's streams
 ([§ 3.5](#35-streaming-and-websocket)).
 
-The hub keeps notifications 90 days and at most the newest 200 per user.
+The hub keeps notifications 90 days and at most the newest 200 per user; an
+older one leaves the bell as soon as a newer one comes.
 Users choose per topic under Account › Notifications whether it reaches the
 bell, comes by email and by push ([§ 7.1](#71-notifications-for-a-user));
 the hub's `security` topic is always on at the bell and by email.

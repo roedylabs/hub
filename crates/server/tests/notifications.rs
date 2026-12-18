@@ -1,9 +1,10 @@
 //! Notifications: the internal endpoint for the apps
 //! (secret, access, topics, texts, link, key, limits, switched off), the
-//! browser API (list in the user's language, read, remove, hidden without
-//! access), the stream (first count, a new notification, the end with the
-//! session), the channels per topic (the hub's security topic stays on) and
-//! the retention job.
+//! browser API (list in the user's language, read – only in the list's
+//! session –, remove, hidden without access), the limit of the bell, the
+//! stream (first count, a new notification, the end with the session), the
+//! channels per topic (the hub's security topic stays on) and the retention
+//! job.
 
 mod common;
 
@@ -21,8 +22,9 @@ use roedy_hub_server::{
     api,
     app::{internal_router, router},
     auth::session,
-    db::repo::users::Role,
+    db::repo::{notifications::MAX_PER_USER, users::Role},
     jobs::notification_retention,
+    notifications::{self, Channel, Notification},
     signing,
 };
 use serde_json::{Value, json};
@@ -164,6 +166,47 @@ impl Hub {
 
     async fn max(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
         self.env.as_user(&self.max, method, path, body).await
+    }
+
+    /// `count` notifications of the hub at max's bell, "No. 1" the oldest:
+    /// more than the internal endpoint takes in a minute.
+    async fn fill(&self, count: usize) {
+        let max = self.max_id.clone();
+        self.env
+            .sql(move |c| {
+                let tx = c.unchecked_transaction()?;
+                for i in 1..=count {
+                    let title = notifications::texts(|_| format!("No. {i}"));
+                    let new = Notification {
+                        user_id: &max,
+                        app_id: None,
+                        topic: "security",
+                        title: &title,
+                        body: None,
+                        link: None,
+                        key: None,
+                    };
+                    let sent = notifications::send(&tx, &new, &[Channel::App]).unwrap();
+                    assert!(sent.at_bell());
+                }
+                tx.commit()
+            })
+            .await;
+    }
+
+    /// The body of max's stream.
+    async fn stream(&self) -> Body {
+        let request = Request::get("/api/v1/notifications/stream")
+            .header(header::COOKIE, format!("{}={}", session::COOKIE, self.max))
+            .header(api::CSRF_HEADER, "fetch")
+            .body(Body::empty())
+            .unwrap();
+        let app: Router = router(self.env.state.clone())
+            .layer(MockConnectInfo(SocketAddr::from((common::CLIENT, 4711))));
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        response.into_body()
     }
 }
 
@@ -443,6 +486,55 @@ async fn read_ids_limit_and_user_isolation() {
     assert_eq!(unread, 1);
 }
 
+/// The list names its session; what is read in it counts only there.
+#[tokio::test]
+async fn reading_belongs_to_the_session_of_the_list() {
+    let hub = hub().await;
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let reply = hub.send(&hub.max_id, greeting(None)).await;
+        ids.push(reply.json()["id"].as_str().unwrap().to_owned());
+    }
+    let list = hub.max(Method::GET, "/notifications", None).await.json();
+    let own = list["session"].as_str().unwrap().to_owned();
+    let session = hub.max(Method::GET, "/session", None).await.json();
+    assert_eq!(own, session["session"]["id"]);
+    let path = "/notifications/read";
+
+    // Made in another session (another tab signed in since): nothing changes.
+    let anna = hub
+        .env
+        .as_user(&hub.anna, Method::GET, "/notifications", None)
+        .await
+        .json()["session"]
+        .clone();
+    assert_ne!(own, anna);
+    for body in [
+        json!({ "all": true, "session": anna }),
+        json!({ "ids": [ids[0]], "session": anna }),
+    ] {
+        let reply = hub.max(Method::POST, path, Some(body)).await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+        assert_eq!(reply.error(), "session_mismatch");
+    }
+    let list = hub.max(Method::GET, "/notifications", None).await;
+    assert_eq!(list.json()["unread"], 2);
+
+    // In the list's own session, and without naming one.
+    let one = json!({ "ids": [ids[0]], "session": own });
+    let one = hub.max(Method::POST, path, Some(one)).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.body);
+    assert_eq!(one.json(), json!({ "unread": 1 }));
+    let all = json!({ "all": true, "session": own });
+    let all = hub.max(Method::POST, path, Some(all)).await;
+    assert_eq!(all.json(), json!({ "unread": 0 }));
+    hub.send(&hub.max_id, greeting(None)).await;
+    let any = hub
+        .max(Method::POST, path, Some(json!({ "all": true })))
+        .await;
+    assert_eq!(any.json(), json!({ "unread": 0 }));
+}
+
 #[tokio::test]
 async fn channels_per_topic() {
     let hub = hub().await;
@@ -578,17 +670,7 @@ async fn next_event(body: &mut Body) -> Option<String> {
 async fn the_stream_tells_every_change_and_ends_with_the_session() {
     let hub = hub().await;
     hub.send(&hub.max_id, greeting(None)).await;
-    let request = Request::get("/api/v1/notifications/stream")
-        .header(header::COOKIE, format!("{}={}", session::COOKIE, hub.max))
-        .header(api::CSRF_HEADER, "fetch")
-        .body(Body::empty())
-        .unwrap();
-    let app: Router = router(hub.env.state.clone())
-        .layer(MockConnectInfo(SocketAddr::from((common::CLIENT, 4711))));
-    let response = app.oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["content-type"], "text/event-stream");
-    let mut body = response.into_body();
+    let mut body = hub.stream().await;
     assert_eq!(next_event(&mut body).await.unwrap(), r#"{"unread":1}"#);
 
     // Changing app visibility updates an already open bell without a reconnect.
@@ -630,6 +712,35 @@ async fn the_stream_tells_every_change_and_ends_with_the_session() {
         .request(Method::GET, "/notifications/stream", None, &[])
         .await;
     assert_eq!(signed_out.status, StatusCode::UNAUTHORIZED);
+}
+
+/// At any time, not only once the retention job has run.
+#[tokio::test]
+async fn the_bell_holds_the_newest_200() {
+    let hub = hub().await;
+    hub.fill(MAX_PER_USER + 1).await;
+    let all = format!("/notifications?limit={MAX_PER_USER}");
+    let list = hub.max(Method::GET, &all, None).await.json();
+    let shown = list["notifications"].as_array().unwrap();
+    assert_eq!(shown.len(), 200);
+    assert_eq!(shown[0]["title"], "No. 201");
+    assert_eq!(shown[199]["title"], "No. 2");
+    assert_eq!(list["more"], false);
+    assert_eq!(list["unread"], 200);
+    // The oldest is off the bell, not deleted.
+    assert_eq!(hub.env.count("notifications").await, 201);
+
+    // The next one changes the list, but not the number: the stream tells it
+    // all the same.
+    let mut body = hub.stream().await;
+    assert_eq!(next_event(&mut body).await.unwrap(), r#"{"unread":200}"#);
+    let sent = hub.send(&hub.max_id, greeting(None)).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    assert_eq!(next_event(&mut body).await.unwrap(), r#"{"unread":200}"#);
+    let list = hub.max(Method::GET, &all, None).await.json();
+    assert_eq!(list["notifications"][0]["id"], sent.json()["id"]);
+    assert_eq!(list["notifications"][199]["title"], "No. 3");
+    assert_eq!(list["more"], false);
 }
 
 #[tokio::test]

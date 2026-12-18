@@ -4,7 +4,7 @@ import { mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { INBOX, inboxBody, mixed, sent, type Sent } from '#lib/test/inbox.ts';
+import { INBOX, INBOX_SESSION, inboxBody, mixed, sent, type Sent } from '#lib/test/inbox.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -148,8 +148,8 @@ describe('notifications', () => {
     await fireEvent.click(meeting);
     expect(view.getByRole('link', { name: /^Team meeting/ })).toBeInTheDocument();
     expect(view.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
-      { ids: ['N3'] },
-      { ids: ['N4'] },
+      { ids: ['N3'], session: INBOX_SESSION },
+      { ids: ['N4'], session: INBOX_SESSION },
     ]);
     await vi.waitFor(() => expect(inbox.unread).toBe(0));
   });
@@ -173,7 +173,9 @@ describe('notifications', () => {
     expect(view.getByRole('radio', { name: 'Unread 0' })).toBeInTheDocument();
     expect(all).toHaveAttribute('aria-disabled', 'true');
     await fireEvent.click(all);
-    expect(view.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ all: true }]);
+    expect(view.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { all: true, session: INBOX_SESSION },
+    ]);
   });
 
   test('removes a row and moves the focus to the next one, at last to the empty card', async () => {

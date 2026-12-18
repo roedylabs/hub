@@ -394,6 +394,7 @@ async fn the_copy_holds_the_account_without_secrets() {
     assert!(actions.contains(&"auth.token_create"), "{actions:?}");
     let bell = json_of(&files, "notifications.json");
     assert!(bell["notifications"].is_array(), "{bell}");
+    assert!(bell.get("session").is_none(), "{bell}");
 
     // No secret, hash or code in any file.
     let text: String = files
