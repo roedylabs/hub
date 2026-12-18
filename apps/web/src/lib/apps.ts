@@ -156,6 +156,19 @@ export function appName(app: Pick<AdminApp, 'name' | 'slug'>): string {
   return textIn(app.name, app.slug);
 }
 
+/** Names of the app's entries in the manifest's order; none for an app shown as itself. */
+export function entryNames(app: Pick<AdminApp, 'entries'>): string[] {
+  return (app.entries ?? []).map((e) => textIn(e.name, e.id));
+}
+
+/** The app's name with its entries, to begin a sentence about both ("Webmail, with Mail, Calendar, and Contacts, …"). */
+export function nameWithEntries(app: Pick<AdminApp, 'name' | 'slug' | 'entries'>): string {
+  const names = entryNames(app);
+  if (!names.length) return appName(app);
+  const list = new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(names);
+  return m.apps_with_entries({ name: appName(app), list });
+}
+
 export const isPaired = (app: Pick<AdminApp, 'state'>) => app.state === 'paired';
 
 /** The manifest's default role (exactly one), otherwise the first. */

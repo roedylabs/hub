@@ -70,7 +70,7 @@ describe('Administration › Apps › an app', () => {
     });
     const heading = await view.findByRole('heading', { level: 2, name: 'Entries' });
     expect(
-      view.getByText('The app appears as these on the home page, in the app switcher and in the search.'),
+      view.getByText('The app appears as these on the start page, in the app switcher and in the search.'),
     ).toBeInTheDocument();
     // Its own name and icon stay at the top.
     expect(view.getByRole('heading', { level: 1, name: 'Webmail' })).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('Administration › Apps › an app', () => {
     const toggle = await view.findByRole('switch', { name: 'Switched on' });
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(toggle).toHaveAccessibleDescription(
-      'People with access see the app on the home page and in the app switcher.',
+      'People with access see the app on the start page and in the app switcher.',
     );
     await fireEvent.click(toggle);
     expect(ui.confirm?.text).toMatch(/answers “Switched off” for everyone/);

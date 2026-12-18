@@ -279,6 +279,7 @@
     font-size: 24px;
     line-height: 1.2;
     text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   p {
@@ -287,6 +288,7 @@
     line-height: 1.5;
     color: var(--mfg);
     text-wrap: pretty;
+    overflow-wrap: anywhere;
   }
 
   .field {

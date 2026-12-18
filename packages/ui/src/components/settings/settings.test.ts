@@ -4,6 +4,7 @@ import { createRawSnippet, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
+import { ui } from '../../state/ui.svelte.ts';
 import { violations } from '../../testing/axe.ts';
 import { pointer } from '../../testing/pointer.ts';
 import SettingsBar from './SettingsBar.svelte';
@@ -827,6 +828,22 @@ describe('SettingsSwitch', () => {
     expect(button).not.toHaveAttribute('id');
     await fireEvent.click(button);
     expect(onchange).toHaveBeenCalledOnce();
+  });
+
+  it('names itself in a list with a switch per row, with what its state means as the tooltip', async () => {
+    const view = render(SettingsSwitch, {
+      on: false,
+      label: 'Mail switched on',
+      tip: 'Switched off',
+      onchange: vi.fn(),
+    });
+    const button = view.getByRole('switch', { name: 'Mail switched on' });
+    expect(button).not.toBeChecked();
+    expect(button).not.toHaveAttribute('aria-labelledby');
+    await fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await vi.waitFor(() => expect(ui.tip?.text).toBe('Switched off'));
+    expect(await violations(view.container)).toEqual([]);
+    ui.tip = null;
   });
 });
 

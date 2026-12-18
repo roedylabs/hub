@@ -317,6 +317,7 @@
     font-size: 25px;
     line-height: 1.2;
     text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   p {

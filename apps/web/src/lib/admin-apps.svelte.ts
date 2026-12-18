@@ -4,18 +4,23 @@
  * (`AppPage`).
  *
  * List: the apps in their order on the home page with status and number of
- * users. "Move up"/"Move down" (buttons, so the order works with the
+ * people, above them the hub itself. Two loads beside the list fill in what
+ * `admin/apps` does not know: who is in the user list (`GET users`: accounts
+ * and open invitations, the hub's number and each app's) and whether the hub
+ * has an update (`GET admin/updates`); one that fails only leaves its own
+ * part out. "Move up"/"Move down" (buttons, so the order works with the
  * keyboard and a screen reader, which hears the new position) change the
- * list at once and send the whole order (`PATCH admin/apps`, every slug
- * once); the requests go out one after another (`serial`). A 422 means an
- * app was added or removed in the meantime: the list loads again with a
- * toast; other failures load it again too. "Add app" asks for the slug (the
- * address `/<slug>/`) and the internal address; the response carries the
- * first pairing code, which is shown once with "Copy" until it is closed.
- * Field errors are checked before sending like the server does
- * (`apps::check_slug`, `apps::internal_origin`) and shown at the field, as
- * are the server's (`fields.slug`, `fields.internal_url`). Each row has the
- * switch "Switched on" (`switchApp`, below).
+ * list at once, light up the moved row for a moment (`lit`) and send the
+ * whole order (`PATCH admin/apps`, every slug once); the requests go out one
+ * after another (`serial`). A 422 means an app was added or removed in the
+ * meantime: the list loads again with a toast; other failures load it again
+ * too. "Add app" asks for the slug (the address `/<slug>/`) and the internal
+ * address; the response carries the first pairing code, a secret that is
+ * shown once with "Copy" and forgotten when it is closed. Field errors are
+ * checked before sending like the server does (`apps::check_slug`,
+ * `apps::internal_origin`) and shown at the field, as are the server's
+ * (`fields.slug`, `fields.internal_url`). Each row has the switch "Switched
+ * on" (`switchApp`, below).
  *
  * App page: status, addresses, version, the event delivery, "New pairing
  * code" (shown once), the access default for new users (`PATCH
@@ -33,11 +38,13 @@
  */
 import { lostAccess } from '#lib/access.ts';
 import { api, failText, fieldsOf, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
-import { appName, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
+import type { UpdatesView } from '#lib/admin-updates.svelte.ts';
+import { appName, nameWithEntries, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
 import { trimWs } from '#lib/trim.ts';
+import type { ListedUser } from '#lib/users.svelte.ts';
 
 export type LoadStatus = 'loading' | 'ready' | 'failed';
 
@@ -123,10 +130,12 @@ export function urlErrorText(code: UrlError): string {
   return code === 'required' ? m.apps_err_url_required() : m.apps_err_url_invalid();
 }
 
-/** Copies a pairing code; the toast says whether it worked. */
-async function copyCode(code: string): Promise<void> {
-  if (await copyText(code)) ui.toasts.show(m.apps_code_copied());
+/** Copies a pairing code; the toast says whether it worked, as does the result. */
+async function copyCode(code: string): Promise<boolean> {
+  const copied = await copyText(code);
+  if (copied) ui.toasts.show(m.apps_code_copied(), 'ti-copy');
   else ui.toasts.error(m.error_copy());
+  return copied;
 }
 
 /** What the caller of `switchApp` hears. */
@@ -139,27 +148,30 @@ export interface SwitchHandlers {
   failed: (error: unknown) => void;
 }
 
-/** Switches `app` off (after a confirmation; cancelling it changes nothing) or on. */
+/**
+ * Switches `app` off (after a confirmation that names its entries too and stays open, busy, until the answer;
+ * cancelling it changes nothing) or on.
+ */
 export function switchApp(app: AdminApp, on: boolean, handlers: SwitchHandlers): void {
   const send = () => {
     handlers.start();
-    void api<{ app: AdminApp }>('PATCH', `admin/apps/${app.slug}`, { enabled: on }).then((res) => {
+    return api<{ app: AdminApp }>('PATCH', `admin/apps/${app.slug}`, { enabled: on }).then((res) => {
       const name = appName(res.app);
-      ui.toasts.show(on ? m.apps_enabled({ name }) : m.apps_disabled({ name }));
+      if (on) ui.toasts.show(m.apps_enabled({ name }), 'ti-eye');
+      else ui.toasts.show(m.apps_disabled({ name }), 'ti-eye-off');
       handlers.done(res.app);
     }, handlers.failed);
   };
   if (on) {
-    send();
+    void send();
     return;
   }
-  const name = appName(app);
   ui.ask({
-    title: m.apps_disable_title({ name }),
-    text: m.apps_disable_text({ name }),
-    icon: 'ti-plug-off',
+    title: m.apps_disable_title({ name: appName(app) }),
+    text: m.apps_disable_text({ name: nameWithEntries(app) }),
+    icon: 'ti-eye-off',
     ok: m.apps_disable_ok(),
-    // Everyone loses the app at once: it asks in the danger tone, as on the canvas.
+    // Everyone loses the app at once: it asks in the danger tone.
     danger: true,
     run: send,
   });
@@ -182,22 +194,39 @@ export interface ShownCode {
   slug: string;
   name: string;
   pairing: Pairing;
+  /** It is in the clipboard ("Copied"). */
+  copied: boolean;
 }
+
+/** How long a moved app's row is lit up. */
+const LIT_MS = 1400;
 
 export class AppsPage {
   rows = $state<AdminApp[]>([]);
   status = $state<LoadStatus>('loading');
   failure = $state('');
+  /** The failed card's "Try again" is waiting for the list: the card stays until the answer. */
+  retrying = $state(false);
   readonly loading = new Loading();
   add = $state<AddForm | null>(null);
   /** Pairing code of the app just added. */
   shown = $state<ShownCode | null>(null);
   /** Announcement after moving an app (live region). */
   moved = $state('');
+  /** The app just moved: its row is lit up for a moment. */
+  lit = $state<string | null>(null);
+  /** The apps of everyone in the user list, accounts and open invitations; `null` until it is there. */
+  #people = $state.raw<readonly Record<string, string>[] | null>(null);
+  /** The newer version of the hub that the update check found, if any. */
+  hubUpdate = $state<string | null>(null);
 
   #seq = 0;
+  #asideSeq = 0;
   #formId = 0;
   #disposed = false;
+  /** The connection returned while "Try again" ran: if that try fails, the list loads once more. */
+  #againOnFail = false;
+  #litTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #order = serial();
   /** Order writes not settled yet. */
   #ordering = 0;
@@ -208,6 +237,7 @@ export class AppsPage {
 
   start(): void {
     void this.load();
+    this.#loadAside();
   }
 
   async load(): Promise<void> {
@@ -230,13 +260,83 @@ export class AppsPage {
     }
   }
 
+  /** Loads the list again, behind queued order writes: an earlier read would show the old order. */
+  #refresh(): void {
+    if (this.#ordering > 0) this.#reconcile = true;
+    else void this.load();
+  }
+
+  /**
+   * What the list shows beside the apps: the number of people and the hub's update. What fails to load is unknown
+   * again, not as it was: by then the list may be newer and the hub up to date.
+   */
+  #loadAside(): void {
+    const seq = ++this.#asideSeq;
+    const current = () => seq === this.#asideSeq && !this.#disposed;
+    void api<{ users: Pick<ListedUser, 'apps'>[] }>('GET', 'users').then(
+      ({ users }) => {
+        if (current()) this.#people = users.map((u) => u.apps ?? {});
+      },
+      () => {
+        if (current()) this.#people = null;
+      },
+    );
+    void api<Pick<UpdatesView, 'items'>>('GET', 'admin/updates').then(
+      ({ items }) => {
+        const hub = items.find((i) => i.kind === 'hub');
+        if (current()) this.hubUpdate = hub?.available ? hub.latest : null;
+      },
+      () => {
+        if (current()) this.hubUpdate = null;
+      },
+    );
+  }
+
+  /** Everyone in the user list, the hub's users; `null` while unknown. */
+  get peopleCount(): number | null {
+    return this.#people?.length ?? null;
+  }
+
+  /** How many people have access to `app`, open invitations included; while unknown the accounts it came with. */
+  usersOf(app: AdminApp): number {
+    return this.#people?.filter((apps) => Object.hasOwn(apps, app.slug)).length ?? app.user_count;
+  }
+
+  /** "Try again": the card stays, its button busy, until the answer; once more if the connection returned meanwhile. */
   async retry(): Promise<void> {
-    this.status = 'loading';
-    await this.load();
+    if (this.retrying || this.#disposed) return;
+    this.retrying = true;
+    this.#loadAside();
+    try {
+      do {
+        this.#againOnFail = false;
+        await this.load();
+      } while (this.#againOnFail && this.status === 'failed' && !this.#disposed);
+    } finally {
+      this.retrying = false;
+      this.#againOnFail = false;
+    }
+  }
+
+  /**
+   * The connection is back (`network.onReturn`): everything loads again. A list that failed to load keeps its card;
+   * while "Try again" runs, its try is not dropped for a new one.
+   */
+  reload(): void {
+    if (this.#disposed) return;
+    if (this.status === 'failed' && !this.retrying) {
+      void this.retry();
+      return;
+    }
+    if (this.retrying) this.#againOnFail = true;
+    else this.#refresh();
+    this.#loadAside();
   }
 
   dispose(): void {
     this.#disposed = true;
+    this.shown = null;
+    clearTimeout(this.#litTimer);
   }
 
   // Order
@@ -252,6 +352,9 @@ export class AppsPage {
     rows.splice(to, 0, app);
     this.rows = rows;
     this.moved = m.apps_moved({ name: appName(app), n: to + 1, total: rows.length });
+    this.lit = slug;
+    clearTimeout(this.#litTimer);
+    this.#litTimer = setTimeout(() => (this.lit = null), LIT_MS);
     const order = rows.map((a) => a.slug);
     // Invalidate a list load on its way: it may predate this order.
     this.#seq++;
@@ -262,6 +365,8 @@ export class AppsPage {
         (error: unknown) => {
           if (isApiError(error, 422)) ui.toasts.error(m.apps_order_changed());
           else ui.toasts.error(failText(error, m.apps_order_failed()));
+          // The app did not stay there.
+          this.moved = '';
           if (!lostAccess(error)) this.#reconcile = true;
         },
       )
@@ -301,12 +406,15 @@ export class AppsPage {
   async submitAdd(): Promise<void> {
     const form = this.add;
     if (!form || form.busy) return;
-    const slug = trimWs(form.slug);
+    // The hint names the path, `/mail/`: typed with its slashes it is the same address. Inside it, one is an error.
+    const slug = trimWs(form.slug).split('/').filter(Boolean).join('/');
     const internal = trimWs(form.internal);
     const slugErr = slugError(slug);
     const urlErr = internalUrlError(internal);
     if (slugErr || urlErr) {
-      this.#setForm({ slugErr, urlErr });
+      // Nothing goes out, so the server cannot say that the address is taken: the list does, beside the other error.
+      const taken = !slugErr && this.rows.some((a) => a.slug === slug);
+      this.#setForm({ slugErr: taken ? 'taken' : slugErr, urlErr });
       return;
     }
     this.#setForm({ busy: true });
@@ -318,10 +426,10 @@ export class AppsPage {
       });
       if (this.#disposed) return;
       if (current()) this.add = null;
-      this.shown = { slug: res.app.slug, name: appName(res.app), pairing: res.pairing };
-      ui.toasts.show(m.apps_added({ slug: res.app.slug }));
+      this.shown = { slug: res.app.slug, name: appName(res.app), pairing: res.pairing, copied: false };
+      ui.toasts.show(m.apps_added({ slug: res.app.slug }), 'ti-plus');
       if (!this.rows.some((a) => a.slug === res.app.slug)) this.rows = [...this.rows, res.app];
-      void this.load();
+      this.#refresh();
     } catch (error) {
       if (this.#disposed || !current()) {
         ui.toasts.error(failText(error));
@@ -366,25 +474,20 @@ export class AppsPage {
         this.rows = this.rows.map((a) =>
           a.slug === slug ? { ...a, enabled: next.enabled, disabled_at: next.disabled_at, events: next.events } : a,
         );
-        if (!discarded) return;
-        // Behind queued order writes, as after a failed move: an earlier read would show the old order.
-        if (this.#ordering > 0) this.#reconcile = true;
-        else void this.load();
+        if (discarded) this.#refresh();
       },
       failed: (error) => {
         settle();
         if (isApiError(error, 404)) ui.toasts.error(m.apps_gone());
         else ui.toasts.error(failText(error, m.apps_switch_failed()));
-        if (this.#disposed || lostAccess(error)) return;
-        // Reload once the queued order writes have settled, as after a failed move.
-        if (this.#ordering > 0) this.#reconcile = true;
-        else void this.load();
+        if (!this.#disposed && !lostAccess(error)) this.#refresh();
       },
     });
   }
 
-  copyShown(): void {
-    if (this.shown) void copyCode(this.shown.pairing.code);
+  async copyShown(): Promise<void> {
+    const code = this.shown;
+    if (code && (await copyCode(code.pairing.code))) code.copied = true;
   }
 }
 

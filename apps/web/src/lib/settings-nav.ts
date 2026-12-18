@@ -116,10 +116,7 @@ function adminGroups(): PanelGroup[] {
       tight: true,
       pages: [
         page('users', '/hub/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc()),
-        page('apps', '/hub/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), {
-          legacy: true,
-          legacySub: true,
-        }),
+        page('apps', '/hub/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), { legacySub: true }),
       ],
     },
     {
