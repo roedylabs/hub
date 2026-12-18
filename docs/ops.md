@@ -14,8 +14,8 @@ redirects to HTTPS, and the **internal** one, which only the apps reach over the
 ```
 Browser ──HTTPS──► roedy-hub :8443 (public, published as 443) ──► /data (SQLite, key, certificate)
         ──HTTP───► roedy-hub :8080 (ACME HTTP-01 and redirect, published as 80)
-                          │ /mail/… ──► roedy-mail :8080
-        apps (network apps) ──HTTP──► roedy-hub :8081 (internal, never published)
+                          │ /<slug>/… ──► the app's container
+        apps (network roedy-apps) ──HTTP──► roedy-hub :8081 (internal, never published)
 ```
 
 Only the hub and the Roedy apps run as containers; there is no proxy or other infrastructure image. A proxy of your
@@ -23,9 +23,8 @@ own still works with `ROEDY_TLS=off` ([Behind your own proxy](#behind-your-own-p
 
 ## Requirements
 
-- **Host:** Linux with Docker and Compose v2 (2.24 or later for the test override), `linux/amd64` or `linux/arm64`.
-  The hub needs about 15 MB of memory when idle (budget: 40 MB); the image is about 12 MB (budget: 25 MB), see
-  [Budgets](#budgets).
+- **Host:** Linux with Docker and Compose v2, `linux/amd64` or `linux/arm64`. The hub needs about 15 MB of memory when
+  idle (budget: 40 MB); the image is about 12 MB (budget: 25 MB), see [Budgets](#budgets).
 - **Own host name**, such as `app.example.com`, whose DNS (`A`, and `AAAA` if the host has IPv6) points at the host,
   and port 443 open to the internet – port 80 as well for the redirect from `http://` and as a fallback for the
   certificate ([TLS](#tls)). Nothing else may use these ports on the host. The hub needs the root `/` of its origin;
@@ -41,20 +40,18 @@ own still works with `ROEDY_TLS=off` ([Behind your own proxy](#behind-your-own-p
 
 ### With Docker Compose
 
-The basis is [`deploy/compose.yml`](../deploy/compose.yml): the hub and, with the profile `mail`, Roedy Mail (every
-app has a Compose profile of its own, [Switching apps on and off](#switching-apps-on-and-off)). Only
-the hub publishes ports: `443` (HTTPS, its port `8443`) and `80` (HTTP, its port `8080`), TCP only. It runs with
-`ROEDY_TLS=acme` and gets its certificate from Let's Encrypt by itself ([TLS](#tls)). The hub and the apps share one
-private network:
+The basis is [`deploy/compose.yml`](../deploy/compose.yml): the hub, the volume for its data and the private network
+`roedy-apps`, which it shares with the apps. The apps are not in it: each brings a Compose file of its own and joins
+that network ([Pairing an app](#pairing-an-app)). Only the hub publishes ports: `443` (HTTPS, its port `8443`) and
+`80` (HTTP, its port `8080`), TCP only. It runs with `ROEDY_TLS=acme` and gets its certificate from Let's Encrypt by
+itself ([TLS](#tls)).
 
-| Network | Members | What for |
-|---|---|---|
-| `apps` | hub, apps | The hub reaches the apps at `http://<container>:8080`; the apps reach the hub's internal listener at `http://roedy-hub:8081`. |
-
-The hub's internal listener binds to the hub's fixed address in `apps` (`ROEDY_INTERNAL_LISTEN`, default
-`172.30.240.2:8081`) and is never published; the apps publish nothing either, so only the hub reaches them. Every
-container runs as an unprivileged user with a read-only file system, no capabilities and `no-new-privileges` – the
-hub listens on the unprivileged ports 8443 and 8080 in its container, Docker publishes them as 443 and 80.
+In `roedy-apps` the hub reaches each app at its container's name and port, and the apps reach the hub's internal
+listener at `http://roedy-hub:8081`. This listener binds to the hub's fixed address in the network
+(`ROEDY_INTERNAL_LISTEN`, default `172.30.240.254:8081`) and is never published; the apps publish nothing either, so
+only the hub reaches them. The hub runs as an unprivileged user with a read-only file system, no capabilities and
+`no-new-privileges`: it listens on the unprivileged ports 8443 and 8080 in its container, Docker publishes them as 443
+and 80.
 
 1. Put `compose.yml` into a directory, such as `/opt/roedy`, and create a `.env` file next to it from the template
    [`deploy/.env.example`](../deploy/.env.example):
@@ -114,11 +111,17 @@ hub listens on the unprivileged ports 8443 and 8080 in its container, Docker pub
    apps ([Pairing an app](#pairing-an-app)).
 
 The commands here run in the directory of `compose.yml`; from another directory use `-f <path>/compose.yml` – with
-DNS-01 also `-f <path>/compose.dns01.yml`, because `-f` replaces `COMPOSE_FILE` from `.env`. The project is called `roedy`, so the hub's volume is `roedy_roedy-hub-data` and the apps' network `roedy_apps`.
+DNS-01 also `-f <path>/compose.dns01.yml`, because `-f` replaces `COMPOSE_FILE` from `.env`. The project is called
+`roedy`, so the hub's volume is `roedy_roedy-hub-data`; the network is called `roedy-apps` whatever the project's name,
+because the Compose files of the apps refer to it.
 
-**Subnet:** the network `apps` has the fixed subnet `172.30.240.0/24` for the hub's fixed address. If it collides with
-a network of the host or another Docker network (`Pool overlaps with other one on this address space`), set
-`ROEDY_APPS_SUBNET` and `ROEDY_HUB_APPS_IP` in `.env` together, e.g. `10.250.40.0/24` and `10.250.40.2`.
+**Subnet:** the network `roedy-apps` has the fixed subnet `172.30.240.0/24` for the hub's fixed address in it,
+`172.30.240.254`. If it collides with a network of the host or another Docker network (`Pool overlaps with other one on
+this address space`), set `ROEDY_APPS_SUBNET` and `ROEDY_HUB_APPS_IP` in `.env` together, e.g. `10.250.40.0/24` and
+`10.250.40.254`. Keep the hub's address at the end of the subnet: Docker gives every app the first free address, so an
+app could otherwise take the hub's while the hub is down, for example when the host boots, and the hub would not start
+(`Address already in use`). To change the subnet later, run `docker compose down` in the directory of each app and then
+of the hub, so that the next start creates the network anew; the volumes stay.
 
 **Bind mount instead of a volume:** a host directory must belong to the container's user (default 65532:65532),
 otherwise the hub does not start (`Permission denied`):
@@ -164,7 +167,7 @@ one that only the proxy reaches, e.g. `"127.0.0.1:8080:8080"`, and set `ROEDY_TR
 - **append `X-Forwarded-For`**, and the hub's port must be reachable only through it. `ROEDY_TRUST_PROXY=true` (one
   proxy) makes the hub take the client IP for rate limits, sessions and the audit log from the entry the proxy
   appended, and send HSTS. With another proxy in front (such as a CDN), use `2` and let the rear proxy trust the
-  front one. The apps use the hub's value plus one (`ROEDY_MAIL_TRUST_PROXY`).
+  front one. Each app uses the hub's value plus one as its own `ROEDY_TRUST_PROXY`.
 - **pass request and response headers through unchanged**, in particular `Cookie`, `Origin`, `Sec-Fetch-*`, the
   hub's Content Security Policy and the apps' headers.
 - **stream** request and response bodies, Server-Sent Events and WebSockets (`Upgrade`) without buffering, without
@@ -174,30 +177,68 @@ one that only the proxy reaches, e.g. `"127.0.0.1:8080:8080"`, and set `ROEDY_TR
 
 ## Pairing an app
 
-An app connects to the hub once with a pairing code ([app contract › Pairing](app-contract.md#9-pairing)). For Roedy
-Mail with `deploy/compose.yml` (needs a Roedy Mail version with hub mode):
+An app runs from a Compose file of its own in a directory of its own, such as `/opt/roedy-example`, and is started,
+stopped and updated there, apart from the hub. It joins the hub's network and connects to the hub once, with a pairing
+code ([app contract › Pairing](app-contract.md#9-pairing)). Every app brings its Compose file and documents its
+settings; this is what one looks like, here for the contract's example app with the slug `example`:
 
-1. In the hub: **Administration › Apps › Add app**, slug `mail`, internal address `http://roedy-mail:8080`. The hub shows
-   a pairing code (`rhp_…`), valid for 15 minutes.
-2. In `.env`: `COMPOSE_PROFILES=mail` and `ROEDY_MAIL_PAIRING_CODE=<code>`, then `docker compose up -d`. Mail runs at
-   `<ROEDY_PUBLIC_URL>/mail` (its `ROEDY_PUBLIC_URL`, set by `compose.yml`), pairs with the hub's internal listener at
-   `http://roedy-hub:8081` and sends its manifest.
+```yaml
+name: roedy-example
+
+services:
+  roedy-example:
+    image: roedy-hub-example:dev
+    container_name: roedy-example
+    restart: unless-stopped
+    user: "65532:65532"
+    environment:
+      ROEDY_PUBLIC_URL: https://app.example.com/example # the hub's, plus the slug
+      ROEDY_HUB_INTERNAL_URL: http://roedy-hub:8081
+      ROEDY_TRUST_PROXY: 1 # the hub's value plus one
+      ROEDY_PAIRING_CODE: ${ROEDY_PAIRING_CODE:-}
+    networks:
+      - roedy-apps
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  roedy-apps:
+    external: true
+```
+
+- **Network:** `roedy-apps` belongs to the hub's Compose file, so start the hub before the first app. Containers find
+  each other there by name: no two apps may use the same one.
+- **No `ports`:** an app is reached through the hub only and never published.
+- **Restrictions:** the same as the hub's – an unprivileged user, a read-only file system, no capabilities and
+  `no-new-privileges`.
+- **Data:** an app that stores something has a volume for it, with the credentials it got when pairing. The example app
+  keeps them in memory only, so it needs a new code at every start; its image is not published (`just dist-example` and
+  `just image-example` build it).
+
+To pair it:
+
+1. In the hub: **Administration › Apps › Add app** with the app's slug (`example`) and its internal address, which is
+   the name of its container and the port it listens on (`http://roedy-example:8080`). The hub shows a pairing code
+   (`rhp_…`), valid for 15 minutes.
+2. In the app's directory: put `ROEDY_PAIRING_CODE=<code>` into `.env` and run `docker compose up -d`. The app pairs
+   with the hub's internal listener and sends its manifest.
 3. Administration › Apps shows the app as connected once its health check answers. Remove the code from `.env`
    afterwards; it is used up.
 
-Another app: add a service like `roedy-mail` in the network `apps` only (never with `ports`), with
-`ROEDY_PUBLIC_URL=<hub public URL>/<slug>`, `ROEDY_TRUST_PROXY` the hub's value plus one, the hub's internal address
-`http://roedy-hub:8081` and the code, and choose the same slug in the hub. "New pairing code" pairs an app again, for
-example after its data was lost. Give the service a profile named like the slug (`profiles: [calendar]`), as
-`roedy-mail` has, and add it to `COMPOSE_PROFILES`.
+"New pairing code" pairs an app again, for example after its data was lost.
 
 ## Switching apps on and off
 
 Two switches, for different things:
 
-| | Administration › Apps › "Switched on" | `COMPOSE_PROFILES` in `.env` |
+| | Administration › Apps › "Switched on" | `docker compose stop` in the app's directory |
 |---|---|---|
-| What it changes | What users see and reach | Which containers run |
+| What it changes | What users see and reach | Whether the app's container runs |
 | The app's address | `503` with the page "App switched off" (`app_disabled`), for everyone, administrators included | `502` (`app_unreachable`) while the hub still knows the app |
 | Home page and app switchers | Not listed | Still listed, as offline |
 | Open streams and WebSockets | Closed at once | Broken off with the container |
@@ -207,12 +248,11 @@ Two switches, for different things:
 | Who does it | An administrator in the web interface, logged in the audit log | The operator on the host |
 
 To take an app out of service, switch it off in the administration first, then stop its container with
-`docker compose stop roedy-calendar` and remove its profile from `COMPOSE_PROFILES` (e.g.
-`COMPOSE_PROFILES=mail,contacts` without `calendar`), so that the next `docker compose up -d` leaves it stopped.
-Compose does not stop the running container of a profile that is no longer listed, not even with `--remove-orphans`;
-its volume and data stay. To bring it back, add the profile and run `docker compose up -d`, wait until the container
-is running (`docker compose ps`), switch the app on in Administration › Apps and wait until it shows online there: the
-hub checks its health from then on, not while it is off. The hub has no Docker socket and never starts or stops containers itself.
+`docker compose stop` in its directory. It stays stopped, also after the host restarts (with `restart: unless-stopped`
+as above), and its volume and data stay. To bring it back, run `docker compose up -d` there, wait until the container is
+running (`docker compose ps`), switch the app on in Administration › Apps and wait until it shows online there: the hub
+checks its health from then on, not while it is off. The hub has no Docker socket and never starts or stops containers
+itself.
 
 While an app is switched off, its internal API keeps working, so that its container can start, send its manifest and
 catch up on events; only new notifications are refused (`503 app_disabled`), so a switched-off app does not reach the
@@ -544,8 +584,8 @@ a backup cannot read the secrets in it ([Instance key](#instance-key)). Nor the 
 `ROEDY_GEOIP=country` or `city` the hub downloads it again, but an own file (`ROEDY_GEOIP_DB`) you back up or
 provide again yourself before the restored hub starts – without it the start stops
 ([Places from GeoIP](#places-from-geoip)). Nor the [copies of account data](#copies-of-account-data) in
-`exports/`. Each app backs up its own data (for Roedy
-Mail see its `docs/ops.md`); the mail, events and contacts are Stalwart's to back up.
+`exports/`. Each app backs up its own data (see its documentation); the mail, events and contacts are Stalwart's to
+back up.
 
 - **Automatic:** daily (or weekly) from the first start after the setup, one minute after the start and then at the
   same interval after the last backup; automatic backups older than 7, 30 (default) or 90 days are deleted after the
@@ -658,13 +698,15 @@ Versions follow 0.x: a new minor version (0.1 → 0.2) may contain migrations an
 1. [Back up](#backup-and-restore): "Back up now" under Administration › Maintenance (and download it), or the data
    volume.
 2. Read the release notes, raise `ROEDY_IMAGE_TAG` in `.env` if needed.
-3. Pull the new images and recreate the containers:
+3. Pull the new image and recreate the container:
 
    ```sh
    docker compose pull
    docker compose up -d
    docker compose logs roedy-hub | grep -E 'migration|Roedy Hub started'
    ```
+
+An app is updated on its own: `docker compose pull` and `docker compose up -d` in its directory.
 
 The hub applies pending migrations by itself on start (`roedy-hub migrate` does the same without starting) and gives
 open requests 8 seconds when stopping; the apps keep running and catch up on missed events. From the first release on,

@@ -57,7 +57,7 @@ While iterating, run single test files: `pnpm --filter @roedy/hub-web exec vites
 ### End-to-end suite
 
 [`apps/e2e`](apps/e2e) is a Playwright suite with axe against the hub and the example app as
-[`deploy/compose.test.yml`](deploy/compose.test.yml) runs them: HTTPS with a self-signed certificate for `localhost`
+[`compose.test.yml`](apps/e2e/compose.test.yml) runs them: HTTPS with a self-signed certificate for `localhost`
 on `127.0.0.1:8443`, plain HTTP on `127.0.0.1:8080`. One serial flow builds on itself: the redirect to HTTPS and
 HSTS, the setup with the authenticator app (codes from the shown key), sign-in with password and code, pairing the
 example app from Administration › Apps, its tile on the home page opening it through the gateway with the identity,
@@ -72,7 +72,7 @@ the rule set of the Chromium audit (`scripts/a11y/`). CI runs it in the job "End
 whose browser the script finds as well). Ports 8443 and 8080 on `127.0.0.1` must be free.
 
 ```sh
-# Against the containers, as in CI (needs Docker with Compose, or Podman: ROEDY_E2E_COMPOSE="podman compose")
+# Against the containers, as in CI (needs Docker with Compose ≥ 2.24.4, or Podman: ROEDY_E2E_COMPOSE="podman compose")
 just dist x86_64-unknown-linux-musl && just dist-example x86_64-unknown-linux-musl
 just image && just image-example
 pnpm e2e                         # = scripts/e2e.sh
@@ -147,11 +147,11 @@ release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on np
 | `crates/contract` | The app contract's types, signing and verification (`roedy-hub-contract`); makes and checks the test vectors in `docs/app-contract/vectors.json` |
 | `crates/example-app` | The example app (`roedy-hub-example`): a test app that implements the contract, for the hub's tests; not part of the image |
 | `apps/web` | Web app of the hub (Svelte 5, SvelteKit as an SPA) |
-| `apps/e2e` | End-to-end suite (Playwright with axe) against the hub and the example app |
+| `apps/e2e` | End-to-end suite (Playwright with axe) against the hub and the example app, and the Compose setup it shares with the smoke test: `compose.test.yml` on top of `deploy/compose.yml`, the example app's image |
 | `packages/tokens` | `@roedy/tokens`: design tokens as CSS and TypeScript constants, the source for all Roedy apps ([README](packages/tokens/README.md)) |
 | `packages/ui` | `@roedy/ui`: Svelte 5 components, actions and helpers that every Roedy app shares, with their own English and German texts ([README](packages/ui/README.md)) |
 | `docs/` | App contract, operator documentation ([`ops.md`](docs/ops.md)) |
-| `deploy/` | Docker Compose setup (`compose.yml`, `.env.example`; the hub with built-in TLS, no proxy), `restore.sh` for backups, the test override with the example app and TLS from a test certificate |
+| `deploy/` | What an operator needs to run the hub with Docker Compose, nothing else: `compose.yml`, `compose.dns01.yml` for DNS-01, `.env.example` and `restore.sh` for backups. Every app brings a Compose file of its own |
 | `Dockerfile` | The image: packages `dist/<arch>/roedy-hub` on `scratch` |
 | `scripts/` | Git hooks, smoke tests of the image and the Compose setup, release and package scripts (`packages/consumer`: the app that checks the packed packages) and developer tooling |
 

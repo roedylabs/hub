@@ -1,5 +1,5 @@
 // End-to-end suite against the hub and the example app as deployed by
-// deploy/compose.test.yml (HTTPS with a self-signed certificate). Start it only
+// compose.test.yml (HTTPS with a self-signed certificate). Start it only
 // through `scripts/e2e.sh` (locally and in CI): the script starts the hub and
 // the example app and passes them in the environment (env.ts).
 import { defineConfig } from '@playwright/test';

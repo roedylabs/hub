@@ -34,7 +34,7 @@ playwright-report/
 test-results/
 # Lock of deploy/restore.sh while a restore runs
 .roedy-restore.lock/
-# Test certificate of scripts/test-cert.sh for deploy/compose.test.yml
-/deploy/.test-tls/
+# Test certificate of scripts/test-cert.sh for apps/e2e/compose.test.yml
+/apps/e2e/.test-tls/
 # Copied into the packages while packing (prepack/postpack)
 /packages/*/LICENSE
