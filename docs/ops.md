@@ -193,6 +193,7 @@ services:
     image: roedy-hub-example:dev
     container_name: roedy-example
     restart: unless-stopped
+    stop_signal: SIGINT # only for the example app, which does not stop on SIGTERM
     user: "65532:65532"
     environment:
       ROEDY_PUBLIC_URL: https://app.example.com/example # the hub's, plus the slug
