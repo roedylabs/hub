@@ -4,12 +4,13 @@ name: CodeQL
 # security-and-quality queries; results go to the Security tab. Each language
 # is a required check "Analyze (<language>)".
 #
-# Triggers: pull requests, main, weekly and manually.
+# Triggers: pull requests, merge queue, main, weekly and manually.
 
 on:
   pull_request:
   push:
     branches: [main]
+  merge_group:
   schedule:
     - cron: "31 5 * * 2" # Tuesdays 05:31 UTC
   workflow_dispatch:
