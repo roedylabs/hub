@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
@@ -20,7 +20,22 @@ function repoFiles() {
     encoding: 'utf8',
   })
     .split('\0')
-    .filter((path) => path && existsSync(join(root, path)));
+    .filter((path) => path && !isDeleted(path));
+}
+
+/**
+ * Whether a listed file is gone. Every other error throws: existsSync() is also
+ * false for a file in a directory without access, and the test would pass
+ * without having read it.
+ */
+function isDeleted(path) {
+  try {
+    lstatSync(join(root, path));
+    return false;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return true;
+    throw error;
+  }
 }
 
 /** Workflows and composite actions (action.yml anywhere). */
