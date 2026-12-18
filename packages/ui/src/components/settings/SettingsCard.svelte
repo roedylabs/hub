@@ -194,6 +194,12 @@
     animation: suPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
   }
 
+  /* An open menu lies over the cards after its own: the entrance puts every card on a layer of its own. */
+  .card:has(:global([role='listbox'])) {
+    position: relative;
+    z-index: 5;
+  }
+
   .card.danger {
     box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--errfg) 36%, transparent);
   }

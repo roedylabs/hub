@@ -360,6 +360,50 @@ describe('Security page', () => {
     expect(view.getByRole('img', { name: '10 of 10 unused' })).toBeInTheDocument();
   });
 
+  it('writes days and times in the time zone that applies, while automatic the device’s', async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      stubWebAuthn();
+      // Berlin still stored, as after a save of the device's zone that failed. Now it is 5 AM in Los Angeles.
+      prefs.reset();
+      prefs.set({ time_zone: 'Europe/Berlin', time_zone_auto: true, time_format: '12h' });
+      const before = '2026-10-01T06:59:00Z';
+      const passkey = { id: 'k1', name: 'Pixel', provider: null, synced: true, created_at: before };
+      const signIn = {
+        action: 'auth.login',
+        cat: 'in',
+        details: {},
+        device: null,
+        place: null,
+        ip: null,
+        by_admin: false,
+        bad: false,
+        unknown: false,
+      };
+      const entries = [
+        { ...signIn, id: 2, at: '2026-10-26T07:00:00Z' },
+        { ...signIn, id: 1, at: '2026-10-26T06:59:00Z' },
+      ];
+      const view = renderPage(
+        {
+          'GET auth/passkeys': [{ body: { passkeys: [{ ...passkey, last_used_at: '2026-10-26T06:59:00Z' }] } }],
+          'GET auth/log': [{ body: { days: 90, more: false, entries } }],
+        },
+        { ...MFA, devices: [{ ...MFA.devices[0]!, created_at: before }] },
+      );
+      await loaded(view);
+      expect(view.getByText('Added on Sep 30, 2026 · Last used 2 days ago')).toBeInTheDocument();
+      expect(view.getByText(/added on Sep 30, 2026$/)).toBeInTheDocument();
+      expect(view.getByText('Used yesterday')).toBeInTheDocument();
+      expect(await view.findByText('Today, 12:00 AM')).toBeInTheDocument();
+      expect(view.getByText('Yesterday, 11:59 PM')).toBeInTheDocument();
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it('signs out one device, and asks before signing out all others', async () => {
     const view = renderPage({ 'DELETE auth/sessions/s1': [{ status: 204 }] });
     await loaded(view);
@@ -412,6 +456,7 @@ describe('Passkeys', () => {
 
   it('counts “Used today” and “yesterday” by the calendar in the chosen time zone', async () => {
     stubWebAuthn();
+    prefs.values.time_zone_auto = false;
     prefs.values.time_zone = 'UTC';
     // Twelve and a half hours ago, but yesterday; in Tokyo half past eight this morning.
     const view = withKeys([{ ...PIXEL, last_used_at: '2026-10-25T23:30:00Z' }]);

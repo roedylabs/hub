@@ -78,6 +78,11 @@ const DETAIL_KEYS: &[&str] = &[
     "expired",
 ];
 
+/// What a change of the profile names in `fields`: the text tells a new
+/// avatar colour from a new name. Only these names go out, whatever else an
+/// entry holds there.
+const PROFILE_FIELDS: &[&str] = &["display_name", "avatar_color"];
+
 fn details_of(row: &OwnRow) -> Value {
     let mut out = Map::new();
     if let Some(Value::Object(details)) = &row.details {
@@ -85,6 +90,14 @@ fn details_of(row: &OwnRow) -> Value {
             if let Some(value) = details.get(*key) {
                 out.insert((*key).to_owned(), value.clone());
             }
+        }
+        if let Some(Value::Array(fields)) = details.get("fields") {
+            let named: Vec<&str> = fields
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|field| PROFILE_FIELDS.contains(field))
+                .collect();
+            out.insert("fields".to_owned(), json!(named));
         }
     }
     Value::Object(out)
@@ -183,6 +196,8 @@ mod tests {
     fn categories_follow_the_action() {
         assert_eq!(category("auth.login_failed"), "in");
         assert_eq!(category("auth.totp_add"), "sec");
+        assert_eq!(category("auth.passkey_add"), "sec");
+        assert_eq!(category("auth.passkey_remove"), "sec");
         assert_eq!(category("auth.token_create"), "sec");
         assert_eq!(category("auth.token_revoke"), "sec");
         assert_eq!(category("users.mfa_reset"), "sec");
@@ -213,5 +228,23 @@ mod tests {
         assert!(entries[2]["ip"].is_null());
         // Only the details the text needs.
         assert_eq!(entries[3]["details"], json!({ "name": "Phone" }));
+    }
+
+    #[test]
+    fn a_profile_change_names_its_known_fields_only() {
+        let details = |details: Value| {
+            let mut row = row("auth.profile_change", "u1", None);
+            row.details = Some(details);
+            details_of(&row)
+        };
+        assert_eq!(
+            details(json!({ "fields": ["avatar_color"] })),
+            json!({ "fields": ["avatar_color"] })
+        );
+        assert_eq!(
+            details(json!({ "fields": ["display_name", "Max Example", 7] })),
+            json!({ "fields": ["display_name"] })
+        );
+        assert_eq!(details(json!({ "fields": "Max Example" })), json!({}));
     }
 }

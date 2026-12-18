@@ -1,5 +1,5 @@
 /**
- * The user's own log (Settings › Log, "Recent activity" on Security) from
+ * The user's own log (Account › Log, "Recent activity" on Security) from
  * `GET auth/log`: what happened in the account in the last 90 days. The
  * texts are built here from the action and its details; filters and counts
  * run in the browser over the loaded entries (at most 1000, `more`).
@@ -8,7 +8,9 @@
  * settings. "Unusual": a blocked sign-in or a device that never got into the
  * account in that time.
  */
-import { api, formatTime, type IconName } from '@roedy/ui';
+import { api, deviceZone, formatTime, isZone, type IconName } from '@roedy/ui';
+import { dayNumber } from '#lib/audit-time.ts';
+import type { Lang } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 
@@ -130,6 +132,8 @@ function titleOf(e: LogEntry): { icon: IconName; title: string } {
       return { icon: 'ti-key', title: m.log_ev_password_forgot() };
     case 'auth.email_change_request':
       return { icon: 'ti-mail-forward', title: m.log_ev_email_request({ email: text(d.email) }) };
+    case 'auth.email_change_link':
+      return { icon: 'ti-mail-forward', title: m.log_ev_email_link({ email: text(d.email) }) };
     case 'auth.email_change_resend':
       return { icon: 'ti-send', title: m.log_ev_email_resend({ email: text(d.email) }) };
     case 'auth.email_change_confirm':
@@ -144,6 +148,14 @@ function titleOf(e: LogEntry): { icon: IconName; title: string } {
       return { icon: 'ti-photo', title: m.log_ev_avatar() };
     case 'auth.avatar_remove':
       return { icon: 'ti-photo-off', title: m.log_ev_avatar_remove() };
+    case 'auth.export_request':
+      return { icon: 'ti-archive', title: m.log_ev_export_request() };
+    case 'auth.export_cancel':
+      return { icon: 'ti-x', title: m.log_ev_export_cancel() };
+    case 'auth.export_download':
+      return { icon: 'ti-download', title: m.log_ev_export_download() };
+    case 'auth.export_delete':
+      return { icon: 'ti-trash', title: m.log_ev_export_delete() };
     case 'auth.recovery_codes':
       return { icon: 'ti-lifebuoy', title: m.log_ev_codes() };
     case 'auth.session_revoke':
@@ -223,48 +235,53 @@ export function shown(e: LogEntry): Shown {
 
 const DAY = 86_400_000;
 
-/** The calendar day (in the account's time zone) as a number, for "today" and "yesterday". */
-function dayOf(t: number, tz: string): number {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
-    .format(t)
-    .split('-')
-    .map(Number);
-  return Date.UTC(parts[0] ?? 1970, (parts[1] ?? 1) - 1, parts[2] ?? 1) / DAY;
+const DATES = {
+  /** "Nov 28" */
+  day: { day: 'numeric', month: 'short' },
+  /** "November 2026" */
+  month: { month: 'long', year: 'numeric' },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache, nothing renders it
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Formatter per language and time zone, cached: the log writes up to 1000 entries at once. An unknown zone counts as
+ * the browser's, as for `formatTime` and `dayNumber`.
+ */
+function dateFormat(kind: keyof typeof DATES, lang: Lang, tz: string): Intl.DateTimeFormat {
+  const key = `${kind}|${lang}|${tz}`;
+  let f = formats.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(lang, { ...DATES[kind], timeZone: isZone(tz) ? tz : deviceZone() });
+    formats.set(key, f);
+  }
+  return f;
 }
 
-/** "Just now", "Today, 9:12", "Yesterday, 18:42", "2 days ago, 07:30", "28 Nov, 09:12". */
-export function logTime(at: number, now: number, tz = prefs.values.time_zone, lang = prefs.lang): string {
+/**
+ * "Just now", "Today, 9:12 AM", "Yesterday, 6:42 PM", "2 days ago, 7:30 AM", from the fourth day on "Nov 28, 9:12 AM":
+ * the day and the clock, both in the time zone that applies (`prefs.timeZone`; while it is automatic, another one may
+ * still be stored).
+ */
+export function logTime(at: number, now: number, tz = prefs.timeZone, lang = prefs.lang): string {
   if (now - at < 60_000) return m.log_now();
-  const time = formatTime(at);
-  let zone = tz;
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: tz });
-  } catch {
-    zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  }
-  const days = dayOf(now, zone) - dayOf(at, zone);
+  const time = formatTime(at, undefined, tz);
+  const days = dayNumber(now, { tz, lang }) - dayNumber(at, { tz, lang });
   if (days <= 0) return m.log_today({ time });
   if (days === 1) return m.log_yesterday({ time });
-  if (days < 7) return m.log_days_ago({ n: days, time });
-  const date = new Intl.DateTimeFormat(lang, { timeZone: zone, day: 'numeric', month: 'short' }).format(at);
-  return m.log_on({ date, time });
+  if (days < 4) return m.log_days_ago({ n: days, time });
+  return m.log_on({ date: dateFormat('day', lang, tz).format(at), time });
 }
 
-/** The card an entry belongs to: the last seven days, otherwise its month. */
+/** The card an entry belongs to: the last seven days, otherwise its month in the same time zone as `logTime`. */
 export function periodOf(
   at: number,
   now: number,
   lang = prefs.lang,
-  tz = prefs.values.time_zone,
+  tz = prefs.timeZone,
 ): { key: string; title: string } {
   if (now - at < 7 * DAY) return { key: 'w', title: m.log_last_7() };
-  let zone = tz;
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: tz });
-  } catch {
-    zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  }
-  const title = new Intl.DateTimeFormat(lang, { timeZone: zone, month: 'long', year: 'numeric' }).format(at);
+  const title = dateFormat('month', lang, tz).format(at);
   return { key: title, title };
 }
 

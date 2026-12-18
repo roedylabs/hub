@@ -26,6 +26,7 @@
     options: Option[];
     value: string;
     isMobile: boolean;
+    /** Across the whole row (the phone); the list then opens from its left edge. */
     wide?: boolean | undefined;
     disabled?: boolean | undefined;
     /** The list opens above the button. */
@@ -158,6 +159,10 @@
     flex-shrink: 0;
     display: flex;
     min-width: 0;
+  }
+
+  .pick.wide {
+    flex: 1 1 auto;
   }
 
   .btn {

@@ -277,6 +277,11 @@ async fn the_avatar_has_a_photo_and_a_colour() {
             "auth.avatar_change"
         ]
     );
+    // Which part of the profile changed: the colour, not the name.
+    assert_eq!(
+        log["entries"][1]["details"],
+        json!({ "fields": ["avatar_color"] })
+    );
 }
 
 #[tokio::test]
