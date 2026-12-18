@@ -79,7 +79,7 @@
   const since = $derived(dateText(me?.created_at));
 
   /** A system mail is set up: confirmation links can go out. */
-  const canMail = $derived(me?.system_mail_configured ?? true);
+  const canMail = $derived(session.systemMail);
   /** The new address is kept without a link, as there was no system mail to send one. */
   const held = $derived(me?.email_change?.expires_at === null);
   /** Under the address: what it is for, or where its change stands. */

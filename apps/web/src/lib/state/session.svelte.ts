@@ -167,8 +167,8 @@ export class Session {
   }
 
   /**
-   * What `GET auth/me` says about the system mail, for every page. `asked` is the number of that request: the answer
-   * to a later one stays, whichever arrives first.
+   * What another answer than the configuration's says about the system mail (`GET auth/me`, a link sent or not), for
+   * every page. `asked` is the number of its request: the answer to a later one stays, whichever arrives first.
    */
   setSystemMail(configured: boolean, asked = this.askSystemMail()): void {
     if (!this.config || asked < this.#mailAnswered) return;

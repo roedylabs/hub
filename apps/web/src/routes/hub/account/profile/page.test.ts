@@ -2,7 +2,7 @@
 import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
-import type { ProfileApp, ProfileMe } from '#lib/profile.svelte.ts';
+import type { ProfileApp, ProfileAnswer } from '#lib/profile.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
@@ -15,7 +15,7 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
-const ME: ProfileMe = {
+const ME: ProfileAnswer = {
   id: '01JUSER',
   email: 'alex@example.com',
   display_name: 'Alex Example',
@@ -47,7 +47,7 @@ afterEach(() => {
   nav.goto.mockClear();
 });
 
-function show(me: ProfileMe | null = ME, api: ApiRoutes = {}, path = '/hub/account/profile') {
+function show(me: ProfileAnswer | null = ME, api: ApiRoutes = {}, path = '/hub/account/profile') {
   const { 'GET auth/me': reads = [], ...rest } = api;
   return renderSignedIn(Page, {
     path,
@@ -256,6 +256,15 @@ describe('Profile page', () => {
     expect(emailTile(view)).toHaveTextContent('Confirmation pending');
     expect(emailTile(view)).toHaveTextContent('Link sent to new@example.com.');
     expect(emailButtons(view)).toEqual(['Discard change', 'Resend link']);
+  });
+
+  it('offers no link anymore once another answer says that there is no system mail', async () => {
+    const view = show({ ...ME, email_change: KEPT });
+    await loaded(view);
+    expect(emailButtons(view)).toEqual(['Discard change', 'Send confirmation link']);
+    session.setSystemMail(false);
+    await vi.waitFor(() => expect(emailButtons(view)).toEqual(['Discard change']));
+    expect(emailTile(view)).toHaveTextContent('can’t be confirmed while system email isn’t set up');
   });
 
   it('a link sent before stays valid without a system mail, but no new one is offered', async () => {

@@ -4,7 +4,7 @@ import { HOME_APPS, ICONS } from '../apps-data.mjs';
 // edited, the email form with a wrong password, confirmation pending, without a system mail (the form, the new address
 // kept without a link, a link sent before), the kept address whose first link can go out, without multi-factor, the
 // question before "Delete account", the only administrator, and loading failed.
-export default ({ mock, button, USER }) => {
+export default ({ mock, button, USER, NO_MAIL }) => {
   const ME = {
     id: '0193a5e2-7c41-7b2e-9f3d-5a8c1e4b6d20',
     email: USER.email,
@@ -118,7 +118,7 @@ export default ({ mock, button, USER }) => {
     {
       id: 'profile change email without a system mail',
       path,
-      opts: api({ ...ME, system_mail_configured: false }),
+      opts: api({ ...ME, system_mail_configured: false }, NO_MAIL),
       prepare: async (page) => {
         await loaded(page);
         await button(page, 'Change email address');
@@ -128,7 +128,7 @@ export default ({ mock, button, USER }) => {
     {
       id: 'profile email kept without a system mail',
       path,
-      opts: api({ ...ME, email_change: KEPT, system_mail_configured: false }),
+      opts: api({ ...ME, email_change: KEPT, system_mail_configured: false }, NO_MAIL),
       prepare: (page) => page.getByText('Not confirmed', { exact: true }).first().waitFor(),
     },
     {
@@ -140,7 +140,7 @@ export default ({ mock, button, USER }) => {
     {
       id: 'profile email pending without a system mail',
       path,
-      opts: api({ ...ME, email_change: SENT, system_mail_configured: false }),
+      opts: api({ ...ME, email_change: SENT, system_mail_configured: false }, NO_MAIL),
       prepare: (page) => page.getByText('no new link can be sent', { exact: false }).first().waitFor(),
     },
     { id: 'profile without multi-factor', path, opts: api({ ...ME, mfa_enabled: false }), prepare: loaded },

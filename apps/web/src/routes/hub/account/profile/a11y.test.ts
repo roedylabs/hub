@@ -6,7 +6,7 @@
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { violations } from '@roedy/ui/testing';
-import type { ProfileMe } from '#lib/profile.svelte.ts';
+import type { ProfileAnswer } from '#lib/profile.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
@@ -15,7 +15,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 // The stand-in is imported lazily: the page loads `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
-const ME: ProfileMe = {
+const ME: ProfileAnswer = {
   id: '01JUSER',
   email: 'alex@example.com',
   display_name: 'Alex Example',
@@ -44,7 +44,7 @@ afterEach(() => {
 type View = ReturnType<typeof renderSignedIn>;
 type Case = [name: string, show: () => Promise<View>];
 
-function open(me: ProfileMe | null, api: ApiRoutes = {}): View {
+function open(me: ProfileAnswer | null, api: ApiRoutes = {}): View {
   return renderSignedIn(Page, {
     path: '/hub/account/profile',
     api: {
@@ -56,7 +56,7 @@ function open(me: ProfileMe | null, api: ApiRoutes = {}): View {
   });
 }
 
-async function ready(me: ProfileMe | null = ME, api: ApiRoutes = {}): Promise<View> {
+async function ready(me: ProfileAnswer | null = ME, api: ApiRoutes = {}): Promise<View> {
   const view = open(me, api);
   await view.findByRole('button', { name: 'Edit display name' });
   return view;
