@@ -206,7 +206,7 @@ jobs:
       - name: Build image
         run: docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false -t roedy-hub:dev .
       - name: Build example app image
-        run: docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false -f deploy/example-app.Dockerfile -t roedy-hub-example:dev .
+        run: docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false -f apps/e2e/example-app.Dockerfile -t roedy-hub-example:dev .
 
       - name: Image size (≤ 25 MB)
         run: |
@@ -233,7 +233,7 @@ jobs:
           compression-level: 0
 
   # Playwright with axe against the hub and the example app on
-  # deploy/compose.test.yml (scripts/e2e.sh), with the images the job "Image"
+  # apps/e2e/compose.test.yml (scripts/e2e.sh), with the images the job "Image"
   # built and checked: setup, sign-in, pairing, the gateway with SSE and
   # WebSocket, no access, sign-out, desktop and mobile, light and dark. Part of
   # "CI passed": it is the only test of the flows across hub, gateway and app

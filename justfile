@@ -36,7 +36,7 @@ dist *targets=targets: web
     done
     ls -l dist/*/roedy-hub
 
-# Example app binaries to dist/<amd64|arm64>/roedy-hub-example for deploy/compose.test.yml (debug build, not part of the image)
+# Example app binaries to dist/<amd64|arm64>/roedy-hub-example for apps/e2e/compose.test.yml (debug build, not part of the image)
 dist-example *targets=targets:
     rm -rf dist/amd64/roedy-hub-example dist/arm64/roedy-hub-example
     # A separate call: built together with the hub, Cargo would unify the
@@ -58,7 +58,7 @@ image tag="roedy-hub:dev":
 
 # Build the example app's image for the local platform from dist/ (Docker with buildx)
 image-example tag="roedy-hub-example:dev":
-    docker buildx build --load -f deploy/example-app.Dockerfile -t {{ tag }} .
+    docker buildx build --load -f apps/e2e/example-app.Dockerfile -t {{ tag }} .
 
 # Smoke test and budgets of an image (version optional, e.g. 0.2.0)
 smoke image="roedy-hub:dev" version="":
@@ -68,7 +68,7 @@ smoke image="roedy-hub:dev" version="":
 smoke-compose:
     scripts/compose-smoke.sh
 
-# End-to-end suite against deploy/compose.test.yml with the images from `just image` and `just image-example` (Docker or Podman; arguments go to `playwright test`)
+# End-to-end suite against apps/e2e/compose.test.yml with the images from `just image` and `just image-example` (Docker or Podman; arguments go to `playwright test`)
 e2e *args:
     scripts/e2e.sh {{ args }}
 

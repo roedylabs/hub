@@ -1,10 +1,53 @@
-import { describe, expect, it } from 'vitest';
-import { settingsGroups, settingsHints } from '#lib/settings-frame.svelte.ts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { SettingsFrameData, settingsGroups, settingsHints } from '#lib/settings-frame.svelte.ts';
+import { mockApi } from '#lib/state/fetch-mock.ts';
 import { RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
+import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 
 const NOW = Date.parse('2026-12-07T10:00:00Z');
 const values = (over: Partial<Settings> = {}): Settings => ({ ...RESET0, time_zone: 'UTC', ...over });
 const base = { values: values(), mfa: true, mfaRequired: false, recoveryUnused: 10, now: NOW };
+
+afterEach(resetSignedIn);
+
+describe('the account’s answer', () => {
+  const ME = { mfa_enabled: true, mfa_required: false, recovery_unused: 8 };
+
+  it('tells the multi-factor lines and, for the pages, whether the system mail is set up', async () => {
+    signIn('user', { system_mail_configured: false });
+    mockApi({
+      'GET auth/me': [
+        { body: { ...ME, system_mail_configured: true } },
+        { status: 500, body: { error: 'internal' } },
+        { body: { ...ME, system_mail_configured: false } },
+      ],
+    });
+    const frame = new SettingsFrameData();
+    await frame.load();
+    expect([frame.mfa, frame.recoveryUnused, session.systemMail]).toEqual([true, 8, true]);
+    // No answer says nothing about it.
+    await frame.load();
+    expect([frame.mfa, session.systemMail]).toEqual([null, true]);
+    await frame.load();
+    expect(session.systemMail).toBe(false);
+  });
+
+  it('leaves the system mail to a configuration asked for later that answers first', async () => {
+    signIn('user', { system_mail_configured: false });
+    const late = Promise.withResolvers<{ body: unknown }>();
+    mockApi({
+      'GET auth/me': [() => late.promise],
+      'GET public/config': [{ body: { setup_required: false, system_mail_configured: true } }],
+    });
+    const frame = new SettingsFrameData();
+    const loading = frame.load();
+    await session.refreshConfig();
+    late.resolve({ body: { ...ME, system_mail_configured: false } });
+    await loading;
+    expect([frame.mfa, session.systemMail]).toEqual([true, true]);
+  });
+});
 
 describe('settings hints', () => {
   it('has none while all is well', () => {
@@ -39,6 +82,20 @@ describe('settings hints', () => {
     // A pause that has ended no longer counts.
     const over = new Date(NOW - 1).toISOString();
     expect(settingsHints({ ...base, values: values({ pause_until: over }) }).hints.notifications).toBe('');
+  });
+
+  it('says "tomorrow" by the time zone that applies, shortly before and after midnight', () => {
+    // The pause ends at 08:00 in the device's zone (the tests': Europe/Berlin), which applies, not the stored one.
+    const hint = (time_zone: string, now: string) =>
+      settingsHints({
+        ...base,
+        values: values({ pause_until: '2026-12-08T07:00:00Z', time_zone }),
+        now: Date.parse(now),
+      }).hints.notifications;
+    for (const zone of ['Asia/Tokyo', 'America/New_York']) {
+      expect(hint(zone, '2026-12-07T22:59:00Z')).toBe('Paused until tomorrow, 08:00');
+      expect(hint(zone, '2026-12-07T23:01:00Z')).toBe('Paused until 08:00');
+    }
   });
 
   it('puts the hints on the rows; a warning takes the place of the phone’s line', () => {

@@ -707,6 +707,25 @@ describe('reset password', () => {
     flow.dispose();
   });
 
+  it('sends nothing and checks nothing without a system mail', async () => {
+    const { calls } = mockApi({ 'POST auth/password/forgot': [{ status: 202 }] });
+    const h = hooks();
+    const flow = new LoginFlow(h);
+    flow.route({ kind: 'forgot' });
+    session.config = { setup_required: false, system_mail_configured: false };
+    await flow.submitForgot();
+    flow.editEmail('max@example.net');
+    await flow.submitForgot();
+    expect([flow.view, flow.fgMsg, flow.fgLoading]).toEqual(['forgot', '', false]);
+    expect(h.fail).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+    // Set up meanwhile: the link goes out.
+    session.config = { setup_required: false, system_mail_configured: true };
+    await flow.submitForgot();
+    expect(flow.view).toBe('sent');
+    flow.dispose();
+  });
+
   it('locks “Send link” and “Resend” after 429', async () => {
     vi.useFakeTimers();
     mockApi({

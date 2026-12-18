@@ -18,7 +18,7 @@ apps/web/project.inlang/cache/
 *.sqlite3
 *.sqlite3-*
 secret.key
-# deSEC's API token for deploy/compose.dns01.yml
+# deSEC's API token for deploy/compose.yml
 desec_token
 .env
 .env.*
@@ -34,7 +34,7 @@ playwright-report/
 test-results/
 # Lock of deploy/restore.sh while a restore runs
 .roedy-restore.lock/
-# Test certificate of scripts/test-cert.sh for deploy/compose.test.yml
-/deploy/.test-tls/
+# Test certificate of scripts/test-cert.sh for apps/e2e/compose.test.yml
+/apps/e2e/.test-tls/
 # Copied into the packages while packing (prepack/postpack)
 /packages/*/LICENSE

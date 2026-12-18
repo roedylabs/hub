@@ -6,7 +6,7 @@
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { violations } from '@roedy/ui/testing';
-import type { ProfileMe } from '#lib/profile.svelte.ts';
+import type { ProfileAnswer } from '#lib/profile.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
@@ -15,7 +15,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 // The stand-in is imported lazily: the page loads `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
-const ME: ProfileMe = {
+const ME: ProfileAnswer = {
   id: '01JUSER',
   email: 'alex@example.com',
   display_name: 'Alex Example',
@@ -26,8 +26,11 @@ const ME: ProfileMe = {
   sole_admin: false,
   avatar: { photo: null, color: null },
   created_at: '2026-01-10T10:00:00Z',
+  system_mail_configured: true,
 };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
+/** The new address kept without a link, as there was no system mail. */
+const KEPT = { email: 'new@example.com', expires_at: null };
 const APPS = [
   { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
   { id: 't2', name: 'Laptop', created_at: '2026-09-02T10:00:00Z', last_used_at: null },
@@ -41,7 +44,7 @@ afterEach(() => {
 type View = ReturnType<typeof renderSignedIn>;
 type Case = [name: string, show: () => Promise<View>];
 
-function open(me: ProfileMe | null, api: ApiRoutes = {}): View {
+function open(me: ProfileAnswer | null, api: ApiRoutes = {}): View {
   return renderSignedIn(Page, {
     path: '/hub/account/profile',
     api: {
@@ -53,7 +56,7 @@ function open(me: ProfileMe | null, api: ApiRoutes = {}): View {
   });
 }
 
-async function ready(me: ProfileMe | null = ME, api: ApiRoutes = {}): Promise<View> {
+async function ready(me: ProfileAnswer | null = ME, api: ApiRoutes = {}): Promise<View> {
   const view = open(me, api);
   await view.findByRole('button', { name: 'Edit display name' });
   return view;
@@ -109,6 +112,18 @@ const STATES: Case[] = [
       return view;
     },
   ],
+  [
+    'email form without a system mail',
+    async () => {
+      const view = await ready({ ...ME, system_mail_configured: false });
+      await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+      await view.findByRole('button', { name: 'Change address' });
+      return view;
+    },
+  ],
+  ['new address kept without a link', () => ready({ ...ME, email_change: KEPT, system_mail_configured: false })],
+  ['first link of a new address can go out', () => ready({ ...ME, email_change: KEPT })],
+  ['link sent, no system mail anymore', () => ready({ ...ME, email_change: OPEN, system_mail_configured: false })],
   [
     'photo refused',
     async () => {

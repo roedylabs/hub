@@ -3,7 +3,7 @@ import { ui } from '@roedy/ui';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
-import { ProfilePage, daysSince, type ProfileApp, type ProfileMe } from '#lib/profile.svelte.ts';
+import { ProfilePage, daysSince, type ProfileAnswer, type ProfileApp, type ProfileMe } from '#lib/profile.svelte.ts';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
@@ -24,6 +24,8 @@ const MFA_ME: ProfileMe = { ...ME, mfa_enabled: true };
 const USER = { id: ME.id, email: ME.email, display_name: ME.display_name, role: 'user' };
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T12:00:00Z' };
 const PENDING: ProfileMe = { ...ME, email_change: OPEN };
+/** The new address kept without a link, as there was no system mail. */
+const KEPT = { email: 'new@example.com', expires_at: null };
 const APPS: ProfileApp[] = [
   { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
   { id: 't2', name: 'Laptop', created_at: '2026-09-02T10:00:00Z', last_used_at: null },
@@ -31,6 +33,8 @@ const APPS: ProfileApp[] = [
 
 type Routes = Parameters<typeof mockApi>[0];
 type Reply = { status?: number; body?: unknown };
+/** An account as `GET auth/me` answers it; with a system mail unless it says otherwise. */
+type Account = ProfileMe & Partial<ProfileAnswer>;
 
 beforeEach(() => {
   signIn('user');
@@ -40,13 +44,13 @@ beforeEach(() => {
 afterEach(resetSignedIn);
 
 /** A loaded page: `GET auth/me` answers `me` first, then the reads in `routes`. */
-async function loaded(routes: Routes = {}, me: ProfileMe = ME, apps: ProfileApp[] = []) {
+async function loaded(routes: Routes = {}, me: Account = ME, apps: ProfileApp[] = []) {
   const { 'GET auth/me': reads = [], ...rest } = routes;
   const api = mockApi({
     'GET auth/totp/devices': [{ body: { devices: apps, recovery: apps.length ? { unused: 7 } : null } }],
     'GET auth/sessions': [{ body: { sessions: [{}, {}] } }],
     ...rest,
-    'GET auth/me': [{ body: me }, ...reads],
+    'GET auth/me': [{ body: { system_mail_configured: true, ...me } }, ...reads],
   });
   const p = new ProfilePage();
   await p.load();
@@ -308,7 +312,7 @@ describe('display name', () => {
 });
 
 describe('email address', () => {
-  async function filled(routes: Routes, me = MFA_ME, apps = APPS) {
+  async function filled(routes: Routes, me: Account = MFA_ME, apps = APPS) {
     const page = await loaded(routes, me, apps);
     page.p.openEmail();
     page.p.setEm('email', ' new@example.com ');
@@ -356,6 +360,24 @@ describe('email address', () => {
       false,
       'Confirmation link sent',
     ]);
+  });
+
+  it('what the server did decides, not what the page knew about the system mail', async () => {
+    for (const [configured, status, email_change, toast] of [
+      [false, 'email_unconfirmed', KEPT, 'New address saved'],
+      [true, 'email_unconfirmed', KEPT, 'New address saved'],
+      [false, 'email_sent', OPEN, 'Confirmation link sent'],
+    ] as const) {
+      const { p } = await filled(
+        { 'PATCH auth/me': [{ body: { status, user: USER, email_change } }] },
+        { ...MFA_ME, system_mail_configured: configured },
+      );
+      expect(session.systemMail).toBe(configured);
+      await p.sendLink();
+      // Either way the account keeps its address until the new one is confirmed.
+      expect([p.em, p.me, ui.toast?.text]).toEqual([null, { ...MFA_ME, email_change }, toast]);
+      expect(session.systemMail).toBe(status === 'email_sent');
+    }
   });
 
   it('sends no code without multi-factor', async () => {
@@ -439,7 +461,7 @@ describe('email address', () => {
   });
 });
 
-describe('confirmation pending', () => {
+describe('change not confirmed yet', () => {
   it('resends the link with a new expiry', async () => {
     const renewed = { ...OPEN, expires_at: '2026-10-28T12:00:00Z' };
     const { p } = await loaded({ 'POST auth/me/email/resend': [{ body: renewed }] }, PENDING);
@@ -447,7 +469,108 @@ describe('confirmation pending', () => {
     expect([p.me?.email_change, p.resending, ui.toast?.text]).toEqual([renewed, false, 'Link sent again']);
   });
 
-  it('reports a failed sending under the buttons, with the previous link only if it applies', async () => {
+  it('sends the first link of an address kept without one', async () => {
+    const { p, calls } = await loaded({ 'POST auth/me/email/resend': [{ body: OPEN }] }, { ...ME, email_change: KEPT });
+    await p.resend();
+    expect(sent(calls)).toEqual(['GET auth/me', 'POST auth/me/email/resend']);
+    expect([p.me, ui.toast?.text]).toEqual([PENDING, 'Confirmation link sent']);
+  });
+
+  it('a link that was sent shows that there is a system mail', async () => {
+    const late = held();
+    const { p } = await loaded({ 'POST auth/me/email/resend': [late.reply] }, { ...ME, email_change: KEPT });
+    const before = session.askSystemMail();
+    const sending = p.resend();
+    session.setSystemMail(false, before);
+    late.release({ body: OPEN });
+    await sending;
+    expect([p.me, session.systemMail]).toEqual([PENDING, true]);
+  });
+
+  it('a failed sending shows whether there is still a system mail', async () => {
+    for (const [email_change, valid, error] of [
+      [OPEN, true, 'The email couldn’t be sent. The previous link is still valid. Try again later.'],
+      [KEPT, false, 'The email couldn’t be sent. Try again later.'],
+    ] as const) {
+      const { p } = await loaded(
+        {
+          'POST auth/me/email/resend': [{ status: 502, body: { error: 'mail_failed', previous_link_valid: valid } }],
+          'GET auth/me': [{ body: { ...ME, email_change, system_mail_configured: false } }],
+        },
+        { ...ME, email_change },
+      );
+      await p.resend();
+      expect([p.pendErr, p.resending, ui.toast, session.systemMail]).toEqual([error, false, null, true]);
+      await vi.waitFor(() => expect(session.systemMail).toBe(false));
+      expect(p.me).toEqual({ ...ME, email_change });
+    }
+  });
+
+  it('an older read that answers late changes nothing anymore', async () => {
+    const failed = { status: 502, body: { error: 'mail_failed', previous_link_valid: true } };
+    const newer = { ...PENDING, mfa_enabled: true };
+    // Overtaken by the read of the next failed sending, or by a reload.
+    for (const next of ['resend', 'load'] as const) {
+      const late = held();
+      const { p } = await loaded(
+        {
+          'POST auth/me/email/resend': [failed, failed],
+          'GET auth/me': [late.reply, { body: { ...newer, system_mail_configured: false } }],
+          'GET auth/totp/devices': Array.from({ length: 2 }, () => ({ body: { devices: [], recovery: null } })),
+          'GET auth/sessions': Array.from({ length: 2 }, () => ({ body: { sessions: [{}, {}] } })),
+        },
+        PENDING,
+      );
+      await p.resend();
+      await p[next]();
+      await vi.waitFor(() => expect([next, p.me, session.systemMail]).toEqual([next, newer, false]));
+      late.release({ body: { ...PENDING, system_mail_configured: true } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect([next, p.me, session.systemMail]).toEqual([next, newer, false]);
+    }
+  });
+
+  it('leaves the system mail to a configuration asked for later that answers first, and applies the rest', async () => {
+    const renewed = { ...OPEN, expires_at: '2026-10-28T12:00:00Z' };
+    const renamed = { ...PENDING, display_name: 'Alex Renamed' };
+    for (const [request, route, body, expected] of [
+      ['load', 'GET auth/me', { ...renamed, system_mail_configured: true }, renamed],
+      ['resend', 'POST auth/me/email/resend', renewed, { ...PENDING, email_change: renewed }],
+      ['sendLink', 'PATCH auth/me', { status: 'email_sent', user: USER, email_change: OPEN }, PENDING],
+    ] as const) {
+      const late = held();
+      const off = { body: { setup_required: false, system_mail_configured: false } };
+      const { p } = await loaded(
+        { [route]: [late.reply], 'GET public/config': [off] },
+        request === 'sendLink' ? ME : PENDING,
+      );
+      if (request === 'sendLink') {
+        p.openEmail();
+        p.setEm('email', OPEN.email);
+        p.setEm('email2', OPEN.email);
+        p.setEm('pw', 'Secret-123');
+      }
+      const running = p[request]();
+      await session.refreshConfig();
+      late.release({ body });
+      await running;
+      expect([request, p.me, session.systemMail]).toEqual([request, expected, false]);
+    }
+  });
+
+  it('discards an address kept without a link', async () => {
+    const kept = { ...ME, email_change: KEPT };
+    const answer = { ...kept, system_mail_configured: false };
+    const { p, calls } = await loaded(
+      { 'GET auth/me': [{ body: answer }], 'DELETE auth/me/email': [{ status: 204 }] },
+      answer,
+    );
+    await p.discardChange();
+    expect(sent(calls)).toEqual(['GET auth/me', 'GET auth/me', 'DELETE auth/me/email']);
+    expect([p.me, session.systemMail, ui.toast?.text]).toEqual([ME, false, 'Change discarded']);
+  });
+
+  it('reports a failed sending above the buttons, with the previous link only if it applies', async () => {
     const { p } = await loaded(
       {
         'POST auth/me/email/resend': [
@@ -551,6 +674,20 @@ describe('confirmation pending', () => {
     await p.discardChange();
     expect(p.me?.email_change).toEqual(newer);
     expect(sent(calls)).not.toContain('DELETE auth/me/email');
+  });
+
+  it('"Discard change" goes on when a reload overtakes its read', async () => {
+    const late = held();
+    const { p, calls } = await loaded(
+      { 'GET auth/me': [late.reply, { body: PENDING }], 'DELETE auth/me/email': [{ status: 204 }] },
+      PENDING,
+    );
+    const discarding = p.discardChange();
+    await p.load();
+    late.release({ body: PENDING });
+    await discarding;
+    expect(sent(calls)).toEqual(['GET auth/me', 'GET auth/me', 'GET auth/me', 'DELETE auth/me/email']);
+    expect([p.me?.email_change, ui.toast?.text]).toEqual([null, 'Change discarded']);
   });
 
   it('"Discard change" keeps a change sent while `auth/me` loads', async () => {

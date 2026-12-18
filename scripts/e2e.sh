@@ -5,7 +5,7 @@
 # stops everything again. Two ways to start them:
 #
 #   scripts/e2e.sh [arguments for playwright test …]
-#       deploy/compose.yml with deploy/compose.test.yml and the images from
+#       deploy/compose.yml with apps/e2e/compose.test.yml and the images from
 #       `just image` and `just image-example` (ROEDY_HUB_IMAGE,
 #       ROEDY_EXAMPLE_IMAGE; default roedy-hub:dev, roedy-hub-example:dev).
 #       Needs Docker with Compose (or Podman with `ROEDY_E2E_COMPOSE="podman
@@ -45,7 +45,7 @@ local_env=(env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_
 # scripts/compose-smoke.sh; the fixed container names (roedy-hub,
 # roedy-hub-example) refuse a run next to another one.
 read -r -a engine <<<"${ROEDY_E2E_COMPOSE:-docker compose}"
-compose=("${engine[@]}" -p roedy-e2e -f "$REPO/deploy/compose.yml" -f "$REPO/deploy/compose.test.yml" --profile example)
+compose=("${engine[@]}" -p roedy-e2e -f "$REPO/deploy/compose.yml" -f "$REPO/apps/e2e/compose.test.yml")
 
 # Called by the suite while it runs: restarts the example app with the pairing
 # code in ROEDY_EXAMPLE_PAIRING_CODE – in compose mode by recreating its

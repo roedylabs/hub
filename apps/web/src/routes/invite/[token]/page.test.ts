@@ -369,6 +369,25 @@ describe('Invitation expired', () => {
     expect(calls.at(-1)?.path).toBe('invites/tok/request');
   });
 
+  it('says that an administrator passes the new link on without a system mail', async () => {
+    const { view, calls } = renderPage({
+      'GET invites/tok': [{ body: { ...INFO, expired: true } }],
+      'POST invites/tok/request': [{ status: 202 }],
+    });
+    session.config = { ...CONFIG, system_mail_configured: false };
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation expired'));
+    // The request is recorded all the same.
+    await click('Request a new invitation');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Request sent'));
+    expect(calls.at(-1)?.path).toBe('invites/tok/request');
+    expect(
+      view.getByText(
+        'Your request has been recorded. Once an administrator creates a new invitation, they’ll pass the link on to you.',
+      ),
+    ).toBeInTheDocument();
+    expect(view.queryByText(/it will arrive at/)).toBeNull();
+  });
+
   it('asks the administration without an inviter', async () => {
     const { view } = renderPage({ 'GET invites/tok': [{ body: { ...INFO, expired: true, inviter: null } }] });
     await vi.waitFor(() => expect(view.getByText(/Ask your administrator for a new one\.$/)).toBeInTheDocument());

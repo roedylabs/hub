@@ -2,8 +2,8 @@ import { ICONS } from '../apps-data.mjs';
 
 // Settings › Notifications: every state of the artboard "Notifications" – loaded (administrator, two apps, quiet
 // hours, unread notices), paused, the bell off, only security left, the daily digest with quiet weekends, the pause's
-// choices open, the test email sent, no notices at the bell, and loading failed.
-export default ({ mock, button }) => {
+// choices open, the test email sent, no system mail (also with the bell off), no notices at the bell, and loading failed.
+export default ({ mock, button, NO_MAIL }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const icon = (slug) => `/api/v1/apps/${slug}/icon.svg?v=0123456789abcdef`;
   const topic = (id, name, description, channels, defaults = channels, locked = []) => ({
@@ -171,6 +171,25 @@ export default ({ mock, button }) => {
         await loaded(page);
         await button(page, 'Send test email');
         await page.getByText('Sent just now.', { exact: false }).first().waitFor();
+      },
+    },
+    {
+      id: 'notifications without a system mail',
+      path,
+      opts: api(NO_MAIL),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText('System email isn’t set up:').first().waitFor();
+      },
+    },
+    {
+      id: 'notifications bell off without a system mail',
+      path,
+      // No device with push either: nothing arrives.
+      opts: api({ ...NO_MAIL, 'GET push/subscriptions': { body: { subscriptions: [] } } }, SOURCES, { bell: false }),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText('so no notices reach you right now', { exact: false }).first().waitFor();
       },
     },
     {

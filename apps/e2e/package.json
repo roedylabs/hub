@@ -2,7 +2,7 @@
   "name": "@roedy/hub-e2e",
   "version": "0.0.0",
   "private": true,
-  "description": "End-to-end suite of Roedy Hub: Playwright with axe against the hub and the example app on deploy/compose.test.yml",
+  "description": "End-to-end suite of Roedy Hub: Playwright with axe against the hub and the example app on compose.test.yml",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
