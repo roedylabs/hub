@@ -75,7 +75,7 @@ roedy-jmap = { path = "../jmap" }
 # (`db::snapshot`, `db::copy`), part of the bundled SQLite.
 # `hooks`: the update hook wakes the event delivery right after a new event
 # (`events::delivery`); no further code, only SQLite's own hook API.
-rusqlite = { version = "0.43.0", features = ["backup", "bundled", "hooks"] }
+rusqlite = { version = "0.44.0", features = ["backup", "bundled", "hooks"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 # Built-in TLS (`tls`): ECDSA P-256 keys and signatures for the own ACME
