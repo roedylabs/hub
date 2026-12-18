@@ -364,6 +364,38 @@ describe('Administration › Apps', () => {
     expect(ui.pageDialog).toBeNull();
   });
 
+  it('closes a code that came after "Cancel" with the form opened since; "Done" goes back to that form', async () => {
+    let answer: (reply: { status: number; body: unknown }) => void = () => {};
+    const view = renderPage({
+      'POST admin/apps': Array.from({ length: 3 }, () => () => new Promise((resolve) => (answer = resolve))),
+    });
+    const lateCode = async () => {
+      const first = await openAdd(view);
+      // Nothing of a form that was closed.
+      expect(first.slug).toHaveValue('');
+      await fireEvent.input(first.slug, { target: { value: 'chat' } });
+      await fireEvent.input(first.internal, { target: { value: 'http://chat.internal:4000' } });
+      await fireEvent.click(within(first.box).getByRole('button', { name: 'Add' }));
+      await fireEvent.click(within(first.box).getByRole('button', { name: 'Cancel' }));
+      const since = await openAdd(view);
+      await fireEvent.input(since.slug, { target: { value: 'files' } });
+      answer({ status: 201, body: { app: CREATED, pairing: PAIRING } });
+      await vi.waitFor(() => expect(since.box).toHaveAccessibleName('Pairing code for chat'));
+      return since.box;
+    };
+    await fireEvent.keyDown(await lateCode(), { key: 'Escape' });
+    expect(view.queryByRole('dialog')).toBeNull();
+    await fireEvent.click(within(await lateCode()).getByRole('button', { name: 'Close' }));
+    expect(view.queryByRole('dialog')).toBeNull();
+    const box = await lateCode();
+    await fireEvent.click(within(box).getByRole('button', { name: 'Done' }));
+    expect(box).toHaveAccessibleName('Add app');
+    expect(document.body).not.toHaveTextContent(PAIRING.display);
+    const slug = within(box).getByLabelText('Address');
+    expect(slug).toHaveValue('files');
+    await vi.waitFor(() => expect(slug).toHaveFocus());
+  });
+
   it('copies the code and says so on the button', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });

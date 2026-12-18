@@ -120,6 +120,29 @@ describe('Administration › Apps list', () => {
     expect(ui.toast).toBeNull();
   });
 
+  it('forgets what a later load beside the list did not bring, but not for a failure older than the answer', async () => {
+    const failed = { status: 500, body: { error: 'internal' } };
+    const late: ((reply: typeof failed) => void)[] = [];
+    const slow = () => new Promise<typeof failed>((resolve) => late.push(resolve));
+    const { 'GET users': [users] = [], 'GET admin/updates': [updates] = [] } = ASIDE();
+    const { p } = await list({
+      'GET users': [users!, failed, slow, users!],
+      'GET admin/updates': [updates!, failed, slow, updates!],
+    });
+    const aside = () => [p.peopleCount, p.hubUpdate, ...p.rows.map((a) => p.usersOf(a))];
+    await vi.waitFor(() => expect(aside()).toEqual([3, '0.2.0', 2, 0, 1]));
+    p.reload();
+    // The accounts the apps came with, as after a first load that failed.
+    await vi.waitFor(() => expect(aside()).toEqual([null, null, 3, 0, 1]));
+    p.reload();
+    p.reload();
+    await vi.waitFor(() => expect(aside()).toEqual([3, '0.2.0', 2, 0, 1]));
+    expect(late).toHaveLength(2);
+    for (const answer of late) answer(failed);
+    await tick();
+    expect(aside()).toEqual([3, '0.2.0', 2, 0, 1]);
+  });
+
   it('shows no update of the hub while it is up to date', async () => {
     const { p, calls } = await list({ 'GET admin/updates': [{ body: updatesView({ items: [HUB] }) }] });
     await vi.waitFor(() => expect(calls.map((c) => c.path)).toContain('admin/updates'));
@@ -269,6 +292,21 @@ describe('Administration › Apps list', () => {
     expect(ui.toast?.text).not.toContain(PAIRING.code);
     p.closeShown();
     expect(p.shown).toBeNull();
+  });
+
+  it('takes no address with a slash inside, however many there are', async () => {
+    const { p, calls } = await list();
+    p.openAdd();
+    p.setInternal('http://chat.internal:4000');
+    for (const slug of ['chat/app', '/chat//app/', `a${'/'.repeat(200_000)}a`]) {
+      p.setSlug(slug);
+      await p.submitAdd();
+      expect(p.add).toMatchObject({ slug, busy: false, slugErr: 'invalid', urlErr: null });
+    }
+    p.setSlug('//');
+    await p.submitAdd();
+    expect(p.add).toMatchObject({ slugErr: 'required' });
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
   it('names a taken address beside an error that keeps the form from being sent', async () => {

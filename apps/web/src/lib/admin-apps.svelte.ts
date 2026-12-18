@@ -266,7 +266,10 @@ export class AppsPage {
     else void this.load();
   }
 
-  /** What the list shows beside the apps: the number of people and the hub's update. A failure leaves it as it was. */
+  /**
+   * What the list shows beside the apps: the number of people and the hub's update. What fails to load is unknown
+   * again, not as it was: by then the list may be newer and the hub up to date.
+   */
   #loadAside(): void {
     const seq = ++this.#asideSeq;
     const current = () => seq === this.#asideSeq && !this.#disposed;
@@ -274,14 +277,18 @@ export class AppsPage {
       ({ users }) => {
         if (current()) this.#people = users.map((u) => u.apps ?? {});
       },
-      () => {},
+      () => {
+        if (current()) this.#people = null;
+      },
     );
     void api<Pick<UpdatesView, 'items'>>('GET', 'admin/updates').then(
       ({ items }) => {
         const hub = items.find((i) => i.kind === 'hub');
         if (current()) this.hubUpdate = hub?.available ? hub.latest : null;
       },
-      () => {},
+      () => {
+        if (current()) this.hubUpdate = null;
+      },
     );
   }
 
@@ -399,8 +406,8 @@ export class AppsPage {
   async submitAdd(): Promise<void> {
     const form = this.add;
     if (!form || form.busy) return;
-    // The hint names the path, `/mail/`: typed with its slashes it is the same address.
-    const slug = trimWs(form.slug).replace(/^\/+|\/+$/g, '');
+    // The hint names the path, `/mail/`: typed with its slashes it is the same address. Inside it, one is an error.
+    const slug = trimWs(form.slug).split('/').filter(Boolean).join('/');
     const internal = trimWs(form.internal);
     const slugErr = slugError(slug);
     const urlErr = internalUrlError(internal);

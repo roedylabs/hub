@@ -173,10 +173,16 @@
     p.openAdd();
   }
 
-  /** Close, Escape and the backdrop, "Cancel" and "Done": closed, the pairing code is gone. */
+  /** Close, Escape, the backdrop and "Cancel": the dialog is gone, with the pairing code and a form opened since. */
   function close() {
-    if (p.shown) p.closeShown();
-    else p.closeAdd();
+    p.closeShown();
+    p.closeAdd();
+  }
+
+  /** "Done": the pairing code is gone. A form opened while its app was still being added is back as it was left. */
+  function done() {
+    p.closeShown();
+    if (p.add) void tick().then(() => document.getElementById('ap-slug')?.focus());
   }
 
   /** "Add": the focus goes to the first field with an error, or to "Copy" once the dialog shows the code. */
@@ -303,7 +309,9 @@
       {#if r.entries.length}
         <span class="ents" aria-hidden="true">
           {#each r.entries as e (e.id)}
-            <span class="ent"><img src={e.icon} alt="" draggable="false" />{textIn(e.name, e.id)}</span>
+            <span class="ent">
+              <img src={e.icon} alt="" draggable="false" /><span class="cut">{textIn(e.name, e.id)}</span>
+            </span>
           {/each}
         </span>
       {/if}
@@ -397,7 +405,7 @@
       busy={!code && !!f?.busy}
       busyLabel={m.sec_adding()}
       focus={code ? 'ap-copy' : 'ap-slug'}
-      onconfirm={code ? close : () => void submit()}
+      onconfirm={code ? done : () => void submit()}
       oncancel={close}
       isMobile={mobile}
     >
@@ -672,6 +680,7 @@
   }
 
   .ent {
+    min-width: 0;
     display: inline-flex;
     align-items: center;
     gap: 5px;
