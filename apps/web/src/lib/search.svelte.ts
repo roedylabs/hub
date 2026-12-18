@@ -8,9 +8,10 @@
  * (`scope`): everywhere, in one entry of the hub – Hub, Account and, for
  * administrators, Admin, as in the apps menu – or in one app. The hub's own
  * hits are found at once, in the browser: under "Apps" (Hub) its entries,
- * then the user's apps, by name; under Account and Admin their pages, by name
- * and by what is on them ({@link PAGE_WORDS}); three of each and "n more", in
- * the entry chosen as the scope all of them. Every app with `search` is
+ * then the user's apps, by name; under Hub its page Notifications, under
+ * Account and Admin their pages, by name and by what is on them ({@link
+ * PAGE_WORDS}); three of each and "n more", in the entry chosen as the scope
+ * all of them. Every app with `search` is
  * asked (`GET search/<slug>`, an entry with `&entry=<id>`) in
  * parallel, shortly after the last keystroke ({@link DEBOUNCE_MS}); each
  * app's group shows as soon as it answers, three hits and "n more in the
@@ -33,6 +34,7 @@ import type { Attachment } from 'svelte/attachments';
 import { api, ApiError, type HubEntryKey, type IconName } from '@roedy/ui';
 import { shownEntries, type HomeApp, type ShownEntry } from '#lib/apps.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { NOTIFICATIONS_PATH, hubPageName } from '#lib/routes.ts';
 import { panelGroups, sectionName, type PanelRoute } from '#lib/settings-nav.ts';
 
 /** The scope "Everywhere". */
@@ -357,7 +359,7 @@ export class HubSearch {
 export interface SearchRow {
   /** Position among the rows (`idx`). */
   n: number;
-  /** `entry`: of the hub; `page`: of Account or Administration; `hit`: of an app. */
+  /** `entry`: of the hub; `page`: of the hub itself, Account or Administration; `hit`: of an app. */
   kind: 'recent' | 'entry' | 'app' | 'page' | 'hit';
   /** The title around the match: `pre`, the match itself, `post`; a recent search is `pre` only. */
   pre: string;
@@ -423,7 +425,7 @@ export interface HubLinks {
   accountHref: string;
   /** `null` without administrator rights, which leaves Admin and its pages out. */
   adminHref: string | null;
-  pageHref: (route: PanelRoute) => string;
+  pageHref: (route: PanelRoute | typeof NOTIFICATIONS_PATH) => string;
 }
 
 export interface SearchContext {
@@ -451,6 +453,36 @@ const PAGE_WORDS: Readonly<Record<PanelRoute, () => string>> = {
   '/hub/admin/banner': m.search_page_banner,
   '/hub/admin/audit-log': m.search_page_audit,
 };
+
+/** A page the search finds by its name and by what is on it (`words`). */
+interface FoundPage {
+  route: Parameters<HubLinks['pageHref']>[0];
+  label: string;
+  icon: IconName;
+  words: string;
+  /** Further words it is found by, which its row does not show. */
+  also?: string;
+}
+
+/**
+ * The pages of an entry of the hub. The hub's own is Notifications – its dashboard is the entry itself –, also found by
+ * the words of the page in Account where they are set.
+ */
+function pagesOf(entry: HubScope): FoundPage[] {
+  if (entry !== 'hub')
+    return panelGroups(entry)
+      .flatMap((g) => g.pages)
+      .map((p) => ({ ...p, words: PAGE_WORDS[p.route]() }));
+  return [
+    {
+      route: NOTIFICATIONS_PATH,
+      label: hubPageName('notifications'),
+      icon: 'ti-bell',
+      words: m.inbox_lead(),
+      also: m.search_page_notifications(),
+    },
+  ];
+}
 
 /** An entry of the hub: its short name (the same in every language), what it is and where it leads. */
 interface HubEntry {
@@ -575,11 +607,8 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
     ]);
   }
   for (const { key, name } of entries) {
-    if (idle || key === 'hub' || !s.looksIn(key)) continue;
-    const pages = panelGroups(key)
-      .flatMap((g) => g.pages)
-      .map((p) => ({ ...p, words: PAGE_WORDS[p.route]() }))
-      .filter((p) => found(p.label) || found(p.words));
+    if (idle || !s.looksIn(key)) continue;
+    const pages = pagesOf(key).filter((p) => found(p.label) || found(p.words) || found(p.also ?? ''));
     pushHub(
       key,
       name,

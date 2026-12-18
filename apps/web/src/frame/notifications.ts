@@ -29,7 +29,7 @@ import { fill, type BellMessages, type Locale } from './messages.ts';
 
 export const LIST_URL = '/api/v1/notifications';
 export const READ_URL = '/api/v1/notifications/read';
-/** Notifications per page of the list. */
+/** The bell shows this many of the newest ones; no list is fetched for fewer. */
 export const PAGE = 30;
 /**
  * The most the hub lists at once, which is also the most it keeps per user: all of them. It deletes older ones only
@@ -200,8 +200,8 @@ async function unreadOf(response: Response): Promise<number | null> {
 }
 
 /**
- * The newest `rows` ones of `view`, or all there are; `null` for a list of fewer, or none. Older ones that the bell has
- * added for itself (`loadMore`) are left out.
+ * The newest `rows` ones of `view`, or all there are; `null` for a list of fewer, or none. The list may hold more of
+ * them, for one who shows more.
  */
 export function newest(view: NotificationsView, rows: number): NotificationItem[] | null {
   return view.kind === 'ready' && (!view.more || view.limit >= rows) ? view.items.slice(0, rows) : null;
@@ -217,12 +217,10 @@ interface Removal {
   counted: number;
 }
 
-/** Loads the newest `limit` notifications (older than `before`). */
-async function loadList(limit: number, before?: string): Promise<Loaded> {
+/** Loads the newest `limit` notifications. */
+async function loadList(limit: number): Promise<Loaded> {
   try {
-    const query = new URLSearchParams({ limit: String(limit) });
-    if (before) query.set('before', before);
-    const response = await request(`${LIST_URL}?${query.toString()}`);
+    const response = await request(`${LIST_URL}?limit=${limit}`);
     if (response.status === 401) return { kind: 'signed-out' };
     const body: unknown = await response.json().catch((error: unknown) => {
       // No JSON is an answer too; a body that breaks off is none.
@@ -515,34 +513,6 @@ export class Notifications {
     // The server's state decides; if that fetch fails, the next look at the list asks again.
     this.#stale = true;
     void this.refresh();
-  }
-
-  /**
-   * Adds the next older ones ("Show older"). Returns the first of them, `null` if there was none; `undefined` if the
-   * list is another one by now or the fetch failed (then it can be asked again).
-   */
-  async loadMore(): Promise<NotificationItem | null | undefined> {
-    const last = this.#shown().at(-1);
-    const [answered, generation] = [this.#answered, this.#generation];
-    const page = await loadList(PAGE, last?.id);
-    const list = this.#list;
-    // A refresh in between replaced the list: this page no longer follows
-    // it (the next "Show older" asks from the new end). A change the server
-    // confirmed meanwhile may be missing from it: "Show older" asks again.
-    if (
-      page.kind !== 'ready' ||
-      list.kind !== 'ready' ||
-      generation !== this.#generation ||
-      this.#shown().at(-1)?.id !== last?.id ||
-      this.#answered !== answered
-    ) {
-      return undefined;
-    }
-    const known = new Set(list.items.map((n) => n.id));
-    const older = page.items.filter((n) => !known.has(n.id));
-    this.#list = { ...list, items: [...list.items, ...older], more: page.more };
-    this.#emit({ list: true });
-    return older.find((n) => !this.#removing.has(n.id)) ?? null;
   }
 
   /** How many the one who shows the most needs. */

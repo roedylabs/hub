@@ -1,12 +1,14 @@
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
+import notifications from './notifications.mjs';
 import security from './security.mjs';
 import users from './users.mjs';
 
 // Bottom sheets on the phone (the shell boards' "Bottom sheets (2026-12-14)"): the app switcher from "Apps" in the
-// bottom bar, the account menu from the avatar, the notification bell with a list longer than the sheet, the pick list
-// "Country or region" of Language & region, the confirmation "Sign out all others" of Security and the form "Invite
-// people" of Users – each open, and held 120 px down by the finger, the backdrop fading along. Only in the phone's view
-// (`views`). The app switcher without administrator rights: `inbox.mjs`.
+// bottom bar, the account menu from the avatar, the notification bell – opened in Account, the hub's own pages have a
+// link there – with a list longer than the sheet, the pick list "Country or region" of Language & region, the
+// confirmation "Sign out all others" of Security and the form "Invite people" of Users – each open, and held 120 px
+// down by the finger, the backdrop fading along. Only in the phone's view (`views`). The app switcher without
+// administrator rights: `inbox.mjs`.
 export default (helpers) => {
   const { mock } = helpers;
   const views = ['mobile'];
@@ -73,6 +75,7 @@ export default (helpers) => {
   });
   const tiles = (page) => page.getByRole('link', { name: 'Mail' }).first().waitFor();
   const bell = (page) => page.locator('roedy-notification-bell');
+  const settings = pick(notifications(helpers), 'notifications');
 
   return [
     ...both(
@@ -103,14 +106,16 @@ export default (helpers) => {
     ),
     ...both(
       {
-        path: '/hub/',
-        opts: home,
+        ...settings,
+        opts: { ...settings.opts, 'GET notifications': { body: NOTICES } },
         prepare: async (page) => {
-          await tiles(page);
-          await bell(page)
-            .getByRole('button', { name: /^Notifications/ })
-            .click();
+          await settings.prepare(page);
+          await page.getByRole('button', { name: 'Open the bell' }).click();
           await bell(page).getByText('Robin Example shared a note').first().waitFor();
+          // Below the list, which scrolls: in sight from the start.
+          const link = await bell(page).getByRole('link', { name: 'All notifications' }).boundingBox();
+          if (!link || link.y + link.height > page.viewportSize().height)
+            throw new Error('sheets.mjs: "All notifications" is not in sight');
         },
       },
       'sheet bell',

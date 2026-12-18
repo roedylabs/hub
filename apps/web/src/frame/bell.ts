@@ -15,9 +15,12 @@
  * notifications grouped by "Today" and "Earlier" – the sending app's icon
  * and name (of the hub's own the topic's icon, its entry and the topic:
  * "Account · Security"), title, text, time; unread ones marked with a dot.
- * A row opens its link and marks it read; its × removes it. Narrower than
- * 640 px the panel is Roedy Webmail's bottom sheet over a scrim: it follows
- * the finger down and closes past 30 % or when flicked, springs back
+ * A row opens its link and marks it read; its × removes it. It lists the
+ * newest 30; the link "All notifications" below the list, which stays in
+ * sight, leads to the hub's page with the older ones as well – on that page
+ * itself it only closes the panel, and signed out it is not there. Narrower
+ * than 640 px the panel is Roedy Webmail's bottom sheet over a scrim: it
+ * follows the finger down and closes past 30 % or when flicked, springs back
  * otherwise, and its list scrolls first; the scrim and Escape let it glide
  * down before it closes, without taking taps or keys meanwhile, and the focus
  * goes back to the button (`@roedy/ui/swipe`). Without animations (the
@@ -53,7 +56,9 @@ import { icon, type IconName } from './icons.ts';
 import { BELL_MESSAGES, fill, localeOf, type BellMessages, type Locale } from './messages.ts';
 import {
   byDay,
+  newest,
   notifications,
+  PAGE,
   sourceOf,
   when,
   whenExactly,
@@ -65,6 +70,8 @@ import {
 
 export const TAG = 'roedy-notification-bell';
 export const SETTINGS_PATH = '/hub/account/notifications';
+/** The hub's page with all of them. */
+export const ALL_PATH = '/hub/notifications';
 /** Distance of the panel from the button and from the edge of the window, and how far it reaches past the button, in px. */
 const GAP = 14;
 const EDGE = 12;
@@ -105,6 +112,8 @@ export class RoedyNotificationBell extends HTMLElement {
   /** The panel's head and list: they stay while their content is built anew, so the list keeps its position. */
   readonly #head: HTMLDivElement;
   readonly #body: HTMLDivElement;
+  /** "All notifications" below the list. */
+  readonly #all: HTMLAnchorElement;
   /** The sheet's scrim (below 640 px), opened and closed with the panel. */
   readonly #scrim: HTMLDivElement;
   readonly #live: HTMLDivElement;
@@ -154,7 +163,12 @@ export class RoedyNotificationBell extends HTMLElement {
     // The list below the head: it scrolls on its own.
     this.#body = doc.createElement('div');
     this.#body.className = 'body';
-    this.#pop.append(grip, this.#head, this.#body);
+    this.#all = doc.createElement('a');
+    this.#all.className = 'all';
+    this.#all.href = ALL_PATH;
+    this.#all.dataset.key = 'all';
+    this.#all.addEventListener('click', (event) => this.#openAll(event));
+    this.#pop.append(grip, this.#head, this.#body, this.#all);
     this.#scrim = doc.createElement('div');
     this.#scrim.className = 'scrim';
     this.#scrim.setAttribute('aria-hidden', 'true');
@@ -376,7 +390,9 @@ export class RoedyNotificationBell extends HTMLElement {
 
   /** The panel's control with this `data-key`. */
   #byKey(key: string): HTMLElement | undefined {
-    return [...this.#pop.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === key);
+    return [...this.#pop.querySelectorAll<HTMLElement>('[data-key]:not([hidden])')].find(
+      (el) => el.dataset.key === key,
+    );
   }
 
   #openItems(): HTMLElement[] {
@@ -443,11 +459,17 @@ export class RoedyNotificationBell extends HTMLElement {
     settings.append(icon(doc, 'settings'));
     acts.append(settings);
     this.#head.replaceChildren(title, pill, acts);
-    const parts: Node[] = [];
+    this.#all.hidden = view.kind === 'signed-out';
+    this.#all.replaceChildren(t.all, icon(doc, 'arrowRight'));
+    if (this.#onPage()) this.#all.setAttribute('aria-current', 'page');
+    else this.#all.removeAttribute('aria-current');
 
-    if (view.kind === 'ready' && view.items.length > 0) {
+    const parts: Node[] = [];
+    // The shared list may hold more of them, for the hub's page.
+    const items = newest(view, PAGE) ?? [];
+    if (items.length > 0) {
       const now = Date.now();
-      const [today, earlier] = byDay(view.items, now);
+      const [today, earlier] = byDay(items, now);
       const groups: [string, NotificationItem[]][] = [
         [t.today, today],
         [t.earlier, earlier],
@@ -464,15 +486,6 @@ export class RoedyNotificationBell extends HTMLElement {
         for (const item of items) list.append(this.#row(item, now, t, locale));
         parts.push(heading, list);
       });
-      if (view.more) {
-        const more = doc.createElement('button');
-        more.type = 'button';
-        more.className = 'more';
-        more.dataset.key = 'more';
-        more.textContent = t.more;
-        more.addEventListener('click', () => void this.#loadMore());
-        parts.push(more);
-      }
     } else {
       parts.push(this.#state(view, t));
     }
@@ -633,10 +646,18 @@ export class RoedyNotificationBell extends HTMLElement {
     if (hadFocus) ((key && this.#byKey(key)) || this.#pop).focus();
   }
 
-  async #loadMore() {
-    const first = await notifications.loadMore();
-    if (first === undefined) return;
-    ((first && this.#byKey(`open:${first.id}`)) || this.#pop).focus();
+  /** The hub's page with all notifications is the one that is open. */
+  #onPage(): boolean {
+    return this.ownerDocument.location.pathname.replace(/\/$/, '') === ALL_PATH;
+  }
+
+  /** "All notifications": the link opens the page, where that is open already the panel only closes. */
+  #openAll(event: MouseEvent) {
+    // With a modifier key the browser opens a tab or window of its own.
+    const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    if (modified || !this.#onPage()) return this.close();
+    event.preventDefault();
+    this.#glideOut();
   }
 
   #onKey(event: KeyboardEvent) {

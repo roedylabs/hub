@@ -532,6 +532,18 @@ test('the example app sends a notification; the bell shows it live in every tab'
   await expect(app).toHaveURL(/\/example\/$/);
   await expect.poll(() => unread(hubBell)).toBe(before);
 
+  // "All notifications" below the list leads from the app to the hub's page, which has it as well.
+  await state(app, 'Example', 'example app after the notification');
+  await appBell.click();
+  await panel.getByRole('link', { name: 'All notifications' }).click();
+  await expect(app).toHaveURL(`${env.url}/hub/notifications`);
+  await state(app, 'Notifications', 'all notifications, from the app');
+  const main = app.getByRole('main');
+  await expect(main.getByRole('listitem').filter({ hasText: 'Hello from the example' })).toBeVisible();
+  // There the link is the page that is open.
+  await appBell.click();
+  await expect(panel.getByRole('link', { name: 'All notifications' })).toHaveAttribute('aria-current', 'page');
+
   // Account › Notifications lists the example's topic.
   await hub.goto('/hub/account/notifications');
   await state(hub, 'Notifications', 'notification settings');
@@ -609,12 +621,18 @@ test('the page Notifications follows live, opens what it is about, marks as read
   await expect(rows).toHaveCount(before - 1);
   await context.close();
 
-  // On the phone the page is a tab, and "Apps" beside it opens the app switcher as a sheet.
+  // On the phone the bell leads to the page, which is a tab as well; "Apps" beside it opens the app switcher as a sheet.
   const phone = await newPage(
     await newContext(browser, { view: 'mobile', theme: 'dark' }, need(admin.state, 'session')),
   );
   await phone.goto('/hub/');
   await state(phone, 'Hello, Alex', 'dashboard on the phone');
+  await phone
+    .getByRole('banner')
+    .getByRole('link', { name: /^Notifications/ })
+    .click();
+  await expect(phone).toHaveURL(`${env.url}/hub/notifications`);
+  await phone.goBack();
   const tabs = phone.getByRole('navigation', { name: 'Navigation' });
   await tabs.getByRole('button', { name: /^Notifications/ }).click();
   await state(phone, 'Notifications', 'notifications on the phone');
