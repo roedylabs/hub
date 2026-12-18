@@ -7,7 +7,7 @@
 //!   the web app cuts it to a square and scales it to 512 px first, which
 //!   also drops metadata such as the place it was taken. 422 with
 //!   `fields.image` = `unsupported`, `too_large`, `unreadable` or
-//!   `dimensions`.
+//!   `dimensions`; 503 `busy` while too many photos wait for their check.
 //! - `DELETE auth/me/avatar`: back to the initials.
 //! - `PUT auth/me/avatar/color` (`{color}`): one of [`avatars::COLORS`], or
 //!   `null` for apricot; 422 `fields.color` = `invalid`.
@@ -40,7 +40,7 @@ use crate::{
             avatars::{self, Avatar},
         },
     },
-    images::{self, Format},
+    images::{self, Image, Rejected},
 };
 
 pub fn routes() -> Router<AppState> {
@@ -64,6 +64,19 @@ fn photo_url(user_id: &str, version: &str) -> String {
     format!("/api/v1/users/{user_id}/avatar?v={version}")
 }
 
+/// Checks an uploaded photo (a data URL), in a process of its own
+/// (`image_check`): no SVG for a person's picture, whatever it would draw,
+/// and a square one, as the contract promises – the web app crops before the
+/// upload, other clients get `not_square`.
+pub fn check_photo(url: &str) -> Result<Image, &'static str> {
+    let image = images::raster_from_data_url(url).map_err(Rejected::code)?;
+    if imagesize::blob_size(&image.data).is_ok_and(|size| size.width == size.height) {
+        Ok(image)
+    } else {
+        Err("not_square")
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PhotoBody {
@@ -83,33 +96,7 @@ async fn set_photo(
     if body.id != user.id {
         return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
     }
-    // No SVG for a person's picture, whatever it would draw.
-    let svg = body
-        .image
-        .get(..14)
-        .is_some_and(|start| start.eq_ignore_ascii_case("data:image/svg"));
-    let checked = if svg {
-        Err(images::Rejected::Unsupported)
-    } else {
-        images::from_data_url(&body.image)
-    }
-    .and_then(|image| {
-        if image.format == Format::Svg {
-            Err(images::Rejected::Unsupported)
-        } else {
-            Ok(image)
-        }
-    });
-    // A square picture, as the contract promises: the web app crops before
-    // the upload, other clients get `not_square`.
-    let checked = checked.map_err(images::Rejected::code).and_then(|image| {
-        if imagesize::blob_size(&image.data).is_ok_and(|size| size.width == size.height) {
-            Ok(image)
-        } else {
-            Err("not_square")
-        }
-    });
-    let image = checked.map_err(|code| {
+    let image = state.images.photo(&body.image).await?.map_err(|code| {
         let mut errors = FieldErrors::default();
         errors.code("image", code);
         errors.into_error()
