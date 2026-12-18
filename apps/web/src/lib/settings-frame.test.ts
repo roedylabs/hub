@@ -32,6 +32,21 @@ describe('the account’s answer', () => {
     await frame.load();
     expect(session.systemMail).toBe(false);
   });
+
+  it('leaves the system mail to a configuration asked for later that answers first', async () => {
+    signIn('user', { system_mail_configured: false });
+    const late = Promise.withResolvers<{ body: unknown }>();
+    mockApi({
+      'GET auth/me': [() => late.promise],
+      'GET public/config': [{ body: { setup_required: false, system_mail_configured: true } }],
+    });
+    const frame = new SettingsFrameData();
+    const loading = frame.load();
+    await session.refreshConfig();
+    late.resolve({ body: { ...ME, system_mail_configured: false } });
+    await loading;
+    expect([frame.mfa, session.systemMail]).toEqual([true, true]);
+  });
 });
 
 describe('settings hints', () => {

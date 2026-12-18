@@ -87,6 +87,9 @@ export class Session {
   #loadSeq = 0;
   /** Counts requests and commits of the configuration: a response applies only if nothing newer started or landed. */
   #configSeq = 0;
+  /** Numbers the requests that report the system mail (`askSystemMail`) and keeps the latest one answered. */
+  #mailAsked = 0;
+  #mailAnswered = 0;
   #meSeq = 0;
   #ended: ((next: Me | null) => void) | null = null;
   /** `onEnd` is running: then this tab announces nothing; the others find out themselves or already know. */
@@ -103,6 +106,7 @@ export class Session {
     if (this.status === 'idle') this.status = 'loading';
     const options: ApiOptions = signal ? { signal } : {};
     const load = ++this.#loadSeq;
+    const asked = this.askSystemMail();
     try {
       const config = await api<PublicConfig>('GET', 'public/config', undefined, options);
       if (load !== this.#loadSeq) return;
@@ -110,7 +114,7 @@ export class Session {
       const info = config.setup_required ? null : await this.#fetch(options);
       if (load !== this.#loadSeq) return;
       // Both at once, otherwise the layout would redirect in between after half the state.
-      this.config = config;
+      this.#setConfig(config, asked);
       this.#configSeq++;
       if (seq === this.#meSeq) this.#settle(info);
       this.status = 'ready';
@@ -130,9 +134,10 @@ export class Session {
   async refreshConfig(): Promise<boolean> {
     const load = this.#loadSeq;
     const own = ++this.#configSeq;
+    const asked = this.askSystemMail();
     try {
       const config = await api<PublicConfig>('GET', 'public/config');
-      if (load === this.#loadSeq && own === this.#configSeq && this.status === 'ready') this.config = config;
+      if (load === this.#loadSeq && own === this.#configSeq && this.status === 'ready') this.#setConfig(config, asked);
       return true;
     } catch {
       return false;
@@ -156,10 +161,30 @@ export class Session {
     }
   }
 
-  /** What a newer answer than the configuration's (`GET auth/me`) says about the system mail, for every page. */
-  setSystemMail(configured: boolean): void {
-    if (this.config && this.config.system_mail_configured !== configured)
+  /** A request whose answer reports the system mail starts: its number, for `setSystemMail`. */
+  askSystemMail(): number {
+    return ++this.#mailAsked;
+  }
+
+  /**
+   * What `GET auth/me` says about the system mail, for every page. `asked` is the number of that request: the answer
+   * to a later one stays, whichever arrives first.
+   */
+  setSystemMail(configured: boolean, asked = this.askSystemMail()): void {
+    if (!this.config || asked < this.#mailAnswered) return;
+    this.#mailAnswered = asked;
+    if (this.config.system_mail_configured !== configured)
       this.config = { ...this.config, system_mail_configured: configured };
+  }
+
+  /** Applies the configuration of request `asked`; what a later request said about the system mail stays. */
+  #setConfig(config: PublicConfig, asked: number): void {
+    if (this.config && asked < this.#mailAnswered) {
+      this.config = { ...config, system_mail_configured: this.systemMail };
+      return;
+    }
+    this.#mailAnswered = asked;
+    this.config = config;
   }
 
   /** Reloads `session`, e.g. after sign-in. */

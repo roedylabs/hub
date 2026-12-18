@@ -496,6 +496,30 @@ describe('change not confirmed yet', () => {
     }
   });
 
+  it('an older read that answers late does not bring the system mail back', async () => {
+    const failed = { status: 502, body: { error: 'mail_failed', previous_link_valid: true } };
+    const gone = { ...PENDING, system_mail_configured: false };
+    // Overtaken by the read of the next failed sending, or by a reload.
+    for (const next of ['resend', 'load'] as const) {
+      const late = held();
+      const { p } = await loaded(
+        {
+          'POST auth/me/email/resend': [failed, failed],
+          'GET auth/me': [late.reply, { body: gone }],
+          'GET auth/totp/devices': Array.from({ length: 2 }, () => ({ body: { devices: [], recovery: null } })),
+          'GET auth/sessions': Array.from({ length: 2 }, () => ({ body: { sessions: [{}, {}] } })),
+        },
+        PENDING,
+      );
+      await p.resend();
+      await p[next]();
+      await vi.waitFor(() => expect([next, p.me]).toEqual([next, gone]));
+      late.release({ body: PENDING });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect([next, p.me]).toEqual([next, gone]);
+    }
+  });
+
   it('discards an address kept without a link', async () => {
     const kept = { ...ME, email_change: KEPT, system_mail_configured: false };
     const { p, calls } = await loaded(
@@ -611,6 +635,20 @@ describe('change not confirmed yet', () => {
     await p.discardChange();
     expect(p.me?.email_change).toEqual(newer);
     expect(sent(calls)).not.toContain('DELETE auth/me/email');
+  });
+
+  it('"Discard change" goes on when a reload overtakes its read', async () => {
+    const late = held();
+    const { p, calls } = await loaded(
+      { 'GET auth/me': [late.reply, { body: PENDING }], 'DELETE auth/me/email': [{ status: 204 }] },
+      PENDING,
+    );
+    const discarding = p.discardChange();
+    await p.load();
+    late.release({ body: PENDING });
+    await discarding;
+    expect(sent(calls)).toEqual(['GET auth/me', 'GET auth/me', 'GET auth/me', 'DELETE auth/me/email']);
+    expect([p.me?.email_change, ui.toast?.text]).toEqual([null, 'Change discarded']);
   });
 
   it('"Discard change" keeps a change sent while `auth/me` loads', async () => {

@@ -205,6 +205,9 @@ export class ProfilePage {
   #disposed = false;
   /** Counts the writes of `me` and the starts of `load`: a read applies only if nothing happened since it started. */
   #version = 0;
+  /** Numbers the reads of `auth/me` and keeps the latest one applied: the answer to an older one is outdated. */
+  #reads = 0;
+  #readApplied = 0;
   /** Counts the accounts shown (`follow`): an answer for the previous account changes nothing on the page. */
   #account = 0;
   #copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -222,6 +225,7 @@ export class ProfilePage {
   async load(): Promise<void> {
     if (this.#disposed) return;
     const version = ++this.#version;
+    const own = ++this.#reads;
     if (!this.me) this.status = 'loading';
     const [me, mfa, sessions] = await Promise.allSettled([
       // Every read with a deadline: one that stalls must not keep the page loading without "Try again".
@@ -240,6 +244,7 @@ export class ProfilePage {
     this.codesLeft = mfa.status === 'fulfilled' ? (mfa.value.recovery?.unused ?? null) : null;
     this.devices = sessions.status === 'fulfilled' ? sessions.value.sessions.length : null;
     if (me.status === 'fulfilled') {
+      this.#readApplied = own;
       this.#write(me.value);
       this.status = 'ready';
       return;
@@ -782,9 +787,10 @@ export class ProfilePage {
   /**
    * Reads `auth/me` for a change not confirmed yet and applies address, pending change, `mfa_enabled` and
    * `system_mail_configured`. `null`: the page changed in the meantime, the newer state stays and decides; `error`:
-   * no answer, nothing changed.
+   * no answer, nothing changed. Once a later read applies, `me` is what that one says.
    */
   async #reread(before: ProfileMe): Promise<Read> {
+    const own = ++this.#reads;
     let read: ProfileMe;
     try {
       read = await api<ProfileMe>('GET', 'auth/me', undefined, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
@@ -794,6 +800,7 @@ export class ProfilePage {
     }
     const now = this.me;
     if (this.#disposed || !now || !this.#unchanged(before)) return null;
+    if (own < this.#readApplied) return { me: now };
     if (read.id !== before.id) {
       this.#syncSession();
       return null;
@@ -805,6 +812,7 @@ export class ProfilePage {
       mfa_enabled: read.mfa_enabled,
       system_mail_configured: read.system_mail_configured,
     };
+    this.#readApplied = own;
     this.#write(merged);
     if (read.email !== before.email) this.#syncSession();
     return { me: merged };

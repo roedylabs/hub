@@ -40,6 +40,7 @@ export class SettingsFrameData {
   /** Loads it; a failure leaves the line and the hint out (the page itself reports its errors). */
   async load(): Promise<void> {
     const seq = ++this.#seq;
+    const asked = session.askSystemMail();
     let me: MeInfo | null = null;
     try {
       me = await api<MeInfo>('GET', 'auth/me');
@@ -50,7 +51,7 @@ export class SettingsFrameData {
     this.mfa = me?.mfa_enabled ?? null;
     this.mfaRequired = me?.mfa_required ?? false;
     this.recoveryUnused = me?.recovery_unused ?? null;
-    if (me) session.setSystemMail(me.system_mail_configured);
+    if (me) session.setSystemMail(me.system_mail_configured, asked);
   }
 
   /** Signed out or another account: nothing of the previous one stays. */
