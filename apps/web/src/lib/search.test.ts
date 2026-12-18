@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import de from '../../messages/de.json';
 import { slugError } from '#lib/admin-apps.svelte.ts';
 import type { HomeApp } from '#lib/apps.ts';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
@@ -269,9 +270,9 @@ describe('search across apps', () => {
     const locale = getLocale;
     overwriteGetLocale(() => 'de');
     s.setScope(EVERYWHERE);
-    expect(groups('benach')).toEqual([hub, settings]);
-    expect(groups('kanäle')).toEqual([hub, settings]);
-    expect(values(s).rows[0]!.meta).toBe('Was der Hub und Ihre Apps Ihnen gemeldet haben.');
+    expect(groups(de.nav_notifications.slice(0, 6).toLowerCase())).toEqual([hub, settings]);
+    expect(groups(de.search_page_notifications.split(' ')[0]!.toLowerCase())).toEqual([hub, settings]);
+    expect(values(s).rows[0]!.meta).toBe(de.inbox_lead);
     overwriteGetLocale(locale);
   });
 

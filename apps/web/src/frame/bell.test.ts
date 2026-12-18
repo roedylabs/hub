@@ -1151,7 +1151,7 @@ describe('<roedy-notification-bell>', () => {
     expect(toggle(bell).getAttribute('aria-label')).toBe('Benachrichtigungen, 2 ungelesen');
     toggle(bell).click();
     expect(shadow(bell).querySelector('.pill')!.textContent).toBe('2 neu');
-    expect(all(bell).textContent).toBe('Alle Benachrichtigungen');
+    expect(all(bell).textContent).toBe(de.bell_all);
     expect(panel(bell).lang).toBe('de');
   });
 

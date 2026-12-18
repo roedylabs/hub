@@ -23,13 +23,14 @@
 
   let { href, open, current, unread }: Props = $props();
 
-  let arrived = $state('');
+  /** What is said of the latest arrivals: a new object each time, so that the same words are said again too. */
+  let arrived = $state.raw({ text: '' });
   onMount(() =>
     notifications.listen(({ fresh = [] }) => {
       const [first] = fresh;
       if (!first) return;
-      arrived =
-        fresh.length === 1 ? m.bell_announce({ title: first.title }) : m.bell_announce_many({ count: fresh.length });
+      const count = fresh.length;
+      arrived = { text: count === 1 ? m.bell_announce({ title: first.title }) : m.bell_announce_many({ count }) };
     }),
   );
 </script>
@@ -45,7 +46,9 @@
   <Icon name="ti-bell" />
   {#if unread > 0}<span class="badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>{/if}
 </a>
-<span class="sr-only" role="status">{arrived}</span>
+<span class="sr-only" role="status">
+  {#key arrived}{arrived.text}{/key}
+</span>
 
 <style>
   a {
