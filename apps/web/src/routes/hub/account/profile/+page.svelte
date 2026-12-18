@@ -9,7 +9,7 @@
   same order. Flow and values in `#lib/profile.svelte.ts`.
 -->
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import {
@@ -99,6 +99,21 @@
         ? m.prof_em_note_pw()
         : m.prof_em_note_pw_no_mail(),
   );
+  // The button with the focus goes when the form is sent, the change is discarded or no link can go out anymore
+  // (`SettingsPage` only looks after cards that it builds anew). Then "Change email address" takes the focus or, while
+  // a change is open, the text that says where it stands – not "Discard change": a second Enter would drop the change.
+  $effect.pre(() => {
+    void [me?.email_change, canMail];
+    const text = document.getElementById('st-d-email');
+    if (!text?.closest('.row')?.contains(document.activeElement)) return;
+    void tick().then(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      const change = document.getElementById('st-b-email');
+      if (!change) text.tabIndex = -1;
+      (change ?? text).focus();
+    });
+  });
 
   let fileInput = $state<HTMLInputElement | undefined>();
   function pickPhoto() {

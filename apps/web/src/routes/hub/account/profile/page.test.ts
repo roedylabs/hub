@@ -1,5 +1,6 @@
 // Page tests of Settings › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
 import type { ProfileApp, ProfileAnswer } from '#lib/profile.svelte.ts';
@@ -70,6 +71,16 @@ const emailButtons = (view: View) =>
   within(emailTile(view))
     .getAllByRole('button')
     .map((b) => b.textContent?.trim());
+/** Sends a new address (an account without multi-factor) with the keyboard: the form's button has the focus. */
+async function sendNewAddress(view: View) {
+  await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+  await input(view, 'New email address', 'new@example.com');
+  await input(view, 'Repeat new email address', 'new@example.com');
+  await input(view, 'Current password', 'Secret-123');
+  const send = view.getByRole('button', { name: /^(Change address|Send confirmation link)$/ });
+  send.focus();
+  await fireEvent.click(send);
+}
 
 describe('Profile page', () => {
   it('shows the account, its details, the access, the security summary and "Delete account"', async () => {
@@ -275,6 +286,74 @@ describe('Profile page', () => {
       'Link sent to new@example.com. Until you open it, your current address stays valid. System email isn’t set up, so no new link can be sent right now.',
     );
     expect(emailButtons(view)).toEqual(['Discard change']);
+  });
+
+  it('keeps the focus in the email tile when the button that sends the link goes, but not on "Discard change"', async () => {
+    const pending = { ...ME, email_change: OPEN };
+    const view = show(pending, {
+      'POST auth/me/email/resend': [{ status: 502, body: { error: 'mail_failed', previous_link_valid: true } }],
+      'GET auth/me': [{ body: { ...pending, system_mail_configured: false } }],
+    });
+    const resend = await view.findByRole('button', { name: 'Resend link' });
+    resend.focus();
+    await fireEvent.click(resend);
+    await vi.waitFor(() => expect(emailButtons(view)).toEqual(['Discard change']));
+    // The text that says why there is no button: a second Enter must not drop the change.
+    await vi.waitFor(() => expect(view.getByText(/no new link can be sent right now/)).toHaveFocus());
+  });
+
+  it('gives the focus to the state of a new address after the form, and back to its button after "Discard change"', async () => {
+    const view = show(
+      { ...ME, mfa_enabled: false, system_mail_configured: false },
+      {
+        'PATCH auth/me': [{ body: { status: 'email_unconfirmed', user: USER, email_change: KEPT } }],
+        'GET auth/me': [{ body: { ...ME, mfa_enabled: false, email_change: KEPT, system_mail_configured: false } }],
+        'DELETE auth/me/email': [{ status: 204 }],
+      },
+    );
+    await loaded(view);
+    await sendNewAddress(view);
+    await vi.waitFor(() => expect(view.getByText(/^new@example.com is saved, but can’t be confirmed/)).toHaveFocus());
+    const discard = view.getByRole('button', { name: 'Discard change' });
+    discard.focus();
+    await fireEvent.click(discard);
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Change email address' })).toHaveFocus());
+  });
+
+  it('gives the focus back to "Change email address" when the new address applies already', async () => {
+    const now = { ...ME, mfa_enabled: false, email: 'new@example.com' };
+    const view = show(
+      { ...ME, mfa_enabled: false },
+      {
+        'PATCH auth/me': [{ body: { status: 'ok', user: { ...USER, email: now.email } } }],
+        'GET auth/me': [{ body: now }],
+      },
+    );
+    await loaded(view);
+    await sendNewAddress(view);
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Change email address' })).toHaveFocus());
+  });
+
+  it('leaves the focus where it is when the button that sends the link goes without having it', async () => {
+    const view = show({ ...ME, email_change: KEPT });
+    await loaded(view);
+    const sendGoes = async () => {
+      session.setSystemMail(true);
+      await vi.waitFor(() => expect(emailButtons(view)).toEqual(['Discard change', 'Send confirmation link']));
+      session.setSystemMail(false);
+      await vi.waitFor(() => expect(emailButtons(view)).toEqual(['Discard change']));
+      await tick();
+    };
+    // Outside the tile, on its other button, and nowhere.
+    for (const name of ['Edit display name', 'Discard change']) {
+      const button = view.getByRole('button', { name });
+      button.focus();
+      await sendGoes();
+      expect(button).toHaveFocus();
+      button.blur();
+    }
+    await sendGoes();
+    expect(document.body).toHaveFocus();
   });
 
   it('refuses a photo of another type under the row', async () => {
