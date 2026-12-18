@@ -131,7 +131,7 @@
   const app = $derived(session.appName);
   const DAY = 86_400_000;
   const days = (at: string | null) => (at ? Math.max(0, Math.floor((now - Date.parse(at)) / DAY)) : 0);
-  const date = (at: string) => securityDate(Date.parse(at), prefs.values.time_zone);
+  const date = (at: string) => securityDate(Date.parse(at), prefs.timeZone);
 
   const mfaOn = $derived(s.devices.length > 0);
   const codesLeft = $derived(s.recovery?.unused ?? null);
@@ -151,8 +151,8 @@
   const pk = $derived(s.passkeys);
   const pkUsed = (p: Passkey) => {
     if (!p.last_used_at) return m.pk_unused();
-    // Calendar days in the chosen time zone: "Used today" and "yesterday" are dates.
-    const time = { tz: prefs.values.time_zone, lang: prefs.lang };
+    // Calendar days in the time zone that applies: "Used today" and "yesterday" are dates.
+    const time = { tz: prefs.timeZone, lang: prefs.lang };
     const n = Math.max(0, dayNumber(now, time) - dayNumber(Date.parse(p.last_used_at), time));
     return n < 1 ? m.pk_used0() : n === 1 ? m.pk_used1() : m.pk_usedn({ n });
   };

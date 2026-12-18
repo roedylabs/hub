@@ -56,6 +56,7 @@ export const ICONS = {
     'M20 9l-3.5 3.5',
   ],
   userPlus: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M16 19h6', 'M19 16v6', 'M6 21v-2a4 4 0 0 1 4 -4h4'],
+  arrowRight: ['M5 12l14 0', 'M13 18l6 -6', 'M13 6l6 6'],
   arrowUpRight: ['M17 7l-10 10', 'M8 7l9 0l0 9'],
   'ti-speakerphone': [
     'M18 8a3 3 0 0 1 0 6',

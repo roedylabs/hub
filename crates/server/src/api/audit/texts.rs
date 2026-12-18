@@ -431,6 +431,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::db::repo::audit_log::{DONE_TO_ACTIONS, OWN_ACTIONS};
 
     fn row(action: &str, category: Category, details: Value) -> Row {
         Row {
@@ -1138,5 +1139,20 @@ mod tests {
         let missing: Vec<&String> = written.difference(&listed).collect();
         assert!(missing.is_empty(), "keys without a text: {missing:?}");
         assert!(written.len() >= 30, "found only {written:?}");
+    }
+
+    /// The user's own log (`api::log`) has every action around the own
+    /// account: a new one belongs in its lists as well. Only signing out
+    /// stays out of it.
+    #[test]
+    fn the_own_log_has_every_action_of_the_account() {
+        let missing: Vec<&str> = ACTIONS
+            .iter()
+            .filter(|(_, category)| *category == Category::Login)
+            .map(|(action, _)| *action)
+            .filter(|action| !OWN_ACTIONS.contains(action) && !DONE_TO_ACTIONS.contains(action))
+            .filter(|action| *action != "auth.logout")
+            .collect();
+        assert!(missing.is_empty(), "not in the own log: {missing:?}");
     }
 }

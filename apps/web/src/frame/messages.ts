@@ -4,6 +4,7 @@
  * place. Named imports: the build keeps only these keys, not the whole files.
  */
 import {
+  bell_all as enBellAll,
   bell_announce as enBellAnnounce,
   bell_announce_many as enBellAnnounceMany,
   bell_earlier as enBellEarlier,
@@ -14,7 +15,6 @@ import {
   bell_loading as enBellLoading,
   bell_mark_all as enBellMarkAll,
   bell_minutes as enBellMinutes,
-  bell_more as enBellMore,
   bell_new as enBellNew,
   bell_now as enBellNow,
   bell_remove as enBellRemove,
@@ -52,6 +52,7 @@ import {
   switcher_toggle as enToggle,
 } from '../../messages/en.json';
 import {
+  bell_all as deBellAll,
   bell_announce as deBellAnnounce,
   bell_announce_many as deBellAnnounceMany,
   bell_earlier as deBellEarlier,
@@ -62,7 +63,6 @@ import {
   bell_loading as deBellLoading,
   bell_mark_all as deBellMarkAll,
   bell_minutes as deBellMinutes,
-  bell_more as deBellMore,
   bell_new as deBellNew,
   bell_now as deBellNow,
   bell_remove as deBellRemove,
@@ -137,6 +137,7 @@ export interface BellMessages {
   /** The hub's entries by their short names (the switcher's): where a notification of the hub's own comes from. */
   account: string;
   admin: string;
+  all: string;
   announce: string;
   announceMany: string;
   earlier: string;
@@ -147,7 +148,6 @@ export interface BellMessages {
   loading: string;
   markAll: string;
   minutes: string;
-  more: string;
   new: string;
   now: string;
   remove: string;
@@ -170,6 +170,7 @@ export const BELL_MESSAGES: Record<Locale, BellMessages> = {
   en: {
     account: enAccount,
     admin: enAdmin,
+    all: enBellAll,
     announce: enBellAnnounce,
     announceMany: enBellAnnounceMany,
     earlier: enBellEarlier,
@@ -180,7 +181,6 @@ export const BELL_MESSAGES: Record<Locale, BellMessages> = {
     loading: enBellLoading,
     markAll: enBellMarkAll,
     minutes: enBellMinutes,
-    more: enBellMore,
     new: enBellNew,
     now: enBellNow,
     remove: enBellRemove,
@@ -201,6 +201,7 @@ export const BELL_MESSAGES: Record<Locale, BellMessages> = {
   de: {
     account: deAccount,
     admin: deAdmin,
+    all: deBellAll,
     announce: deBellAnnounce,
     announceMany: deBellAnnounceMany,
     earlier: deBellEarlier,
@@ -211,7 +212,6 @@ export const BELL_MESSAGES: Record<Locale, BellMessages> = {
     loading: deBellLoading,
     markAll: deBellMarkAll,
     minutes: deBellMinutes,
-    more: deBellMore,
     new: deBellNew,
     now: deBellNow,
     remove: deBellRemove,

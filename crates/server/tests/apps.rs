@@ -14,6 +14,7 @@ use axum::{
     routing::get,
 };
 use common::{Env, Reply, env};
+use futures_util::FutureExt as _;
 use http_body_util::BodyExt as _;
 use roedy_hub_contract::{IDENTITY_HEADER, pairing::display_pairing_code};
 use roedy_hub_example::Example;
@@ -25,6 +26,7 @@ use roedy_hub_server::{
         users::{self, Role},
     },
     identity::Subject,
+    image_check::Kind,
     jobs::health_poll,
     settings::{self, Language, Settings},
     signing,
@@ -779,6 +781,37 @@ async fn the_manifest_is_updated() {
             .all(|e| !e.icon.contains("onclick"))
     );
     assert_eq!(stored.entry_icons.len(), 8);
+}
+
+/// `503 busy` stores nothing and leaves the pairing code as it is.
+#[tokio::test]
+async fn icons_without_a_place_are_refused_for_now() {
+    let (env, admin) = setup().await;
+    let secret = paired_app(&env, &admin, "notes").await;
+    let (_, code) = add_app(&env, &admin, "mail").await;
+    let send = async || {
+        let body = Some(manifest().to_string());
+        let put = internal(&env, APP_IP, Method::PUT, "/manifest", Some(&secret), body);
+        [put.await, pair(&env, &code, "mail", &manifest()).await]
+    };
+    let mut waiting: Vec<_> = (0..Kind::Icon.places())
+        .map(|_| Box::pin(env.state.images.icon("")))
+        .collect();
+    // None of them goes on before it is polled again.
+    assert!(
+        waiting
+            .iter_mut()
+            .all(|check| check.now_or_never().is_none())
+    );
+    let refused = tokio::time::timeout(Duration::from_secs(30), send()).await;
+    for reply in refused.unwrap() {
+        assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(reply.json(), json!({ "error": "busy" }));
+    }
+    drop(waiting);
+    for reply in send().await {
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
 }
 
 #[tokio::test]

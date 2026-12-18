@@ -158,9 +158,18 @@ async fn the_avatar_has_a_photo_and_a_colour() {
         env.request(Method::GET, path, None, &[]).await.status,
         StatusCode::UNAUTHORIZED
     );
-    // No SVG, nothing that isn’t an image or isn’t square.
+    // No SVG, however the URL spells it, nothing that isn’t an image or isn’t
+    // square. Read as an SVG, `<svg/>` would be `unreadable`.
     for (image, expected) in [
         ("data:image/svg+xml;base64,PHN2Zy8+", "unsupported"),
+        ("DATA:Image/SVG+XML;base64,PHN2Zy8+", "unsupported"),
+        ("data: image/svg+xml;base64,PHN2Zy8+", "unsupported"),
+        ("data:\timage/svg+xml ; base64,PHN2Zy8+", "unsupported"),
+        (
+            "data:\n image/svg+xml;charset=utf-8;BASE64,PHN2Zy8+",
+            "unsupported",
+        ),
+        ("data: image/svg+xml,<svg/>", "unsupported"),
         ("data:image/png;base64,bm90IGFuIGltYWdl", "unreadable"),
         // 2 × 1 pixels: not square.
         (
@@ -267,6 +276,11 @@ async fn the_avatar_has_a_photo_and_a_colour() {
             "auth.profile_change",
             "auth.avatar_change"
         ]
+    );
+    // Which part of the profile changed: the colour, not the name.
+    assert_eq!(
+        log["entries"][1]["details"],
+        json!({ "fields": ["avatar_color"] })
     );
 }
 

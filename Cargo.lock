@@ -1746,6 +1746,7 @@ dependencies = [
  "roxmltree",
  "rusqlite",
  "rust-embed",
+ "rustix",
  "rustls",
  "rustls-platform-verifier",
  "rustls-webpki",

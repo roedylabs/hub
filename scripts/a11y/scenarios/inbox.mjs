@@ -1,10 +1,13 @@
+import de from '../../../apps/web/messages/de.json' with { type: 'json' };
+import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 // The hub's own pages in their frame: the sidebar with the dashboard and Notifications and the number of unread ones
-// (the rail on the narrow desktop, also laid over the page, and folded), on the phone the panel over the tabs and the
-// app switcher of a user without administrator rights (an administrator's: `sheets.mjs`). The page Notifications with
-// everything in it, only the unread ones, none, all of them read, the placeholders, a failed load and "Try again"
-// running, "No connection" – in English, the list in German too. The dashboard's own states are in `home.mjs`.
+// (the rail on the narrow desktop, also laid over the page, and folded), on the phone the panel over the tabs, the bell
+// that leads to Notifications, with the number on it, and the app switcher of a user without administrator rights (an
+// administrator's: `sheets.mjs`). The page Notifications with everything in it, only the unread ones, none, all of them
+// read, the placeholders, a failed load and "Try again" running, "No connection" – in English, the list in German too.
+// The dashboard's own states are in `home.mjs`.
 export default ({ mock, SESSION }) => {
   const asUser = { ...SESSION, user: { ...SESSION.user, role: 'user' }, hub: { ...SESSION.hub, admin: null } };
   const everywhere = ['desktop', 'narrow', 'mobile'];
@@ -75,6 +78,14 @@ export default ({ mock, SESSION }) => {
     },
     ...extra,
   });
+  /** The phone's bell: a link with the number, on the page itself the current one. */
+  const bell = async (page, m, current = null) => {
+    const name = m.bell_toggle_unread.replace('{count}', '3');
+    const link = page.getByRole('banner').getByRole('link', { name, exact: true });
+    await link.waitFor();
+    const marked = await link.getAttribute('aria-current');
+    if (marked !== current) throw new Error(`inbox.mjs: aria-current of the phone's bell is ${marked}, not ${current}`);
+  };
   const expand = async (page) => {
     await page.getByRole('button', { name: 'Expand sidebar' }).click();
     await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor();
@@ -93,6 +104,21 @@ export default ({ mock, SESSION }) => {
       },
       { views: ['desktop'] },
     ),
+    dashboard('bell of the phone', (page) => bell(page, en), { views: ['mobile'] }),
+    dashboard(
+      'bell of the phone (German)',
+      async (page) => {
+        await page.locator('html[lang="de"]').waitFor({ state: 'attached' });
+        await bell(page, de);
+      },
+      {
+        views: ['mobile'],
+        opts: mock({
+          signedIn: true,
+          routes: routes(ITEMS, { 'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } } }),
+        }),
+      },
+    ),
     dashboard(
       'apps sheet of a user',
       async (page) => {
@@ -104,7 +130,15 @@ export default ({ mock, SESSION }) => {
         opts: mock({ signedIn: true, routes: routes(ITEMS, { 'GET session': { body: asUser } }) }),
       },
     ),
-    state('list', routes(), rows, { views: everywhere }),
+    state(
+      'list',
+      routes(),
+      async (page) => {
+        await rows(page);
+        if (page.viewportSize().width < 640) await bell(page, en, 'page');
+      },
+      { views: everywhere },
+    ),
     state(
       'list (German)',
       routes(ITEMS, { 'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } } }),

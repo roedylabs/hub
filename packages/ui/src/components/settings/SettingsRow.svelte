@@ -496,6 +496,11 @@
     gap: 6px;
   }
 
+  /* An open menu lies over the controls of the rows after it. */
+  .ctl:has(:global([role='listbox'])) {
+    z-index: 30;
+  }
+
   .stack .ctl {
     align-self: flex-start;
     justify-content: flex-start;

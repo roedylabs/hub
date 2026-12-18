@@ -35,6 +35,7 @@ use roedy_hub_server::{
             users::{self, NewUser, Role},
         },
     },
+    image_check::Checker,
     mailer::system_mail::{self, SystemMail},
     web::static_files::WebAssets,
 };
@@ -112,6 +113,8 @@ pub async fn env() -> Env {
     )
     .unwrap();
     state.hasher = fast_hasher();
+    // The hub's binary: the running one is the test.
+    state.images = Arc::new(Checker::new(env!("CARGO_BIN_EXE_roedy-hub").into()));
     Env { tmp, state }
 }
 

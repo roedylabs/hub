@@ -122,7 +122,7 @@ describe('newest', () => {
     const { items } = parseList(LIST)!;
     const ids = (more: boolean, limit: number, rows: number) =>
       newest({ kind: 'ready', items, more, limit }, rows)?.map((n) => n.id);
-    // Older ones loaded after them are left out.
+    // The list may hold more, for one who shows more.
     expect(ids(true, 2, 2)).toEqual(['N3', 'N2']);
     expect(ids(false, 2, 2)).toEqual(['N3', 'N2']);
     // Fewer than asked for: some of them were removed since, or these are all.
@@ -638,27 +638,6 @@ describe('removing while something else is under way', () => {
     await store.refresh();
     expect(shown(store)).toBe('N2* N0*');
     expect(store.unread).toBe(4);
-  });
-
-  it('leaves it out of older ones as well', async () => {
-    const removal = pending();
-    const store = new Notifications();
-    const [first, second, third] = LIST.notifications as [object, object, object];
-    const calls = mockHub(
-      ok({ ...LIST, notifications: [first, second], more: true }),
-      removal.response,
-      ok({ ...LIST, notifications: [second, third] }),
-    );
-    connect(store);
-    await settle();
-    void store.remove('N2');
-    // The last one shown is N3: the hub still has N2 after it.
-    expect((await store.loadMore())?.id).toBe('N1');
-    expect(calls.at(-1)).toBe('GET /api/v1/notifications?limit=30&before=N3');
-    expect(shown(store)).toBe('N3* N1');
-    removal.answer(refused());
-    await settle();
-    expect(shown(store)).toBe('N3* N2* N1');
   });
 
   it.each([

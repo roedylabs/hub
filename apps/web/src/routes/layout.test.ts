@@ -1939,6 +1939,77 @@ describe('frame of the hub’s own pages', () => {
     expect(await view.findByRole('button', { name: 'Notifications 3 unread' })).toBeInTheDocument();
   });
 
+  it('leads to Notifications from the phone’s bell, which opens no sheet there', async () => {
+    const { view, calls } = await homeAt(true, unread(3));
+    const header = view.getByRole('banner');
+    const bell = await within(header).findByRole('link', { name: 'Notifications, 3 unread' });
+    expect(bell.querySelector('.badge')).toHaveTextContent(/^3$/);
+    expect(bell).toHaveAttribute('href', '/hub/notifications');
+    expect(bell).not.toHaveAttribute('aria-current');
+    expect(bell).not.toHaveAttribute('aria-haspopup');
+    expect(view.container.querySelector('roedy-notification-bell')).toBeNull();
+    // The number is the tab's: asked for once.
+    expect(calls.filter((c) => c.path.startsWith('notifications'))).toHaveLength(1);
+
+    // A new tab is the browser's.
+    const tab = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    addEventListener('click', (event) => event.preventDefault(), { once: true });
+    bell.dispatchEvent(tab);
+    expect(nav.goto).not.toHaveBeenCalled();
+    await fireEvent.click(bell);
+    expect(nav.goto).toHaveBeenCalledExactlyOnceWith('/hub/notifications');
+    page.url = new URL('http://localhost/hub/notifications');
+    await vi.waitFor(() => expect(bell).toHaveAttribute('aria-current', 'page'));
+    // The page that is open goes back to its top, as from its tab.
+    const scrollTo = vi.fn();
+    Object.assign(view.getByRole('main'), { scrollTo });
+    await fireEvent.click(bell);
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'smooth' });
+    expect(nav.goto).toHaveBeenCalledOnce();
+    expect(view.queryByRole('dialog')).toBeNull();
+
+    // The desktop's header has the bell with its panel.
+    setPhone(false);
+    await vi.waitFor(() => expect(view.container.querySelector('header roedy-notification-bell')).not.toBeNull());
+    expect(within(view.getByRole('banner')).queryByRole('link', { name: /^Notifications/ })).toBeNull();
+  });
+
+  it('counts on the phone’s bell up to 99 and says politely what arrives, also when it reads the same again', async () => {
+    const list = notificationsBody(0);
+    // Later than every one of the list, whose times can differ by a millisecond: what is older does not count as new.
+    const created_at = new Date(Date.now() + 1000).toISOString();
+    const sent = (id: string) => ({ ...list.notifications[0]!, id, title: 'New email', created_at, read: false });
+    const body = (ids: string, count: number) => ({
+      body: { notifications: [...[...ids].map(sent), ...list.notifications], unread: count, more: false },
+    });
+    const { view } = await homeAt(true, {
+      'GET notifications?limit=30': [body('', 0), body('A', 1), body('BA', 2), body('DCBA', 99), body('FEDCBA', 100)],
+    });
+    const header = view.getByRole('banner');
+    const status = within(header).getByRole('status');
+    await vi.waitFor(() => expect(inbox.view.kind).toBe('ready'));
+    const bell = within(header).getByRole('link', { name: 'Notifications' });
+    expect(bell.querySelector('.badge')).toBeNull();
+    expect(status.textContent).toBe('');
+    // A screen reader says what changes in the region: the same words only if they are put there anew.
+    const said: string[] = [];
+    const observer = new MutationObserver(() => said.push(status.textContent));
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+    onTestFinished(() => observer.disconnect());
+    for (const [count, badge, text] of [
+      [1, '1', 'New notification: New email'],
+      [2, '2', 'New notification: New email'],
+      [99, '99', '2 new notifications'],
+      [100, '99+', '2 new notifications'],
+    ] as const) {
+      said.length = 0;
+      await inbox.refresh();
+      await vi.waitFor(() => expect(said).toEqual([text]));
+      expect(bell).toHaveAccessibleName(`Notifications, ${count} unread`);
+      expect(bell.querySelector('.badge')!.textContent).toBe(badge);
+    }
+  });
+
   it.each(['admin', 'user'] as const)('opens the app switcher as a sheet with the tab Apps (%s)', async (role) => {
     const { view, calls } = await homeAt(true, {
       'GET session': [{ body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role }) }],

@@ -5,6 +5,7 @@ import en from '../../messages/en.json';
 import { BELL_CSS } from './bell-styles.ts';
 import { BELL_MESSAGES } from './messages.ts';
 import { icon } from './icons.ts';
+import { NOTIFICATIONS_PATH } from '#lib/routes.ts';
 
 // The live count: the test plays the stream.
 const live = vi.hoisted(() => ({ listeners: new Set<(unread: number) => void>() }));
@@ -15,8 +16,8 @@ vi.mock('./live.ts', () => ({
   },
 }));
 
-const { RoedyNotificationBell, TAG } = await import('./bell.ts');
-const { LIST_URL, READ_URL, notifications } = await import('./notifications.ts');
+const { ALL_PATH, RoedyNotificationBell, TAG } = await import('./bell.ts');
+const { ALL, LIST_URL, notifications, PAGE, READ_URL } = await import('./notifications.ts');
 const { RoedyNotificationBell: FromFrame } = await import('./frame.ts');
 
 const NOW = Date.parse('2026-11-28T15:00:00Z');
@@ -107,6 +108,21 @@ const shadow = (element: Bell) => element.shadowRoot!;
 const toggle = (element: Bell) => shadow(element).querySelector<HTMLButtonElement>('.toggle')!;
 const panel = (element: Bell) => shadow(element).querySelector<HTMLElement>('[role="dialog"]')!;
 const rows = (element: Bell) => [...shadow(element).querySelectorAll<HTMLElement>('.row')];
+/** "All notifications" below the list. */
+const all = (element: Bell) => shadow(element).querySelector<HTMLAnchorElement>('.all')!;
+/** Clicks "All notifications"; whether the click is left to the browser or, in the hub, to the router after it. */
+function follows(element: Bell, init: MouseEventInit = {}): boolean {
+  let left = false;
+  // jsdom cannot navigate.
+  const last = (event: Event) => {
+    left = !event.defaultPrevented;
+    event.preventDefault();
+  };
+  addEventListener('click', last, { once: true });
+  all(element).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, ...init }));
+  removeEventListener('click', last);
+  return left;
+}
 const focused = (element: Bell) => shadow(element).activeElement as HTMLElement | null;
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const key = (element: Bell, name: string) =>
@@ -228,6 +244,119 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.unread).toBe(1);
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ detail: { unread: 1 } }));
     expect(bell.open).toBe(false);
+  });
+
+  it('leads to the hub’s page with all of them, below the list in every state but signed out', async () => {
+    const states: [state: string, reply: Response | null, text: string][] = [
+      ['the list', new Response(JSON.stringify(LIST), { status: 200 }), 'New sign-in'],
+      [
+        'none',
+        new Response(JSON.stringify({ notifications: [], unread: 0, more: false }), { status: 200 }),
+        'All quiet',
+      ],
+      ['loading', null, 'Loading notifications …'],
+      ['failed', new Response(null, { status: 500 }), 'Your notifications couldn’t be loaded'],
+      ['signed out', new Response(null, { status: 401 }), 'You’re not signed in'],
+    ];
+    for (const [state, reply, text] of states) {
+      notifications.reset();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => (reply ? Promise.resolve(reply) : new Promise(() => {}))),
+      );
+      const bell = await mount();
+      toggle(bell).click();
+      expect(panel(bell).textContent, state).toContain(text);
+      const link = all(bell);
+      expect(link.hidden, state).toBe(state === 'signed out');
+      expect(link.textContent, state).toBe('All notifications');
+      expect(link.getAttribute('href'), state).toBe('/hub/notifications');
+      // Outside of what scrolls, the last one in the panel.
+      expect(link.previousElementSibling, state).toBe(shadow(bell).querySelector('.body'));
+      expect(link.nextElementSibling, state).toBeNull();
+      bell.remove();
+    }
+    // The address the hub itself has for the page.
+    expect(ALL_PATH).toBe(NOTIFICATIONS_PATH);
+  });
+
+  it('shows the newest 30, also where the hub’s page has more of them, and counts every unread one', async () => {
+    const many = Array.from({ length: 45 }, (_, i) => ({
+      ...LIST.notifications[0]!,
+      id: `M${i}`,
+      created_at: minutesAgo(i + 1),
+    }));
+    const calls = mockHub([{ status: 200, body: { notifications: many, unread: 45, more: false } }], {
+      [`DELETE ${LIST_URL}/M0`]: { status: 204 },
+    });
+    const bell = await mount();
+    const leave = notifications.connect({ rows: ALL, shown: () => true });
+    await settle();
+    expect(calls.map((c) => c.url)).toEqual([`${LIST_URL}?limit=${PAGE}`]);
+    toggle(bell).click();
+    const ids = () => rows(bell).map((row) => row.dataset.id);
+    expect(ids()).toEqual(many.slice(0, PAGE).map((n) => n.id));
+    expect(shadow(bell).querySelector('.badge')!.textContent).toBe('45');
+    expect(shadow(bell).querySelector('.pill')!.textContent).toBe('45 new');
+    // The next one takes the place of one that goes.
+    rows(bell)[0]!.querySelector<HTMLButtonElement>('.remove')!.click();
+    await settle();
+    expect(ids()).toEqual(many.slice(1, PAGE + 1).map((n) => n.id));
+    leave();
+  });
+
+  it('closes on the way to the page with all of them and leaves the link to the browser', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    for (const init of [{}, { ctrlKey: true }]) {
+      toggle(bell).click();
+      expect(all(bell)).not.toHaveAttribute('aria-current');
+      expect(follows(bell, init)).toBe(true);
+      expect(bell.open).toBe(false);
+    }
+  });
+
+  it.each([ALL_PATH, `${ALL_PATH}/`])('only closes where that page is open (%s)', async (path) => {
+    history.replaceState(null, '', path);
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    toggle(bell).click();
+    expect(all(bell)).toHaveAttribute('aria-current', 'page');
+    all(bell).focus();
+    expect(follows(bell)).toBe(false);
+    expect(bell.open).toBe(false);
+    expect(focused(bell)).toBe(toggle(bell));
+    // A new tab is the browser's, here as well.
+    toggle(bell).click();
+    expect(follows(bell, { metaKey: true })).toBe(true);
+    expect(bell.open).toBe(false);
+  });
+
+  it('keeps the focus on the link while the list changes, and in the panel when the link goes', async () => {
+    mockHub([
+      { status: 200, body: LIST },
+      { status: 200, body: { ...LIST, notifications: LIST.notifications.slice(1) } },
+      { status: 401 },
+    ]);
+    const bell = await mount();
+    toggle(bell).click();
+    const link = all(bell);
+    link.focus();
+    await bell.refresh();
+    expect(rows(bell)).toHaveLength(2);
+    expect(all(bell)).toBe(link);
+    expect(focused(bell)).toBe(link);
+    // ↑ and ↓ go to the rows from here.
+    key(bell, 'ArrowUp');
+    expect(focused(bell)).toBe(rows(bell).at(-1)!.querySelector('.open'));
+    link.focus();
+    key(bell, 'ArrowDown');
+    expect(focused(bell)).toBe(rows(bell)[0]!.querySelector('.open'));
+    link.focus();
+    await bell.refresh();
+    expect(link.hidden).toBe(true);
+    expect(bell.open).toBe(true);
+    expect(focused(bell)).toBe(panel(bell));
   });
 
   it('closes when focus leaves the panel, also back to the button, but not on a press of the button', async () => {
@@ -455,27 +584,6 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.open).toBe(false);
   });
 
-  it('drops an older page when the list changed meanwhile', async () => {
-    let answer: (reply: Response) => void = () => {};
-    const head = { ...LIST, notifications: LIST.notifications.slice(0, 2), more: true };
-    const fetch = vi.fn((url: string) => {
-      if (url.includes('before=')) return new Promise<Response>((resolve) => (answer = resolve));
-      return Promise.resolve(new Response(JSON.stringify(head), { status: 200 }));
-    });
-    vi.stubGlobal('fetch', fetch);
-    const bell = await mount();
-    toggle(bell).click();
-    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
-    // A new one arrives while the older page loads: the list starts anew.
-    head.notifications = [{ ...LIST.notifications[0]!, id: 'N9' }, ...head.notifications.slice(0, 1)];
-    for (const listener of live.listeners) listener(3);
-    await settle();
-    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N9', 'N3']);
-    answer(new Response(JSON.stringify({ ...LIST, notifications: LIST.notifications.slice(2) }), { status: 200 }));
-    await settle();
-    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N9', 'N3']);
-  });
-
   it('marks all as read and removes a row, keeping focus in the list', async () => {
     const calls = mockHub([{ status: 200, body: LIST }], {
       [`POST ${READ_URL}`]: { status: 200, body: { unread: 0 } },
@@ -570,6 +678,25 @@ describe('<roedy-notification-bell>', () => {
     expect(shadow(bell).querySelector('.badge')).not.toHaveAttribute('hidden');
     expect(shadow(bell).querySelector('.root')).toHaveClass('still');
     document.body.style.removeProperty('--dur');
+  });
+
+  it('draws the link 44 px high on the panel, 48 px and without a shadow in the sheet', () => {
+    const rule = (selector: string) => BELL_CSS.split('\n').find((line) => line.startsWith(`${selector}{`)) ?? '';
+    for (const part of ['height:44px', 'margin:8px 6px 2px', 'background:var(--_surface)', 'box-shadow:var(--_sh1)'])
+      expect(rule('.all')).toContain(part);
+    expect(rule('.all .icon')).toContain('font-size:16px');
+    for (const part of ['height:48px', 'margin:10px 6px 0', 'background:var(--_surface2)', 'box-shadow:none'])
+      expect(rule('.sheet .all')).toContain(part);
+    expect(rule('.sheet .all .icon')).toContain('font-size:17px');
+    // It gives under the finger, without animations at once.
+    expect(BELL_CSS).toContain('.all:active{transform:scale(.98)}');
+    expect(BELL_CSS).toContain('.still .all{transition:none}');
+  });
+
+  it('keeps its height while it loads, fails and tries again: what stands for the list is as high each time', () => {
+    const rule = BELL_CSS.split('\n').find((line) => line.startsWith('.state{'))!;
+    expect(rule).toContain('min-height:200px');
+    expect(rule).toContain('justify-content:center');
   });
 
   it('lights a row up only under a pointer: nothing sticks after a tap, and the focus shows it for the keyboard', () => {
@@ -873,42 +1000,6 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.unread).toBe(1);
   });
 
-  it('"Show older" drops a page fetched before a confirmed change and asks again', async () => {
-    const older = {
-      notifications: [{ ...LIST.notifications[2]!, id: 'N0', read: false, created_at: minutesAgo(60 * 40) }],
-      unread: 2,
-      more: false,
-    };
-    const pages: ((reply: Response) => void)[] = [];
-    let gets = 0;
-    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
-      if (init.method === 'POST') return Promise.resolve(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
-      gets += 1;
-      if (gets === 1) return Promise.resolve(new Response(JSON.stringify({ ...LIST, more: true }), { status: 200 }));
-      return new Promise<Response>((resolve) => pages.push(resolve));
-    });
-    vi.stubGlobal('fetch', fetch);
-    const bell = await mount();
-    toggle(bell).click();
-    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
-    // "Mark all as read" goes through while the page is under way; the page still shows N0 unread.
-    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
-    await settle();
-    pages[0]!(new Response(JSON.stringify(older), { status: 200 }));
-    await settle();
-    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1']);
-    // "Show older" is still there and asks again.
-    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
-    expect(pages).toHaveLength(2);
-    pages[1]!(
-      new Response(JSON.stringify({ ...older, notifications: [{ ...older.notifications[0]!, read: true }] }), {
-        status: 200,
-      }),
-    );
-    await settle();
-    expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
-  });
-
   it('a removal that goes through after a refresh and a newer count keeps that count', async () => {
     const deletes: ((reply: Response) => void)[] = [];
     let gets = 0;
@@ -1000,38 +1091,6 @@ describe('<roedy-notification-bell>', () => {
     expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N2', 'N1']);
   });
 
-  it('a removal of an older row that a refresh leaves out asks the server for the count', async () => {
-    const first = { ...LIST, unread: 3, more: true };
-    const older = {
-      notifications: [{ ...LIST.notifications[2]!, id: 'N0', read: false, created_at: minutesAgo(60 * 40) }],
-      unread: 3,
-      more: false,
-    };
-    const deletes: ((reply: Response) => void)[] = [];
-    let gets = 0;
-    const fetch = vi.fn((url: string, init: RequestInit = {}) => {
-      if (init.method === 'DELETE') return new Promise<Response>((resolve) => deletes.push(resolve));
-      gets += 1;
-      // The first page, the older page, a refresh from before the removal, then the server's state.
-      const body = gets === 2 ? older : gets === 4 ? { ...first, unread: 2 } : first;
-      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
-    });
-    vi.stubGlobal('fetch', fetch);
-    const bell = await mount();
-    toggle(bell).click();
-    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
-    await settle();
-    // The older N0 is removed; a refresh shows the first page only, the hub's count still with N0.
-    rows(bell).at(-1)!.querySelector<HTMLButtonElement>('.remove')!.click();
-    expect(bell.unread).toBe(2);
-    await bell.refresh();
-    expect(bell.unread).toBe(2);
-    deletes[0]!(new Response(null, { status: 204 }));
-    await settle();
-    expect(gets).toBe(4);
-    expect(bell.unread).toBe(2);
-  });
-
   it('follows the live count: fetches again and announces what is new', async () => {
     const fresh = {
       ...LIST,
@@ -1084,20 +1143,6 @@ describe('<roedy-notification-bell>', () => {
     await vi.waitFor(() => expect(rows(failed)).toHaveLength(3));
   });
 
-  it('loads older ones', async () => {
-    const calls = mockHub([
-      { status: 200, body: { ...LIST, notifications: LIST.notifications.slice(0, 2), more: true } },
-      { status: 200, body: { ...LIST, notifications: LIST.notifications.slice(2), more: false } },
-    ]);
-    const bell = await mount();
-    toggle(bell).click();
-    shadow(bell).querySelector<HTMLButtonElement>('.more')!.click();
-    await vi.waitFor(() => expect(rows(bell)).toHaveLength(3));
-    expect(calls.at(-1)!.url).toBe(`${LIST_URL}?limit=30&before=N2`);
-    expect(shadow(bell).querySelector('.more')).toBeNull();
-    expect(focused(bell)).toBe(rows(bell)[2]!.querySelector('.open'));
-  });
-
   it('speaks German and follows the theme attribute', async () => {
     document.documentElement.lang = 'de';
     mockHub([{ status: 200, body: LIST }]);
@@ -1106,6 +1151,7 @@ describe('<roedy-notification-bell>', () => {
     expect(toggle(bell).getAttribute('aria-label')).toBe('Benachrichtigungen, 2 ungelesen');
     toggle(bell).click();
     expect(shadow(bell).querySelector('.pill')!.textContent).toBe('2 neu');
+    expect(all(bell).textContent).toBe(de.bell_all);
     expect(panel(bell).lang).toBe('de');
   });
 
@@ -1157,12 +1203,13 @@ describe('<roedy-notification-bell>', () => {
       expect(scrim(bell)).toHaveAttribute('aria-hidden', 'true');
       expect(shown(scrim(bell))).toBe(true);
       expect(shown(panel(bell))).toBe(true);
-      const [grip, head, body] = [...panel(bell).children];
+      const [grip, head, body, link] = [...panel(bell).children];
       expect(grip).toHaveClass('grip');
       expect(grip).toHaveAttribute('aria-hidden', 'true');
       expect(head).toHaveClass('head');
       expect(body).toHaveClass('body');
       expect(body!.querySelectorAll('.row')).toHaveLength(3);
+      expect(link).toBe(all(bell));
       bell.close();
       expect(shown(scrim(bell))).toBe(false);
       expect(shown(panel(bell))).toBe(false);
@@ -1328,6 +1375,40 @@ describe('<roedy-notification-bell>', () => {
       vi.advanceTimersByTime(300);
       expect(bell.open).toBe(false);
       expect(focused(bell)).toBe(toggle(bell));
+    });
+
+    it('follows the finger from the link below the list as well, which opens nothing then', async () => {
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      toggle(bell).click();
+      Object.defineProperty(panel(bell), 'offsetHeight', { configurable: true, value: 400 });
+      pointer('pointerdown', 100, 500, all(bell));
+      pointer('pointermove', 100, 510);
+      pointer('pointermove', 100, 560);
+      expect(panel(bell).style.translate).toBe('0px 50px');
+      vi.advanceTimersByTime(200);
+      pointer('pointerup', 100, 560);
+      // The click that ends the drag.
+      expect(follows(bell)).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(panel(bell).style.translate).toBe('');
+      expect(bell.open).toBe(true);
+    });
+
+    it('glides down from the link where the page with all of them is open', async () => {
+      history.replaceState(null, '', ALL_PATH);
+      mockHub([{ status: 200, body: LIST }]);
+      const bell = await mount();
+      clock();
+      toggle(bell).click();
+      all(bell).click();
+      expect(panel(bell).style.translate).toBe('0px 48px');
+      expect(bell.open).toBe(true);
+      vi.advanceTimersByTime(380);
+      expect(bell.open).toBe(false);
+      expect(focused(bell)).toBe(toggle(bell));
+      vi.advanceTimersByTime(20);
     });
 
     it('closes at once with reduced motion', async () => {

@@ -587,15 +587,18 @@ its title, text and link stand one below the other.
 A 40 × 40 px button with the number of the user's unread notifications
 ([§ 6.2](#62-notifications)) that opens a panel: the title with the number
 of new ones, "Mark all as read", a link to Account › Notifications
-(`/hub/account/notifications`), and the notifications newest first, grouped by
+(`/hub/account/notifications`), and the newest 30 notifications, grouped by
 "Today" and "Earlier" – each with the sending app's icon and name (the
 hub's own with the icon of their topic and the hub's entry they belong to:
 "Account · Security", "Admin · Updates"), title, text and time, unread ones
-marked. Opening a notification marks it as read and follows its link; its
-× removes it. Narrower than 640 px the panel is a bottom sheet over a scrim:
-edge to edge, its top corners rounded, with a grab handle; the list scrolls
-between the title and the room at the bottom. Signed out, it offers
-`/login?next=<the current page>`; when the hub cannot be reached, a retry.
+marked; the number counts every unread one, also those further back. Opening a
+notification marks it as read and follows its link; its × removes it. Below
+the list, always in sight, the link "All notifications" leads to the hub's page
+with all of them (`/hub/notifications`). Narrower than 640 px the panel is a
+bottom sheet over a scrim: edge to edge, its top corners rounded, with a grab
+handle; the list scrolls between the title and the link. Signed out, it offers
+`/login?next=<the current page>` and no link to the page; when the hub cannot
+be reached, a retry.
 
 - **Attributes,** all optional: `theme`, `lang` and `align` as for the app
   switcher.
@@ -618,14 +621,15 @@ between the title and the room at the bottom. Signed out, it offers
   title; not a menu, since each row has two actions). Opening it moves
   focus into it; ↑/↓ move between the notifications; Escape closes it and
   puts focus back on the button; Tab out of it or a click outside closes
-  it. As a sheet it follows the finger down and closes past 30 % of its
-  height or when flicked, springs back otherwise, and a list scrolled down
-  scrolls first; Escape and a tap on the scrim let it glide down (380 ms,
-  taking no taps or keys meanwhile) before it closes and the focus is back
-  on the button – at once with the system's reduced motion or when the page
-  sets `--dur: 0ms` (the tokens' "animations off"). The button names the
-  number of unread notifications ("Notifications, 3 unread"); one that
-  arrives while the page is open is announced politely.
+  it, as does "All notifications" on its way to the page. As a sheet it
+  follows the finger down and closes past 30 % of its height or when
+  flicked, springs back otherwise, and a list scrolled down scrolls first;
+  Escape and a tap on the scrim let it glide down (380 ms, taking no taps or
+  keys meanwhile) before it closes and the focus is back on the button – at
+  once with the system's reduced motion or when the page sets `--dur: 0ms`
+  (the tokens' "animations off"). The button names the number of unread
+  notifications ("Notifications, 3 unread"); one that arrives while the page
+  is open is announced politely.
 
 ## 6. Browser API of the hub
 
@@ -990,7 +994,9 @@ Body: the manifest ([§ 8](#8-manifest)). Response `200`:
 If `public_url` differs from the app's `ROEDY_PUBLIC_URL` (the administrator
 changed the slug), the app logs an error and SHOULD refuse to start.
 Errors: `400 invalid_manifest` with `fields` ([§ 8](#8-manifest)),
-`400 unsupported_contract` with `supported`, `401 invalid_app_credentials`.
+`400 unsupported_contract` with `supported`, `401 invalid_app_credentials`,
+`503 busy` while too many icons wait for their check; the app SHOULD then try
+again after a few seconds.
 
 ### `GET /internal/v1/users`
 
@@ -1341,6 +1347,7 @@ instance key); the hub keeps only a hash and cannot show it again. It stores
 | `400 invalid_manifest` | Manifest breaks the rules; `fields` names them |
 | `400 unsupported_contract` | Contract version not supported; `supported` lists the versions |
 | `429 rate_limited` | Too many attempts; `retry_after` in seconds |
+| `503 busy` | Too many icons wait for their check; try again with the same code after a few seconds |
 
 ### Before and after pairing
 

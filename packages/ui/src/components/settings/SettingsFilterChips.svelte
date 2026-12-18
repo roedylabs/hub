@@ -7,10 +7,9 @@
   checkbox named "‹label›, ‹count›" (`countLabel`, e.g. "3 entries"); the
   group takes its name from the row's label (`labelledby`).
 
-  One at a time (`single`, canvas "Administration › Users", the status): a
-  radio group of slightly larger chips with the keyboard of `radiogroup`,
-  "All" one of its choices (none picked), without icons on the phone; where
-  no element names the group, `label` does.
+  One at a time (`single`, the status on Users): a radio group with the
+  keyboard of `radiogroup`, "All" one of its choices (none picked), without
+  icons on the phone; where no element names the group, `label` does.
 -->
 <script lang="ts" generics="T extends string">
   import type { Attachment } from 'svelte/attachments';
@@ -99,12 +98,12 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 0 8px 0 11px;
+    padding: 0 6px 0 11px;
     border-radius: var(--radius-pill);
     background: var(--surface);
     color: var(--fg);
     box-shadow: 0 0 0 1px var(--bd);
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 800;
     white-space: nowrap;
     transition:
@@ -118,7 +117,8 @@
   }
 
   .chip :global(svg) {
-    font-size: 16px;
+    flex-shrink: 0;
+    font-size: 17px;
   }
 
   .chip::after {
@@ -145,14 +145,14 @@
   }
 
   .n {
-    min-width: 24px;
-    height: 24px;
-    padding: 0 7px;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 8px;
     border-radius: var(--radius-pill);
     display: inline-grid;
     place-items: center;
     background: var(--sunken);
-    font-size: 11.5px;
+    font-size: 12.5px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
   }
@@ -161,29 +161,12 @@
     background: color-mix(in oklab, var(--accink) 14%, transparent);
   }
 
-  /* One at a time: the canvas' slightly larger chips, beside or under a search rather than under a label. */
+  /* One at a time: beside or under a search rather than under a label. */
   .single {
     margin: 0;
   }
 
-  .single .chip {
-    padding-right: 6px;
-    font-size: 14px;
-  }
-
   .single.mob .chip {
     padding-left: 14px;
-  }
-
-  .single .chip :global(svg) {
-    flex-shrink: 0;
-    font-size: 17px;
-  }
-
-  .single .n {
-    min-width: 26px;
-    height: 26px;
-    padding: 0 8px;
-    font-size: 12.5px;
   }
 </style>
