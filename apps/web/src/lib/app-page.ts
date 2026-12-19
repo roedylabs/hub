@@ -172,11 +172,11 @@ function versionOf(
   item: UpdateItem | undefined,
 ): VersionValues {
   const { name, version, enabled } = running;
-  const known = { name, version, chip: null, desc: '', releases: null, newer: null };
-  if (!view || !item) return known;
   // A feed is no page to read: only a repository has one with its releases.
-  const releases = item.source && 'github' in item.source ? item.source_url : null;
-  if (!view.enabled) return { ...known, desc: m.up_err_off(), releases };
+  const releases = item?.source && 'github' in item.source ? item.source_url : null;
+  const known = { name, version, chip: null, desc: '', releases, newer: null };
+  if (view && !view.enabled) return { ...known, desc: m.up_err_off() };
+  if (!item) return known;
   const state =
     !enabled && item.source
       ? { kind: 'off' as const, label: m.up_item_off(), desc: m.up_item_off_desc() }
@@ -192,12 +192,15 @@ function versionOf(
   };
 }
 
-/** The app's version; while the update check's answer is missing, a newer one the app itself came with. */
+/**
+ * The app's version; while the update check says nothing about it, a newer one the app itself came with. What it says
+ * about another version does not count: an app updated between the two answers would be offered an older one.
+ */
 function appVersion(app: AdminApp, name: string, view: UpdatesView | null): VersionValues {
   const version = app.version ?? '';
-  const item = view?.items.find((i) => i.kind === 'app' && i.slug === app.slug);
+  const item = view?.items.find((i) => i.kind === 'app' && i.slug === app.slug && i.version === version);
   const values = versionOf({ name, version, enabled: app.enabled }, view, item);
-  if (view || !app.update || !app.enabled) return values;
+  if (item || view?.enabled === false || !app.update || !app.enabled) return values;
   const { latest, notes_url: notes } = app.update;
   return {
     ...values,
@@ -359,18 +362,17 @@ export function hubEntries(): HubValues['entries'] {
       path: '/hub/',
       chips: [],
     },
-    // As in the header: the products' names, the same in every language.
     {
       app: 'account',
       name: m.switcher_account(),
-      desc: `Roedy Account · ${m.search_account_desc()}`,
+      desc: `${m.apps_hub_account_name()} · ${m.search_account_desc()}`,
       path: SECTION_HOME.account,
       chips: [],
     },
     {
       app: 'admin',
       name: m.switcher_admin(),
-      desc: `Roedy Admin · ${m.search_admin_desc()}`,
+      desc: `${m.apps_hub_admin_name()} · ${m.search_admin_desc()}`,
       path: SECTION_HOME.admin,
       chips: [{ label: m.apps_hub_admin(), tone: 'quiet', icon: 'ti-crown' }],
     },

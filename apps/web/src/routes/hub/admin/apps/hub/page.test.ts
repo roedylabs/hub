@@ -4,6 +4,8 @@ import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
 import type { HubUser } from '#lib/hub-page.svelte.ts';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
@@ -22,6 +24,7 @@ const USERS: HubUser[] = [
 ];
 
 afterEach(() => {
+  vi.useRealTimers();
   resetSignedIn();
   session.version = '';
 });
@@ -49,7 +52,10 @@ const rowsOf = (view: View, name: string) =>
   );
 const facts = (view: View) => [...view.container.querySelectorAll('.fact')].map(words);
 
-/** The page's texts per language. */
+const german = { locale: 'de' } as const;
+const ADMINS_IN_GERMAN = new Intl.ListFormat('de').format(['Alex Example', 'Jordan Example']);
+
+/** The page's texts per language: English as it reads, German from its catalogue. */
 const TEXTS = {
   en: {
     lead: 'Start page, account, and administration',
@@ -74,26 +80,45 @@ const TEXTS = {
     unknown: ['Couldn’t load who has access.', 'Try again'],
   },
   de: {
-    lead: 'Startseite, Konto und Verwaltung',
-    facts: ['Integriert', '/hub/', '4 Benutzer', 'Version 0.1.0'],
-    cards: ['Einträge', 'Adresse und Version', 'Wer Zugriff hat'],
-    entries: [
-      ['Hub', 'Roedy Hub · Startseite mit den Apps', '/hub/'],
-      ['Account', 'Roedy Account · Profil, Sicherheit und Einstellungen', '/hub/account'],
-      ['Admin', 'Administratoren', 'Roedy Admin · Benutzer, Apps und System', '/hub/admin'],
+    lead: m.apps_hub_desc({}, german),
+    facts: [
+      m.apps_hub_builtin({}, german),
+      '/hub/',
+      m.apps_users_many({ n: 4 }, german),
+      m.apps_version({ version: '0.1.0' }, german),
     ],
-    note: 'Fest integriert: Der Hub und seine Einträge lassen sich nicht ausschalten, verschieben oder entfernen.',
+    cards: [m.apps_sec_entries({}, german), m.apps_hub_address({}, german), m.apps_sec_users({}, german)],
+    entries: [
+      [m.switcher_hub({}, german), `Roedy Hub · ${m.search_hub_desc({}, german)}`, '/hub/'],
+      [m.switcher_account({}, german), `Roedy Account · ${m.search_account_desc({}, german)}`, '/hub/account'],
+      [
+        m.switcher_admin({}, german),
+        m.apps_hub_admin({}, german),
+        `Roedy Admin · ${m.search_admin_desc({}, german)}`,
+        '/hub/admin',
+      ],
+    ],
+    note: m.apps_hub_entries_note({}, german),
     address: [
-      ['Adresse', '/hub/'],
-      ['Version', 'Update auf 0.2.0', '0.1.0'],
-      ['Neueste Version', '0.2.0'],
+      [m.apps_fact_address({}, german), '/hub/'],
+      [m.apps_fact_version({}, german), m.up_item_avail({ version: '0.2.0' }, german), '0.1.0'],
+      [m.apps_fact_latest({}, german), '0.2.0'],
     ],
     people: [
-      ['Benutzer', 'Hub und Account', '2 Benutzer'],
-      ['Administrator', 'Hub, Account und Admin: Alex Example und Jordan Example', '2 Benutzer'],
+      [m.users_role_user({}, german), m.apps_hub_user_desc({}, german), m.apps_users_many({ n: 2 }, german)],
+      [
+        m.users_role_admin({}, german),
+        m.apps_hub_admin_desc({ names: ADMINS_IN_GERMAN }, german),
+        m.apps_users_many({ n: 2 }, german),
+      ],
     ],
-    links: ['Roedy Hub öffnen', 'Versionshinweise zu Roedy Hub 0.2.0', 'So aktualisieren', 'Zugriff verwalten'],
-    unknown: ['Konnte nicht laden, wer Zugriff hat.', 'Erneut versuchen'],
+    links: [
+      m.apps_open({ name: 'Roedy Hub' }, german),
+      m.up_notes_label({ name: 'Roedy Hub', version: '0.2.0' }, german),
+      m.apps_update_how({}, german),
+      m.apps_manage_access({}, german),
+    ],
+    unknown: [m.apps_users_failed({}, german), m.prof_retry({}, german)],
   },
 } as const;
 
@@ -163,6 +188,20 @@ describe('Administration › Apps › the hub', () => {
     expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
     expect(await view.findByText('Loading data …')).toBeInTheDocument();
     expect(view.queryByRole('region')).toBeNull();
+  });
+
+  it('shows without who has access when that takes too long, and adds it when it comes', async () => {
+    vi.useFakeTimers();
+    let answer: (reply: { body: unknown }) => void = () => {};
+    const view = open({ 'GET users': [() => new Promise((resolve) => (answer = resolve))] });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    const who = card(view, 'Who has access');
+    expect(within(who).getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-disabled', 'true');
+    expect(rowsOf(view, 'Entries')).toEqual(TEXTS.en.entries);
+    answer({ body: { users: USERS } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowsOf(view, 'Who has access')).toEqual(TEXTS.en.people);
+    expect(view.queryByRole('alert')).toBeNull();
   });
 
   it('loads again when the connection returns', async () => {

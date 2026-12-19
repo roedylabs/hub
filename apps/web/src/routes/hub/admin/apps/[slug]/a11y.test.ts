@@ -22,6 +22,14 @@ vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.
 
 const LATER = '2099-01-01T00:00:00Z';
 const failed = { status: 500, body: { error: 'internal' } };
+/** Webmail at 1.2.0 with 1.3.0 out; Mail at 1.2.0, the newest. */
+const BEHIND = updateOf('webmail', {
+  version: '1.2.0',
+  latest: '1.3.0',
+  available: true,
+  notes_url: 'https://example.com/notes',
+});
+const NEWEST = updateOf('mail', { version: '1.2.0', latest: '1.2.0' });
 
 afterEach(() => {
   // Before the reset: without its address the page would ask for another app.
@@ -77,7 +85,7 @@ const CASES: Record<string, Case> = {
   'check failed': {
     app: pairedApp(),
     routes: () => ({
-      'GET admin/updates': [{ body: updatesView({ items: [updateOf('mail', { reason: 'unreachable' })] }) }],
+      'GET admin/updates': [{ body: updatesView({ items: [{ ...NEWEST, reason: 'unreachable' }] }) }],
     }),
     then: (v) => v.findByText('Check failed'),
   },
@@ -107,17 +115,12 @@ describe('Administration › Apps › an app accessibility (axe)', () => {
         setPhone(phone);
         const { app, routes, then } = CASES[name] as Case;
         page.params = { slug: app.slug };
-        const behind = updateOf('webmail', {
-          latest: '1.3.0',
-          available: true,
-          notes_url: 'https://example.com/notes',
-        });
         const view = renderSignedIn(DialogHost, {
           path: `/hub/admin/apps/${app.slug}`,
           api: {
             [`GET admin/apps/${app.slug}`]: [{ body: { app } }],
             [`GET admin/apps/${app.slug}/users`]: [{ body: APP_USERS }],
-            'GET admin/updates': [{ body: updatesView({ items: [HUB, behind, updateOf('mail')] }) }],
+            'GET admin/updates': [{ body: updatesView({ items: [HUB, BEHIND, NEWEST] }) }],
             ...routes?.(),
           },
         }) as unknown as View;

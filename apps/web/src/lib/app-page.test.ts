@@ -10,7 +10,7 @@ import { session } from '#lib/state/session.svelte.ts';
 import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { avatarFor } from '#lib/users.svelte.ts';
-import { app as updateOf, HUB, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
+import { app as updateOf, HUB, updatesView } from '#lib/test/updates.ts';
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 const DOWN = { status: 500, body: { error: 'internal' } };
@@ -140,19 +140,23 @@ describe('the page of an app', () => {
 
   it('speaks the interface’s language', async () => {
     prefs.set({ lang: 'de' });
-    const v = await values(entriesApp());
-    expect(v.entries.map((e) => e.name)).toEqual(['Mail', 'Kalender', 'Kontakte']);
-    expect(v.roles.map((r) => r.name)).toEqual(['Benutzer', 'Administrator']);
-    expect(v.connection.at(-1)?.value).toBe('1. Oktober 2026');
+    const app = entriesApp();
+    const v = await values(app);
+    expect(v.entries.map((e) => e.name)).toEqual(app.entries?.map((e) => e.name.de));
+    expect(v.roles.map((r) => r.name)).toEqual(app.roles?.map((r) => r.name.de));
+    const paired = new Intl.DateTimeFormat('de', { dateStyle: 'long' }).format(Date.parse(app.paired_at ?? ''));
+    expect(v.connection.at(-1)?.value).toBe(paired);
   });
 });
 
 describe('the version of an app', () => {
   const RELEASES = 'https://github.com/roedylabs/mail/releases';
 
-  /** What the page says about Mail at 1.2.0 for `patch` of what the last check knows. */
-  const version = async (patch: Partial<UpdateItem> = {}, app = pairedApp(), view: Partial<UpdatesView> = {}) =>
-    (await values(app, APP_USERS, updatesView({ ...view, items: [HUB, updateOf('mail', patch)] }))).version;
+  /** What the page says about Mail at 1.2.0 for `patch` of what the last check knows: nothing newer. */
+  const version = async (patch: Partial<UpdateItem> = {}, app = pairedApp(), view: Partial<UpdatesView> = {}) => {
+    const mail = updateOf('mail', { version: '1.2.0', latest: '1.2.0', ...patch });
+    return (await values(app, APP_USERS, updatesView({ ...view, items: [HUB, mail] }))).version;
+  };
 
   it('says when it is up to date, and leads to the releases', async () => {
     expect(await version()).toEqual({
@@ -166,11 +170,11 @@ describe('the version of an app', () => {
   });
 
   it('names a newer one with its release notes, in place of the way to the releases', async () => {
-    const { items } = updatesView({ items: [MAIL_BEHIND] });
-    expect(await version(items[0])).toMatchObject({
-      chip: { label: 'Update to 1.1.0', tone: 'acc' },
+    const notes = 'https://github.com/roedylabs/mail/releases/tag/v1.3.0';
+    expect(await version({ latest: '1.3.0', available: true, notes_url: notes })).toMatchObject({
+      chip: { label: 'Update to 1.3.0', tone: 'acc' },
       releases: null,
-      newer: { version: '1.1.0', notes: 'https://github.com/roedylabs/mail/releases/tag/v1.1.0' },
+      newer: { version: '1.3.0', notes },
     });
   });
 
@@ -231,6 +235,22 @@ describe('the version of an app', () => {
       newer: { version: '1.3.0', notes: 'https://example.com/notes' },
     });
     expect((await values(pairedApp(), APP_USERS, null)).version).toMatchObject({ chip: null, desc: '', newer: null });
+  });
+
+  it('does not go by what the check knows about another version of the app', async () => {
+    // Updated from 1.1.0 to 1.2.0 between the two answers: what was newer then is what runs now.
+    const before = { version: '1.1.0', latest: '1.2.0', available: true };
+    expect(await version(before)).toMatchObject({ version: '1.2.0', chip: null, newer: null });
+    const known = pairedApp({ update: { latest: '1.3.0', notes_url: null } });
+    expect(await version(before, known)).toMatchObject({
+      chip: { label: 'Update to 1.3.0' },
+      newer: { version: '1.3.0', notes: null },
+    });
+    expect(await version(before, known, { enabled: false })).toMatchObject({
+      chip: null,
+      desc: 'The update check is switched off.',
+      newer: null,
+    });
   });
 });
 

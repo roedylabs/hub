@@ -4,6 +4,8 @@
 import { cleanup, fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
@@ -18,9 +20,10 @@ vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 const DOWN = { status: 500, body: { error: 'internal' } };
 const GONE = { status: 404, body: { error: 'not_found' } };
-/** Webmail at 1.2.0 with 1.3.0 out. */
+/** Webmail at 1.2.0 with 1.3.0 out; Mail at 1.2.0, the newest. */
 const NOTES_URL = 'https://github.com/roedylabs/webmail/releases/tag/v1.3.0';
-const BEHIND = updateOf('webmail', { latest: '1.3.0', available: true, notes_url: NOTES_URL });
+const BEHIND = updateOf('webmail', { version: '1.2.0', latest: '1.3.0', available: true, notes_url: NOTES_URL });
+const NEWEST = updateOf('mail', { version: '1.2.0', latest: '1.2.0' });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -43,7 +46,7 @@ function open(slug: string, api: ApiRoutes) {
     api: {
       [`GET admin/apps/${slug}/users`]: Array.from({ length: 4 }, () => ({ body: APP_USERS })),
       'GET admin/updates': Array.from({ length: 4 }, () => ({
-        body: updatesView({ items: [HUB, BEHIND, updateOf('mail')] }),
+        body: updatesView({ items: [HUB, BEHIND, NEWEST] }),
       })),
       ...api,
     },
@@ -78,7 +81,16 @@ const facts = (view: View) => [...view.container.querySelectorAll('.fact')].map(
 const loads = (view: View, path: string) => view.calls.filter((c) => c.method === 'GET' && c.path === path).length;
 const patches = (view: View) => view.calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
 
-/** The page's texts per language. */
+const german = { locale: 'de' } as const;
+const WEBMAIL = entriesApp();
+const [USER_ROLE, ADMIN_ROLE] = (WEBMAIL.roles ?? []).map((r) => r.name.de ?? '') as [string, string];
+const ENTRY_NAMES = new Intl.ListFormat('de').format((WEBMAIL.entries ?? []).map((e) => e.name.de ?? ''));
+const FIRST_DAY = new Intl.DateTimeFormat('de', { dateStyle: 'long' }).format(Date.parse('2026-10-01T10:00:00Z'));
+const TEN_MINUTES = m.apps_minutes({ n: 10 }, german);
+/** How long ago in German, as `ago` puts it. */
+const agoInGerman = (n: number, unit: 'minute' | 'hour') => new Intl.RelativeTimeFormat('de').format(-n, unit);
+
+/** The page's texts per language: English as it reads, German from its catalogue and the app's own. */
 const TEXTS = {
   en: {
     cards: ['Status', 'Version', 'Connection', 'Pairing', 'Entries', 'Access', 'Roles', 'Who has access', 'Remove'],
@@ -144,78 +156,107 @@ const TEXTS = {
   },
   de: {
     cards: [
-      'Status',
-      'Version',
-      'Verbindung',
-      'Kopplung',
-      'Einträge',
-      'Zugriff',
-      'Rollen',
-      'Wer Zugriff hat',
-      'Entfernen',
+      m.apps_sec_status({}, german),
+      m.apps_fact_version({}, german),
+      m.apps_sec_connection({}, german),
+      m.apps_pairing({}, german),
+      m.apps_sec_entries({}, german),
+      m.apps_sec_access({}, german),
+      m.apps_roles({}, german),
+      m.apps_sec_users({}, german),
+      m.apps_sec_remove({}, german),
     ],
-    facts: ['Online', '/webmail/', '4 Benutzer', 'Version 1.2.0'],
-    on: ['Eingeschaltet', 'Personen mit Zugriff sehen die App auf der Startseite und im App-Menü.'],
-    online: ['Status', 'Online', 'Letzter Kontakt vor 2 Minuten'],
+    facts: [
+      m.apps_status_online({}, german),
+      '/webmail/',
+      m.apps_users_many({ n: 4 }, german),
+      m.apps_version({ version: '1.2.0' }, german),
+    ],
+    on: [m.apps_switch({}, german), m.apps_switch_on_desc({}, german)],
+    online: [
+      m.apps_fact_status({}, german),
+      m.apps_status_online({}, german),
+      m.apps_contacted({ ago: agoInGerman(2, 'minute') }, german),
+    ],
     version: [
-      ['Version', 'Update auf 1.3.0', '1.2.0'],
-      ['Neueste Version', '1.3.0'],
+      [m.apps_fact_version({}, german), m.up_item_avail({ version: '1.3.0' }, german), '1.2.0'],
+      [m.apps_fact_latest({}, german), '1.3.0'],
     ],
     connection: [
-      ['Adresse', '/webmail/'],
-      ['Interne Adresse', 'http://webmail.internal:8080'],
-      ['App-ID', 'roedy.webmail'],
-      ['Gekoppelt', '1. Oktober 2026'],
+      [m.apps_fact_address({}, german), '/webmail/'],
+      [m.apps_fact_internal({}, german), 'http://webmail.internal:8080'],
+      [m.apps_fact_id({}, german), 'roedy.webmail'],
+      [m.apps_fact_paired({}, german), FIRST_DAY],
     ],
-    pairing: [['Erneut koppeln', 'Um die App erneut zu koppeln, z. B. nach einer Neuinstallation.']],
-    entries: [
-      ['Mail', 'Suche', 'Mail für das Team', '/webmail/mail/'],
-      ['Kalender', 'Suche', 'Calendar für das Team', '/webmail/calendar/'],
-      ['Kontakte', 'Contacts für das Team', '/webmail/contacts/'],
-    ],
+    pairing: [[m.apps_pair_again({}, german), m.apps_pairing_paired_desc({}, german)]],
+    entries: WEBMAIL.entries?.map((e) => [
+      e.name.de,
+      ...(e.search ? [m.apps_entry_search({}, german)] : []),
+      e.description.de,
+      e.url,
+    ]),
     access: [
-      ['Alle', 'Neue Benutzer bekommen Zugriff als Benutzer.'],
-      ['Nur ausgewählte Personen', 'Neue Benutzer bekommen keinen Zugriff, bis Sie ihn geben.'],
+      [m.apps_default_all({}, german), m.apps_default_all_desc({ role: USER_ROLE }, german)],
+      [m.apps_default_selected({}, german), m.apps_default_selected_desc({}, german)],
     ],
-    roles: [
-      ['Benutzer', 'Standard', 'Liest und sendet E-Mails'],
-      ['Administrator', 'Volle Kontrolle', 'Verwaltet auch die Mailserver'],
-    ],
-    count: '4 von 5 mit Zugriff, einschließlich offener Einladungen.',
+    roles: WEBMAIL.roles?.map((r) => [
+      r.name.de,
+      r.admin ? m.apps_role_admin({}, german) : m.apps_role_default({}, german),
+      r.description.de,
+    ]),
+    count: m.apps_users_count({ n: 4, total: 5 }, german),
     people: [
-      ['Alex Example', 'Sie', 'alex@example.com', 'Administrator'],
-      ['Casey Lane', 'Abgelaufen', 'casey@example.com', 'Benutzer'],
-      ['kim@example.com', 'Eingeladen', 'Einladung ausstehend', 'Benutzer'],
-      ['Sam Rivera', 'Gesperrt', 'sam@example.com', 'Benutzer'],
-      ['Ohne Zugriff (1)', 'Robin Park'],
+      ['Alex Example', m.users_me({}, german), 'alex@example.com', ADMIN_ROLE],
+      ['Casey Lane', m.users_expired({}, german), 'casey@example.com', USER_ROLE],
+      ['kim@example.com', m.users_status_invited({}, german), m.users_pending({}, german), USER_ROLE],
+      ['Sam Rivera', m.users_status_locked({}, german), 'sam@example.com', USER_ROLE],
+      [m.apps_without({ n: 1 }, german), 'Robin Park'],
     ],
-    remove: [['App entfernen', 'Beendet die Kopplung und den Zugriff aller.']],
-    offline: ['Status', 'Offline', 'Zuletzt online vor 3 Stunden'],
-    events: [
-      'Ereignisse warten',
-      'Ereignisse können nicht zugestellt werden (erster Fehler vor 2 Stunden, 4 ausstehend).',
+    remove: [[m.apps_remove({}, german), m.apps_remove_desc({}, german)]],
+    offline: [
+      m.apps_fact_status({}, german),
+      m.apps_status_offline({}, german),
+      m.apps_offline_since({ ago: agoInGerman(3, 'hour') }, german),
     ],
-    off: /^Für alle ausgeblendet, ihre Adresse meldet „Ausgeschaltet“\./,
-    disabled: ['Status', 'Ausgeschaltet', 'Für alle ausgeblendet'],
-    lead: 'Wartet auf die Kopplung: Geben Sie der App einen Kopplungscode.',
-    waiting: ['Wartet auf Kopplung', '/wiki/', 'Kopplungscode noch 10 Min. gültig'],
-    waitingCards: ['Status', 'Verbindung', 'Kopplung', 'Entfernen'],
-    pending: ['Status', 'Wartet auf Kopplung', 'Kopplungscode noch 10 Min. gültig'],
-    added: ['Hinzugefügt', '1. Oktober 2026'],
-    open: /er ist noch 10 Min\. gültig\. Code verloren\? Ein neuer ersetzt den offenen\.$/,
-    newCode: 'Neuer Kopplungscode',
+    events: [m.apps_events_title({}, german), m.apps_events_failing({ ago: agoInGerman(2, 'hour'), n: 4 }, german)],
+    off: m.apps_switch_off_desc({}, german),
+    disabled: [m.apps_fact_status({}, german), m.apps_status_disabled({}, german), m.apps_hidden({}, german)],
+    lead: m.apps_pending_lead({}, german),
+    waiting: [m.apps_status_pending({}, german), '/wiki/', m.apps_code_valid({ left: TEN_MINUTES }, german)],
+    waitingCards: [
+      m.apps_sec_status({}, german),
+      m.apps_sec_connection({}, german),
+      m.apps_pairing({}, german),
+      m.apps_sec_remove({}, german),
+    ],
+    pending: [
+      m.apps_fact_status({}, german),
+      m.apps_status_pending({}, german),
+      m.apps_code_valid({ left: TEN_MINUTES }, german),
+    ],
+    added: [m.apps_fact_added({}, german), FIRST_DAY],
+    open: m.apps_pairing_waiting_text({ left: TEN_MINUTES }, german),
+    newCode: m.apps_new_code({}, german),
     code: [
-      'Kopplungscode für wiki',
-      /Er gilt einmal und wird nur jetzt angezeigt\.$/,
-      'Kopieren',
-      /^Gültig bis \d{1,2}:15/,
-      'Fertig',
+      m.apps_code_title({ name: 'wiki' }, german),
+      m.apps_code_text({}, german),
+      m.apps_code_copy({}, german),
+      new RegExp(`^${m.apps_code_until({ time: String.raw`\d{1,2}:15` }, german)}$`),
+      m.sec_done({}, german),
     ],
-    question: ['Mail ausschalten?', /^Mail verschwindet von der Startseite und aus dem App-Menü/, 'Ausschalten'],
-    removal: ['Webmail entfernen?', /^Webmail mit Mail, Kalender und Kontakte verschwindet/, 'App entfernen'],
-    gone: ['App nicht gefunden', 'Sie wurde möglicherweise inzwischen entfernt.', 'Zu den Apps'],
-    failed: ['Die App konnte nicht geladen werden', 'Erneut versuchen'],
-    unknown: ['Konnte nicht laden, wer Zugriff hat.', 'Erneut versuchen'],
+    question: [
+      m.apps_disable_title({ name: 'Mail' }, german),
+      m.apps_disable_text({ name: 'Mail' }, german),
+      m.apps_disable_ok({}, german),
+    ],
+    removal: [
+      m.apps_remove_title({ name: 'Webmail' }, german),
+      m.apps_remove_text({ name: m.apps_with_entries({ name: 'Webmail', list: ENTRY_NAMES }, german) }, german),
+      m.apps_remove({}, german),
+    ],
+    gone: [m.apps_gone_title({}, german), m.apps_gone_text({}, german), m.apps_gone_back({}, german)],
+    failed: [m.apps_app_failed({}, german), m.prof_retry({}, german)],
+    unknown: [m.apps_users_failed({}, german), m.prof_retry({}, german)],
   },
 } as const;
 
@@ -368,10 +409,9 @@ describe('Administration › Apps › an app', () => {
   });
 
   it('leads to the releases while there is nothing newer, and says why a check failed', async () => {
-    const failed = updateOf('mail', { reason: 'unreachable' });
     const view = open('mail', {
       'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
-      'GET admin/updates': [{ body: updatesView({ items: [HUB, failed] }) }],
+      'GET admin/updates': [{ body: updatesView({ items: [HUB, { ...NEWEST, reason: 'unreachable' }] }) }],
     });
     const releases = await view.findByRole('link', { name: 'Releases of Mail' });
     expect(releases).toHaveAttribute('href', 'https://github.com/roedylabs/mail/releases');
@@ -413,27 +453,33 @@ describe('Administration › Apps › an app', () => {
     expect(patches(view)).toEqual([{ enabled: false }, { enabled: true }]);
   });
 
-  it('applies the access of new users at once, by mouse and by arrow key', async () => {
+  it('applies the access of new users at once, by mouse and by arrow key; who has access follows', async () => {
+    const invited = { body: APP_USERS };
+    const uninvited = { body: { ...APP_USERS, invites: APP_USERS.invites.map((u) => ({ ...u, app_role: null })) } };
+    const everyone = { body: { app: pairedApp() } };
+    const chosen = { body: { app: pairedApp({ access_default: 'selected' }) } };
     const view = open('mail', {
-      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
-      'PATCH admin/apps/mail': [
-        { body: { app: pairedApp({ access_default: 'selected' }) } },
-        { body: { app: pairedApp() } },
-      ],
+      'GET admin/apps/mail': [everyone, chosen, everyone],
+      'GET admin/apps/mail/users': [invited, uninvited, invited],
+      'PATCH admin/apps/mail': [chosen, everyone],
     });
     const group = await view.findByRole('radiogroup', { name: 'Access' });
     const all = within(group).getByRole('radio', { name: 'Everyone' });
     const selected = within(group).getByRole('radio', { name: 'Selected people only' });
     expect(all).toBeChecked();
     expect(all).toHaveAccessibleDescription('New users get access as User.');
+    const who = card(view, 'Who has access');
+    expect(who).toHaveTextContent('4 of 5 with access');
     await fireEvent.click(selected);
     expect(selected).toBeChecked();
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Default for new users saved'));
+    await vi.waitFor(() => expect(who).toHaveTextContent('2 of 5 with access'));
     selected.focus();
     await fireEvent.keyDown(selected, { key: 'ArrowUp' });
     await vi.waitFor(() => expect(all).toBeChecked());
+    await vi.waitFor(() => expect(who).toHaveTextContent('4 of 5 with access'));
     expect(all).toHaveFocus();
-    await vi.waitFor(() => expect(patches(view)).toEqual([{ access_default: 'selected' }, { access_default: 'all' }]));
+    expect(patches(view)).toEqual([{ access_default: 'selected' }, { access_default: 'all' }]);
     expect(view.getByText(/^Applies to new users only/)).toBeInTheDocument();
   });
 
@@ -512,6 +558,22 @@ describe('Administration › Apps › an app', () => {
     expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
     expect(view.queryByText('Loading data …')).toBeNull();
     expect(await view.findByText('Loading data …')).toBeInTheDocument();
+  });
+
+  it('shows without who has access when that takes too long, and adds it when it comes', async () => {
+    vi.useFakeTimers({ now: NOW });
+    const users = later();
+    const view = open('mail', {
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
+      'GET admin/apps/mail/users': [users.reply],
+    });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    const who = card(view, 'Who has access');
+    expect(within(who).getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-disabled', 'true');
+    users.answer({ body: APP_USERS });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(who).toHaveTextContent('4 of 5 with access');
+    expect(view.queryByRole('alert')).toBeNull();
   });
 
   it('loads again when the connection returns', async () => {
