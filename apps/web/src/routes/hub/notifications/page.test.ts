@@ -302,6 +302,11 @@ describe('notifications', () => {
     });
     const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
     expect(dialog).toHaveTextContent('Your notifications show again as soon as you’re back online.');
+    expect(dialog.querySelector('.end.here .tabler-icon-device-desktop')).not.toBeNull();
+    setPhone(true);
+    await vi.waitFor(() =>
+      expect(dialog.querySelector('.end.here .tabler-icon-device-mobile'), 'on the phone').not.toBeNull(),
+    );
     expect(view.queryByRole('alert')).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
     expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();

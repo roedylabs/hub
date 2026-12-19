@@ -140,6 +140,7 @@
     isSectionHome,
     pageOf,
     parentOf,
+    sectionEntry,
     sectionName,
     sectionOf,
   } from '#lib/settings-nav.ts';
@@ -431,9 +432,9 @@
    * Where Account opens – its plate, its item in the apps menu, "Manage account": its first page, Profile (it has no
    * overview), on the phone its list of pages.
    */
-  const accountHref = $derived(resolve(ui.isMobile ? SECTION_HOME.account : FIRST_PAGE.account));
+  const accountHref = $derived(resolve(sectionEntry('account', ui.isMobile)));
   /** Where the administration opens – its plate, its item in the apps menu, its row in the account menu: the same. */
-  const adminHref = $derived(resolve(ui.isMobile ? SECTION_HOME.admin : FIRST_PAGE.admin));
+  const adminHref = $derived(resolve(sectionEntry('admin', ui.isMobile)));
   /** The sidebar's id: ≡ in the header controls it (`aria-controls`). */
   const SIDEBAR_ID = 'settings-sidebar';
   /** The page a sub-page belongs to (`/hub/admin/apps/[slug]` → Apps); `null` on a page itself. */
@@ -585,13 +586,15 @@
     section === 'account' ? 'account' : section === 'admin' ? (forbidden ? null : 'admin') : 'home',
   );
 
+  /** What the avatar and its menu call the account: by its name, without one by its address. */
+  const accountName = $derived(session.userName || (session.user?.email ?? ''));
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
     // The brand's name, as "Roedy Account" and "Roedy Admin": the product's, in every language.
     appName: m.app_name(),
     accountOpen: ui.menu === 'account',
-    userName: session.userName,
+    userName: accountName,
     initials: session.initials,
     avatarPhoto: session.avatar.photo,
     avatarSoft: avatar.soft,
@@ -691,7 +694,7 @@
     avatarPhoto: session.avatar.photo,
     avatarBg: avatar.bg,
     avatarFg: avatar.fg,
-    userName: session.userName,
+    userName: accountName,
     userEmail: session.user?.email ?? '',
     modeSeg: (
       [
@@ -935,7 +938,7 @@
     {:else}
       {#if hubPage && !searching}<TabBar label={m.tabs_label()} {tabs} />{/if}
       {#if sheet === 'account'}
-        <Sheet label={session.userName} onclose={() => ui.closeMenu()}>
+        <Sheet label={accountName} onclose={() => ui.closeMenu()}>
           <AccountMenu {...account} />
         </Sheet>
       {:else if sheet === 'apps'}

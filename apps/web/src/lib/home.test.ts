@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { network } from '@roedy/ui';
 import type { AdminApp, HomeApp } from '#lib/apps.ts';
-import { HomePage, homeValues } from '#lib/home.svelte.ts';
+import { HomePage, homeValues, REASON_WAIT_MS } from '#lib/home.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 
@@ -12,7 +15,12 @@ const NOTES: HomeApp = homeApp({ slug: 'notes', name: 'Notes', description: 'Sha
 const admin = (slug: string, state: 'pending' | 'paired', name?: string) =>
   ({ slug, state, name: name ? { en: name, de: name } : null }) as unknown as AdminApp;
 
-const ctx = { appsHref: '/hub/admin/apps', openApps: vi.fn() };
+const ctx = {
+  accountHref: '/hub/account/profile',
+  adminHref: '/hub/admin/users',
+  appsHref: '/hub/admin/apps',
+  openApps: vi.fn(),
+};
 
 afterEach(() => {
   resetSignedIn();
@@ -23,18 +31,22 @@ afterEach(() => {
 async function started(routes: Parameters<typeof mockApi>[0]) {
   const api = mockApi(routes);
   const p = new HomePage();
-  p.start();
+  void p.load();
   await vi.waitFor(() => expect(p.status).not.toBe('loading'));
-  return { p, v: () => homeValues(p, ctx), ...api };
+  const v = () => homeValues(p, ctx);
+  /** The tiles after the hub's entries. */
+  const apps = () => v().tiles.filter((t) => !('app' in t.icon));
+  return { p, v, apps, ...api };
 }
 
 describe('home page', () => {
-  it('shows the user’s apps as tiles with their offline state', async () => {
+  it('shows Account, then the user’s apps as tiles with their offline state', async () => {
     signIn('user');
     const { v, calls } = await started({ 'GET apps': [{ body: { apps: [MAIL, { ...NOTES, status: 'offline' }] } }] });
     expect(v().greeting).toBe('Hello, Alex');
     expect(v().lead).toBe('Your apps at Roedy Hub');
     expect(v().tiles.map((t) => [t.name, t.url, t.offline])).toEqual([
+      ['Account', '/hub/account/profile', false],
       ['Mail', '/mail/', false],
       ['Notes', '/notes/', true],
     ]);
@@ -43,16 +55,56 @@ describe('home page', () => {
     expect(calls.map((c) => c.path)).toEqual(['apps']);
   });
 
+  it('shows Account and Admin to administrators before anything loaded, and whatever becomes of it', async () => {
+    signIn('admin');
+    const reply = Promise.withResolvers<{ status: number; body: unknown }>();
+    mockApi({
+      'GET apps': [() => reply.promise, { body: { apps: [MAIL] } }],
+      'GET admin/apps': [{ body: { apps: [] } }, { body: { apps: [] } }],
+    });
+    const p = new HomePage();
+    const tiles = () => homeValues(p, ctx).tiles.map((t) => [t.key, t.name, t.desc, t.url, t.icon]);
+    const entries = [
+      ['hub:account', 'Account', 'Profile, security, and settings', '/hub/account/profile', { app: 'account' }],
+      ['hub:admin', 'Admin', 'Users, apps, and system', '/hub/admin/users', { app: 'admin' }],
+    ];
+    expect(tiles()).toEqual(entries);
+    void p.load();
+    expect(p.status).toBe('loading');
+    expect(tiles()).toEqual(entries);
+    reply.resolve({ status: 500, body: { error: 'internal' } });
+    await vi.waitFor(() => expect(p.status).toBe('failed'));
+    expect(tiles()).toEqual(entries);
+    await p.retry();
+    expect(tiles()).toEqual([...entries, ['mail', 'Mail', 'Email for the team', '/mail/', { src: MAIL.icon }]]);
+  });
+
+  it('greets an account without a name without one, and speaks German', () => {
+    const me = signIn('admin');
+    const v = homeValues(new HomePage(), ctx);
+    expect(v.greeting).toBe('Hello, Alex');
+    session.user = { ...me, name: '' };
+    expect(homeValues(new HomePage(), ctx).greeting).toBe('Hello');
+    prefs.set({ lang: 'de' });
+    const de = homeValues(new HomePage(), ctx);
+    expect([de.greeting, de.lead]).toEqual(['Hallo', 'Ihre Apps bei Roedy Hub']);
+    // The entries' names stay, what they are is translated.
+    expect(de.tiles.map((t) => [t.name, t.desc])).toEqual([
+      ['Account', 'Profil, Sicherheit und Einstellungen'],
+      ['Admin', 'Benutzer, Apps und System'],
+    ]);
+  });
+
   it('shows an app with entries as one tile per entry in its place, all offline with their app', async () => {
     signIn('user');
     const webmail = homeEntriesApp({ status: 'offline' });
-    const { v } = await started({ 'GET apps': [{ body: { apps: [MAIL, webmail, NOTES] } }] });
-    expect(v().tiles.map((t) => [t.key, t.name, t.desc, t.url, t.icon, t.offline])).toEqual([
-      ['mail', 'Mail', 'Email for the team', '/mail/', MAIL.icon, false],
-      ...webmail.entries.map((e) => [`webmail/${e.id}`, e.name, e.description, e.url, e.icon, true]),
-      ['notes', 'Notes', 'Shared notes', '/notes/', NOTES.icon, false],
+    const { apps } = await started({ 'GET apps': [{ body: { apps: [MAIL, webmail, NOTES] } }] });
+    expect(apps().map((t) => [t.key, t.name, t.desc, t.url, t.icon, t.offline])).toEqual([
+      ['mail', 'Mail', 'Email for the team', '/mail/', { src: MAIL.icon }, false],
+      ...webmail.entries.map((e) => [`webmail/${e.id}`, e.name, e.description, e.url, { src: e.icon }, true]),
+      ['notes', 'Notes', 'Shared notes', '/notes/', { src: NOTES.icon }, false],
     ]);
-    expect(v().tiles.every((t) => t.name !== 'Webmail')).toBe(true);
+    expect(apps().every((t) => t.name !== 'Webmail')).toBe(true);
   });
 
   it('tells a user without apps to ask for access', async () => {
@@ -66,27 +118,118 @@ describe('home page', () => {
     });
   });
 
-  it('leads an administrator without any app to adding one', async () => {
+  it('leads an administrator without any paired app to adding one', async () => {
     signIn('admin');
-    const { p, v } = await started({
+    const { v } = await started({
       'GET apps': [{ body: { apps: [] } }],
       'GET admin/apps': [{ body: { apps: [] } }],
     });
-    await vi.waitFor(() => expect(p.total).toBe(0));
-    expect(v()).toMatchObject({ empty: true, emptyTitle: 'Add your first app', pendingHint: null });
+    expect(v()).toMatchObject({
+      empty: true,
+      emptyTitle: 'Add your first app',
+      emptyText: 'No app is connected to the hub yet. Add one in the administration and pair it.',
+      pendingHint: null,
+    });
     v().emptyAction?.onClick();
     expect(ctx.openApps).toHaveBeenCalled();
   });
 
+  it('does not count an app that waits for pairing: the hint names it, the card still asks for a first app', async () => {
+    signIn('admin');
+    const { v } = await started({
+      'GET apps': [{ body: { apps: [] } }],
+      'GET admin/apps': [{ body: { apps: [admin('wiki', 'pending')] } }],
+    });
+    expect(v()).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+    expect(v().pendingHint?.text).toBe('wiki is waiting for pairing.');
+  });
+
   it('tells an administrator without access to the apps there are', async () => {
+    signIn('admin');
+    const { v } = await started({
+      'GET apps': [{ body: { apps: [] } }],
+      'GET admin/apps': [{ body: { apps: [admin('mail', 'paired', 'Mail'), admin('wiki', 'pending')] } }],
+    });
+    expect(v().emptyTitle).toBe('No apps yet');
+    expect(v().emptyText).toBe('You don’t have access to any app yet. Give yourself access in the administration.');
+    expect(v().emptyAction?.label).toBe('Manage apps');
+  });
+
+  it('shows an administrator without apps the empty state once it is known why there are none', async () => {
+    signIn('admin');
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    mockApi({ 'GET apps': [{ body: { apps: [] } }], 'GET admin/apps': [() => reply.promise] });
+    const p = new HomePage();
+    void p.load();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(p.status).toBe('loading');
+    expect(homeValues(p, ctx).empty).toBe(false);
+    reply.resolve({ body: { apps: [] } });
+    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+  });
+
+  it('waits only so long for the reason: the empty state comes without it, a late answer adds it', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    mockApi({ 'GET apps': [{ body: { apps: [] } }], 'GET admin/apps': [() => reply.promise] });
+    const p = new HomePage();
+    void p.load();
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    expect(p.status).toBe('loading');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.status).toBe('ready');
+    expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'No apps yet', pendingHint: null });
+    // The hub did answer: waiting too long for the reason is no lost connection.
+    expect(network.offline).toBe(false);
+    reply.resolve({ body: { apps: [admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+    expect(homeValues(p, ctx).pendingHint?.text).toBe('wiki is waiting for pairing.');
+  });
+
+  it('counts that wait from the apps on: a slow connection loses neither the reason nor the hint', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const slow = () => Promise.withResolvers<{ body: unknown }>();
+    const [mine, all, mineAgain, allAgain] = [slow(), slow(), slow(), slow()];
+    mockApi({
+      'GET apps': [() => mine.promise, () => mineAgain.promise],
+      'GET admin/apps': [() => all.promise, () => allAgain.promise],
+    });
+    const p = new HomePage();
+    void p.load();
+    // The apps first, the administration just in time after them.
+    await vi.advanceTimersByTimeAsync(2 * REASON_WAIT_MS);
+    mine.resolve({ body: { apps: [] } });
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    expect(p.status).toBe('loading');
+    all.resolve({ body: { apps: [admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.status).toBe('ready');
+    expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+    // The administration first, the apps after it.
+    p.refresh();
+    await vi.advanceTimersByTimeAsync(2 * REASON_WAIT_MS);
+    allAgain.resolve({ body: { apps: [admin('mail', 'paired', 'Mail'), admin('chat', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    mineAgain.resolve({ body: { apps: [MAIL] } });
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS);
+    expect(p.apps).toEqual([MAIL]);
+    expect(homeValues(p, ctx).pendingHint?.text).toBe('chat is waiting for pairing.');
+  });
+
+  it('shows an administrator the empty state without a reason when the administration cannot be asked', async () => {
     signIn('admin');
     const { p, v } = await started({
       'GET apps': [{ body: { apps: [] } }],
-      'GET admin/apps': [{ body: { apps: [admin('mail', 'paired', 'Mail')] } }],
+      'GET admin/apps': [{ status: 500, body: { error: 'internal' } }],
     });
-    await vi.waitFor(() => expect(p.total).toBe(1));
-    expect(v().emptyText).toBe('You don’t have access to any app yet. Give yourself access in the administration.');
-    expect(v().emptyAction?.label).toBe('Manage apps');
+    expect(p.paired).toBeNull();
+    expect(v()).toMatchObject({ empty: true, emptyTitle: 'No apps yet', pendingHint: null });
   });
 
   it('points an administrator to apps waiting for pairing', async () => {
@@ -109,14 +252,64 @@ describe('home page', () => {
 
   it('keeps the tiles when the administration cannot be asked', async () => {
     signIn('admin');
-    const { p, v } = await started({
+    const { p, v, apps } = await started({
       'GET apps': [{ body: { apps: [MAIL] } }],
       'GET admin/apps': [{ status: 500, body: { error: 'internal' } }],
     });
     await new Promise((r) => setTimeout(r, 0));
-    expect(p.total).toBeNull();
+    expect(p.paired).toBeNull();
     expect(v()).toMatchObject({ pendingHint: null, empty: false });
-    expect(v().tiles).toHaveLength(1);
+    expect(apps()).toHaveLength(1);
+  });
+
+  it('drops what an earlier answer of the administration said when the tiles are new and it does not answer', async () => {
+    signIn('admin');
+    const { p, v, apps } = await started({
+      'GET apps': [{ body: { apps: [] } }, { body: { apps: [NOTES] } }],
+      'GET admin/apps': [{ body: { apps: [admin('notes', 'pending')] } }, { status: 500, body: { error: 'internal' } }],
+    });
+    expect(v().pendingHint?.text).toBe('notes is waiting for pairing.');
+    p.refresh();
+    await vi.waitFor(() => expect(apps().map((t) => t.name)).toEqual(['Notes']));
+    // Paired meanwhile: the old hint would contradict the tile.
+    await vi.waitFor(() => expect(v().pendingHint).toBeNull());
+    expect(p.paired).toBeNull();
+  });
+
+  it('drops it too when the administration takes too long, until the answer comes', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const { p, v, apps } = await started({
+      'GET apps': [{ body: { apps: [] } }, { body: { apps: [NOTES] } }],
+      'GET admin/apps': [{ body: { apps: [admin('notes', 'pending')] } }, () => reply.promise],
+    });
+    p.refresh();
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    expect(apps().map((t) => t.name)).toEqual(['Notes']);
+    expect(v().pendingHint?.text).toBe('notes is waiting for pairing.');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(v().pendingHint).toBeNull();
+    reply.resolve({ body: { apps: [admin('notes', 'paired', 'Notes'), admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(v().pendingHint?.text).toBe('wiki is waiting for pairing.');
+  });
+
+  it('stays as it was when nothing loads again later', async () => {
+    signIn('admin');
+    const broken = { status: 500, body: { error: 'internal' } };
+    const { p, v, apps, calls } = await started({
+      'GET apps': [{ body: { apps: [MAIL] } }, broken],
+      'GET admin/apps': [{ body: { apps: [admin('mail', 'paired', 'Mail'), admin('wiki', 'pending')] } }, broken],
+    });
+    await vi.waitFor(() => expect(v().pendingHint).not.toBeNull());
+    p.refresh();
+    await vi.waitFor(() => expect(calls).toHaveLength(4));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(apps().map((t) => t.name)).toEqual(['Mail']);
+    expect(v().pendingHint?.text).toBe('wiki is waiting for pairing.');
+    expect(p.paired).toBe(1);
   });
 
   it('shows a failed first load with "Try again", a later failure keeps the tiles', async () => {
@@ -136,6 +329,25 @@ describe('home page', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(p.status).toBe('ready');
     expect(p.apps).toEqual([MAIL]);
+  });
+
+  it('says when to try again after too many requests', async () => {
+    signIn('user');
+    const { p } = await started({ 'GET apps': [{ status: 429, body: { error: 'rate_limited', retry_after: 60 } }] });
+    expect(p.status).toBe('failed');
+    expect(p.failure).toBe('Too many requests. Try again in 1 minute.');
+  });
+
+  it('asks the administration again with "Try again"', async () => {
+    signIn('admin');
+    const broken = { status: 500, body: { error: 'internal' } };
+    const { p, v } = await started({
+      'GET apps': [broken, { body: { apps: [] } }],
+      'GET admin/apps': [broken, { body: { apps: [admin('wiki', 'pending')] } }],
+    });
+    await p.retry();
+    expect(v()).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+    expect(v().pendingHint?.text).toBe('wiki is waiting for pairing.');
   });
 
   it('keeps the card while "Try again" runs', async () => {
@@ -164,7 +376,7 @@ describe('home page', () => {
     mockApi({ 'GET apps': [() => Promise.reject(new TypeError('offline')), { body: { apps: [MAIL] } }] });
     const offline = vi.fn();
     const p = new HomePage({ offline });
-    p.start();
+    void p.load();
     await vi.waitFor(() => expect(offline).toHaveBeenCalled());
     expect(p.status).toBe('loading');
     await p.load();
@@ -189,7 +401,7 @@ describe('home page', () => {
       'GET apps': [() => new Promise((r) => (release = r)), { body: { apps: [NOTES] } }],
     });
     const p = new HomePage();
-    p.start();
+    void p.load();
     const first = release;
     await p.load();
     first({ body: { apps: [MAIL] } });
