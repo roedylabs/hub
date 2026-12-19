@@ -822,6 +822,14 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
 
+  it('calls an account without a name by its address, on the avatar and its menu', async () => {
+    const { view } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET session': [{ body: sessionOf({ id: '01J', email: 'alex@example.com', name: '' }) }],
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'alex@example.com' }));
+    expect(view.getByRole('group', { name: 'alex@example.com' })).toBeInTheDocument();
+  });
+
   it('opens the account menu below the avatar; Escape and a click outside close it', async () => {
     const { view } = await shellAt('/hub/account/profile');
     const avatar = view.getByRole('button', { name: 'Alex Example' });

@@ -150,6 +150,11 @@ export const FIRST_PAGE: Readonly<Record<PanelSection, PanelRoute>> = {
   admin: '/hub/admin/users',
 };
 
+/** Where an area opens from the home page, the header and the apps menu: its first page, on the phone its list. */
+export function sectionEntry(section: PanelSection, isMobile: boolean): PanelRoute | '/hub/account' | '/hub/admin' {
+  return (isMobile ? SECTION_HOME : FIRST_PAGE)[section];
+}
+
 function within(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
