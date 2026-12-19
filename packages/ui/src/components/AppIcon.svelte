@@ -1,12 +1,12 @@
 <!--
-  The one place a Roedy logo comes from, and the icon of a paired app.
+  The one place the hub's own logos come from, and the icon of a paired app.
 
-  With `app` a logo of `APP_ICONS` (`@roedy/tokens`): a plate in the product's
-  colour with a mark in two layers – Roedy Hub's four tiles on apricot, Home
-  on honey, Account on orchid, Admin on lavender, Webmail on rose. With `src`
-  instead the icon a paired app brought in its manifest, as an image on a
-  neutral tile (the hub never draws an app's icon itself); `null` while the
-  app waits for pairing and has none yet: a plug.
+  With `app` a logo of `APP_ICONS` (`@roedy/tokens`): a plate in the entry's
+  colour with a mark in two layers – Roedy Hub's four tiles on apricot,
+  Account on orchid, Admin on lavender. With `src` instead the icon a paired
+  app brought in its manifest, as an image on a neutral tile (the hub never
+  draws an app's icon itself); `null` while the app waits for pairing and has
+  none yet: a plug.
 
   44 px with the plate's corners, edge and shadow, or another `size` – the
   corners follow it. With `fill` it fills the frame around it, which then
@@ -29,7 +29,7 @@
   type Props = Common &
     (
       | {
-          /** A Roedy logo. */
+          /** One of the hub's own logos. */
           app: AppIconName;
           src?: undefined;
         }
@@ -123,11 +123,6 @@
     stroke: var(--plate);
     stroke-width: 3;
     stroke-linejoin: round;
-  }
-
-  /* Cut into the ink: the plate shows through */
-  .cut {
-    fill: var(--plate);
   }
 
   /* Drawn into the ink in the plate's colour; its width is the shape's */

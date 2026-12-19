@@ -8,16 +8,14 @@ import { contrast, hex } from '../testing/index.ts';
 const icon = (container: HTMLElement) => container.querySelector<HTMLElement>('.app-icon')!;
 
 describe('AppIcon', () => {
-  it('knows every Roedy logo', () => {
-    expect(Object.keys(APP_ICONS)).toEqual(['hub', 'home', 'account', 'admin', 'webmail']);
+  it('knows the hub\u2019s own logos and no others', () => {
+    expect(Object.keys(APP_ICONS)).toEqual(['hub', 'account', 'admin']);
   });
 
   it.each([
     ['hub', 'apricot'],
-    ['home', 'honey'],
     ['account', 'orchid'],
     ['admin', 'lavender'],
-    ['webmail', 'rose'],
   ] as const)('draws the logo of %s on %s: the mark’s shapes, each on its layer', (app, plate) => {
     const { container } = render(AppIcon, { app });
     const logo = icon(container);
@@ -115,7 +113,7 @@ describe('AppIcon', () => {
   it('has no axe violations, decorative or named, logo, image or plug', async () => {
     for (const props of [
       { app: 'hub' },
-      { app: 'webmail', label: 'Roedy Webmail' },
+      { app: 'admin', label: 'Roedy Admin' },
       { src: '/api/v1/apps/mail/icon.svg' },
       { src: '/api/v1/apps/mail/icon.svg', label: 'Mail' },
       { src: null },
