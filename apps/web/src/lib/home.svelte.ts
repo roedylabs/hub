@@ -11,7 +11,8 @@
  * to Administration › Apps while any app waits. That answer also tells "no
  * app is paired yet" from "no access to the apps there are", so without apps
  * of their own administrators see the empty state only after it. If that
- * request fails, the hint and the distinction are left out, the tiles stay.
+ * request fails or takes too long, the hint and the distinction are left out,
+ * the tiles stay.
  *
  * The list loads again when the tab becomes visible again (an app may have
  * come back online or access may have changed), quietly: a failure then
@@ -27,6 +28,9 @@ import { normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
+
+/** Administrators without apps wait at most this long for the reason; then the empty state comes without it. */
+export const REASON_WAIT_MS = 5_000;
 
 export type HomeStatus = 'loading' | 'ready' | 'failed';
 
@@ -78,10 +82,20 @@ export class HomePage {
     }
   }
 
-  /** The user's apps; without any, only once `admin` is there to tell why. */
+  /** The user's apps; without any, only once `admin` is there to tell why, or takes too long. */
   async #loadApps(admin: Promise<void> | null): Promise<HomeApp[]> {
     const { apps } = await api<{ apps: HomeApp[] }>('GET', 'apps');
-    if (apps.length === 0) await admin;
+    if (apps.length > 0 || !admin) return apps;
+    // Only the wait ends, not the request: one that ran out of time would count as a lost connection, although the
+    // hub did answer, and "No connection" would stand over the administration next.
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      admin,
+      new Promise<void>((resolve) => {
+        limit = setTimeout(resolve, REASON_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(limit);
     return apps;
   }
 

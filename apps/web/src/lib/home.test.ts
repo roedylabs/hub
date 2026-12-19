@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { network } from '@roedy/ui';
 import type { AdminApp, HomeApp } from '#lib/apps.ts';
-import { HomePage, homeValues } from '#lib/home.svelte.ts';
+import { HomePage, homeValues, REASON_WAIT_MS } from '#lib/home.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -166,6 +167,27 @@ describe('home page', () => {
     reply.resolve({ body: { apps: [] } });
     await vi.waitFor(() => expect(p.status).toBe('ready'));
     expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+  });
+
+  it('waits only so long for the reason: the empty state comes without it, a late answer adds it', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    mockApi({ 'GET apps': [{ body: { apps: [] } }], 'GET admin/apps': [() => reply.promise] });
+    const p = new HomePage();
+    void p.load();
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    expect(p.status).toBe('loading');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.status).toBe('ready');
+    expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'No apps yet', pendingHint: null });
+    // The hub did answer: waiting too long for the reason is no lost connection.
+    expect(network.offline).toBe(false);
+    reply.resolve({ body: { apps: [admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+    expect(homeValues(p, ctx).pendingHint?.text).toBe('wiki is waiting for pairing.');
   });
 
   it('shows an administrator the empty state without a reason when the administration cannot be asked', async () => {
