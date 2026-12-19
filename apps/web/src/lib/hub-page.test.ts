@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HubPage } from '#lib/hub-page.svelte.ts';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
@@ -13,6 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   resetSignedIn();
 });
 
@@ -45,6 +47,24 @@ describe('the state of the hub’s page', () => {
     p.dispose();
     p.reload();
     expect(calls).toHaveLength(4);
+  });
+
+  it('waits for either only so long; its answer still shows when it comes', async () => {
+    vi.useFakeTimers();
+    let answer: (reply: { body: unknown }) => void = () => {};
+    mockApi({
+      'GET users': [() => new Promise((resolve) => (answer = resolve))],
+      'GET admin/updates': [{ body: updatesView() }],
+    });
+    const p = new HubPage();
+    void p.start();
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS - 1);
+    expect(p.status).toBe('loading');
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.status, p.people.value, p.people.busy]).toEqual(['ready', null, true]);
+    answer(USERS);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.people.value).toHaveLength(1);
   });
 
   it('does not drop the first load when the connection returns meanwhile: it repeats what failed', async () => {

@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
-import { Aside, Retry } from '#lib/load.svelte.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Aside, ASIDE_WAIT_MS, Retry } from '#lib/load.svelte.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** Promises to settle by hand, one per call. */
 function calls<T>() {
@@ -97,6 +101,27 @@ describe('what loads beside the main contents', () => {
     at(0).reject(new Error('late'));
     await first;
     expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'new', false]);
+  });
+
+  it('keeps no one waiting for longer than its limit; a late answer still counts', async () => {
+    vi.useFakeTimers();
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const waited = vi.fn();
+    void aside.load().then(waited);
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS - 1);
+    expect(waited).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(waited).toHaveBeenCalled();
+    // The request runs on: nothing has failed.
+    expect([aside.status, aside.value, aside.busy]).toEqual(['loading', null, true]);
+    at(0).resolve('late');
+    await vi.advanceTimersByTimeAsync(0);
+    expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'late', false]);
+    const again = aside.load();
+    at(1).resolve('in time');
+    await again;
+    expect([aside.value, vi.getTimerCount()]).toEqual(['in time', 0]);
   });
 
   it('writes nothing once its page is gone', async () => {

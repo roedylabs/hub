@@ -503,7 +503,7 @@ export class AppPage {
   status = $state<AppPageStatus>('loading');
   failure = $state('');
   readonly loading = new Loading();
-  /** Accounts and open invitations, each with their role in the app. */
+  /** Accounts and open invitations, each with their role in the app; only a paired app has them. */
   readonly people: Aside<AppUser[]>;
   /** The installed and the newest versions, as the update check knows them. */
   readonly updates = new Aside(() => api<UpdatesView>('GET', 'admin/updates'));
@@ -547,27 +547,30 @@ export class AppPage {
     void this.retry();
   }
 
-  /** Who has access and the versions; settles once both have answered. */
-  #loadAside(): Promise<unknown> {
-    return Promise.all([this.people.load(), this.updates.load()]);
-  }
-
-  /** Loads the app; a paired one shows once `beside` is there too. */
-  async load(beside?: Promise<unknown>): Promise<void> {
+  /**
+   * Loads everything: the app and the versions, then who has access – asked for after the app, as it depends on the
+   * app's state and, for open invitations, on its default. An app that was not paired so far (the first load, too)
+   * shows together with both, so nothing jumps in later; one that was shows at once, and they follow.
+   */
+  async load(): Promise<void> {
     const seq = ++this.#seq;
+    const current = () => seq === this.#seq && !this.#disposed;
     this.#loadsOut++;
+    const updates = this.updates.load();
     const request = async () => {
       const { app } = await api<{ app: AdminApp }>('GET', `admin/apps/${this.#slug}`);
-      if (app.state === 'paired') await beside;
+      if (app.state !== 'paired' || !current()) return app;
+      const beside = Promise.all([this.people.load(), updates]);
+      if (this.app?.state !== 'paired') await beside;
       return app;
     };
     try {
       const app = await this.loading.run(request());
-      if (seq !== this.#seq || this.#disposed) return;
+      if (!current()) return;
       this.app = app;
       this.status = 'ready';
     } catch (error) {
-      if (seq !== this.#seq || this.#disposed) return;
+      if (!current()) return;
       if (isApiError(error, 404)) {
         this.status = 'gone';
         return;
@@ -587,12 +590,12 @@ export class AppPage {
     return this.status === 'failed' && this.#retry.running;
   }
 
-  /** The first load, and "Try again" on the failed card: the app with everything beside it. */
+  /** The first load, and "Try again" on the failed card. */
   async retry(): Promise<void> {
     if (this.#disposed) return;
     const missing = () => [this, this.people, this.updates].some(({ status }) => status === 'failed');
     await this.#retry.run(
-      () => this.load(this.#loadAside()),
+      () => this.load(),
       () => !this.#disposed && missing(),
     );
   }
@@ -605,10 +608,7 @@ export class AppPage {
     if (this.#disposed) return;
     if (this.#retry.running) this.#retry.again();
     else if (this.status === 'failed') void this.retry();
-    else {
-      this.#reload();
-      void this.#loadAside();
-    }
+    else this.#reload();
   }
 
   dispose(): void {
@@ -618,7 +618,7 @@ export class AppPage {
     this.shown = null;
   }
 
-  /** A failed action: toast; 404 shows "App not found", 401/403 reload the account, others reload the app. */
+  /** A failed action: toast; 404 shows "App not found", 401/403 reload the account, others load the page again. */
   #failed(error: unknown, text?: string): void {
     if (isApiError(error, 404)) {
       ui.toasts.error(m.apps_gone());
@@ -630,22 +630,23 @@ export class AppPage {
     this.#reload();
   }
 
-  /** Loads the app again, once the queued default saves have settled: it then reads the default the server ended with. */
+  /** Loads again, once the queued default saves have settled: it then reads the default the server ended with. */
   #reload(): void {
     if (this.#saving > 0) this.#reloadAfterSaves = true;
     else void this.load();
   }
 
   /**
-   * Shows what an action changed, and only that: its answer may be older than another one's. A load still on its way
-   * may predate it too and would show the old state: it is discarded and sent again.
+   * Shows what an action changed (`patch`), and only that: its `answer` may be older than another one's. A load still
+   * on its way may predate it too and would show the old state: it is discarded and sent again. An app paired
+   * meanwhile is loaded again as well, with everything that comes with it.
    */
-  #changed(patch: Partial<AdminApp>): void {
+  #changed(answer: AdminApp, patch: Partial<AdminApp>): void {
     if (this.#disposed || !this.app) return;
-    const discarded = this.#loadsOut > 0;
+    const again = this.#loadsOut > 0 || answer.state !== this.app.state;
     this.#seq++;
     this.app = { ...this.app, ...patch };
-    if (discarded) this.#reload();
+    if (again) this.#reload();
   }
 
   async newCode(): Promise<void> {
@@ -654,7 +655,7 @@ export class AppPage {
     try {
       const res = await api<{ app: AdminApp; pairing: Pairing }>('POST', `admin/apps/${this.#slug}/pairing-code`);
       if (this.#disposed) return;
-      this.#changed({ pairing: res.app.pairing });
+      this.#changed(res.app, { pairing: res.app.pairing });
       this.shown = { slug: this.#slug, name: appName(res.app), pairing: res.pairing, copied: false };
     } catch (error) {
       this.#failed(error);
@@ -677,10 +678,11 @@ export class AppPage {
     if (!app || app.enabled === on || this.switching) return;
     switchApp(app, on, {
       start: () => (this.switching = true),
-      done: ({ enabled, disabled_at, events }) => {
+      done: (next) => {
+        const { enabled, disabled_at, events } = next;
         this.switching = false;
         // Switching on resets the event delivery's backoff.
-        this.#changed({ enabled, disabled_at, events });
+        this.#changed(next, { enabled, disabled_at, events });
       },
       failed: (error) => {
         this.switching = false;
@@ -689,7 +691,7 @@ export class AppPage {
     });
   }
 
-  /** Access default for new users: shown at once, back on an error. */
+  /** Access default for new users: shown at once, back on an error. The page loads again after it, see `load`. */
   setDefault(value: AccessDefault): void {
     const app = this.app;
     if (!app || app.access_default === value) return;
@@ -707,10 +709,12 @@ export class AppPage {
         (res) => {
           show(res.app.access_default);
           ui.toasts.show(m.apps_default_saved());
+          // Who is invited without a choice of their own gets what the default gives: the list follows it.
+          this.#reload();
         },
         (error: unknown) => {
           show(before);
-          // Every failure loads the app again (after the queued saves): the server's default then shows.
+          // Every failure loads again as well: the server's default then shows.
           this.#failed(error, m.apps_default_failed());
         },
       )

@@ -32,6 +32,9 @@ export class Retry {
   }
 }
 
+/** The longest a page waits for something beside its main contents. */
+export const ASIDE_WAIT_MS = 5_000;
+
 /**
  * Something a page shows beside its main contents. The newest load decides; one that fails leaves `value` unknown
  * again (`null`), not as it was: by then it may have changed. Nothing is written after `dispose`.
@@ -50,8 +53,21 @@ export class Aside<T> {
     this.#request = request;
   }
 
-  /** Loads it (again); settles with the answer and never rejects. */
+  /**
+   * Loads it (again), `busy` until the answer; never rejects. Who waits for it goes on after `ASIDE_WAIT_MS` without
+   * one. Only the wait ends, not the request: a late answer still counts, and a request that ran out of time would
+   * count as a lost connection, although the hub did answer.
+   */
   async load(): Promise<void> {
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<void>((resolve) => {
+      limit = setTimeout(resolve, ASIDE_WAIT_MS);
+    });
+    await Promise.race([this.#load(), tooLate]);
+    clearTimeout(limit);
+  }
+
+  async #load(): Promise<void> {
     if (this.#disposed) return;
     const seq = ++this.#seq;
     const current = () => seq === this.#seq && !this.#disposed;

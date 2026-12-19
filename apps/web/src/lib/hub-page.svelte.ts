@@ -3,8 +3,8 @@
  * (`GET users`), and the version with what the update check knows (`GET admin/updates`). The hub is built in: there
  * is nothing to switch, pair or remove, and no `admin/apps/hub` to ask.
  *
- * The page shows once both have answered, so nothing jumps in later. One that fails only leaves its own part out:
- * "Who has access" says so and tries again, the version is the one the session knows.
+ * The page shows once both have answered, so nothing jumps in later. One that fails or takes too long only leaves its
+ * own part out: "Who has access" says so and tries again, the version is the one the session knows.
  */
 import { api, Loading } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';

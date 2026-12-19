@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppPage, AppsPage, internalUrlError, slugError, slugErrorText } from '#lib/admin-apps.svelte.ts';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -524,7 +525,10 @@ describe('Administration › Apps list', () => {
 describe('Administration › Apps › an app', () => {
   const leave = vi.fn();
 
-  afterEach(() => leave.mockClear());
+  afterEach(() => {
+    vi.useRealTimers();
+    leave.mockClear();
+  });
 
   /** What the page loads beside the app: who has access, and the versions with a newer one of Mail. */
   const BESIDE = (slug: string) => ({
@@ -536,9 +540,12 @@ describe('Administration › Apps › an app', () => {
     const api = mockApi({ ...BESIDE(slug), ...routes });
     const p = new AppPage(slug, { leave });
     p.start();
+    const count = (path: string) => api.calls.filter((c) => c.method === 'GET' && c.path === path).length;
     /** The loads of the app among the calls. */
-    const loads = () => api.calls.filter((c) => c.method === 'GET' && c.path === `admin/apps/${slug}`).length;
-    return { p, loads, ...api };
+    const loads = () => count(`admin/apps/${slug}`);
+    /** How often the page has asked who has access. */
+    const asked = () => count(`admin/apps/${slug}/users`);
+    return { p, loads, asked, ...api };
   }
 
   async function app(routes: Parameters<typeof mockApi>[0], slug = 'mail') {
@@ -556,15 +563,19 @@ describe('Administration › Apps › an app', () => {
   }
   const FAILED = { status: 500, body: { error: 'internal' } };
 
-  it('shows a paired app together with who has access and the versions', async () => {
+  it('shows a paired app together with the versions and who has access, asked for after the app', async () => {
+    const paired = later();
     const users = later();
-    const { p, calls } = start({
-      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
+    const { p, asked, calls } = start({
+      'GET admin/apps/mail': [paired.reply],
       'GET admin/apps/mail/users': [users.reply],
     });
+    await vi.waitFor(() => expect(p.updates.status).toBe('ready'));
+    expect(asked()).toBe(0);
+    paired.answer({ body: { app: pairedApp() } });
+    await vi.waitFor(() => expect(asked()).toBe(1));
     await tick();
-    await tick();
-    expect([p.status, p.updates.status]).toEqual(['loading', 'ready']);
+    expect(p.status).toBe('loading');
     users.answer({ body: APP_USERS });
     await vi.waitFor(() => expect(p.status).toBe('ready'));
     expect(p.app?.slug).toBe('mail');
@@ -575,22 +586,36 @@ describe('Administration › Apps › an app', () => {
 
   it('shows an app that waits for pairing at once, as well as one that is not there', async () => {
     const pending = start(
-      {
-        'GET admin/apps/wiki': [{ body: { app: pendingApp() } }],
-        'GET admin/apps/wiki/users': [later().reply],
-        'GET admin/updates': [later().reply],
-      },
+      { 'GET admin/apps/wiki': [{ body: { app: pendingApp() } }], 'GET admin/updates': [later().reply] },
       'wiki',
     );
     await vi.waitFor(() => expect(pending.p.status).toBe('ready'));
     const gone = start(
       {
         'GET admin/apps/nope': [{ status: 404, body: { error: 'not_found' } }],
-        'GET admin/apps/nope/users': [later().reply],
+        'GET admin/updates': [later().reply],
       },
       'nope',
     );
     await vi.waitFor(() => expect(gone.p.status).toBe('gone'));
+    // No one has access to either yet.
+    expect([pending.asked(), gone.asked()]).toEqual([0, 0]);
+  });
+
+  it('waits for who has access only so long; its answer still shows when it comes', async () => {
+    vi.useFakeTimers();
+    const users = later();
+    const { p } = start({
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
+      'GET admin/apps/mail/users': [users.reply],
+    });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS - 1);
+    expect(p.status).toBe('loading');
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.status, p.people.value, p.people.busy]).toEqual(['ready', null, true]);
+    users.answer({ body: APP_USERS });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.people.value).toHaveLength(5);
   });
 
   it('leaves out what fails beside the app, and tries it again', async () => {
@@ -622,17 +647,34 @@ describe('Administration › Apps › an app', () => {
   });
 
   it('loads everything again once the connection is back', async () => {
-    const { p, loads, calls } = await app({
+    const { p, loads, asked, calls } = await app({
       'GET admin/apps/mail': [{ body: { app: pairedApp() } }, { body: { app: offlineApp({ slug: 'mail' }) } }],
     });
     p.reload();
     await vi.waitFor(() => expect(p.app?.health).toBe('offline'));
-    expect(loads()).toBe(2);
-    expect(calls.filter((c) => c.path === 'admin/apps/mail/users')).toHaveLength(2);
+    expect([loads(), asked()]).toEqual([2, 2]);
     expect(calls.filter((c) => c.path === 'admin/updates')).toHaveLength(2);
     p.dispose();
     p.reload();
     expect(loads()).toBe(2);
+  });
+
+  it('shows an app that was paired meanwhile together with who has access, too', async () => {
+    const users = later();
+    const { p, asked } = await app(
+      {
+        'GET admin/apps/wiki': [{ body: { app: pendingApp() } }, { body: { app: pairedApp({ slug: 'wiki' }) } }],
+        'GET admin/apps/wiki/users': [users.reply],
+      },
+      'wiki',
+    );
+    p.reload();
+    await vi.waitFor(() => expect(asked()).toBe(1));
+    await tick();
+    expect([p.status, p.app?.state]).toEqual(['ready', 'pending']);
+    users.answer({ body: APP_USERS });
+    await vi.waitFor(() => expect(p.app?.state).toBe('paired'));
+    expect(p.people.value).toHaveLength(5);
   });
 
   it('tries a failed page again by itself, without dropping a try already on its way', async () => {
@@ -698,6 +740,21 @@ describe('Administration › Apps › an app', () => {
     expect(p.shown).toBeNull();
   });
 
+  it('loads an app again that turns out to be paired with the new code', async () => {
+    const paired = pairedApp({ slug: 'wiki', pairing: { expires_at: PAIRING.expires_at } });
+    const { p, loads } = await app(
+      {
+        'GET admin/apps/wiki': [{ body: { app: pendingApp() } }, { body: { app: paired } }],
+        'POST admin/apps/wiki/pairing-code': [{ body: { app: paired, pairing: PAIRING } }],
+      },
+      'wiki',
+    );
+    await p.newCode();
+    expect(p.shown?.pairing).toEqual(PAIRING);
+    await vi.waitFor(() => expect(p.app?.state).toBe('paired'));
+    expect([loads(), p.people.value?.length]).toEqual([2, 5]);
+  });
+
   it('copies the code and says so, or that the browser refused', async () => {
     const { p } = await app({
       'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
@@ -737,10 +794,10 @@ describe('Administration › Apps › an app', () => {
 
   it('saves the access default at once and goes back on an error', async () => {
     const { p, calls, loads } = await app({
-      // After the failure the page loads the app again: the server still has "selected".
+      // The page loads again after both: the server has "selected" from the first on.
       'GET admin/apps/mail': [
         { body: { app: pairedApp() } },
-        { body: { app: pairedApp({ access_default: 'selected' }) } },
+        ...Array.from({ length: 2 }, () => ({ body: { app: pairedApp({ access_default: 'selected' }) } })),
       ],
       'PATCH admin/apps/mail': [{ body: { app: pairedApp({ access_default: 'selected' }) } }, FAILED],
     });
@@ -748,11 +805,38 @@ describe('Administration › Apps › an app', () => {
     expect(p.app?.access_default).toBe('selected');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Default for new users saved'));
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ access_default: 'selected' });
+    await vi.waitFor(() => expect(loads()).toBe(2));
     p.setDefault('all');
     expect(p.app?.access_default).toBe('all');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('The default wasn’t saved. Please try again.'));
-    await vi.waitFor(() => expect(loads()).toBe(2));
+    await vi.waitFor(() => expect(loads()).toBe(3));
     expect(p.app?.access_default).toBe('selected');
+  });
+
+  it.each([
+    ['', false],
+    [', not before, when the connection returns meanwhile', true],
+  ])('reads who has access again once a default is saved%s', async (_when, back) => {
+    const save = later();
+    // An open invitation without a choice of its own gets what the default gives.
+    const invites = APP_USERS.invites.map((u) => ({ ...u, app_role: null }));
+    const { p, loads, asked } = await app({
+      'GET admin/apps/mail': [
+        { body: { app: pairedApp() } },
+        { body: { app: pairedApp({ access_default: 'selected' }) } },
+      ],
+      'GET admin/apps/mail/users': [{ body: APP_USERS }, { body: { ...APP_USERS, invites } }],
+      'PATCH admin/apps/mail': [save.reply],
+    });
+    const withAccess = () => p.people.value?.filter((u) => u.app_role !== null).map((u) => u.id);
+    expect(withAccess()).toEqual(['01JUSER', 'u2', 'i1', 'i2']);
+    p.setDefault('selected');
+    if (back) p.reload();
+    await tick();
+    expect([loads(), asked()]).toEqual([1, 1]);
+    save.answer({ body: { app: pairedApp({ access_default: 'selected' }) } });
+    await vi.waitFor(() => expect(withAccess()).toEqual(['01JUSER', 'u2']));
+    expect([loads(), asked()]).toEqual([2, 2]);
   });
 
   it('shows the latest default even when an earlier save of it fails', async () => {
@@ -824,34 +908,43 @@ describe('Administration › Apps › an app', () => {
 
   it('keeps a default chosen while a new pairing code was on its way', async () => {
     const code = later();
-    const { p } = await app({
-      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
+    const { p, loads } = await app({
+      'GET admin/apps/mail': [
+        { body: { app: pairedApp() } },
+        { body: { app: pairedApp({ access_default: 'selected' }) } },
+      ],
       'POST admin/apps/mail/pairing-code': [code.reply],
       'PATCH admin/apps/mail': [{ body: { app: pairedApp({ access_default: 'selected' }) } }],
     });
-    const asked = p.newCode();
+    const made = p.newCode();
     p.setDefault('selected');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Default for new users saved'));
+    await vi.waitFor(() => expect(loads()).toBe(2));
+    await tick();
     // The code's response was made before the save: it still names the old default.
     code.answer({ body: { app: pairedApp({ pairing: { expires_at: PAIRING.expires_at } }), pairing: PAIRING } });
-    await asked;
+    await made;
     expect(p.shown?.pairing).toEqual(PAIRING);
     expect(p.app?.pairing?.expires_at).toBe(PAIRING.expires_at);
     expect(p.app?.access_default).toBe('selected');
   });
 
-  it('drops a load that started before a default change', async () => {
+  it('drops a load that started before a default change, and sends it again after it', async () => {
     const late = later();
-    const { p } = await app({
-      'GET admin/apps/mail': [{ body: { app: pairedApp() } }, late.reply],
+    const { p, loads } = await app({
+      'GET admin/apps/mail': [
+        { body: { app: pairedApp() } },
+        late.reply,
+        { body: { app: pairedApp({ access_default: 'selected', version: '1.3.0' }) } },
+      ],
       'PATCH admin/apps/mail': [{ body: { app: pairedApp({ access_default: 'selected' }) } }],
     });
     void p.load();
     p.setDefault('selected');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Default for new users saved'));
     late.answer({ body: { app: pairedApp() } });
-    await tick();
-    expect(p.app?.access_default).toBe('selected');
+    await vi.waitFor(() => expect(p.app?.version).toBe('1.3.0'));
+    expect([p.app?.access_default, loads()]).toEqual(['selected', 3]);
   });
 
   it('switches the app off after confirmation and on again', async () => {
