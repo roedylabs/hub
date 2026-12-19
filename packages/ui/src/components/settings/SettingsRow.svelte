@@ -1,11 +1,12 @@
 <!--
   A row of a settings card (canvas "Settings › Account", `row()`): an
-  optional tile (icon, initials or a picture), a caption, the label with its
-  chips, one or two lines of description, a value on the right (on the phone
-  under the description; `valStyle`: muted, or a fact in the text's colour),
-  the controls (`controls`: a switch, segments, buttons …) and an editor that
-  opens under the row (`editor`, a group named by the label). Rows are
-  divided by a hairline; `tok` makes the row a value tile inside the card
+  optional tile (icon, initials, a picture or one of the hub's logos), a
+  caption, the label with its chips, one or two lines of description, a value
+  on the right (on the phone under the description; `valStyle`: muted, or a
+  fact in the text's colour), the controls (`controls`: a switch, segments,
+  buttons …) and an editor that opens under the row (`editor`, a group named
+  by the label). Rows are divided by a hairline; `tok` makes the row a value
+  tile inside the card
   (outlined, tilted accent tile, large label), `add` the dashed tile that
   adds one more. With `nav` the whole row is a link (the
   controls stay clickable above it) and ends in a chevron. With `radio` the
@@ -21,6 +22,8 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { AppIconName } from '@roedy/tokens';
+  import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
   import type { IconName } from '../../icons.ts';
   import type { SettingsChip, SettingsRadio } from '../../settings-frame.ts';
@@ -32,6 +35,8 @@
     text?: string | undefined;
     /** A picture (the profile photo) in place of the icon. */
     img?: string | undefined;
+    /** One of the hub's own logos in place of the icon, on its own plate. */
+    app?: AppIconName | undefined;
     size?: number | undefined;
     radius?: number | undefined;
     bg?: string | undefined;
@@ -139,9 +144,11 @@
       ? {
           size: tile.size ?? 42,
           radius: tile.radius ?? 14,
-          bg: tile.bg ?? (chosen ? 'var(--acc)' : valued ? 'var(--accsoft)' : 'var(--surface)'),
+          bg: tile.app
+            ? 'transparent'
+            : (tile.bg ?? (chosen ? 'var(--acc)' : valued ? 'var(--accsoft)' : 'var(--surface)')),
           fg: tile.fg ?? (chosen ? 'var(--accink)' : valued ? 'var(--deep)' : 'var(--fg)'),
-          shadow: tile.shadow ?? (chosen ? 'var(--sh-edge)' : valued ? 'none' : 'var(--sh1)'),
+          shadow: tile.shadow ?? (chosen ? 'var(--sh-edge)' : valued || tile.app ? 'none' : 'var(--sh1)'),
           rotate: tile.rotate ?? (chosen || valued ? -6 : 0),
         }
       : null,
@@ -209,7 +216,10 @@
             style:box-shadow={t.shadow}
             style:transform="rotate({t.rotate}deg)"
           >
-            {#if tile.img}<img src={tile.img} alt="" />{:else if tile.text}<span>
+            {#if tile.img}<img src={tile.img} alt="" />{:else if tile.app}<AppIcon
+                app={tile.app}
+                fill
+              />{:else if tile.text}<span>
                 {tile.text}
               </span>{:else if tile.icon}<Icon name={tile.icon} />{/if}
           </span>
@@ -400,6 +410,11 @@
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+
+  /* A logo on its own plate, flat like the pictures beside it. */
+  .tile :global(.app-icon) {
+    box-shadow: none;
   }
 
   .text {

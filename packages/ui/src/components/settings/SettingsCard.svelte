@@ -46,8 +46,11 @@
     title: string;
     text: string;
     actions?: Snippet | undefined;
-    /** More space below it than 4 px: `true` 8 px (before tiles), `'rows'` 6 px (before a card's options). */
-    spaced?: boolean | 'rows' | undefined;
+    /**
+     * The space below it when it is not 4 px: `true` 8 px (before tiles), `'rows'` 6 px (before a card's options),
+     * `'none'` none (the banner alone in its box).
+     */
+    spaced?: boolean | 'rows' | 'none' | undefined;
   }
 
   interface Props {
@@ -160,6 +163,7 @@
           class="banner {banner.tone}"
           class:spaced={banner.spaced === true}
           class:rows={banner.spaced === 'rows'}
+          class:alone={banner.spaced === 'none'}
           role={banner.tone === 'err' ? 'alert' : banner.tone === 'info' ? 'status' : 'note'}
         >
           <span class="btile"><Icon name={banner.icon} /></span>
@@ -387,6 +391,10 @@
 
   .banner.rows {
     margin-bottom: 6px;
+  }
+
+  .banner.alone {
+    margin-bottom: 0;
   }
 
   .banner.info {
