@@ -221,12 +221,15 @@
     filter: saturate(0.15);
   }
 
-  /* The logo brings the plate's colour, with the plate's edge in place of the smaller one it has by itself. */
+  /* The logo brings the plate's colour, with the plate's corners and edge in place of those it has by itself. It clips
+     itself: clipped twice, its rim would let the ring through. */
   .plate.logo {
+    overflow: visible;
     background: none;
   }
 
   .plate :global(.app-icon) {
+    border-radius: inherit;
     box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.08);
   }
 
