@@ -190,6 +190,38 @@ describe('home page', () => {
     expect(homeValues(p, ctx).pendingHint?.text).toBe('wiki is waiting for pairing.');
   });
 
+  it('counts that wait from the apps on: a slow connection loses neither the reason nor the hint', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const slow = () => Promise.withResolvers<{ body: unknown }>();
+    const [mine, all, mineAgain, allAgain] = [slow(), slow(), slow(), slow()];
+    mockApi({
+      'GET apps': [() => mine.promise, () => mineAgain.promise],
+      'GET admin/apps': [() => all.promise, () => allAgain.promise],
+    });
+    const p = new HomePage();
+    void p.load();
+    // The apps first, the administration just in time after them.
+    await vi.advanceTimersByTimeAsync(2 * REASON_WAIT_MS);
+    mine.resolve({ body: { apps: [] } });
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    expect(p.status).toBe('loading');
+    all.resolve({ body: { apps: [admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.status).toBe('ready');
+    expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
+    // The administration first, the apps after it.
+    p.refresh();
+    await vi.advanceTimersByTimeAsync(2 * REASON_WAIT_MS);
+    allAgain.resolve({ body: { apps: [admin('mail', 'paired', 'Mail'), admin('chat', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    mineAgain.resolve({ body: { apps: [MAIL] } });
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS);
+    expect(p.apps).toEqual([MAIL]);
+    expect(homeValues(p, ctx).pendingHint?.text).toBe('chat is waiting for pairing.');
+  });
+
   it('shows an administrator the empty state without a reason when the administration cannot be asked', async () => {
     signIn('admin');
     const { p, v } = await started({
@@ -228,6 +260,56 @@ describe('home page', () => {
     expect(p.paired).toBeNull();
     expect(v()).toMatchObject({ pendingHint: null, empty: false });
     expect(apps()).toHaveLength(1);
+  });
+
+  it('drops what an earlier answer of the administration said when the tiles are new and it does not answer', async () => {
+    signIn('admin');
+    const { p, v, apps } = await started({
+      'GET apps': [{ body: { apps: [] } }, { body: { apps: [NOTES] } }],
+      'GET admin/apps': [{ body: { apps: [admin('notes', 'pending')] } }, { status: 500, body: { error: 'internal' } }],
+    });
+    expect(v().pendingHint?.text).toBe('notes is waiting for pairing.');
+    p.refresh();
+    await vi.waitFor(() => expect(apps().map((t) => t.name)).toEqual(['Notes']));
+    // Paired meanwhile: the old hint would contradict the tile.
+    await vi.waitFor(() => expect(v().pendingHint).toBeNull());
+    expect(p.paired).toBeNull();
+  });
+
+  it('drops it too when the administration takes too long, until the answer comes', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const { p, v, apps } = await started({
+      'GET apps': [{ body: { apps: [] } }, { body: { apps: [NOTES] } }],
+      'GET admin/apps': [{ body: { apps: [admin('notes', 'pending')] } }, () => reply.promise],
+    });
+    p.refresh();
+    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    expect(apps().map((t) => t.name)).toEqual(['Notes']);
+    expect(v().pendingHint?.text).toBe('notes is waiting for pairing.');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(v().pendingHint).toBeNull();
+    reply.resolve({ body: { apps: [admin('notes', 'paired', 'Notes'), admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(v().pendingHint?.text).toBe('wiki is waiting for pairing.');
+  });
+
+  it('stays as it was when nothing loads again later', async () => {
+    signIn('admin');
+    const broken = { status: 500, body: { error: 'internal' } };
+    const { p, v, apps, calls } = await started({
+      'GET apps': [{ body: { apps: [MAIL] } }, broken],
+      'GET admin/apps': [{ body: { apps: [admin('mail', 'paired', 'Mail'), admin('wiki', 'pending')] } }, broken],
+    });
+    await vi.waitFor(() => expect(v().pendingHint).not.toBeNull());
+    p.refresh();
+    await vi.waitFor(() => expect(calls).toHaveLength(4));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(apps().map((t) => t.name)).toEqual(['Mail']);
+    expect(v().pendingHint?.text).toBe('wiki is waiting for pairing.');
+    expect(p.paired).toBe(1);
   });
 
   it('shows a failed first load with "Try again", a later failure keeps the tiles', async () => {

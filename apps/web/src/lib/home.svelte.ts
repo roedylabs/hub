@@ -11,16 +11,17 @@
  * to Administration › Apps while any app waits. That answer also tells "no
  * app is paired yet" from "no access to the apps there are", so without apps
  * of their own administrators see the empty state only after it. If that
- * request fails or takes too long, the hint and the distinction are left out,
- * the tiles stay.
+ * request fails or takes too long, the hint and the distinction are left out
+ * (beside new tiles also those of an earlier answer), the tiles stay.
  *
  * The list loads again when the tab becomes visible again (an app may have
  * come back online or access may have changed), quietly: a failure then
- * keeps the tiles. Only the latest request writes; nothing after `dispose`.
- * Without an answer at all (no connection) the page calls `offline` – the
- * page shows "No connection" over everything – instead of the load card;
- * "Try again" of the card keeps it and shows "Loading …" on its button.
- * What loaded is handed to the header's apps menu and the search (`myApps`).
+ * keeps the tiles and the hint. Only the latest request writes; nothing
+ * after `dispose`. Without an answer at all (no connection) the page calls
+ * `offline` – the page shows "No connection" over everything – instead of
+ * the load card; "Try again" of the card keeps it and shows "Loading …" on
+ * its button. What loaded is handed to the header's apps menu and the search
+ * (`myApps`).
  */
 import { api, loadFailText, Loading, NetworkError } from '@roedy/ui';
 import { appName, shownEntries, type AdminApp, type HomeApp } from '#lib/apps.ts';
@@ -29,7 +30,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
-/** Administrators without apps wait at most this long for the reason; then the empty state comes without it. */
+/** Once the user's apps are there the page waits at most this long for `GET admin/apps`, then it goes without. */
 export const REASON_WAIT_MS = 5_000;
 
 export type HomeStatus = 'loading' | 'ready' | 'failed';
@@ -65,11 +66,18 @@ export class HomePage {
     const latest = () => seq === this.#seq && !this.#disposed;
     const admin = session.isAdmin ? this.#loadAdmin(latest) : null;
     try {
-      const apps = await this.loading.run(this.#loadApps(admin));
+      const { apps, told } = await this.loading.run(this.#loadApps(admin));
       if (!latest()) return;
       this.apps = apps;
       this.status = 'ready';
       myApps.set(apps);
+      // The tiles are new. Without an answer of the administration this time, what it said before may contradict
+      // them (an app paired meanwhile): the page goes without it. Not awaited, the tiles are there.
+      void told?.then((answered) => {
+        if (answered || !latest()) return;
+        this.pending = [];
+        this.paired = null;
+      });
     } catch (error) {
       if (!latest()) return;
       if (error instanceof NetworkError) {
@@ -82,31 +90,29 @@ export class HomePage {
     }
   }
 
-  /** The user's apps; without any, only once `admin` is there to tell why, or takes too long. */
-  async #loadApps(admin: Promise<void> | null): Promise<HomeApp[]> {
+  /**
+   * The user's apps and, for administrators, whether the administration answers in time after them (`told`); without
+   * any app only once that is known, as it tells why.
+   */
+  async #loadApps(admin: Promise<boolean> | null): Promise<{ apps: HomeApp[]; told: Promise<boolean> | null }> {
     const { apps } = await api<{ apps: HomeApp[] }>('GET', 'apps');
-    if (apps.length > 0 || !admin) return apps;
-    // Only the wait ends, not the request: one that ran out of time would count as a lost connection, although the
-    // hub did answer, and "No connection" would stand over the administration next.
-    let limit: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      admin,
-      new Promise<void>((resolve) => {
-        limit = setTimeout(resolve, REASON_WAIT_MS);
-      }),
-    ]);
-    clearTimeout(limit);
-    return apps;
+    const told = admin && inTime(admin);
+    if (apps.length === 0) await told;
+    return { apps, told };
   }
 
-  async #loadAdmin(latest: () => boolean): Promise<void> {
+  /** What the administration knows of all apps; whether it answered. */
+  async #loadAdmin(latest: () => boolean): Promise<boolean> {
     try {
       const { apps } = await api<{ apps: AdminApp[] }>('GET', 'admin/apps');
-      if (!latest()) return;
-      this.pending = apps.filter((a) => a.state === 'pending').map(appName);
-      this.paired = apps.length - this.pending.length;
+      if (latest()) {
+        this.pending = apps.filter((a) => a.state === 'pending').map(appName);
+        this.paired = apps.length - this.pending.length;
+      }
+      return true;
     } catch {
       // Without it the page shows the tiles only.
+      return false;
     }
   }
 
@@ -130,6 +136,21 @@ export class HomePage {
   dispose(): void {
     this.#disposed = true;
   }
+}
+
+/**
+ * Whether the administration answers within `REASON_WAIT_MS` from now. Only the wait ends, not the request: a late
+ * answer still counts, and a request that ran out of time would count as a lost connection, although the hub did
+ * answer – "No connection" would stand over the administration next.
+ */
+async function inTime(answer: Promise<boolean>): Promise<boolean> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<boolean>((resolve) => {
+    limit = setTimeout(() => resolve(false), REASON_WAIT_MS);
+  });
+  const answered = await Promise.race([answer, tooLate]);
+  clearTimeout(limit);
+  return answered;
 }
 
 /** Tile of one of the hub's entries, of an app, or of an entry of one. */
