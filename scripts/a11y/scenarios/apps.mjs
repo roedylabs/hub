@@ -2,9 +2,9 @@
 // offline with events waiting, waiting for pairing, switched off), "Add app" filled in and with field errors, the
 // pairing code after adding, the question before switching off, the empty list and the failed load. The page of an app:
 // paired with its entries, roles and who has access, offline with events waiting, switched off, waiting for pairing, a
-// new pairing code, the questions before switching off and removing, who has access and the versions not loaded, not
-// found and the failed load; the hub's own page. Each on the desktop, the narrow desktop (one column beside the rail)
-// and the phone.
+// new pairing code, the questions before switching off and removing, without a release so far, who has access and the
+// versions not loaded, not found and the failed load; the hub's own page. Each on the desktop, the narrow desktop (one
+// column beside the rail) and the phone.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button }) => {
@@ -65,6 +65,7 @@ export default ({ mock, button }) => {
     reason: null,
     ...over,
   });
+  const unreleased = { latest: null, available: false, notes_url: null };
   /** Newer versions of the hub and of Mail; the check of Notes failed, Files names no source. */
   const updates = {
     enabled: true,
@@ -76,7 +77,7 @@ export default ({ mock, button }) => {
       release(null, '1.0.0', '1.1.0'),
       release('mail', '1.4.0', '1.5.0'),
       release('notes', '1.4.0', '1.4.0', { reason: 'unreachable' }),
-      release('files', '1.4.0', null, { available: false, source: null, source_url: null, notes_url: null }),
+      release('files', '1.4.0', null, { ...unreleased, source: null, source_url: null }),
     ],
   };
   const api = (routes = {}) =>
@@ -200,6 +201,13 @@ export default ({ mock, button }) => {
         await page.locator('#st-dlgo-appRemove').dispatchEvent('click');
         await page.getByRole('alertdialog', { name: 'Remove Mail?' }).waitFor();
       },
+    },
+    {
+      id: 'app without a release',
+      ...atApp('mail', {
+        'GET admin/updates': { body: { ...updates, items: [release('mail', '1.4.0', null, unreleased)] } },
+      }),
+      prepare: shows('No release yet'),
     },
     {
       id: 'app users failed',
