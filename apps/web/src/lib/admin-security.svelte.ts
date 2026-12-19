@@ -31,7 +31,7 @@ export function withoutApp(users: readonly SecurityAccount[], required: MfaRequi
 }
 
 /** "A, B and C" in the language. */
-export function namesOf(accounts: readonly SecurityAccount[]): string {
+export function namesOf(accounts: readonly Pick<ListedUser, 'name' | 'email'>[]): string {
   const names = accounts.map(displayName);
   try {
     return new Intl.ListFormat(intlLocale(), { type: 'conjunction' }).format(names);

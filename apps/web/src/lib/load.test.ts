@@ -1,0 +1,113 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Aside, Retry } from '#lib/load.svelte.ts';
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Promises to settle by hand, one per call. */
+function calls<T>() {
+  const open: { resolve: (value: T) => void; reject: (error: Error) => void }[] = [];
+  const request = vi.fn(() => new Promise<T>((resolve, reject) => open.push({ resolve, reject })));
+  return { request, at: (i: number) => open[i]! };
+}
+
+describe('"Try again"', () => {
+  it('is busy until the load settles, and takes one click', async () => {
+    const { request, at } = calls<void>();
+    const retry = new Retry();
+    const run = retry.run(request, () => false);
+    await retry.run(request, () => false);
+    expect(retry.running).toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    at(0).resolve();
+    await run;
+    expect(retry.running).toBe(false);
+  });
+
+  it('loads once more if it failed and the connection returned meanwhile, and only then', async () => {
+    const { request, at } = calls<void>();
+    const retry = new Retry();
+    let failed = true;
+    const run = retry.run(request, () => failed);
+    retry.again();
+    at(0).resolve();
+    await tick();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(retry.running).toBe(true);
+    // The second try fails without another return of the connection: the card is back.
+    at(1).resolve();
+    await run;
+    expect(request).toHaveBeenCalledTimes(2);
+    // A try that works is not repeated.
+    failed = false;
+    const good = retry.run(request, () => failed);
+    retry.again();
+    at(2).resolve();
+    await good;
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it('is free again after a load that throws', async () => {
+    const retry = new Retry();
+    await expect(
+      retry.run(
+        () => Promise.reject(new Error('bug')),
+        () => true,
+      ),
+    ).rejects.toThrow('bug');
+    expect(retry.running).toBe(false);
+  });
+});
+
+describe('what loads beside the main contents', () => {
+  it('is loading, then there; a load again keeps it until the answer', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    expect([aside.status, aside.value, aside.busy]).toEqual(['loading', null, false]);
+    const first = aside.load();
+    expect(aside.busy).toBe(true);
+    at(0).resolve('one');
+    await first;
+    expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'one', false]);
+    const second = aside.load();
+    expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'one', true]);
+    at(1).resolve('two');
+    await second;
+    expect(aside.value).toBe('two');
+  });
+
+  it('is unknown again after a failure, not as it was, and never rejects', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const first = aside.load();
+    at(0).resolve('one');
+    await first;
+    const second = aside.load();
+    at(1).reject(new Error('down'));
+    await second;
+    expect([aside.status, aside.value, aside.busy]).toEqual(['failed', null, false]);
+  });
+
+  it('goes by the newest load, whatever an older one answers later', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const first = aside.load();
+    const second = aside.load();
+    at(1).resolve('new');
+    await second;
+    at(0).reject(new Error('late'));
+    await first;
+    expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'new', false]);
+  });
+
+  it('writes nothing once its page is gone', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const first = aside.load();
+    aside.dispose();
+    at(0).resolve('late');
+    await first;
+    expect([aside.status, aside.value]).toEqual(['loading', null]);
+    await aside.load();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});

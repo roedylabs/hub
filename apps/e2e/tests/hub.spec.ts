@@ -261,6 +261,23 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   await expect(page).toHaveURL(/\/hub\/admin\/apps\/example$/);
   await state(page, 'Example', 'app details');
   await expect(page.getByText('roedy.example')).toBeVisible();
+  await expect(page.getByRole('link', { name: `${admin.name}, Administrator: change access` })).toBeVisible();
+
+  // Another code would pair it again: shown in a dialog as after adding, gone once that is closed.
+  await button(page, 'New pairing code').click();
+  const again = page.getByRole('dialog', { name: 'Pairing code for Example' });
+  await focused(again.getByRole('button', { name: 'Copy' }));
+  await expectAccessible(page, 'new pairing code');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('code')).toHaveCount(0);
+  await focused(button(page, 'New pairing code'));
+
+  // The hub has a page in the list too, with nothing to switch.
+  await page.goto('/hub/admin/apps');
+  await page.getByRole('link', { name: /^Roedy Hub, / }).click();
+  await expect(page).toHaveURL(/\/hub\/admin\/apps\/hub$/);
+  await state(page, 'Roedy Hub', 'page of the hub');
+  await expect(page.getByRole('switch')).toHaveCount(0);
 });
 
 test('the tile on the home page opens the app with the identity', async ({ browser }) => {
@@ -887,6 +904,7 @@ test('switching the example off answers 503, on again it is back', async ({ brow
   await expectAccessible(page, 'switch off confirmation');
   await dialog.getByRole('button', { name: 'Switch off', exact: true }).click();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(dialog).toBeHidden();
   await expectAccessible(page, 'app switched off');
 
   // The hub answers for the app, even for the administrator, and lists it nowhere.
@@ -1033,6 +1051,7 @@ for (const look of LOOKS) {
       ['/hub/notifications', 'Notifications'],
       ['/hub/admin/apps', 'Apps'],
       ['/hub/admin/apps/example', 'Example'],
+      ['/hub/admin/apps/hub', 'Roedy Hub'],
       ['/hub/admin/users', 'Users'],
       ['/hub/admin/security', 'Security'],
       ['/hub/account/appearance', 'Appearance'],

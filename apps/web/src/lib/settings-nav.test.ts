@@ -130,16 +130,17 @@ describe('settings navigation', () => {
         .flatMap((g) => g.pages)
         .filter((p) => p.legacy)
         .map((p) => p.id);
-    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users, a person's page, Apps, Security,
-    // Email, Maintenance and Banner.
+    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users, Apps, Security, Email, Maintenance
+    // and Banner.
     expect(flagged('account')).toEqual(['appearance', 'language', 'general']);
     expect(flagged('admin')).toEqual(['updates', 'audit-log']);
     expect(isLegacy('/hub/account/profile')).toBe(false);
     expect(isLegacy('/hub/account/general')).toBe(true);
     expect(isLegacy('/hub/admin/users')).toBe(false);
     expect(isLegacy('/hub/admin/apps')).toBe(false);
-    // A sub-page has its own flag: an app's page is flagged, a person's page is built on the cards.
-    expect(isLegacy('/hub/admin/apps/mail')).toBe(true);
+    // Every sub-page is: an app's page, the hub's own and a person's.
+    expect(isLegacy('/hub/admin/apps/mail')).toBe(false);
+    expect(isLegacy('/hub/admin/apps/hub')).toBe(false);
     expect(isLegacy('/hub/admin/users/01J')).toBe(false);
     expect(isLegacy('/hub/admin')).toBe(false);
     expect(isLegacy('/hub/')).toBe(false);
