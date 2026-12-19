@@ -379,7 +379,7 @@ async function shell(
   await vi.waitFor(() => expect(view.container.querySelector('main')).not.toBeNull());
   await opts.then?.();
   const sees = opts.sees ?? 'main';
-  await vi.waitFor(() => expect(view.container.querySelector(sees)).not.toBeNull());
+  await vi.waitFor(() => expect(view.baseElement.querySelector(sees)).not.toBeNull());
   return view;
 }
 
@@ -1331,7 +1331,8 @@ describe('accessibility (axe)', () => {
       prefs.set({ mode });
       document.documentElement.dataset.mode = mode;
       const view = await show();
-      expect(await violations(view)).toEqual([]);
+      // The whole body: "No connection" stands there, beside the page.
+      expect(await violations(view.baseElement)).toEqual([]);
       view.unmount();
     });
   }
