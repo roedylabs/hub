@@ -65,13 +65,15 @@ describe('home page', () => {
     const reply = Promise.withResolvers<{ body: unknown }>();
     const view = renderSignedIn(Page, { role: 'user', api: { 'GET apps': [() => reply.promise] } });
     const list = view.getByRole('list');
-    const busy = () => list.closest('[aria-busy]')?.getAttribute('aria-busy');
     // At once only what is there already: a quick answer does not flicker.
     expect(names(view)).toEqual(['Account']);
     expect(list.children).toHaveLength(1);
     expect(view.queryByRole('status')).toBeNull();
-    expect(busy()).toBe('true');
-    expect(await view.findByRole('status')).toHaveTextContent('Loading data …');
+    const status = await view.findByRole('status');
+    expect(status).toHaveTextContent('Loading data …');
+    // Not in a part marked busy: screen readers may keep back what is said there, and the tiles that are there.
+    expect(status.closest('[aria-busy="true"]')).toBeNull();
+    expect(list.closest('[aria-busy="true"]')).toBeNull();
     // In the same grid right after the hub's entries, hidden from screen readers.
     expect([...list.children].map((li) => li.getAttribute('aria-hidden'))).toEqual([null, 'true', 'true', 'true']);
     expect(names(view)).toEqual(['Account']);
@@ -80,7 +82,6 @@ describe('home page', () => {
     expect(names(view)).toEqual(['Account', 'Mail', 'Notes']);
     expect(list.children).toHaveLength(3);
     expect(view.queryByRole('status')).toBeNull();
-    expect(busy()).toBe('false');
   });
 
   test('shows the empty state for a user without apps', async () => {

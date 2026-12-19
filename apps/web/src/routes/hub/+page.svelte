@@ -70,7 +70,7 @@
 
 <svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
 
-<div class="page" class:mobile={isMobile} aria-busy={p.status === 'loading' || p.retrying}>
+<div class="page" class:mobile={isMobile}>
   <h1>{v.greeting}</h1>
   <p class="lead">{v.lead}</p>
 
@@ -112,6 +112,7 @@
       {#each [0, 1, 2] as i (i)}<li class="ph" aria-hidden="true"></li>{/each}
     {/if}
   </ul>
+  <!-- No `aria-busy` around it: screen readers may keep back what is said there, and the tiles that are there. -->
   {#if placeholders}<p class="sr-only" role="status">{m.loading_data()}</p>{/if}
 
   {#if p.status === 'failed'}
