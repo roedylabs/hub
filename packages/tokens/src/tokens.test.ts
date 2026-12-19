@@ -42,18 +42,16 @@ function usedVars(names: string): Set<string> {
   return used;
 }
 
-describe('the Roedy logos', () => {
-  it('names every logo with its plate: an app\u2019s colour, honey for Home, rose for Webmail', () => {
+describe('the hub\u2019s own logos', () => {
+  it('are Hub, Account and Admin, each on its colour', () => {
     expect(Object.fromEntries(Object.entries(APP_ICONS).map(([app, { plate }]) => [app, plate]))).toEqual({
       hub: 'apricot',
-      home: 'honey',
       account: 'orchid',
       admin: 'lavender',
-      webmail: 'rose',
     });
-    // One source: the plate of an app that has a colour is that colour.
+    // One source: the plate is the colour of `APP_COLORS`.
     for (const [app, { plate }] of Object.entries(APP_ICONS)) {
-      if (app in APP_COLORS) expect(plate, app).toBe(APP_COLORS[app as keyof typeof APP_COLORS]);
+      expect(plate, app).toBe(APP_COLORS[app as keyof typeof APP_ICONS]);
     }
     // No plate twice, and none of an app that has no logo here (Mail, Calendar, Contacts).
     const plates = Object.values(APP_ICONS).map(({ plate }) => plate);
@@ -69,7 +67,7 @@ describe('the Roedy logos', () => {
       expect(renderTokensCss()).toContain(`--${plate}-ink: ${ink};`);
       expect(mark.length).toBeGreaterThan(0);
       for (const shape of mark) {
-        expect(['back', 'fill', 'front', 'outline', 'cut', 'line']).toContain(shape.layer);
+        expect(['back', 'fill', 'front', 'outline', 'line']).toContain(shape.layer);
         // A path of the 48 × 48 view box: starts with a move, nothing but path data.
         expect(shape.d).toMatch(/^M[\dMmLlHhVvCcSsAaZz .-]+$/);
         // Only a line brings its own width.
@@ -86,17 +84,6 @@ describe('the Roedy logos', () => {
       { layer: 'back', d: tile(26, 6) },
       { layer: 'back', d: tile(6, 26) },
       { layer: 'back', d: tile(26, 26) },
-    ]);
-  });
-
-  it('cuts the door into Home\u2019s house and draws Webmail\u2019s envelope in front of the globe', () => {
-    expect(APP_ICONS.home.mark.map((shape) => shape.layer)).toEqual(['back', 'front', 'cut']);
-    expect(APP_ICONS.webmail.mark.map((shape) => [shape.layer, 'width' in shape ? shape.width : null])).toEqual([
-      ['back', null],
-      ['line', 2.2],
-      ['line', 2.2],
-      ['front', null],
-      ['line', 2.8],
     ]);
   });
 });
