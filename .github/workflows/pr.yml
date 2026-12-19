@@ -2,17 +2,22 @@ name: Pull request
 
 # Checks of the pull request itself rather than the code: the title (required
 # check "Conventional title") and newly added dependencies.
+#
+# Triggers: pull requests and the merge queue. The queue waits for every
+# required check, so "Conventional title" reports success there without checking
+# again; the dependency review is skipped.
 
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The PR title becomes the squash commit and feeds the changelog (git-cliff),
@@ -27,6 +32,8 @@ jobs:
       pull-requests: read
     steps:
       - name: Check title
+        # The action fails without a pull request in the event.
+        if: ${{ github.event_name == 'pull_request' }}
         uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,7 +73,7 @@ jobs:
     name: Dependency review
     # Needs the dependency graph, which private repositories only get with
     # GitHub Advanced Security.
-    if: ${{ !github.event.repository.private }}
+    if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

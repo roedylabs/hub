@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -143,6 +144,44 @@ describe('sandbox-env.sh failures', () => {
     assert.doesNotMatch(run.stdout, /sourced/);
     assert.match(run.stderr, /installing corepack failed/);
   });
+
+  /** An executable in `bin`, in place of the linked tool of that name. */
+  function standIn(bin, name, body) {
+    rmSync(join(bin, name), { force: true });
+    writeFileSync(join(bin, name), `#!${bash}\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+
+  // With a pnpm placeholder, so that nothing but the failure under test stops the script.
+  for (const name of ['run', 'cache', 'data', 'state', 'pnpm-home']) {
+    test(`fails when the directory ${name} cannot be created`, () => {
+      const run = source(`file-${name}`, (base, bin) => {
+        standIn(bin, 'pnpm', 'exit 0');
+        mkdirSync(base, { mode: 0o700 });
+        writeFileSync(join(base, name), '');
+      });
+      assert.notEqual(run.status, 0);
+      assert.doesNotMatch(run.stdout, /sourced/);
+      assert.match(run.stderr, /cannot set up the directories/);
+    });
+  }
+
+  for (const [name, message] of [
+    ['roedy-hub-dev', /cannot make .*\/roedy-hub-dev private/],
+    ['run', /cannot set up the directories/],
+  ]) {
+    test(`fails when the directory ${name} cannot be made private`, () => {
+      // The owner's chmod only fails on special file systems; a chmod that refuses this directory stands in for them.
+      const run = source(`chmod-${name}`, (_base, bin) => {
+        const chmod = readlinkSync(join(bin, 'chmod'));
+        standIn(bin, 'pnpm', 'exit 0');
+        standIn(bin, 'chmod', `case $2 in */${name}) exit 1 ;; *) exec ${chmod} "$@" ;; esac`);
+      });
+      assert.notEqual(run.status, 0);
+      assert.doesNotMatch(run.stdout, /sourced/);
+      assert.match(run.stderr, message);
+    });
+  }
 
   test('refuses executables that another user planted in the base', () => {
     // Files of another user cannot be created without root; a find that reports
@@ -339,6 +378,16 @@ describe('sandbox-env.sh corepack pin', () => {
     const { run, npm } = source('changed', (base) => installed(base, '{}\n'));
     assert.equal(run.status, 0, run.stderr);
     assert.match(npm, /^ci /);
+  });
+
+  test('fails when the directory for the pnpm command cannot be created', () => {
+    const { run } = source('bin-file', (base) => {
+      installed(base, readFileSync(join(pin, 'package-lock.json'), 'utf8'));
+      writeFileSync(join(base, 'bin'), '');
+    });
+    assert.notEqual(run.status, 0);
+    assert.doesNotMatch(run.stdout, /sourced/);
+    assert.match(run.stderr, /cannot create .*\/roedy-hub-dev\/bin/);
   });
 
   test('drops the copied lockfile when npm ci fails, so that the next run installs again', () => {

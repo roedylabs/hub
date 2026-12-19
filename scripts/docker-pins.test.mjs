@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, test } from 'node:test';
 
@@ -17,14 +17,29 @@ const root = join(import.meta.dirname, '..');
 /** Image reference with a digest; no build arguments, which a check cannot resolve. */
 const PINNED = /^[^\s$@]+@sha256:[0-9a-f]{64}$/;
 
-/** Tracked and new (not ignored) files of the repository. */
+/** Tracked and new (not ignored) files of the repository, without deleted ones that are not staged yet. */
 function repoFiles() {
   return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd: root,
     encoding: 'utf8',
   })
     .split('\0')
-    .filter(Boolean);
+    .filter((path) => path && !isDeleted(path));
+}
+
+/**
+ * Whether a listed file is gone. Every other error throws: existsSync() is also
+ * false for a file in a directory without access, and the test would pass
+ * without having read it.
+ */
+function isDeleted(path) {
+  try {
+    lstatSync(join(root, path));
+    return false;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return true;
+    throw error;
+  }
 }
 
 /** Dockerfile, Dockerfile.x, x.Dockerfile and the Containerfile names, not x.dockerignore. */

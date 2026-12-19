@@ -4,8 +4,8 @@
 | --- | --- | --- |
 | [CI](ci.yml) | PR, merge queue, main, weekly | Lint (ESLint, Prettier, ShellCheck, actionlint), web app (types, tests, build), server (rustfmt, Clippy, tests), dependencies (cargo deny, licenses), packages (the npm tarballs in an app outside the workspace, `npm publish --dry-run`, `cargo package`), image (amd64 build, size ≤ 25 MB, smoke test with idle memory ≤ 40 MB, Compose setup), end-to-end (Playwright with axe against that image on the Compose test setup) |
 | [Release](release.yml) | tag `v*`, manually | Both platforms, size, smoke test, Trivy; on tags: push to ghcr.io with SBOM and provenance, cosign, attestations, GitHub release, then the npm packages (with provenance) and the crates |
-| [Pull request](pr.yml) | PR | Conventional Commit title, dependency review |
-| [CodeQL](codeql.yml) | PR, main, weekly | Code scanning of workflows, TypeScript and Rust |
+| [Pull request](pr.yml) | PR, merge queue (reports the title check only) | Conventional Commit title, dependency review |
+| [CodeQL](codeql.yml) | PR, merge queue, main, weekly | Code scanning of workflows, TypeScript and Rust |
 | [Scorecard](scorecard.yml) | main, weekly | OpenSSF Scorecard |
 
 ## Required checks
@@ -16,6 +16,9 @@ until the ruleset is updated as well:
 - `CI passed` (aggregates all CI jobs)
 - `Conventional title`
 - `Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (rust)`
+
+Their workflows also run on `merge_group`; without it, a merge queue would wait
+for a status that never comes.
 
 ## Conventions
 
