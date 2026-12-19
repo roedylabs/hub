@@ -3,6 +3,7 @@ import { violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import { RoedyNoticeBar as FromFrame } from './frame.ts';
+import { ICONS } from './icons.ts';
 import { NOTICE_MESSAGES } from './messages.ts';
 import {
   CLOSED_KEY,
@@ -127,7 +128,7 @@ describe('rows', () => {
     const [row] = rowsOf(notices({ maintenance: MAINTENANCE }), ctx, t);
     expect(row).toMatchObject({
       key: 'maintenance',
-      tone: 'accent',
+      tone: 'warning',
       title: 'Maintenance',
       text: t.maintText,
       link: null,
@@ -257,8 +258,8 @@ describe('<roedy-notice-bar>', () => {
     expect(link?.target).toBe('_blank');
     expect(link?.rel).toBe('noopener noreferrer');
     expect(banner?.classList.contains('soft')).toBe(true);
-    // Icon and title, the text, the link; only the banner's, which leaves the page, has an arrow. Spaces between them
-    // for whoever reads the text alone.
+    expect(maintenance?.classList.contains('warning')).toBe(true);
+    // Icon and title, the text, the link. Spaces between them for whoever reads the text alone.
     expect([...banner!.querySelector('.body')!.children].map((part) => part.className)).toEqual([
       'head',
       'text',
@@ -266,8 +267,10 @@ describe('<roedy-notice-bar>', () => {
     ]);
     expect(banner!.querySelector('.body')!.textContent).toBe('New: Calendar Plan together. Learn more');
     expect(banner!.querySelector('.head svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(link?.querySelector('svg')).not.toBeNull();
-    expect(maintenance?.querySelector('a svg')).toBeNull();
+    // Each link with its arrow: the banner's leaves the page, "Manage" stays in the hub.
+    const arrow = (row?: HTMLElement) => [...(row?.querySelectorAll('a path') ?? [])].map((p) => p.getAttribute('d'));
+    expect(arrow(banner)).toEqual(ICONS.arrowUpRight);
+    expect(arrow(maintenance)).toEqual(ICONS.arrowRight);
     expect(banner!.querySelector('.body')!.contains(shadow(element).querySelector('[part="close"]'))).toBe(false);
   });
 

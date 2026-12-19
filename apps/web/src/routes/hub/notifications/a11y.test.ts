@@ -67,7 +67,8 @@ describe('notifications accessibility (axe)', () => {
         document.documentElement.dataset.mode = mode;
         prefs.set({ mode });
         const view = await open(phone);
-        expect(await violations(view)).toEqual([]);
+        // The whole body: "No connection" stands there, beside the page.
+        expect(await violations(view.baseElement)).toEqual([]);
       });
     }
   }

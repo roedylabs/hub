@@ -11,6 +11,7 @@
  * ```
  *
  * Empty (no height) while there is nothing to show. Each notice is one row
+ * (maintenance mode in the warning tone, the banner in the one it is given)
  * with icon, title and text and, where it has them, a link ("Manage" for
  * administrators in maintenance mode, the banner's link in a new tab) and
  * a close button (the banner, if the administrators allow it: closed until
@@ -189,7 +190,7 @@ export function rowsOf(
     const text = m.message?.[lang] ?? (admin ? t.maintAdminText : t.maintText);
     rows.push({
       key: 'maintenance',
-      tone: 'accent',
+      tone: 'warning',
       glyph: 'ti-tool',
       title: admin ? t.maintAdminTitle : t.maintTitle,
       text: until ? `${text} ${until}` : text,
@@ -489,8 +490,8 @@ export class RoedyNoticeBar extends HTMLElement {
       if (row.link.external) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.append(icon(doc, 'arrowUpRight'));
       }
+      link.append(icon(doc, row.link.external ? 'arrowUpRight' : 'arrowRight'));
       body.append(doc.createTextNode(' '), link);
     }
     if (row.closable !== null) {
