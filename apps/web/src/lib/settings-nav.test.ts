@@ -6,6 +6,7 @@ import {
   pageOf,
   panelGroups,
   parentOf,
+  sectionEntry,
   sectionName,
   sectionOf,
 } from '#lib/settings-nav.ts';
@@ -100,6 +101,12 @@ describe('settings navigation', () => {
     expect(isSectionHome('/hub/account/profile')).toBe(false);
     expect(isSectionHome('/hub/')).toBe(false);
     expect(FIRST_PAGE).toEqual({ account: '/hub/account/profile', admin: '/hub/admin/users' });
+    // An area opens on its first page, on the phone on its list.
+    expect([sectionEntry('account', false), sectionEntry('admin', false)]).toEqual([
+      '/hub/account/profile',
+      '/hub/admin/users',
+    ]);
+    expect([sectionEntry('account', true), sectionEntry('admin', true)]).toEqual(['/hub/account', '/hub/admin']);
     expect(sectionName('account')).toBe('Account');
     expect(sectionName('admin')).toBe('Administration');
   });

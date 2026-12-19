@@ -1,22 +1,24 @@
 <!--
-  Home page (canvas "Startseite"): greeting, the hint for administrators while
-  apps wait for pairing, and the signed-in user's apps as tiles (icon on its
-  box, name, description, "Offline") that open the app – on the desktop a
-  grid, on the phone two columns. Loading: shimmering placeholders; failed:
-  the load card with "Try again"; none: the empty card, for administrators
-  with "Manage apps". Without a connection "No connection" covers the page
-  and loads it again once the hub answers. The layout puts it on the hub's
-  panel, beside the sidebar on the desktop, over the tabs on the phone. Flow
-  and values in `#lib/home.svelte.ts`.
+  Home page: greeting, the hint for administrators while apps wait for
+  pairing, and the tiles (icon on its box, name, description, "Offline") – on
+  the desktop a grid, on the phone two columns. The hub's entries Account and,
+  for administrators, Admin come first and are there in every state; the
+  signed-in user's apps follow. While these load, shimmering placeholders
+  stand in their places; failed: the load card with "Try again"; none: the
+  empty card, for administrators with "Manage apps". Without a connection "No
+  connection" covers the page and loads it again once the hub answers. The
+  layout puts it on the hub's panel, beside the sidebar on the desktop, over
+  the tabs on the phone. Flow and values in `#lib/home.svelte.ts`.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { api, Icon, LoadCard, NetworkError, plainClick, Reconnect, ui } from '@roedy/ui';
+  import { api, AppIcon, Icon, LoadCard, NetworkError, plainClick, Reconnect, ui } from '@roedy/ui';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { HomePage, homeValues } from '#lib/home.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { sectionEntry } from '#lib/settings-nav.ts';
 
   /** An attempt of "No connection": any answer of the apps counts, an error too. */
   async function probe(signal: AbortSignal): Promise<boolean> {
@@ -30,8 +32,17 @@
   const net = new Reconnect({ probe, answered: () => void p.load() });
   const p = new HomePage({ offline: () => net.show() });
   const appsHref = resolve('/hub/admin/apps');
-  const v = $derived(homeValues(p, { appsHref, openApps: () => void goto(appsHref) }));
   const isMobile = $derived(ui.isMobile);
+  const v = $derived(
+    homeValues(p, {
+      accountHref: resolve(sectionEntry('account', isMobile)),
+      adminHref: resolve(sectionEntry('admin', isMobile)),
+      appsHref,
+      openApps: () => void goto(appsHref),
+    }),
+  );
+  /** Placeholders only once it takes longer, so that a quick answer does not flicker. */
+  const placeholders = $derived(p.status === 'loading' && p.loading.slow);
   const uid = $props.id();
   /** Tiles with the ids of what describes the link: the description and "Offline" (by position). */
   const tiles = $derived(
@@ -44,7 +55,7 @@
   );
 
   onMount(() => {
-    p.start();
+    void p.load();
     const visible = () => {
       if (document.visibilityState === 'visible') p.refresh();
     };
@@ -59,7 +70,7 @@
 
 <svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
 
-<div class="page" class:mobile={isMobile}>
+<div class="page" class:mobile={isMobile} aria-busy={p.status === 'loading' || p.retrying}>
   <h1>{v.greeting}</h1>
   <p class="lead">{v.lead}</p>
 
@@ -74,13 +85,36 @@
     </div>
   {/if}
 
-  {#if p.status === 'loading'}
-    {#if p.loading.slow}
-      <div class="tiles" role="status" aria-label={m.loading_data()}>
-        {#each [0, 1, 2] as i (i)}<span class="ph"></span>{/each}
-      </div>
+  <h2 class="sr-only">{m.home_apps()}</h2>
+  <ul class="tiles">
+    {#each tiles as t, i (t.key)}
+      <!-- The name is the link; it covers the whole tile (`::after`), the rest describes it. -->
+      <li class="tile" class:offline={t.offline} style:animation-delay="{60 * i}ms">
+        <span class="icon">
+          {#if 'app' in t.icon}
+            <span class="mark"><AppIcon app={t.icon.app} size="100%" /></span>
+          {:else}
+            <img class="mark" src={t.icon.src} alt="" width="36" height="36" />
+          {/if}
+        </span>
+        <span class="text">
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- an entry's `url` comes from resolve(), an app's is its own path, outside the hub's routes -->
+          <a class="name" href={t.url} aria-describedby={t.described}>{t.name}</a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
+          <span class="desc" id={t.desc_id}>{t.desc}</span>
+        </span>
+        {#if t.offline}
+          <span class="off" id={t.off_id}><Icon name="ti-plug-connected-x" />{m.home_tile_offline()}</span>
+        {/if}
+      </li>
+    {/each}
+    {#if placeholders}
+      {#each [0, 1, 2] as i (i)}<li class="ph" aria-hidden="true"></li>{/each}
     {/if}
-  {:else if p.status === 'failed'}
+  </ul>
+  {#if placeholders}<p class="sr-only" role="status">{m.loading_data()}</p>{/if}
+
+  {#if p.status === 'failed'}
     <div class="card-space">
       <LoadCard title={m.home_load_failed()} text={p.failure} onRetry={() => void p.retry()} busy={p.retrying} />
     </div>
@@ -94,29 +128,17 @@
         </a>
       {/if}
     </div>
-  {:else}
-    <h2 class="sr-only">{m.home_apps()}</h2>
-    <ul class="tiles">
-      {#each tiles as t, i (t.key)}
-        <!-- The name is the link; it covers the whole tile (`::after`), the rest describes it. -->
-        <li class="tile" class:offline={t.offline} style:animation-delay="{60 * i}ms">
-          <span class="icon"><img src={t.icon} alt="" width="36" height="36" /></span>
-          <span class="text">
-            <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path, outside the hub's routes -->
-            <a class="name" href={t.url} aria-describedby={t.described}>{t.name}</a>
-            <!-- eslint-enable svelte/no-navigation-without-resolve -->
-            <span class="desc" id={t.desc_id}>{t.desc}</span>
-          </span>
-          {#if t.offline}
-            <span class="off" id={t.off_id}><Icon name="ti-plug-connected-x" />{m.home_tile_offline()}</span>
-          {/if}
-        </li>
-      {/each}
-    </ul>
   {/if}
 </div>
 
-{#if net.open}<NoConnection {net} text={m.home_net_text()} kept={m.home_net_kept()} />{/if}
+{#if net.open}
+  <NoConnection
+    {net}
+    text={m.home_net_text()}
+    kept={m.home_net_kept()}
+    device={isMobile ? 'ti-device-mobile' : 'ti-device-desktop'}
+  />
+{/if}
 
 <style>
   .page {
@@ -129,7 +151,7 @@
   }
 
   .page.mobile {
-    padding: 14px 18px 48px;
+    padding: 27px 16px 28px;
   }
 
   h1 {
@@ -142,7 +164,13 @@
   }
 
   .mobile h1 {
-    font-size: 32px;
+    font-size: 24px;
+  }
+
+  @media (max-width: 389.98px) {
+    .mobile h1 {
+      font-size: 21px;
+    }
   }
 
   .lead {
@@ -153,7 +181,7 @@
   }
 
   .mobile .lead {
-    font-size: 15px;
+    font-size: 14.5px;
   }
 
   /* Hint for administrators: apps wait for pairing */
@@ -166,6 +194,7 @@
     padding: 14px 14px 14px 20px;
     border-radius: 24px;
     background: var(--accsoft);
+    transition: background-color 300ms;
   }
 
   .hint-icon {
@@ -220,6 +249,7 @@
 
   .card-space > :global(*:first-child) {
     align-self: stretch;
+    animation: snFade 200ms ease-out;
   }
 
   /* Tiles: a grid on the desktop, two columns on the phone */
@@ -233,7 +263,7 @@
   }
 
   .mobile .tiles {
-    margin-top: 24px;
+    margin-top: 20px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
@@ -250,7 +280,8 @@
     animation: snPop 420ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
     transition:
       box-shadow var(--dur, 220ms),
-      transform var(--dur, 220ms);
+      transform var(--dur, 220ms),
+      background-color 300ms;
   }
 
   .mobile .tile {
@@ -286,10 +317,9 @@
     border-radius: inherit;
   }
 
-  /* Placeholders while loading: they shimmer */
+  /* Placeholders while loading: they shimmer; as high as a tile with one line of description, so the row does not grow */
   .ph {
-    display: block;
-    min-height: 168px;
+    min-height: 163px;
     border-radius: 28px;
     background: linear-gradient(90deg, var(--surface2) 0%, var(--sunken) 40%, var(--surface2) 80%);
     background-size: 300% 100%;
@@ -326,20 +356,26 @@
     border-radius: 16px;
   }
 
-  .icon img {
+  .mark {
     display: block;
     width: 36px;
     height: 36px;
+    overflow: hidden;
     border-radius: 11px;
   }
 
-  .mobile .icon img {
+  .mobile .mark {
     width: 30px;
     height: 30px;
     border-radius: 9px;
   }
 
-  .offline .icon img {
+  /* The hub's logos lie flat in their box, without the plate's edge */
+  .mark :global(.app-icon) {
+    box-shadow: none;
+  }
+
+  .offline .mark {
     opacity: 0.55;
   }
 
@@ -385,5 +421,23 @@
   .mobile .off {
     top: 14px;
     right: 14px;
+  }
+
+  /* Beside the icon there is room for the word alone, on the narrowest phones not even for that: below the text */
+  @media (max-width: 411.98px) {
+    .off {
+      padding: 0 10px;
+    }
+
+    .off :global(svg) {
+      display: none;
+    }
+  }
+
+  @media (max-width: 345.98px) {
+    .off {
+      position: static;
+      align-self: flex-start;
+    }
   }
 </style>

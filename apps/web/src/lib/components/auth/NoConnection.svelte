@@ -2,7 +2,8 @@
   "No connection" of the guest pages (`Reconnect`; the page passes its own
   probe: the setup status, or `public/config`): the screen behind blurs and
   pales, the message sits centred in front of it and covers everything, so
-  nothing behind it takes input. Calm, not alarming, and it says what is
+  nothing behind it takes input: the header, the tabs and an open sheet too,
+  whichever part of the page shows it. Calm, not alarming, and it says what is
   going on: a small scene shows this device and the server with the line
   between them broken (a rose plug chip in the gap); while checking the line
   runs in the accent towards the server and the chip spins. Under the text,
@@ -34,10 +35,11 @@
     text: string;
     /** The quiet green line: what is kept (default: "Your details are kept."). */
     kept?: string;
-    /** The icon of this device in the scene (the administration's phone: `ti-device-mobile`). */
+    /** The icon of this device in the scene (on the phone in the hub's frame: `ti-device-mobile`). */
     device?: 'ti-device-desktop' | 'ti-device-mobile';
   } = $props();
 
+  let layer: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
 
   const busy = $derived(net.busy);
@@ -57,8 +59,21 @@
   onMount(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const own = box;
+    const cover = layer;
+    if (cover) {
+      // Onto the body: an open sheet makes the page behind it inert, and the message with it if it stayed there.
+      document.body.append(cover);
+      // Into the top layer, above the header's panels, which are popovers; without popovers `z-index` has to do.
+      if (typeof cover.showPopover === 'function') {
+        cover.popover = 'manual';
+        cover.showPopover();
+      }
+      // Here, not in the markup: Svelte would listen on the document, as an open sheet does for Escape.
+      cover.addEventListener('keydown', onKey);
+    }
     void tick().then(() => button?.focus({ preventScroll: true }));
     return () => {
+      cover?.remove();
       // `body` is no place to go back to: the focus had already left an opener that went inert.
       if (before && before !== document.body && before.isConnected && !inert(before)) {
         before.focus({ preventScroll: true });
@@ -84,8 +99,7 @@
 </script>
 
 <!-- The error tones (the rose plug chip) also outside the page's frame -->
-<!-- svelte-ignore a11y_no_static_element_interactions (the layer only keeps the keys and the focus inside) -->
-<div class="layer" style={errorTones(ui.dark)} onkeydown={onKey}>
+<div bind:this={layer} class="layer" style={errorTones(ui.dark)}>
   <div
     bind:this={box}
     class="box"
@@ -131,6 +145,13 @@
   .layer {
     position: fixed;
     inset: 0;
+    /* Undoes the browser's own style of a popover. */
+    width: auto;
+    height: auto;
+    margin: 0;
+    border: 0;
+    overflow: visible;
+    color: inherit;
     /* Above everything that takes input, a confirmation included: the message has the focus, the rest waits under it. */
     z-index: calc(var(--z-dialog) + 1);
     display: flex;

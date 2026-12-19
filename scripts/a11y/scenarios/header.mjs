@@ -9,7 +9,7 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 // Administration have neither bell nor avatar there. Then the hub's frame in an app's page, which brings no tokens of
 // its own: the app switcher with apps, without, signed out and not loaded, the bell with notifications, without, while
 // it loads, not loaded, trying again, as high as before, and signed out – on the phone its sheet. And the notice bar in
-// its tones, those of the area's colour in each area.
+// its tones, those of the area's colour in each area, and while maintenance mode is on, over the banner.
 export default ({ mock, SESSION }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const own = (id, topic, title, body, hours) => ({
@@ -210,5 +210,29 @@ export default ({ mock, SESSION }) => {
       prepare: (page) => page.locator('roedy-notice-bar').getByRole('link', { name: 'Learn more' }).waitFor(),
     })),
   );
-  return [...open, ...frame, ...bar];
+  // Maintenance mode warns, with the way to its page for administrators.
+  const maintenance = languages.map(([lang, suffix]) => ({
+    id: `notice bar maintenance${suffix}`,
+    path: '/hub/',
+    accent: 'apricot',
+    views: ['desktop', 'narrow', 'mobile'],
+    opts: mock({
+      signedIn: true,
+      routes: answers(lang, {
+        'GET notices': {
+          body: {
+            maintenance: { message: null, until: '2099-01-01T12:00:00Z', manage: '/hub/admin/maintenance' },
+            banner: banner('accent'),
+          },
+        },
+      }),
+    }),
+    prepare: async (page) => {
+      const texts = lang === 'de' ? de : en;
+      const row = page.locator('roedy-notice-bar [data-notice="maintenance"]');
+      await row.getByText(texts.notice_maint_admin_title).waitFor();
+      await row.getByRole('link', { name: texts.notice_manage }).waitFor();
+    },
+  }));
+  return [...open, ...frame, ...bar, ...maintenance];
 };

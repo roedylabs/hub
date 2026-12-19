@@ -1,14 +1,15 @@
 /**
  * axe-core over the home page in every state (tiles with an offline app, the
- * pairing hint, empty for a user and for an administrator, skeleton, failure
- * card, "Try again" running, "No connection"), desktop and mobile, light and
- * dark. The colour contrast is left to
- * the browser audit (`scripts/a11y/scenarios/home.mjs`).
+ * pairing hint, without a name, empty for a user, for an administrator and for
+ * one without access, placeholders, failure card, "Try again" running, "No
+ * connection"), desktop and mobile, light and dark. The colour contrast is
+ * left to the browser audit (`scripts/a11y/scenarios/home.mjs`).
  */
 import type { RenderResult } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeApp } from '#lib/apps.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
 import { violations } from '@roedy/ui/testing';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes, type Role } from '#lib/test/signed-in.ts';
@@ -36,9 +37,17 @@ afterEach(() => {
 
 type View = RenderResult<never>;
 
-async function home(opts: { phone?: boolean; role?: Role; api: ApiRoutes; wait: (v: View) => Promise<unknown> }) {
+async function home(opts: {
+  phone?: boolean;
+  role?: Role;
+  /** Without one the account has no name. */
+  named?: boolean;
+  api: ApiRoutes;
+  wait: (v: View) => Promise<unknown>;
+}) {
   setPhone(opts.phone ?? false);
   const view = renderSignedIn(Page, { role: opts.role ?? 'admin', api: opts.api }) as unknown as View;
+  if (opts.named === false && session.user) session.user = { ...session.user, name: '' };
   await opts.wait(view);
   return view;
 }
@@ -48,18 +57,44 @@ const tiles = (): ApiRoutes => ({
   'GET apps': [{ body: { apps: APPS } }],
   'GET admin/apps': [{ body: { apps: [{ slug: 'wiki', state: 'pending', name: null }] } }],
 });
-const empty = (): ApiRoutes => ({ 'GET apps': [{ body: { apps: [] } }], 'GET admin/apps': [{ body: { apps: [] } }] });
+const empty = (all: { slug: string; state: 'pending' | 'paired'; name: null }[] = []): ApiRoutes => ({
+  'GET apps': [{ body: { apps: [] } }],
+  'GET admin/apps': [{ body: { apps: all } }],
+});
 
 const CASES: [string, () => Promise<View>][] = [
   ['tiles with pairing hint (desktop)', () => home({ api: tiles(), wait: (v) => v.findByRole('note') })],
   ['tiles with pairing hint (mobile)', () => home({ phone: true, api: tiles(), wait: (v) => v.findByRole('note') })],
+  [
+    'tiles without a name (mobile)',
+    () =>
+      home({
+        phone: true,
+        named: false,
+        api: tiles(),
+        wait: (v) => v.findByRole('heading', { level: 1, name: 'Hello' }),
+      }),
+  ],
   ['empty, user (desktop)', () => home({ role: 'user', api: empty(), wait: (v) => v.findByText('No apps yet') })],
   [
     'empty, administrator (mobile)',
     () => home({ phone: true, api: empty(), wait: (v) => v.findByRole('link', { name: 'Manage apps' }) }),
   ],
   [
-    'skeleton (desktop)',
+    'empty but for an app that waits for pairing (desktop)',
+    () =>
+      home({
+        api: empty([{ slug: 'wiki', state: 'pending', name: null }]),
+        wait: (v) => v.findByText('Add your first app'),
+      }),
+  ],
+  [
+    'empty, administrator without access (desktop)',
+    () =>
+      home({ api: empty([{ slug: 'mail', state: 'paired', name: null }]), wait: (v) => v.findByText('No apps yet') }),
+  ],
+  [
+    'placeholders (desktop)',
     () =>
       home({
         role: 'user',
@@ -107,7 +142,8 @@ describe('home page accessibility (axe)', () => {
       document.documentElement.dataset.mode = mode;
       prefs.set({ mode });
       const view = await show();
-      expect(await violations(view)).toEqual([]);
+      // The whole body: "No connection" stands there, beside the page.
+      expect(await violations(view.baseElement)).toEqual([]);
     });
   }
 });
