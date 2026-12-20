@@ -2,11 +2,13 @@
   The phone's list of settings (canvas "Account" and "Administration"): on
   top the account card (avatar, name, address; opens the profile; the
   administration's list has none), then the groups as grouped lists – each
-  setting with its symbol, its name and what is set right now (a count as a
-  badge, read as what it counts; a mark when it needs attention) – and at the
-  bottom the hub's version. A group may come without a label (the
-  administration's first). The heading is for screen readers; the bar above
-  names the area ("Account", "Administration").
+  setting with its symbol, its name and what is set right now or what its page
+  is for (a count as a badge, read as what it counts; a mark when it needs
+  attention) – and at the bottom the hub's version. What is set keeps to one
+  line, which stays free while it is not known yet, so that the name does not
+  move; what a page is for (`wrap`) and a warning take a second one when they
+  need it. A group may come without a label. The heading is for screen readers;
+  the bar above names the area ("Account", "Administration").
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -58,7 +60,11 @@
             <span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>
             <span class="text">
               <span class="lbl">{row.label}</span>
-              {#if row.sub}<span class="sub">{row.sub}</span>{/if}
+              {#if row.sub}
+                <span class="sub" class:wrap={row.wrap || row.warn}>{row.sub}</span>
+              {:else if row.sub === null}
+                <span class="sub" aria-hidden="true">&nbsp;</span>
+              {/if}
             </span>
             {#if row.badge}
               <span class="badge" aria-hidden="true">{row.badge.count}</span><span class="sr-only">
@@ -203,7 +209,12 @@
 
   .row:hover {
     text-decoration: none;
-    background: var(--hov);
+  }
+
+  @media (hover: hover) {
+    .row:hover {
+      background: var(--hov);
+    }
   }
 
   .row:active {
@@ -244,6 +255,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* What a page is for, or a warning: read in full, also on a narrow phone */
+  .sub.wrap {
+    white-space: normal;
+    overflow-wrap: break-word;
+    text-wrap: pretty;
   }
 
   .mark {

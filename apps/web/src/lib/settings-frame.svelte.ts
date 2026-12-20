@@ -35,19 +35,23 @@ export class SettingsFrameData {
   mfaRequired = $state(false);
   /** Unused recovery codes; `null` without any or until known. */
   recoveryUnused = $state<number | null>(null);
+  /** The last request failed: nothing is known, and nothing is on its way. */
+  failed = $state(false);
   #seq = 0;
 
   /** Loads it; a failure leaves the line and the hint out (the page itself reports its errors). */
   async load(): Promise<void> {
     const seq = ++this.#seq;
+    this.failed = false;
     const asked = session.askSystemMail();
     let me: MeInfo | null = null;
     try {
       me = await api<MeInfo>('GET', 'auth/me');
     } catch {
-      // The line stays empty.
+      // The line is left out.
     }
     if (seq !== this.#seq) return;
+    this.failed = !me;
     this.mfa = me?.mfa_enabled ?? null;
     this.mfaRequired = me?.mfa_required ?? false;
     this.recoveryUnused = me?.recovery_unused ?? null;
@@ -57,6 +61,7 @@ export class SettingsFrameData {
   /** Signed out or another account: nothing of the previous one stays. */
   reset(): void {
     this.#seq++;
+    this.failed = false;
     this.mfa = null;
     this.mfaRequired = false;
     this.recoveryUnused = null;
@@ -70,6 +75,8 @@ export interface SubInput {
   email: string;
   values: Settings;
   mfa: boolean | null;
+  /** Whether multi-factor is on could not be loaded. */
+  failed: boolean;
   /** Now, for whether a pause is still running. */
   now: number;
 }
@@ -124,8 +131,8 @@ export function settingsHints(input: HintInput): SettingsHints {
   };
 }
 
-/** What is set right now, per setting (the phone's list). */
-export function settingsSubs(input: SubInput): Record<string, string> {
+/** What is set right now, per setting (the phone's list); `null` until it is known, empty when it could not be loaded. */
+export function settingsSubs(input: SubInput): Record<string, string | null> {
   const v = input.values;
   const notifications =
     pausedText(v, input.now) ||
@@ -134,9 +141,10 @@ export function settingsSubs(input: SubInput): Record<string, string> {
       : v.quiet_hours
         ? `${m.settings_sub_bell_on()} · ${m.settings_sub_quiet()}`
         : m.settings_sub_bell_on());
+  const security = input.mfa === null ? null : input.mfa ? m.settings_sub_mfa_on() : m.settings_sub_mfa_off();
   return {
     profile: `${input.name} · ${input.email}`,
-    security: input.mfa === null ? '' : input.mfa ? m.settings_sub_mfa_on() : m.settings_sub_mfa_off(),
+    security: input.failed ? '' : security,
     notifications,
     log: m.settings_sub_log(),
     appearance: modeLabel(v.mode ?? 'system'),
@@ -156,7 +164,7 @@ export function settingsGroups(input: {
   /** The phone's list: no row is current. */
   list: boolean;
   /** What is set right now, per setting; without it the administration's pages say what they are for. */
-  subs?: Record<string, string> | undefined;
+  subs?: Record<string, string | null> | undefined;
   /** What needs a look; a warning also takes the place of the phone's line. */
   hints?: SettingsHints | undefined;
   /** Counts by page id (the updates available next to "Updates"). */
@@ -171,17 +179,20 @@ export function settingsGroups(input: {
     ...(g.tight ? { tight: true } : {}),
     rows: g.pages.map((p): SettingsNavRow => {
       const badge = input.badges?.[p.id];
+      const hint = input.hints?.hints[p.id] ?? '';
+      const warn = !!input.hints?.warns[p.id] && !!hint;
+      const sub = input.subs?.[p.id];
       return {
         id: p.id,
         label: p.label,
         icon: p.icon,
         href: input.href(p.route),
         current: current?.route === p.route,
-        sub:
-          (input.hints?.warns[p.id] && input.hints.hints[p.id]) ||
-          (input.subs?.[p.id] ?? (section === 'admin' ? p.desc : '')),
-        hint: input.hints?.hints[p.id] ?? '',
-        warn: !!input.hints?.warns[p.id] && !!input.hints.hints[p.id],
+        sub: warn ? hint : sub !== undefined ? sub : section === 'admin' ? p.desc : '',
+        // What a page is for is a sentence, what is set a value.
+        ...(section === 'admin' ? { wrap: true } : {}),
+        hint,
+        warn,
         ...(badge ? { badge } : {}),
         onclick: (event: MouseEvent) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

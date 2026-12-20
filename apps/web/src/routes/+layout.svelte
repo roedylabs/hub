@@ -500,6 +500,7 @@
           email: session.user?.email ?? '',
           values: prefs.values,
           mfa: settingsFrame.mfa,
+          failed: settingsFrame.failed,
           now: frameNow,
         })
       : {},
