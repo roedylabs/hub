@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { SettingsFrameData, settingsGroups, settingsHints } from '#lib/settings-frame.svelte.ts';
+import { SettingsFrameData, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
-import { RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
+import { prefs, RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 
@@ -46,6 +46,63 @@ describe('the account’s answer', () => {
     late.resolve({ body: { ...ME, system_mail_configured: false } });
     await loading;
     expect([frame.mfa, session.systemMail]).toEqual([true, true]);
+  });
+});
+
+describe('what is set right now (the phone’s list)', () => {
+  const subs = (over: Partial<Settings> = {}, mfa: boolean | null = true) =>
+    settingsSubs({ name: 'Alex Example', email: 'alex@example.com', values: values(over), mfa, now: NOW });
+
+  it('says it on every row of the account’s list', () => {
+    expect(subs({ mode: 'light' })).toEqual({
+      profile: 'Alex Example · alex@example.com',
+      security: 'Multi-factor on',
+      notifications: 'Bell on',
+      log: 'Last 90 days',
+      appearance: 'Light',
+      language: 'English · Berlin',
+      general: 'Undo for 5 s',
+    });
+    prefs.set({ lang: 'de' });
+    expect(subs({ mode: 'light', lang: 'de' })).toEqual({
+      profile: 'Alex Example · alex@example.com',
+      security: 'Multi-Faktor an',
+      notifications: 'Glocke an',
+      log: 'Letzte 90 Tage',
+      appearance: 'Hell',
+      language: 'Deutsch · Berlin',
+      general: 'Rückgängig 5 s lang',
+    });
+  });
+
+  it('says whether multi-factor is on, and nothing while it does not know', () => {
+    expect(subs({}, false).security).toBe('Multi-factor off');
+    expect(subs({}, null).security).toBe('');
+  });
+
+  it('says on Notifications how the bell rings: paused before off, quiet hours only while it is on', () => {
+    const until = new Date(NOW + 3_600_000).toISOString();
+    expect(subs({ bell: false, quiet_hours: true }).notifications).toBe('Bell off');
+    expect(subs({ quiet_hours: true }).notifications).toBe('Bell on · Quiet hours on');
+    expect(subs({ pause_until: until, bell: false }).notifications).toBe('Paused until 12:00');
+    // A pause that has ended no longer counts.
+    expect(subs({ pause_until: new Date(NOW - 1).toISOString() }).notifications).toBe('Bell on');
+  });
+
+  it('names the colour scheme alone: the accent is the area’s, not a choice', () => {
+    expect(subs({ mode: 'dark' }).appearance).toBe('Dark');
+    expect(subs({ mode: null }).appearance).toBe('System');
+  });
+
+  it('names the zone that applies, by its first place', () => {
+    // While automatic the device's (the tests': Europe/Berlin), whatever is stored.
+    expect(subs({ time_zone: 'Asia/Tokyo', time_zone_auto: true }).language).toBe('English · Berlin');
+    const chosen = (time_zone: string) => subs({ time_zone, time_zone_auto: false }).language;
+    expect(chosen('Asia/Tokyo')).toBe('English · Tokyo');
+    expect(chosen('America/Los_Angeles')).toBe('English · Los Angeles');
+    // Not one of the choices: the place of its IANA name.
+    expect(chosen('America/Argentina/Buenos_Aires')).toBe('English · Buenos Aires');
+    expect(subs({ lang: 'system' }).language).toBe('System · Berlin');
   });
 });
 

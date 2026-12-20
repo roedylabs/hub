@@ -499,7 +499,6 @@
           name: session.userName,
           email: session.user?.email ?? '',
           values: prefs.values,
-          lang: prefs.lang,
           mfa: settingsFrame.mfa,
           now: frameNow,
         })

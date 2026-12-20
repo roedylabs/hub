@@ -17,7 +17,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { panelGroups, pageOf, type PanelSection } from '#lib/settings-nav.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { zoneLabel } from '#lib/timezone.ts';
+import { zonePlace } from '#lib/timezone.ts';
 
 /** What `auth/me` says about multi-factor and the system mail. */
 interface MeInfo {
@@ -69,8 +69,6 @@ export interface SubInput {
   name: string;
   email: string;
   values: Settings;
-  /** The language the interface speaks (for "System"). */
-  lang: 'en' | 'de';
   mfa: boolean | null;
   /** Now, for whether a pause is still running. */
   now: number;
@@ -142,7 +140,7 @@ export function settingsSubs(input: SubInput): Record<string, string> {
     notifications,
     log: m.settings_sub_log(),
     appearance: modeLabel(v.mode ?? 'system'),
-    language: `${v.lang === 'system' ? m.appearance_mode_system() : langName(v.lang)} · ${zoneLabel(v.time_zone)}`,
+    language: `${v.lang === 'system' ? m.appearance_mode_system() : langName(v.lang)} · ${zonePlace(effectiveZone(v))}`,
     general: m.settings_sub_undo({ s: v.undo_delay }),
   };
 }
