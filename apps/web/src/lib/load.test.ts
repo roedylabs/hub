@@ -175,12 +175,86 @@ describe('what loads beside the main contents', () => {
     at(0).reject(new Error('down'));
     await first;
     aside.again();
-    expect([aside.status, aside.busy]).toEqual(['loading', true]);
+    expect([aside.status, aside.busy]).toEqual(['failed', true]);
     at(1).resolve('there');
     await tick();
     aside.again();
     expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'there', false]);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on while it has nothing to show, if it may: who waits for it waits for the one on its way', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    void aside.load();
+    const waited = vi.fn();
+    const back = aside.load(true).then(waited);
+    await tick();
+    expect([request.mock.calls.length, waited.mock.calls.length]).toEqual([1, 0]);
+    // It fails after all: once more.
+    at(0).reject(new Error('down'));
+    await tick();
+    expect([request.mock.calls.length, waited.mock.calls.length]).toEqual([2, 0]);
+    at(1).resolve('there');
+    await back;
+    expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'there', false]);
+  });
+
+  it('goes on as well when it is "Try again" that is on its way', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const first = aside.load();
+    at(0).reject(new Error('down'));
+    await first;
+    void aside.load();
+    const back = aside.load(true);
+    expect([request.mock.calls.length, aside.status, aside.busy]).toEqual([2, 'failed', true]);
+    at(1).resolve('there');
+    await back;
+    expect([aside.status, aside.value]).toEqual(['ready', 'there']);
+  });
+
+  it('is replaced by a new one when it only refreshes a value: what fails never leaves the old one standing', async () => {
+    const ways = [(aside: Aside<string>) => aside.again(), (aside: Aside<string>) => void aside.load(true)];
+    for (const back of ways) {
+      const { request, at } = calls<string>();
+      const aside = new Aside(request);
+      const first = aside.load();
+      at(0).resolve('old');
+      await first;
+      void aside.load();
+      back(aside);
+      expect(request).toHaveBeenCalledTimes(3);
+      // The one before it no longer counts.
+      at(1).reject(new Error('down'));
+      await tick();
+      expect([request.mock.calls.length, aside.value, aside.busy]).toEqual([3, 'old', true]);
+      at(2).reject(new Error('still down'));
+      await tick();
+      expect([aside.status, aside.value, aside.busy]).toEqual(['failed', null, false]);
+    }
+  });
+
+  it('is asked for anew after a change: what was on its way before no longer counts, nor is it repeated', async () => {
+    const answers = [
+      (at: { resolve(v: string): void }) => at.resolve('old'),
+      (at: { reject(e: Error): void }) => at.reject(new Error('down')),
+    ];
+    for (const before of answers) {
+      const { request, at } = calls<string>();
+      const aside = new Aside(request);
+      void aside.load();
+      aside.again();
+      aside.drop();
+      expect([aside.status, aside.busy]).toEqual(['loading', false]);
+      const newer = aside.load(true);
+      before(at(0));
+      await tick();
+      expect([request.mock.calls.length, aside.status, aside.value, aside.busy]).toEqual([2, 'loading', null, true]);
+      at(1).resolve('new');
+      await newer;
+      expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'new', false]);
+    }
   });
 
   it('writes nothing once its page is gone', async () => {

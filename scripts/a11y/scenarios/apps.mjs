@@ -116,9 +116,15 @@ export default ({ mock, button }) => {
   const atApp = (slug, routes) => ({ path: `/hub/admin/apps/${slug}`, views, opts: api(routes) });
   const failed = { status: 500, body: { error: 'internal' } };
   const shows = (text) => (page) => page.getByText(text).first().waitFor();
-  /** Who has access is still on its way when the page waits no longer for it (after five seconds). */
-  const stillLoading = (page) =>
-    page.getByRole('region', { name: 'Who has access' }).getByText('Loading data …').waitFor();
+  /**
+   * Who has access is still on its way when the page waits no longer for it (after five seconds). Its row is scrolled
+   * into view: axe judges only the colours that show.
+   */
+  const stillLoading = async (page) => {
+    const row = page.getByRole('region', { name: 'Who has access' }).getByText('Loading data …');
+    await row.waitFor();
+    await row.scrollIntoViewIfNeeded();
+  };
   const never = () => new Promise(() => {});
   /** "Add app" with both addresses typed in. */
   const fillAdd = async (page, slug, internal) => {

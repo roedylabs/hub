@@ -21,7 +21,8 @@
 </div>
 
 <style>
+  /* As pale as its text may be: below 0.64 the contrast in the light theme falls under 4.5:1. */
   .loading {
-    opacity: 0.6;
+    opacity: 0.65;
   }
 </style>

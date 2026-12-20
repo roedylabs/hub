@@ -38,7 +38,7 @@ export class HubPage {
   }
 
   async #load(): Promise<void> {
-    await Promise.all([this.people.load(), this.updates.load()]);
+    await Promise.all([this.people.load(true), this.updates.load(true)]);
   }
 
   /** The connection is back (`network.onReturn`): both load again; a first load on its way is not dropped for that. */

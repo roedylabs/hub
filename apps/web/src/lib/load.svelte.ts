@@ -2,8 +2,8 @@
  * Two parts of how a page loads: the load it has nothing to show without – the first one, and "Try again" on the card
  * of one that failed (`Retry`) –, and what it shows beside its main contents, loaded on its own (`Aside`).
  *
- * If the connection returns while such a load is on its way (`again`), it is not dropped for a new one: it is sent once
- * more only if it fails.
+ * If the connection returns while one of them is on its way with nothing to show yet, it is not dropped for a new one:
+ * it goes on and is sent once more only if it fails.
  */
 
 /** The first load and "Try again": the card of a failed one stays, its button busy (`running`), until the answer. */
@@ -48,7 +48,9 @@ export class Aside<T> {
 
   readonly #request: () => Promise<T>;
   #seq = 0;
-  /** The connection returned while the newest load was on its way. */
+  /** The newest load, with its repetition if there is one. */
+  #newest = Promise.resolve();
+  /** The newest load is sent once more if it fails. */
   #again = false;
   #disposed = false;
 
@@ -60,26 +62,33 @@ export class Aside<T> {
    * Loads it (again), `busy` until the answer; never rejects. Who waits for it goes on after `ASIDE_WAIT_MS` without
    * one. Only the wait ends, not the request: a late answer still counts, and a request that ran out of time would
    * count as a lost connection, although the hub did answer.
+   *
+   * `keep`: a request on its way with nothing to show yet – the first one, "Try again" – goes on instead of a new one
+   * and is sent once more if it fails, however late that is.
    */
-  async load(): Promise<void> {
+  async load(keep = false): Promise<void> {
+    if (keep && this.busy && this.value === null) this.#again = true;
+    else this.#newest = this.#load();
     let limit: ReturnType<typeof setTimeout> | undefined;
     const tooLate = new Promise<void>((resolve) => {
       limit = setTimeout(resolve, ASIDE_WAIT_MS);
     });
-    await Promise.race([this.#load(), tooLate]);
+    await Promise.race([this.#newest, tooLate]);
     clearTimeout(limit);
   }
 
   /**
-   * The connection is back while the page still loads for the first time: a request on its way is sent once more if it
-   * fails, also when that is long after the page has shown; one that has failed already is sent at once.
+   * The connection is back while its page still loads for the first time: what is there has just come and is not asked
+   * for again.
    */
   again(): void {
-    if (this.busy) this.#again = true;
-    else if (this.status === 'failed' && !this.#disposed) {
-      this.status = 'loading';
-      void this.load();
-    }
+    if (this.busy || this.status === 'failed') void this.load(true);
+  }
+
+  /** What it shows may have changed: an answer still on its way no longer counts, and the next load asks anew. */
+  drop(): void {
+    this.#seq++;
+    this.busy = false;
   }
 
   async #load(): Promise<void> {

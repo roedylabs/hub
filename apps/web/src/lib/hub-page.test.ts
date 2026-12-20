@@ -102,6 +102,26 @@ describe('the state of the hub’s page', () => {
     expect([p.people.status, p.updates.status, calls.length]).toEqual(['ready', 'ready', 4]);
   });
 
+  it('does not drop what still waits for its first answer once the page has shown, either', async () => {
+    vi.useFakeTimers();
+    let answer: (reply: { status?: number; body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'GET users': [() => new Promise((resolve) => (answer = resolve)), DOWN],
+      'GET admin/updates': Array.from({ length: 2 }, () => ({ body: updatesView() })),
+    });
+    const p = new HubPage();
+    void p.start();
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    expect([p.status, p.people.status, p.updates.status]).toEqual(['ready', 'loading', 'ready']);
+    p.reload();
+    await vi.advanceTimersByTimeAsync(1);
+    // Only the versions, which show already, are asked for again.
+    expect(calls.map(({ path }) => path)).toEqual(['users', 'admin/updates', 'admin/updates']);
+    answer(USERS);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.people.status, p.people.value?.length]).toEqual(['ready', 1]);
+  });
+
   it('asks at once for what had failed before the connection returned', async () => {
     let answer: (reply: { body: unknown }) => void = () => {};
     const { calls } = mockApi({

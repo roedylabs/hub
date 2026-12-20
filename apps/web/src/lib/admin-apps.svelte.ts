@@ -551,17 +551,18 @@ export class AppPage {
    * Loads everything: the app and the versions, then who has access – asked for after the app, as it depends on the
    * app's state and, for open invitations, on its default. An app that was not paired so far (the first load, too)
    * shows together with both, so nothing jumps in later; one that was shows at once, and they follow. If only the app
-   * fails to load again, it stays as it was, but who has access is asked for all the same.
+   * fails to load again, it stays as it was, but who has access is asked for all the same. What stands beside the app
+   * and has nothing to show yet keeps its request on its way, see `Aside.load`.
    */
   async load(): Promise<void> {
     const seq = ++this.#seq;
     const current = () => seq === this.#seq && !this.#disposed;
     this.#loadsOut++;
-    const updates = this.updates.load();
+    const updates = this.updates.load(true);
     const request = async () => {
       const { app } = await api<{ app: AdminApp }>('GET', `admin/apps/${this.#slug}`);
       if (app.state !== 'paired' || !current()) return app;
-      const beside = Promise.all([this.people.load(), updates]);
+      const beside = Promise.all([this.people.load(true), updates]);
       if (this.app?.state !== 'paired') await beside;
       return app;
     };
@@ -583,7 +584,7 @@ export class AppPage {
         return;
       }
       ui.toasts.error(failText(error, m.apps_app_failed()));
-      if (this.app?.state === 'paired') void this.people.load();
+      if (this.app?.state === 'paired') void this.people.load(true);
     } finally {
       this.#loadsOut--;
     }
@@ -605,13 +606,15 @@ export class AppPage {
 
   /**
    * The connection is back (`network.onReturn`): everything loads again. A page that failed to load keeps its card;
-   * the first load or "Try again", while on its way, is not dropped for a new one.
+   * the first load or "Try again", while on its way, is not dropped for a new one, nor is the first request for what
+   * stands beside the app, even if the page waits for it no longer.
    */
   reload(): void {
     if (this.#disposed) return;
     if (this.#retry.running) for (const load of [this.#retry, this.people, this.updates]) load.again();
     else if (this.status === 'failed') void this.retry();
-    else this.#reload();
+    else if (this.#saving > 0) this.#reloadAfterSaves = true;
+    else void this.load();
   }
 
   dispose(): void {
@@ -633,10 +636,17 @@ export class AppPage {
     this.#reload();
   }
 
-  /** Loads again, once the queued default saves have settled: it then reads the default the server ended with. */
+  /**
+   * Loads again after an action, once the queued default saves have settled: it then reads the default the server
+   * ended with. Who has access may have been asked for before the action: that answer no longer counts.
+   */
   #reload(): void {
-    if (this.#saving > 0) this.#reloadAfterSaves = true;
-    else void this.load();
+    if (this.#saving > 0) {
+      this.#reloadAfterSaves = true;
+      return;
+    }
+    this.people.drop();
+    void this.load();
   }
 
   /**
@@ -724,7 +734,7 @@ export class AppPage {
       .finally(() => {
         if (--this.#saving > 0 || !this.#reloadAfterSaves) return;
         this.#reloadAfterSaves = false;
-        if (!this.#disposed) void this.load();
+        if (!this.#disposed) this.#reload();
       });
   }
 

@@ -731,6 +731,94 @@ describe('Administration › Apps › an app', () => {
     expect([loads(), asked()]).toEqual([1, 2]);
   });
 
+  it('does not drop who has access while it waits for its first answer, unless an action changed it', async () => {
+    vi.useFakeTimers();
+    const [users, newer] = [later(), later()];
+    const { p, loads, asked } = start({
+      'GET admin/apps/mail': Array.from({ length: 3 }, () => ({ body: { app: pairedApp() } })),
+      'GET admin/apps/mail/users': [users.reply, newer.reply],
+      'PATCH admin/apps/mail': [{ body: { app: pairedApp({ access_default: 'selected' }) } }],
+    });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    expect([p.status, p.people.status, asked()]).toEqual(['ready', 'loading', 1]);
+    // The connection is back: the app loads again, the request on its way goes on.
+    p.reload();
+    await vi.advanceTimersByTimeAsync(1);
+    expect([loads(), asked()]).toEqual([2, 1]);
+    // The list depends on the default: what was asked before the change no longer counts.
+    p.setDefault('selected');
+    await vi.advanceTimersByTimeAsync(1);
+    expect([loads(), asked()]).toEqual([3, 2]);
+    users.answer({ body: { ...APP_USERS, invites: [] } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.people.status, p.people.value]).toEqual(['loading', null]);
+    newer.answer({ body: APP_USERS });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.people.value).toHaveLength(5);
+  });
+
+  it('asks anew who has access after a change, even if the connection returns before it has', async () => {
+    vi.useFakeTimers();
+    const [users, newer, updates, loading] = [later(), later(), later(), later()];
+    const changed = { body: { app: pairedApp({ access_default: 'selected' }) } };
+    const { p, loads, asked, calls } = start({
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }, loading.reply, changed],
+      'GET admin/apps/mail/users': [users.reply, newer.reply],
+      'GET admin/updates': [updates.reply],
+      'PATCH admin/apps/mail': [changed],
+    });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    p.setDefault('selected');
+    await vi.advanceTimersByTimeAsync(1);
+    expect([loads(), asked()]).toEqual([2, 1]);
+    // The app is on its way, who has access would be next: the load for the connection takes over.
+    p.reload();
+    await vi.advanceTimersByTimeAsync(1);
+    expect([loads(), asked()]).toEqual([3, 2]);
+    users.answer({ body: { ...APP_USERS, invites: [] } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.people.status, p.people.value]).toEqual(['loading', null]);
+    newer.answer({ body: APP_USERS });
+    // The versions do not depend on the change: the first request for them still counts.
+    updates.answer({ body: updatesView({ items: [HUB, MAIL_BEHIND] }) });
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.people.value?.length, p.updates.status]).toEqual([5, 'ready']);
+    expect(calls.filter((c) => c.path === 'admin/updates')).toHaveLength(1);
+  });
+
+  it('keeps the versions on their way when the app is tried again, by itself or with "Try again"', async () => {
+    const updates = later();
+    const { p, loads, calls } = start({
+      'GET admin/apps/mail': [FAILED, FAILED, { body: { app: pairedApp() } }],
+      'GET admin/updates': [updates.reply],
+    });
+    // Back while the first load runs: the app fails and is sent once more.
+    p.reload();
+    await vi.waitFor(() => expect(p.status).toBe('failed'));
+    await vi.waitFor(() => expect(p.retrying).toBe(false));
+    expect(loads()).toBe(2);
+    const tried = p.retry();
+    updates.answer({ body: updatesView({ items: [HUB, MAIL_BEHIND] }) });
+    await tried;
+    expect([p.status, p.updates.status, loads()]).toEqual(['ready', 'ready', 3]);
+    expect(calls.filter((c) => c.path === 'admin/updates')).toHaveLength(1);
+  });
+
+  it('shows who has access when its first answer comes late, also after the connection returned', async () => {
+    vi.useFakeTimers();
+    const users = later();
+    const { p, asked } = start({
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }, FAILED],
+      'GET admin/apps/mail/users': [users.reply, FAILED],
+    });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    p.reload();
+    await vi.advanceTimersByTimeAsync(1);
+    users.answer({ body: APP_USERS });
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.people.status, p.people.value?.length, asked()]).toEqual(['ready', 5, 1]);
+  });
+
   it('keeps showing the app when a later load fails, and says so', async () => {
     const { p } = await app({ 'GET admin/apps/mail': [{ body: { app: pairedApp() } }, FAILED] });
     await p.load();
