@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { m } from '#lib/paraglide/messages.js';
 import { SettingsFrameData, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs, RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
@@ -66,15 +67,16 @@ describe('what is set right now (the phone’s list)', () => {
       language: 'English · Berlin',
       general: 'Undo for 5 s',
     });
+    const de = { locale: 'de' } as const;
     prefs.set({ lang: 'de' });
     expect(subs({ mode: 'light', lang: 'de' })).toEqual({
       profile: 'Alex Example · alex@example.com',
-      security: 'Multi-Faktor an',
-      notifications: 'Glocke an',
-      log: 'Letzte 90 Tage',
-      appearance: 'Hell',
+      security: m.settings_sub_mfa_on({}, de),
+      notifications: m.settings_sub_bell_on({}, de),
+      log: m.settings_sub_log({}, de),
+      appearance: m.appearance_mode_light({}, de),
       language: 'Deutsch · Berlin',
-      general: 'Rückgängig 5 s lang',
+      general: m.settings_sub_undo({ s: 5 }, de),
     });
   });
 

@@ -257,8 +257,9 @@
     text-overflow: ellipsis;
   }
 
-  /* What a page is for, or a warning: read in full, also on a narrow phone */
+  /* What a page is for, or a warning: read in full, also on a narrow phone, to the hook of a "j" that starts a line */
   .sub.wrap {
+    overflow: visible;
     white-space: normal;
     overflow-wrap: break-word;
     text-wrap: pretty;
