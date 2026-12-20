@@ -72,6 +72,7 @@ const TEXTS = {
       ['Version', 'Update to 0.2.0', '0.1.0'],
       ['Newest version', '0.2.0'],
     ],
+    everyone: 'Everyone with an account or an open invitation, by their role under Users.',
     people: [
       ['User', 'Hub and Account', '2 users'],
       ['Administrator', 'Hub, Account, and Admin: Alex Example and Jordan Example', '2 users'],
@@ -104,6 +105,7 @@ const TEXTS = {
       [m.apps_fact_version({}, german), m.up_item_avail({ version: '0.2.0' }, german), '0.1.0'],
       [m.apps_fact_latest({}, german), '0.2.0'],
     ],
+    everyone: m.apps_hub_users_desc({}, german),
     people: [
       [m.users_role_user({}, german), m.apps_hub_user_desc({}, german), m.apps_users_many({ n: 2 }, german)],
       [
@@ -136,6 +138,8 @@ describe.each(['en', 'de'] as const)('Administration › Apps › the hub (%s)',
     expect(rowsOf(view, entries)).toEqual(t.entries);
     expect(card(view, entries)).toHaveTextContent(t.note);
     expect(rowsOf(view, address)).toEqual(t.address);
+    // The open invitation counts, too.
+    expect(card(view, people)).toHaveTextContent(t.everyone);
     expect(rowsOf(view, people)).toEqual(t.people);
     const hrefs = t.links.map((name) => view.getByRole('link', { name }).getAttribute('href'));
     expect(hrefs).toEqual(['/hub/', NOTES_URL, '/hub/admin/updates', '/hub/admin/users']);

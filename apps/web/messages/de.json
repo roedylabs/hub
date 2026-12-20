@@ -86,7 +86,7 @@
   "apps_hub_entries_desc": "Die eigenen Seiten des Hubs, im App-Menü vor allen Apps.",
   "apps_hub_entries_note": "Fest integriert: Der Hub und seine Einträge lassen sich nicht ausschalten, verschieben oder entfernen.",
   "apps_hub_user_desc": "Hub und Account",
-  "apps_hub_users_desc": "Alle mit einem Konto, je nach ihrer Rolle unter Benutzer.",
+  "apps_hub_users_desc": "Alle mit einem Konto oder einer offenen Einladung, je nach ihrer Rolle unter Benutzer.",
   "apps_internal": "Interne Adresse",
   "apps_internal_hint": "Wo der Hub die App in Ihrem Netz erreicht: Schema, Host und Port.",
   "apps_internal_placeholder": "http://roedy-webmail:8080",

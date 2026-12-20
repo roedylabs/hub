@@ -86,7 +86,7 @@
   "apps_hub_entries_desc": "The hub’s own pages, first in the app switcher.",
   "apps_hub_entries_note": "Built in: the hub and its entries can’t be switched off, moved, or removed.",
   "apps_hub_user_desc": "Hub and Account",
-  "apps_hub_users_desc": "Everyone with an account, by their role under Users.",
+  "apps_hub_users_desc": "Everyone with an account or an open invitation, by their role under Users.",
   "apps_internal": "Internal address",
   "apps_internal_hint": "Where the hub reaches the app in your network: scheme, host, and port.",
   "apps_internal_placeholder": "http://roedy-webmail:8080",

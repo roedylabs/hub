@@ -172,7 +172,7 @@ export default ({ mock, button }) => {
       ...at({ 'GET admin/apps': failed }),
       prepare: (page) => page.getByRole('button', { name: 'Try again' }).waitFor(),
     },
-    { id: 'app hub', ...atApp('hub'), prepare: shows('Everyone with an account, by their role under Users.') },
+    { id: 'app hub', ...atApp('hub'), prepare: shows(/^Everyone with an account or an open invitation/) },
     { id: 'app paired', ...atApp('mail'), prepare: shows('6 of 7 with access, including open invitations.') },
     { id: 'app offline', ...atApp('notes'), prepare: shows(/Events can’t be delivered/) },
     { id: 'app switched off', ...atApp('files'), prepare: shows('Hidden for everyone') },

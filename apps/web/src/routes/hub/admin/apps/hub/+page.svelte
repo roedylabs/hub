@@ -3,9 +3,9 @@
   chips for "Built in", the address, how many people use it and the version),
   on the left its entries – Hub, Account and, for administrators, Admin – and
   its address with the version and what the update check found, on the right who
-  has access: everyone with an account, by role. It is built in, so there is
-  nothing to switch, pair or remove, and the role in Users decides who opens
-  Admin.
+  has access: everyone with an account or an open invitation, by role. It is
+  built in, so there is nothing to switch, pair or remove, and the role in Users
+  decides who opens Admin.
 
   "Apps" leads back on the desktop; on the phone the frame's bar does and shows
   the hub's name (`ui.pageName`). Flow in `#lib/hub-page.svelte.ts`, values in
