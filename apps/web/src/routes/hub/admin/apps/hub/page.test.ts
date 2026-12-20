@@ -79,6 +79,7 @@ const TEXTS = {
     ],
     links: ['Open Roedy Hub', 'Release notes of Roedy Hub 0.2.0', 'How to update', 'Manage access'],
     unknown: ['Couldn’t load who has access.', 'Try again'],
+    loading: 'Loading data …',
   },
   de: {
     lead: m.apps_hub_desc({}, german),
@@ -121,6 +122,7 @@ const TEXTS = {
       m.apps_manage_access({}, german),
     ],
     unknown: [m.apps_users_failed({}, german), m.prof_retry({}, german)],
+    loading: m.loading_data({}, german),
   },
 } as const;
 
@@ -155,6 +157,21 @@ describe.each(['en', 'de'] as const)('Administration › Apps › the hub (%s)',
     await fireEvent.click(within(alert).getByRole('button', { name: t.unknown[1] }));
     await vi.waitFor(() => expect(rowsOf(view, people)).toEqual(t.people));
     expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows without who has access when that takes too long, and adds it when it comes', async () => {
+    vi.useFakeTimers();
+    let answer: (reply: { body: unknown }) => void = () => {};
+    const view = open({ 'GET users': [() => new Promise((resolve) => (answer = resolve))] });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    // Nothing has failed, so there is nothing to try again.
+    expect(rowsOf(view, people)).toEqual([[t.loading]]);
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(within(card(view, people)).queryByRole('button')).toBeNull();
+    expect(rowsOf(view, entries)).toEqual(t.entries);
+    answer({ body: { users: USERS } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowsOf(view, people)).toEqual(t.people);
   });
 });
 
@@ -194,18 +211,16 @@ describe('Administration › Apps › the hub', () => {
     expect(view.queryByRole('region')).toBeNull();
   });
 
-  it('shows without who has access when that takes too long, and adds it when it comes', async () => {
+  it('says that who has access could not be loaded once that has failed, however late', async () => {
     vi.useFakeTimers();
-    let answer: (reply: { body: unknown }) => void = () => {};
+    let answer: (reply: { status: number; body: unknown }) => void = () => {};
     const view = open({ 'GET users': [() => new Promise((resolve) => (answer = resolve))] });
     await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
-    const who = card(view, 'Who has access');
-    expect(within(who).getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-disabled', 'true');
-    expect(rowsOf(view, 'Entries')).toEqual(TEXTS.en.entries);
-    answer({ body: { users: USERS } });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(rowsOf(view, 'Who has access')).toEqual(TEXTS.en.people);
     expect(view.queryByRole('alert')).toBeNull();
+    answer(DOWN);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.getByRole('alert')).toHaveTextContent('Couldn’t load who has access.');
+    expect(rowsOf(view, 'Who has access')).toEqual([]);
   });
 
   it('loads again when the connection returns', async () => {

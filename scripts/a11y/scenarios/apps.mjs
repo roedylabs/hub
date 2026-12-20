@@ -2,9 +2,9 @@
 // offline with events waiting, waiting for pairing, switched off), "Add app" filled in and with field errors, the
 // pairing code after adding, the question before switching off, the empty list and the failed load. The page of an app:
 // paired with its entries, roles and who has access, offline with events waiting, switched off, waiting for pairing, a
-// new pairing code, the questions before switching off and removing, without a release so far, who has access and the
-// versions not loaded, not found and the failed load; the hub's own page. Each on the desktop, the narrow desktop (one
-// column beside the rail) and the phone.
+// new pairing code, the questions before switching off and removing, without a release so far, who has access still
+// loading, that and the versions not loaded, not found and the failed load; the hub's own page, also with who has access
+// still loading. Each on the desktop, the narrow desktop (one column beside the rail) and the phone.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button }) => {
@@ -116,6 +116,10 @@ export default ({ mock, button }) => {
   const atApp = (slug, routes) => ({ path: `/hub/admin/apps/${slug}`, views, opts: api(routes) });
   const failed = { status: 500, body: { error: 'internal' } };
   const shows = (text) => (page) => page.getByText(text).first().waitFor();
+  /** Who has access is still on its way when the page waits no longer for it (after five seconds). */
+  const stillLoading = (page) =>
+    page.getByRole('region', { name: 'Who has access' }).getByText('Loading data …').waitFor();
+  const never = () => new Promise(() => {});
   /** "Add app" with both addresses typed in. */
   const fillAdd = async (page, slug, internal) => {
     await loaded(page);
@@ -173,6 +177,7 @@ export default ({ mock, button }) => {
       prepare: (page) => page.getByRole('button', { name: 'Try again' }).waitFor(),
     },
     { id: 'app hub', ...atApp('hub'), prepare: shows(/^Everyone with an account or an open invitation/) },
+    { id: 'app hub loading users', ...atApp('hub', { 'GET users': never }), prepare: stillLoading },
     { id: 'app paired', ...atApp('mail'), prepare: shows('6 of 7 with access, including open invitations.') },
     { id: 'app offline', ...atApp('notes'), prepare: shows(/Events can’t be delivered/) },
     { id: 'app switched off', ...atApp('files'), prepare: shows('Hidden for everyone') },
@@ -214,6 +219,7 @@ export default ({ mock, button }) => {
       ...atApp('mail', { 'GET admin/apps/mail/users': failed, 'GET admin/updates': failed }),
       prepare: shows('Couldn’t load who has access.'),
     },
+    { id: 'app loading users', ...atApp('mail', { 'GET admin/apps/mail/users': never }), prepare: stillLoading },
     { id: 'app not found', ...atApp('nope'), prepare: shows('It may have been removed in the meantime.') },
     {
       id: 'app load failed',

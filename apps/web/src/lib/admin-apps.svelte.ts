@@ -550,7 +550,8 @@ export class AppPage {
   /**
    * Loads everything: the app and the versions, then who has access – asked for after the app, as it depends on the
    * app's state and, for open invitations, on its default. An app that was not paired so far (the first load, too)
-   * shows together with both, so nothing jumps in later; one that was shows at once, and they follow.
+   * shows together with both, so nothing jumps in later; one that was shows at once, and they follow. If only the app
+   * fails to load again, it stays as it was, but who has access is asked for all the same.
    */
   async load(): Promise<void> {
     const seq = ++this.#seq;
@@ -579,7 +580,10 @@ export class AppPage {
       if (this.status !== 'ready') {
         this.failure = loadFailText(error);
         this.status = 'failed';
-      } else ui.toasts.error(failText(error, m.apps_app_failed()));
+        return;
+      }
+      ui.toasts.error(failText(error, m.apps_app_failed()));
+      if (this.app?.state === 'paired') void this.people.load();
     } finally {
       this.#loadsOut--;
     }
@@ -593,10 +597,9 @@ export class AppPage {
   /** The first load, and "Try again" on the failed card. */
   async retry(): Promise<void> {
     if (this.#disposed) return;
-    const missing = () => [this, this.people, this.updates].some(({ status }) => status === 'failed');
     await this.#retry.run(
       () => this.load(),
-      () => !this.#disposed && missing(),
+      () => !this.#disposed && this.status === 'failed',
     );
   }
 
@@ -606,7 +609,7 @@ export class AppPage {
    */
   reload(): void {
     if (this.#disposed) return;
-    if (this.#retry.running) this.#retry.again();
+    if (this.#retry.running) for (const load of [this.#retry, this.people, this.updates]) load.again();
     else if (this.status === 'failed') void this.retry();
     else this.#reload();
   }

@@ -694,8 +694,8 @@ describe('Administration › Apps › an app', () => {
 
   it('does not drop the first load when the connection returns meanwhile: it repeats what failed', async () => {
     const users = later();
-    const { p, loads, calls } = start({
-      'GET admin/apps/mail': [{ body: { app: pairedApp() } }, { body: { app: pairedApp() } }],
+    const { p, loads, asked, calls } = start({
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
       'GET admin/apps/mail/users': [users.reply, { body: APP_USERS }],
     });
     await tick();
@@ -703,12 +703,32 @@ describe('Administration › Apps › an app', () => {
     p.reload();
     expect([loads(), p.status]).toEqual([1, 'loading']);
     users.answer(FAILED);
-    await vi.waitFor(() => expect(p.people.value).toHaveLength(5));
-    expect([p.status, loads()]).toEqual(['ready', 2]);
+    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    expect(p.people.value).toHaveLength(5);
+    expect([loads(), asked()]).toEqual([1, 2]);
     // Everything there: nothing is sent again.
     const sent = calls.length;
     await tick();
     expect(calls).toHaveLength(sent);
+  });
+
+  it('repeats what fails beside the app only after the page has shown, too', async () => {
+    vi.useFakeTimers();
+    const [users, updates] = [later(), later()];
+    const { p, loads, asked } = start({
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
+      'GET admin/apps/mail/users': [users.reply, { body: APP_USERS }],
+      'GET admin/updates': [updates.reply, { body: updatesView({ items: [HUB, MAIL_BEHIND] }) }],
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    p.reload();
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    expect([p.status, p.people.status, p.updates.status]).toEqual(['ready', 'loading', 'loading']);
+    users.answer(FAILED);
+    updates.answer(FAILED);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.people.status, p.updates.status]).toEqual(['ready', 'ready']);
+    expect([loads(), asked()]).toEqual([1, 2]);
   });
 
   it('keeps showing the app when a later load fails, and says so', async () => {
@@ -716,6 +736,23 @@ describe('Administration › Apps › an app', () => {
     await p.load();
     expect(p.status).toBe('ready');
     expect(ui.toast).toMatchObject({ error: true });
+  });
+
+  it('asks who has access even if the app fails to load again: the list is the newest or unknown', async () => {
+    const { p, asked } = await app({
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }, FAILED, FAILED],
+      'GET admin/apps/mail/users': [{ body: APP_USERS }, { body: { ...APP_USERS, invites: [] } }, FAILED],
+    });
+    expect(p.people.value).toHaveLength(5);
+    await p.load();
+    await vi.waitFor(() => expect(p.people.value).toHaveLength(3));
+    await p.load();
+    await vi.waitFor(() => expect(p.people.status).toBe('failed'));
+    expect([p.status, p.people.value, asked()]).toEqual(['ready', null, 3]);
+    // No one has access to an app that waits for pairing.
+    const pending = await app({ 'GET admin/apps/wiki': [{ body: { app: pendingApp() } }, FAILED] }, 'wiki');
+    await pending.p.load();
+    expect([pending.p.status, pending.asked()]).toEqual(['ready', 0]);
   });
 
   it('makes a new pairing code and shows it once', async () => {

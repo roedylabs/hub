@@ -4,12 +4,13 @@
  * is nothing to switch, pair or remove, and no `admin/apps/hub` to ask.
  *
  * The page shows once both have answered, so nothing jumps in later. One that fails or takes too long only leaves its
- * own part out: "Who has access" says so and tries again, the version is the one the session knows.
+ * own part out: "Who has access" says which of the two it is, and a failed one can be tried again; the version is the
+ * one the session knows.
  */
 import { api, Loading } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';
 import type { UpdatesView } from '#lib/admin-updates.svelte.ts';
-import { Aside, Retry } from '#lib/load.svelte.ts';
+import { Aside } from '#lib/load.svelte.ts';
 import type { ListedUser } from '#lib/users.svelte.ts';
 
 /** An account or an open invitation, as far as the hub's page counts and names it. */
@@ -29,17 +30,10 @@ export class HubPage {
     ),
   );
   readonly updates = new Aside(() => api<UpdatesView>('GET', 'admin/updates'));
-  readonly #first = new Retry();
   #disposed = false;
 
   async start(): Promise<void> {
-    const missing = () => [this.people, this.updates].some(({ status }) => status === 'failed');
-    await this.loading.run(
-      this.#first.run(
-        () => this.#load(),
-        () => !this.#disposed && missing(),
-      ),
-    );
+    await this.loading.run(this.#load());
     if (!this.#disposed) this.status = 'ready';
   }
 
@@ -49,8 +43,8 @@ export class HubPage {
 
   /** The connection is back (`network.onReturn`): both load again; a first load on its way is not dropped for that. */
   reload(): void {
-    if (this.#first.running) this.#first.again();
-    else void this.#load();
+    if (this.status === 'ready') void this.#load();
+    else for (const aside of [this.people, this.updates]) aside.again();
   }
 
   dispose(): void {

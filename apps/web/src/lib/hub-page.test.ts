@@ -71,7 +71,7 @@ describe('the state of the hub’s page', () => {
     let answer: (reply: { status?: number; body: unknown }) => void = () => {};
     const { calls } = mockApi({
       'GET users': [() => new Promise((resolve) => (answer = resolve)), USERS],
-      'GET admin/updates': Array.from({ length: 2 }, () => ({ body: updatesView() })),
+      'GET admin/updates': [{ body: updatesView() }],
     });
     const p = new HubPage();
     const started = p.start();
@@ -80,7 +80,43 @@ describe('the state of the hub’s page', () => {
     expect(calls).toHaveLength(2);
     answer(DOWN);
     await started;
-    expect([p.status, p.people.status, calls.length]).toEqual(['ready', 'ready', 4]);
+    expect([p.status, p.people.status, calls.length]).toEqual(['ready', 'ready', 3]);
+  });
+
+  it('repeats both, too, when they fail only after the page has shown', async () => {
+    vi.useFakeTimers();
+    const answers: ((reply: { status: number; body: unknown }) => void)[] = [];
+    const slow = () => new Promise<{ status: number; body: unknown }>((resolve) => answers.push(resolve));
+    const { calls } = mockApi({
+      'GET users': [slow, USERS],
+      'GET admin/updates': [slow, { body: updatesView() }],
+    });
+    const p = new HubPage();
+    void p.start();
+    await vi.advanceTimersByTimeAsync(1);
+    p.reload();
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    expect([p.status, p.people.status, p.updates.status]).toEqual(['ready', 'loading', 'loading']);
+    for (const answer of answers) answer(DOWN);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.people.status, p.updates.status, calls.length]).toEqual(['ready', 'ready', 4]);
+  });
+
+  it('asks at once for what had failed before the connection returned', async () => {
+    let answer: (reply: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'GET users': [DOWN, USERS],
+      'GET admin/updates': [() => new Promise((resolve) => (answer = resolve))],
+    });
+    const p = new HubPage();
+    const started = p.start();
+    await vi.waitFor(() => expect(p.people.status).toBe('failed'));
+    p.reload();
+    await vi.waitFor(() => expect(p.people.status).toBe('ready'));
+    expect(p.status).toBe('loading');
+    answer({ body: updatesView() });
+    await started;
+    expect([p.status, calls.length]).toEqual(['ready', 3]);
   });
 
   it('checks the account again when the users are refused', async () => {

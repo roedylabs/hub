@@ -14,8 +14,10 @@
   desktop; on the phone the frame's bar does and shows the app's name
   (`ui.pageName`). A slow first load shows a skeleton, a failed one its card
   with "Try again", busy until the answer; an address without an app says so,
-  with the way back. Flow in `#lib/admin-apps.svelte.ts` (`AppPage`), values in
-  `#lib/app-page.ts`. The hub itself has a page of its own (`../hub`).
+  with the way back. Who has access may still be loading when the rest shows,
+  or have failed on its own: its card says which. Flow in
+  `#lib/admin-apps.svelte.ts` (`AppPage`), values in `#lib/app-page.ts`. The
+  hub itself has a page of its own (`../hub`).
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -38,6 +40,7 @@
   } from '@roedy/ui';
   import { AppPage } from '#lib/admin-apps.svelte.ts';
   import { appValues } from '#lib/app-page.ts';
+  import LoadingRow from '#lib/components/LoadingRow.svelte';
   import PairingCode from '#lib/components/PairingCode.svelte';
   import VersionRows from '#lib/components/VersionRows.svelte';
   import { m } from '#lib/paraglide/messages.js';
@@ -437,18 +440,21 @@
       desc={who?.count}
       tile={{ icon: 'ti-users', ...PLAIN }}
       head={manage}
-      banner={who
-        ? null
-        : {
+      banner={p?.people.status === 'failed'
+        ? {
             tone: 'err',
             icon: 'ti-cloud-off',
             title: m.apps_users_failed(),
             text: m.error_act(),
             actions: peopleRetry,
             spaced: 'none',
-          }}
+          }
+        : null}
       {isMobile}
     >
+      {#if p?.people.status === 'loading'}
+        <LoadingRow id="aw-load" icon="ti-user" {isMobile} />
+      {/if}
       {#each who?.rows ?? [] as u, i (u.id)}
         <SettingsRow
           id="aw-{u.id}"

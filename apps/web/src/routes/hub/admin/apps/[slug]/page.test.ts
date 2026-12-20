@@ -153,6 +153,7 @@ const TEXTS = {
     gone: ['App not found', 'It may have been removed in the meantime.', 'Back to apps'],
     failed: ['Couldn’t load the app', 'Try again'],
     unknown: ['Couldn’t load who has access.', 'Try again'],
+    loading: 'Loading data …',
   },
   de: {
     cards: [
@@ -257,6 +258,7 @@ const TEXTS = {
     gone: [m.apps_gone_title({}, german), m.apps_gone_text({}, german), m.apps_gone_back({}, german)],
     failed: [m.apps_app_failed({}, german), m.prof_retry({}, german)],
     unknown: [m.apps_users_failed({}, german), m.prof_retry({}, german)],
+    loading: m.loading_data({}, german),
   },
 } as const;
 
@@ -382,6 +384,25 @@ describe.each(['en', 'de'] as const)('Administration › Apps › an app in ever
     await fireEvent.click(within(alert).getByRole('button', { name: again }));
     await vi.waitFor(() => expect(rowsOf(view, people)).toEqual(t.people));
     expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows without who has access when that takes too long, and adds it when it comes', async () => {
+    vi.useFakeTimers({ now: NOW });
+    const users = later();
+    const view = open('mail', {
+      'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
+      'GET admin/apps/mail/users': [users.reply],
+    });
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    expect(titles(view)).toEqual(t.cards);
+    // Nothing has failed, so there is nothing to try again.
+    expect(rowsOf(view, people)).toEqual([[t.loading]]);
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(within(card(view, people)).queryByRole('button')).toBeNull();
+    users.answer({ body: APP_USERS });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowsOf(view, people)).toEqual(t.people);
+    expect(card(view, people)).toHaveTextContent(t.count);
   });
 });
 
@@ -560,7 +581,7 @@ describe('Administration › Apps › an app', () => {
     expect(await view.findByText('Loading data …')).toBeInTheDocument();
   });
 
-  it('shows without who has access when that takes too long, and adds it when it comes', async () => {
+  it('says that who has access could not be loaded once that has failed, however late', async () => {
     vi.useFakeTimers({ now: NOW });
     const users = later();
     const view = open('mail', {
@@ -568,12 +589,11 @@ describe('Administration › Apps › an app', () => {
       'GET admin/apps/mail/users': [users.reply],
     });
     await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
-    const who = card(view, 'Who has access');
-    expect(within(who).getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-disabled', 'true');
-    users.answer({ body: APP_USERS });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(who).toHaveTextContent('4 of 5 with access');
     expect(view.queryByRole('alert')).toBeNull();
+    users.answer(DOWN);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.getByRole('alert')).toHaveTextContent('Couldn’t load who has access.');
+    expect(rowsOf(view, 'Who has access')).toEqual([]);
   });
 
   it('loads again when the connection returns', async () => {

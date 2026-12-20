@@ -1,18 +1,17 @@
 /**
  * Two parts of how a page loads: the load it has nothing to show without – the first one, and "Try again" on the card
  * of one that failed (`Retry`) –, and what it shows beside its main contents, loaded on its own (`Aside`).
+ *
+ * If the connection returns while such a load is on its way (`again`), it is not dropped for a new one: it is sent once
+ * more only if it fails.
  */
 
-/**
- * The first load and "Try again": the card of a failed one stays, its button busy (`running`), until the answer. If
- * the connection returns meanwhile (`again`), the load is not dropped for a new one: it is sent once more only if it
- * fails.
- */
+/** The first load and "Try again": the card of a failed one stays, its button busy (`running`), until the answer. */
 export class Retry {
   running = $state(false);
   #again = false;
 
-  /** Runs `load`; a second click while it runs does nothing. `failed`: whether something is still missing. */
+  /** Runs `load`; a second click while it runs does nothing. `failed`: whether it brought nothing to show. */
   async run(load: () => Promise<void>, failed: () => boolean): Promise<void> {
     if (this.running) return;
     this.running = true;
@@ -27,6 +26,7 @@ export class Retry {
     }
   }
 
+  /** The connection is back while it runs. */
   again(): void {
     this.#again = true;
   }
@@ -41,12 +41,15 @@ export const ASIDE_WAIT_MS = 5_000;
  */
 export class Aside<T> {
   value = $state.raw<T | null>(null);
+  /** How the newest load that has settled ended; `loading` while none has. */
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   /** A load is on its way. */
   busy = $state(false);
 
   readonly #request: () => Promise<T>;
   #seq = 0;
+  /** The connection returned while the newest load was on its way. */
+  #again = false;
   #disposed = false;
 
   constructor(request: () => Promise<T>) {
@@ -67,10 +70,23 @@ export class Aside<T> {
     clearTimeout(limit);
   }
 
+  /**
+   * The connection is back while the page still loads for the first time: a request on its way is sent once more if it
+   * fails, also when that is long after the page has shown; one that has failed already is sent at once.
+   */
+  again(): void {
+    if (this.busy) this.#again = true;
+    else if (this.status === 'failed' && !this.#disposed) {
+      this.status = 'loading';
+      void this.load();
+    }
+  }
+
   async #load(): Promise<void> {
     if (this.#disposed) return;
     const seq = ++this.#seq;
     const current = () => seq === this.#seq && !this.#disposed;
+    this.#again = false;
     this.busy = true;
     try {
       const value = await this.#request();
@@ -79,6 +95,10 @@ export class Aside<T> {
       this.status = 'ready';
     } catch {
       if (!current()) return;
+      if (this.#again) {
+        await this.#load();
+        return;
+      }
       this.value = null;
       this.status = 'failed';
     } finally {

@@ -124,6 +124,65 @@ describe('what loads beside the main contents', () => {
     expect([aside.value, vi.getTimerCount()]).toEqual(['in time', 0]);
   });
 
+  it('is sent once more if it fails after the connection returned; who waits for it waits for that, too', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const waited = vi.fn();
+    const first = aside.load().then(waited);
+    aside.again();
+    expect(request).toHaveBeenCalledTimes(1);
+    at(0).reject(new Error('down'));
+    await tick();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect([aside.status, aside.busy, waited.mock.calls.length]).toEqual(['loading', true, 0]);
+    at(1).resolve('there');
+    await first;
+    expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'there', false]);
+  });
+
+  it('is sent once more only once, also when it fails long after anyone waited for it', async () => {
+    vi.useFakeTimers();
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    void aside.load();
+    aside.again();
+    await vi.advanceTimersByTimeAsync(2 * ASIDE_WAIT_MS);
+    at(0).reject(new Error('down'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(2);
+    at(1).reject(new Error('still down'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect([aside.status, aside.value, aside.busy]).toEqual(['failed', null, false]);
+  });
+
+  it('does not repeat a request sent after the connection returned', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    void aside.load();
+    aside.again();
+    const newer = aside.load();
+    at(1).reject(new Error('down'));
+    await newer;
+    expect(aside.status).toBe('failed');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('is sent at once when it had failed before the connection returned, and not when it is there', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const first = aside.load();
+    at(0).reject(new Error('down'));
+    await first;
+    aside.again();
+    expect([aside.status, aside.busy]).toEqual(['loading', true]);
+    at(1).resolve('there');
+    await tick();
+    aside.again();
+    expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'there', false]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it('writes nothing once its page is gone', async () => {
     const { request, at } = calls<string>();
     const aside = new Aside(request);
@@ -134,5 +193,20 @@ describe('what loads beside the main contents', () => {
     expect([aside.status, aside.value]).toEqual(['loading', null]);
     await aside.load();
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing again once its page is gone', async () => {
+    const { request, at } = calls<string>();
+    const asides = [new Aside(request), new Aside(request)];
+    const loads = asides.map((aside) => aside.load());
+    at(0).reject(new Error('down'));
+    await loads[0];
+    asides[1]!.again();
+    for (const aside of asides) aside.dispose();
+    asides[0]!.again();
+    at(1).reject(new Error('down'));
+    await loads[1];
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(asides.map(({ status }) => status)).toEqual(['failed', 'loading']);
   });
 });

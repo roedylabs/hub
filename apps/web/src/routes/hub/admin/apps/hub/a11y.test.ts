@@ -1,11 +1,12 @@
 /**
  * axe-core over the hub's page in Administration › Apps in every state (with
- * a newer version, up to date, the users not loaded, skeleton), desktop and
- * phone, light and dark. The colour contrast is left to the browser audit
- * (`scripts/a11y/scenarios/apps.mjs`).
+ * a newer version, up to date, the users not loaded or still loading,
+ * skeleton), desktop and phone, light and dark. The colour contrast is left to
+ * the browser audit (`scripts/a11y/scenarios/apps.mjs`).
  */
-import type { RenderResult } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { within, type RenderResult } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
@@ -18,6 +19,7 @@ const USERS = [
 ];
 
 afterEach(() => {
+  vi.useRealTimers();
   resetSignedIn();
   delete document.documentElement.dataset.mode;
 });
@@ -26,6 +28,8 @@ type View = RenderResult<never>;
 interface Case {
   /** Answers of this case's own; made anew for each run, which uses them up. */
   routes?: () => ApiRoutes;
+  /** Shows only once the page waits no longer for what loads beside its main contents. */
+  late?: boolean;
   then: (v: View) => Promise<unknown>;
 }
 
@@ -38,6 +42,11 @@ const CASES: Record<string, Case> = {
   'users not loaded': {
     routes: () => ({ 'GET users': [{ status: 500, body: { error: 'internal' } }] }),
     then: (v) => v.findByRole('alert'),
+  },
+  'users still loading': {
+    routes: () => ({ 'GET users': [() => new Promise(() => {})] }),
+    late: true,
+    then: (v) => within(v.getByRole('region', { name: 'Who has access' })).findByText('Loading data …'),
   },
   skeleton: {
     routes: () => ({ 'GET users': [() => new Promise(() => {})] }),
@@ -52,7 +61,8 @@ describe('Administration › Apps › the hub accessibility (axe)', () => {
         document.documentElement.dataset.mode = mode;
         prefs.set({ mode });
         setPhone(phone);
-        const { routes, then } = CASES[name] as Case;
+        const { routes, late, then } = CASES[name] as Case;
+        if (late) vi.useFakeTimers();
         const view = renderSignedIn(Page, {
           path: '/hub/admin/apps/hub',
           api: {
@@ -61,6 +71,8 @@ describe('Administration › Apps › the hub accessibility (axe)', () => {
             ...routes?.(),
           },
         }) as unknown as View;
+        if (late) await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+        vi.useRealTimers();
         await then(view);
         expect(await violations(view)).toEqual([]);
       });

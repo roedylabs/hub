@@ -2,12 +2,13 @@
  * axe-core over the page of an app in every state (paired with entries and a
  * newer version, offline with waiting events, switched off, waiting for
  * pairing, the new pairing code, the questions before switching off and
- * removing, who has access not loaded, skeleton, not found, failed load),
- * desktop and phone, light and dark. The colour contrast is left to the
- * browser audit (`scripts/a11y/scenarios/apps.mjs`).
+ * removing, who has access not loaded or still loading, skeleton, not found,
+ * failed load), desktop and phone, light and dark. The colour contrast is left
+ * to the browser audit (`scripts/a11y/scenarios/apps.mjs`).
  */
-import { cleanup, fireEvent, type RenderResult } from '@testing-library/svelte';
+import { cleanup, fireEvent, within, type RenderResult } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
 import { violations } from '@roedy/ui/testing';
@@ -34,6 +35,7 @@ const NEWEST = updateOf('mail', { version: '1.2.0', latest: '1.2.0' });
 afterEach(() => {
   // Before the reset: without its address the page would ask for another app.
   cleanup();
+  vi.useRealTimers();
   resetSignedIn();
   delete document.documentElement.dataset.mode;
 });
@@ -43,6 +45,8 @@ interface Case {
   app: AdminApp;
   /** Answers of this case's own; made anew for each run, which uses them up. */
   routes?: () => ApiRoutes;
+  /** Shows only once the page waits no longer for what loads beside the app. */
+  late?: boolean;
   then: (v: View) => Promise<unknown>;
 }
 
@@ -82,6 +86,12 @@ const CASES: Record<string, Case> = {
     routes: () => ({ 'GET admin/apps/mail/users': [failed] }),
     then: (v) => v.findByText('Couldn’t load who has access.'),
   },
+  'who has access still loading': {
+    app: pairedApp(),
+    routes: () => ({ 'GET admin/apps/mail/users': [() => new Promise(() => {})] }),
+    late: true,
+    then: (v) => within(v.getByRole('region', { name: 'Who has access' })).findByText('Loading data …'),
+  },
   'check failed': {
     app: pairedApp(),
     routes: () => ({
@@ -113,8 +123,9 @@ describe('Administration › Apps › an app accessibility (axe)', () => {
         document.documentElement.dataset.mode = mode;
         prefs.set({ mode });
         setPhone(phone);
-        const { app, routes, then } = CASES[name] as Case;
+        const { app, routes, late, then } = CASES[name] as Case;
         page.params = { slug: app.slug };
+        if (late) vi.useFakeTimers();
         const view = renderSignedIn(DialogHost, {
           path: `/hub/admin/apps/${app.slug}`,
           api: {
@@ -124,6 +135,8 @@ describe('Administration › Apps › an app accessibility (axe)', () => {
             ...routes?.(),
           },
         }) as unknown as View;
+        if (late) await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+        vi.useRealTimers();
         await then(view);
         expect(await violations(view)).toEqual([]);
       });

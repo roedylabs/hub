@@ -8,8 +8,10 @@
   decides who opens Admin.
 
   "Apps" leads back on the desktop; on the phone the frame's bar does and shows
-  the hub's name (`ui.pageName`). Flow in `#lib/hub-page.svelte.ts`, values in
-  `#lib/app-page.ts`. The paired apps have their pages in `../[slug]`.
+  the hub's name (`ui.pageName`). Who has access may still be loading when the
+  rest shows, or have failed: its card says which. Flow in
+  `#lib/hub-page.svelte.ts`, values in `#lib/app-page.ts`. The paired apps have
+  their pages in `../[slug]`.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -26,6 +28,7 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { hubValues } from '#lib/app-page.ts';
+  import LoadingRow from '#lib/components/LoadingRow.svelte';
   import VersionRows from '#lib/components/VersionRows.svelte';
   import { HubPage } from '#lib/hub-page.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -165,16 +168,16 @@
       desc={m.apps_hub_users_desc()}
       tile={{ icon: 'ti-user-check', bg: 'var(--acc)', fg: 'var(--accink)' }}
       head={manage}
-      banner={v.people
-        ? null
-        : {
+      banner={p.people.status === 'failed'
+        ? {
             tone: 'err',
             icon: 'ti-cloud-off',
             title: m.apps_users_failed(),
             text: m.error_act(),
             actions: peopleRetry,
             spaced: 'none',
-          }}
+          }
+        : null}
       {isMobile}
     >
       {#if v.people}
@@ -202,6 +205,8 @@
           }}
           {isMobile}
         />
+      {:else if p.people.status === 'loading'}
+        <LoadingRow id="ah-load" icon="ti-user" {isMobile} />
       {/if}
     </SettingsCard>
   {/if}
