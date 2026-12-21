@@ -90,7 +90,11 @@ describe('Administration › Updates', () => {
       ['Read the release notes', 'Raise ROEDY_IMAGE_TAG in .env if needed.'],
       ['Pull the new images', 'docker compose pull'],
       ['Recreate the containers', 'docker compose up -d'],
-      ['Then the apps', 'Mail and Notes: the same two commands, for each app in the folder with its compose file.'],
+      [
+        'Then the apps',
+        'Mail and Notes: for each app back up its data, read its release notes and raise the image’s version if needed, ' +
+          'then the same two commands in the folder with its compose file.',
+      ],
     ]);
     expect([...how()!.querySelectorAll('.tile')].map(text)).toEqual(['1', '2', '3', '4', '5']);
     expect(view.getByRole('link', { name: 'To Maintenance' })).toHaveAttribute('href', '/hub/admin/maintenance');

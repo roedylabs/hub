@@ -140,10 +140,13 @@ describe('admin updates', () => {
 
     expect(howTo([HUB_BEHIND, MAIL_BEHIND])).toEqual({
       ...hub,
-      then: 'Mail: the same two commands in the folder with the app’s compose file.',
+      then:
+        'Mail: back up its data, read its release notes and raise the image’s version if needed, ' +
+        'then the same two commands in the folder with the app’s compose file.',
     });
     expect(howTo([HUB_BEHIND, MAIL_BEHIND, NOTES_BEHIND]).then).toBe(
-      'Mail and Notes: the same two commands, for each app in the folder with its compose file.',
+      'Mail and Notes: for each app back up its data, read its release notes and raise the image’s version if needed, ' +
+        'then the same two commands in the folder with its compose file.',
     );
 
     // The hub's backup, tag and migrations have nothing to do with an app's update.

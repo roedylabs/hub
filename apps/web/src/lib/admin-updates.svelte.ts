@@ -203,7 +203,8 @@ export interface HowTo {
 
 /**
  * How to update `items` (`withUpdate`; docs/ops.md › Updates): every app has a compose file of its own. With the hub
- * among them the steps are the hub's, and one more names the apps; otherwise they are the apps'.
+ * among them the steps are the hub's, and one more names the apps with what to do for them; otherwise they are the
+ * apps'.
  */
 export function howTo(items: readonly UpdateItem[]): HowTo {
   const apps = items.filter((i) => i.kind === 'app');
