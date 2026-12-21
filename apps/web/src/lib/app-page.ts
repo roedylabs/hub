@@ -177,10 +177,11 @@ function versionOf(
   const known = { name, version, chip: null, desc: '', releases, newer: null };
   if (view && !view.enabled) return { ...known, desc: m.up_err_off() };
   if (!item) return known;
+  // The app may have been switched since the versions were loaded: its own state counts.
   const state =
     !enabled && item.source
       ? { kind: 'off' as const, label: m.up_item_off(), desc: m.up_item_off_desc() }
-      : itemState(item);
+      : itemState({ ...item, enabled });
   const newer = state.kind === 'avail' && item.latest ? { version: item.latest, notes: item.notes_url } : null;
   return {
     name,

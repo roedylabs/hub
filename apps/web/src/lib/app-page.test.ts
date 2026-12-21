@@ -218,6 +218,10 @@ describe('the version of an app', () => {
     expect((await values(known, APP_USERS, null)).version).toMatchObject({ chip: null, newer: null });
   });
 
+  it('no longer calls an app switched off that was so only when the versions were loaded', async () => {
+    expect(await version({ enabled: false })).toMatchObject({ chip: { label: 'Up to date', tone: 'ok' }, desc: '' });
+  });
+
   it('has no chip while the check for updates is off', async () => {
     expect(await version({ latest: '1.3.0', available: true }, pairedApp(), { enabled: false })).toMatchObject({
       chip: null,
