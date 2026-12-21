@@ -15,11 +15,28 @@ afterEach(() => {
   session.user = null;
 });
 
-async function opened(routes: Parameters<typeof mockApi>[0]) {
+type Routes = Parameters<typeof mockApi>[0];
+
+/** The flow with the hooks the page sets, the link opened. */
+async function opened(routes: Routes) {
   const api = mockApi(routes);
   const flow = new EmailConfirmFlow();
+  const hooks = { offline: vi.fn(), result: vi.fn(), refused: vi.fn() };
+  flow.onoffline = hooks.offline;
+  flow.onresult = hooks.result;
+  flow.onrefused = hooks.refused;
   await flow.open(TOKEN);
-  return { flow, ...api };
+  return { flow, hooks, ...api };
+}
+
+/** A request that gets no answer. */
+const lost = () => Promise.reject(new TypeError('Failed to fetch'));
+
+/** An answer that waits for `give`. */
+function held() {
+  let give: (answer: { status?: number; body: unknown }) => void = () => {};
+  const answer = new Promise<{ status?: number; body: unknown }>((resolve) => (give = resolve));
+  return { route: () => answer, give };
 }
 
 describe('checking the link', () => {
@@ -52,46 +69,44 @@ describe('checking the link', () => {
   });
 
   it('stays in `checking` until the server answers', async () => {
-    let answer: (a: { body: unknown }) => void = () => {};
-    mockApi({ 'POST auth/email/check': [() => new Promise((resolve) => (answer = resolve))] });
+    const check = held();
+    mockApi({ 'POST auth/email/check': [check.route] });
     const flow = new EmailConfirmFlow();
     const open = flow.open(TOKEN);
     expect(flow.phase).toBe('checking');
-    answer({ body: { state: 'invalid', own_session: false } });
+    check.give({ body: { state: 'invalid', own_session: false } });
     await open;
     expect(flow.phase).toBe('invalid');
   });
 
   it('a newer link wins over a late answer to the older one', async () => {
-    let answer: (a: { body: unknown }) => void = () => {};
+    const check = held();
     mockApi({
       'POST auth/email/check': [
-        () => new Promise((resolve) => (answer = resolve)),
+        check.route,
         { body: { state: 'taken', email: 'other@example.com', own_session: false } },
       ],
     });
     const flow = new EmailConfirmFlow();
     const older = flow.open('old');
     await flow.open(TOKEN);
-    answer({ body: VALID });
+    check.give({ body: VALID });
     await older;
     expect([flow.phase, flow.email]).toEqual(['taken', 'other@example.com']);
   });
 
   it('offers "Try again" after a failed check; failing again calls `onrefused`', async () => {
-    const { flow, calls } = await opened({
+    const { flow, hooks, calls } = await opened({
       'POST auth/email/check': [{ status: 500, body: {} }, { status: 500, body: {} }, { body: VALID }],
     });
-    const refused = vi.fn();
-    flow.onrefused = refused;
-    expect(flow.phase).toBe('check-failed');
+    expect([flow.phase, hooks.refused.mock.calls.length]).toEqual(['check-failed', 0]);
     flow.retry();
     expect(flow.busy).toBe(true);
     await vi.waitFor(() => expect(flow.busy).toBe(false));
-    expect([flow.phase, refused.mock.calls.length]).toEqual(['check-failed', 1]);
+    expect([flow.phase, hooks.refused.mock.calls.length]).toEqual(['check-failed', 1]);
     flow.retry();
     await vi.waitFor(() => expect(flow.phase).toBe('ask'));
-    expect(refused).toHaveBeenCalledOnce();
+    expect(hooks.refused).toHaveBeenCalledOnce();
     expect(calls).toHaveLength(3);
   });
 
@@ -109,6 +124,18 @@ describe('checking the link', () => {
     expect(calls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2500);
     expect(flow.phase).toBe('invalid');
+    expect(calls).toHaveLength(2);
+    flow.dispose();
+  });
+
+  it('a new link lifts the lock of the one before', async () => {
+    vi.useFakeTimers();
+    const { flow, calls } = await opened({
+      'POST auth/email/check': [{ status: 429, body: { error: 'rate_limited', retry_after: 2 } }, { body: VALID }],
+    });
+    await flow.open('next');
+    expect([flow.phase, flow.lock.active('check')]).toEqual(['ask', false]);
+    await vi.advanceTimersByTimeAsync(2500);
     expect(calls).toHaveLength(2);
     flow.dispose();
   });
@@ -145,18 +172,30 @@ describe('confirming', () => {
   });
 
   it('reports a failed confirmation under the button and clears it on the next attempt', async () => {
-    let answer: (a: { body: unknown }) => void = () => {};
+    const second = held();
     const { flow } = await opened({
       'POST auth/email/check': [{ body: VALID }],
-      'POST auth/email/confirm': [{ status: 500, body: {} }, () => new Promise((resolve) => (answer = resolve))],
+      'POST auth/email/confirm': [{ status: 500, body: {} }, second.route],
     });
     await flow.confirm();
     expect([flow.phase, flow.failed, flow.busy]).toEqual(['ask', true, false]);
     const again = flow.confirm();
     expect(flow.failed).toBe(false);
-    answer({ body: { ...VALID, state: 'taken', own_session: false } });
+    second.give({ body: { ...VALID, state: 'taken', own_session: false } });
     await again;
     expect([flow.phase, flow.current]).toEqual(['taken', '']);
+  });
+
+  it('refreshes the own session too when an earlier confirmation went through', async () => {
+    session.user = ME;
+    const { flow } = await opened({
+      'POST auth/email/check': [{ body: VALID }],
+      'POST auth/email/confirm': [{ body: { ...VALID, state: 'already_confirmed' } }],
+      'GET session': [{ body: sessionOf({ ...ME, email: 'new@example.com' }) }],
+    });
+    await flow.confirm();
+    expect(flow.phase).toBe('already');
+    await vi.waitFor(() => expect(session.user?.email).toBe('new@example.com'));
   });
 
   it('confirms only in `ask` and only once at a time', async () => {
@@ -169,5 +208,114 @@ describe('confirming', () => {
     await first;
     await flow.confirm();
     expect(calls.filter((c) => c.path === 'auth/email/confirm')).toHaveLength(1);
+  });
+});
+
+describe('without an answer', () => {
+  it('keeps the phase of a lost check for "No connection" and checks again once the server answers', async () => {
+    const { flow, hooks, calls } = await opened({ 'POST auth/email/check': [lost, { body: VALID }] });
+    expect([flow.phase, flow.busy, hooks.offline.mock.calls.length]).toEqual(['checking', false, 1]);
+    flow.online();
+    await vi.waitFor(() => expect(flow.phase).toBe('ask'));
+    // Only the lost one runs again.
+    flow.online();
+    expect(calls).toHaveLength(2);
+  });
+
+  it('keeps "Try again" of a lost second check, which is no refusal', async () => {
+    const { flow, hooks } = await opened({
+      'POST auth/email/check': [{ status: 500, body: {} }, lost, { body: VALID }],
+    });
+    flow.retry();
+    await vi.waitFor(() => expect(hooks.offline).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(flow.busy).toBe(false));
+    expect([flow.phase, hooks.refused.mock.calls.length]).toEqual(['check-failed', 0]);
+    flow.online();
+    await vi.waitFor(() => expect(flow.phase).toBe('ask'));
+  });
+
+  it('a lost confirmation waits for the button', async () => {
+    const { flow, hooks, calls } = await opened({
+      'POST auth/email/check': [{ body: VALID }],
+      'POST auth/email/confirm': [lost, { body: { ...VALID, state: 'already_confirmed', own_session: false } }],
+    });
+    await flow.confirm();
+    expect([flow.phase, flow.failed, flow.busy, hooks.offline.mock.calls.length]).toEqual(['ask', false, false, 1]);
+    flow.online();
+    expect(calls).toHaveLength(2);
+    await flow.confirm();
+    expect(flow.phase).toBe('already');
+  });
+
+  it('says that it failed where no page shows "No connection"', async () => {
+    mockApi({ 'POST auth/email/check': [lost, { body: VALID }], 'POST auth/email/confirm': [lost] });
+    const flow = new EmailConfirmFlow();
+    await flow.open(TOKEN);
+    expect(flow.phase).toBe('check-failed');
+    flow.retry();
+    await vi.waitFor(() => expect(flow.phase).toBe('ask'));
+    await flow.confirm();
+    expect([flow.phase, flow.failed]).toEqual(['ask', true]);
+  });
+});
+
+describe('what the page hears', () => {
+  it('names each result, and whether it was asked for with the button', async () => {
+    vi.useFakeTimers();
+    const { flow, hooks } = await opened({
+      'POST auth/email/check': [
+        { status: 429, body: { error: 'rate_limited', retry_after: 1 } },
+        { status: 500, body: {} },
+        { body: VALID },
+      ],
+      'POST auth/email/confirm': [
+        { status: 500, body: {} },
+        { body: { ...VALID, state: 'confirmed', own_session: false } },
+      ],
+    });
+    // Neither the lock nor a failed check is a result.
+    await vi.advanceTimersByTimeAsync(1500);
+    expect([flow.phase, hooks.result.mock.calls]).toEqual(['check-failed', []]);
+    flow.retry();
+    await vi.advanceTimersByTimeAsync(1);
+    expect([flow.phase, hooks.result.mock.calls]).toEqual(['ask', [[true]]]);
+    await flow.confirm();
+    expect(hooks.result).toHaveBeenCalledOnce();
+    await flow.confirm();
+    expect([flow.phase, hooks.result.mock.calls]).toEqual(['confirmed', [[true], [true]]]);
+    flow.dispose();
+  });
+
+  it('tells a result that comes by itself from one with the button', async () => {
+    const { hooks } = await opened({ 'POST auth/email/check': [{ body: VALID }] });
+    expect(hooks.result.mock.calls).toEqual([[false]]);
+  });
+
+  it('hears nothing any more after leaving; the own session still gets the new address', async () => {
+    session.user = ME;
+    const [check, confirm] = [held(), held()];
+    mockApi({
+      'POST auth/email/check': [check.route, { body: VALID }],
+      'POST auth/email/confirm': [confirm.route],
+      'GET session': [{ body: sessionOf({ ...ME, email: 'new@example.com' }) }],
+    });
+    const left = new EmailConfirmFlow();
+    const result = vi.fn();
+    left.onresult = result;
+    const open = left.open(TOKEN);
+    left.dispose();
+    check.give({ body: VALID });
+    await open;
+    expect([left.phase, result.mock.calls]).toEqual(['checking', []]);
+
+    const flow = new EmailConfirmFlow();
+    await flow.open(TOKEN);
+    flow.onresult = result;
+    const confirming = flow.confirm();
+    flow.dispose();
+    confirm.give({ body: { ...VALID, state: 'confirmed' } });
+    await confirming;
+    expect([flow.phase, result.mock.calls]).toEqual(['ask', []]);
+    await vi.waitFor(() => expect(session.user?.email).toBe('new@example.com'));
   });
 });
