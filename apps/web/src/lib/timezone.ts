@@ -28,6 +28,11 @@ export function zoneLabel(tz: string): string {
   return own?.() ?? (tz.split('/').pop() ?? tz).replace(/_/g, ' ');
 }
 
+/** The first place of a time zone's name alone, where a line is short (the phone's list of settings): "Tokyo". */
+export function zonePlace(tz: string): string {
+  return zoneLabel(tz).split(',', 1)[0] ?? tz;
+}
+
 const abbrFormats = new Map<string, Intl.DateTimeFormat | null>();
 
 /** Abbreviation of a time zone at time `now`: "CET" or "GMT+9"; empty if the zone is unknown. */

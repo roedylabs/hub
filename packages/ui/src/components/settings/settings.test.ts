@@ -562,6 +562,37 @@ describe('SettingsIndex', () => {
     expect(updates.querySelector('.badge')).toHaveTextContent(/^1$/);
     expect(updates.querySelector('.badge')).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it('shows the account’s photo in place of its initials', () => {
+    const view = render(SettingsIndex, { label: 'Account', account: { ...account, photo: '/a.png' }, groups });
+    const card = view.getByRole('link', { name: 'Ada Example ada@example.com' });
+    expect(card.querySelector('.av img')).toHaveAttribute('src', '/a.png');
+    expect(card.querySelector('.av')).not.toHaveTextContent('AE');
+  });
+
+  it('marks what needs attention; a warning and what a page is for take a second line, a value does not', () => {
+    const rows = [
+      navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' }),
+      navRow('security', 'Security', { sub: 'Only 2 recovery codes left', warn: true }),
+      navRow('apps', 'Apps', { sub: 'Add, pair, and order apps.', wrap: true }),
+    ];
+    const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
+    const links = view.getAllByRole('link');
+    expect(links.map((link) => link.querySelector('.sub')?.classList.contains('wrap'))).toEqual([false, true, true]);
+    expect(links.map((link) => !!link.querySelector('.mark'))).toEqual([false, true, false]);
+    // The mark is for the eye: the words say it.
+    expect(links[1]).toHaveAccessibleName('Security Only 2 recovery codes left');
+    expect(links[1]!.querySelector('.mark')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('keeps the line of a value free until it is known, and leaves it out when there is none', () => {
+    const rows = [navRow('security', 'Security', { sub: null }), navRow('general', 'General', { sub: '' })];
+    const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
+    const [security, general] = view.getAllByRole('link');
+    expect(security!.querySelector('.sub')).toHaveAttribute('aria-hidden', 'true');
+    expect(security).toHaveAccessibleName('Security');
+    expect(general!.querySelector('.sub')).toBeNull();
+  });
 });
 
 describe('SettingsBar', () => {

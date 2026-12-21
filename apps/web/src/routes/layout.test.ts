@@ -1,4 +1,4 @@
-import { fireEvent, render, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, mount, unmount, type Snippet } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
@@ -1088,6 +1088,83 @@ describe('shell of settings and administration (mobile)', () => {
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/account/profile');
     await vi.waitFor(() => expect(document.title).toBe('Account · Roedy Hub'));
     expect(view.getByRole('link', { name: 'Back to the hub' })).toHaveAttribute('href', '/hub/');
+  });
+
+  /** The phone's list of the account with what `GET auth/me` says (or does instead) and these settings. */
+  async function accountList(me: Record<string, unknown> | (() => Promise<never>) | null, settings = {}) {
+    const ME = { mfa_enabled: true, mfa_required: false, recovery_unused: 9, system_mail_configured: true };
+    const answer = typeof me === 'function' ? me : me ? { body: { ...ME, ...me } } : { status: 500, body: {} };
+    const { view } = await shellAt('/hub/account', 'user', true, {
+      'GET auth/me': Array.from({ length: 3 }, () => answer),
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', ...settings } } }],
+    });
+    return within(view.getByRole('main'));
+  }
+
+  it.each([
+    ['all is well', {}, {}, 'Multi-factor on', 'Bell on'],
+    ['multi-factor is off', { mfa_enabled: false, recovery_unused: null }, {}, 'Multi-factor off', 'Bell on'],
+    [
+      'a second step is required',
+      { mfa_enabled: false, mfa_required: true, recovery_unused: null },
+      {},
+      '! Second step required',
+      'Bell on',
+    ],
+    ['two recovery codes are left', { recovery_unused: 2 }, {}, '! Only 2 recovery codes left', 'Bell on'],
+    ['one recovery code is left', { recovery_unused: 1 }, {}, '! Only 1 recovery code left', 'Bell on'],
+    ['no recovery code is left', { recovery_unused: 0 }, {}, '! No recovery codes left', 'Bell on'],
+    ['the bell is off', {}, { bell: false }, 'Multi-factor on', 'Bell off'],
+    ['quiet hours are on', {}, { quiet_hours: true }, 'Multi-factor on', 'Bell on · Quiet hours on'],
+    [
+      'the notifications are paused',
+      {},
+      { pause_until: '2099-01-05T11:00:00Z', time_format: '24h' },
+      'Multi-factor on',
+      'Paused until 12:00',
+    ],
+  ])('says on the list of settings when %s', async (_, me, settings, security, notifications) => {
+    const list = await accountList(me, settings);
+    // "!" stands for the mark: only a warning has it.
+    const warn = security.startsWith('! ');
+    const row = await list.findByRole('link', { name: `Security ${security.replace('! ', '')}` });
+    expect(!!row.querySelector('.mark')).toBe(warn);
+    const bell = await list.findByRole('link', { name: `Notifications ${notifications}` });
+    expect(bell.querySelector('.mark')).toBeNull();
+  });
+
+  it('keeps the line of Security free until the account’s answer is there, and leaves it out without one', async () => {
+    const waiting = await accountList(() => new Promise<never>(() => {}));
+    const security = waiting.getByRole('link', { name: 'Security' });
+    expect(security.querySelector('.sub')).toHaveAttribute('aria-hidden', 'true');
+    cleanup();
+    const failed = await accountList(null);
+    await vi.waitFor(() => {
+      expect(failed.getByRole('link', { name: 'Security' }).querySelector('.sub')).toBeNull();
+    });
+    // The other rows have what they say from the settings.
+    expect(failed.getByRole('link', { name: 'Language & region English · Berlin' })).toBeInTheDocument();
+  });
+
+  it('shows the account’s photo on its card', async () => {
+    const user = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role: 'user' });
+    const photo = '/api/v1/users/01J/avatar?v=1';
+    const { view } = await shellAt('/hub/account', 'user', true, {
+      'GET session': [{ body: { ...user, user: { ...user.user, avatar: { photo, color: null } } } }],
+    });
+    const card = within(view.getByRole('main')).getByRole('link', { name: 'Alex Example alex@example.com' });
+    expect(card.querySelector('img')).toHaveAttribute('src', photo);
+  });
+
+  it('has no count next to "Updates" on the list of the administration without updates', async () => {
+    const { view, calls } = await shellAt('/hub/admin', 'admin', true, {
+      'GET admin/updates': [{ body: { available: 0 } }],
+    });
+    await vi.waitFor(() => expect(calls.some((c) => c.path === 'admin/updates')).toBe(true));
+    const updates = await within(view.getByRole('main')).findByRole('link', {
+      name: 'Updates Versions of the hub and its apps.',
+    });
+    expect(updates.querySelector('.badge')).toBeNull();
   });
 
   it('shows the list of the administration on its start: no account card, each page with what it is for', async () => {
