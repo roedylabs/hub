@@ -6,7 +6,7 @@
  *
  * An update counts only while the check is on and the app switched on – also as the chip in the list of the apps
  * (`#lib/admin-apps.svelte.ts`) and in the number next to "Updates" in the administration's sidebar and list
- * (`updatesBadge`), which the layout loads on entering the administration.
+ * (`updatesBadge`). The layout loads it on entering the administration, and switching or removing an app loads it again.
  *
  * "Check now" asks every source at once; the toast says how many updates there are now, or that a source did not
  * answer. With `ROEDY_UPDATE_CHECK=off` the page shows that and offers no button.

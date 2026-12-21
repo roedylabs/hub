@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppPage, AppsPage, internalUrlError, slugError, slugErrorText } from '#lib/admin-apps.svelte.ts';
+import { updatesBadge } from '#lib/admin-updates.svelte.ts';
 import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
@@ -18,6 +19,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetSignedIn();
+  updatesBadge.count = 0;
 });
 
 /** What the list shows beside the apps: three people, two of them with Mail; a newer version of the hub. */
@@ -29,6 +31,9 @@ const ASIDE = () => ({
     body: updatesView({ items: [{ ...HUB, latest: '0.2.0', available: true }] }),
   })),
 });
+
+/** The latest switch among the calls. */
+const switched = (calls: Call[]) => calls.findLast((c) => c.method === 'PATCH');
 
 /** The loads of the list among the calls. */
 const loads = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.path === 'admin/apps').length;
@@ -427,15 +432,44 @@ describe('Administration › Apps list', () => {
     await vi.waitFor(() => expect(p.rows[0]?.enabled).toBe(false));
     await vi.waitFor(() => expect(ui.confirm).toBeNull());
     expect(p.switching).toEqual([]);
-    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', path: 'admin/apps/mail', body: { enabled: false } });
+    expect(switched(calls)).toMatchObject({ path: 'admin/apps/mail', body: { enabled: false } });
     expect(ui.toast).toMatchObject({ text: 'Mail switched off', icon: 'ti-eye-off' });
     // On: no question.
     p.setEnabled('mail', true);
     expect(ui.confirm).toBeNull();
     await vi.waitFor(() => expect(p.rows[0]?.enabled).toBe(true));
-    expect(calls.at(-1)).toMatchObject({ body: { enabled: true } });
+    expect(switched(calls)).toMatchObject({ body: { enabled: true } });
     expect(ui.toast).toMatchObject({ text: 'Mail switched on', icon: 'ti-eye' });
     expect(p.rows.map((a) => a.slug)).toEqual(['mail', 'wiki', 'notes']);
+  });
+
+  it('has the number next to "Updates" follow a switch, unless it failed', async () => {
+    let enabled = true;
+    const answer = (on: boolean) => () => {
+      enabled = on;
+      return { body: { app: on ? pairedApp() : disabledApp() } };
+    };
+    const { p } = await list({
+      'GET admin/apps': Array.from({ length: 3 }, () => () => ({
+        body: { apps: [enabled ? pairedApp() : disabledApp()] },
+      })),
+      'GET admin/updates': Array.from({ length: 5 }, () => () => ({
+        body: updatesView({ items: [HUB, { ...MAIL_BEHIND, enabled }] }),
+      })),
+      'PATCH admin/apps/mail': [answer(false), { status: 500, body: { error: 'internal' } }, answer(true)],
+    });
+    updatesBadge.count = 1;
+    p.setEnabled('mail', false);
+    ui.confirmOk();
+    await vi.waitFor(() => expect(updatesBadge.count).toBe(0));
+    // Not asked for after a failure: a number that no answer brings stays.
+    updatesBadge.count = 7;
+    p.setEnabled('mail', true);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('The app wasn’t switched. Please try again.'));
+    await tick();
+    expect(updatesBadge.count).toBe(7);
+    p.setEnabled('mail', true);
+    await vi.waitFor(() => expect(updatesBadge.count).toBe(1));
   });
 
   it('names the entries that disappear with an app, in both languages', async () => {
@@ -1165,7 +1199,7 @@ describe('Administration › Apps › an app', () => {
     expect([ui.confirmBusy, leave.mock.calls.length]).toEqual([true, 0]);
     removed.answer({ status: 204 });
     await vi.waitFor(() => expect(leave).toHaveBeenCalled());
-    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: 'admin/apps/webmail' });
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['admin/apps/webmail']);
     expect(ui.toast?.text).toBe('Webmail removed');
     await vi.waitFor(() => expect(ui.confirm).toBeNull());
   });
@@ -1189,6 +1223,48 @@ describe('Administration › Apps › an app', () => {
     await vi.waitFor(() => expect(ui.confirm).toBeNull());
     expect(leave).toHaveBeenCalledTimes(1);
     expect(p.status).toBe('ready');
+  });
+
+  it('has the number next to "Updates" follow the switch and the removal, unless they failed', async () => {
+    let items = [HUB, { ...MAIL_BEHIND, enabled: false }];
+    const { p } = await app({
+      'GET admin/apps/mail': Array.from({ length: 3 }, () => () => ({
+        body: { app: items[1]?.enabled ? pairedApp() : disabledApp() },
+      })),
+      'GET admin/updates': Array.from({ length: 5 }, () => () => ({ body: updatesView({ items }) })),
+      'PATCH admin/apps/mail': [
+        FAILED,
+        () => {
+          items = [HUB, MAIL_BEHIND];
+          return { body: { app: pairedApp() } };
+        },
+      ],
+      'DELETE admin/apps/mail': [
+        FAILED,
+        () => {
+          items = [HUB];
+          return { status: 204 };
+        },
+      ],
+    });
+    // Not asked for after a failure: a number that no answer brings stays.
+    updatesBadge.count = 7;
+    p.setEnabled(true);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('The app wasn’t switched. Please try again.'));
+    await tick();
+    expect(updatesBadge.count).toBe(7);
+    p.setEnabled(true);
+    await vi.waitFor(() => expect(updatesBadge.count).toBe(1));
+    updatesBadge.count = 7;
+    p.remove();
+    ui.confirmOk();
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('The app wasn’t removed. Please try again.'));
+    await vi.waitFor(() => expect(ui.confirm).toBeNull());
+    expect(updatesBadge.count).toBe(7);
+    p.remove();
+    ui.confirmOk();
+    await vi.waitFor(() => expect(updatesBadge.count).toBe(0));
+    expect(leave).toHaveBeenCalledTimes(1);
   });
 
   it('shows "not found" when the app goes while acting on it', async () => {

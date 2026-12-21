@@ -36,14 +36,17 @@
  * Both pages switch an app off and on (`PATCH admin/apps/:slug` with
  * `enabled`, `switchApp`): off only after a confirmation that says what
  * happens (gone from the home page, `503` at its address, events wait), on
- * at once. The switch shows the new state only once the server has it.
+ * at once. The switch shows the new state only once the server has it. The
+ * number next to "Updates" counts neither an app that is off nor one that is
+ * gone: after a switch and after removing one it is loaded again
+ * (`refreshUpdatesBadge`).
  *
  * Only the latest load writes; nothing writes after `dispose`, failed actions
  * still show their toast. 401/403 reload the account (`lostAccess`).
  */
 import { lostAccess } from '#lib/access.ts';
 import { api, failText, fieldsOf, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
-import type { UpdatesView } from '#lib/admin-updates.svelte.ts';
+import { refreshUpdatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
 import { appName, nameWithEntries, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { Aside, Retry } from '#lib/load.svelte.ts';
@@ -167,6 +170,7 @@ export function switchApp(app: AdminApp, on: boolean, handlers: SwitchHandlers):
       if (on) ui.toasts.show(m.apps_enabled({ name }), 'ti-eye');
       else ui.toasts.show(m.apps_disabled({ name }), 'ti-eye-off');
       handlers.done(res.app);
+      void refreshUpdatesBadge();
     }, handlers.failed);
   };
   if (on) {
@@ -763,6 +767,7 @@ export class AppPage {
           .then(
             () => {
               ui.toasts.show(m.apps_removed({ name }), 'ti-trash');
+              void refreshUpdatesBadge();
               if (!this.#disposed) this.#ctx.leave();
             },
             (error: unknown) => this.#failed(error, m.apps_remove_failed()),
