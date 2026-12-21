@@ -636,7 +636,11 @@ describe('shell of settings and administration (desktop)', () => {
     expect(labels[0]!.nextElementSibling?.textContent).toMatch(/^\s*Users.*Apps/s);
     await fireEvent.click(within(side).getByRole('link', { name: 'Updates' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin/updates');
-    // A page that still draws its own heading keeps its column inside the frame.
+    expect(view.getByRole('main').querySelector('.content.panel')).toBeNull();
+  });
+
+  it('keeps the column of a page that still draws its own heading, inside the frame', async () => {
+    const { view } = await shellAt('/hub/account/general');
     expect(view.getByRole('main').querySelector('.content.panel h1')).toHaveTextContent('Page heading');
   });
 
@@ -1200,10 +1204,15 @@ describe('shell of settings and administration (mobile)', () => {
     expect(within(view.getByRole('main')).getByText('Page heading')).toBeInTheDocument();
     expect(view.getByRole('banner')).toHaveTextContent('Audit log');
     expect(view.queryByRole('navigation')).toBeNull();
-    // A page with its own heading: its card on the phone.
-    expect(view.getByRole('main')).toHaveClass('m-panel');
+    expect(view.getByRole('main')).not.toHaveClass('m-panel');
     await fireEvent.click(view.getByRole('button', { name: 'Back: Administration' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin');
+  });
+
+  it('shows a page that still draws its own heading in its card', async () => {
+    const { view } = await shellAt('/hub/account/general', 'admin', true);
+    expect(view.getByRole('main')).toHaveClass('m-panel');
+    expect(within(view.getByRole('main')).getByText('Page heading')).toBeInTheDocument();
   });
 
   it('leads back from a sub-page to the page it belongs to, and shows its name once the page gives it', async () => {

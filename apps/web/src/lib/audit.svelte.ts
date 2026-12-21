@@ -1,56 +1,49 @@
 /**
- * Administration › Audit log against `admin/audit`: search, filters with counts,
- * entries by day, export and retention.
+ * Administration › Audit log against `admin/audit`: search, areas with counts (several at once), entries by day,
+ * export and retention.
  *
- * Texts, icons and counts come ready-made from the server in the
- * administrator's language; only the days (`aGroups`) and times are built here,
- * from `at` (UTC, RFC 3339) in the browser's time zone (the hub has no time
- * zone setting) and the UI language (`prefs.lang`). The search only goes out
- * after a typing pause: on the server it reads all rows of the retention
- * period and counts towards a per-administrator limit. The export is `POST`
- * and loads the file via `fetch`; the toast counts the file's lines. It is
- * itself logged, so the page reloads afterwards, as it does after a changed
- * retention period.
+ * Texts, icons and counts come ready-made from the server in the administrator's language; only the days (`auditDays`)
+ * and times are built here, from `at` (UTC, RFC 3339) in the account's time zone, time format and language. The search
+ * only goes out after a typing pause: on the server it reads all rows of the retention period and counts towards a
+ * per-administrator limit. The export is `POST` and loads the file via `fetch`; the toast counts the file's lines. It
+ * is itself logged, so the list loads again afterwards, as it does after a changed retention period.
  *
- * Request sequencing: every list request (first page, further pages) belongs
- * to a generation (`#seq`); a newer `load()` supersedes the running one (its
- * response is dropped and the request aborted), a further page that comes back
- * after a change of filter or search is dropped too, and nothing writes state
- * after `dispose()`. The retention has its own generation.
+ * Request sequencing: every list request (first page, further pages) belongs to a generation (`#seq`); a newer
+ * `load()` supersedes the running one (its response is dropped and the request aborted), a further page that comes back
+ * after a change of area or search is dropped too, and nothing writes state after `dispose()`.
  *
- * Loading: before the first response counts and retention stay empty, an empty
- * frame stands instead of the days (`aFirst`); when filter or search change, the
- * previous list with its counts stays until the response (`aBusyAttr`). If
- * loading fails, each part shows its card (`aLoad`, `aKeepLoad`) with "Try
- * again", the counts are empty; further pages are loaded only by the button
- * below the last day (`aMore`).
+ * Loading: until a list has come once (`ready`) there is nothing to show; a failure then takes the whole page. When
+ * area or search change, the previous list with its counts stays until the response. If that fails, the card stands in
+ * the entries' place and the counts are unknown; filters and retention stay. A failure stays on show until a list
+ * comes, "Try again" busy meanwhile (`retrying`). Further pages are loaded only by the button below the last day. The
+ * retention is loaded on its own (`Aside`): a failure shows on its card alone.
  *
- * Taken over from Roedy Mail (`apps/web/src/lib/audit.svelte.ts`) with the
- * category `apps`, times in the browser's time zone and the UI language
- * instead of Mail's time settings, the year on days of another year, and
- * the hub's errors (429 `rate_limited`, 422 `export_too_large`).
+ * Taken over from Roedy Mail (`apps/web/src/lib/audit.svelte.ts`) with the area `apps`, several areas at once, the
+ * year on days of another year, and the hub's errors (429 `rate_limited`, 422 `export_too_large`).
  */
 import { lostAccess } from '#lib/access.ts';
 import {
   api,
   apiBlob,
   failText,
+  formatNumber,
+  formatTime,
   type IconName,
   isApiError,
   isIconName,
   loadFailText,
+  Loading,
   retryAfter,
   ui,
   waitText,
 } from '@roedy/ui';
 import { downloadBlob } from '#lib/download.ts';
-import { clock, dayLabel, dayNumber, exportName, type AuditTime } from '#lib/audit-time.ts';
+import { dayLabel, dayNumber, exportName, isoDate, type AuditTime } from '#lib/audit-time.ts';
+import { Aside, Retry } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { placeSources, type PlaceSource } from '#lib/place-source.ts';
 
 export type AuditCat = 'login' | 'users' | 'apps' | 'settings' | 'system';
-/** Filter (`aFilter`); `all` = "All". */
-export type AuditFilter = 'all' | AuditCat;
 export type KeepDays = 30 | 90 | 365;
 
 /** Entry from `GET admin/audit`; `act` follows `who`, `at` in UTC. */
@@ -65,41 +58,36 @@ export interface AuditEntry {
   warn: boolean;
 }
 
-export type AuditCounts = Record<AuditFilter, number>;
+/** What the search finds, in all areas and in each. */
+export type AuditCounts = Record<'all' | AuditCat, number>;
 
 /** Response of `GET admin/audit`. */
 export interface AuditData {
   entries: AuditEntry[];
   counts: AuditCounts;
+  /** Every entry the log holds, whatever the search and the areas. */
+  total: number;
   /** `before` of the next page; `null` on the last one. */
   next: number | null;
   /** Whom to credit for the places of the page's sign-ins (GeoIP). */
   place_sources?: unknown;
 }
 
-/** Filters in display order: "All", then the categories as the server counts them. */
-const FILTERS: readonly [AuditFilter, () => string][] = [
-  ['all', m.audit_all],
-  ['login', m.audit_cat_login],
-  ['users', m.audit_cat_users],
-  ['apps', m.audit_cat_apps],
-  ['settings', m.audit_cat_settings],
-  ['system', m.audit_cat_system],
+/** The areas in display order, as the server counts them. */
+export const AUDIT_CATS: readonly { cat: AuditCat; label: () => string; icon: IconName }[] = [
+  { cat: 'login', label: m.audit_cat_login, icon: 'ti-login-2' },
+  { cat: 'users', label: m.audit_cat_users, icon: 'ti-users' },
+  { cat: 'apps', label: m.audit_cat_apps, icon: 'ti-grid-dots' },
+  { cat: 'settings', label: m.audit_cat_settings, icon: 'ti-settings' },
+  { cat: 'system', label: m.audit_cat_system, icon: 'ti-server' },
 ];
 
-/** Selectable retention periods in days (the server's `KEEP_CHOICES`). */
-const KEEP: readonly [KeepDays, () => string][] = [
-  [30, m.audit_keep_30],
-  [90, m.audit_keep_90],
-  [365, m.audit_keep_365],
+/** Selectable retention periods (the server's `KEEP_CHOICES`), each as a choice and in a sentence ("one year"). */
+export const AUDIT_KEEP: readonly { days: KeepDays; label: () => string; period: () => string }[] = [
+  { days: 30, label: m.audit_keep_30, period: m.audit_keep_30 },
+  { days: 90, label: m.audit_keep_90, period: m.audit_keep_90 },
+  { days: 365, label: m.audit_keep_365, period: m.audit_keep_year },
 ];
-
-/** Retention period in a sentence (`aKeepSum`): "1 year" becomes "one year". */
-const KEEP_PERIOD: Record<KeepDays, () => string> = {
-  30: m.audit_keep_30,
-  90: m.audit_keep_90,
-  365: m.audit_keep_year,
-};
 
 /** Typing pause of the search in milliseconds; every search reads all rows on the server. */
 export const AUDIT_SEARCH_DELAY = 400;
@@ -108,13 +96,13 @@ const LIST = 'admin/audit';
 const EXPORT = 'admin/audit/export';
 const RETENTION = 'admin/audit/retention';
 
-/** Path of the request; empty values are left out. */
-export function auditPath(base: string, filter: AuditFilter, q: string, before: number | null = null): string {
-  const query: [string, string][] = [];
-  if (filter !== 'all') query.push(['cat', filter]);
-  if (q) query.push(['q', q]);
-  if (before !== null) query.push(['before', String(before)]);
-  return query.length ? `${base}?${query.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}` : base;
+/** Path of the request; empty values are left out, several areas are separated by commas. */
+export function auditPath(base: string, cats: readonly AuditCat[], q: string, before: number | null = null): string {
+  const query: string[] = [];
+  if (cats.length) query.push(`cat=${cats.join(',')}`);
+  if (q) query.push(`q=${encodeURIComponent(q)}`);
+  if (before !== null) query.push(`before=${before}`);
+  return query.length ? `${base}?${query.join('&')}` : base;
 }
 
 /**
@@ -132,6 +120,11 @@ export function csvRows(csv: string): number {
   return Math.max(0, lines - 1);
 }
 
+/** "1 entry", "1,284 entries". */
+export function entriesText(n: number): string {
+  return n === 1 ? m.log_n1() : m.log_nn({ n: formatNumber(n) });
+}
+
 // --- State ------------------------------------------------------------------
 
 /** Text of the error toast of the export: its own limits first. */
@@ -142,25 +135,42 @@ function exportFailText(error: unknown): string {
 }
 
 export class AuditPage {
-  /** Search input (`aQ`); the search runs after the typing pause. */
+  /** Search input; the search runs after the typing pause. */
   q = $state('');
-  filter = $state<AuditFilter>('all');
+  /** The chosen areas; none means all. */
+  cats = $state.raw<readonly AuditCat[]>([]);
   entries = $state.raw<AuditEntry[]>([]);
-  /** Counts at the filters; `null` before the first response. */
+  /** Counts at the areas; `null` while unknown: before the first list and after a failure. */
   counts = $state.raw<AuditCounts | null>(null);
+  total = $state(0);
   /** `before` of the next page; `null` on the last one. */
   next = $state<number | null>(null);
   /** Whom to credit for the places of the pages loaded (`place_sources`). */
   placeSources = $state.raw<PlaceSource[]>([]);
+  /** A list has come once: from then on filters and retention show, whatever happens to the entries. */
+  ready = $state(false);
   /** A request for the first page is running. */
   loading = $state(false);
   loadingMore = $state(false);
-  /** Reason of the last failure; `null` = no error. */
+  /** Whether a load takes longer than the skeleton's delay. */
+  readonly pace = new Loading();
+  /** Reason of the last failure, until a list comes; `null` = no error. */
   error = $state<string | null>(null);
-  /** Retention period (`aKeep`); `null` while it is not loaded. */
-  keep = $state<KeepDays | null>(null);
-  keepError = $state<string | null>(null);
+  exporting = $state(false);
+  /** The retention period. */
+  readonly keep = new Aside(() =>
+    api<{ days: KeepDays }>('GET', RETENTION).then(
+      ({ days }) => days,
+      (error: unknown) => {
+        // After leaving the page the account is not loaded again: it would land on the next page.
+        if (!this.#disposed) lostAccess(error);
+        throw error;
+      },
+    ),
+  );
 
+  /** The first load and "Try again". */
+  readonly #retry = new Retry();
   /** Search text of the shown list (or the one on its way); the input may already be further. */
   #sent = '';
   /** Generation of the list: every `load()` counts up, older responses are dropped. */
@@ -169,15 +179,16 @@ export class AuditPage {
   #abort: AbortController | null = null;
   /** The running `load()`, for the export that waits for it. */
   #current: Promise<void> = Promise.resolve();
-  #keepSeq = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
-  #exporting = false;
+  /** The list shows more than its first page. */
+  #further = false;
   #saving = false;
   #disposed = false;
 
   open(): void {
-    void this.load();
-    void this.loadKeep();
+    if (this.#disposed) return;
+    void this.retry();
+    void this.keep.load();
   }
 
   dispose(): void {
@@ -185,11 +196,29 @@ export class AuditPage {
     this.#stopTimer();
     this.#abort?.abort();
     this.#abort = null;
+    this.keep.dispose();
   }
 
   #stopTimer(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
+  }
+
+  /** How many entries search and areas leave; `null` while unknown. */
+  get found(): number | null {
+    const counts = this.counts;
+    if (!counts) return null;
+    return this.cats.length ? this.cats.reduce((n, cat) => n + counts[cat], 0) : counts.all;
+  }
+
+  /** A search or areas are set. */
+  get filtered(): boolean {
+    return this.q.trim() !== '' || this.cats.length > 0;
+  }
+
+  /** The card of the failure waits for the answer of a new attempt. */
+  get retrying(): boolean {
+    return this.error !== null && this.loading;
   }
 
   /** Loads the first page of the current selection; a later request supersedes a running one. */
@@ -198,25 +227,28 @@ export class AuditPage {
     this.#stopTimer();
     const seq = ++this.#seq;
     this.#abort?.abort();
-    const abort = (this.#abort = new AbortController());
+    const { signal } = (this.#abort = new AbortController());
     const q = (this.#sent = this.q.trim());
-    const filter = this.filter;
+    const cats = this.cats;
     this.loading = true;
     this.loadingMore = false;
     const run = (async () => {
       try {
-        const data = await api<AuditData>('GET', auditPath(LIST, filter, q), undefined, { signal: abort.signal });
+        const data = await this.pace.run(api<AuditData>('GET', auditPath(LIST, cats, q), undefined, { signal }));
         if (seq !== this.#seq || this.#disposed) return;
         this.entries = data.entries;
         this.counts = data.counts;
+        this.total = data.total;
         this.next = data.next;
         this.placeSources = placeSources(data.place_sources);
+        this.#further = false;
         this.error = null;
+        this.ready = true;
       } catch (error) {
         if (seq !== this.#seq || this.#disposed) return;
         lostAccess(error);
         this.error = loadFailText(error);
-        // The previous list no longer applies: counts empty, "Try again" starts like the first load.
+        // The previous list no longer applies.
         this.entries = [];
         this.counts = null;
         this.next = null;
@@ -229,10 +261,26 @@ export class AuditPage {
     return run;
   }
 
-  /** "Try again": the card disappears while loading (empty frame as at the first load). */
-  retry(): Promise<void> {
-    this.error = null;
-    return this.load();
+  /** The first load, and "Try again" on the card of a failed one: it stays, its button busy, until the answer. */
+  async retry(): Promise<void> {
+    await this.#retry.run(
+      () => this.load(),
+      () => !this.#disposed && this.error !== null,
+    );
+  }
+
+  /**
+   * The connection is back (`network.onReturn`): list and retention load again; what is on its way with nothing to show
+   * yet is not dropped for that. A list with further pages stays as it is: only its first one would come back, under
+   * the eyes of who reads further down.
+   */
+  reload(): void {
+    if (this.#disposed) return;
+    if (this.#retry.running) this.#retry.again();
+    else if (this.error !== null) void this.retry();
+    else if (!this.#further || this.loading) void this.load();
+    // While a new period is being saved, the old one could still come back.
+    if (!this.#saving) void this.keep.load(true);
   }
 
   /** Appends the next page; if a `load()` comes in between, the response is dropped. */
@@ -245,7 +293,7 @@ export class AuditPage {
     try {
       const data = await api<AuditData>(
         'GET',
-        auditPath(LIST, this.filter, this.#sent, before),
+        auditPath(LIST, this.cats, this.#sent, before),
         undefined,
         signal ? { signal } : {},
       );
@@ -253,7 +301,9 @@ export class AuditPage {
       this.entries = [...this.entries, ...data.entries];
       this.placeSources = placeSources(data.place_sources, this.placeSources);
       this.counts = data.counts;
+      this.total = data.total;
       this.next = data.next;
+      this.#further = true;
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
       lostAccess(error);
@@ -263,7 +313,7 @@ export class AuditPage {
     }
   }
 
-  /** Search input (`onAQ`); spaces at the edges do not change the search. */
+  /** Search input; spaces at the edges do not change the search. */
   setQuery(value: string): void {
     this.q = value;
     this.#stopTimer();
@@ -271,22 +321,25 @@ export class AuditPage {
     if (value.trim() !== this.#sent) this.#timer = setTimeout(() => void this.load(), AUDIT_SEARCH_DELAY);
   }
 
-  /** "Clear search" (`clearAQ`) takes effect at once. */
-  clearQuery(): void {
-    this.q = '';
-    this.#stopTimer();
-    if (this.#sent) void this.load();
-  }
-
-  setFilter(filter: AuditFilter): void {
-    if (filter === this.filter) return;
-    this.filter = filter;
+  /** Chooses the areas; none means all. A pending search goes along. */
+  setCats(cats: readonly AuditCat[]): void {
+    if (cats.length === this.cats.length && cats.every((cat) => this.cats.includes(cat))) return;
+    this.cats = cats;
     void this.load();
   }
 
+  /** "Reset filters": all areas and no search, at once. */
+  reset(): void {
+    const changed = this.#sent !== '' || this.cats.length > 0;
+    this.q = '';
+    this.cats = [];
+    this.#stopTimer();
+    if (changed) void this.load();
+  }
+
   /**
-   * Waits until the list shows the current filter and search: a pending search goes out at once, a running load
-   * (and any that supersedes it) is awaited, a failed list is loaded again. `false` if it still fails.
+   * Waits until the list shows the current areas and search: a pending search goes out at once, a running load (and any
+   * that supersedes it) is awaited, a failed list is loaded again. `false` if it still fails.
    */
   async #settled(): Promise<boolean> {
     if (this.error !== null && !this.loading && this.#timer === undefined) await this.load();
@@ -297,21 +350,21 @@ export class AuditPage {
   }
 
   /**
-   * "Export as CSV" (`aExport`). A pending or running search goes first: the file applies to the list that is shown.
-   * The count in the toast comes from the file itself: an entry written between list and export is in the file but
-   * not in the list's counts.
+   * "Export as CSV". A pending or running search goes first: the file applies to the list that is shown. The count in
+   * the toast comes from the file itself: an entry written between list and export is in the file but not in the list's
+   * counts.
    */
   async exportCsv(tz: string): Promise<void> {
-    if (this.#exporting) return;
-    this.#exporting = true;
+    if (this.exporting || this.#disposed) return;
+    this.exporting = true;
     try {
       if (!(await this.#settled())) return;
-      const blob = await apiBlob('POST', auditPath(EXPORT, this.filter, this.#sent));
+      const blob = await apiBlob('POST', auditPath(EXPORT, this.cats, this.#sent));
       const n = csvRows(await blob.text());
       // After leaving the page neither file nor toast: they would land on the next page.
       if (this.#disposed) return;
       if (!downloadBlob(exportName(Date.now(), tz), blob)) ui.toasts.error(m.error_act());
-      else ui.toasts.show(n === 1 ? m.audit_exported_one() : m.audit_exported({ n }));
+      else ui.toasts.show(n === 1 ? m.audit_exported_one() : m.audit_exported({ n: formatNumber(n) }), 'ti-download');
       // The export is itself an entry.
       void this.load();
     } catch (error) {
@@ -319,45 +372,31 @@ export class AuditPage {
       lostAccess(error);
       ui.toasts.error(exportFailText(error));
     } finally {
-      this.#exporting = false;
-    }
-  }
-
-  /** Loads the retention period; a later call supersedes a running one. */
-  async loadKeep(): Promise<void> {
-    if (this.#disposed) return;
-    const seq = ++this.#keepSeq;
-    this.keepError = null;
-    try {
-      const { days } = await api<{ days: KeepDays }>('GET', RETENTION);
-      if (seq !== this.#keepSeq || this.#disposed) return;
-      this.keep = days;
-    } catch (error) {
-      if (seq !== this.#keepSeq || this.#disposed) return;
-      lostAccess(error);
-      this.keepError = loadFailText(error);
+      this.exporting = false;
     }
   }
 
   /**
-   * Choose the retention period; it applies at once. Clicks while saving do not count, otherwise the server could
-   * see the last choice before the second-to-last.
+   * Chooses the retention period; it applies at once. Clicks while saving do not count, otherwise the server could see
+   * the last choice before the second-to-last.
    */
   async setKeep(days: KeepDays): Promise<void> {
-    const before = this.keep;
+    const before = this.keep.value;
     if (before === null || days === before || this.#saving || this.#disposed) return;
     this.#saving = true;
     // A load still on its way must not undo the choice.
-    this.#keepSeq++;
-    this.keep = days;
+    this.keep.drop();
+    this.keep.value = days;
     try {
       await api('PUT', RETENTION, { days });
+      if (this.#disposed) return;
+      ui.toasts.show(m.audit_keep_saved(), 'ti-history');
       // The change is itself an entry.
       void this.load();
     } catch (error) {
       // After leaving the page neither rollback nor toast nor `lostAccess()`: they would land on the next page.
       if (this.#disposed) return;
-      this.keep = before;
+      this.keep.value = before;
       lostAccess(error);
       ui.toasts.error(failText(error));
     } finally {
@@ -366,177 +405,58 @@ export class AuditPage {
   }
 }
 
-// --- Values of the page -------------------------------------------------------
-
-export interface AuditPill {
-  key: AuditFilter;
-  label: string;
-  /** `null` before the first response. */
-  n: number | null;
-  on: boolean;
-  onClick: () => void;
-}
+// --- Entries by day -----------------------------------------------------------
 
 export interface AuditRow {
   id: number;
   icon: IconName;
-  who: string;
-  act: string;
-  /** Name of the category. */
-  cat: string;
+  /** Who did what, one sentence. */
+  text: string;
+  time: string;
+  /** Name of the area. */
+  area: string;
+  /** Address and place, or what the entry is about; may be empty. */
   meta: string;
-  mMeta: string;
-  sep: boolean;
-  /** Tile in `--danger`. */
+  /** Refused or urgent: its tile is red. */
   warn: boolean;
 }
 
-export interface AuditGroup {
-  /** Calendar day as a number, key of the list. */
-  day: number;
+export interface AuditDay {
+  /** The date (`YYYY-MM-DD`). */
+  key: string;
   label: string;
+  today: boolean;
   rows: AuditRow[];
 }
 
-export interface AuditKeepOption {
-  days: KeepDays;
-  label: string;
-  on: boolean;
-  /** `aria-disabled` until the first response: no selection, clicks have no effect. */
-  dis: boolean;
-  onClick: () => void;
-}
-
-/** Card "Loading failed" of the list (`aLoad`). */
-export interface AuditFailure {
-  fail: boolean;
-  text: string;
-  onRetry: () => void;
-}
-
-/** Box "Keep entries" or its card (`aKeepLoad`). */
-export interface AuditKeepLoad extends AuditFailure {
-  /** Box visible: loaded or until the first response. */
-  box: boolean;
-  /** `aria-busy` of the box until the first response. */
-  busy: boolean;
-}
-
-/** Button "Load more entries" (`aMore`). */
-export interface AuditMore {
-  show: boolean;
-  /** Loading more is running: ti-loader-2 and "Loading …", `aria-busy`. */
-  busy: boolean;
-  label: string;
-  /** Settles when the page is appended (or dropped). */
-  onClick: () => Promise<void>;
-}
-
-export interface AuditValues {
-  aQ: string;
-  aHasQ: boolean;
-  onAQ: (value: string) => void;
-  clearAQ: () => void;
-  aExport: () => void;
-  aPills: AuditPill[];
-  aGroups: AuditGroup[];
-  aEmpty: boolean;
-  aKeepOpts: AuditKeepOption[];
-  aKeepSum: string;
-  /** Until the first response (also after "Try again"): empty frame instead of the days. */
-  aFirst: boolean;
-  /** `aria-busy` on the container of the days while the previous list stays after a change. */
-  aBusyAttr: boolean;
-  aLoad: AuditFailure;
-  aMore: AuditMore;
-  aKeepLoad: AuditKeepLoad;
-  /** Credits for the places below the list, while it has entries. */
-  aPlaceSources: PlaceSource[];
-}
-
-/** Name of a category; an unknown one (newer server) shows its key. */
-function catLabel(cat: string): string {
-  return FILTERS.find(([key]) => key === cat)?.[1]() ?? cat;
+/** Name of an area; an unknown one (newer server) shows its key. */
+function areaLabel(cat: string): string {
+  return AUDIT_CATS.find((area) => area.cat === cat)?.label() ?? cat;
 }
 
 /**
- * The days of the list (`aGroups`). The server sorts by `id`; if the server clock jumps back, a day must still
- * appear only once.
+ * The days of the list. The server sorts by `id`; if the server clock jumps back, a day must still appear only once.
  */
-export function auditGroups(entries: readonly AuditEntry[], time: AuditTime): AuditGroup[] {
-  const groups: AuditGroup[] = [];
+export function auditDays(entries: readonly AuditEntry[], time: AuditTime): AuditDay[] {
+  const days: AuditDay[] = [];
+  const today = dayNumber(time.now, time);
   for (const e of entries) {
     const at = Date.parse(e.at);
-    const day = dayNumber(at, time);
-    let group = groups.find((g) => g.day === day);
-    if (!group) {
-      group = { day, label: dayLabel(at, time), rows: [] };
-      groups.push(group);
+    const key = isoDate(at, time.tz);
+    let day = days.find((d) => d.key === key);
+    if (!day) {
+      day = { key, label: dayLabel(at, time), today: dayNumber(at, time) === today, rows: [] };
+      days.push(day);
     }
-    const cat = catLabel(e.cat);
-    const hour = clock(at, time);
-    group.rows.push({
+    day.rows.push({
       id: e.id,
       icon: isIconName(e.icon) ? e.icon : 'ti-history',
-      who: e.who,
-      act: e.act,
-      cat,
-      meta: e.meta ? `${hour} · ${e.meta}` : hour,
-      mMeta: e.meta ? `${hour} · ${cat} · ${e.meta}` : `${hour} · ${cat}`,
-      sep: group.rows.length > 0,
+      text: e.who + e.act,
+      time: formatTime(at, undefined, time.tz),
+      area: areaLabel(e.cat),
+      meta: e.meta,
       warn: e.warn,
     });
   }
-  return groups;
-}
-
-export function auditValues(p: AuditPage, time: AuditTime): AuditValues {
-  const keep = p.keep;
-  const fail = p.error !== null;
-  const first = p.counts === null && !fail;
-  // Before the first response and after a failure: no counts, no days.
-  const off = first || fail;
-  const keepFail = p.keepError !== null;
-  const more = p.loadingMore;
-  return {
-    aQ: p.q,
-    aHasQ: !!p.q,
-    onAQ: (value) => p.setQuery(value),
-    clearAQ: () => p.clearQuery(),
-    aExport: () => void p.exportCsv(time.tz),
-    aPills: FILTERS.map(([key, label]) => ({
-      key,
-      label: label(),
-      n: off ? null : (p.counts?.[key] ?? null),
-      on: key === p.filter,
-      onClick: () => p.setFilter(key),
-    })),
-    aGroups: off ? [] : auditGroups(p.entries, time),
-    aEmpty: !off && p.entries.length === 0,
-    aKeepOpts: KEEP.map(([days, label]) => ({
-      days,
-      label: label(),
-      on: days === keep,
-      dis: keep === null,
-      onClick: () => void p.setKeep(days),
-    })),
-    aKeepSum: keep === null ? '' : m.audit_keep_sum({ period: KEEP_PERIOD[keep]() }),
-    aFirst: first,
-    aBusyAttr: !off && p.loading,
-    aLoad: { fail, text: p.error ?? '', onRetry: () => void p.retry() },
-    aMore: {
-      show: !off && p.next !== null,
-      busy: more,
-      label: more ? m.audit_more_busy() : m.audit_more(),
-      onClick: () => p.more(),
-    },
-    aKeepLoad: {
-      box: !keepFail,
-      fail: keepFail,
-      busy: keep === null && !keepFail,
-      text: p.keepError ?? '',
-      onRetry: () => void p.loadKeep(),
-    },
-    aPlaceSources: !off && p.entries.length > 0 ? p.placeSources : [],
-  };
+  return days;
 }

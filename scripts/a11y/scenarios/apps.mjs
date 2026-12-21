@@ -131,6 +131,8 @@ export default ({ mock, button }) => {
     await loaded(page);
     await button(page, 'Add app');
     await page.getByRole('dialog', { name: 'Add app' }).waitFor();
+    // The dialog puts the focus in its first field once it is open; filled in before, the text would be lost.
+    await page.locator('#ap-slug:focus').waitFor();
     await page.getByLabel('Address', { exact: true }).fill(slug);
     await page.getByLabel('Internal address').fill(internal);
   };
