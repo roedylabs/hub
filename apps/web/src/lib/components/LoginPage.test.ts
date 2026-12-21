@@ -1406,6 +1406,34 @@ describe('page set a new password', () => {
     ]);
   });
 
+  it('puts the focus back on "New password" after "No connection"; the second check leaves it where it went', async () => {
+    // The server goes away while the page waits for the check; it answers the second one only when the test says so.
+    let fail = () => {};
+    let answer = () => {};
+    const lost = () => new Promise<never>((_, reject) => (fail = () => reject(new TypeError('offline'))));
+    const late = () =>
+      new Promise<{ body: unknown }>((resolve) => (answer = () => resolve({ body: { email: 'max@example.net' } })));
+    const view = atNewPw({
+      [`GET auth/password/reset/${TOKEN}`]: [lost, late],
+      'GET public/config': [{ body: CONFIG }],
+    });
+    const pw = view.getByLabelText('New password');
+    await vi.waitFor(() => expect(document.activeElement).toBe(pw));
+    fail();
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.calls).toHaveLength(3));
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(pw);
+    // On to the second field before the answer: it does not take the focus back.
+    const pw2 = view.getByLabelText('Confirm password');
+    pw2.focus();
+    answer();
+    const user = view.container.querySelector<HTMLInputElement>('input[autocomplete="username"]')!;
+    await vi.waitFor(() => expect(user).toHaveValue('max@example.net'));
+    expect(document.activeElement).toBe(pw2);
+  });
+
   it('leaves the page as it is when the link check fails on the server', async () => {
     const view = atNewPw({}, { status: 500, body: { error: 'internal' } });
     await vi.waitFor(() => expect(view.calls).toHaveLength(1));
