@@ -246,6 +246,8 @@ interface State {
   is?: 'off' | 'busy';
   /** "Back" on the desktop too (beside the main button); on the phone it lies in the top bar. */
   back?: 'both' | 'phone';
+  /** On the phone the content sits in the middle of the panel. */
+  mid?: true;
   /** Quiet buttons in the card. */
   quiet?: Word[];
   /** What has the focus on the desktop: a field, or the heading. On the phone entering a screen focuses the heading. */
@@ -426,6 +428,7 @@ const STATES: Record<string, () => State> = {
     texts: ['doneText', 'ended'],
     main: 'goSignIn',
     href: '/login',
+    mid: true,
     focus: 'doneTitle',
   }),
   'link expired or invalid': () => ({
@@ -436,6 +439,7 @@ const STATES: Record<string, () => State> = {
     texts: ['badText'],
     main: 'newLink',
     href: '/login/forgot',
+    mid: true,
     quiet: ['toSignIn'],
     focus: 'badTitle',
   }),
@@ -480,6 +484,7 @@ describe.each([
     }
     const card = view.container.querySelector('.card')!;
     for (const text of state.texts) await vi.waitFor(() => expect(card).toHaveTextContent(t[text]));
+    expect(card.classList.contains('mid')).toBe(layout === 'phone' && !!state.mid);
     // The layout sets the page's title from here.
     expect(guest.title).toBe(`${t[state.doc]} · Roedy Hub`);
 

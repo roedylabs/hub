@@ -1296,6 +1296,12 @@ describe('page check your inbox', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(view.getByLabelText('Email address')));
   });
 
+  it('takes "next" along in the address of "Back to sign-in"', async () => {
+    page.url = new URL('http://localhost/login/forgot?next=%2Fmail%2F');
+    const view = await atSent();
+    expect(view.getByRole('link', { name: 'Back to sign-in' })).toHaveAttribute('href', '/login?next=%2Fmail%2F');
+  });
+
   it('leads signed in back to the home page with "Back to ‹app name›"', async () => {
     session.user = SESSION.user;
     const view = await atSent();
