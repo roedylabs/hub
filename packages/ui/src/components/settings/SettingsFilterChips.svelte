@@ -2,12 +2,11 @@
   Filter chips with counts (canvas "Settings › Account", the log's categories,
   and "Administration", the audit log's areas): a row of pills under a row's
   label, each with its icon, its name and how many entries it holds, in the
-  number format of the settings (`formatNumber`); while that is unknown its
-  place stays empty. Several can be on at once; "All" comes first, is on while
-  none is picked and clears the others – and picking every one of them is
-  "All" again. Each chip is a checkbox named "‹label›, ‹count›" (`countLabel`,
-  e.g. "3 entries"); the group takes its name from the row's label
-  (`labelledby`).
+  number format of the settings (`formatNumber`) – without a badge while that
+  is unknown. Several can be on at once; "All" comes first, is on while none
+  is picked and clears the others – and picking every one of them is "All"
+  again. Each chip is a checkbox named "‹label›, ‹count›" (`countLabel`, e.g.
+  "3 entries"); the group takes its name from the row's label (`labelledby`).
 
   One at a time (`single`, the status on Users): a radio group with the
   keyboard of `radiogroup`, "All" one of its choices (none picked), without
@@ -59,15 +58,16 @@
     type="button"
     class="chip"
     class:on
+    class:bare={chip.count === null}
     role={single ? 'radio' : 'checkbox'}
     aria-checked={on}
     aria-label={[chip.label, chip.countLabel].filter(Boolean).join(', ')}
     {onclick}
   >
     {#if !single || !isMobile}<Icon name={chip.icon} />{/if}
-    <span>{chip.label}</span><span class="n" aria-hidden="true">
-      {chip.count === null ? '' : formatNumber(chip.count)}
-    </span>
+    <span>{chip.label}</span>{#if chip.count !== null}<span class="n" aria-hidden="true">
+        {formatNumber(chip.count)}
+      </span>{/if}
   </button>
 {/snippet}
 
@@ -114,6 +114,11 @@
       background-color 220ms,
       color 220ms,
       transform 260ms var(--ease-spring);
+  }
+
+  /* Without a count: its label ends the chip. */
+  .chip.bare {
+    padding-right: 15px;
   }
 
   .mob .chip {

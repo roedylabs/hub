@@ -93,11 +93,13 @@ describe('SettingsFilterChips', () => {
     view.label.remove();
   });
 
-  it('keeps the place of a count that is unknown empty, and names the chip without it', () => {
+  it('has no badge for a count that is unknown, and names the chip without it', () => {
     const view = chips([], { all: { label: 'All', icon: 'ti-list', count: null, countLabel: '' } });
     const all = view.getByRole('checkbox', { name: 'All' });
     expect(all).toHaveAttribute('aria-label', 'All');
-    expect(all.querySelector('.n')?.textContent).toBe('');
+    expect(all.querySelector('.n')).toBeNull();
+    expect(all).toHaveClass('bare');
+    expect(view.getByRole('checkbox', { name: 'Sign-ins, 3 entries' })).not.toHaveClass('bare');
     view.label.remove();
   });
 
