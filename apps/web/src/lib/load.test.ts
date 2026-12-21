@@ -91,6 +91,26 @@ describe('what loads beside the main contents', () => {
     expect([aside.status, aside.value, aside.busy]).toEqual(['failed', null, false]);
   });
 
+  it('keeps apart what came last: a failure leaves it, an answer that no longer counts does not change it', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    expect(aside.last).toBeNull();
+    const first = aside.load();
+    at(0).resolve('one');
+    await first;
+    const second = aside.load();
+    at(1).reject(new Error('down'));
+    await second;
+    expect([aside.value, aside.last]).toEqual([null, 'one']);
+    const older = aside.load();
+    const newest = aside.load();
+    at(3).resolve('three');
+    await newest;
+    at(2).resolve('two');
+    await older;
+    expect([aside.value, aside.last]).toEqual(['three', 'three']);
+  });
+
   it('goes by the newest load, whatever an older one answers later', async () => {
     const { request, at } = calls<string>();
     const aside = new Aside(request);

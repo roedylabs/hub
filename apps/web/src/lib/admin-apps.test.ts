@@ -160,11 +160,14 @@ describe('Administration › Apps list', () => {
     const update = { latest: '1.5.0', notes_url: null };
     const apps = [pairedApp({ update }), disabledApp({ update })];
     const hub = [{ ...HUB, latest: '0.2.0', available: true }];
-    const { p } = await list({
-      'GET admin/apps': [{ body: { apps } }, { body: { apps } }],
+    const failed = { status: 500, body: { error: 'internal' } };
+    const { p, calls } = await list({
+      'GET admin/apps': Array.from({ length: 4 }, () => ({ body: { apps } })),
       'GET admin/updates': [
-        { status: 500, body: { error: 'internal' } },
+        failed,
         { body: updatesView({ items: hub, enabled: false, next_at: null }) },
+        failed,
+        { body: updatesView({ items: hub }) },
       ],
     });
     const updates = () => [p.hubUpdate, ...p.rows.map((a) => p.updateOf(a))];
@@ -172,6 +175,13 @@ describe('Administration › Apps list', () => {
     expect(updates()).toEqual([null, '1.5.0', null]);
     p.reload();
     await vi.waitFor(() => expect(updates()).toEqual([null, null, null]));
+    // As far as is known, it stays off until an answer says otherwise.
+    p.reload();
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === 'admin/updates')).toHaveLength(3));
+    await tick();
+    expect(updates()).toEqual([null, null, null]);
+    p.reload();
+    await vi.waitFor(() => expect(updates()).toEqual(['0.2.0', '1.5.0', null]));
   });
 
   it('loads again when the connection returns, a failed list with its card', async () => {

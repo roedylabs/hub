@@ -296,9 +296,12 @@ export class AppsPage {
     return this.#updates.value?.hub ?? null;
   }
 
-  /** The newer version of `app`, if any: not one found before the update check or the app was switched off. */
+  /**
+   * The newer version of `app`, if any: not one found before the update check or the app was switched off. The check is
+   * off if it was when it was last heard of; until then, what the list says about its apps counts.
+   */
   updateOf(app: AdminApp): string | null {
-    return app.enabled && this.#updates.value?.enabled !== false ? (app.update?.latest ?? null) : null;
+    return app.enabled && this.#updates.last?.enabled !== false ? (app.update?.latest ?? null) : null;
   }
 
   /** How many people have access to `app`, open invitations included; while unknown the accounts it came with. */

@@ -194,14 +194,15 @@ function versionOf(
 }
 
 /**
- * The app's version; while the update check says nothing about it, a newer one the app itself came with. What it says
- * about another version does not count: an app updated between the two answers would be offered an older one.
+ * The app's version; while the update check says nothing about it, a newer one the app itself came with, unless the
+ * check was off when it was last heard of. What it says about another version does not count: an app updated between
+ * the two answers would be offered an older one.
  */
-function appVersion(app: AdminApp, name: string, view: UpdatesView | null): VersionValues {
+function appVersion(app: AdminApp, name: string, { value: view, last }: AppPage['updates']): VersionValues {
   const version = app.version ?? '';
   const item = view?.items.find((i) => i.kind === 'app' && i.slug === app.slug && i.version === version);
   const values = versionOf({ name, version, enabled: app.enabled }, view, item);
-  if (item || view?.enabled === false || !app.update || !app.enabled) return values;
+  if (item || last?.enabled === false || !app.update || !app.enabled) return values;
   const { latest, notes_url: notes } = app.update;
   return {
     ...values,
@@ -335,7 +336,7 @@ export function appValues(p: AppPage, now: number): AppValues | null {
         : [{ id: 'af-added', label: m.apps_fact_added(), value: day(app.created_at), mono: false }]),
     ],
     waiting: left === null ? m.apps_code_expired() : m.apps_pairing_waiting_text({ left }),
-    version: appVersion(app, name, p.updates.value),
+    version: appVersion(app, name, p.updates),
     entries: entriesOf(app, name, path),
     entriesNote: app.entries?.length ? m.apps_entries_note() : m.apps_entries_self({ name }),
     defaults: defaultsOf(app),
