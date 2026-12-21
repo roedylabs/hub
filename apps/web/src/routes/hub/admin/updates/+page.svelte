@@ -1,608 +1,331 @@
 <!--
-  Administration › Updates: the state of the update check with "Check now",
-  and per item – the hub, then the paired apps – the installed and the newest
-  version with links to the release notes and the releases. Flow in
-  `#lib/admin-updates.svelte.ts`.
+  Administration › Updates: what the last check for new versions found, and
+  how to update. Two cards, one below the other at every width:
 
-  - Until the first response only the header, after a short time the
-    skeleton; on failure the card with "Try again" (`FirstLoad`).
-  - The status announces itself politely (checking, the result); the toast
-    says whether something new turned up.
-  - With `ROEDY_UPDATE_CHECK=off` the status says so and there is no button.
+  - "Status": the state of the check in its colours, when it ran last and
+    runs next, and a row that names the apps with an update and leads to
+    Apps, where each one's version stands on its page. If a source did not
+    answer, a red row names whose it is; it leads to the reason on that page.
+    With `ROEDY_UPDATE_CHECK=off` the card says how to turn the check back on
+    instead of the times.
+  - "How to update", while there is an update: the hub installs none by
+    itself. The steps go by what has one – the hub, apps, or both –, the
+    commands can be copied. The page of an app leads here
+    (`#how-to-update`): once the card is there, its title comes to the top
+    and takes the focus.
+
+  "Check now" is the page's main action (`ui.pageAction`) while the check is
+  on; a toast says what it found. A slow first load shows the skeleton, a
+  failed one its card with "Try again", busy until the answer. Flow and words
+  in `#lib/admin-updates.svelte.ts`.
 
   Taken over from Roedy Mail (`apps/web/src/routes/admin/updates/+page.svelte`)
-  without the schedule, the source's token and the display setting, with the
-  apps' versions.
+  without the schedule, the source's token and the display setting.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { AppIcon, ago, FirstLoad, Icon, ui } from '@roedy/ui';
-  import { intervalText, itemState, nextText, statusOf, UpdatesPage } from '#lib/admin-updates.svelte.ts';
-  import { textIn } from '#lib/apps.ts';
-  import { whenText } from '#lib/datetime-input.ts';
+  import { onMount, tick } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import {
+    ago,
+    network,
+    SettingsButton,
+    SettingsCard,
+    SettingsEmpty,
+    SettingsPage,
+    SettingsRow,
+    Skeleton,
+    ui,
+    type SettingsAction,
+    type SettingsCardSlot,
+  } from '@roedy/ui';
+  import {
+    HOW_TO_UPDATE,
+    howTo,
+    intervalText,
+    itemName,
+    nextText,
+    statusOf,
+    UpdatesPage,
+    withoutAnswer,
+    withUpdate,
+    type StatusKind,
+  } from '#lib/admin-updates.svelte.ts';
+  import { listText } from '#lib/apps.ts';
+  import { copyText } from '#lib/clipboard.svelte.ts';
+  import { cardTime } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { openSection } from '#lib/sections.ts';
-  import { pageOf } from '#lib/settings-nav.ts';
+
+  /** Colours of the status: its row's tile (ground and symbol), then the card's. */
+  interface Tone {
+    row: readonly [string, string];
+    card: readonly [string, string];
+  }
+  const QUIET: Tone = { row: ['var(--sunken)', 'var(--mfg)'], card: ['var(--surface)', 'var(--fg)'] };
+  const ERR = ['var(--errsoft)', 'var(--errfg)'] as const;
+  const TONES: Record<StatusKind, Tone> = {
+    off: QUIET,
+    busy: QUIET,
+    never: QUIET,
+    avail: { row: ['var(--accsoft)', 'var(--deep)'], card: ['var(--acc)', 'var(--accink)'] },
+    failed: { row: ERR, card: ERR },
+    ok: {
+      row: ['color-mix(in oklab, var(--sage) 18%, var(--surface))', 'var(--okfg)'],
+      card: ['var(--sage)', 'var(--sage-ink)'],
+    },
+  };
 
   const p = new UpdatesPage();
-  const uid = $props.id();
-  let root: HTMLElement | undefined = $state();
+  /** Clock for "Last checked" and "Next check", every 30 seconds. */
   let now = $state(Date.now());
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/hub/admin/updates'));
+  const failed = $derived(p.status === 'failed');
+  const st = $derived(p.view && statusOf(p.view, p.checking));
+  const facts = $derived(
+    p.view?.enabled
+      ? [
+          {
+            id: 'up-at',
+            label: m.up_row_checked(),
+            value: p.view.checked_at ? ago(Date.parse(p.view.checked_at), now) : m.up_never(),
+          },
+          { id: 'up-next', label: m.up_row_next(), value: nextText(p.view.next_at, now, cardTime) },
+          { id: 'up-int', label: m.up_row_interval(), value: intervalText(p.view.interval_hours) },
+        ]
+      : [],
+  );
+  const updates = $derived(p.view ? withUpdate(p.view) : []);
+  const how = $derived(updates.length ? howTo(updates) : null);
 
-  const tabs = $derived([
-    { key: 'status', label: m.up_tab_status() },
-    { key: 'versions', label: m.up_tab_versions() },
-  ]);
-  const st = $derived(p.view ? statusOf(p.view, p.checking) : null);
-  const rows = $derived.by(() => {
-    const v = p.view;
-    if (!v) return [];
-    return [
-      { k: m.up_row_checked(), v: v.checked_at ? ago(Date.parse(v.checked_at), now) : m.up_never() },
-      { k: m.up_row_next(), v: nextText(v, now, whenText) },
-      { k: m.up_row_interval(), v: intervalText(v.interval_hours) },
-    ];
+  /** The red row: whose source did not answer. A single one leads to its page, which says why, several to the list. */
+  const silent = $derived.by(() => {
+    const items = p.view ? withoutAnswer(p.view) : [];
+    const [first, ...more] = items;
+    if (!first) return null;
+    return {
+      names: listText(items.map(itemName)),
+      href: more.length
+        ? resolve('/hub/admin/apps')
+        : first.slug === null
+          ? resolve('/hub/admin/apps/hub')
+          : resolve('/hub/admin/apps/[slug]', { slug: first.slug }),
+    };
   });
-  const items = $derived(
-    (p.view?.items ?? []).map((item) => ({
-      item,
-      key: item.slug ?? '',
-      name: textIn(item.name, item.slug ?? ''),
-      state: itemState(item),
-      // GitHub has a page of releases; a feed is data, not a page to link.
-      releases: item.source && 'github' in item.source ? item.source_url : null,
-    })),
+
+  const action = $derived<SettingsAction | null>(
+    p.view?.enabled
+      ? {
+          id: 'up-check',
+          label: m.up_check(),
+          icon: 'ti-refresh',
+          tone: 'quiet',
+          busy: p.checking,
+          busyLabel: m.up_check_busy(),
+          onclick: () => void p.check(),
+        }
+      : null,
   );
 
   onMount(() => {
-    void p.load();
+    void p.retry();
     const clock = setInterval(() => (now = Date.now()), 30_000);
+    ui.pageAction = () => action;
+    const stopReturn = network.onReturn(() => p.reload());
     return () => {
       clearInterval(clock);
+      stopReturn();
+      ui.pageAction = null;
       p.dispose();
     };
   });
+
+  let toHow = page.url.hash === HOW_TO_UPDATE;
+  $effect(() => {
+    if (!toHow || p.status !== 'ready') return;
+    toHow = false;
+    void tick().then(() => {
+      const title = document.getElementById('st-g-uhow');
+      if (!title) return;
+      // A heading takes the focus from a script only.
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+      title.scrollIntoView?.({ block: 'start', behavior: ui.motion ? 'smooth' : 'auto' });
+    });
+  });
+
+  async function copy(command: string) {
+    if (await copyText(command)) ui.toasts.show(m.users_copied(), 'ti-copy');
+    else ui.toasts.error(m.error_copy());
+  }
+
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (failed) return [{ key: 'err', col: 'full', card: failedCard }];
+    // The skeleton only once the first load takes longer than its delay.
+    if (p.status !== 'ready') return p.loading.slow ? [{ key: 'load', col: 'full', card: skeleton }] : [];
+    return [
+      { key: 'ustatus', col: 'full', card: statusCard },
+      ...(how ? [{ key: 'uhow', col: 'full' as const, card: howCard }] : []),
+    ];
+  });
 </script>
 
-<div bind:this={root} class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
+{#snippet statusCard()}
+  {#if st}
+    {@const tone = TONES[st.kind]}
+    <SettingsCard
+      id="ustatus"
+      title={m.up_status_title()}
+      desc={m.up_status_desc()}
+      tile={{ icon: st.icon, bg: tone.card[0], fg: tone.card[1] }}
+      banner={st.kind === 'off'
+        ? { tone: 'quiet', icon: 'ti-terminal-2', title: m.up_on_title(), text: m.up_on_text(), spaced: 'rows' }
+        : null}
+      {isMobile}
+    >
+      <SettingsRow
+        id="upstat"
+        first
+        label={st.title}
+        desc={st.sub}
+        tile={{ icon: st.icon, bg: tone.row[0], fg: tone.row[1], shadow: 'none' }}
+        {isMobile}
+      />
+      {#each facts as fact (fact.id)}
+        <SettingsRow id={fact.id} label={fact.label} val={fact.value} valStyle="plain" minHeight={58} {isMobile} />
+      {/each}
+      <SettingsRow
+        id="up-apps"
+        label={updates.length ? m.up_apps_with() : m.up_apps_installed()}
+        desc={updates.length ? listText(updates.map((i) => `${itemName(i)} ${i.latest}`)) : m.up_apps_installed_sub()}
+        tile={{ icon: 'ti-grid-dots' }}
+        nav={{ href: resolve('/hub/admin/apps'), label: m.up_apps_open() }}
+        {isMobile}
+      />
+      {#if silent}
+        <SettingsRow
+          id="up-silent"
+          label={m.up_item_failed()}
+          desc={silent.names}
+          tile={{ icon: 'ti-alert-circle', bg: ERR[0], fg: ERR[1], shadow: 'none' }}
+          nav={{ href: silent.href, label: `${m.up_item_failed()}: ${silent.names}` }}
+          {isMobile}
+        />
+      {/if}
+    </SettingsCard>
   {/if}
+{/snippet}
 
-  <FirstLoad
-    status={p.status}
-    slow={p.loading.slow}
-    title={m.up_load_failed()}
-    text={p.failure}
-    onRetry={() => void p.retry()}
+{#snippet command(n: number, label: string, text: string)}
+  <SettingsRow
+    id="uhow-{n}"
+    {label}
+    val={text}
+    valStyle="code"
+    tile={{ text: String(n), size: 36, radius: 12 }}
     {isMobile}
   >
-    {#if p.view && st}
-      <div class="tabs no-scrollbar">
-        {#each tabs as t (t.key)}
-          <button type="button" class="tab" onclick={() => openSection(root, t.key, ui.motion)}>{t.label}</button>
-        {/each}
-      </div>
-
-      <section data-sec="status" class="sec first" aria-labelledby="{uid}-status">
-        <h2 class="sec-title" id="{uid}-status">{m.up_tab_status()}</h2>
-        <div class="status st-{st.kind}">
-          <span class="st-tile" class:spin={st.kind === 'busy'}><Icon name={st.icon} /></span>
-          <div class="st-text" role="status" aria-live="polite">
-            <div class="st-title">{st.title}</div>
-            <div class="st-sub">{st.sub}</div>
-          </div>
-          {#if p.view.enabled}
-            <button
-              type="button"
-              class="check"
-              class:busy={p.checking}
-              aria-disabled={p.checking}
-              aria-busy={p.checking}
-              onclick={() => void p.check()}
-            >
-              <span class="busy-icon" class:spin={p.checking}>
-                <Icon name={p.checking ? 'ti-loader-2' : 'ti-refresh'} />
-              </span>{p.checking ? m.up_check_busy() : m.up_check()}
-            </button>
-          {/if}
-        </div>
-        <dl class="box rows">
-          {#each rows as r (r.k)}
-            <div class="kv">
-              <dt class="kv-k">{r.k}</dt>
-              <dd class="kv-v">{r.v}</dd>
-            </div>
-          {/each}
-        </dl>
-      </section>
-
-      <section data-sec="versions" class="sec" aria-labelledby="{uid}-versions">
-        <h2 class="sec-title" id="{uid}-versions">{m.up_tab_versions()}</h2>
-        <p class="sec-desc">{m.up_versions_desc()}</p>
-        <ul class="box list">
-          {#each items as row (row.key)}
-            {@const item = row.item}
-            <li class="item">
-              {#if item.kind === 'hub'}
-                <AppIcon app="hub" size={isMobile ? 40 : 44} />
-              {:else}
-                <AppIcon src={item.icon} size={isMobile ? 40 : 44} />
-              {/if}
-              <div class="item-text">
-                <div class="item-head">
-                  <span class="item-name">{row.name}</span>
-                  <span class="pill pill-{row.state.kind}"><span class="dot"></span>{row.state.label}</span>
-                </div>
-                <div class="item-sub">{m.up_installed({ version: item.version })}</div>
-                {#if row.state.desc}
-                  <div class="item-desc" class:bad={!!item.reason}>
-                    {#if item.reason}<Icon name="ti-alert-circle" />{/if}{row.state.desc}
-                  </div>
-                {/if}
-                {#if (item.available && item.notes_url) || row.releases}
-                  <!-- eslint-disable svelte/no-navigation-without-resolve -- external release pages -->
-                  <div class="links">
-                    {#if item.available && item.notes_url && item.latest}
-                      <a
-                        class="link"
-                        href={item.notes_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={m.up_notes_label({ name: row.name, version: item.latest })}
-                      >
-                        <Icon name="ti-external-link" />{m.up_notes()}
-                      </a>
-                    {/if}
-                    {#if row.releases}
-                      <a
-                        class="link"
-                        href={row.releases}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={m.up_source_label({ name: row.name })}
-                      >
-                        <Icon name="ti-external-link" />{m.up_source()}
-                      </a>
-                    {/if}
-                  </div>
-                  <!-- eslint-enable svelte/no-navigation-without-resolve -->
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
-  </FirstLoad>
-</div>
-
-<style>
-  .title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--mfg);
-  }
-
-  /* Section tabs */
-  .tabs {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 22px;
-  }
-
-  .mobile .tabs {
-    flex-wrap: nowrap;
-    margin: 20px -18px 0;
-    padding: 0 18px;
-    overflow-x: auto;
-  }
-
-  .tab {
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    background: var(--surface2);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .tab:hover {
-    background: var(--sunken);
-  }
-
-  .mobile .tab {
-    height: 38px;
-    flex-shrink: 0;
-    padding: 0 16px;
-    font-size: 13.5px;
-  }
-
-  /* Sections */
-  .sec {
-    margin-top: 44px;
-  }
-
-  .sec.first {
-    margin-top: 36px;
-  }
-
-  .mobile .sec {
-    margin-top: 34px;
-  }
-
-  .mobile .sec.first {
-    margin-top: 28px;
-  }
-
-  .sec-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile .sec-title {
-    font-size: 22px;
-  }
-
-  .sec-desc {
-    margin: 6px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .mobile .sec-desc {
-    margin-top: 5px;
-    font-size: 14px;
-  }
-
-  .box {
-    margin: 18px 0 0;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 16px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  /* A line between two rows, inset like the other pages' separators */
-  .kv + .kv,
-  .item + .item {
-    position: relative;
-  }
-
-  .kv + .kv::before,
-  .item + .item::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 18px;
-    right: 18px;
-    height: 1px;
-    background: var(--bd);
-  }
-
-  .mobile .kv + .kv::before,
-  .mobile .item + .item::before {
-    left: 14px;
-    right: 14px;
-  }
-
-  /* Status card */
-  .status {
-    margin-top: 18px;
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 18px 20px 18px 18px;
-    border-radius: 26px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    flex-wrap: wrap;
-  }
-
-  .mobile .status {
-    gap: 14px;
-    padding: 16px;
-    border-radius: 24px;
-  }
-
-  .st-tile {
-    width: 52px;
-    height: 52px;
-    flex-shrink: 0;
-    border-radius: 18px;
-    background: var(--surface2);
-    display: grid;
-    place-items: center;
-    font-size: 24px;
-  }
-
-  .st-avail .st-tile {
-    background: var(--acc);
-    color: var(--accink);
-  }
-
-  .st-failed .st-tile {
-    color: var(--danger);
-  }
-
-  .st-off .st-tile {
-    color: var(--mfg);
-  }
-
-  .st-text {
-    flex: 1 1 220px;
-    min-width: 0;
-  }
-
-  .st-title {
-    font-size: 17px;
-    font-weight: 800;
-  }
-
-  .st-sub {
-    margin-top: 3px;
-    font-size: 14px;
-    line-height: 1.45;
-    color: var(--mfg);
-  }
-
-  .check {
-    height: 42px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    padding: 0 18px 0 14px;
-    border-radius: 9999px;
-    background: var(--surface2);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .check:hover {
-    background: var(--sunken);
-  }
-
-  .check.busy {
-    cursor: progress;
-  }
-
-  .mobile .check {
-    width: 100%;
-    height: 46px;
-    padding: 0;
-    font-size: 15px;
-  }
-
-  .busy-icon {
-    display: grid;
-    font-size: 18px;
-  }
-
-  .spin :global(svg),
-  .busy-icon.spin {
-    animation: snSpin 900ms linear infinite;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin :global(svg),
-    .busy-icon.spin {
-      animation: none;
-    }
-  }
-
-  /* Rows of the status */
-  .kv {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 14px 18px;
-  }
-
-  .mobile .kv {
-    padding: 13px 14px;
-  }
-
-  .kv-k {
-    font-size: 14.5px;
-    font-weight: 700;
-  }
-
-  .kv-v {
-    margin: 0;
-    font-size: 14.5px;
-    font-weight: 600;
-    color: var(--mfg);
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Versions */
-  .list {
-    list-style: none;
-    margin-bottom: 0;
-  }
-
-  .item {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 12px 18px 12px 10px;
-  }
-
-  .mobile .item {
-    gap: 12px;
-    padding: 10px 14px 10px 10px;
-  }
-
-  .item-text {
-    flex: 1;
-    min-width: 0;
-    padding-top: 2px;
-  }
-
-  .item-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px 14px;
-    flex-wrap: wrap;
-  }
-
-  .item-name {
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .item-sub {
-    margin-top: 2px;
-    font-size: 13.5px;
-    color: var(--mfg);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .item-desc {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
-    font-size: 13.5px;
-    line-height: 1.4;
-    color: var(--mfg);
-  }
-
-  .item-desc.bad {
-    color: var(--danger);
-    font-weight: 600;
-  }
-
-  .item-desc :global(svg) {
-    flex-shrink: 0;
-    font-size: 16px;
-  }
-
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 13.5px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 9999px;
-    background: var(--mfg);
-  }
-
-  .pill-avail {
-    padding: 3px 10px 3px 8px;
-    border-radius: 9999px;
-    background: var(--acc);
-    color: var(--accink);
-  }
-
-  .pill-avail .dot {
-    background: var(--accink);
-  }
-
-  /* fixed value as for "Active" users */
-  .pill-ok .dot {
-    background: #94c48d;
-  }
-
-  .pill-failed {
-    color: var(--danger);
-  }
-
-  .pill-failed .dot {
-    background: var(--danger);
-  }
-
-  .pill-none,
-  .pill-off,
-  .pill-pending,
-  .pill-no_release {
-    color: var(--mfg);
-  }
-
-  .pill-none .dot,
-  .pill-off .dot,
-  .pill-pending .dot,
-  .pill-no_release .dot {
-    background: transparent;
-    box-shadow: inset 0 0 0 2px var(--mfg);
-  }
-
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    margin: 6px 0 0 -10px;
-  }
-
-  .link {
-    height: 34px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 10px;
-    border-radius: 9999px;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--fg);
-    text-decoration: none;
-  }
-
-  .link:hover {
-    background: var(--hov);
-  }
-
-  .link :global(svg) {
-    font-size: 16px;
-  }
-</style>
+    {#snippet controls()}
+      <SettingsButton
+        id="up-cp-{n}"
+        label={m.up_copy({ command: text })}
+        tone="icon"
+        icon="ti-copy"
+        iconOnly
+        {isMobile}
+        onclick={() => void copy(text)}
+      />
+    {/snippet}
+  </SettingsRow>
+{/snippet}
+
+{#snippet maintenance()}
+  <SettingsButton
+    id="up-maint"
+    label={m.up_how_maintenance()}
+    icon="ti-tool"
+    href={resolve('/hub/admin/maintenance')}
+    small
+    {isMobile}
+  />
+{/snippet}
+
+{#snippet howCard()}
+  {#if how}
+    <SettingsCard
+      id="uhow"
+      title={m.up_how_title()}
+      desc={how.desc}
+      tile={{ icon: 'ti-terminal-2', bg: 'var(--acc)', fg: 'var(--accink)' }}
+      foot={how.foot}
+      {isMobile}
+    >
+      <SettingsRow
+        id="uhow-1"
+        first
+        label={m.up_how_backup()}
+        desc={how.backup}
+        tile={{ text: '1', size: 36, radius: 12 }}
+        stack
+        controls={how.maintenance ? maintenance : undefined}
+        {isMobile}
+      />
+      <SettingsRow
+        id="uhow-2"
+        label={m.up_how_notes()}
+        desc={how.notes}
+        tile={{ text: '2', size: 36, radius: 12 }}
+        {isMobile}
+      />
+      {@render command(3, m.up_how_pull(), 'docker compose pull')}
+      {@render command(4, m.up_how_recreate(), 'docker compose up -d')}
+      {#if how.then}
+        <SettingsRow
+          id="uhow-5"
+          label={m.up_how_then()}
+          desc={how.then}
+          tile={{ text: '5', size: 36, radius: 12 }}
+          {isMobile}
+        />
+      {/if}
+    </SettingsCard>
+  {/if}
+{/snippet}
+
+{#snippet skeleton()}
+  <Skeleton set="list" {isMobile} />
+{/snippet}
+
+{#snippet failedCard()}
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.up_load_failed()}
+      titleId="st-err-title"
+      text={p.failure}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={m.prof_retry()}
+          icon="ti-refresh"
+          busy={p.retrying}
+          busyLabel={m.prof_retrying()}
+          {isMobile}
+          onclick={() => void p.retry()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
+{/snippet}
+
+<SettingsPage
+  title={m.nav_updates()}
+  lead={m.nav_updates_desc()}
+  cards={slots}
+  busy={p.status === 'loading' || p.retrying}
+  {action}
+  {isMobile}
+/>

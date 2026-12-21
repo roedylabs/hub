@@ -151,6 +151,24 @@ describe('Administration › Apps list', () => {
     expect(p.hubUpdate).toBeNull();
   });
 
+  it('shows no update found before the check or the app was switched off', async () => {
+    const update = { latest: '1.5.0', notes_url: null };
+    const apps = [pairedApp({ update }), disabledApp({ update })];
+    const hub = [{ ...HUB, latest: '0.2.0', available: true }];
+    const { p } = await list({
+      'GET admin/apps': [{ body: { apps } }, { body: { apps } }],
+      'GET admin/updates': [
+        { status: 500, body: { error: 'internal' } },
+        { body: updatesView({ items: hub, enabled: false, next_at: null }) },
+      ],
+    });
+    const updates = () => [p.hubUpdate, ...p.rows.map((a) => p.updateOf(a))];
+    // While it is unknown whether the check is on, what the list says about its apps counts.
+    expect(updates()).toEqual([null, '1.5.0', null]);
+    p.reload();
+    await vi.waitFor(() => expect(updates()).toEqual([null, null, null]));
+  });
+
   it('loads again when the connection returns, a failed list with its card', async () => {
     const failed = { status: 500, body: { error: 'internal' } };
     const { calls } = mockApi({

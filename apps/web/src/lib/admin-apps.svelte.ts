@@ -224,11 +224,11 @@ export class AppsPage {
   readonly #people = new Aside(() =>
     api<{ users: Pick<ListedUser, 'apps'>[] }>('GET', 'users').then(({ users }) => users.map((u) => u.apps ?? {})),
   );
-  /** The newer version of the hub that the update check found, if any. */
-  readonly #hubUpdate = new Aside(() =>
-    api<Pick<UpdatesView, 'items'>>('GET', 'admin/updates').then(({ items }) => {
+  /** Whether the update check is on, and the newer version of the hub it found, if any. */
+  readonly #updates = new Aside(() =>
+    api<Pick<UpdatesView, 'enabled' | 'items'>>('GET', 'admin/updates').then(({ enabled, items }) => {
       const hub = items.find((i) => i.kind === 'hub');
-      return hub?.available ? hub.latest : null;
+      return { enabled, hub: enabled && hub?.available ? hub.latest : null };
     }),
   );
 
@@ -276,10 +276,10 @@ export class AppsPage {
     else void this.load();
   }
 
-  /** What the list shows beside the apps: the number of people and the hub's update. */
+  /** What the list shows beside the apps: the number of people and what the update check knows. */
   #loadAside(): void {
     void this.#people.load();
-    void this.#hubUpdate.load();
+    void this.#updates.load();
   }
 
   /** Everyone in the user list, the hub's users; `null` while unknown. */
@@ -289,7 +289,12 @@ export class AppsPage {
 
   /** The newer version of the hub; `null` without one and while unknown. */
   get hubUpdate(): string | null {
-    return this.#hubUpdate.value;
+    return this.#updates.value?.hub ?? null;
+  }
+
+  /** The newer version of `app`, if any: not one found before the update check or the app was switched off. */
+  updateOf(app: AdminApp): string | null {
+    return app.enabled && this.#updates.value?.enabled !== false ? (app.update?.latest ?? null) : null;
   }
 
   /** How many people have access to `app`, open invitations included; while unknown the accounts it came with. */
@@ -329,7 +334,7 @@ export class AppsPage {
   dispose(): void {
     this.#disposed = true;
     this.#people.dispose();
-    this.#hubUpdate.dispose();
+    this.#updates.dispose();
     this.shown = null;
     clearTimeout(this.#litTimer);
   }

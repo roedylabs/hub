@@ -622,7 +622,7 @@ describe('shell of settings and administration (desktop)', () => {
   });
 
   it('shows the administration in the settings’ frame, in the groups "Directory" and "System"', async () => {
-    const { view } = await shellAt('/hub/admin/updates');
+    const { view } = await shellAt('/hub/admin/audit-log');
     const side = view.getByRole('navigation', { name: 'Administration' });
     expect(
       within(side)
@@ -634,8 +634,8 @@ describe('shell of settings and administration (desktop)', () => {
     expect(labels.map((label) => label.textContent.trim())).toEqual(['Directory', 'System']);
     expect(labels[0]).toHaveClass('tight');
     expect(labels[0]!.nextElementSibling?.textContent).toMatch(/^\s*Users.*Apps/s);
-    await fireEvent.click(within(side).getByRole('link', { name: 'Audit log' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin/audit-log');
+    await fireEvent.click(within(side).getByRole('link', { name: 'Updates' }));
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin/updates');
     // A page that still draws its own heading keeps its column inside the frame.
     expect(view.getByRole('main').querySelector('.content.panel h1')).toHaveTextContent('Page heading');
   });

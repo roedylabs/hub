@@ -1,143 +1,364 @@
+// Administration › Updates, state by state; what counts as an update, the requests and their races are in
+// `#lib/admin-updates.test.ts`.
 import { fireEvent, screen, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { network, ui } from '@roedy/ui';
 import { updatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
-import { app, HUB, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
+import { app, HUB, HUB_BEHIND, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
+vi.mock('$app/state', () => ({ page }));
+
+const NOW = Date.parse('2026-11-28T10:00:00Z');
+const NOTES_BEHIND = app('notes', { latest: '2.0.0', available: true });
+const DOWN = { status: 500, body: { error: 'internal' } };
+const german = { locale: 'de' } as const;
+
+/** jsdom has no `scrollIntoView`: the titles the page jumped to. */
+const jumps: string[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  jumps.length = 0;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    jumps.push(this.textContent.trim());
+  };
+});
 
 afterEach(() => {
+  for (const answer of pending.splice(0)) answer();
+  vi.useRealTimers();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   resetSignedIn();
   updatesBadge.count = 0;
 });
 
-function renderPage(view: UpdatesView = updatesView(), routes: ApiRoutes = {}) {
-  return renderSignedIn(Page, {
-    path: '/hub/admin/updates',
-    api: { 'GET admin/updates': [{ body: view }], ...routes },
-  });
+function open(view: UpdatesView = updatesView(), routes: ApiRoutes = {}, path = '/hub/admin/updates') {
+  return renderSignedIn(Page, { path, api: { 'GET admin/updates': [{ body: view }], ...routes } });
 }
 
-const loaded = () =>
-  vi.waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Versions' })).toBeInTheDocument());
-const rowOf = (name: string) => screen.getByText(name, { selector: '.item-name' }).closest('li') as HTMLElement;
+/** Given at the end of the test, if not before: the requests for the updates wait for one another. */
+const pending: (() => void)[] = [];
 
-describe('Updates page', () => {
-  it('shows the status and the hub and its apps with their versions', async () => {
-    const view = renderPage(
-      updatesView({ items: [HUB, MAIL_BEHIND, app('notes', { source: null, source_url: null, latest: null })] }),
-    );
+/** An answer given later. */
+function later() {
+  let answer: (reply: { status?: number; body?: unknown }) => void = () => {};
+  const reply = () => new Promise<{ status?: number; body?: unknown }>((resolve) => (answer = resolve));
+  pending.push(() => answer(DOWN));
+  return { reply, answer: (r: { status?: number; body?: unknown }) => answer(r) };
+}
+
+const status = () => screen.findByRole('region', { name: 'Status' });
+const how = () => screen.queryByRole('region', { name: 'How to update' });
+const text = (el: Element | null | undefined) => el?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+/** The rows of a card: label, description or value. */
+const rowsOf = (card: HTMLElement | null) =>
+  [...(card?.querySelectorAll('.row') ?? [])].map((row) =>
+    [row.querySelector('.lbl'), row.querySelector('.desc'), row.querySelector('.val, .val2')].map(text).filter(Boolean),
+  );
+const TIMES = [
+  ['Last checked', '2 hours ago'],
+  ['Next check', 'Nov 29, 2026, 09:00'],
+  ['Interval', 'Every day'],
+];
+const button = () => screen.queryByRole('button', { name: 'Check now' });
+
+describe('Administration › Updates', () => {
+  it('updates of the hub and of apps: names them, and how to update the hub and then the apps', async () => {
+    const view = open(updatesView({ items: [HUB_BEHIND, MAIL_BEHIND, NOTES_BEHIND, app('files')] }));
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Updates');
-    await loaded();
-    expect(view.getByRole('status')).toHaveTextContent('An update is available');
-    expect(view.getByText('Every day')).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Check now' })).toBeInTheDocument();
+    expect(view.getByText('Versions of the hub and its apps.')).toBeInTheDocument();
+    const card = await status();
+    expect(within(card).getByText('What the last check found.')).toBeInTheDocument();
+    expect(rowsOf(card)).toEqual([
+      ['3 updates are available', 'Pull the new images and restart the containers.'],
+      ...TIMES,
+      ['Apps with an update', 'Roedy Hub 0.2.0, Mail 1.1.0, and Notes 2.0.0'],
+    ]);
+    expect(within(card).getByRole('link', { name: 'Open Apps' })).toHaveAttribute('href', '/hub/admin/apps');
+    expect(button()).not.toHaveAttribute('aria-disabled');
 
-    const hub = within(rowOf('Roedy Hub'));
-    expect(hub.getByText('Installed: 0.1.0')).toBeInTheDocument();
-    expect(hub.getByText('Up to date')).toBeInTheDocument();
-    expect(hub.getByRole('link', { name: 'Releases of Roedy Hub' })).toHaveAttribute(
-      'href',
-      'https://github.com/roedylabs/hub/releases',
-    );
-    // No release notes link without a newer version.
-    expect(hub.queryByRole('link', { name: /Release notes/ })).toBeNull();
-
-    const mail = within(rowOf('Mail'));
-    expect(mail.getByText('Update to 1.1.0')).toBeInTheDocument();
-    const notes = mail.getByRole('link', { name: 'Release notes of Mail 1.1.0' });
-    expect(notes).toHaveAttribute('href', 'https://github.com/roedylabs/mail/releases/tag/v1.1.0');
-    expect(notes).toHaveAttribute('target', '_blank');
-    expect(notes).toHaveAttribute('rel', 'noopener noreferrer');
-
-    const plain = within(rowOf('Notes'));
-    expect(plain.getByText('No source')).toBeInTheDocument();
-    expect(plain.getByText('The app’s manifest names no source of releases.')).toBeInTheDocument();
-    expect(plain.queryByRole('link')).toBeNull();
-    expect(updatesBadge.count).toBe(1);
+    expect(how()).toHaveTextContent(/On the server, in the folder with the hub’s compose file:/);
+    expect(rowsOf(how())).toEqual([
+      ['Back up first', '“Back up now” under Maintenance, and download the backup.'],
+      ['Read the release notes', 'Raise ROEDY_IMAGE_TAG in .env if needed.'],
+      ['Pull the new images', 'docker compose pull'],
+      ['Recreate the containers', 'docker compose up -d'],
+      ['Then the apps', 'Mail and Notes: the same two commands, for each app in the folder with its compose file.'],
+    ]);
+    expect([...how()!.querySelectorAll('.tile')].map(text)).toEqual(['1', '2', '3', '4', '5']);
+    expect(view.getByRole('link', { name: 'To Maintenance' })).toHaveAttribute('href', '/hub/admin/maintenance');
+    expect(how()).toHaveTextContent(/The hub applies pending migrations by itself when it starts/);
+    expect(updatesBadge.count).toBe(3);
   });
 
-  it('names why a check failed and links no feed', async () => {
-    renderPage(
+  it('an update of the hub alone: its four steps', async () => {
+    open(updatesView({ items: [HUB_BEHIND, app('mail')] }));
+    expect(rowsOf(await status())[0]).toEqual([
+      'An update is available',
+      'Pull the new images and restart the containers.',
+    ]);
+    expect(rowsOf(how()).map(([label]) => label)).toEqual([
+      'Back up first',
+      'Read the release notes',
+      'Pull the new images',
+      'Recreate the containers',
+    ]);
+  });
+
+  it('an update of an app alone: the steps in its folder, nothing of the hub’s', async () => {
+    const view = open(updatesView({ items: [HUB, MAIL_BEHIND] }));
+    expect(rowsOf(await status()).at(-1)).toEqual(['Apps with an update', 'Mail 1.1.0']);
+    expect(how()).toHaveTextContent(/On the server, in the folder with the app’s compose file:/);
+    expect(rowsOf(how())).toEqual([
+      ['Back up first', 'The app’s data, as its documentation describes.'],
+      ['Read the release notes', 'Raise the image’s version if needed.'],
+      ['Pull the new images', 'docker compose pull'],
+      ['Recreate the containers', 'docker compose up -d'],
+    ]);
+    expect(view.queryByRole('link', { name: 'To Maintenance' })).toBeNull();
+    expect(how()).not.toHaveTextContent(/migrations/);
+  });
+
+  it('up to date: leads to the versions on the pages of the apps, nothing to do', async () => {
+    open();
+    const card = await status();
+    expect(rowsOf(card)).toEqual([
+      ['Everything up to date', 'The hub and its apps run the newest versions.'],
+      ...TIMES,
+      ['Installed versions', 'On each app’s page, under “Version”.'],
+    ]);
+    expect(within(card).getByRole('link', { name: 'Open Apps' })).toHaveAttribute('href', '/hub/admin/apps');
+    expect(how()).toBeNull();
+  });
+
+  it('switched off: says how to turn it back on, without times, updates and "Check now"', async () => {
+    updatesBadge.count = 2;
+    // Found before the check was switched off.
+    open(updatesView({ enabled: false, next_at: null, items: [HUB_BEHIND, MAIL_BEHIND] }));
+    const card = await status();
+    expect(rowsOf(card)).toEqual([
+      [
+        'Update check switched off',
+        'ROEDY_UPDATE_CHECK=off is set: the hub sends no requests. The installed versions still show on each app’s page.',
+      ],
+      ['Installed versions', 'On each app’s page, under “Version”.'],
+    ]);
+    const note = within(card).getByRole('note');
+    expect(note).toHaveTextContent('Turning it back on');
+    expect(note).toHaveTextContent('Remove ROEDY_UPDATE_CHECK=off from .env, then run docker compose up -d.');
+    expect(how()).toBeNull();
+    expect(button()).toBeNull();
+    expect(ui.pageAction?.()).toBeNull();
+    expect(updatesBadge.count).toBe(0);
+  });
+
+  it('not checked yet: the first check is close, and can be asked for', async () => {
+    const pending = { checked_at: null, latest: null };
+    open(
       updatesView({
-        items: [
-          HUB,
-          app('mail', {
-            source: { url: 'https://updates.example.com/mail.json' },
-            source_url: 'https://updates.example.com/mail.json',
-            reason: 'blocked',
-          }),
-        ],
+        checked_at: null,
+        next_at: '2026-11-28T10:00:00Z',
+        interval_hours: 12,
+        items: [{ ...HUB, ...pending }, app('mail', pending)],
       }),
     );
-    await loaded();
-    expect(screen.getByRole('status')).toHaveTextContent('Last check incomplete');
-    const mail = within(rowOf('Mail'));
-    expect(mail.getByText('Check failed')).toBeInTheDocument();
-    expect(mail.getByText(/only public https addresses/)).toBeInTheDocument();
-    expect(mail.queryByRole('link')).toBeNull();
+    expect(rowsOf(await status())).toEqual([
+      ['Not checked yet', 'The first check runs a few minutes after the start.'],
+      ['Last checked', 'Never'],
+      ['Next check', 'In a few minutes'],
+      ['Interval', 'Every 12 hours'],
+      ['Installed versions', 'On each app’s page, under “Version”.'],
+    ]);
+    expect(button()).toBeInTheDocument();
+    expect(how()).toBeNull();
   });
 
-  it('checks now and announces the result', async () => {
-    let release: () => void = () => {};
-    const view = renderPage(updatesView(), {
+  it('a source without an answer: a red row names the app and leads to its page, several to the list', async () => {
+    const silent = app('mail', { reason: 'unreachable' });
+    const view = open(updatesView({ items: [HUB, silent] }), {
       'POST admin/updates/check': [
-        () =>
-          new Promise((resolve) => {
-            release = () => resolve({ body: updatesView({ items: [HUB, MAIL_BEHIND] }) });
-          }),
+        { body: updatesView({ items: [HUB, silent, app('notes', { reason: 'not_found' })] }) },
+        { body: updatesView({ items: [{ ...HUB, reason: 'rate_limited' }, app('mail')] }) },
+        { body: updatesView({ items: [HUB_BEHIND, silent] }) },
       ],
     });
-    await loaded();
-    await fireEvent.click(view.getByRole('button', { name: 'Check now' }));
-    expect(view.getByRole('button', { name: 'Checking' })).toHaveAttribute('aria-busy', 'true');
-    expect(view.getByRole('status')).toHaveTextContent('Checking …');
-    release();
-    await vi.waitFor(() => expect(view.getByRole('status')).toHaveTextContent('An update is available'));
-    expect(ui.toast?.text).toBe('An update is available');
+    const card = await status();
+    expect(rowsOf(card)).toEqual([
+      ['Last check incomplete', 'Not every source answered. The next check tries again.'],
+      ...TIMES,
+      ['Installed versions', 'On each app’s page, under “Version”.'],
+      ['Check failed', 'Mail'],
+    ]);
+    expect(view.getByRole('link', { name: 'Check failed: Mail' })).toHaveAttribute('href', '/hub/admin/apps/mail');
+
+    await fireEvent.click(button()!);
+    const both = await view.findByRole('link', { name: 'Check failed: Mail and Notes' });
+    expect(both).toHaveAttribute('href', '/hub/admin/apps');
+    expect(ui.toast).toMatchObject({ text: 'Last check incomplete', error: true });
+    await fireEvent.click(button()!);
+    const hub = await view.findByRole('link', { name: 'Check failed: Roedy Hub' });
+    expect(hub).toHaveAttribute('href', '/hub/admin/apps/hub');
+
+    // Beside an update the status names that; the row stays.
+    await fireEvent.click(button()!);
+    await view.findByText('An update is available');
+    expect(rowsOf(card).slice(-2)).toEqual([
+      ['Apps with an update', 'Roedy Hub 0.2.0'],
+      ['Check failed', 'Mail'],
+    ]);
+  });
+
+  it('checking: says so until the answer, then what it found', async () => {
+    const check = later();
+    const view = open(updatesView(), { 'POST admin/updates/check': [check.reply] });
+    const card = await status();
+    await fireEvent.click(button()!);
+    expect(rowsOf(card)).toEqual([
+      ['Checking …', 'Looking for new versions'],
+      ...TIMES,
+      ['Installed versions', 'On each app’s page, under “Version”.'],
+    ]);
+    const busy = view.getByRole('button', { name: 'Checking' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    await fireEvent.click(busy);
+    check.answer({ body: updatesView({ checked_at: '2026-11-28T10:00:00Z', items: [HUB, MAIL_BEHIND] }) });
+    expect(await view.findByText('An update is available')).toBeInTheDocument();
+    expect(rowsOf(card)[1]).toEqual(['Last checked', 'just now']);
+    expect(how()).not.toBeNull();
+    expect(ui.toast).toMatchObject({ text: '1 update available', icon: 'ti-cloud-download' });
     expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
-  it('moves the focus to the section a tab opens', async () => {
-    const view = renderPage();
-    await loaded();
-    await fireEvent.click(view.getByRole('button', { name: 'Versions' }));
-    const heading = view.getByRole('heading', { level: 2, name: 'Versions' });
-    expect(heading).toHaveFocus();
-    expect(heading).toHaveAttribute('tabindex', '-1');
-    await fireEvent.click(view.getByRole('button', { name: 'Status' }));
-    expect(view.getByRole('heading', { level: 2, name: 'Status' })).toHaveFocus();
+  it('"Check now" failed: says so, everything stays', async () => {
+    const view = open(updatesView({ items: [HUB, MAIL_BEHIND] }), { 'POST admin/updates/check': [DOWN] });
+    const before = rowsOf(await status());
+    await fireEvent.click(button()!);
+    await vi.waitFor(() =>
+      expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true }),
+    );
+    expect(rowsOf(await status())).toEqual(before);
+    expect(how()).not.toBeNull();
+    expect(view.getByRole('button', { name: 'Check now' })).not.toHaveAttribute('aria-disabled');
   });
 
-  it('says when the check is switched off and offers no button', async () => {
-    const view = renderPage(updatesView({ enabled: false, next_at: null, interval_hours: 12 }));
-    await loaded();
-    expect(view.getByRole('status')).toHaveTextContent('Update check switched off');
-    expect(view.getByRole('status')).toHaveTextContent('ROEDY_UPDATE_CHECK=off');
-    expect(view.queryByRole('button', { name: 'Check now' })).toBeNull();
-    expect(view.getByText('Every 12 hours')).toBeInTheDocument();
-    expect(view.getAllByText('Switched off').length).toBeGreaterThan(0);
+  it('a slow first load: the skeleton, without "Check now"', async () => {
+    const view = open(undefined, { 'GET admin/updates': [later().reply] });
+    expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
+    expect(view.queryByText('Loading data …')).toBeNull();
+    expect(await view.findByText('Loading data …')).toBeInTheDocument();
+    expect(view.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(button()).toBeNull();
   });
 
-  it('offers "Try again" after a failed load', async () => {
-    const view = renderSignedIn(Page, {
-      path: '/hub/admin/updates',
-      api: {
-        'GET admin/updates': [{ status: 500, body: { error: 'internal' } }, { body: updatesView() }],
-      },
-    });
-    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument());
+  it('a failed first load: the card alone, busy until "Try again" has its answer', async () => {
+    const again = later();
+    const view = open(undefined, { 'GET admin/updates': [DOWN, again.reply] });
+    const card = await view.findByRole('alert');
+    expect(card).toHaveTextContent('The updates could not be loaded');
+    expect(card).toHaveTextContent('That didn’t work. Please try again.');
+    expect(button()).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
-    await loaded();
+    expect(view.getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-disabled', 'true');
+    expect(view.getByRole('alert')).toBeInTheDocument();
+    again.answer({ body: updatesView() });
+    expect(await status()).toBeInTheDocument();
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(button()).toBeInTheDocument();
+  });
+});
+
+describe('Administration › Updates: what its controls do', () => {
+  it('copies the commands', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const view = open(updatesView({ items: [HUB_BEHIND] }));
+    await status();
+    await fireEvent.click(view.getByRole('button', { name: 'Copy “docker compose pull”' }));
+    expect(writeText).toHaveBeenLastCalledWith('docker compose pull');
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Copied', icon: 'ti-copy' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Copy “docker compose up -d”' }));
+    expect(writeText).toHaveBeenLastCalledWith('docker compose up -d');
   });
 
-  it('fits a phone', async () => {
+  it('says when a command could not be copied', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+    const view = open(updatesView({ items: [HUB_BEHIND] }));
+    await status();
+    await fireEvent.click(view.getByRole('button', { name: 'Copy “docker compose pull”' }));
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Couldn’t copy.', error: true }));
+  });
+
+  it('jumps to "How to update" when an app’s page leads there, its title in focus', async () => {
+    const items = [HUB, MAIL_BEHIND];
+    open(updatesView({ items }), {}, '/hub/admin/updates#how-to-update');
+    await status();
+    const title = screen.getByRole('heading', { level: 2, name: 'How to update' });
+    await vi.waitFor(() => expect(title).toHaveFocus());
+    expect(jumps).toEqual(['How to update']);
+  });
+
+  it('stays at the top without the address of the card, and without an update', async () => {
+    const plain = open(updatesView({ items: [HUB, MAIL_BEHIND] }));
+    await status();
+    plain.unmount();
+    open(updatesView(), {}, '/hub/admin/updates#how-to-update');
+    await status();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(jumps).toEqual([]);
+    expect(document.body).toHaveFocus();
+  });
+
+  it('offers "Check now" as the phone’s main action, the commands under their steps', async () => {
     setPhone(true);
-    const view = renderPage();
-    await loaded();
-    expect(view.getByRole('heading', { level: 1 })).toHaveClass('m-title');
-    setPhone(false);
+    const view = open(updatesView({ items: [HUB_BEHIND] }), { 'POST admin/updates/check': [later().reply] });
+    await status();
+    // The bar above the page draws it.
+    expect(button()).toBeNull();
+    expect(ui.pageAction?.()).toMatchObject({ label: 'Check now', icon: 'ti-refresh', busy: false });
+    const command = view.getByText('docker compose pull');
+    expect(command).toHaveClass('val2', 'code');
+    expect(command.closest('.text')).not.toBeNull();
+    ui.pageAction?.()?.onclick(new MouseEvent('click'));
+    await vi.waitFor(() => expect(ui.pageAction?.()).toMatchObject({ busy: true, busyLabel: 'Checking' }));
+  });
+
+  it('loads again when the connection returns, and leaves nothing behind', async () => {
+    const view = open(undefined, {
+      'GET admin/updates': [DOWN, { body: updatesView() }, { body: updatesView({ items: [HUB, MAIL_BEHIND] }) }],
+    });
+    await view.findByRole('alert');
+    network.simulate(true);
+    network.simulate(false);
+    await view.findByText('Everything up to date');
+    network.simulate(true);
+    network.simulate(false);
+    await view.findByText('An update is available');
+    view.unmount();
+    expect(ui.pageAction).toBeNull();
+    network.simulate(true);
+    network.simulate(false);
+    expect(view.calls).toHaveLength(3);
+  });
+
+  it('speaks German', async () => {
+    prefs.set({ lang: 'de' });
+    const view = open(updatesView({ items: [HUB_BEHIND, MAIL_BEHIND, app('notes', { reason: 'invalid' })] }));
+    const card = await view.findByRole('region', { name: m.up_status_title({}, german) });
+    const rows = rowsOf(card);
+    expect(rows[0]).toEqual([m.up_st_avail_many({ n: 2 }, german), m.up_st_avail_sub({}, german)]);
+    expect(rows[2]).toEqual([m.up_row_next({}, german), '29. Nov. 2026, 09:00']);
+    expect(rows.slice(-2)).toEqual([
+      [m.up_apps_with({}, german), 'Roedy Hub 0.2.0 und Mail 1.1.0'],
+      [m.up_item_failed({}, german), 'Notizen'],
+    ]);
+    const steps = rowsOf(view.getByRole('region', { name: m.up_how_title({}, german) }));
+    expect(steps.at(-1)).toEqual([m.up_how_then({}, german), m.up_how_then_one({ names: 'Mail' }, german)]);
   });
 });

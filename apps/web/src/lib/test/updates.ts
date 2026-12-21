@@ -17,6 +17,14 @@ export const HUB: UpdateItem = {
   reason: null,
 };
 
+/** The hub at 0.1.0 with 0.2.0 out. */
+export const HUB_BEHIND: UpdateItem = {
+  ...HUB,
+  latest: '0.2.0',
+  available: true,
+  notes_url: 'https://github.com/roedylabs/hub/releases/tag/v0.2.0',
+};
+
 export function app(slug: string, patch: Partial<UpdateItem> = {}): UpdateItem {
   return {
     kind: 'app',

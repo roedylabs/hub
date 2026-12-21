@@ -97,7 +97,7 @@
       const lines: Lines = {
         name: appName(a),
         sub: pathOf(a.slug, paired ? p.usersOf(a) : null),
-        update: a.update?.latest ?? null,
+        update: p.updateOf(a),
         names: entryNames(a).join(', '),
         status,
         problem: paired ? eventsProblem(a, now) : '',

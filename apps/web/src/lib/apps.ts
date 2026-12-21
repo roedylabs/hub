@@ -163,12 +163,15 @@ export function entryNames(app: Pick<AdminApp, 'entries'>): string[] {
   return (app.entries ?? []).map((e) => textIn(e.name, e.id));
 }
 
+/** "A, B, and C" in the interface's language. */
+export function listText(names: readonly string[]): string {
+  return new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(names);
+}
+
 /** The app's name with its entries, to begin a sentence about both ("Webmail, with Mail, Calendar, and Contacts, …"). */
 export function nameWithEntries(app: Pick<AdminApp, 'name' | 'slug' | 'entries'>): string {
   const names = entryNames(app);
-  if (!names.length) return appName(app);
-  const list = new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(names);
-  return m.apps_with_entries({ name: appName(app), list });
+  return names.length ? m.apps_with_entries({ name: appName(app), list: listText(names) }) : appName(app);
 }
 
 export const isPaired = (app: Pick<AdminApp, 'state'>) => app.state === 'paired';

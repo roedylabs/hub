@@ -2,12 +2,14 @@
   The version of an app, or of the hub: two rows of a card on their pages in
   Administration › Apps. What runs, with what the update check found as a chip
   (and why, if it knows nothing); with a newer version a second row for it,
-  its release notes and the way to "How to update". Without one an arrow leads
-  to the releases, if the source has a page with them.
+  its release notes and the way to "How to update" on Administration ›
+  Updates. Without one an arrow leads to the releases, if the source has a
+  page with them.
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { SettingsButton, SettingsRow } from '@roedy/ui';
+  import { HOW_TO_UPDATE } from '#lib/admin-updates.svelte.ts';
   import type { VersionValues } from '#lib/app-page.ts';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -49,7 +51,7 @@
     id="ap-upd"
     label={m.apps_update_how()}
     icon="ti-terminal-2"
-    href={resolve('/hub/admin/updates')}
+    href={resolve('/hub/admin/updates') + HOW_TO_UPDATE}
     small
     {isMobile}
   />
