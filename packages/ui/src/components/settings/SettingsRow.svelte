@@ -3,10 +3,10 @@
   optional tile (icon, initials, a picture or one of the hub's logos), a
   caption, the label with its chips, one or two lines of description, a value
   on the right (on the phone under the description; `valStyle`: muted, a
-  fact in the text's colour, or a command to copy), the controls (`controls`: a switch, segments,
-  buttons …) and an editor that opens under the row (`editor`, a group named
-  by the label). Rows are divided by a hairline; `tok` makes the row a value
-  tile inside the card
+  fact in the text's colour, or a command to copy), the controls (`controls`:
+  a switch, segments, buttons …) and an editor that opens under the row
+  (`editor`, a group named by the label). Rows are divided by a hairline;
+  `tok` makes the row a value tile inside the card
   (outlined, tilted accent tile, large label), `add` the dashed tile that
   adds one more. With `nav` the whole row is a link (the
   controls stay clickable above it) and ends in a chevron. With `radio` the
