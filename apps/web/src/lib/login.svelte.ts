@@ -1331,7 +1331,6 @@ export class LoginFlow {
     this.pkReset();
     this.token = token;
     this.npEmail = '';
-    this.checkLost = false;
     this.view = 'newpw';
     this.clearNp();
     this.npLoading = false;
