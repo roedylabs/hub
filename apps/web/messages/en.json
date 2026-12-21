@@ -906,7 +906,7 @@
   "audit_export_busy": "Exporting …",
   "audit_exported_one": "1 entry exported",
   "audit_exported": "{n} entries exported",
-  "audit_export_too_large": "Too many entries for one file. Narrow the search or choose an area.",
+  "audit_export_too_large": "Too many entries. Use the filters.",
   "audit_file_name": "audit-log-{date}.csv",
   "audit_area": "Area",
   "audit_all": "All",

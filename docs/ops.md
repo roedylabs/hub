@@ -437,7 +437,7 @@ tries again after 1 minute, 5 minutes, 15 minutes, 1 hour and then every 3 hours
 **Renewal.** A daily check renews the certificate 30 days before it expires (after two thirds of the lifetime for
 shorter certificates) or earlier when the CA's renewal information (ARI) suggests it, and swaps it in without dropping
 open connections; a failed renewal is retried on the same schedule as above, long before the certificate expires.
-Issuance, renewal and the first failure of a series appear in Administration › Audit log (category System).
+Issuance, renewal and the first failure of a series appear in Administration › Audit log (area System).
 
 **Storage.** The account key, the certificate's private key and the chain are kept in the database, the keys encrypted
 with the instance key. With another instance key they cannot be decrypted: the hub then creates a new account and gets

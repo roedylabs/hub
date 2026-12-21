@@ -865,7 +865,7 @@ describe('export', () => {
     await p.exportCsv('UTC');
     expect(ui.toast).toMatchObject({
       error: true,
-      text: 'Too many entries for one file. Narrow the search or choose an area.',
+      text: 'Too many entries. Use the filters.',
     });
   });
 

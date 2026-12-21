@@ -461,10 +461,7 @@ describe('Export as CSV', () => {
 
   it('says why it did not work: too large, too often, or otherwise', async () => {
     for (const [reply, words] of [
-      [
-        { status: 422, body: { error: 'export_too_large', max_bytes: 16777216 } },
-        'Too many entries for one file. Narrow the search or choose an area.',
-      ],
+      [{ status: 422, body: { error: 'export_too_large', max_bytes: 16777216 } }, 'Too many entries. Use the filters.'],
       [
         { status: 429, body: { error: 'rate_limited', retry_after: 360 } },
         'Too many requests. Try again in 6 minutes.',

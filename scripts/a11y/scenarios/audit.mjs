@@ -140,7 +140,7 @@ export default ({ mock, button }) => {
       prepare: async (p) => {
         await loaded(p);
         await button(p, 'Export as CSV');
-        await p.getByText('Too many entries for one file.').waitFor();
+        await p.getByText('Too many entries. Use the filters.').waitFor();
       },
     },
     {

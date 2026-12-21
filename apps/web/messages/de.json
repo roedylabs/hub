@@ -906,7 +906,7 @@
   "audit_export_busy": "Wird exportiert …",
   "audit_exported_one": "1 Eintrag exportiert",
   "audit_exported": "{n} Einträge exportiert",
-  "audit_export_too_large": "Zu viele Einträge für eine Datei. Grenzen Sie die Suche oder den Bereich ein.",
+  "audit_export_too_large": "Zu viele Einträge. Bitte filtern.",
   "audit_file_name": "protokoll-{date}.csv",
   "audit_area": "Bereich",
   "audit_all": "Alle",
