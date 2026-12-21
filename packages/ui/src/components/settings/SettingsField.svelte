@@ -304,6 +304,13 @@
     color: inherit;
   }
 
+  /* A search field looks like every other, without the browser's own clear button (Chromium and Safari draw one). */
+  input[type='search'],
+  input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
   .mob :is(input, textarea) {
     background: var(--st-field-bg, var(--surface2));
   }
