@@ -11,7 +11,7 @@
  */
 import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ErrorView, Header, network, ui, type ErrorCode } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
@@ -335,15 +335,109 @@ async function suspended(opts: { passkey?: 'email' | 'password'; phone?: boolean
   return view;
 }
 
-async function confirmEmail(state: string) {
-  mockApi({ 'POST auth/email/check': [{ body: { state, email: 'new@example.com', own_session: false } }] });
-  page.params = { token: 'tok' };
+/**
+ * "Confirm email address", laid out for the desktop or the phone (jsdom has no widths): `check` answers the opened link,
+ * `confirm` its confirmation; `press` presses the main button ("Confirm email address" or "Try again"). Ready once the
+ * page says `sees`.
+ */
+async function confirmEmail(
+  sees: string,
+  check: Reply[],
+  opts: { confirm?: Reply; press?: boolean; offline?: boolean; phone?: boolean; german?: boolean } = {},
+) {
+  const texts = { locale: opts.german ? 'de' : 'en' } as const;
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(opts.phone ? 390 : 1440);
+  onTestFinished(() => width.mockRestore());
+  setPhone(opts.phone ?? false);
+  prefs.set({ lang: texts.locale });
+  mockApi({ 'POST auth/email/check': check, 'POST auth/email/confirm': opts.confirm ? [opts.confirm] : [] });
+  page.url = new URL('http://localhost/confirm-email?token=tok');
   ready();
   const view = render(ConfirmEmail) as RenderResult<never>;
-  await vi.waitFor(() => expect(view.container.querySelector('h1')).not.toBeNull());
-  await vi.waitFor(() => expect(view.container.querySelector('[aria-busy="true"]')).toBeNull());
+  if (opts.press) {
+    const name = opts.confirm ? m.ce_confirm({}, texts) : m.ce_retry({}, texts);
+    await vi.waitFor(() => expect(view.getByRole('button', { name })).not.toHaveAttribute('aria-disabled'));
+    await fireEvent.click(view.getByRole('button', { name }));
+  }
+  if (opts.offline) window.dispatchEvent(new Event('offline'));
+  await vi.waitFor(() => expect(view.baseElement).toHaveTextContent(sees));
   return view;
 }
+
+/** What the server says about a link; its owner, if signed in, sees the current address too. */
+const link = (state: string, owner = false): Reply => ({
+  body: {
+    state,
+    email: 'new@example.com',
+    own_session: owner,
+    ...(owner ? { current_email: 'alex@example.com' } : {}),
+  },
+});
+
+const CONFIRM_EMAIL: Case[] = [
+  ['confirm email: valid', () => confirmEmail('Current address', [link('valid', true)])],
+  [
+    'confirm email: valid (mobile, German)',
+    () => confirmEmail('Bisherige Adresse', [link('valid', true)], { phone: true, german: true }),
+  ],
+  ['confirm email: not signed in', () => confirmEmail('new@example.com', [link('valid')])],
+  [
+    'confirm email: confirming',
+    () => confirmEmail('Confirming …', [link('valid', true)], { press: true, confirm: pending }),
+  ],
+  [
+    'confirm email: confirming failed',
+    () => confirmEmail('Something went wrong.', [link('valid', true)], { press: true, confirm: SERVER_ERROR }),
+  ],
+  [
+    'confirm email: confirming failed (mobile, German)',
+    () =>
+      confirmEmail('Das hat nicht geklappt.', [link('valid')], {
+        press: true,
+        confirm: SERVER_ERROR,
+        phone: true,
+        german: true,
+      }),
+  ],
+  [
+    'confirm email: confirmed',
+    () => confirmEmail('Email address confirmed', [link('valid')], { press: true, confirm: link('confirmed') }),
+  ],
+  [
+    'confirm email: confirmed (mobile, German)',
+    () =>
+      confirmEmail('Ihr Konto verwendet jetzt new@example.com.', [link('valid')], {
+        press: true,
+        confirm: link('confirmed'),
+        phone: true,
+        german: true,
+      }),
+  ],
+  ['confirm email: already confirmed', () => confirmEmail('Already confirmed', [link('already_confirmed')])],
+  ['confirm email: address taken', () => confirmEmail('Address already in use', [link('taken')])],
+  ['confirm email: invalid', () => confirmEmail('Link invalid or expired', [link('invalid')])],
+  [
+    'confirm email: invalid (mobile, German)',
+    () => confirmEmail('Link ungültig oder abgelaufen', [link('invalid')], { phone: true, german: true }),
+  ],
+  ['confirm email: checking', () => confirmEmail('Checking …', [pending])],
+  ['confirm email: checking (mobile)', () => confirmEmail('Checking …', [pending], { phone: true })],
+  ['confirm email: check failed', () => confirmEmail('Couldn’t check the link.', [SERVER_ERROR])],
+  [
+    'confirm email: check failed, trying again',
+    () => confirmEmail('Checking …', [SERVER_ERROR, pending], { press: true }),
+  ],
+  [
+    'confirm email: check failed, trying again (mobile, German)',
+    () => confirmEmail('Wird geprüft …', [SERVER_ERROR, pending], { press: true, phone: true, german: true }),
+  ],
+  ['confirm email: locked', () => confirmEmail('Too many attempts', [LOCKED])],
+  ['confirm email: no connection', () => confirmEmail('Trying again in', [link('valid')], { offline: true })],
+  [
+    'confirm email: no connection (mobile, German)',
+    () => confirmEmail('Neuer Versuch in', [link('valid')], { offline: true, phone: true, german: true }),
+  ],
+];
 
 /** Head of a page in the shell, as the account and administration pages render it. */
 const pageHead = createRawSnippet(() => ({
@@ -1286,9 +1380,7 @@ const CASES: Case[] = [
   ],
   ['invitation: invalid', () => invite('invalid')],
   ['invitation: not loaded', () => invite('failed')],
-  ['confirm email: valid', () => confirmEmail('valid')],
-  ['confirm email: invalid', () => confirmEmail('invalid')],
-  ['confirm email: already confirmed', () => confirmEmail('already_confirmed')],
+  ...CONFIRM_EMAIL,
   ...ERROR_CODES.flatMap((code): Case[] => [
     [`error ${code}`, () => errorPage(code)],
     [`error ${code} (mobile)`, () => errorPage(code, { phone: true })],

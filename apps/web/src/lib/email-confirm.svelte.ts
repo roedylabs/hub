@@ -5,16 +5,20 @@
  * nothing by opening it. The old address shows only to the signed-in owner
  * (`current_email`).
  *
- * Phases (canvas "Settings › Account", artboard "Confirm email"): `checking`
- * (also while a lock after too many tried links runs – the page checks again
- * by itself when it ends), `check-failed` (the server didn't answer; "Try
- * again"), `ask` (the button; a failed confirmation says so under it),
+ * Phases: `checking` (also while a lock after too many tried links runs – the
+ * page checks again by itself when it ends), `check-failed` (a server error;
+ * "Try again"), `ask` (the button; a failed confirmation says so under it),
  * `confirmed`, `already`, `taken` (the address went to another account
  * meanwhile) and `invalid`.
  *
+ * A request without an answer shows "No connection" (`onoffline`) over the
+ * phase it came from. Once the server answers again (`online`), a lost check
+ * runs again by itself; a lost confirmation waits for the button (if it went
+ * through after all, the server answers `already_confirmed`).
+ *
  * Taken over in part from Roedy Mail (`apps/web/src/lib/email-confirm.svelte.ts`).
  */
-import { api, isApiError, retryAfter } from '@roedy/ui';
+import { api, isApiError, NetworkError, retryAfter } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -53,12 +57,20 @@ export class EmailConfirmFlow {
   readonly lock = new Countdown<'check'>(() => void this.load());
   #token = '';
   #seq = 0;
+  /** The last check got no answer: `online` runs it again. */
+  #lost = false;
   /** A failed "Try again": the page shakes its card. */
   onrefused: (() => void) | null = null;
+  /** A request got no answer: "No connection". */
+  onoffline: (() => void) | null = null;
+  /** The server named the link's state, `asked` for with the button rather than by itself. */
+  onresult: ((asked: boolean) => void) | null = null;
 
   /** New link: check it. */
   open(token: string): Promise<void> {
     this.#token = token;
+    // The lock of the link before does not check this one again when it ends.
+    this.lock.clear('check');
     this.phase = 'checking';
     this.email = '';
     this.current = '';
@@ -71,15 +83,18 @@ export class EmailConfirmFlow {
     const seq = ++this.#seq;
     const again = this.phase === 'check-failed';
     if (again) this.busy = true;
+    this.#lost = false;
     try {
       const res = await api<LinkResponse>('POST', 'auth/email/check', { token: this.#token });
       if (seq !== this.#seq) return;
-      this.#apply(res);
+      this.#apply(res, again);
     } catch (error) {
       if (seq !== this.#seq) return;
       if (isApiError(error, 429)) {
         this.phase = 'checking';
         this.lock.start('check', retryAfter(error, 300));
+      } else if (this.#offline(error)) {
+        this.#lost = true;
       } else {
         this.phase = 'check-failed';
         if (again) this.onrefused?.();
@@ -94,6 +109,11 @@ export class EmailConfirmFlow {
     if (!this.busy && !this.lock.active('check')) void this.load();
   }
 
+  /** The server answers again ("No connection" has closed). */
+  online(): void {
+    if (this.#lost) void this.load();
+  }
+
   /** "Confirm email address". */
   async confirm(): Promise<void> {
     if (this.phase !== 'ask' || this.busy) return;
@@ -102,25 +122,36 @@ export class EmailConfirmFlow {
     this.failed = false;
     try {
       const res = await api<LinkResponse>('POST', 'auth/email/confirm', { token: this.#token });
+      // The own session now knows the new address (account menu, profile): also when the page was left meanwhile, or
+      // the answer to an earlier press got lost.
+      if (res.own_session && (res.state === 'confirmed' || res.state === 'already_confirmed'))
+        void session.refreshUser().catch(() => {});
       if (seq !== this.#seq) return;
-      this.#apply(res);
-      // The own session now knows the new address (account menu, profile).
-      if (res.state === 'confirmed' && res.own_session) void session.refreshUser().catch(() => {});
-    } catch {
-      if (seq === this.#seq) this.failed = true;
+      this.#apply(res, true);
+    } catch (error) {
+      if (seq === this.#seq && !this.#offline(error)) this.failed = true;
     } finally {
       if (seq === this.#seq) this.busy = false;
     }
   }
 
-  /** Leaving the page: stop the lock's clock. */
+  /** Leaving the page: stop the lock's clock; an answer still to come changes nothing any more. */
   dispose(): void {
+    this.#seq++;
     this.lock.stop();
   }
 
-  #apply(res: LinkResponse): void {
+  /** Without an answer "No connection" shows instead of the phase's own message. */
+  #offline(error: unknown): boolean {
+    if (!(error instanceof NetworkError) || !this.onoffline) return false;
+    this.onoffline();
+    return true;
+  }
+
+  #apply(res: LinkResponse, asked: boolean): void {
     this.phase = PHASES[res.state] ?? 'invalid';
     this.email = res.email ?? '';
     this.current = res.own_session ? (res.current_email ?? '') : '';
+    this.onresult?.(asked);
   }
 }
