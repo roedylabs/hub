@@ -356,7 +356,7 @@ Roedy Mail.
 | `ROEDY_DESEC_TOKEN` | – | `desec`: the token itself, instead of `ROEDY_DESEC_TOKEN_FILE` (not both). Prefer the file: environment variables are visible to everyone who may inspect the container. |
 | `ROEDY_TLS_CERT_FILE` | – | `files`: the certificate chain in PEM, leaf first. Reloaded within 10 seconds when its content changes, without a restart; a replacement that cannot be used yet (not valid before a later time) or at all is logged and the previous certificate stays until it can. |
 | `ROEDY_TLS_KEY_FILE` | – | `files`: its private key in PEM (PKCS#8, SEC1 or PKCS#1; ECDSA, Ed25519 or RSA). |
-| `ROEDY_UPDATE_CHECK` | `on` | The [update check](#update-check): `off` (also `false`, `no`, `0`) sends no request for it at all; Administration › Updates then only shows the installed versions. |
+| `ROEDY_UPDATE_CHECK` | `on` | The [update check](#update-check): `off` (also `false`, `no`, `0`) sends no request for it at all; the installed versions still show on each app's page. |
 | `ROEDY_UPDATE_CHECK_INTERVAL` | `1d` | Time between two checks of a source, in hours or days: `12h`, `7d`; from `1h` to `30d`. |
 | `ROEDY_GEOIP` | `off` | [Places from GeoIP](#places-from-geoip): `country` or `city` downloads DB-IP's free database into `/data/geoip` and keeps it current; `off` looks nothing up. |
 | `ROEDY_GEOIP_DB` | – | An own GeoIP database in MaxMind DB format instead (GeoLite2 or GeoIP2 City or Country, DB-IP), e.g. `/data/GeoLite2-City.mmdb`; reloaded when the file changes. Not together with `ROEDY_GEOIP=country` or `city`. |
@@ -711,7 +711,8 @@ Versions follow 0.x: a new minor version (0.1 → 0.2) may contain migrations an
    docker compose logs roedy-hub | grep -E 'migration|Roedy Hub started'
    ```
 
-An app is updated on its own: `docker compose pull` and `docker compose up -d` in its directory.
+An app is updated on its own: back up its data as its documentation describes, read its release notes, raise its image's
+version if needed, then `docker compose pull` and `docker compose up -d` in its directory.
 
 The hub applies pending migrations by itself on start (`roedy-hub migrate` does the same without starting) and gives
 open requests 8 seconds when stopping; the apps keep running and catch up on missed events. From the first release on,
@@ -723,12 +724,16 @@ the older tag and restore the backup from before the update; whatever happened s
 
 ### Update check
 
-The hub looks for new versions of itself and of the paired apps and shows them under Administration › Updates
-(administrators only): per item the installed and the newest version, a link to the release notes and why the last
-check of a source failed. A number next to "Updates" in the administration's navigation and a chip "Update x.y.z" in
-Administration › Apps point to it, and each new version reaches the administrators' bell once (topic "Updates", which
-they can also have by email or push under Account › Notifications); nobody else sees anything. Installing stays
-yours ([Updates](#updates)).
+The hub looks for new versions of itself and of the paired apps. Administration › Updates (administrators only) shows
+when it checked last and checks next, which of them have an update, whose source did not answer, and with an update how
+to install it: the steps of [Updates](#updates) for what has one – the hub, apps or both –, with the commands to copy.
+The installed and the newest version, the link to the release notes and why a check failed are on the page of each app
+and of the hub itself (Administration › Apps).
+
+A number next to "Updates" in the administration's navigation and a chip "Update x.y.z" in Administration › Apps point
+to an update, and each new version reaches the administrators' bell once (topic "Updates", which they can also have by
+email or push under Account › Notifications); nobody else sees anything. An update found earlier counts neither on these
+pages nor in the number while its app or the check is switched off.
 
 **What it contacts:**
 
@@ -755,7 +760,8 @@ administrator). With a day's interval that is one request for the hub plus one p
 GitHub's limit for anonymous requests (60 an hour per IP address).
 
 **Turning it off:** `ROEDY_UPDATE_CHECK=off` in `.env`, then `docker compose up -d`. The hub then sends no request for
-it, "Check now" is not offered, and the page still shows the installed versions.
+it, "Check now" is not offered, and the page says how to turn the check back on instead; the installed versions still
+show on each app's page.
 
 **Audit log:** each new version that the hub or an app is behind on is recorded once (`updates.available`, by the
 system), "Check now" as `updates.check`. A failed check is logged (`update check failed`, as a warning when someone has
