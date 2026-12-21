@@ -271,7 +271,10 @@
 {/snippet}
 
 {#snippet bottom()}
-  <div class="bottom">{@render primaryBtn(true)}</div>
+  <!-- Below the page's main part: a link there gets a landmark of its own, so that screen readers do not miss it. -->
+  <svelte:element this={!hasForm && primary?.href ? 'nav' : 'div'} class="bottom">
+    {@render primaryBtn(true)}
+  </svelte:element>
 {/snippet}
 
 <AuthFrame

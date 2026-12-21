@@ -273,6 +273,8 @@ describe.each([
     )) {
       expect(card).toContainElement(text);
     }
+    // A link in the bottom bar lies outside the main part: in a landmark of its own.
+    if (state.href) expect(main.closest(layout === 'phone' ? 'nav' : 'main')).not.toBeNull();
     // The links: the main button of a result, and the way back to sign-in from a dead link.
     const links = view.queryAllByRole('link').map((a) => [a.textContent.trim(), a.getAttribute('href')]);
     const next = state.href ? [[shown.main, state.href]] : [];
