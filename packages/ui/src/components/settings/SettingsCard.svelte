@@ -256,6 +256,8 @@
     text-wrap: balance;
     /* A jump to the card (a field with an error) leaves room above its title: for its tile, on the phone for more. */
     scroll-margin-top: 28px;
+    /* The focus such a jump may give it needs no ring, as on the page's title: there is nothing to operate. */
+    outline: none;
   }
 
   .htext p {
