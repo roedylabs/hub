@@ -3,12 +3,15 @@ import {
   accessOptions,
   appName,
   appStatus,
+  codeLeft,
+  codeValidity,
   defaultAccess,
   defaultRole,
   eventsProblem,
   roleName,
   shownEntries,
   textIn,
+  usersText,
 } from '#lib/apps.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { disabledApp, homeApp, homeEntriesApp, offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
@@ -91,14 +94,31 @@ describe('apps', () => {
     expect(appStatus(disabledApp(), NOW)).toMatchObject({
       kind: 'disabled',
       label: 'Switched off',
-      detail: 'Switched off 1 hour ago',
-      icon: 'ti-plug-off',
+      detail: 'Hidden for everyone',
+      icon: 'ti-eye-off',
     });
     expect(appStatus(disabledApp({ health: 'offline' }), NOW).kind).toBe('disabled');
     expect(appStatus(pendingApp('2026-10-26T12:09:30Z', { enabled: false }), NOW).kind).toBe('disabled');
-    expect(appStatus(disabledApp({ disabled_at: null }), NOW).detail).toBe('');
     // Its events wait on purpose: no problem to report.
     expect(eventsProblem(disabledApp(), NOW)).toBe('');
+  });
+
+  it('counts down a pairing code by the minute and tells an expired one', () => {
+    expect(codeLeft(pendingApp('2026-10-26T12:09:30Z'), NOW)).toBe('10 min');
+    expect(codeLeft(pendingApp('2026-10-26T12:00:01Z'), NOW)).toBe('1 min');
+    expect(codeLeft(pendingApp('2026-10-26T12:00:00Z'), NOW)).toBeNull();
+    expect(codeLeft(pairedApp(), NOW)).toBeNull();
+    // Switched off, the code still runs: the status no longer says how long.
+    const off = pendingApp('2026-10-26T12:09:30Z', { enabled: false });
+    expect([appStatus(off, NOW).detail, codeValidity(off, NOW)]).toEqual([
+      'Hidden for everyone',
+      'Pairing code valid for 10 min',
+    ]);
+    expect(codeValidity(pairedApp(), NOW)).toBe('Pairing code expired');
+  });
+
+  it('counts people', () => {
+    expect([0, 1, 2].map(usersText)).toEqual(['0 users', '1 user', '2 users']);
   });
 
   it('reports failing event deliveries', () => {

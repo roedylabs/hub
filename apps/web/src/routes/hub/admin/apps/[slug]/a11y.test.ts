@@ -1,114 +1,145 @@
 /**
- * axe-core over the page of an app in every state (paired with roles and
- * who has access, with entries, switched off, pending with a new pairing code, offline
- * with failing events, not found, failure card), desktop and mobile, light and dark. The
- * colour contrast is left to the browser audit
- * (`scripts/a11y/scenarios/apps.mjs`).
+ * axe-core over the page of an app in every state (paired with entries and a
+ * newer version, offline with waiting events, switched off, waiting for
+ * pairing, the new pairing code, the questions before switching off and
+ * removing, who has access not loaded or still loading, skeleton, not found,
+ * failed load), desktop and phone, light and dark. The colour contrast is left
+ * to the browser audit (`scripts/a11y/scenarios/apps.mjs`).
  */
-import { fireEvent, type RenderResult } from '@testing-library/svelte';
+import { cleanup, fireEvent, within, type RenderResult } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
-import { disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
+import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
 import { violations } from '@roedy/ui/testing';
+import type { AdminApp } from '#lib/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
-import Page from './+page.svelte';
+import { app as updateOf, HUB, updatesView } from '#lib/test/updates.ts';
+import DialogHost from './DialogHost.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 
-const USERS = {
-  users: [
-    { id: 'u1', status: 'active', name: 'Alex Example', email: 'alex@example.com', role: 'admin', app_role: 'admin' },
-    { id: 'u3', status: 'active', name: null, email: 'robin@example.com', role: 'user', app_role: null },
-  ],
-  invites: [{ id: 'i1', status: 'invited', name: null, email: 'kim@example.com', role: 'user', app_role: 'user' }],
-};
+const LATER = '2099-01-01T00:00:00Z';
+const failed = { status: 500, body: { error: 'internal' } };
+/** Webmail at 1.2.0 with 1.3.0 out; Mail at 1.2.0, the newest. */
+const BEHIND = updateOf('webmail', {
+  version: '1.2.0',
+  latest: '1.3.0',
+  available: true,
+  notes_url: 'https://example.com/notes',
+});
+const NEWEST = updateOf('mail', { version: '1.2.0', latest: '1.2.0' });
 
 afterEach(() => {
+  // Before the reset: without its address the page would ask for another app.
+  cleanup();
+  vi.useRealTimers();
   resetSignedIn();
   delete document.documentElement.dataset.mode;
 });
 
 type View = RenderResult<never>;
-
-async function app(slug: string, api: ApiRoutes, then: (v: View) => Promise<unknown>, phone = false) {
-  setPhone(phone);
-  page.params = { slug };
-  const view = renderSignedIn(Page, { path: `/hub/admin/apps/${slug}`, api }) as unknown as View;
-  await then(view);
-  return view;
+interface Case {
+  app: AdminApp;
+  /** Answers of this case's own; made anew for each run, which uses them up. */
+  routes?: () => ApiRoutes;
+  /** Shows only once the page waits no longer for what loads beside the app. */
+  late?: boolean;
+  then: (v: View) => Promise<unknown>;
 }
 
-const paired = (): ApiRoutes => ({
-  'GET admin/apps/mail': [{ body: { app: pairedApp() } }],
-  'GET admin/apps/mail/users': [{ body: USERS }],
-});
-const entries = (): ApiRoutes => ({
-  'GET admin/apps/webmail': [{ body: { app: entriesApp() } }],
-  'GET admin/apps/webmail/users': [{ body: USERS }],
-});
-const off = (): ApiRoutes => ({
-  'GET admin/apps/mail': [{ body: { app: disabledApp() } }],
-  'GET admin/apps/mail/users': [{ body: USERS }],
-});
-const pending = (): ApiRoutes => ({
-  'GET admin/apps/wiki': [{ body: { app: pendingApp('2099-01-01T00:00:00Z') } }],
-  'POST admin/apps/wiki/pairing-code': [{ body: { app: pendingApp('2099-01-01T00:00:00Z'), pairing: PAIRING } }],
-});
-const withAccess = (v: View) => v.findByText('2 of 3 with access, including open invitations.');
-const withCode = async (v: View) => {
-  await fireEvent.click(await v.findByRole('button', { name: 'New pairing code' }));
-  await v.findByRole('region', { name: 'Pairing code for wiki' });
-};
+const press = async (v: View, name: string) => fireEvent.click(await v.findByRole('button', { name }));
 
-const CASES: [string, () => Promise<View>][] = [
-  ['paired (desktop)', () => app('mail', paired(), withAccess)],
-  ['paired (mobile)', () => app('mail', paired(), withAccess, true)],
-  ['with entries (desktop)', () => app('webmail', entries(), withAccess)],
-  ['with entries (mobile)', () => app('webmail', entries(), withAccess, true)],
-  ['switched off (desktop)', () => app('mail', off(), withAccess)],
-  ['switched off (mobile)', () => app('mail', off(), withAccess, true)],
-  ['pending with pairing code (desktop)', () => app('wiki', pending(), withCode)],
-  ['pending with pairing code (mobile)', () => app('wiki', pending(), withCode, true)],
-  [
-    'offline with failing events (desktop)',
-    () =>
-      app(
-        'notes',
-        {
-          'GET admin/apps/notes': [{ body: { app: offlineApp() } }],
-          'GET admin/apps/notes/users': [{ status: 500, body: { error: 'internal' } }],
-        },
-        (v) => v.findByText('Couldn’t load who has access.'),
-      ),
-  ],
-  [
-    'not found (mobile)',
-    () =>
-      app(
-        'nope',
-        { 'GET admin/apps/nope': [{ status: 404, body: { error: 'not_found' } }] },
-        (v) => v.findByText('It may have been removed in the meantime.'),
-        true,
-      ),
-  ],
-  [
-    'failure card (desktop)',
-    () =>
-      app('mail', { 'GET admin/apps/mail': [{ status: 500, body: { error: 'internal' } }] }, (v) =>
-        v.findByRole('alert'),
-      ),
-  ],
-];
+const CASES: Record<string, Case> = {
+  paired: { app: entriesApp(), then: (v) => v.findByText('Newest version') },
+  'offline with waiting events': { app: offlineApp(), then: (v) => v.findByText('Events are waiting') },
+  'switched off': { app: disabledApp(), then: (v) => v.findByText('Hidden for everyone') },
+  'waiting for pairing': { app: pendingApp(LATER), then: (v) => v.findByText(/Lost the code\?/) },
+  'new pairing code': {
+    app: pendingApp(LATER),
+    routes: () => ({
+      'POST admin/apps/wiki/pairing-code': [{ body: { app: pendingApp(LATER), pairing: PAIRING } }],
+    }),
+    then: async (v) => {
+      await press(v, 'New pairing code');
+      await v.findByRole('dialog', { name: 'Pairing code for wiki' });
+    },
+  },
+  'question before switching off': {
+    app: pairedApp(),
+    then: async (v) => {
+      await fireEvent.click(await v.findByRole('switch', { name: 'Switched on' }));
+      await v.findByRole('alertdialog', { name: 'Switch off Mail?' });
+    },
+  },
+  'question before removing': {
+    app: pairedApp(),
+    then: async (v) => {
+      await press(v, 'Remove app');
+      await v.findByRole('alertdialog', { name: 'Remove Mail?' });
+    },
+  },
+  'who has access not loaded': {
+    app: pairedApp(),
+    routes: () => ({ 'GET admin/apps/mail/users': [failed] }),
+    then: (v) => v.findByText('Couldn’t load who has access.'),
+  },
+  'who has access still loading': {
+    app: pairedApp(),
+    routes: () => ({ 'GET admin/apps/mail/users': [() => new Promise(() => {})] }),
+    late: true,
+    then: (v) => within(v.getByRole('region', { name: 'Who has access' })).findByText('Loading data …'),
+  },
+  'check failed': {
+    app: pairedApp(),
+    routes: () => ({
+      'GET admin/updates': [{ body: updatesView({ items: [{ ...NEWEST, reason: 'unreachable' }] }) }],
+    }),
+    then: (v) => v.findByText('Check failed'),
+  },
+  skeleton: {
+    app: pairedApp(),
+    routes: () => ({ 'GET admin/apps/mail': [() => new Promise(() => {})] }),
+    then: (v) => v.findByText('Loading data …'),
+  },
+  'not found': {
+    app: pairedApp(),
+    routes: () => ({ 'GET admin/apps/mail': [{ status: 404, body: { error: 'not_found' } }] }),
+    then: (v) => v.findByText('It may have been removed in the meantime.'),
+  },
+  'failed load': {
+    app: pairedApp(),
+    routes: () => ({ 'GET admin/apps/mail': [failed] }),
+    then: (v) => v.findByRole('alert'),
+  },
+};
 
 describe('Administration › Apps › an app accessibility (axe)', () => {
   for (const mode of ['light', 'dark'] as const) {
-    it.each(CASES)(`has no violations: %s (${mode})`, async (_name, show) => {
-      document.documentElement.dataset.mode = mode;
-      prefs.set({ mode });
-      const view = await show();
-      expect(await violations(view)).toEqual([]);
-    });
+    for (const phone of [false, true]) {
+      it.each(Object.keys(CASES))(`has no violations: %s (${phone ? 'phone' : 'desktop'}, ${mode})`, async (name) => {
+        document.documentElement.dataset.mode = mode;
+        prefs.set({ mode });
+        setPhone(phone);
+        const { app, routes, late, then } = CASES[name] as Case;
+        page.params = { slug: app.slug };
+        if (late) vi.useFakeTimers();
+        const view = renderSignedIn(DialogHost, {
+          path: `/hub/admin/apps/${app.slug}`,
+          api: {
+            [`GET admin/apps/${app.slug}`]: [{ body: { app } }],
+            [`GET admin/apps/${app.slug}/users`]: [{ body: APP_USERS }],
+            'GET admin/updates': [{ body: updatesView({ items: [HUB, BEHIND, NEWEST] }) }],
+            ...routes?.(),
+          },
+        }) as unknown as View;
+        if (late) await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+        vi.useRealTimers();
+        await then(view);
+        expect(await violations(view)).toEqual([]);
+      });
+    }
   }
 });

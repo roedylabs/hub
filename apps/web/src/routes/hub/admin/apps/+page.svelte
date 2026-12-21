@@ -9,9 +9,10 @@
   the status as a pill with what it means under it (a warning while its
   events wait), the switch "Switched on" (off asks first) and "Move up" and
   "Move down" – buttons, so the keyboard and screen readers move an app too:
-  the new position is announced, the row lights up and the focus stays. The
-  row opens the app's page. On the phone the status stands in the app's
-  lines, the switch with its label and the two buttons in a line of their own.
+  the new position is announced, the row lights up and the focus stays. A
+  row opens its page, the hub's as an app's. On the phone the status stands
+  in the app's lines, the switch with its label and the two buttons in a line
+  of their own.
 
   "Add app" is the page's main action (`ui.pageAction`), not while the list
   failed to load. Its dialog turns into the app's pairing code, shown this
@@ -24,7 +25,6 @@
   import { resolve } from '$app/paths';
   import {
     AppIcon,
-    formatTime,
     Icon,
     network,
     SettingsButton,
@@ -40,8 +40,19 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { AppsPage, slugErrorText, urlErrorText } from '#lib/admin-apps.svelte.ts';
-  import { appName, appStatus, entryNames, eventsProblem, textIn, type AppStatus } from '#lib/apps.ts';
+  import { hubEntries } from '#lib/app-page.ts';
+  import {
+    appName,
+    appStatus,
+    entryNames,
+    eventsProblem,
+    textIn,
+    tiltOf,
+    usersText,
+    type AppStatus,
+  } from '#lib/apps.ts';
   import AddressField from '#lib/components/AddressField.svelte';
+  import PairingCode from '#lib/components/PairingCode.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -50,9 +61,6 @@
   const failed = $derived(p.status === 'failed');
   /** Clock for the status details (pairing code validity, last contact), every 30 seconds. */
   let now = $state(Date.now());
-
-  /** The tilt of the apps' tiles, as on the home page. */
-  const TILT = [-6, 5, -3, 6];
 
   /** What a row says about an app, and about the hub. */
   interface Lines {
@@ -67,9 +75,19 @@
     problem: string;
   }
 
-  const usersOf = (n: number) => (n === 1 ? m.apps_users_one() : m.apps_users_many({ n }));
   const pathOf = (slug: string, n: number | null) =>
-    n === null ? `/${slug}/` : m.apps_row_sub({ slug, users: usersOf(n) });
+    n === null ? `/${slug}/` : m.apps_row_sub({ slug, users: usersText(n) });
+  /** The name of a row's link: what the row says, with the entries and the newer version. */
+  const linkName = (r: Lines) =>
+    [
+      r.name,
+      r.sub,
+      r.names && m.apps_entries({ list: r.names }),
+      r.status.label,
+      r.update && m.apps_update_label({ version: r.update }),
+    ]
+      .filter(Boolean)
+      .join(', ');
 
   const rows = $derived(
     p.rows.map((a, i) => {
@@ -81,24 +99,15 @@
         sub: pathOf(a.slug, paired ? p.usersOf(a) : null),
         update: a.update?.latest ?? null,
         names: entryNames(a).join(', '),
-        status: { ...status, detail: a.enabled ? status.detail : m.apps_hidden() },
+        status,
         problem: paired ? eventsProblem(a, now) : '',
       };
       return {
         slug: a.slug,
         lines,
-        aria: [
-          lines.name,
-          lines.sub,
-          lines.names && m.apps_entries({ list: lines.names }),
-          status.label,
-          lines.update && m.apps_update_label({ version: lines.update }),
-        ]
-          .filter(Boolean)
-          .join(', '),
         paired,
         icon: a.icon,
-        tilt: paired ? (TILT[i % TILT.length] ?? 0) : 0,
+        tilt: paired ? tiltOf(i) : 0,
         entries,
         grey: !a.enabled || status.kind === 'offline',
         on: a.enabled,
@@ -110,17 +119,12 @@
   );
   type AppRow = (typeof rows)[number];
 
-  /** The hub's entries, each with its logo. */
-  const hubEntries = $derived([
-    { app: 'hub', name: m.switcher_hub() },
-    { app: 'account', name: m.switcher_account() },
-    { app: 'admin', name: m.switcher_admin() },
-  ] as const);
+  const ownEntries = $derived(hubEntries());
   const hub = $derived<Lines>({
     name: session.appName,
     sub: pathOf('hub', p.peopleCount),
     update: p.hubUpdate,
-    names: hubEntries.map((e) => e.name).join(', '),
+    names: ownEntries.map((e) => e.name).join(', '),
     status: { kind: 'hub', label: m.apps_hub_builtin(), detail: m.apps_hub_always() },
     problem: '',
   });
@@ -212,7 +216,7 @@
   <Icon name="ti-alert-triangle" /><span class="sr-only">{text}</span>
 {/snippet}
 
-<!-- What the row says, as the link's name does: the entries and the newer version are read there only. -->
+<!-- What the row says, as its link's name does: the entries and the newer version are read there only. -->
 {#snippet lines(r: Lines, id?: string)}
   <span class="nline">
     <span class="name" {id}>{r.name}</span>
@@ -250,23 +254,27 @@
   {/if}
 {/snippet}
 
+{#snippet chevron()}
+  {#if !isMobile}<span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>{/if}
+{/snippet}
+
 {#snippet hubCard()}
   <SettingsCard id="hubapp" labelledby="ap-hub" pad="none" {isMobile}>
     <div class="apps" class:mob={isMobile}>
-      <div class="row hub st-hub">
+      <div class="row st-hub">
+        <a class="go" href={resolve('/hub/admin/apps/hub')} aria-label={linkName(hub)}></a>
         <span class="logo" aria-hidden="true"><AppIcon app="hub" size={44} /></span>
         <span class="text">
           {@render lines(hub, 'ap-hub')}
-          <span class="sr-only">{m.apps_entries({ list: hub.names })}</span>
           <span class="ents" aria-hidden="true">
-            {#each hubEntries as e (e.app)}
+            {#each ownEntries as e (e.app)}
               <span class="ent"><AppIcon app={e.app} size={18} />{e.name}</span>
             {/each}
           </span>
-          {#if hub.update}<span class="sr-only">{m.apps_update_label({ version: hub.update })}</span>{/if}
           {@render statusLine(hub)}
         </span>
         {@render statusCell(hub)}
+        {@render chevron()}
       </div>
     </div>
   </SettingsCard>
@@ -291,8 +299,8 @@
 
 {#snippet row(r: AppRow)}
   {@const onText = r.on ? m.apps_switch() : m.apps_status_disabled()}
-  <li class="row app st-{r.lines.status.kind}" class:lit={p.lit === r.slug}>
-    <a class="go" href={resolve('/hub/admin/apps/[slug]', { slug: r.slug })} aria-label={r.aria}></a>
+  <li class="row st-{r.lines.status.kind}" class:lit={p.lit === r.slug}>
+    <a class="go" href={resolve('/hub/admin/apps/[slug]', { slug: r.slug })} aria-label={linkName(r.lines)}></a>
     <span
       class="tile"
       class:waiting={!r.paired}
@@ -333,7 +341,7 @@
       <span class="swtext" aria-hidden="true">{onText}</span>
     {/if}
     <span class="moves">{@render mover(r, true)}{@render mover(r, false)}</span>
-    {#if !isMobile}<span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>{/if}
+    {@render chevron()}
   </li>
 {/snippet}
 
@@ -410,24 +418,7 @@
       isMobile={mobile}
     >
       {#if code}
-        <div class="cgroup" class:mob={mobile} role="group" aria-labelledby="ap-code-l">
-          <span id="ap-code-l" class="clabel">{m.apps_code_label()}</span>
-          <div class="code">
-            <code>{code.pairing.display}</code>
-            <SettingsButton
-              id="ap-copy"
-              label={code.copied ? m.users_copied() : m.apps_code_copy()}
-              icon={code.copied ? 'ti-check' : 'ti-copy'}
-              height={44}
-              onclick={() => void p.copyShown()}
-            />
-          </div>
-          <span class="until">
-            <Icon name="ti-clock" /><span>
-              {m.apps_code_until({ time: formatTime(Date.parse(code.pairing.expires_at)) })}
-            </span>
-          </span>
-        </div>
+        <PairingCode {code} oncopy={() => void p.copyShown()} isMobile={mobile} />
       {:else if f}
         <AddressField
           id="ap-slug"
@@ -879,7 +870,9 @@
     background: var(--hov);
   }
 
+  /* The last column, also beside the hub, which has no switch and no buttons. */
   .chev {
+    grid-column: 6;
     display: grid;
     color: var(--dim);
     font-size: 19px;
@@ -887,11 +880,11 @@
   }
 
   @media (hover: hover) {
-    .row.app:hover {
+    .row:hover {
       background: var(--hov);
     }
 
-    .row.app:hover .chev {
+    .row:hover .chev {
       transform: translateX(3px);
     }
 
@@ -899,64 +892,5 @@
       background: var(--hov);
       color: var(--fg);
     }
-  }
-
-  /* ---- The pairing code ---- */
-
-  .cgroup {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .clabel {
-    padding: 0 4px;
-    font-size: 13.5px;
-    font-weight: 700;
-  }
-
-  .code {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 14px 14px 18px;
-    border-radius: 20px;
-    background: var(--accsoft);
-  }
-
-  .mob .code {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  code {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: 19px;
-    font-weight: 700;
-    line-height: 1.5;
-    letter-spacing: 0.06em;
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
-
-  .mob code {
-    font-size: 17px;
-  }
-
-  .until {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 4px;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--deep);
-  }
-
-  .until :global(svg) {
-    flex-shrink: 0;
-    font-size: 16px;
   }
 </style>

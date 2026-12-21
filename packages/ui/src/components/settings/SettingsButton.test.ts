@@ -1,4 +1,4 @@
-// A small button in a row, a name that says more than the label, a link that saves a file.
+// A small button in a row, a name that says more than the label, a link that saves a file or leads to another site.
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { violations } from '../../testing/axe.ts';
@@ -26,5 +26,15 @@ describe('SettingsButton', () => {
     expect(link).not.toHaveAttribute('download');
     await view.rerender({ download: true });
     expect(link).toHaveAttribute('download', '');
+  });
+
+  it('opens another site in a new tab with `external`', async () => {
+    const view = render(SettingsButton, { label: 'Release notes', href: 'https://example.com/releases' });
+    const link = view.getByRole('link', { name: 'Release notes' });
+    expect(link).not.toHaveAttribute('target');
+    expect(link).not.toHaveAttribute('rel');
+    await view.rerender({ external: true });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });

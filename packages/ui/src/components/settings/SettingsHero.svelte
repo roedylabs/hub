@@ -2,14 +2,18 @@
   The banner at the top left of a settings page (canvas "Settings › Account":
   the profile's hero, the verdicts of Security and Notifications): the
   accent's soft tone; a large tilted tile – the avatar (photo or initials on
-  the avatar colour) or the page's symbol – with a round badge, which on the
-  profile is the camera button; the eyebrow with the hub's mark, the title in
-  the serif, one short line, then chips (facts) or the one step that fixes
-  something (`actions`). It does not move in. Phone: one centred column.
+  the avatar colour), an app's icon (`app`: the hub's own logo or what a
+  paired app brought, a plug while it waits for pairing, grey while it is
+  off) or the page's symbol – with a round badge, which on the profile is the
+  camera button; the eyebrow with the hub's mark, the title in the serif, one
+  short line, then chips (facts) or the one step that fixes something
+  (`actions`). It does not move in. Phone: one centred column.
   A verdict (`status`) is announced when it changes.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { AppIconName } from '@roedy/tokens';
+  import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
   import type { IconName } from '../../icons.ts';
 
@@ -26,6 +30,15 @@
     fg: string;
   }
 
+  interface App {
+    /** The hub's own logo … */
+    logo?: AppIconName | undefined;
+    /** … or the address of a paired app's icon; without one (it waits for pairing) a plug. */
+    src?: string | null | undefined;
+    /** Grey: the app is switched off or offline. */
+    grey?: boolean | undefined;
+  }
+
   interface Fact {
     label: string;
     icon: IconName;
@@ -39,6 +52,7 @@
     title: string;
     text: string;
     avatar?: Avatar | null | undefined;
+    app?: App | null | undefined;
     tile?: Tile | null | undefined;
     /** The round badge's icon (verdicts); the profile has the camera button instead. */
     badge?: IconName | null | undefined;
@@ -56,6 +70,7 @@
     title,
     text,
     avatar = null,
+    app = null,
     tile = null,
     badge = null,
     camera = null,
@@ -71,6 +86,12 @@
     {#if avatar}
       <span class="plate" aria-hidden="true" style:background={avatar.bg} style:color={avatar.fg}>
         {#if avatar.photo}<img src={avatar.photo} alt="" />{:else}<span>{avatar.initials}</span>{/if}
+      </span>
+    {:else if app}
+      <span class="plate app" class:logo={!!app.logo} class:grey={app.grey} aria-hidden="true">
+        {#if app.logo}<AppIcon app={app.logo} fill />{:else if app.src}<img src={app.src} alt="" />{:else}<Icon
+            name="ti-plug"
+          />{/if}
       </span>
     {:else if tile}
       <span class="plate ico" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}>
@@ -184,6 +205,32 @@
 
   .mob .plate.ico {
     font-size: 44px;
+  }
+
+  .plate.app {
+    background: var(--surface);
+    color: var(--mfg);
+    font-size: 46px;
+  }
+
+  .mob .plate.app {
+    font-size: 40px;
+  }
+
+  .plate.grey {
+    filter: saturate(0.15);
+  }
+
+  /* The logo brings the plate's colour, with the plate's corners and edge in place of those it has by itself. It clips
+     itself: clipped twice, its rim would let the ring through. */
+  .plate.logo {
+    overflow: visible;
+    background: none;
+  }
+
+  .plate :global(.app-icon) {
+    border-radius: inherit;
+    box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.08);
   }
 
   .plate img {

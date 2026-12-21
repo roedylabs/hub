@@ -1,9 +1,12 @@
 /**
  * Apps for tests: of the administration (`GET admin/apps`) a paired app with
- * two roles, a pending one, a paired one that is offline, one with entries;
- * of the user (`GET apps`) an app as itself or with entries. Not a test file.
+ * two roles, a pending one, a paired one that is offline, one with entries
+ * and who has access to an app; of the user (`GET apps`) an app as itself or
+ * with entries. Not a test file.
  */
+import type { AppUser } from '#lib/admin-apps.svelte.ts';
 import type { AdminApp, AdminEntry, HomeApp, HomeEntry } from '#lib/apps.ts';
+import { TEST_USER } from '#lib/test/signed-in.ts';
 
 const NO_EVENTS = {
   pending: 0,
@@ -30,6 +33,7 @@ export function pairedApp(over: Partial<AdminApp> = {}): AdminApp {
     home: '/',
     url: `/${slug}/`,
     icon: `/api/v1/apps/${slug}/icon.svg?v=0123456789abcdef`,
+    search: false,
     entries: [],
     roles: [
       {
@@ -76,6 +80,7 @@ export function pendingApp(expires = '2026-10-26T12:10:00Z', over: Partial<Admin
     home: null,
     url: null,
     icon: null,
+    search: null,
     entries: null,
     roles: null,
     access_default: 'all',
@@ -147,6 +152,54 @@ export function entriesApp(over: Partial<AdminApp> = {}): AdminApp {
     ...over,
   });
 }
+
+/**
+ * Who has access to an app (`GET admin/apps/:slug/users`): the signed-in administrator, a suspended account, and one
+ * without access; an open invitation without a name, and one with a name that has expired. Four of five have access.
+ */
+export const APP_USERS: { users: AppUser[]; invites: AppUser[] } = {
+  users: [
+    { ...TEST_USER, status: 'active', role: 'admin', avatar: { color: null }, app_role: 'admin' },
+    {
+      id: 'u2',
+      status: 'locked',
+      name: 'Sam Rivera',
+      email: 'sam@example.com',
+      role: 'user',
+      avatar: { color: 'sage' },
+      app_role: 'user',
+    },
+    {
+      id: 'u3',
+      status: 'active',
+      name: 'Robin Park',
+      email: 'robin@example.com',
+      role: 'user',
+      avatar: { color: null },
+      app_role: null,
+    },
+  ],
+  invites: [
+    {
+      id: 'i1',
+      status: 'invited',
+      name: null,
+      email: 'kim@example.com',
+      role: 'user',
+      expired: false,
+      app_role: 'user',
+    },
+    {
+      id: 'i2',
+      status: 'invited',
+      name: 'Casey Lane',
+      email: 'casey@example.com',
+      role: 'user',
+      expired: true,
+      app_role: 'user',
+    },
+  ],
+};
 
 /**
  * An app of `GET apps` shown as itself (one entry with `id` `null` made of the app): "Mail" at `/mail/` unless

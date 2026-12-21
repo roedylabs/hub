@@ -45,11 +45,10 @@ export interface PanelPage {
   desc: string;
   /**
    * The page is not rebuilt on the settings' cards yet (`SettingsPage`): it draws its own heading, and the frame
-   * gives it the old column of 780 px (on the phone its card). The page's own PR drops the flag.
+   * gives it the old column of 780 px (on the phone its card). The page's own PR drops the flag. Every sub-page is
+   * rebuilt.
    */
   legacy?: boolean;
-  /** The same for the page's sub-pages (`/hub/admin/apps/[slug]`), which are rebuilt on their own. */
-  legacySub?: boolean;
 }
 
 export interface PanelGroup {
@@ -66,7 +65,7 @@ const page = (
   label: string,
   icon: IconName,
   desc: string,
-  flags: Pick<PanelPage, 'legacy' | 'legacySub'> = {},
+  flags: Pick<PanelPage, 'legacy'> = {},
 ): PanelPage => ({ id, route, label, icon, desc, ...flags });
 
 /** A page that still draws its own heading (`PanelPage.legacy`). */
@@ -116,7 +115,7 @@ function adminGroups(): PanelGroup[] {
       tight: true,
       pages: [
         page('users', '/hub/admin/users', m.nav_users(), 'ti-users', m.nav_users_desc()),
-        page('apps', '/hub/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc(), { legacySub: true }),
+        page('apps', '/hub/admin/apps', m.nav_apps(), 'ti-grid-dots', m.nav_apps_desc()),
       ],
     },
     {
@@ -198,9 +197,7 @@ export function parentOf(path: string): PanelPage | null {
   return page && p !== page.route ? page : null;
 }
 
-/** The page at the address still draws its own heading (`PanelPage.legacy`, for a sub-page `legacySub`). */
+/** The page at the address still draws its own heading (`PanelPage.legacy`); no sub-page does. */
 export function isLegacy(path: string): boolean {
-  const page = pageOf(path);
-  if (!page) return false;
-  return !!(parentOf(path) ? page.legacySub : page.legacy);
+  return !parentOf(path) && !!pageOf(path)?.legacy;
 }

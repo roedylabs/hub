@@ -1789,7 +1789,10 @@ const FILTER_ICON: Record<UsersFilter, IconName> = {
 const KEEP = '*';
 
 /** An avatar's look: the own one as everywhere (photo or its colour), an invitation without a name quiet, else its colour. */
-export function avatarFor(u: ListedUser, isMe: boolean): { photo: string | null; bg: string; fg: string } {
+export function avatarFor(
+  u: Pick<ListedUser, 'status' | 'name' | 'avatar'>,
+  isMe: boolean,
+): { photo: string | null; bg: string; fg: string } {
   if (isMe) {
     const colors = avatarColors(session.avatar.color, ui.dark);
     return { photo: session.avatar.photo, bg: colors.bg, fg: colors.fg };

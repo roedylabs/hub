@@ -115,6 +115,8 @@ export interface AdminApp {
   home: string | null;
   url: string | null;
   icon: string | null;
+  /** The app itself answers the search across apps; with entries, they say so each. */
+  search: boolean | null;
   /** The manifest's entries: empty without them (the app is shown as itself). */
   entries: AdminEntry[] | null;
   roles: AppRoleDef[] | null;
@@ -171,6 +173,13 @@ export function nameWithEntries(app: Pick<AdminApp, 'name' | 'slug' | 'entries'>
 
 export const isPaired = (app: Pick<AdminApp, 'state'>) => app.state === 'paired';
 
+/** "1 user", "3 users". */
+export const usersText = (n: number) => (n === 1 ? m.apps_users_one() : m.apps_users_many({ n }));
+
+const TILT = [-6, 5, -3, 6];
+/** The tilt in degrees of an app's tile at position `i`, as on the home page. */
+export const tiltOf = (i: number) => TILT[i % TILT.length] ?? 0;
+
 /** The manifest's default role (exactly one), otherwise the first. */
 export function defaultRole(app: Pick<AdminApp, 'roles'>): AppRoleDef | null {
   const roles = app.roles ?? [];
@@ -226,7 +235,7 @@ export interface AppStatus {
    */
   kind: 'disabled' | 'pending' | 'online' | 'offline' | 'unknown';
   label: string;
-  /** Details: since when switched off or offline, the pairing code's validity, the last contact. */
+  /** What it means: hidden for everyone, the pairing code's validity, the last contact, since when it is offline. */
   detail: string;
   icon: IconName;
 }
@@ -234,23 +243,10 @@ export interface AppStatus {
 /** Status of an app at `now`. */
 export function appStatus(app: AdminApp, now = Date.now()): AppStatus {
   if (!app.enabled) {
-    const since = app.disabled_at ? Date.parse(app.disabled_at) : NaN;
-    return {
-      kind: 'disabled',
-      label: m.apps_status_disabled(),
-      detail: Number.isFinite(since) ? m.apps_disabled_since({ ago: ago(since, now) }) : '',
-      icon: 'ti-plug-off',
-    };
+    return { kind: 'disabled', label: m.apps_status_disabled(), detail: m.apps_hidden(), icon: 'ti-eye-off' };
   }
   if (app.state === 'pending') {
-    const exp = app.pairing ? Date.parse(app.pairing.expires_at) : NaN;
-    const open = Number.isFinite(exp) && exp > now;
-    return {
-      kind: 'pending',
-      label: m.apps_status_pending(),
-      detail: open ? m.apps_code_valid({ left: until(exp, now) }) : m.apps_code_expired(),
-      icon: 'ti-plug',
-    };
+    return { kind: 'pending', label: m.apps_status_pending(), detail: codeValidity(app, now), icon: 'ti-plug' };
   }
   if (app.health === 'online') {
     return { kind: 'online', label: m.apps_status_online(), detail: contactOf(app, now), icon: 'ti-plug-connected' };
@@ -272,9 +268,17 @@ function contactOf(app: AdminApp, now: number): string {
   return Number.isFinite(at) ? m.apps_contacted({ ago: ago(at, now) }) : '';
 }
 
-/** Minutes until `t` ("14 min"), at least one. */
-function until(t: number, now: number): string {
-  return m.apps_minutes({ n: Math.max(1, Math.ceil((t - now) / 60_000)) });
+/** How long the app's open pairing code is still valid ("14 min", at least one); `null` once it has expired. */
+export function codeLeft(app: Pick<AdminApp, 'pairing'>, now = Date.now()): string | null {
+  const exp = app.pairing ? Date.parse(app.pairing.expires_at) : NaN;
+  if (!Number.isFinite(exp) || exp <= now) return null;
+  return m.apps_minutes({ n: Math.max(1, Math.ceil((exp - now) / 60_000)) });
+}
+
+/** The same as a sentence of its own: "Pairing code valid for 14 min" or "Pairing code expired". */
+export function codeValidity(app: Pick<AdminApp, 'pairing'>, now = Date.now()): string {
+  const left = codeLeft(app, now);
+  return left === null ? m.apps_code_expired() : m.apps_code_valid({ left });
 }
 
 /** Problem of the event delivery, otherwise `''` – also while the app is switched off: its events wait on purpose. */

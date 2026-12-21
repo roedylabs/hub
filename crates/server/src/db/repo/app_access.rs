@@ -307,14 +307,17 @@ pub struct UserAccess {
     pub profile: Profile,
     pub active: bool,
     pub app_role: Option<String>,
+    /// The colour of the avatar's initials (`avatars`); `None`: none picked.
+    pub avatar_color: Option<String>,
 }
 
 /// Every user (active and locked) with their role in the app, ordered by
 /// name.
 pub fn users_of(conn: &Connection, app_id: &str) -> rusqlite::Result<Vec<UserAccess>> {
     conn.prepare(
-        "SELECT u.id, u.email, u.display_name, u.role, u.status, x.app_role \
+        "SELECT u.id, u.email, u.display_name, u.role, u.status, x.app_role, a.color \
          FROM users u LEFT JOIN app_access x ON x.user_id = u.id AND x.app_id = ?1 \
+                      LEFT JOIN avatars a ON a.user_id = u.id \
          ORDER BY u.display_name COLLATE NOCASE, u.id",
     )?
     .query_map([app_id], |row| {
@@ -323,6 +326,7 @@ pub fn users_of(conn: &Connection, app_id: &str) -> rusqlite::Result<Vec<UserAcc
             profile,
             active,
             app_role: row.get(5)?,
+            avatar_color: row.get(6)?,
         })
     })?
     .collect()
