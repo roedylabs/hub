@@ -659,7 +659,7 @@ describe('page sign-in, password', () => {
     expect(view.getByLabelText('Email address')).toHaveValue('max@example.net');
     await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
     expect(await view.findByRole('heading', { name: 'Check your inbox' })).toBeInTheDocument();
-    await fireEvent.click(view.getByRole('button', { name: 'Back to sign-in' }));
+    await fireEvent.click(view.getByRole('link', { name: 'Back to sign-in' }));
     expect(view.navigate).toHaveBeenLastCalledWith('login');
   });
 
@@ -1221,7 +1221,9 @@ describe('page check your inbox', () => {
     expect(preview.querySelector('.fake')).toHaveAttribute('aria-hidden', 'true');
     expect(preview.querySelector('a, button')).toBeNull();
     expect(view.getByText('Didn’t get an email?')).toBeInTheDocument();
-    await fireEvent.click(view.getByRole('button', { name: 'Back to sign-in' }));
+    const back = view.getByRole('link', { name: 'Back to sign-in' });
+    expect(back).toHaveAttribute('href', '/login');
+    await fireEvent.click(back);
     expect(view.navigate).toHaveBeenLastCalledWith('login');
     expect(view.container.querySelector('.acct')).toHaveTextContent('max@example.net');
   });
@@ -1297,14 +1299,16 @@ describe('page check your inbox', () => {
   it('leads signed in back to the home page with "Back to ‹app name›"', async () => {
     session.user = SESSION.user;
     const view = await atSent();
-    await fireEvent.click(view.getByRole('button', { name: 'Back to Roedy Hub' }));
+    const back = view.getByRole('link', { name: 'Back to Roedy Hub' });
+    expect(back).toHaveAttribute('href', '/hub/');
+    await fireEvent.click(back);
     expect(view.home).toHaveBeenCalledOnce();
   });
 
   it('puts "Back to sign-in" into the bottom bar and "Back" into the top bar on mobile', async () => {
     await onPhone(async () => {
       const view = await atSent();
-      expect(view.getByRole('button', { name: 'Back to sign-in' }).closest('.bottom')).not.toBeNull();
+      expect(view.getByRole('link', { name: 'Back to sign-in' }).closest('nav.bottom')).not.toBeNull();
       await fireEvent.click(view.getByRole('button', { name: 'Back' }));
       expect(view.getByLabelText('Email address')).toHaveValue('max@example.net');
     });
@@ -1375,6 +1379,34 @@ describe('page set a new password', () => {
     const heading = await view.findByRole('heading', { name: 'Link expired or invalid' });
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
     expect(view.saves()).toHaveLength(0);
+  });
+
+  it('shows "No connection" while the link check gets no answer, then checks again by itself', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const view = atNewPw({
+      [`GET auth/password/reset/${TOKEN}`]: [lost, { status: 422, body: { error: 'invalid_token' } }],
+      'GET public/config': [{ body: CONFIG }],
+    });
+    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toHaveTextContent(m.net_text_reset());
+    // Still "Set a new password" behind it, with what was typed.
+    await type('New password', 'New-password-1');
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    expect(await view.findByRole('heading', { name: 'Link expired or invalid' })).toBeInTheDocument();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    expect(view.calls.map((c) => c.path)).toEqual([
+      `auth/password/reset/${TOKEN}`,
+      'public/config',
+      `auth/password/reset/${TOKEN}`,
+    ]);
+  });
+
+  it('leaves the page as it is when the link check fails on the server', async () => {
+    const view = atNewPw({}, { status: 500, body: { error: 'internal' } });
+    await vi.waitFor(() => expect(view.calls).toHaveLength(1));
+    await fillNewPw();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(save()).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('gives each field its own eye, out of the Tab order, the shortcut in the tooltip', async () => {
@@ -1542,7 +1574,9 @@ describe('page password changed', () => {
     expect(view.saves().map((c) => [c.path, c.body])).toEqual([
       [`auth/password/reset/${TOKEN}`, { password: 'New-password-1' }],
     ]);
-    await fireEvent.click(view.getByRole('button', { name: 'Go to sign-in' }));
+    const go = view.getByRole('link', { name: 'Go to sign-in' });
+    expect(go).toHaveAttribute('href', '/login');
+    await fireEvent.click(go);
     expect(view.navigate).toHaveBeenCalledWith('login');
     // The sign-in starts over with the address.
     expect(view.getByLabelText('Email address')).toHaveValue('');
@@ -1564,7 +1598,7 @@ describe('page password changed', () => {
       await fireEvent.click(save());
       await view.findByRole('heading', { name: 'Password changed' });
       expect(view.container.querySelector('.card.mid')).not.toBeNull();
-      expect(view.getByRole('button', { name: 'Go to sign-in' }).closest('.bottom')).not.toBeNull();
+      expect(view.getByRole('link', { name: 'Go to sign-in' }).closest('nav.bottom')).not.toBeNull();
     });
   });
 });
@@ -1581,10 +1615,30 @@ describe('page link expired or invalid', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
     expect(view.getByText(m.login_link_bad_text())).toBeInTheDocument();
     expect(view.container.querySelector('.tile.bad')).not.toBeNull();
-    await fireEvent.click(view.getByRole('button', { name: 'Request a new link' }));
+    const again = view.getByRole('link', { name: 'Request a new link' });
+    expect(again).toHaveAttribute('href', '/login/forgot');
+    await fireEvent.click(again);
     expect(view.navigate).toHaveBeenCalledWith('forgot');
     expect(view.getByRole('heading', { name: 'Reset password' })).toBeInTheDocument();
     expect(view.getByLabelText('Email address')).toHaveValue('');
+  });
+
+  it('leaves a click with a modifier key to the browser, with "next" in the address', async () => {
+    page.url = new URL(`http://localhost/login/reset/${TOKEN}?next=%2Fmail%2F`);
+    const view = atNewPw({}, { status: 422, body: { error: 'invalid_token' } });
+    const again = await view.findByRole('link', { name: 'Request a new link' });
+    expect(again).toHaveAttribute('href', '/login/forgot?next=%2Fmail%2F');
+    // Kept from navigating (jsdom cannot), after the page has had its say.
+    const seen = vi.fn((event: Event) => {
+      const prevented = event.defaultPrevented;
+      event.preventDefault();
+      return prevented;
+    });
+    window.addEventListener('click', seen, { once: true });
+    await fireEvent.click(again, { ctrlKey: true });
+    expect(seen).toHaveReturnedWith(false);
+    expect(view.navigate).not.toHaveBeenCalled();
+    expect(view.getByRole('heading', { name: 'Link expired or invalid' })).toBeInTheDocument();
   });
 
   it('goes back to sign-in with the identifier kept, the focus in the password', async () => {

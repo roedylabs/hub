@@ -1012,6 +1012,34 @@ describe('set a new password', () => {
     expect(h.offline).not.toHaveBeenCalled();
   });
 
+  it('shows “No connection” when the check gets no answer and checks again once the server answers', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const { calls } = mockApi({
+      [`GET auth/password/reset/${TOKEN}`]: [lost, { body: { email: 'max@example.net' } }],
+    });
+    const { flow, h } = atNewPw();
+    flow.editNp('New-password1');
+    await vi.waitFor(() => expect(h.offline).toHaveBeenCalledOnce());
+    expect(flow.view).toBe('newpw');
+    flow.online();
+    await vi.waitFor(() => expect(flow.npEmail).toBe('max@example.net'));
+    expect(flow.np).toBe('New-password1');
+    // Checked by now: “No connection” over a later request does not check it once more.
+    flow.online();
+    expect(calls).toHaveLength(2);
+  });
+
+  it('does not check a lost link again on another step', async () => {
+    const { calls } = mockApi({
+      [`GET auth/password/reset/${TOKEN}`]: [() => Promise.reject(new TypeError('offline'))],
+    });
+    const { flow, h } = atNewPw();
+    await vi.waitFor(() => expect(h.offline).toHaveBeenCalledOnce());
+    flow.route({ kind: 'login' });
+    flow.online();
+    expect(calls).toHaveLength(1);
+  });
+
   it('ignores the check’s answer once the page shows another link or step', async () => {
     let answer: (value: { status: number; body: unknown }) => void = () => undefined;
     mockApi({ [`GET auth/password/reset/${TOKEN}`]: [() => new Promise((resolve) => (answer = resolve))] });

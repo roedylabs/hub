@@ -31,6 +31,7 @@
   import SignInSent from '#lib/components/signin/SignInSent.svelte';
   import SignInSetup from '#lib/components/signin/SignInSetup.svelte';
   import { SignInTargets } from '#lib/components/signin/targets.ts';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { api, NetworkError, Reconnect, ui } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
@@ -121,7 +122,7 @@
       return !(error instanceof NetworkError);
     }
   }
-  const net = new Reconnect({ probe, stayed: () => shake(netBox, undefined) });
+  const net = new Reconnect({ probe, stayed: () => shake(netBox, undefined), answered: () => flow.online() });
 
   /** A fresh sign-in for a sensitive action (docs/app-contract.md › Fresh sign-in): signed in, the password again. */
   const reauth = $derived(isReauth(page.url));
@@ -153,6 +154,12 @@
   const values: LoginPageValues = $derived({
     fgAuthed,
     fgBackLabel: fgAuthed ? m.login_back_app({ app: session.appName }) : m.login_back(),
+    // As `navigate` and `home` go: the query (`next`, `reauth`) goes along to the sign-in.
+    hrefs: {
+      login: resolve('/login') + page.url.search,
+      forgot: resolve('/login/forgot') + page.url.search,
+      home: resolve('hub/'),
+    },
   });
 </script>
 
@@ -181,8 +188,8 @@
 {:else if flow.view === 'newpw'}
   <SignInNewPassword {flow} {targets} hidden={net.open} />
 {:else if flow.view === 'pwdone'}
-  <SignInPasswordChanged {flow} {targets} hidden={net.open} />
+  <SignInPasswordChanged {flow} {values} {targets} hidden={net.open} />
 {:else}
-  <SignInLinkInvalid {flow} {targets} hidden={net.open} />
+  <SignInLinkInvalid {flow} {values} {targets} hidden={net.open} />
 {/if}
 {#if net.open}<NoConnection {net} text={netText} bind:box={netBox} />{/if}
