@@ -66,7 +66,10 @@ export function navBadge(count: number): SettingsNavBadge | undefined {
   return count > 0 ? { count, label: countText(count) } : undefined;
 }
 
-/** How many updates there are: those of a check that is on, without the apps switched off. */
+/**
+ * How many updates there are: those of a check that is on, without the apps switched off. Taken off the hub's own
+ * count, so an answer that has nothing but that is enough.
+ */
 export function updateCount({
   available,
   enabled = true,
