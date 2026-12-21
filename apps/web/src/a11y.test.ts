@@ -146,61 +146,122 @@ async function invite(
 
 type Answer = { status?: number; body?: unknown };
 
+type Layout = { phone?: boolean; german?: boolean };
+
+/** Lays the guest pages out for the desktop or the phone (jsdom has no widths), in English or German; the language. */
+function laidOut({ phone = false, german = false }: Layout) {
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(phone ? 390 : 1440);
+  onTestFinished(() => width.mockRestore());
+  setPhone(phone);
+  const texts = { locale: german ? 'de' : 'en' } as const;
+  prefs.set({ lang: texts.locale });
+  return texts;
+}
+
 /**
- * Password reset up to `step`: "Reset password" (with `answer` to "Send link", or an empty field sent), "Check your
- * inbox" (with `answer` to "Resend"), "Set a new password" (with `answer` to "Save password"), "Password changed" or
- * "Link expired or invalid".
+ * The password reset at `step`: "Reset password", "Check your inbox", "Set a new password", "Password changed" or "Link
+ * expired or invalid". `answer` is the server's to "Send link", "Resend" or "Save password"; `typed` goes into the
+ * fields before that (otherwise what is right there).
  */
 async function reset(
-  step: 'forgot' | 'forgot-empty' | 'sent' | 'newpw' | 'newpw-mismatch' | 'done' | 'linkbad',
-  answer?: Answer,
+  step: 'forgot' | 'sent' | 'newpw' | 'done' | 'linkbad',
+  opts: Layout & {
+    typed?: string[];
+    answer?: Reply;
+    caps?: boolean;
+    signedIn?: boolean;
+    noMail?: boolean;
+    offline?: boolean;
+  } = {},
 ) {
+  const texts = laidOut(opts);
+  const { answer } = opts;
+  const answers = answer ? [answer] : [];
   mockApi({
-    'POST auth/password/forgot': [{ status: 202 }, ...(answer ? [answer] : [])],
+    'POST auth/password/forgot': step === 'sent' ? [{ status: 202 }, ...answers] : answers,
     'GET auth/password/reset/tok': [
       step === 'linkbad' ? { status: 422, body: { error: 'invalid_token' } } : { body: { email: 'max@example.com' } },
     ],
-    'POST auth/password/reset/tok': [step === 'done' ? { body: { status: 'ok', sessions_ended: 1 } } : (answer ?? {})],
+    'POST auth/password/reset/tok': step === 'done' ? [{ body: { status: 'ok', sessions_ended: 1 } }] : answers,
   });
-  if (step === 'forgot' || step === 'forgot-empty' || step === 'sent') {
-    // "Resend" counts down 30 s first.
-    if (step === 'sent' && answer) vi.useFakeTimers({ shouldAdvanceTime: true });
-    if (step === 'forgot' && answer) {
-      mockApi({ 'POST auth/password/forgot': [answer] });
+  // "Resend" counts down 30 s first.
+  if (step === 'sent' && answer) vi.useFakeTimers({ shouldAdvanceTime: true });
+  if (opts.signedIn) session.user = sessionOf({ id: '01J', email: 'max@example.com', name: 'Max Example' }).user;
+  const asks = step === 'forgot' || step === 'sent';
+  const view = asks
+    ? login({ kind: 'forgot' }, 'http://localhost/login/forgot')
+    : login({ kind: 'newpw', token: 'tok' }, 'http://localhost/login/reset/tok');
+  const titled = (name: string) => view.findByRole('heading', { name });
+  const press = async (name: string) => fireEvent.click(await view.findByRole('button', { name }));
+  const fields = asks ? [m.login_fg_label] : [m.login_newpw_label, m.setup_pw2_label];
+  if (step === 'linkbad') await titled(m.login_link_bad_title({}, texts));
+  if (opts.noMail) {
+    session.config = { ...CONFIG, system_mail_configured: false };
+    await view.findByText(m.login_forgot_no_mail({}, texts));
+  }
+  if (answer || opts.typed || step === 'sent' || step === 'done') {
+    const typed = opts.typed ?? (asks ? ['max@example.com'] : ['New-password-1', 'New-password-1']);
+    for (const [i, value] of typed.entries()) {
+      await fireEvent.input(view.getByLabelText(fields[i]!({}, texts)), { target: { value } });
     }
-    const view = login({ kind: 'forgot' }, 'http://localhost/login/forgot');
-    if (step === 'forgot' && !answer) return view;
-    if (step !== 'forgot-empty') {
-      await fireEvent.input(view.getByLabelText('Email address'), { target: { value: 'max@example.com' } });
-    }
-    await fireEvent.click(view.getByRole('button', { name: 'Send link' }));
-    if (step === 'forgot-empty') return view;
-    if (step === 'forgot') {
-      await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).not.toBeNull());
-      return view;
-    }
-    await view.findByRole('heading', { name: 'Check your inbox' });
-    if (!answer) return view;
+    await press((asks ? m.login_send : m.login_save)({}, texts));
+  }
+  if (step === 'sent') await titled(m.login_sent_title({}, texts));
+  if (step === 'done') await titled(m.login_done_title({}, texts));
+  if (step === 'sent' && answer) {
     vi.advanceTimersByTime(30_000);
-    await fireEvent.click(await view.findByRole('button', { name: 'Resend' }));
-    await vi.waitFor(() => expect(view.container.querySelector('#si-sent')).not.toBeNull());
-    return view;
+    await press(m.login_resend({}, texts));
   }
-  const view = login({ kind: 'newpw', token: 'tok' }, 'http://localhost/login/reset/tok');
-  if (step === 'linkbad') {
-    await view.findByRole('heading', { name: 'Link expired or invalid' });
-    return view;
+  if (answer || opts.typed) {
+    const shown = answer === pending ? '[aria-busy="true"]' : '[role="alert"], #si-sent';
+    await vi.waitFor(() => expect(view.container.querySelector(shown)).not.toBeNull());
   }
-  if (step === 'newpw' && !answer) return view;
-  await fireEvent.input(view.getByLabelText('New password'), { target: { value: 'New-password-1' } });
-  const confirm = step === 'newpw-mismatch' ? 'New-password-2' : 'New-password-1';
-  await fireEvent.input(view.getByLabelText('Confirm password'), { target: { value: confirm } });
-  await fireEvent.click(view.getByRole('button', { name: 'Save password' }));
-  if (step === 'done') await view.findByRole('heading', { name: 'Password changed' });
-  else if (step === 'newpw')
-    await vi.waitFor(() => expect(view.container.querySelector('#si-form-msg')).not.toBeNull());
+  if (opts.caps) {
+    // After the page's own first focus.
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    const field = view.getByLabelText(m.login_newpw_label({}, texts));
+    field.focus();
+    await fireEvent.keyDown(field, { key: 'A', modifierCapsLock: true });
+    await vi.waitFor(() => expect(view.container.querySelector('.plain.caps')).not.toBeNull());
+  }
+  if (opts.offline) {
+    window.dispatchEvent(new Event('offline'));
+    await view.findByRole('alertdialog');
+  }
   return view;
 }
+
+/** Every state of the password reset, on the desktop and on the phone in German. */
+const RESET: Case[] = (
+  [
+    ['reset password', (at) => reset('forgot', at)],
+    ['reset password: email missing', (at) => reset('forgot', { ...at, typed: [''] })],
+    ['reset password: email invalid', (at) => reset('forgot', { ...at, typed: ['max'] })],
+    ['reset password: sending', (at) => reset('forgot', { ...at, answer: pending })],
+    ['reset password: locked', (at) => reset('forgot', { ...at, answer: LOCKED })],
+    ['reset password: server error', (at) => reset('forgot', { ...at, answer: SERVER_ERROR })],
+    ['reset password: without a system mail', (at) => reset('forgot', { ...at, noMail: true })],
+    ['reset password: signed in', (at) => reset('forgot', { ...at, signedIn: true })],
+    ['reset password: no connection', (at) => reset('forgot', { ...at, offline: true })],
+    ['check your inbox', (at) => reset('sent', at)],
+    ['check your inbox: sending again', (at) => reset('sent', { ...at, answer: pending })],
+    ['check your inbox: sent again', (at) => reset('sent', { ...at, answer: { status: 202 } })],
+    ['check your inbox: locked', (at) => reset('sent', { ...at, answer: LOCKED })],
+    ['check your inbox: server error', (at) => reset('sent', { ...at, answer: SERVER_ERROR })],
+    ['check your inbox: signed in', (at) => reset('sent', { ...at, signedIn: true })],
+    ['set a new password', (at) => reset('newpw', at)],
+    ['set a new password: Caps Lock', (at) => reset('newpw', { ...at, caps: true })],
+    ['set a new password: mismatch', (at) => reset('newpw', { ...at, typed: ['New-password-1', 'New-password-2'] })],
+    ['set a new password: saving', (at) => reset('newpw', { ...at, answer: pending })],
+    ['set a new password: locked', (at) => reset('newpw', { ...at, answer: LOCKED })],
+    ['set a new password: server error', (at) => reset('newpw', { ...at, answer: SERVER_ERROR })],
+    ['password changed', (at) => reset('done', at)],
+    ['link expired or invalid', (at) => reset('linkbad', at)],
+  ] satisfies [string, (at: Layout) => ReturnType<typeof reset>][]
+).flatMap(([name, show]): Case[] => [
+  [name, () => show({})],
+  [`${name} (mobile, German)`, () => show({ phone: true, german: true })],
+]);
 
 /** The sign-in's required setup (`totp_setup_required`): the app's step, a wrong code there, or the recovery codes. */
 async function signInSetup(step: 'app' | 'app-wrong' | 'codes') {
@@ -336,20 +397,15 @@ async function suspended(opts: { passkey?: 'email' | 'password'; phone?: boolean
 }
 
 /**
- * "Confirm email address", laid out for the desktop or the phone (jsdom has no widths): `check` answers the opened link,
- * `confirm` its confirmation; `press` presses the main button ("Confirm email address" or "Try again"). Ready once the
- * page says `sees`.
+ * "Confirm email address": `check` answers the opened link, `confirm` its confirmation; `press` presses the main button
+ * ("Confirm email address" or "Try again"). Ready once the page says `sees`.
  */
 async function confirmEmail(
   sees: string,
   check: Reply[],
-  opts: { confirm?: Reply; press?: boolean; offline?: boolean; phone?: boolean; german?: boolean } = {},
+  opts: Layout & { confirm?: Reply; press?: boolean; offline?: boolean } = {},
 ) {
-  const texts = { locale: opts.german ? 'de' : 'en' } as const;
-  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(opts.phone ? 390 : 1440);
-  onTestFinished(() => width.mockRestore());
-  setPhone(opts.phone ?? false);
-  prefs.set({ lang: texts.locale });
+  const texts = laidOut(opts);
   mockApi({ 'POST auth/email/check': check, 'POST auth/email/confirm': opts.confirm ? [opts.confirm] : [] });
   page.url = new URL('http://localhost/confirm-email?token=tok');
   ready();
@@ -1274,41 +1330,7 @@ const CASES: Case[] = [
       return Promise.resolve(login({ kind: 'login' }, 'http://localhost/login?reauth=1&next=%2Fmail%2F'));
     },
   ],
-  ['reset password', () => reset('forgot')],
-  ['reset password: email missing', () => reset('forgot-empty')],
-  ['reset password: locked', () => reset('forgot', { status: 429, body: { error: 'rate_limited', retry_after: 360 } })],
-  ['reset password: server error', () => reset('forgot', { status: 500, body: { error: 'internal' } })],
-  [
-    'reset password: without a system mail',
-    async () => {
-      const view = await reset('forgot');
-      session.config = { ...CONFIG, system_mail_configured: false };
-      await view.findByText(m.login_forgot_no_mail());
-      return view;
-    },
-  ],
-  [
-    'reset password: no connection',
-    async () => {
-      const view = await reset('forgot');
-      window.dispatchEvent(new Event('offline'));
-      await view.findByRole('alertdialog');
-      return view;
-    },
-  ],
-  ['check your inbox', () => reset('sent')],
-  ['check your inbox: sent again', () => reset('sent', { status: 202 })],
-  ['check your inbox: locked', () => reset('sent', { status: 429, body: { error: 'rate_limited', retry_after: 360 } })],
-  ['check your inbox: server error', () => reset('sent', { status: 500, body: { error: 'internal' } })],
-  ['set a new password', () => reset('newpw')],
-  ['set a new password: mismatch', () => reset('newpw-mismatch')],
-  [
-    'set a new password: locked',
-    () => reset('newpw', { status: 429, body: { error: 'rate_limited', retry_after: 900 } }),
-  ],
-  ['set a new password: server error', () => reset('newpw', { status: 500, body: { error: 'internal' } })],
-  ['password changed', () => reset('done')],
-  ['link expired or invalid', () => reset('linkbad')],
+  ...RESET,
   ['invitation: loading', () => invite('loading')],
   ['invitation: invitation', () => invite(1)],
   ['invitation: account', () => invite(2)],
