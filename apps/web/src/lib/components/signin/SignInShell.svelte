@@ -20,12 +20,13 @@
   The password reset's screens use the same frame. Its result screens
   ("Check your inbox", "Password changed", "Link expired or invalid") have
   no form (`form={false}`): their content, the primary button (a plain
-  button with `primary.onclick`, busy or greyed out like the form's; none
-  once a result screen has nothing left to do) and quiet links under it
-  (`after`); the heading gets the focus on entering and, on mobile, the
-  content sits in the middle of the panel (`center`). The hero tile may be
-  sage (`ok`) or float. The invitation's "Invitation expired", "Request
-  sent", "Invitation invalid" and "Invitation not loaded" use them too.
+  button with `primary.onclick`, busy or greyed out like the form's, or a
+  link to another page with `primary.href`; none once a result screen has
+  nothing left to do) and quiet links under it (`after`); the heading gets
+  the focus on entering and, on mobile, the content sits in the middle of
+  the panel (`center`). The hero tile may be sage (`ok`) or float. The
+  invitation's "Invitation expired", "Request sent", "Invitation invalid"
+  and "Invitation not loaded" use them too, and "Confirm email address".
 -->
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
@@ -56,7 +57,8 @@
     deskBack?: boolean | undefined;
     /**
      * The primary button: its icon (default an arrow), `onclick` on a screen without a form; greyed out (`off`) it is
-     * not clickable; busy it shows `busyLabel` with a spinner. A result screen may have none.
+     * not clickable; busy it shows `busyLabel` with a spinner. A result screen may have none, or a link (`href`, from
+     * `resolve()`) that looks the same.
      */
     primary?:
       | {
@@ -66,6 +68,7 @@
           off?: boolean | undefined;
           icon?: IconName | undefined;
           onclick?: (() => void) | undefined;
+          href?: string | undefined;
         }
       | undefined;
     /** `false`: no form (a result screen), see above. */
@@ -191,6 +194,9 @@
     >
       {@render primaryInner(primary)}
     </button>
+  {:else if primary?.href}
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes a resolve() result -->
+    <a class="primary" class:mobile href={primary.href}>{@render primaryInner(primary)}</a>
   {:else if primary}
     <button
       type="button"
@@ -414,6 +420,7 @@
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh1);
+    text-decoration: none;
     transition:
       transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
       box-shadow 220ms,
@@ -457,12 +464,7 @@
     animation: suSpin 800ms linear infinite;
   }
 
-  /* Pressed, and lifted under a mouse; the lifted button keeps its hit area down to where it was */
-  .back:active,
-  .primary:not(.off, [aria-busy='true']):active {
-    transform: scale(0.98);
-  }
-
+  /* Lifted under a mouse; the lifted button keeps its hit area down to where it was */
   :global([data-input='mouse']) .back:hover {
     transform: translateY(-2px);
   }
@@ -480,6 +482,12 @@
     position: absolute;
     inset: 0 0 -2px;
     border-radius: inherit;
+  }
+
+  /* Pressed: it gives, also while a mouse lifts it */
+  :global([data-input]) .back:active,
+  :global([data-input]) .primary:not(.off, [aria-busy='true']):active {
+    transform: scale(0.98);
   }
 
   @keyframes suPop {
