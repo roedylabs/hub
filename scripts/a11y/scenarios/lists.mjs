@@ -29,6 +29,8 @@ export default ({ mock, pending, SESSION }) => {
       for (const step of steps) await step(page);
     };
   const row = (page, name) => page.locator('main .index').getByRole('link', { name });
+  /** The name of a row that begins with a text of the catalogue. */
+  const starts = (text) => new RegExp(`^${text}`);
   /** The line under a row's name. */
   const says = (name, text) => (page) => row(page, name).getByText(text, { exact: true }).waitFor();
   /** The row has the mark of what needs attention. */
@@ -91,9 +93,14 @@ export default ({ mock, pending, SESSION }) => {
 
   return [
     account('', all(says(/^Security/, en.settings_sub_mfa_on), says(/^Language/, 'English · Berlin'))),
-    account('', all(says(/^Sicherheit/, de.settings_sub_mfa_on), says(/^Sprache/, 'Deutsch · Berlin')), {
-      lang: 'de',
-    }),
+    account(
+      '',
+      all(
+        says(starts(de.nav_security), de.settings_sub_mfa_on),
+        says(starts(de.nav_language), `${de.region_lang_de} · Berlin`),
+      ),
+      { lang: 'de' },
+    ),
     account('with photo', (page) => page.locator('main .index .acct img').waitFor(), {
       routes: {
         ...user({ avatar: { photo: PHOTO, color: null } }),
@@ -113,7 +120,11 @@ export default ({ mock, pending, SESSION }) => {
     ),
     account(
       'two codes left',
-      all(says(/^Sicherheit/, de.settings_hint_codes.replace('{n}', '2')), marked(/^Sicherheit/), narrowest),
+      all(
+        says(starts(de.nav_security), de.settings_hint_codes.replace('{n}', '2')),
+        marked(starts(de.nav_security)),
+        narrowest,
+      ),
       { routes: codes(2), lang: 'de' },
     ),
     account('one code left', all(says(/^Security/, en.settings_hint_codes_one), marked(/^Security/), narrowest), {
