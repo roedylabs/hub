@@ -7,7 +7,9 @@
   card's colour. A danger card keeps the colour and gets a red outline. A
   banner (info, error, quiet) can open the box; on a small phone
   (`isSmallPhone`, without it `ui.isSmallPhone`) its buttons start under its
-  symbol and get its whole width. A foot note closes the card.
+  symbol and get its whole width. Under the box may stand the button that
+  loads the rest of a long list (`more`), then a credit, then a foot note;
+  the last of them closes the card.
   `bare` drops head and box (the page's hero and banner). With `labelledby`
   the box stands alone, without a head, named by the page's heading (the
   users' list); `plain` also drops its colour and padding – a banner on its
@@ -76,7 +78,9 @@
     /** Inner spacing of the box: `rows` (6 px), `tiles` (value tiles: 6 px 14 px 14 px on the desktop), `none`. */
     pad?: 'rows' | 'tiles' | 'none' | undefined;
     foot?: string | undefined;
-    /** Under the box, above the foot note: a credit (where the devices' places come from). */
+    /** Under the box, centred: the button that loads the next page of a long list (the audit log). */
+    more?: Snippet | undefined;
+    /** Under the box and `more`, above the foot note: a credit (where the devices' places come from). */
     credit?: Snippet | undefined;
     /** The box is a radio group, its rows the options; the options of the keyboard's group (`radiogroup`). */
     radio?: boolean | RadioGroupOptions | undefined;
@@ -102,6 +106,7 @@
     plain = false,
     pad = 'rows',
     foot,
+    more,
     credit,
     radio = false,
     index = 0,
@@ -176,6 +181,7 @@
       {/if}
       {@render children?.()}
     </div>
+    {#if more}<div class="more">{@render more()}</div>{/if}
     {#if credit}<div class="credit">{@render credit()}</div>{/if}
     {#if foot}<p class="foot">{foot}</p>{/if}
   </section>
@@ -300,11 +306,22 @@
     transition: background-color 300ms;
   }
 
+  .more {
+    margin: 12px 0 8px;
+    display: flex;
+    justify-content: center;
+  }
+
   .credit {
     margin: 4px 22px 0;
     font-size: 12.5px;
     line-height: 1.5;
     color: var(--mfg);
+  }
+
+  /* Without a foot note it closes the card itself, as far from its edge. */
+  .credit:last-child {
+    margin-bottom: 20px;
   }
 
   .mob .credit {

@@ -1,4 +1,5 @@
-// A card without a head: the box alone, named by the page's heading (the users' list), and a banner on its own.
+// A card without a head: the box alone, named by the page's heading (the users' list), and a banner on its own;
+// what stands under the box.
 import { render } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -80,5 +81,23 @@ describe('SettingsCard banner', () => {
       expect(['spaced', 'rows', 'alone'].filter((c) => note.classList.contains(c))).toEqual(cls);
       view.unmount();
     }
+  });
+});
+
+describe('SettingsCard under its box', () => {
+  it('has the button for more, the credit and the foot note in this order, each only when given', async () => {
+    const more = html('<button type="button">Load more</button>');
+    const credit = html('<p>Places by Example</p>');
+    const view = render(SettingsCard, { id: 'day', title: 'Today', foot: 'A note.', more, credit, isMobile: false });
+    const card = view.getByRole('region', { name: 'Today' });
+    const under = () =>
+      [...card.children].slice(2).map((el) => [...el.classList].find((c) => !c.startsWith('svelte-')));
+    expect(under()).toEqual(['more', 'credit', 'foot']);
+    expect(view.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+    expect(await violations(view)).toEqual([]);
+    await view.rerender({ foot: undefined });
+    expect(under()).toEqual(['more', 'credit']);
+    await view.rerender({ more: undefined, credit: undefined });
+    expect(under()).toEqual([]);
   });
 });
