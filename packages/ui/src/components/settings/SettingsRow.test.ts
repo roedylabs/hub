@@ -75,9 +75,9 @@ describe('SettingsRow with a value', () => {
     expect(phone.getByText('mail.example.com').closest('.text')).not.toBeNull();
   });
 
-  it('reads as a fact with `valStyle`, an address in the mono type, in both layouts', () => {
+  it('reads as a fact with `valStyle`, an address or a command in the mono type, in both layouts', () => {
     for (const isMobile of [false, true]) {
-      for (const valStyle of ['plain', 'mono'] as const) {
+      for (const valStyle of ['plain', 'mono', 'code'] as const) {
         const view = row({ valStyle, isMobile });
         expect(view.getByText('mail.example.com')).toHaveClass(isMobile ? 'val2' : 'val', valStyle);
         view.unmount();

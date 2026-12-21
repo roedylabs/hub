@@ -416,7 +416,7 @@ describe('Administration › Apps › an app', () => {
     const link = (name: string) => view.getByRole('link', { name });
     expect(link('Release notes of Webmail 1.3.0')).toHaveAttribute('href', NOTES_URL);
     expect(link('Release notes of Webmail 1.3.0')).toHaveAttribute('target', '_blank');
-    expect(link('How to update')).toHaveAttribute('href', '/hub/admin/updates');
+    expect(link('How to update')).toHaveAttribute('href', '/hub/admin/updates#how-to-update');
     expect(link('Manage access')).toHaveAttribute('href', '/hub/admin/users');
     expect(link('Sam Rivera, User: change access')).toHaveAttribute('href', '/hub/admin/users/u2');
     // Everyone without access is named, not linked.

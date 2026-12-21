@@ -218,6 +218,10 @@ describe('the version of an app', () => {
     expect((await values(known, APP_USERS, null)).version).toMatchObject({ chip: null, newer: null });
   });
 
+  it('no longer calls an app switched off that was so only when the versions were loaded', async () => {
+    expect(await version({ enabled: false })).toMatchObject({ chip: { label: 'Up to date', tone: 'ok' }, desc: '' });
+  });
+
   it('has no chip while the check for updates is off', async () => {
     expect(await version({ latest: '1.3.0', available: true }, pairedApp(), { enabled: false })).toMatchObject({
       chip: null,
@@ -235,6 +239,23 @@ describe('the version of an app', () => {
       newer: { version: '1.3.0', notes: 'https://example.com/notes' },
     });
     expect((await values(pairedApp(), APP_USERS, null)).version).toMatchObject({ chip: null, desc: '', newer: null });
+  });
+
+  it('names nothing newer once the check is off, also when the versions cannot be loaded again', async () => {
+    const app = pairedApp({ update: { latest: '1.3.0', notes_url: null } });
+    mockApi({
+      'GET admin/apps/mail': [{ body: { app } }, { body: { app } }],
+      'GET admin/apps/mail/users': [{ body: APP_USERS }, { body: APP_USERS }],
+      'GET admin/updates': [{ body: updatesView({ enabled: false }) }, DOWN],
+    });
+    const p = new AppPage('mail', { leave: () => {} });
+    p.start();
+    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    expect(appValues(p, NOW)?.version).toMatchObject({ chip: null, desc: 'The update check is switched off.' });
+    p.reload();
+    await vi.waitFor(() => expect(p.updates.status).toBe('failed'));
+    expect(appValues(p, NOW)?.version).toMatchObject({ version: '1.2.0', chip: null, desc: '', newer: null });
+    p.dispose();
   });
 
   it('does not go by what the check knows about another version of the app', async () => {

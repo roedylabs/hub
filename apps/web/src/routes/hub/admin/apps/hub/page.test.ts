@@ -144,7 +144,7 @@ describe.each(['en', 'de'] as const)('Administration › Apps › the hub (%s)',
     expect(card(view, people)).toHaveTextContent(t.everyone);
     expect(rowsOf(view, people)).toEqual(t.people);
     const hrefs = t.links.map((name) => view.getByRole('link', { name }).getAttribute('href'));
-    expect(hrefs).toEqual(['/hub/', NOTES_URL, '/hub/admin/updates', '/hub/admin/users']);
+    expect(hrefs).toEqual(['/hub/', NOTES_URL, '/hub/admin/updates#how-to-update', '/hub/admin/users']);
   });
 
   it('leaves out only who has access when the users cannot be loaded, and tries them again', async () => {

@@ -36,14 +36,17 @@
  * Both pages switch an app off and on (`PATCH admin/apps/:slug` with
  * `enabled`, `switchApp`): off only after a confirmation that says what
  * happens (gone from the home page, `503` at its address, events wait), on
- * at once. The switch shows the new state only once the server has it.
+ * at once. The switch shows the new state only once the server has it. The
+ * number next to "Updates" counts neither an app that is off nor one that is
+ * gone: after a switch and after removing one it is loaded again
+ * (`refreshUpdatesBadge`).
  *
  * Only the latest load writes; nothing writes after `dispose`, failed actions
  * still show their toast. 401/403 reload the account (`lostAccess`).
  */
 import { lostAccess } from '#lib/access.ts';
 import { api, failText, fieldsOf, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
-import type { UpdatesView } from '#lib/admin-updates.svelte.ts';
+import { refreshUpdatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
 import { appName, nameWithEntries, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { Aside, Retry } from '#lib/load.svelte.ts';
@@ -167,6 +170,7 @@ export function switchApp(app: AdminApp, on: boolean, handlers: SwitchHandlers):
       if (on) ui.toasts.show(m.apps_enabled({ name }), 'ti-eye');
       else ui.toasts.show(m.apps_disabled({ name }), 'ti-eye-off');
       handlers.done(res.app);
+      void refreshUpdatesBadge();
     }, handlers.failed);
   };
   if (on) {
@@ -224,11 +228,11 @@ export class AppsPage {
   readonly #people = new Aside(() =>
     api<{ users: Pick<ListedUser, 'apps'>[] }>('GET', 'users').then(({ users }) => users.map((u) => u.apps ?? {})),
   );
-  /** The newer version of the hub that the update check found, if any. */
-  readonly #hubUpdate = new Aside(() =>
-    api<Pick<UpdatesView, 'items'>>('GET', 'admin/updates').then(({ items }) => {
+  /** Whether the update check is on, and the newer version of the hub it found, if any. */
+  readonly #updates = new Aside(() =>
+    api<Pick<UpdatesView, 'enabled' | 'items'>>('GET', 'admin/updates').then(({ enabled, items }) => {
       const hub = items.find((i) => i.kind === 'hub');
-      return hub?.available ? hub.latest : null;
+      return { enabled, hub: enabled && hub?.available ? hub.latest : null };
     }),
   );
 
@@ -276,10 +280,10 @@ export class AppsPage {
     else void this.load();
   }
 
-  /** What the list shows beside the apps: the number of people and the hub's update. */
+  /** What the list shows beside the apps: the number of people and what the update check knows. */
   #loadAside(): void {
     void this.#people.load();
-    void this.#hubUpdate.load();
+    void this.#updates.load();
   }
 
   /** Everyone in the user list, the hub's users; `null` while unknown. */
@@ -289,7 +293,15 @@ export class AppsPage {
 
   /** The newer version of the hub; `null` without one and while unknown. */
   get hubUpdate(): string | null {
-    return this.#hubUpdate.value;
+    return this.#updates.value?.hub ?? null;
+  }
+
+  /**
+   * The newer version of `app`, if any: not one found before the update check or the app was switched off. The check is
+   * off if it was when it was last heard of; until then, what the list says about its apps counts.
+   */
+  updateOf(app: AdminApp): string | null {
+    return app.enabled && this.#updates.last?.enabled !== false ? (app.update?.latest ?? null) : null;
   }
 
   /** How many people have access to `app`, open invitations included; while unknown the accounts it came with. */
@@ -329,7 +341,7 @@ export class AppsPage {
   dispose(): void {
     this.#disposed = true;
     this.#people.dispose();
-    this.#hubUpdate.dispose();
+    this.#updates.dispose();
     this.shown = null;
     clearTimeout(this.#litTimer);
   }
@@ -758,6 +770,7 @@ export class AppPage {
           .then(
             () => {
               ui.toasts.show(m.apps_removed({ name }), 'ti-trash');
+              void refreshUpdatesBadge();
               if (!this.#disposed) this.#ctx.leave();
             },
             (error: unknown) => this.#failed(error, m.apps_remove_failed()),

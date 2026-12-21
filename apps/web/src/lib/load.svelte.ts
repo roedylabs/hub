@@ -41,6 +41,8 @@ export const ASIDE_WAIT_MS = 5_000;
  */
 export class Aside<T> {
   value = $state.raw<T | null>(null);
+  /** The last value that came; a load that fails leaves it: for what is better taken as it was than as unknown. */
+  last = $state.raw<T | null>(null);
   /** How the newest load that has settled ended; `loading` while none has. */
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   /** A load is on its way. */
@@ -100,7 +102,7 @@ export class Aside<T> {
     try {
       const value = await this.#request();
       if (!current()) return;
-      this.value = value;
+      this.value = this.last = value;
       this.status = 'ready';
     } catch {
       if (!current()) return;

@@ -137,10 +137,10 @@ describe('settings navigation', () => {
         .flatMap((g) => g.pages)
         .filter((p) => p.legacy)
         .map((p) => p.id);
-    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users, Apps, Security, Email, Maintenance
-    // and Banner.
+    // Rebuilt on the frame's cards: Profile, Security, Notifications and Log; Users, Apps, Security, Email,
+    // Maintenance, Updates and Banner.
     expect(flagged('account')).toEqual(['appearance', 'language', 'general']);
-    expect(flagged('admin')).toEqual(['updates', 'audit-log']);
+    expect(flagged('admin')).toEqual(['audit-log']);
     expect(isLegacy('/hub/account/profile')).toBe(false);
     expect(isLegacy('/hub/account/general')).toBe(true);
     expect(isLegacy('/hub/admin/users')).toBe(false);
