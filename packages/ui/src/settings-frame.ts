@@ -29,8 +29,10 @@ export interface SettingsNavRow {
   href: string;
   /** The open setting (the sidebar's current row; `aria-current="page"`). */
   current: boolean;
-  /** The phone's list: what is set right now. */
-  sub?: string;
+  /** The phone's list: what is set right now, or what the page is for; `null` keeps its line free until it is known. */
+  sub?: string | null;
+  /** The phone's list: a `sub` that is too long takes a second line instead of being cut off (a warning always does). */
+  wrap?: boolean;
   /** The sidebar: what needs a look, under the label (e.g. "Paused until 08:00"). */
   hint?: string;
   /** The hint needs attention: in the error colour with a mark, in the sidebar and the phone's list. */

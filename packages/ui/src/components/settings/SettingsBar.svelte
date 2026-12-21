@@ -77,7 +77,12 @@
     transition: background-color 220ms;
   }
 
-  .back:hover,
+  @media (hover: hover) {
+    .back:hover {
+      background: var(--hov);
+    }
+  }
+
   .back:active {
     background: var(--hov);
   }

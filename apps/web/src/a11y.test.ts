@@ -404,6 +404,13 @@ const mainAction = () =>
 
 const UPDATES = { 'GET admin/updates': [{ body: { available: 2 } }] };
 
+/** One recovery code left: Security needs a look. */
+const codesLeft = () => ({
+  'GET auth/me': Array.from({ length: 3 }, () => ({
+    body: { mfa_enabled: true, mfa_required: false, recovery_unused: 1, system_mail_configured: true },
+  })),
+});
+
 /** The header's apps menu, open: the hub's entries, a line, an app. */
 const appsMenu = () => {
   myApps.set([homeApp()]);
@@ -499,6 +506,14 @@ const SHELL: Case[] = [
     () => shell('/hub/admin', { phone: true, routes: UPDATES, sees: 'main .index .badge' }),
   ],
   ['shell: list of settings (mobile)', () => shell('/hub/account', { phone: true, sees: 'main .index .acct' })],
+  [
+    'shell: list of settings with a warning (mobile)',
+    () => shell('/hub/account', { phone: true, routes: codesLeft(), sees: 'main .index .mark' }),
+  ],
+  [
+    'shell: list of settings with a warning (mobile, German)',
+    () => shell('/hub/account', { phone: true, german: true, routes: codesLeft(), sees: 'main .index .mark' }),
+  ],
   ['shell: page (mobile)', () => shell('/hub/account/security', { phone: true, sees: 'header.bar .back' })],
   [
     'shell: account menu sheet (mobile)',

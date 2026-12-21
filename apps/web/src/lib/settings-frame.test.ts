@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { SettingsFrameData, settingsGroups, settingsHints } from '#lib/settings-frame.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { SettingsFrameData, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
-import { RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
+import { prefs, RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 
@@ -28,9 +29,12 @@ describe('the account’s answer', () => {
     expect([frame.mfa, frame.recoveryUnused, session.systemMail]).toEqual([true, 8, true]);
     // No answer says nothing about it.
     await frame.load();
-    expect([frame.mfa, session.systemMail]).toEqual([null, true]);
-    await frame.load();
-    expect(session.systemMail).toBe(false);
+    expect([frame.mfa, frame.failed, session.systemMail]).toEqual([null, true, true]);
+    // The next request is on its way: nothing has failed until it does.
+    const loading = frame.load();
+    expect(frame.failed).toBe(false);
+    await loading;
+    expect([frame.mfa, frame.failed, session.systemMail]).toEqual([true, false, false]);
   });
 
   it('leaves the system mail to a configuration asked for later that answers first', async () => {
@@ -46,6 +50,65 @@ describe('the account’s answer', () => {
     late.resolve({ body: { ...ME, system_mail_configured: false } });
     await loading;
     expect([frame.mfa, session.systemMail]).toEqual([true, true]);
+  });
+});
+
+describe('what is set right now (the phone’s list)', () => {
+  const subs = (over: Partial<Settings> = {}, mfa: boolean | null = true, failed = false) =>
+    settingsSubs({ name: 'Alex Example', email: 'alex@example.com', values: values(over), mfa, failed, now: NOW });
+
+  it('says it on every row of the account’s list', () => {
+    expect(subs({ mode: 'light' })).toEqual({
+      profile: 'Alex Example · alex@example.com',
+      security: 'Multi-factor on',
+      notifications: 'Bell on',
+      log: 'Last 90 days',
+      appearance: 'Light',
+      language: 'English · Berlin',
+      general: 'Undo for 5 s',
+    });
+    const de = { locale: 'de' } as const;
+    prefs.set({ lang: 'de' });
+    expect(subs({ mode: 'light', lang: 'de' })).toEqual({
+      profile: 'Alex Example · alex@example.com',
+      security: m.settings_sub_mfa_on({}, de),
+      notifications: m.settings_sub_bell_on({}, de),
+      log: m.settings_sub_log({}, de),
+      appearance: m.appearance_mode_light({}, de),
+      language: 'Deutsch · Berlin',
+      general: m.settings_sub_undo({ s: 5 }, de),
+    });
+  });
+
+  it('says whether multi-factor is on: its line stays free until it is known, and out when it could not be loaded', () => {
+    expect(subs({}, false).security).toBe('Multi-factor off');
+    expect(subs({}, null).security).toBeNull();
+    expect(subs({}, null, true).security).toBe('');
+  });
+
+  it('says on Notifications how the bell rings: paused before off, quiet hours only while it is on', () => {
+    const until = new Date(NOW + 3_600_000).toISOString();
+    expect(subs({ bell: false, quiet_hours: true }).notifications).toBe('Bell off');
+    expect(subs({ quiet_hours: true }).notifications).toBe('Bell on · Quiet hours on');
+    expect(subs({ pause_until: until, bell: false }).notifications).toBe('Paused until 12:00');
+    // A pause that has ended no longer counts.
+    expect(subs({ pause_until: new Date(NOW - 1).toISOString() }).notifications).toBe('Bell on');
+  });
+
+  it('names the colour scheme alone: the accent is the area’s, not a choice', () => {
+    expect(subs({ mode: 'dark' }).appearance).toBe('Dark');
+    expect(subs({ mode: null }).appearance).toBe('System');
+  });
+
+  it('names the zone that applies, by its first place', () => {
+    // While automatic the device's (the tests': Europe/Berlin), whatever is stored.
+    expect(subs({ time_zone: 'Asia/Tokyo', time_zone_auto: true }).language).toBe('English · Berlin');
+    const chosen = (time_zone: string) => subs({ time_zone, time_zone_auto: false }).language;
+    expect(chosen('Asia/Tokyo')).toBe('English · Tokyo');
+    expect(chosen('America/Los_Angeles')).toBe('English · Los Angeles');
+    // Not one of the choices: the place of its IANA name.
+    expect(chosen('America/Argentina/Buenos_Aires')).toBe('English · Buenos Aires');
+    expect(subs({ lang: 'system' }).language).toBe('System · Berlin');
   });
 });
 
@@ -115,6 +178,20 @@ describe('settings hints', () => {
     expect(rows.find((r) => r.id === 'profile')).toMatchObject({ hint: '', warn: false });
   });
 
+  it('keep a line free that is not known yet, and wrap no value', () => {
+    const groups = settingsGroups({
+      path: '/hub/account',
+      list: true,
+      subs: { profile: 'Alex Example · alex@example.com', security: null },
+      hints: settingsHints({ ...base, mfa: null, recoveryUnused: null }),
+      href: (route) => route,
+      open: () => {},
+    });
+    const rows = groups.flatMap((g) => g.rows);
+    expect(rows.find((r) => r.id === 'security')).toMatchObject({ sub: null, hint: '', warn: false });
+    expect(rows.some((r) => r.wrap)).toBe(false);
+  });
+
   it('marks the open setting and opens the others; the phone’s list marks none', () => {
     const open: string[] = [];
     const args = { subs: {}, href: (route: string) => route, open: (route: string) => void open.push(route) };
@@ -160,6 +237,8 @@ describe('the administration’s groups', () => {
       hint: '',
       warn: false,
     });
+    // Sentences, not values: they may take a second line.
+    expect(rows.every((r) => r.wrap)).toBe(true);
     expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['users']);
   });
 
