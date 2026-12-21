@@ -1,26 +1,30 @@
 <!--
   Confirm email address (`/confirm-email?token=…`, the link of the mail
-  "Confirm your new email address"; canvas "Settings › Account", artboard
-  "Confirm email"), on the sign-in's frame (`SignInShell`, a result screen).
-  Opening only checks the link: the heading, grey placeholders for the text
-  and the addresses, the button greyed out – after too many tried links with
-  the lock's sentence under it (the page checks again when it ends); if the
-  server didn't answer, "Try again" (failing again shakes the card). A valid
-  link: the new address (and, for the signed-in owner, the current one struck
-  through), "Confirm email address" and what to do if it wasn't you; a failed
-  confirmation says so under the button. Then "Email address confirmed" (or
-  "Already confirmed") with "Continue to …"; "Address already in use" and
-  "Link invalid or expired" lead to the profile and back to sign-in. Flow in
-  `#lib/email-confirm.svelte.ts`.
+  "Confirm your new email address"), on the sign-in's frame (`SignInShell`, a
+  result screen). Opening only checks the link: the heading, grey
+  placeholders for the text and the addresses, the button greyed out – after
+  too many tried links with the lock's sentence under it (the page checks
+  again when it ends); if the check failed, "Try again" (failing again shakes
+  the card). A valid link: the new address (and, for the signed-in owner, the
+  current one struck through), "Confirm email address" (Enter too) and what
+  to do if it wasn't you; a failed confirmation says so under the button.
+  Then "Email address confirmed" (or "Already confirmed") with a link to the
+  home page; "Address already in use" and "Link invalid or expired" lead to
+  the profile and back to sign-in. Without an answer "No connection" shows
+  over the page. Flow in `#lib/email-confirm.svelte.ts`.
+
+  The frame stays while its content changes, so it comes in only once and the
+  tile changes its colour in place; the page itself moves the focus then.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { Icon, type IconName, waitText } from '@roedy/ui';
+  import { api, Icon, type IconName, NetworkError, Reconnect, ui, waitText } from '@roedy/ui';
+  import { isMobileWidth } from '#lib/auth-layout.ts';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
+  import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -39,14 +43,29 @@
         if (els[key] === el) delete els[key];
       };
     };
-  flow.onrefused = () => shake(els.card, els.tile, [-6, -15, 1, -10, -6]);
 
-  // A new link: check it from the start.
-  $effect(() => {
-    const value = token;
-    untrack(() => void flow.open(value));
+  // ---- No connection ----
+
+  let netBox: HTMLDivElement | undefined = $state();
+  /** An attempt of "No connection": any answer of `public/config` counts, a server error too. */
+  async function probe(signal: AbortSignal): Promise<boolean> {
+    try {
+      await api('GET', 'public/config', undefined, { signal });
+      return true;
+    } catch (error) {
+      return !(error instanceof NetworkError);
+    }
+  }
+  const net = new Reconnect({
+    probe,
+    stayed: () => shake(netBox, undefined),
+    answered: () => flow.online(),
   });
-  $effect(() => () => flow.dispose());
+  flow.onoffline = () => net.show();
+  onDestroy(() => {
+    flow.dispose();
+    net.close();
+  });
 
   const app = $derived(session.appName);
   const left = $derived(flow.lock.left('check'));
@@ -89,6 +108,7 @@
     busyLabel?: string;
     off?: boolean;
     onclick?: () => void;
+    href?: string;
   }
 
   const tile: Tile = $derived(
@@ -109,7 +129,7 @@
           icon: 'ti-refresh',
           busy: flow.busy,
           busyLabel: m.ce_checking(),
-          onclick: () => flow.retry(),
+          onclick: retry,
         }
       : flow.phase === 'checking'
         ? { label: m.ce_confirm(), icon: 'ti-check', off: true }
@@ -119,11 +139,11 @@
               icon: 'ti-check',
               busy: flow.busy,
               busyLabel: m.ce_confirming(),
-              onclick: () => void flow.confirm(),
+              onclick: confirm,
             }
           : done
-            ? { label: m.ce_continue({ app }), onclick: () => void goto(resolve('hub/')) }
-            : { label: m.ce_profile(), icon: 'ti-user', onclick: () => void goto(resolve('/hub/account/profile')) },
+            ? { label: m.ce_continue({ app }), href: resolve('hub/') }
+            : { label: m.ce_profile(), icon: 'ti-user', href: resolve('/hub/account/profile') },
   );
   /** Under the button: the check failed, the lock, or the confirmation failed. */
   const note = $derived(
@@ -135,13 +155,72 @@
           ? m.ce_error()
           : '',
   );
+
+  // ---- Buttons, focus and what screen readers hear ----
+
+  /** Heard where nothing else says it: the link's new state (`state`), or that "Try again" failed again (`failed`). */
+  let said = $state<'' | 'state' | 'failed'>('');
+
+  function confirm() {
+    said = '';
+    void flow.confirm();
+  }
+  function retry() {
+    said = '';
+    flow.retry();
+  }
+
+  flow.onrefused = () => {
+    // The tile rests at −6° and wobbles around it.
+    shake(els.card, els.tile, [-6, -15, 2, -10, -6]);
+    said = 'failed';
+  };
+
+  // A new link: check it from the start.
+  $effect(() => {
+    const value = token;
+    untrack(() => {
+      said = '';
+      void flow.open(value);
+    });
+  });
+
+  /** A state of the link the page has not moved the focus for yet. */
+  let result = $state<{ asked: boolean } | null>(null);
+  flow.onresult = (asked) => (result = { asked });
+  $effect(() => {
+    // "No connection" keeps the focus until it closes.
+    if (!result || net.open) return;
+    const { asked } = result;
+    result = null;
+    const now = document.activeElement;
+    const heading = els.heading;
+    // The button just pressed does something else by now, or is gone: the heading. A result that comes by itself leaves
+    // the focus where it is, mostly on the heading already.
+    if (now !== heading && (asked || !now || now === document.body)) {
+      said = '';
+      heading?.focus(isMobileWidth(ui.width) ? undefined : { preventScroll: true });
+    } else said = 'state';
+  });
+
+  /** Enter on the heading or an empty space confirms, as on the sign-in's steps; a key held down does not. */
+  const CONTROLS = 'a,button,input,select,textarea,[role="button"],[role="dialog"],[role="alertdialog"]';
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== 'Enter' || e.isComposing || e.repeat || e.defaultPrevented) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || flow.phase !== 'ask' || net.open) return;
+    if (e.target instanceof Element && e.target.closest(CONTROLS)) return;
+    e.preventDefault();
+    confirm();
+  }
 </script>
+
+<svelte:window onkeydown={onKey} onoffline={() => net.show()} ononline={() => void net.attempt()} />
 
 {#snippet introText()}
   {#if loading}
     <span class="sk" aria-hidden="true"><span style:width="94%"></span><span style:width="62%"></span></span>
-    <span class="sr-only">{m.ce_checking()}</span>
-  {:else}{intro}{/if}
+    {#if flow.busy || (flow.phase === 'checking' && !left)}<span class="sr-only">{m.ce_checking()}</span>{/if}
+  {:else}<span class="text">{intro}</span>{/if}
 {/snippet}
 
 {#snippet fields()}
@@ -166,7 +245,8 @@
 {#snippet after()}
   {#if note}
     <div class="note">
-      <MessageBox id="ce-msg" role="alert" text={note} />
+      <!-- The lock's sentence ticks: screen readers hear one that stands still. -->
+      <MessageBox id="ce-msg" role="alert" text={note} sr={left > 0 ? m.login_locked_sr() : undefined} />
     </div>
   {/if}
   {#if flow.phase === 'ask'}<p class="fine">{m.ce_fine()}</p>{/if}
@@ -177,23 +257,26 @@
       </a>
     </div>
   {/if}
+  <p class="sr-only" role="status">
+    {#if said === 'failed'}{m.ce_check_failed()}
+    {:else if said}{flow.phase === 'ask' ? `${m.ce_new()}: ${flow.email}` : title}{/if}
+  </p>
 {/snippet}
 
-<!-- A new result is a new screen: the heading gets the focus again. -->
-{#key loading ? 'loading' : flow.phase}
-  <SignInShell
-    docTitle={m.ce_doc_title({ app })}
-    {title}
-    intro={introText}
-    {tile}
-    form={false}
-    center
-    {primary}
-    {reg}
-    {fields}
-    {after}
-  />
-{/key}
+<SignInShell
+  docTitle={m.ce_doc_title({ app })}
+  {title}
+  intro={introText}
+  {tile}
+  hidden={net.open}
+  form={false}
+  center
+  {primary}
+  {reg}
+  {fields}
+  {after}
+/>
+{#if net.open}<NoConnection {net} text={m.net_text_invite()} bind:box={netBox} />{/if}
 
 <style>
   .sk {
@@ -223,9 +306,18 @@
   }
 
   @keyframes siPulse {
-    50% {
+    0%,
+    100% {
       opacity: 0.55;
     }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  /* The sentence names the address: a long one breaks instead of leaving the card. */
+  .text {
+    overflow-wrap: anywhere;
   }
 
   .box {
@@ -302,6 +394,7 @@
     font-size: 14.5px;
     font-weight: 800;
     color: var(--deep);
+    text-decoration: none;
     transition: background-color 220ms;
   }
 
