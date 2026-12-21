@@ -211,6 +211,7 @@ describe('Administration › Audit log', () => {
     expect(chip(/^Apps/)).toBeChecked();
     expect(chip(/^All/)).not.toBeChecked();
     expect(view.getByText('Jordan Hale signed in')).toBeInTheDocument();
+    expect(view.getByText('1,284 of 1,284 entries')).toBeInTheDocument();
     expect(resets()).toHaveLength(1);
     apps.release();
     await vi.waitFor(() => expect(view.queryByText('Jordan Hale signed in')).toBeNull());
@@ -373,6 +374,21 @@ describe('Load more entries', () => {
     await card('Monday, November 2');
     expect(within(await card('Today')).getByText('2 entries')).toBeInTheDocument();
     expect(view.queryByRole('button', { name: 'Load more entries' })).toBeNull();
+    expect(listCalls(view.calls)).toEqual(['admin/audit', 'admin/audit?before=4']);
+  });
+
+  it('adds it also when its answer is what brings the connection back', async () => {
+    const view = renderPage({
+      'GET admin/audit': [{ body: FIRST }, { body: FIRST }],
+      'GET admin/audit?before=4': [{ body: REST }],
+    });
+    const button = await more();
+    await view.findByText('Entries older than 90 days are deleted');
+    network.record(location.origin, false);
+    expect(network.offline).toBe(true);
+    await fireEvent.click(button);
+    await card('Monday, November 2');
+    expect(network.offline).toBe(false);
     expect(listCalls(view.calls)).toEqual(['admin/audit', 'admin/audit?before=4']);
   });
 

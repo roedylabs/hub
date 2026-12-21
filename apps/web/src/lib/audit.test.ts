@@ -265,7 +265,7 @@ describe('list', () => {
     const p = new AuditPage();
     await p.load();
     p.setCats(['users']);
-    expect(p).toMatchObject({ loading: true, ready: true, counts: COUNTS, retrying: false });
+    expect(p).toMatchObject({ loading: true, ready: true, counts: COUNTS, found: 8, retrying: false });
     expect(p.entries.map((e) => e.id)).toEqual([12]);
     answer.release();
     await loaded(p);
@@ -683,6 +683,25 @@ describe('the connection returns', () => {
     await p.more();
     p.reload();
     await settle();
+    expect(p.entries.map((e) => e.id)).toEqual([12, 5]);
+    expect(api.calls.filter((c) => c.path === 'admin/audit')).toHaveLength(1);
+  });
+
+  it('does not drop the next page on its way for that', async () => {
+    const answer = later(data([entry(5, FIRST.at)]));
+    const api = mockApi({
+      'GET admin/audit': [data([FIRST], 12), data([FIRST], 12)],
+      'GET admin/audit?before=12': [answer.reply],
+      'GET admin/audit/retention': [KEEP, KEEP],
+    });
+    const p = new AuditPage();
+    p.open();
+    await loaded(p);
+    const more = p.more();
+    p.reload();
+    expect(p).toMatchObject({ loading: false, loadingMore: true });
+    answer.release();
+    await more;
     expect(p.entries.map((e) => e.id)).toEqual([12, 5]);
     expect(api.calls.filter((c) => c.path === 'admin/audit')).toHaveLength(1);
   });

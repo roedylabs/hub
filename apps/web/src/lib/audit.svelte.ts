@@ -173,6 +173,8 @@ export class AuditPage {
   readonly #retry = new Retry();
   /** Search text of the shown list (or the one on its way); the input may already be further. */
   #sent = '';
+  /** The areas of the shown list; newly chosen ones apply to it only with their answer. */
+  #shown = $state.raw<readonly AuditCat[]>([]);
   /** Generation of the list: every `load()` counts up, older responses are dropped. */
   #seq = 0;
   /** Aborts the list requests of the current generation (on the next `load()` and on `dispose()`). */
@@ -204,11 +206,11 @@ export class AuditPage {
     this.#timer = undefined;
   }
 
-  /** How many entries search and areas leave; `null` while unknown. */
+  /** How many entries the search and the areas of the shown list leave; `null` while unknown. */
   get found(): number | null {
     const counts = this.counts;
     if (!counts) return null;
-    return this.cats.length ? this.cats.reduce((n, cat) => n + counts[cat], 0) : counts.all;
+    return this.#shown.length ? this.#shown.reduce((n, cat) => n + counts[cat], 0) : counts.all;
   }
 
   /** A search or areas are set. */
@@ -237,6 +239,7 @@ export class AuditPage {
         const data = await this.pace.run(api<AuditData>('GET', auditPath(LIST, cats, q), undefined, { signal }));
         if (seq !== this.#seq || this.#disposed) return;
         this.entries = data.entries;
+        this.#shown = cats;
         this.counts = data.counts;
         this.total = data.total;
         this.next = data.next;
@@ -272,13 +275,14 @@ export class AuditPage {
   /**
    * The connection is back (`network.onReturn`): list and retention load again; what is on its way with nothing to show
    * yet is not dropped for that. A list with further pages stays as it is: only its first one would come back, under
-   * the eyes of who reads further down.
+   * the eyes of who reads further down. So does a list whose next page is on its way: that very answer may be what
+   * brought the connection back.
    */
   reload(): void {
     if (this.#disposed) return;
     if (this.#retry.running) this.#retry.again();
     else if (this.error !== null) void this.retry();
-    else if (!this.#further || this.loading) void this.load();
+    else if (this.loading || !(this.#further || this.loadingMore)) void this.load();
     // While a new period is being saved, the old one could still come back.
     if (!this.#saving) void this.keep.load(true);
   }
