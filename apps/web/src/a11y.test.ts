@@ -406,7 +406,7 @@ const CONFIRM_EMAIL: Case[] = [
   [
     'confirm email: confirmed (mobile, German)',
     () =>
-      confirmEmail('E-Mail-Adresse bestätigt', [link('valid')], {
+      confirmEmail('Ihr Konto verwendet jetzt new@example.com.', [link('valid')], {
         press: true,
         confirm: link('confirmed'),
         phone: true,

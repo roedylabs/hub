@@ -88,8 +88,10 @@ interface State {
   de: Shown;
 }
 
+/** In the German headings word joiners keep the word whole: balanced lines would end at one of its hyphens. */
+const ADDRESS = 'E-\u2060Mail-\u2060Adresse';
 const EN = { title: 'Confirm your new email address', main: 'Confirm email address' };
-const DE = { title: 'Bestätigen Sie Ihre neue E-Mail-Adresse', main: 'E-Mail-Adresse bestätigen' };
+const DE = { title: `Bestätigen Sie Ihre neue ${ADDRESS}`, main: 'E-Mail-Adresse bestätigen' };
 const ASK_EN = [
   'Your Roedy Hub account then uses this address for sign-in and notifications. Until then your current address stays valid.',
   'New address',
@@ -141,7 +143,7 @@ const STATES: Record<string, () => State> = {
       main: 'Continue to Roedy Hub',
     },
     de: {
-      title: 'E-Mail-Adresse bestätigt',
+      title: `${ADDRESS} bestätigt`,
       texts: ['Ihr Konto verwendet jetzt new@example.com. Melden Sie sich ab sofort damit an.'],
       main: 'Weiter zu Roedy Hub',
     },
