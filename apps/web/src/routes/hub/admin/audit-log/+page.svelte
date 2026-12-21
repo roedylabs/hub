@@ -104,7 +104,7 @@
     };
   });
 
-  /** The count at a chip; without one (the list could not be loaded) its place stays empty. */
+  /** The count at a chip; without one (the list could not be loaded) the chip has no badge. */
   const countOf = (n: number | null) => ({ count: n, countLabel: n === null ? '' : entriesText(n) });
   const chips = $derived(
     AUDIT_CATS.map(({ cat, label, icon }): SettingsFilterChip<AuditCat> => ({
