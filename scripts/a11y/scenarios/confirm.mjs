@@ -6,7 +6,7 @@ import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 // guest, while it is confirmed and after that failed; confirmed, already confirmed, the address taken meanwhile and the
 // link invalid; "No connection". Each on the desktop, the narrow desktop and the phone, and in German, whose words are
 // longer, on a phone of 360 px. Addresses without a place to break stay inside the card, there and on the desktop.
-export default ({ mock, button }) => {
+export default ({ mock, button, fits }) => {
   const never = () => new Promise(() => {});
   const failed = { status: 500, body: { error: 'internal' } };
   const link = (state, more = {}) => ({ body: { state, email: 'new@example.com', own_session: false, ...more } });
@@ -19,16 +19,6 @@ export default ({ mock, button }) => {
   const confirm = async (page, m) => {
     await asked(page);
     await button(page, m.ce_confirm);
-  };
-
-  /** Nothing is wider than the window or the card, and no label is cut off. */
-  const fits = async (page) => {
-    const wide = await page.evaluate(() =>
-      [document.documentElement, ...document.querySelectorAll('.card, .primary .ell, .quiet')]
-        .filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0)
-        .map((el) => `${el.tagName.toLowerCase()}.${el.classList[0] ?? ''}`),
-    );
-    if (wide.length) throw new Error(`confirm.mjs: cut off or wider than its place: ${wide}`);
   };
 
   /** The states: what the server says to the link and to its confirmation, and how the page gets there. */
@@ -120,8 +110,6 @@ export default ({ mock, button }) => {
     ...state.extra,
     ...more,
   });
-  /** A phone of 360 px. */
-  const small = { views: ['mobile'], before: (page) => page.setViewportSize({ width: 360, height: 780 }) };
 
   const long = {
     email: `${'averylongmailbox'.repeat(4)}@${'subdomain'.repeat(5)}.example.com`,
@@ -142,10 +130,12 @@ export default ({ mock, button }) => {
 
   return [
     ...states(en).map((state) => scenario(state)),
-    ...states(de).map((state) => scenario(state, { id: `${state.id} (German, 360 px)`.trim(), lang: 'de', ...small })),
+    ...states(de).map((state) =>
+      scenario(state, { id: `${state.id} (German, 360 px)`.trim(), lang: 'de', views: ['small'] }),
+    ),
     ...longStates.flatMap((state) => [
       scenario(state, { views: ['desktop'] }),
-      scenario(state, { id: `${state.id} (360 px)`, ...small }),
+      scenario(state, { id: `${state.id} (360 px)`, views: ['small'] }),
     ]),
   ];
 };

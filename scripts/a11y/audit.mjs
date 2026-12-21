@@ -1,8 +1,9 @@
 // Accessibility audit and screenshots of the hub's pages: axe-core in a headless
 // Chromium against the Vite dev server, every page state on desktop 1440 × 900
 // and mobile 390 × 844 (or in the views a scenario names: the narrow desktop
-// 820 × 1180, the laptop 1200 × 800), each in the light and the dark theme. The
-// API is answered with made-up data (`mock` below); nothing reaches a server.
+// 820 × 1180, the laptop 1200 × 800, a small phone 360 × 780), each in the light
+// and the dark theme. The API is answered with made-up data (`mock` below);
+// nothing reaches a server.
 //
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
@@ -45,6 +46,8 @@ const VIEWS = {
   narrow: { width: 820, height: 1180 },
   // A laptop (from NARROW to under COLS2, 1440 px): the full sidebar, a settings page's cards in one column.
   laptop: { width: 1200, height: 800 },
+  // The narrowest phone the pages are made for: long words and addresses.
+  small: { width: 360, height: 780 },
 };
 /** The views a scenario runs in: those it names (`views`), otherwise the desktop and the phone. */
 const viewsOf = (scenario) => scenario.views ?? ['desktop', 'mobile'];
@@ -117,6 +120,36 @@ function mock({ setup = false, signedIn = false, routes = {} } = {}) {
     'GET notices': { body: { maintenance: null, banner: null } },
     ...routes,
   };
+}
+
+/** The banner of Administration › Banner as the notice bar fetches it. */
+const BANNER = {
+  revision: 1,
+  title: { en: 'New: Calendar', de: 'New: Calendar' },
+  text: { en: 'Plan together with your team.', de: 'Plan together with your team.' },
+  link: 'https://example.com/calendar',
+  link_label: null,
+  tone: 'soft',
+  icon: 'ti-calendar-event',
+  closable: true,
+  ends_at: null,
+};
+
+/** The notice bar has fetched its notices (the banner's title), and the page takes only what it leaves of the window. */
+async function underBar(page) {
+  await page.locator('roedy-notice-bar').getByText('New: Calendar', { exact: true }).first().waitFor();
+  const over = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+  if (over > 0) throw new Error(`the page ${over} px taller than the window under the notice bar`);
+}
+
+/** Nothing on a guest page is wider than the window or the card, and no label is cut off. */
+async function fits(page) {
+  const wide = await page.evaluate(() =>
+    [document.documentElement, ...document.querySelectorAll('.card, .primary .ell, .quiet, .chip, .rs')]
+      .filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0)
+      .map((el) => `${el.tagName.toLowerCase()}.${el.classList[0] ?? ''}`),
+  );
+  if (wide.length) throw new Error(`cut off or wider than its place: ${wide}`);
 }
 
 // --- Scenarios --------------------------------------------------------------
@@ -440,7 +473,6 @@ const SCENARIOS = [
     },
   },
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },
-  ...passwordReset(),
   ...invitation(),
   ...errorPages(),
   ...offline(),
@@ -463,33 +495,15 @@ function errorPages() {
     until: '2099-01-01T12:00:00Z',
     manage: null,
   };
-  /** The banner of Administration › Banner as the notice bar fetches it. */
-  const banner = {
-    revision: 1,
-    title: { en: 'New: Calendar', de: 'New: Calendar' },
-    text: { en: 'Plan together with your team.', de: 'Plan together with your team.' },
-    link: 'https://example.com/calendar',
-    link_label: null,
-    tone: 'soft',
-    icon: 'ti-calendar-event',
-    closable: true,
-    ends_at: null,
-  };
   const withMaintenance = {
     'GET public/config': { body: { ...CONFIG, maintenance } },
     'GET notices': { body: { maintenance, banner: null } },
   };
-  const withBanner = { 'GET notices': { body: { maintenance: null, banner } } };
-  const withBoth = { ...withMaintenance, 'GET notices': { body: { maintenance, banner } } };
-  /** The notice bar has fetched its notices (the banner's title), and the page takes only what it leaves of the window. */
-  const bar = async (page) => {
-    await page.locator('roedy-notice-bar').getByText('New: Calendar', { exact: true }).first().waitFor();
-    const over = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
-    if (over > 0) throw new Error(`the page ${over} px taller than the window under the notice bar`);
-  };
+  const withBanner = { 'GET notices': { body: { maintenance: null, banner: BANNER } } };
+  const withBoth = { ...withMaintenance, 'GET notices': { body: { maintenance, banner: BANNER } } };
   /** On the maintenance pages the bar shows the banner alone: maintenance mode is the card's. */
   const bannerAlone = async (page) => {
-    await bar(page);
+    await underBar(page);
     if (await page.locator('roedy-notice-bar [data-notice="maintenance"]').count())
       throw new Error('maintenance mode in the notice bar above the maintenance page');
   };
@@ -521,7 +535,7 @@ function errorPages() {
       id: 'not found with the banner',
       path: '/does-not-exist/',
       opts: mock({ routes: withBanner }),
-      prepare: bar,
+      prepare: underBar,
     },
     {
       id: 'router error',
@@ -549,7 +563,7 @@ function errorPages() {
     gateway('app_unreachable', {
       id: 'gateway app_unreachable with the banner',
       opts: mock({ routes: withBanner }),
-      prepare: bar,
+      prepare: underBar,
     }),
     {
       id: 'maintenance page',
@@ -637,12 +651,16 @@ async function pageScenarios() {
     fill,
     submit,
     button,
+    fits,
+    underBar,
     toPassword,
     pending,
     USER,
     SESSION,
     CONFIG,
     NO_MAIL,
+    BANNER,
+    INVITE,
     ENROLL,
     CODES,
     PASSWORD,
@@ -811,127 +829,6 @@ function invitation() {
         await button(page, 'Try again');
         await page.getByText('Checking …').first().waitFor();
       },
-    },
-  ];
-}
-
-/** The password reset's states: reset password, check your inbox, set a new password, password changed, link invalid. */
-function passwordReset() {
-  const LINK = { 'GET auth/password/reset/x': { body: { email: 'alex@example.com' } } };
-  const sendLink = async (page, address = 'alex@example.com') => {
-    if (address) await fill(page, '#si-fg', address);
-    await submit(page);
-  };
-  const toSent = async (page) => {
-    await sendLink(page);
-    await page.getByText('Check your inbox').first().waitFor();
-  };
-  const saveNew = async (page, confirm = PASSWORD) => {
-    await page.locator('#si-np').waitFor();
-    await fill(page, '#si-np', PASSWORD);
-    await fill(page, '#si-np2', confirm);
-    await submit(page);
-  };
-  const resend = (id, answer, wait) => ({
-    id,
-    path: '/login/forgot',
-    clock: true,
-    opts: mock({ routes: { 'POST auth/password/forgot': [{ status: 202 }, answer] } }),
-    prepare: async (page) => {
-      await toSent(page);
-      await page.clock.fastForward(30_000);
-      await button(page, 'Resend');
-      await page.locator(wait).waitFor();
-    },
-  });
-  return [
-    { id: 'forgot password', path: '/login/forgot', opts: mock() },
-    {
-      id: 'forgot password missing',
-      path: '/login/forgot',
-      opts: mock(),
-      prepare: async (page) => {
-        await sendLink(page, '');
-        await page.locator('#si-fg-err').waitFor();
-      },
-    },
-    ...[
-      ['forgot password locked', { status: 429, body: { error: 'rate_limited', retry_after: 360 } }],
-      ['forgot password error', { status: 500, body: { error: 'internal' } }],
-    ].map(([id, answer]) => ({
-      id,
-      path: '/login/forgot',
-      opts: mock({ routes: { 'POST auth/password/forgot': answer } }),
-      prepare: async (page) => {
-        await sendLink(page);
-        await page.locator('#si-form-msg').waitFor();
-      },
-    })),
-    {
-      id: 'forgot password without a system mail',
-      path: '/login/forgot',
-      opts: mock({ routes: NO_MAIL }),
-      prepare: (page) => page.getByText('Password reset by email isn’t set up.').first().waitFor(),
-    },
-    {
-      id: 'forgot password no connection',
-      path: '/login/forgot',
-      opts: mock(),
-      prepare: async (page) => {
-        await page.locator('h1').first().waitFor();
-        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-        await page.getByRole('alertdialog').waitFor();
-      },
-    },
-    {
-      id: 'forgot password sent',
-      path: '/login/forgot',
-      opts: mock({ routes: { 'POST auth/password/forgot': { status: 202 } } }),
-      prepare: toSent,
-    },
-    resend('forgot password sent again', { status: 202 }, '#si-sent.ok'),
-    resend(
-      'forgot password resend locked',
-      { status: 429, body: { error: 'rate_limited', retry_after: 360 } },
-      '#si-sent.err',
-    ),
-    resend('forgot password resend error', { status: 500, body: { error: 'internal' } }, '#si-sent.err'),
-    { id: 'new password', path: '/login/reset/x', opts: mock({ routes: LINK }) },
-    {
-      id: 'new password mismatch',
-      path: '/login/reset/x',
-      opts: mock({ routes: LINK }),
-      prepare: async (page) => {
-        await saveNew(page, `${PASSWORD}x`);
-        await page.locator('#si-np2-err').waitFor();
-      },
-    },
-    ...[
-      ['new password locked', { status: 429, body: { error: 'rate_limited', retry_after: 900 } }],
-      ['new password error', { status: 500, body: { error: 'internal' } }],
-    ].map(([id, answer]) => ({
-      id,
-      path: '/login/reset/x',
-      opts: mock({ routes: { ...LINK, 'POST auth/password/reset/x': answer } }),
-      prepare: async (page) => {
-        await saveNew(page);
-        await page.locator('#si-form-msg').waitFor();
-      },
-    })),
-    {
-      id: 'new password saved',
-      path: '/login/reset/x',
-      opts: mock({ routes: { ...LINK, 'POST auth/password/reset/x': { body: { status: 'ok', sessions_ended: 2 } } } }),
-      prepare: async (page) => {
-        await saveNew(page);
-        await page.getByText('Password changed').first().waitFor();
-      },
-    },
-    {
-      id: 'reset link invalid',
-      path: '/login/reset/x',
-      opts: mock({ routes: { 'GET auth/password/reset/x': { status: 422, body: { error: 'invalid_token' } } } }),
-      prepare: (page) => page.getByText('Link expired or invalid').first().waitFor(),
     },
   ];
 }
