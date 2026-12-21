@@ -146,10 +146,10 @@ async function invite(
 
 type Answer = { status?: number; body?: unknown };
 
-type Layout = { phone?: boolean; german?: boolean };
+type LayoutOptions = { phone?: boolean; german?: boolean };
 
 /** Lays the guest pages out for the desktop or the phone (jsdom has no widths), in English or German; the language. */
-function laidOut({ phone = false, german = false }: Layout) {
+function laidOut({ phone = false, german = false }: LayoutOptions) {
   const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(phone ? 390 : 1440);
   onTestFinished(() => width.mockRestore());
   setPhone(phone);
@@ -165,7 +165,7 @@ function laidOut({ phone = false, german = false }: Layout) {
  */
 async function reset(
   step: 'forgot' | 'sent' | 'newpw' | 'done' | 'linkbad',
-  opts: Layout & {
+  opts: LayoutOptions & {
     typed?: string[];
     answer?: Reply;
     caps?: boolean;
@@ -257,7 +257,7 @@ const RESET: Case[] = (
     ['set a new password: server error', (at) => reset('newpw', { ...at, answer: SERVER_ERROR })],
     ['password changed', (at) => reset('done', at)],
     ['link expired or invalid', (at) => reset('linkbad', at)],
-  ] satisfies [string, (at: Layout) => ReturnType<typeof reset>][]
+  ] satisfies [string, (at: LayoutOptions) => ReturnType<typeof reset>][]
 ).flatMap(([name, show]): Case[] => [
   [name, () => show({})],
   [`${name} (mobile, German)`, () => show({ phone: true, german: true })],
@@ -403,7 +403,7 @@ async function suspended(opts: { passkey?: 'email' | 'password'; phone?: boolean
 async function confirmEmail(
   sees: string,
   check: Reply[],
-  opts: Layout & { confirm?: Reply; press?: boolean; offline?: boolean } = {},
+  opts: LayoutOptions & { confirm?: Reply; press?: boolean; offline?: boolean } = {},
 ) {
   const texts = laidOut(opts);
   mockApi({ 'POST auth/email/check': check, 'POST auth/email/confirm': opts.confirm ? [opts.confirm] : [] });
