@@ -118,9 +118,9 @@ export interface SettingsFilterChip<T extends string = string> {
   value: T;
   label: string;
   icon: IconName;
-  /** How many entries it holds. */
-  count: number;
-  /** The count for screen readers ("3 entries"); it follows the label. */
+  /** How many entries it holds; `null` while that is unknown (the list could not be loaded). */
+  count: number | null;
+  /** The count for screen readers ("3 entries"); it follows the label. Empty while the count is unknown. */
   countLabel: string;
 }
 

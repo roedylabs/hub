@@ -1,116 +1,197 @@
-// Administration › Audit log: entries by day with a warning and a further page, a search, the empty state, both
-// parts failed, and the page in German.
-export default ({ mock }) => {
+// Administration › Audit log: the filters, the entries by day with a red tile and the retention; the end of the list with
+// "Load more entries" and the credit for the places, loading more and that failed; several areas at once, a search,
+// nothing found; a search that failed later, in the entries' place; exporting, and an export that failed; the retention
+// still loading, and failed; the first load: slow, failed, and trying again; "No connection"; the page in German.
+export default ({ mock, button }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
-  const entries = [
-    {
-      id: 5,
-      at: at(1),
-      cat: 'login',
-      icon: 'ti-login',
-      who: 'Jordan Hale',
-      act: ' signed in',
+  const entry = (id, hoursAgo, cat, icon, who, act, patch = {}) => ({
+    id,
+    at: at(hoursAgo),
+    cat,
+    icon,
+    who,
+    act,
+    meta: '',
+    warn: false,
+    ...patch,
+  });
+  const ENTRIES = [
+    entry(9, 0.2, 'login', 'ti-login-2', 'Jordan Hale', ' signed in', { meta: 'Berlin, Germany' }),
+    entry(8, 0.4, 'login', 'ti-lock-x', 'Robin Lee', ': Sign-in denied, account suspended', {
       meta: '192.0.2.x',
-      warn: false,
-    },
-    {
-      id: 4,
-      at: at(2),
-      cat: 'system',
-      icon: 'ti-user-shield',
-      who: 'System',
-      act: ': administrator access reset',
-      meta: 'alex@example.com',
       warn: true,
-    },
-    {
-      id: 3,
-      at: at(3),
-      cat: 'settings',
-      icon: 'ti-mail',
-      who: 'Alex Example',
-      act: ' changed the email settings',
-      meta: '',
-      warn: false,
-    },
-    {
-      id: 2,
-      at: at(28),
-      cat: 'apps',
-      icon: 'ti-apps',
-      who: 'Alex Example',
-      act: ' opened an app',
-      meta: '',
-      warn: false,
-    },
-    {
-      id: 1,
-      at: at(80),
-      cat: 'users',
-      icon: 'ti-user-plus',
-      who: 'Alex Example',
-      act: ' invited Robin Lee',
-      meta: '',
-      warn: false,
-    },
+    }),
+    entry(7, 26, 'settings', 'ti-mail-cog', 'Alex Example', ' changed the email settings'),
+    entry(6, 27, 'users', 'ti-user-plus', 'Alex Example', ' invited casey@example.com as a user'),
+    entry(5, 80, 'system', 'ti-user-shield', 'System', ': administrator access reset', { warn: true }),
+    entry(4, 81, 'apps', 'ti-plug-connected', 'System', ': App webmail paired, version 1.4.0'),
   ];
-  const counts = { all: 5, login: 1, users: 1, apps: 1, settings: 1, system: 1 };
-  const keep = { 'GET admin/audit/retention': { body: { days: 90 } } };
-  const list = (body) => ({ ...keep, 'GET admin/audit': { body } });
-  const full = list({ entries, counts, next: 1 });
+  const COUNTS = { all: 1284, login: 1100, users: 90, apps: 50, settings: 40, system: 4 };
+  const NONE = { all: 0, login: 0, users: 0, apps: 0, settings: 0, system: 0 };
+  const DATA = {
+    entries: ENTRIES,
+    counts: COUNTS,
+    total: 1284,
+    next: 4,
+    place_sources: [{ name: 'DB-IP', url: 'https://db-ip.com' }],
+  };
+  const OK = { body: DATA };
+  const FAILED = { status: 500, body: { error: 'internal' } };
+  const never = () => new Promise(() => {});
+
+  /** The page with these answers in turn, the last one for good. */
+  const page = (list, extra = {}, views = ['desktop', 'mobile']) => ({
+    path: '/hub/admin/audit-log',
+    views,
+    opts: mock({
+      signedIn: true,
+      routes: { 'GET admin/audit': list, 'GET admin/audit/retention': { body: { days: 90 } }, ...extra },
+    }),
+  });
+  const ALL = ['desktop', 'laptop', 'narrow', 'mobile'];
+  const loaded = (p) => p.getByRole('region', { name: 'Filter' }).waitFor();
+  const card = (p, name) => p.getByRole('region', { name }).waitFor();
+  const area = (p, name) => p.getByRole('checkbox', { name: new RegExp(`^${name}`) }).click();
+  const search = (p, text) => p.getByRole('searchbox', { name: 'Search audit log' }).fill(text);
+  /** Into view: axe judges only the colours that show. */
+  const shows = async (locator) => {
+    await locator.waitFor();
+    await locator.scrollIntoViewIfNeeded();
+  };
+
   return [
+    { id: 'audit', ...page(OK, {}, ALL), prepare: loaded },
     {
-      id: 'audit',
-      path: '/hub/admin/audit-log',
-      opts: mock({ signedIn: true, routes: full }),
-      prepare: (page) => page.getByText('Jordan Hale').first().waitFor(),
-    },
-    {
-      id: 'audit search',
-      path: '/hub/admin/audit-log',
-      opts: mock({ signedIn: true, routes: full }),
-      prepare: async (page) => {
-        await page.getByText('Jordan Hale').first().waitFor();
-        await page.getByRole('textbox', { name: 'Search audit log' }).fill('jordan');
-        await page.getByRole('button', { name: 'Clear search' }).waitFor();
+      id: 'audit end of the list',
+      ...page(OK),
+      prepare: async (p) => {
+        await loaded(p);
+        await shows(p.getByRole('link', { name: 'DB-IP' }));
       },
     },
     {
-      id: 'audit empty',
-      path: '/hub/admin/audit-log',
-      opts: mock({
-        signedIn: true,
-        routes: list({
-          entries: [],
-          counts: { all: 0, login: 0, users: 0, apps: 0, settings: 0, system: 0 },
-          next: null,
-        }),
-      }),
-      prepare: (page) => page.getByText('No entries found').first().waitFor(),
+      id: 'audit loading more',
+      ...page([OK, never]),
+      prepare: async (p) => {
+        await button(p, 'Load more entries');
+        await shows(p.getByRole('button', { name: 'Loading …' }));
+      },
     },
     {
-      id: 'audit failed',
-      path: '/hub/admin/audit-log',
-      opts: mock({
-        signedIn: true,
-        routes: {
-          'GET admin/audit': { status: 500, body: { error: 'internal' } },
-          'GET admin/audit/retention': { status: 500, body: { error: 'internal' } },
-        },
-      }),
-      prepare: (page) => page.getByText('Couldn’t load the retention setting').first().waitFor(),
+      id: 'audit loading more failed',
+      ...page([OK, FAILED]),
+      prepare: async (p) => {
+        await button(p, 'Load more entries');
+        await p.getByText('That didn’t work. Please try again.').waitFor();
+      },
+    },
+    {
+      id: 'audit areas',
+      ...page([OK, never]),
+      prepare: async (p) => {
+        await loaded(p);
+        await area(p, 'Sign-in');
+        await area(p, 'System');
+        await p.getByRole('button', { name: 'Reset filters' }).waitFor();
+      },
+    },
+    {
+      id: 'audit search',
+      ...page([
+        OK,
+        { body: { ...DATA, entries: ENTRIES.slice(0, 1), counts: { ...NONE, all: 1, login: 1 }, next: null } },
+      ]),
+      prepare: async (p) => {
+        await loaded(p);
+        await search(p, 'jordan');
+        await p.getByText('1 of 1,284 entries').waitFor();
+      },
+    },
+    {
+      id: 'audit nothing found',
+      ...page([OK, { body: { entries: [], counts: NONE, total: 1284, next: null } }], {}, ALL),
+      prepare: async (p) => {
+        await loaded(p);
+        await search(p, 'kim');
+        await card(p, 'No entries found');
+      },
+    },
+    {
+      id: 'audit search failed',
+      ...page([OK, { status: 429, body: { error: 'rate_limited', retry_after: 40 } }], {}, ALL),
+      prepare: async (p) => {
+        await loaded(p);
+        await area(p, 'Users');
+        await card(p, 'Couldn’t load the audit log');
+      },
+    },
+    {
+      id: 'audit exporting',
+      ...page(OK, { 'POST admin/audit/export': never }),
+      prepare: async (p) => {
+        await loaded(p);
+        await button(p, 'Export as CSV');
+        await p.getByRole('button', { name: 'Exporting …' }).waitFor();
+      },
+    },
+    {
+      id: 'audit export too large',
+      ...page(OK, { 'POST admin/audit/export': { status: 422, body: { error: 'export_too_large' } } }),
+      prepare: async (p) => {
+        await loaded(p);
+        await button(p, 'Export as CSV');
+        await p.getByText('Too many entries. Use the filters.').waitFor();
+      },
+    },
+    {
+      id: 'audit retention changed',
+      ...page(OK, { 'PUT admin/audit/retention': { body: { days: 365 } } }),
+      prepare: async (p) => {
+        await p.getByRole('radio', { name: '1 year' }).click();
+        await p.getByText('Retention changed').waitFor();
+        await shows(p.getByText('Entries older than one year are deleted'));
+      },
+    },
+    {
+      id: 'audit retention loading',
+      ...page(OK, { 'GET admin/audit/retention': never }),
+      prepare: async (p) => {
+        await loaded(p);
+        await shows(p.getByText('Loading data …'));
+      },
+    },
+    {
+      id: 'audit retention failed',
+      ...page(OK, { 'GET admin/audit/retention': FAILED }, ALL),
+      prepare: (p) => shows(p.getByText('Couldn’t load the retention setting')),
+    },
+    { id: 'audit loading', ...page(never), prepare: (p) => p.getByText('Loading data …').waitFor() },
+    {
+      id: 'audit load failed',
+      ...page(FAILED, {}, ALL),
+      prepare: (p) => p.getByRole('button', { name: 'Try again' }).waitFor(),
+    },
+    {
+      id: 'audit trying again',
+      ...page([FAILED, never]),
+      prepare: async (p) => {
+        await button(p, 'Try again');
+        await p.getByRole('button', { name: 'Loading …' }).waitFor();
+      },
+    },
+    {
+      id: 'audit no connection',
+      ...page(OK),
+      prepare: async (p) => {
+        await loaded(p);
+        await p.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await p.getByRole('alertdialog', { name: 'No connection' }).waitFor();
+      },
     },
     {
       id: 'audit german',
-      path: '/hub/admin/audit-log',
-      opts: mock({
-        signedIn: true,
-        routes: {
-          ...full,
-          'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } },
-        },
-      }),
-      prepare: (page) => page.getByRole('heading', { name: 'Aufbewahrung' }).first().waitFor(),
+      ...page(OK, { 'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } } }),
+      prepare: (p) => p.getByRole('region', { name: 'Aufbewahrung' }).waitFor(),
     },
   ];
 };

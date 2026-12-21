@@ -1,20 +1,23 @@
-// Taken over from Roedy Mail (`apps/web/src/lib/audit.test.ts`) with the hub's category, times and errors.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+// Taken over from Roedy Mail (`apps/web/src/lib/audit.test.ts`) with the hub's areas, times and errors.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import auditTexts from '../../../../crates/server/src/api/audit/texts.rs?raw';
 import { dayLabel, exportName, untilNextDay, type AuditTime } from '#lib/audit-time.ts';
 import {
+  AUDIT_CATS,
+  AUDIT_KEEP,
   AUDIT_SEARCH_DELAY,
-  auditGroups,
+  auditDays,
   auditPath,
   AuditPage,
-  auditValues,
   csvRows,
+  entriesText,
   type AuditCounts,
   type AuditEntry,
 } from '#lib/audit.svelte.ts';
 import { downloadBlob } from '#lib/download.ts';
 import { icons, ui } from '@roedy/ui';
 import { mockApi } from '#lib/state/fetch-mock.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 vi.mock('#lib/download.ts', () => ({ downloadBlob: vi.fn(() => true) }));
@@ -26,7 +29,7 @@ function entry(id: number, at: string, over: Partial<AuditEntry> = {}): AuditEnt
     id,
     at,
     cat: 'login',
-    icon: 'ti-login',
+    icon: 'ti-login-2',
     who: 'Alex Example',
     act: ' signed in',
     meta: '192.0.2.x',
@@ -39,7 +42,7 @@ const COUNTS: AuditCounts = { all: 8, login: 2, users: 2, apps: 1, settings: 1, 
 const FIRST = entry(12, '2026-11-05T09:26:00.000Z');
 
 function data(entries: AuditEntry[] = [FIRST], next: number | null = null, counts: AuditCounts = COUNTS) {
-  return { body: { entries, counts, next } };
+  return { body: { entries, counts, total: 20, next } };
 }
 
 /** The export as the server writes it: BOM, header, one line per entry, CRLF, every field quoted. */
@@ -61,21 +64,30 @@ function later(answer: Answer) {
   return { reply, release: () => release() };
 }
 
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const loaded = (p: AuditPage) => vi.waitFor(() => expect(p.loading).toBe(false));
+
+beforeEach(() => {
+  prefs.set({ time_format: '24h', number_format: '1,234.56' });
+});
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   ui.toasts.dismiss();
+  prefs.reset();
   session.user = null;
 });
 
 describe('auditPath', () => {
   it('leaves out empty values', () => {
-    expect(auditPath('admin/audit', 'all', '')).toBe('admin/audit');
+    expect(auditPath('admin/audit', [], '')).toBe('admin/audit');
   });
 
-  it('names filter, search and page', () => {
-    expect(auditPath('admin/audit', 'apps', 'é & B', 5)).toBe('admin/audit?cat=apps&q=%C3%A9%20%26%20B&before=5');
+  it('names the areas, the search and the page', () => {
+    expect(auditPath('admin/audit', ['apps'], 'é & B', 5)).toBe('admin/audit?cat=apps&q=%C3%A9%20%26%20B&before=5');
+    expect(auditPath('admin/audit/export', ['login', 'users'], '')).toBe('admin/audit/export?cat=login,users');
   });
 });
 
@@ -122,9 +134,17 @@ describe('csvRows', () => {
   });
 });
 
-describe('auditGroups', () => {
+describe('entriesText', () => {
+  it('uses the singular and the number format of the settings', () => {
+    expect([0, 1, 2, 1284].map(entriesText)).toEqual(['0 entries', '1 entry', '2 entries', '1,284 entries']);
+    prefs.set({ number_format: '1.234,56' });
+    expect(entriesText(1284)).toBe('1.284 entries');
+  });
+});
+
+describe('auditDays', () => {
   it('builds days in the time zone with “Today”, “Yesterday” and the date', () => {
-    const groups = auditGroups(
+    const days = auditDays(
       [
         entry(4, '2026-11-05T09:26:00.000Z'),
         // Already the 5th in Berlin, still the 4th in UTC.
@@ -134,16 +154,15 @@ describe('auditGroups', () => {
       ],
       TIME,
     );
-    expect(groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
-      ['Today', [4, 3]],
-      ['Yesterday', [2]],
-      ['Monday 2 November', [1]],
+    expect(days.map((d) => [d.key, d.label, d.today, d.rows.map((r) => r.id)])).toEqual([
+      ['2026-11-05', 'Today', true, [4, 3]],
+      ['2026-11-04', 'Yesterday', false, [2]],
+      ['2026-11-02', 'Monday, November 2', false, [1]],
     ]);
-    expect(groups[0]!.rows.map((r) => r.sep)).toEqual([false, true]);
   });
 
   it('names a day only once, even if the server clock jumped back', () => {
-    const groups = auditGroups(
+    const days = auditDays(
       [
         entry(3, '2026-11-05T09:26:00.000Z'),
         entry(2, '2026-11-04T09:26:00.000Z'),
@@ -151,47 +170,48 @@ describe('auditGroups', () => {
       ],
       TIME,
     );
-    expect(groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
+    expect(days.map((d) => [d.label, d.rows.map((r) => r.id)])).toEqual([
       ['Today', [3, 1]],
       ['Yesterday', [2]],
     ]);
   });
 
-  it('joins time, category and detail', () => {
-    const [row] = auditGroups([FIRST], TIME)[0]!.rows;
-    expect(row).toMatchObject({
-      who: 'Alex Example',
-      act: ' signed in',
-      cat: 'Sign-in',
-      icon: 'ti-login',
-      meta: '10:26 · 192.0.2.x',
-      mMeta: '10:26 · Sign-in · 192.0.2.x',
-      warn: false,
-    });
+  it('gives each entry its sentence, time, area and detail', () => {
+    expect(auditDays([FIRST], TIME)[0]!.rows).toEqual([
+      {
+        id: 12,
+        icon: 'ti-login-2',
+        text: 'Alex Example signed in',
+        time: '10:26',
+        area: 'Sign-in',
+        meta: '192.0.2.x',
+        warn: false,
+      },
+    ]);
   });
 
-  it('names the category “Apps”', () => {
-    const [row] = auditGroups([entry(1, FIRST.at, { cat: 'apps', meta: '' })], TIME)[0]!.rows;
-    expect(row).toMatchObject({ cat: 'Apps', mMeta: '10:26 · Apps' });
+  it('names every area, and one it does not know by its key', () => {
+    const areas = [...AUDIT_CATS.map(({ cat }) => cat), 'backups' as never].map(
+      (cat) => auditDays([entry(1, FIRST.at, { cat })], TIME)[0]!.rows[0]!.area,
+    );
+    expect(areas).toEqual(['Sign-in', 'Users', 'Apps', 'Settings', 'System', 'backups']);
   });
 
-  it('does without a separator when there is no detail', () => {
-    const [row] = auditGroups([entry(1, FIRST.at, { meta: '', cat: 'system' })], TIME)[0]!.rows;
-    expect(row).toMatchObject({ meta: '10:26', mMeta: '10:26 · System' });
-  });
-
-  it('formats in the UI language', () => {
-    const groups = auditGroups([entry(1, '2026-11-02T08:00:00.000Z')], { ...TIME, lang: 'de' });
-    expect(groups[0]!.label).toBe('Montag, 2. November');
-    expect(groups[0]!.rows[0]!.meta).toBe('09:00 · 192.0.2.x');
+  it('writes the time in the format of the account, the days in its language', () => {
+    prefs.set({ time_format: '12h' });
+    const at = [entry(1, '2026-11-02T14:05:00.000Z')];
+    expect(auditDays(at, TIME)[0]!.rows[0]!.time).toBe('3:05 PM');
+    expect(auditDays(at, { ...TIME, lang: 'de' })[0]!.label).toBe('Montag, 2. November');
+    expect(auditDays(at, { ...TIME, tz: 'America/New_York' })[0]!.rows[0]!.time).toBe('9:05 AM');
   });
 
   it('adds the year to a day of another year', () => {
-    expect(dayLabel(Date.parse('2025-11-06T08:00:00Z'), TIME)).toBe('Thursday, 6 November 2025');
+    expect(dayLabel(Date.parse('2025-11-06T08:00:00Z'), TIME)).toBe('Thursday, November 6, 2025');
+    expect(dayLabel(Date.parse('2025-11-06T08:00:00Z'), { ...TIME, lang: 'de' })).toBe('Donnerstag, 6. November 2025');
   });
 
   it('replaces an unknown icon', () => {
-    const [row] = auditGroups([entry(1, FIRST.at, { icon: 'ti-does-not-exist' })], TIME)[0]!.rows;
+    const [row] = auditDays([entry(1, FIRST.at, { icon: 'ti-does-not-exist' })], TIME)[0]!.rows;
     expect(row!.icon).toBe('ti-history');
   });
 
@@ -203,71 +223,66 @@ describe('auditGroups', () => {
 });
 
 describe('list', () => {
-  it('loads the first page and shows the counts', async () => {
+  it('loads the first page with its counts', async () => {
     const api = mockApi({ 'GET admin/audit': [data()] });
     const p = new AuditPage();
-    // Until the first response: empty counts, empty frame, no button.
-    expect(auditValues(p, TIME)).toMatchObject({
-      aFirst: true,
-      aEmpty: false,
-      aGroups: [],
-      aBusyAttr: false,
-      aMore: { show: false },
-      aLoad: { fail: false },
-    });
-    expect(auditValues(p, TIME).aPills.map((o) => o.n)).toEqual([null, null, null, null, null, null]);
+    // Until the first response there is nothing to show.
+    expect(p).toMatchObject({ ready: false, counts: null, found: null, error: null, retrying: false });
     await p.load();
-    const v = auditValues(p, TIME);
     expect(api.calls.map((c) => c.path)).toEqual(['admin/audit']);
-    expect(v).toMatchObject({
-      aFirst: false,
-      aEmpty: false,
-      aBusyAttr: false,
-      aMore: { show: false },
-      aLoad: { fail: false, text: '' },
+    expect(p).toMatchObject({ ready: true, counts: COUNTS, found: 8, total: 20, loading: false, filtered: false });
+    expect(p.entries.map((e) => e.id)).toEqual([12]);
+  });
+
+  it('takes several areas at once and adds up what they hold', async () => {
+    const api = mockApi({
+      'GET admin/audit': [data(), data()],
+      'GET admin/audit?cat=login': [data()],
+      'GET admin/audit?cat=login,system': [data()],
     });
-    expect(v.aPills.map((o) => [o.key, o.label, o.n, o.on])).toEqual([
-      ['all', 'All', 8, true],
-      ['login', 'Sign-in', 2, false],
-      ['users', 'Users', 2, false],
-      ['apps', 'Apps', 1, false],
-      ['settings', 'Settings', 1, false],
-      ['system', 'System', 2, false],
+    const p = new AuditPage();
+    await p.load();
+    p.setCats(['login']);
+    await loaded(p);
+    expect(p).toMatchObject({ found: 2, total: 20, filtered: true });
+    p.setCats(['login', 'system']);
+    await loaded(p);
+    expect(p.found).toBe(4);
+    p.setCats([]);
+    await loaded(p);
+    expect(p).toMatchObject({ found: 8, filtered: false });
+    expect(api.calls.map((c) => c.path)).toEqual([
+      'admin/audit',
+      'admin/audit?cat=login',
+      'admin/audit?cat=login,system',
+      'admin/audit',
     ]);
-    expect(v.aGroups).toHaveLength(1);
   });
 
-  it('reports the empty state only after the response', async () => {
-    mockApi({ 'GET admin/audit': [data([])] });
+  it('keeps the previous list with its counts while the areas change until the new one is there', async () => {
+    const answer = later(data([entry(9, FIRST.at, { cat: 'users' })], null, { ...COUNTS, users: 5 }));
+    mockApi({ 'GET admin/audit': [data()], 'GET admin/audit?cat=users': [answer.reply] });
     const p = new AuditPage();
     await p.load();
-    expect(auditValues(p, TIME)).toMatchObject({ aEmpty: true, aFirst: false, aGroups: [] });
-  });
-
-  it('keeps the previous list while the filter changes until the new one is there', async () => {
-    const answer = later(data([entry(9, FIRST.at, { cat: 'users' })]));
-    const api = mockApi({ 'GET admin/audit': [data()], 'GET admin/audit?cat=users': [answer.reply] });
-    const p = new AuditPage();
-    await p.load();
-    const onUsers = auditValues(p, TIME).aPills[2]!.onClick;
-    onUsers();
-    expect(auditValues(p, TIME)).toMatchObject({ aBusyAttr: true, aFirst: false });
-    expect(auditValues(p, TIME).aPills[2]!.on).toBe(true);
-    // The previous counts stay until the new list is there.
-    expect(auditValues(p, TIME).aPills[2]!.n).toBe(2);
+    p.setCats(['users']);
+    expect(p).toMatchObject({ loading: true, ready: true, counts: COUNTS, found: 8, retrying: false });
     expect(p.entries.map((e) => e.id)).toEqual([12]);
     answer.release();
-    await vi.waitFor(() => expect(p.loading).toBe(false));
+    await loaded(p);
     expect(p.entries.map((e) => e.id)).toEqual([9]);
-    expect(api.calls.map((c) => c.path)).toEqual(['admin/audit', 'admin/audit?cat=users']);
+    expect(p.found).toBe(5);
   });
 
-  it('does not reload for the same filter', async () => {
-    const api = mockApi({ 'GET admin/audit': [data()] });
+  it('does not reload for the same areas', async () => {
+    const api = mockApi({ 'GET admin/audit': [data()], 'GET admin/audit?cat=login,users': [data()] });
     const p = new AuditPage();
     await p.load();
-    p.setFilter('all');
+    p.setCats([]);
     expect(api.calls).toHaveLength(1);
+    p.setCats(['login', 'users']);
+    await loaded(p);
+    p.setCats(['users', 'login']);
+    expect(api.calls).toHaveLength(2);
   });
 
   it('discards the response of a superseded request and aborts it', async () => {
@@ -277,33 +292,33 @@ describe('list', () => {
     const first = p.load();
     const signal = vi.mocked(fetch).mock.calls[0]![1]!.signal!;
     expect(signal.aborted).toBe(false);
-    p.setFilter('system');
+    p.setCats(['system']);
     expect(signal.aborted).toBe(true);
-    await vi.waitFor(() => expect(p.loading).toBe(false));
+    await loaded(p);
     old.release();
     await first;
     expect(p.entries.map((e) => e.id)).toEqual([2]);
     expect(p.loading).toBe(false);
   });
 
-  it('keeps the newest of overlapping filter changes, whatever order the answers come in', async () => {
+  it('keeps the newest of overlapping changes, whatever order the answers come in', async () => {
     const users = later(data([entry(3, FIRST.at)]));
-    const apps = later(data([entry(4, FIRST.at)]));
+    const both = later(data([entry(4, FIRST.at)]));
     mockApi({
       'GET admin/audit': [data()],
       'GET admin/audit?cat=users': [users.reply],
-      'GET admin/audit?cat=apps': [apps.reply],
+      'GET admin/audit?cat=users,apps': [both.reply],
     });
     const p = new AuditPage();
     await p.load();
-    p.setFilter('users');
-    p.setFilter('apps');
-    apps.release();
-    await vi.waitFor(() => expect(p.loading).toBe(false));
+    p.setCats(['users']);
+    p.setCats(['users', 'apps']);
+    both.release();
+    await loaded(p);
     users.release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
     expect(p.entries.map((e) => e.id)).toEqual([4]);
-    expect(p.filter).toBe('apps');
+    expect(p.cats).toEqual(['users', 'apps']);
   });
 
   it('a superseded failure neither shows a card nor ends the loading', async () => {
@@ -312,72 +327,80 @@ describe('list', () => {
     mockApi({ 'GET admin/audit': [old.reply], 'GET admin/audit?cat=users': [fresh.reply] });
     const p = new AuditPage();
     void p.load();
-    p.setFilter('users');
+    p.setCats(['users']);
     old.release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(p.error).toBeNull();
-    expect(p.loading).toBe(true);
+    await settle();
+    expect(p).toMatchObject({ error: null, loading: true });
     fresh.release();
-    await vi.waitFor(() => expect(p.loading).toBe(false));
+    await loaded(p);
     expect(p.entries).toHaveLength(1);
   });
 
-  it('shows a failure with “Try again”', async () => {
-    mockApi({ 'GET admin/audit': [{ status: 500 }, data()] });
+  it('keeps a failure on show until “Try again” brings a list', async () => {
+    const last = later(data());
+    mockApi({
+      'GET admin/audit': [{ status: 500 }, { status: 500 }, last.reply],
+      'GET admin/audit/retention': [{ body: { days: 90 } }],
+    });
     const p = new AuditPage();
-    await p.load();
-    const v = auditValues(p, TIME);
-    expect(v.aLoad).toMatchObject({ fail: true, text: 'That didn’t work. Please try again.' });
-    expect(v).toMatchObject({ aFirst: false, aEmpty: false, aGroups: [], aMore: { show: false } });
+    p.open();
+    await vi.waitFor(() => expect(p.error).toBe('That didn’t work. Please try again.'));
+    expect(p).toMatchObject({ ready: false, retrying: false });
+    await settle();
+    await p.retry();
+    expect(p).toMatchObject({ ready: false, retrying: false, error: 'That didn’t work. Please try again.' });
     const retry = p.retry();
-    // During the new attempt like the first load.
-    expect(auditValues(p, TIME)).toMatchObject({ aLoad: { fail: false }, aFirst: true });
+    expect(p).toMatchObject({ retrying: true, error: 'That didn’t work. Please try again.' });
+    last.release();
     await retry;
-    expect(auditValues(p, TIME)).toMatchObject({ aLoad: { fail: false }, aFirst: false });
+    expect(p).toMatchObject({ ready: true, retrying: false, error: null });
   });
 
-  it('names the wait after too many searches', async () => {
+  it('says a first load is slow only after a moment', async () => {
     vi.useFakeTimers();
-    mockApi({ 'GET admin/audit?q=ma': [{ status: 429, body: { error: 'rate_limited', retry_after: 42 } }] });
+    const answer = later(data());
+    mockApi({ 'GET admin/audit': [answer.reply] });
     const p = new AuditPage();
+    const load = p.load();
+    expect(p.pace.slow).toBe(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(p.pace.slow).toBe(true);
+    answer.release();
+    await load;
+    expect(p.pace.slow).toBe(false);
+  });
+
+  it('names the wait after too many searches; the counts are unknown then', async () => {
+    vi.useFakeTimers();
+    mockApi({
+      'GET admin/audit': [data([FIRST], 12), data()],
+      'GET admin/audit?q=ma': [{ status: 429, body: { error: 'rate_limited', retry_after: 42 } }],
+    });
+    const p = new AuditPage();
+    await p.load();
     p.setQuery('ma');
     await vi.advanceTimersByTimeAsync(AUDIT_SEARCH_DELAY);
-    expect(auditValues(p, TIME).aLoad).toMatchObject({
-      fail: true,
-      text: 'Too many requests. Try again in 42 seconds.',
+    expect(p).toMatchObject({
+      ready: true,
+      error: 'Too many requests. Try again in 42 seconds.',
+      entries: [],
+      counts: null,
+      found: null,
+      next: null,
     });
+    p.reset();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p).toMatchObject({ error: null, found: 8 });
   });
 
-  it('leaves the counts empty after a failed change', async () => {
-    const api = mockApi({
-      'GET admin/audit': [data([FIRST], 12)],
-      'GET admin/audit?cat=system': [{ status: 500 }],
-    });
-    const p = new AuditPage();
-    await p.load();
-    p.setFilter('system');
-    await vi.waitFor(() => expect(p.loading).toBe(false));
-    const v = auditValues(p, TIME);
-    expect(v.aPills.map((o) => o.n)).toEqual([null, null, null, null, null, null]);
-    expect(v).toMatchObject({ aLoad: { fail: true }, aGroups: [], aEmpty: false, aMore: { show: false } });
-    expect(api.calls).toHaveLength(2);
-  });
-
-  it('names “No connection” on the card without a connection', async () => {
+  it('names “No connection” without a connection', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     );
     const p = new AuditPage();
     await p.load();
-    await p.loadKeep();
-    const v = auditValues(p, TIME);
-    expect(v.aLoad).toMatchObject({ fail: true, text: 'No connection. Please try again.' });
-    expect(v.aKeepLoad).toMatchObject({
-      fail: true,
-      box: false,
-      text: 'No connection. Please try again.',
-    });
+    expect(p.error).toBe('No connection. Please try again.');
   });
 
   it('reloads the account without a session or role', async () => {
@@ -387,23 +410,27 @@ describe('list', () => {
       'GET admin/audit/retention': [{ status: 401, body: { error: 'unauthorized' } }],
     });
     const p = new AuditPage();
-    await p.load();
-    await p.loadKeep();
-    expect(refresh).toHaveBeenCalledTimes(2);
+    p.open();
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
     refresh.mockRestore();
   });
 
   it('ignores responses after leaving the page and aborts the request', async () => {
+    const refresh = vi.spyOn(session, 'refreshUser').mockResolvedValue(undefined);
     const answer = later(data());
-    mockApi({ 'GET admin/audit': [answer.reply] });
+    const keep = later({ status: 401, body: { error: 'unauthorized' } });
+    mockApi({ 'GET admin/audit': [answer.reply], 'GET admin/audit/retention': [keep.reply] });
     const p = new AuditPage();
-    const loading = p.load();
+    p.open();
     p.dispose();
     expect(vi.mocked(fetch).mock.calls[0]![1]!.signal!.aborted).toBe(true);
     answer.release();
-    await loading;
-    expect(p.entries).toEqual([]);
-    expect(p.loading).toBe(true);
+    keep.release();
+    await settle();
+    expect(p).toMatchObject({ entries: [], ready: false, loading: true });
+    expect(p.keep.status).toBe('loading');
+    expect(refresh).not.toHaveBeenCalled();
+    refresh.mockRestore();
   });
 
   it('starts nothing after leaving the page', async () => {
@@ -411,30 +438,32 @@ describe('list', () => {
     const p = new AuditPage();
     p.dispose();
     p.open();
+    p.reload();
     await p.retry();
+    await p.exportCsv('UTC');
     expect(api.calls).toHaveLength(0);
   });
 });
 
 describe('more entries', () => {
-  it('appends the next page and keeps filter and search', async () => {
+  it('appends the next page and keeps areas and search', async () => {
     vi.useFakeTimers();
     const api = mockApi({
-      'GET admin/audit?cat=users&q=max': [data([FIRST], 12)],
-      'GET admin/audit?cat=users&q=max&before=12': [data([entry(5, '2026-11-02T08:00:00.000Z')])],
+      'GET admin/audit?cat=users,apps&q=max': [data([FIRST], 12)],
+      'GET admin/audit?cat=users,apps&q=max&before=12': [data([entry(5, '2026-11-02T08:00:00.000Z')])],
     });
     const p = new AuditPage();
-    p.filter = 'users';
+    p.cats = ['users', 'apps'];
     p.setQuery(' max ');
     await vi.advanceTimersByTimeAsync(AUDIT_SEARCH_DELAY);
-    expect(auditValues(p, TIME).aMore).toMatchObject({ show: true, busy: false, label: 'Load more entries' });
+    expect(p).toMatchObject({ next: 12, loadingMore: false });
     await p.more();
     expect(api.calls.map((c) => c.path)).toEqual([
-      'admin/audit?cat=users&q=max',
-      'admin/audit?cat=users&q=max&before=12',
+      'admin/audit?cat=users,apps&q=max',
+      'admin/audit?cat=users,apps&q=max&before=12',
     ]);
     expect(p.entries.map((e) => e.id)).toEqual([12, 5]);
-    expect(auditValues(p, TIME).aMore.show).toBe(false);
+    expect(p.next).toBeNull();
   });
 
   it('keeps searching with the text of the shown list, even if the input has changed', async () => {
@@ -460,8 +489,7 @@ describe('more entries', () => {
     const p = new AuditPage();
     await p.load();
     const more = p.more();
-    // While loading more: spinner and "Loading …", the button stays.
-    expect(auditValues(p, TIME).aMore).toMatchObject({ show: true, busy: true, label: 'Loading …' });
+    expect(p).toMatchObject({ loadingMore: true, next: 12 });
     await p.more();
     answer.release();
     await more;
@@ -469,17 +497,16 @@ describe('more entries', () => {
     expect(api.calls).toHaveLength(2);
   });
 
-  it('keeps the button while the list reloads; a click then loads nothing more', async () => {
+  it('loads nothing more while the list loads anew', async () => {
     const answer = later(data());
     const api = mockApi({ 'GET admin/audit': [data([FIRST], 12)], 'GET admin/audit?cat=system': [answer.reply] });
     const p = new AuditPage();
     await p.load();
-    p.setFilter('system');
-    // The container is `aria-busy`, the button only shows its own loading.
-    expect(auditValues(p, TIME)).toMatchObject({ aBusyAttr: true, aMore: { show: true, busy: false } });
-    void auditValues(p, TIME).aMore.onClick();
+    p.setCats(['system']);
+    expect(p).toMatchObject({ next: 12, loadingMore: false });
+    void p.more();
     answer.release();
-    await vi.waitFor(() => expect(p.loading).toBe(false));
+    await loaded(p);
     expect(api.calls.map((c) => c.path)).toEqual(['admin/audit', 'admin/audit?cat=system']);
   });
 
@@ -494,9 +521,9 @@ describe('more entries', () => {
     await p.load();
     const more = p.more();
     const signal = vi.mocked(fetch).mock.calls[1]![1]!.signal!;
-    p.setFilter('system');
+    p.setCats(['system']);
     expect(signal.aborted).toBe(true);
-    await vi.waitFor(() => expect(p.loading).toBe(false));
+    await loaded(p);
     answer.release();
     await more;
     expect(p.entries.map((e) => e.id)).toEqual([2]);
@@ -521,9 +548,21 @@ describe('more entries', () => {
     await p.load();
     await p.more();
     expect(ui.toast).toMatchObject({ error: true, text: 'That didn’t work. Please try again.' });
+    expect(p).toMatchObject({ error: null, next: 12, loadingMore: false, found: 8 });
     expect(p.entries).toHaveLength(1);
-    expect(auditValues(p, TIME)).toMatchObject({ aLoad: { fail: false }, aMore: { show: true, busy: false } });
-    expect(auditValues(p, TIME).aPills[0]!.n).toBe(8);
+  });
+
+  it('credits the makers of the places of every page once', async () => {
+    const source = (name: string) => ({ name, url: `https://${name.toLowerCase()}.example` });
+    const page = (next: number | null, ...names: string[]) => ({
+      body: { ...data([FIRST], next).body, place_sources: names.map(source) },
+    });
+    mockApi({ 'GET admin/audit': [page(12, 'One')], 'GET admin/audit?before=12': [page(null, 'One', 'Two')] });
+    const p = new AuditPage();
+    await p.load();
+    expect(p.placeSources).toEqual([source('One')]);
+    await p.more();
+    expect(p.placeSources).toEqual([source('One'), source('Two')]);
   });
 });
 
@@ -540,10 +579,10 @@ describe('search', () => {
     expect(api.calls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(api.calls.map((c) => c.path)).toEqual(['admin/audit', 'admin/audit?q=ma']);
-    expect(auditValues(p, TIME)).toMatchObject({ aQ: 'ma ', aHasQ: true });
+    expect(p).toMatchObject({ q: 'ma ', filtered: true });
   });
 
-  it('sends nothing when only spaces are added', async () => {
+  it('sends nothing when only spaces are added, which do not filter either', async () => {
     vi.useFakeTimers();
     const api = mockApi({ 'GET admin/audit': [data()] });
     const p = new AuditPage();
@@ -551,15 +590,15 @@ describe('search', () => {
     p.setQuery('  ');
     await vi.advanceTimersByTimeAsync(AUDIT_SEARCH_DELAY);
     expect(api.calls).toHaveLength(1);
-    expect(auditValues(p, TIME).aHasQ).toBe(true);
+    expect(p.filtered).toBe(false);
   });
 
-  it('takes a pending search along when the filter changes', async () => {
+  it('takes a pending search along when the areas change', async () => {
     vi.useFakeTimers();
     const api = mockApi({ 'GET admin/audit?cat=login&q=ma': [data()] });
     const p = new AuditPage();
     p.setQuery('ma');
-    p.setFilter('login');
+    p.setCats(['login']);
     await vi.advanceTimersByTimeAsync(AUDIT_SEARCH_DELAY);
     expect(api.calls.map((c) => c.path)).toEqual(['admin/audit?cat=login&q=ma']);
   });
@@ -577,24 +616,25 @@ describe('search', () => {
     expect(p.entries.map((e) => e.id)).toEqual([2]);
   });
 
-  it('“Clear search” takes effect at once', async () => {
+  it('“Reset filters” clears search and areas at once with one request', async () => {
     vi.useFakeTimers();
-    const api = mockApi({ 'GET admin/audit?q=ma': [data()], 'GET admin/audit': [data()] });
+    const api = mockApi({ 'GET admin/audit?cat=apps&q=ma': [data()], 'GET admin/audit': [data()] });
     const p = new AuditPage();
     p.setQuery('ma');
-    await vi.advanceTimersByTimeAsync(AUDIT_SEARCH_DELAY);
-    p.clearQuery();
+    p.setCats(['apps']);
     await vi.advanceTimersByTimeAsync(0);
-    expect(api.calls.map((c) => c.path)).toEqual(['admin/audit?q=ma', 'admin/audit']);
-    expect(p.q).toBe('');
+    p.reset();
+    expect(p).toMatchObject({ q: '', cats: [], filtered: false });
+    await vi.advanceTimersByTimeAsync(AUDIT_SEARCH_DELAY);
+    expect(api.calls.map((c) => c.path)).toEqual(['admin/audit?cat=apps&q=ma', 'admin/audit']);
   });
 
-  it('cancels a pending search when clearing', async () => {
+  it('cancels a pending search when resetting, without a request', async () => {
     vi.useFakeTimers();
     const api = mockApi({});
     const p = new AuditPage();
     p.setQuery('ma');
-    p.clearQuery();
+    p.reset();
     await vi.advanceTimersByTimeAsync(AUDIT_SEARCH_DELAY);
     expect(api.calls).toHaveLength(0);
   });
@@ -611,37 +651,144 @@ describe('search', () => {
   });
 });
 
+describe('the connection returns', () => {
+  const KEEP = { body: { days: 90 } };
+
+  it('loads list and retention again', async () => {
+    const api = mockApi({
+      'GET admin/audit': [data(), data([entry(13, FIRST.at), FIRST])],
+      'GET admin/audit/retention': [KEEP, { body: { days: 30 } }],
+    });
+    const p = new AuditPage();
+    p.open();
+    await loaded(p);
+    await vi.waitFor(() => expect(p.keep.value).toBe(90));
+    await settle();
+    p.reload();
+    await loaded(p);
+    expect(p.entries).toHaveLength(2);
+    await vi.waitFor(() => expect(p.keep.value).toBe(30));
+    expect(api.calls).toHaveLength(4);
+  });
+
+  it('keeps a list with further pages for who reads further down', async () => {
+    const api = mockApi({
+      'GET admin/audit': [data([FIRST], 12)],
+      'GET admin/audit?before=12': [data([entry(5, FIRST.at)])],
+      'GET admin/audit/retention': [KEEP, KEEP],
+    });
+    const p = new AuditPage();
+    p.open();
+    await loaded(p);
+    await p.more();
+    p.reload();
+    await settle();
+    expect(p.entries.map((e) => e.id)).toEqual([12, 5]);
+    expect(api.calls.filter((c) => c.path === 'admin/audit')).toHaveLength(1);
+  });
+
+  it('does not drop the next page on its way for that', async () => {
+    const answer = later(data([entry(5, FIRST.at)]));
+    const api = mockApi({
+      'GET admin/audit': [data([FIRST], 12), data([FIRST], 12)],
+      'GET admin/audit?before=12': [answer.reply],
+      'GET admin/audit/retention': [KEEP, KEEP],
+    });
+    const p = new AuditPage();
+    p.open();
+    await loaded(p);
+    const more = p.more();
+    p.reload();
+    expect(p).toMatchObject({ loading: false, loadingMore: true });
+    answer.release();
+    await more;
+    expect(p.entries.map((e) => e.id)).toEqual([12, 5]);
+    expect(api.calls.filter((c) => c.path === 'admin/audit')).toHaveLength(1);
+  });
+
+  it('does not drop the first load for that, but sends it once more if it fails', async () => {
+    const first = later({ status: 502 });
+    const api = mockApi({
+      'GET admin/audit': [first.reply, data()],
+      'GET admin/audit/retention': [KEEP, KEEP],
+    });
+    const p = new AuditPage();
+    p.open();
+    p.reload();
+    expect(vi.mocked(fetch).mock.calls[0]![1]!.signal!.aborted).toBe(false);
+    first.release();
+    await vi.waitFor(() => expect(p.ready).toBe(true));
+    expect(api.calls.filter((c) => c.path === 'admin/audit')).toHaveLength(2);
+    expect(p.error).toBeNull();
+  });
+
+  it('tries a failed search again', async () => {
+    mockApi({
+      'GET admin/audit': [data()],
+      'GET admin/audit?cat=apps': [{ status: 502 }, data()],
+      'GET admin/audit/retention': [KEEP, KEEP],
+    });
+    const p = new AuditPage();
+    p.open();
+    await loaded(p);
+    p.setCats(['apps']);
+    await loaded(p);
+    expect(p.error).not.toBeNull();
+    p.reload();
+    expect(p.retrying).toBe(true);
+    await loaded(p);
+    expect(p).toMatchObject({ error: null, found: 1 });
+  });
+
+  it('does not ask for the retention while a new one is being saved', async () => {
+    const saving = later({ body: { days: 30 } });
+    const api = mockApi({
+      'GET admin/audit': [data(), data(), data()],
+      'GET admin/audit/retention': [KEEP],
+      'PUT admin/audit/retention': [saving.reply],
+    });
+    const p = new AuditPage();
+    p.open();
+    await vi.waitFor(() => expect(p.keep.value).toBe(90));
+    const save = p.setKeep(30);
+    p.reload();
+    await vi.waitFor(() => expect(api.calls.some((c) => c.method === 'PUT')).toBe(true));
+    saving.release();
+    await save;
+    expect(p.keep.value).toBe(30);
+    expect(api.calls.filter((c) => c.path === 'admin/audit/retention' && c.method === 'GET')).toHaveLength(1);
+  });
+});
+
 describe('export', () => {
   it('loads the file via POST, reports the count and then shows the new entry', async () => {
     const api = mockApi({
-      'GET admin/audit?cat=users': [
+      'GET admin/audit?cat=users,apps': [
         data([FIRST]),
         data([entry(13, FIRST.at), FIRST], null, { ...COUNTS, all: 9, system: 3 }),
       ],
-      'POST admin/audit/export?cat=users': [csv(2)],
+      'POST admin/audit/export?cat=users,apps': [csv(2)],
     });
     const p = new AuditPage();
-    p.setFilter('users');
-    await vi.waitFor(() => expect(p.counts).not.toBeNull());
+    p.setCats(['users', 'apps']);
+    await loaded(p);
     await p.exportCsv('UTC');
     expect(api.calls[1]).toMatchObject({ method: 'POST', headers: { 'X-Requested-With': 'fetch' } });
     const [name, blob] = vi.mocked(downloadBlob).mock.calls[0]!;
     expect(name).toMatch(/^audit-log-\d{4}-\d{2}-\d{2}\.csv$/);
     expect(blob).toBeInstanceOf(Blob);
-    expect(ui.toast).toMatchObject({ text: '2 entries exported', error: false });
+    expect(ui.toast).toMatchObject({ text: '2 entries exported', icon: 'ti-download', error: false });
     await vi.waitFor(() => expect(p.entries).toHaveLength(2));
   });
 
-  it('uses the singular', async () => {
-    mockApi({
-      'GET admin/audit?cat=settings': [data(), data()],
-      'POST admin/audit/export?cat=settings': [csv(1)],
-    });
+  it('uses the singular, and separators for thousands', async () => {
+    mockApi({ 'GET admin/audit': [data(), data(), data()], 'POST admin/audit/export': [csv(1), csv(1284)] });
     const p = new AuditPage();
-    p.setFilter('settings');
-    await vi.waitFor(() => expect(p.counts).not.toBeNull());
+    await p.load();
     await p.exportCsv('UTC');
     expect(ui.toast?.text).toBe('1 entry exported');
+    await p.exportCsv('UTC');
+    expect(ui.toast?.text).toBe('1,284 entries exported');
   });
 
   it('waits for a pending search so that file and count match the list', async () => {
@@ -654,7 +801,10 @@ describe('export', () => {
     const p = new AuditPage();
     await p.load();
     p.setQuery('ma');
-    await p.exportCsv('UTC');
+    const exporting = p.exportCsv('UTC');
+    expect(p.exporting).toBe(true);
+    await exporting;
+    expect(p.exporting).toBe(false);
     expect(api.calls.map((c) => `${c.method} ${c.path}`).slice(1, 3)).toEqual([
       'GET admin/audit?q=ma',
       'POST admin/audit/export?q=ma',
@@ -674,11 +824,11 @@ describe('export', () => {
     });
     const p = new AuditPage();
     await p.load();
-    p.setFilter('users');
+    p.setCats(['users']);
     const exporting = p.exportCsv('UTC');
-    p.setFilter('apps');
+    p.setCats(['apps']);
     users.release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
     expect(api.calls.some((c) => c.method === 'POST')).toBe(false);
     apps.release();
     await exporting;
@@ -698,8 +848,8 @@ describe('export', () => {
       'POST admin/audit/export?cat=settings': [csv(2)],
     });
     const p = new AuditPage();
-    p.setFilter('settings');
-    await vi.waitFor(() => expect(p.counts).not.toBeNull());
+    p.setCats(['settings']);
+    await loaded(p);
     await p.exportCsv('UTC');
     expect(ui.toast?.text).toBe('2 entries exported');
   });
@@ -712,7 +862,7 @@ describe('export', () => {
     expect(api.calls.every((c) => c.method === 'GET')).toBe(true);
     expect(api.calls).toHaveLength(2);
     expect(downloadBlob).not.toHaveBeenCalled();
-    expect(auditValues(p, TIME).aLoad.fail).toBe(true);
+    expect(p.error).not.toBeNull();
   });
 
   it('reports a failure', async () => {
@@ -734,7 +884,7 @@ describe('export', () => {
     await p.exportCsv('UTC');
     expect(ui.toast).toMatchObject({
       error: true,
-      text: 'Too many entries for one file. Narrow the search or choose an area.',
+      text: 'Too many entries. Use the filters.',
     });
   });
 
@@ -825,40 +975,27 @@ describe('export', () => {
 });
 
 describe('retention', () => {
-  it('loads the retention period and names it in the sentence', async () => {
-    mockApi({ 'GET admin/audit/retention': [{ body: { days: 365 } }] });
-    const p = new AuditPage();
-    // Until the first response: no selection, locked, no line, box `aria-busy`.
-    const before = auditValues(p, TIME);
-    expect(before.aKeepSum).toBe('');
-    expect(before.aKeepOpts.map((o) => [o.on, o.dis])).toEqual([
-      [false, true],
-      [false, true],
-      [false, true],
+  it('offers the periods of the server, each with its words in a sentence', () => {
+    expect(AUDIT_KEEP.map((k) => [k.days, k.label(), k.period()])).toEqual([
+      [30, '30 days', '30 days'],
+      [90, '90 days', '90 days'],
+      [365, '1 year', 'one year'],
     ]);
-    expect(before.aKeepLoad).toMatchObject({ box: true, busy: true, fail: false });
-    await p.loadKeep();
-    const v = auditValues(p, TIME);
-    expect(v.aKeepOpts.map((o) => [o.days, o.label, o.on, o.dis])).toEqual([
-      [30, '30 days', false, false],
-      [90, '90 days', false, false],
-      [365, '1 year', true, false],
-    ]);
-    expect(v.aKeepSum).toBe('Entries older than one year are deleted');
-    expect(v.aKeepLoad).toMatchObject({ box: true, busy: false, fail: false });
   });
 
-  it('saves at once and reloads the list', async () => {
+  it('saves at once, says so and reloads the list', async () => {
     const api = mockApi({
       'GET admin/audit/retention': [{ body: { days: 90 } }],
       'PUT admin/audit/retention': [{ body: { days: 30 } }],
       'GET admin/audit': [data()],
     });
     const p = new AuditPage();
-    await p.loadKeep();
-    await p.setKeep(30);
+    await p.keep.load();
+    const saving = p.setKeep(30);
+    expect(p.keep.value).toBe(30);
+    await saving;
     expect(api.calls[1]).toMatchObject({ method: 'PUT', body: { days: 30 } });
-    expect(auditValues(p, TIME).aKeepSum).toBe('Entries older than 30 days are deleted');
+    expect(ui.toast).toMatchObject({ text: 'Retention changed', icon: 'ti-history', error: false });
     await vi.waitFor(() => expect(p.counts).not.toBeNull());
   });
 
@@ -871,31 +1008,50 @@ describe('retention', () => {
     });
     const p = new AuditPage();
     void p.load();
-    await p.loadKeep();
+    await p.keep.load();
     await p.setKeep(30);
-    await vi.waitFor(() => expect(p.loading).toBe(false));
+    await loaded(p);
     old.release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
     expect(p.entries.map((e) => e.id)).toEqual([2]);
   });
 
-  it('leaves a failed save alone after leaving the page: no rollback, no toast, no reload of the account', async () => {
-    const refresh = vi.spyOn(session, 'refreshUser').mockResolvedValue(undefined);
-    const answer = later({ status: 401, body: { error: 'unauthorized' } });
+  it('a load of the retention still on its way does not undo the choice', async () => {
+    const old = later({ body: { days: 90 } });
     mockApi({
-      'GET admin/audit/retention': [{ body: { days: 90 } }],
-      'PUT admin/audit/retention': [answer.reply],
+      'GET admin/audit/retention': [{ body: { days: 90 } }, old.reply],
+      'PUT admin/audit/retention': [{ body: { days: 30 } }],
+      'GET admin/audit': [data()],
     });
     const p = new AuditPage();
-    await p.loadKeep();
-    const saving = p.setKeep(30);
-    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2));
-    p.dispose();
-    answer.release();
-    await saving;
-    expect(p.keep).toBe(30);
-    expect(ui.toast).toBeNull();
-    expect(refresh).not.toHaveBeenCalled();
+    await p.keep.load();
+    void p.keep.load();
+    await p.setKeep(30);
+    old.release();
+    await settle();
+    expect(p.keep.value).toBe(30);
+  });
+
+  it('leaves a save alone after leaving the page: no rollback, no toast, no reload of account or list', async () => {
+    const refresh = vi.spyOn(session, 'refreshUser').mockResolvedValue(undefined);
+    for (const reply of [{ status: 401, body: { error: 'unauthorized' } }, { body: { days: 30 } }]) {
+      const answer = later(reply);
+      const api = mockApi({
+        'GET admin/audit/retention': [{ body: { days: 90 } }],
+        'PUT admin/audit/retention': [answer.reply],
+      });
+      const p = new AuditPage();
+      await p.keep.load();
+      const saving = p.setKeep(30);
+      await vi.waitFor(() => expect(api.calls).toHaveLength(2));
+      p.dispose();
+      answer.release();
+      await saving;
+      expect(p.keep.value).toBe(30);
+      expect(ui.toast).toBeNull();
+      expect(refresh).not.toHaveBeenCalled();
+      expect(api.calls).toHaveLength(2);
+    }
     refresh.mockRestore();
   });
 
@@ -905,9 +1061,9 @@ describe('retention', () => {
       'PUT admin/audit/retention': [{ status: 500 }],
     });
     const p = new AuditPage();
-    await p.loadKeep();
+    await p.keep.load();
     await p.setKeep(30);
-    expect(p.keep).toBe(90);
+    expect(p.keep.value).toBe(90);
     expect(ui.toast).toMatchObject({ error: true });
   });
 
@@ -921,51 +1077,30 @@ describe('retention', () => {
     const p = new AuditPage();
     await p.setKeep(30);
     expect(api.calls).toHaveLength(0);
-    await p.loadKeep();
+    await p.keep.load();
     await p.setKeep(90);
     const saving = p.setKeep(30);
     await p.setKeep(365);
-    expect(p.keep).toBe(30);
+    expect(p.keep.value).toBe(30);
+    await vi.waitFor(() => expect(api.calls.some((c) => c.method === 'PUT')).toBe(true));
     answer.release();
     await saving;
     expect(api.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
   });
 
-  it('keeps only the newest of overlapping loads', async () => {
-    const old = later({ body: { days: 365 } });
-    mockApi({ 'GET admin/audit/retention': [old.reply, { body: { days: 30 } }] });
-    const p = new AuditPage();
-    const first = p.loadKeep();
-    await p.loadKeep();
-    old.release();
-    await first;
-    expect(p.keep).toBe(30);
-  });
-
-  it('shows a load error with “Try again”', async () => {
-    mockApi({ 'GET admin/audit/retention': [{ status: 500 }, { body: { days: 30 } }] });
-    const p = new AuditPage();
-    await p.loadKeep();
-    const failure = auditValues(p, TIME).aKeepLoad;
-    expect(failure).toMatchObject({
-      box: false,
-      fail: true,
-      text: 'That didn’t work. Please try again.',
+  it('fails on its own, and “Try again” brings it', async () => {
+    mockApi({
+      'GET admin/audit': [data()],
+      'GET admin/audit/retention': [{ status: 500 }, { body: { days: 30 } }],
     });
-    failure.onRetry();
-    // During the new attempt the box again without a selection.
-    expect(auditValues(p, TIME).aKeepLoad).toMatchObject({ box: true, busy: true, fail: false });
-    await vi.waitFor(() => expect(p.keep).toBe(30));
-  });
-
-  it('ignores the period after leaving the page', async () => {
-    const answer = later({ body: { days: 30 } });
-    mockApi({ 'GET admin/audit/retention': [answer.reply] });
     const p = new AuditPage();
-    const loading = p.loadKeep();
-    p.dispose();
-    answer.release();
-    await loading;
-    expect(p.keep).toBeNull();
+    p.open();
+    await vi.waitFor(() => expect(p.keep.status).toBe('failed'));
+    await vi.waitFor(() => expect(p).toMatchObject({ ready: true, error: null }));
+    const again = p.keep.load();
+    // Its card stays until the answer, the button busy.
+    expect(p.keep).toMatchObject({ status: 'failed', busy: true });
+    await again;
+    expect(p.keep).toMatchObject({ status: 'ready', value: 30, busy: false });
   });
 });

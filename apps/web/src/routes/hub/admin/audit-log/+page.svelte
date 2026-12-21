@@ -1,801 +1,390 @@
 <!--
-  Administration › Audit log: search, export, filters with counts, entries by
-  day and retention. Flow in `#lib/audit.svelte.ts`; the page derives the
-  style classes (filter, segment, tile) from `on` and `warn`. Until the first
-  response an empty frame the size of the empty state is shown, on failure
-  per part the "Loading failed" card (`LoadCard`); further pages load via
-  "Load more entries". Times in the browser's time zone and the UI language;
-  "Today" and "Yesterday" move on at midnight while the page stays open.
+  Administration › Audit log: what happened in the whole hub, for everyone
+  (`GET admin/audit`, `#lib/audit.svelte.ts`).
+  Desktop: the entries on the left, one card per day; on the right the
+  filters – search and areas as chips (several at once, All clears them, each
+  with its count) – and the retention. Phone: filters, entries, retention.
+  "Export as CSV" is the page's main action (`ui.pageAction`) and takes the
+  same filters. Below the last day "Load more entries" brings the next page,
+  then comes the credit for the places.
+
+  A slow first load shows the skeleton; if it fails, its card takes the whole
+  page. If a later search fails, the card stands in the entries' place, and a
+  retention that could not be loaded says so on its own card. Times in the
+  account's time zone and format; "Today" and "Yesterday" move on at midnight
+  while the page stays open.
 
   Taken over from Roedy Mail (`apps/web/src/routes/admin/audit-log/+page.svelte`)
-  with the category "Apps" and without Mail's time settings.
+  with the area "Apps" and several areas at once.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { Icon, LoadCard, tooltip, ui } from '@roedy/ui';
-  import { browserTimeZone, untilNextDay } from '#lib/audit-time.ts';
-  import { AuditPage, auditValues, type AuditFailure } from '#lib/audit.svelte.ts';
+  import {
+    formatNumber,
+    network,
+    SettingsButton,
+    SettingsCard,
+    SettingsEmpty,
+    SettingsField,
+    SettingsFilterChips,
+    SettingsPage,
+    SettingsRow,
+    SettingsSegments,
+    Skeleton,
+    ui,
+    type SettingsAction,
+    type SettingsCardSlot,
+    type SettingsFilterChip,
+  } from '@roedy/ui';
+  import { untilNextDay } from '#lib/audit-time.ts';
+  import {
+    AUDIT_CATS,
+    AUDIT_KEEP,
+    AuditPage,
+    auditDays,
+    entriesText,
+    type AuditCat,
+    type AuditDay,
+    type AuditRow,
+    type KeepDays,
+  } from '#lib/audit.svelte.ts';
+  import LoadingRow from '#lib/components/LoadingRow.svelte';
   import PlaceSource from '#lib/components/PlaceSource.svelte';
   import { m } from '#lib/paraglide/messages.js';
-  import { pageOf } from '#lib/settings-nav.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
 
   const p = new AuditPage();
-  const tz = browserTimeZone();
-  /** Counts up at midnight: `Date.now()` alone does not make the values change. */
-  let day = $state(0);
-  // `now` lives here so that "Today" and "Yesterday" are right for every new list and after midnight.
-  const v = $derived.by(() => {
-    void day;
-    return auditValues(p, { now: Date.now(), tz, lang: prefs.lang });
-  });
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/hub/admin/audit-log'));
-  let input: HTMLInputElement | undefined = $state();
-  let moreButton: HTMLButtonElement | undefined = $state();
-  let days: HTMLDivElement | undefined = $state();
 
-  /** The button disappears with the text; the focus stays in the search. */
-  function clear(): void {
-    v.clearAQ();
-    input?.focus();
-  }
-
-  /** Whether "Load more entries" had the focus just before it disappeared (afterwards the focus is on the page). */
-  let moreHadFocus = false;
-  // Runs before the DOM update that removes the button.
-  $effect.pre(() => {
-    if (!v.aMore.show && moreButton?.isConnected) moreHadFocus = document.activeElement === moreButton;
-  });
-
-  /**
-   * "Load more entries". On the last page the button disappears; if it had the focus until then, the focus goes to
-   * the first new entry. Whoever has moved on in the meantime (also to the page itself) keeps their focus.
-   */
-  async function more(): Promise<void> {
-    const button = moreButton;
-    const from = p.entries.length;
-    moreHadFocus = false;
-    await v.aMore.onClick();
-    await tick();
-    const first = p.entries[from];
-    if (!first || !button || button.isConnected || !moreHadFocus) return;
-    if (document.activeElement !== null && document.activeElement !== document.body) return;
-    days?.querySelector<HTMLElement>(`[data-entry="${first.id}"]`)?.focus();
-  }
-
-  onMount(() => {
-    p.open();
+  /** Counts up at midnight: `Date.now()` alone does not make the days change. */
+  let midnights = $state(0);
+  $effect(() => {
+    const tz = prefs.timeZone;
     let timer: ReturnType<typeof setTimeout>;
-    const midnight = () => {
+    const wait = () => {
       timer = setTimeout(
         () => {
-          day++;
-          midnight();
+          midnights++;
+          wait();
         },
         untilNextDay(Date.now(), tz),
       );
     };
-    midnight();
+    wait();
+    return () => clearTimeout(timer);
+  });
+  // `now` lives here so that "Today" and "Yesterday" are right for every new list and after midnight.
+  const days = $derived.by(() => {
+    void midnights;
+    return auditDays(p.entries, { now: Date.now(), tz: prefs.timeZone, lang: prefs.lang });
+  });
+
+  const action = $derived<SettingsAction | null>(
+    p.ready
+      ? {
+          id: 'al-export',
+          label: m.audit_export(),
+          icon: 'ti-download',
+          tone: 'quiet',
+          busy: p.exporting,
+          busyLabel: m.audit_export_busy(),
+          onclick: () => void p.exportCsv(prefs.timeZone),
+        }
+      : null,
+  );
+
+  onMount(() => {
+    p.open();
+    ui.pageAction = () => action;
+    const stopReturn = network.onReturn(() => p.reload());
     return () => {
-      clearTimeout(timer);
+      stopReturn();
+      ui.pageAction = null;
       p.dispose();
     };
   });
+
+  /** The count at a chip; without one (the list could not be loaded) the chip has no badge. */
+  const countOf = (n: number | null) => ({ count: n, countLabel: n === null ? '' : entriesText(n) });
+  const chips = $derived(
+    AUDIT_CATS.map(({ cat, label, icon }): SettingsFilterChip<AuditCat> => ({
+      value: cat,
+      label: label(),
+      icon,
+      ...countOf(p.counts?.[cat] ?? null),
+    })),
+  );
+  /** "14 of 1,284 entries"; a line without text keeps the height of the card's head. */
+  const summary = $derived(
+    p.found === null ? '\u00a0' : m.log_count({ n: formatNumber(p.found), t: formatNumber(p.total) }),
+  );
+  const kept = $derived(AUDIT_KEEP.find((k) => k.days === p.keep.value));
+
+  /** Under an entry: its time and what it is about, on the phone with the area between them. */
+  const detail = (e: AuditRow) => [e.time, isMobile ? e.area : '', e.meta].filter((part) => part !== '').join(' · ');
+
+  /** "Reset filters" disappears with the filters: the focus goes on to the areas, where "All" is on now. */
+  async function reset(): Promise<void> {
+    p.reset();
+    await tick();
+    document.querySelector<HTMLElement>('[aria-labelledby="st-l-alc"] [role="checkbox"]')?.focus();
+  }
+
+  /** Whether "Load more entries" had the focus just before the new page came (afterwards the focus may be lost). */
+  let moreHadFocus = false;
+  // Runs before the DOM update that moves the button to another day's card, or removes it.
+  $effect.pre(() => {
+    void p.entries;
+    moreHadFocus = document.activeElement?.id === 'al-more';
+  });
+
+  /**
+   * "Load more entries". The button moves on to the last day's card and keeps the focus, the view stays where it is;
+   * on the last page it disappears, and the focus goes to the first new entry. Whoever has moved on in the meantime
+   * (also to the page itself) keeps their focus.
+   */
+  async function more(): Promise<void> {
+    const from = p.entries.length;
+    moreHadFocus = false;
+    await p.more();
+    await tick();
+    const first = p.entries[from];
+    if (!first || !moreHadFocus) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const button = document.getElementById('al-more');
+    if (button) {
+      button.focus({ preventScroll: true });
+      return;
+    }
+    const entry = document.getElementById(`st-l-al-${first.id}`);
+    if (!entry) return;
+    // An entry takes the focus from a script only.
+    entry.tabIndex = -1;
+    entry.focus();
+  }
+
+  const slots = $derived.by((): SettingsCardSlot[] => {
+    if (!p.ready) {
+      if (p.error !== null) return [{ key: 'err', col: 'full', card: failed }];
+      // The skeleton only once the first load takes longer than its delay.
+      return p.pace.slow ? [{ key: 'load', col: 'full', card: skeleton }] : [];
+    }
+    const list: SettingsCardSlot[] = [{ key: 'alf', col: 'R', card: filters }];
+    if (p.error !== null) list.push({ key: 'err', col: 'L', card: failed });
+    else if (days.length === 0) list.push({ key: 'alnone', col: 'L', card: none });
+    else {
+      days.forEach((d, i) =>
+        list.push({ key: `al-d-${d.key}`, col: 'L', card: day, arg: { d, last: i === days.length - 1 } }),
+      );
+    }
+    list.push({ key: 'alkeep', col: 'R', card: retention });
+    return list;
+  });
 </script>
 
-{#snippet failure(title: string, load: AuditFailure)}
-  <LoadCard icon="ti-cloud-off" {title} text={load.text} onRetry={load.onRetry} />
+{#snippet skeleton()}
+  <Skeleton set="list" {isMobile} />
 {/snippet}
 
-<div class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
-  {/if}
+{#snippet failed()}
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.audit_load_failed()}
+      titleId="st-err-title"
+      text={p.error ?? ''}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={m.prof_retry()}
+          icon="ti-refresh"
+          busy={p.retrying}
+          busyLabel={m.prof_retrying()}
+          {isMobile}
+          onclick={() => void p.retry()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
+{/snippet}
 
-  <div class="bar">
-    <div class="search">
-      <span class="search-icon"><Icon name="ti-search" /></span>
-      <input
-        bind:this={input}
-        value={v.aQ}
-        placeholder={m.audit_search_ph()}
-        aria-label={m.audit_search_label()}
-        oninput={(e) => v.onAQ(e.currentTarget.value)}
-      />
-      {#if v.aHasQ}
-        <button
-          type="button"
-          class="clear"
-          aria-label={m.audit_search_clear()}
-          use:tooltip={isMobile ? undefined : m.audit_search_clear()}
-          onclick={clear}
-        >
-          <Icon name="ti-x" />
-        </button>
+{#snippet filters()}
+  <SettingsCard
+    id="alf"
+    title={m.audit_filter()}
+    desc={summary}
+    tile={{ icon: 'ti-filter', bg: 'var(--acc)', fg: 'var(--accink)' }}
+    index={0}
+    {isMobile}
+  >
+    {#snippet head()}
+      {#if p.filtered}
+        <SettingsButton
+          id="al-reset"
+          label={m.log_reset()}
+          tone="ghost"
+          icon="ti-x"
+          {isMobile}
+          onclick={() => void reset()}
+        />
       {/if}
-    </div>
-    <button type="button" class="export" aria-label={isMobile ? m.audit_export() : undefined} onclick={v.aExport}>
-      <Icon name="ti-download" />{#if !isMobile}{m.audit_export()}{/if}
-    </button>
-  </div>
+    {/snippet}
+    <SettingsRow
+      id="alq"
+      label={m.audit_search_label()}
+      first
+      bare
+      {isMobile}
+      editorPad={isMobile ? '12px 12px 4px' : '12px 14px 6px'}
+    >
+      {#snippet editor()}
+        <SettingsField
+          id="st-f-al-q"
+          type="search"
+          label={m.audit_search_label()}
+          placeholder={m.audit_search_ph()}
+          value={p.q}
+          oninput={(q: string) => p.setQuery(q)}
+          {isMobile}
+        />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow id="alc" label={m.audit_area()} size={14} {isMobile}>
+      {#snippet extra()}
+        <SettingsFilterChips
+          labelledby="st-l-alc"
+          all={{ label: m.audit_all(), icon: 'ti-list', ...countOf(p.counts?.all ?? null) }}
+          {chips}
+          value={[...p.cats]}
+          onchange={(cats: AuditCat[]) => p.setCats(cats)}
+          {isMobile}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
 
-  <div role="group" class="pills no-scrollbar">
-    {#each v.aPills as o (o.key)}
-      <button type="button" class="pill" class:on={o.on} aria-pressed={o.on} onclick={o.onClick}>
-        {o.label}<span class="n">{o.n}</span>
-      </button>
+{#snippet none()}
+  <!-- In a card without a head as well. -->
+  <SettingsCard id="alnone" labelledby="st-alnone-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-search-off"
+      title={m.audit_empty()}
+      titleId="st-alnone-title"
+      text={m.audit_empty_text()}
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton label={m.log_reset()} icon="ti-x" {isMobile} onclick={() => void reset()} />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
+{/snippet}
+
+{#snippet moreButton()}
+  <SettingsButton
+    id="al-more"
+    label={m.audit_more()}
+    icon="ti-chevron-down"
+    busy={p.loadingMore}
+    busyLabel={m.audit_more_busy()}
+    {isMobile}
+    onclick={() => void more()}
+  />
+{/snippet}
+
+{#snippet placeCredit()}<PlaceSource sources={p.placeSources} />{/snippet}
+
+{#snippet day({ d, last }: { d: AuditDay; last: boolean })}
+  <SettingsCard
+    id="al-d-{d.key}"
+    title={d.label}
+    desc={entriesText(d.rows.length)}
+    tile={{ icon: d.today ? 'ti-calendar-event' : 'ti-calendar', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    more={last && p.next !== null ? moreButton : undefined}
+    credit={last && p.placeSources.length ? placeCredit : undefined}
+    {isMobile}
+  >
+    {#each d.rows as e, i (e.id)}
+      <SettingsRow
+        id="al-{e.id}"
+        first={i === 0}
+        label={e.text}
+        size={14.5}
+        weight={600}
+        desc={detail(e)}
+        val={isMobile ? '' : e.area}
+        minHeight={isMobile ? 62 : 58}
+        tile={{
+          icon: e.icon,
+          size: 38,
+          radius: 13,
+          bg: e.warn ? 'var(--errsoft)' : 'var(--surface)',
+          fg: e.warn ? 'var(--errfg)' : 'var(--fg)',
+          shadow: e.warn ? 'none' : 'var(--sh1)',
+        }}
+        {isMobile}
+      />
     {/each}
-  </div>
+  </SettingsCard>
+{/snippet}
 
-  <div aria-busy={v.aBusyAttr} bind:this={days}>
-    {#each v.aGroups as g (g.day)}
-      <div class="day">
-        <h2>{g.label}</h2>
-        <div class="list">
-          {#each g.rows as e (e.id)}
-            <div>
-              {#if e.sep}<div class="sep"></div>{/if}
-              <div class="entry" tabindex="-1" data-entry={e.id}>
-                <span class="tile" class:warn={e.warn}><Icon name={e.icon} /></span>
-                <div class="body">
-                  <div class="line"><span class="who">{e.who}</span>{e.act}</div>
-                  <div class="meta">{isMobile ? e.mMeta : e.meta}</div>
-                </div>
-                {#if !isMobile}<span class="cat">{e.cat}</span>{/if}
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    {/each}
-    {#if v.aEmpty}
-      <div class="empty"><div class="empty-text">{m.audit_empty()}</div></div>
+{#snippet keepRetry()}
+  <SettingsButton
+    label={m.prof_retry()}
+    icon="ti-refresh"
+    busy={p.keep.busy}
+    busyLabel={m.prof_retrying()}
+    {isMobile}
+    onclick={() => void p.keep.load()}
+  />
+{/snippet}
+
+{#snippet retention()}
+  <SettingsCard
+    id="alkeep"
+    title={m.audit_keep_title()}
+    desc={isMobile ? m.audit_keep_desc_mobile() : m.audit_keep_desc()}
+    tile={{ icon: 'ti-history', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    banner={p.keep.status === 'failed'
+      ? {
+          tone: 'err',
+          icon: 'ti-cloud-off',
+          title: m.audit_keep_load_failed(),
+          text: m.error_act(),
+          actions: keepRetry,
+          spaced: 'none',
+        }
+      : null}
+    {isMobile}
+  >
+    {#if kept}
+      <SettingsRow
+        id="alkeepr"
+        first
+        label={m.audit_keep_row()}
+        desc={m.audit_keep_sum({ period: kept.period() })}
+        stack="wide"
+        {isMobile}
+      >
+        {#snippet controls()}
+          <SettingsSegments
+            labelledby="st-l-alkeepr"
+            options={AUDIT_KEEP.map((k) => ({ value: String(k.days), label: k.label() }))}
+            value={String(kept.days)}
+            wide={isMobile}
+            onchange={(value: string) => void p.setKeep(Number(value) as KeepDays)}
+          />
+        {/snippet}
+      </SettingsRow>
+    {:else if p.keep.status === 'loading'}
+      <LoadingRow id="alkeep-load" icon="ti-history" {isMobile} />
     {/if}
-    {#if v.aFirst}
-      <div class="empty first" role="status" aria-busy="true" aria-label={m.audit_loading()}>
-        <div class="empty-text">&nbsp;</div>
-      </div>
-    {/if}
-    {#if v.aLoad.fail}
-      <div class="load">{@render failure(m.audit_load_failed(), v.aLoad)}</div>
-    {/if}
-    {#if v.aMore.show}
-      <div class="more">
-        <button
-          bind:this={moreButton}
-          type="button"
-          aria-busy={v.aMore.busy}
-          class:busy={v.aMore.busy}
-          onclick={() => void more()}
-        >
-          <Icon name={v.aMore.busy ? 'ti-loader-2' : 'ti-chevron-down'} />{v.aMore.label}
-        </button>
-      </div>
-    {/if}
-  </div>
-  {#if v.aPlaceSources.length}<PlaceSource sources={v.aPlaceSources} />{/if}
+  </SettingsCard>
+{/snippet}
 
-  <section data-sec="keep" class="keep">
-    <h2>{m.audit_keep_title()}</h2>
-    <p class="keep-desc">{isMobile ? m.audit_keep_desc_mobile() : m.audit_keep_desc()}</p>
-    {#if v.aKeepLoad.box}
-      <div class="box" aria-busy={v.aKeepLoad.busy}>
-        <div class="keep-row">
-          <div class="keep-text">
-            <div class="label">{m.audit_keep_row()}</div>
-            <div class="desc">{v.aKeepSum || '\u00a0'}</div>
-          </div>
-          <div role="group" aria-label={m.audit_keep_row()} class="seg">
-            {#each v.aKeepOpts as o (o.days)}
-              <button
-                type="button"
-                class:on={o.on}
-                class:dis={o.dis}
-                aria-pressed={o.on}
-                aria-disabled={o.dis}
-                onclick={o.onClick}
-              >
-                {o.label}
-              </button>
-            {/each}
-          </div>
-        </div>
-      </div>
-    {/if}
-    {#if v.aKeepLoad.fail}
-      <div class="keep-load">{@render failure(m.audit_keep_load_failed(), v.aKeepLoad)}</div>
-    {/if}
-  </section>
-</div>
-
-<style>
-  .title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--mfg);
-  }
-
-  /* Search and export */
-  .bar {
-    margin-top: 26px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .mobile .bar {
-    margin-top: 20px;
-    gap: 8px;
-    flex-wrap: nowrap;
-  }
-
-  .search {
-    position: relative;
-    flex: 1 1 260px;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-  }
-
-  .mobile .search {
-    flex: 1;
-  }
-
-  .search-icon {
-    position: absolute;
-    left: 17px;
-    display: grid;
-    font-size: 18px;
-    color: var(--mfg);
-    pointer-events: none;
-  }
-
-  .mobile .search-icon {
-    left: 16px;
-  }
-
-  input {
-    width: 100%;
-    height: 46px;
-    padding: 0 46px;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--surface2);
-    font-size: 14.5px;
-    font-weight: 600;
-    outline: none;
-    transition: box-shadow var(--dur, 220ms);
-  }
-
-  .mobile input {
-    padding: 0 46px 0 44px;
-    font-size: 16px;
-    transition: none;
-  }
-
-  input:focus-visible {
-    box-shadow: 0 0 0 3px var(--acc);
-  }
-
-  .clear {
-    position: absolute;
-    right: 6px;
-    width: 34px;
-    height: 34px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .clear:hover {
-    background: var(--hov);
-    color: var(--fg);
-  }
-
-  .mobile .clear {
-    right: 2px;
-    width: 42px;
-    height: 42px;
-    font-size: 17px;
-  }
-
-  .mobile .clear:hover {
-    background: none;
-    color: var(--mfg);
-  }
-
-  /* "Export as CSV" and "Load more entries" */
-  .export,
-  .more button {
-    border-radius: 9999px;
-    background: var(--surface);
-    box-shadow: var(--sh1);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  .export:hover,
-  .more button:hover {
-    transform: translateY(-2px);
-  }
-
-  .mobile .export,
-  .mobile .more button {
-    transition: none;
-  }
-
-  .mobile .export:hover,
-  .mobile .more button:hover {
-    transform: none;
-  }
-
-  .export {
-    height: 46px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 0 18px 0 14px;
-  }
-
-  .export :global(svg) {
-    font-size: 17px;
-  }
-
-  .mobile .export {
-    width: 46px;
-    flex-shrink: 0;
-    padding: 0;
-  }
-
-  .mobile .export :global(svg) {
-    font-size: 19px;
-  }
-
-  .more {
-    margin-top: 16px;
-    display: flex;
-    justify-content: center;
-  }
-
-  .more button {
-    height: 46px;
-    min-width: 240px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 0 18px 0 14px;
-  }
-
-  .more button :global(svg) {
-    display: block;
-    font-size: 17px;
-  }
-
-  /* Loading more (`aMore.busy`): spinner, cursor `progress`, further clicks have no effect. */
-  .more button.busy {
-    cursor: progress;
-  }
-
-  .more button.busy :global(svg) {
-    animation: var(--spin, none);
-  }
-
-  .mobile .more {
-    margin-top: 14px;
-  }
-
-  .mobile .more button {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .mobile .more button:active {
-    background: var(--sunken);
-  }
-
-  /* Filter */
-  .pills {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-top: 16px;
-  }
-
-  .mobile .pills {
-    flex-wrap: nowrap;
-    margin: 14px -18px 0;
-    padding: 0 18px;
-    overflow-x: auto;
-  }
-
-  .pill {
-    height: 38px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 6px 0 15px;
-    border-radius: 9999px;
-    background: var(--surface2);
-    color: var(--fg);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .pill.on {
-    background: var(--ink);
-    color: var(--inkfg);
-  }
-
-  .pill:not(.on):hover {
-    background: var(--sunken);
-  }
-
-  .mobile .pill {
-    flex-shrink: 0;
-    padding: 0 6px 0 14px;
-    font-size: 13.5px;
-    transition: none;
-  }
-
-  .mobile .pill:not(.on):hover {
-    background: var(--surface2);
-  }
-
-  .n {
-    min-width: 26px;
-    height: 26px;
-    padding: 0 8px;
-    border-radius: 9999px;
-    background: var(--surface);
-    display: grid;
-    place-items: center;
-    font-size: 12px;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .pill.on .n {
-    background: color-mix(in oklab, var(--inkfg) 18%, transparent);
-  }
-
-  .mobile .n {
-    font-variant-numeric: normal;
-  }
-
-  /* Days */
-  .day {
-    margin-top: 24px;
-  }
-
-  .mobile .day {
-    margin-top: 20px;
-  }
-
-  /* Days are h2 below the page's h1 but look like h3. */
-  .day h2 {
-    margin: 0;
-    padding: 0 6px 10px;
-    font-size: 13.5px;
-    font-weight: 800;
-    color: var(--mfg);
-  }
-
-  .mobile .day h2 {
-    padding: 0 8px 8px;
-  }
-
-  .list {
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .list {
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .sep {
-    height: 1px;
-    background: var(--bd);
-    margin: 0 18px;
-  }
-
-  .mobile .sep {
-    margin: 0 14px;
-  }
-
-  .entry {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 10px 14px 10px 10px;
-  }
-
-  .mobile .entry {
-    gap: 12px;
-    padding: 10px;
-  }
-
-  /* Target of the focus after the last page (`tabindex="-1"`). */
-  .entry {
-    border-radius: 20px;
-    outline: none;
-  }
-
-  .entry:focus-visible {
-    outline: 2px solid var(--acc);
-    outline-offset: -2px;
-  }
-
-  .tile {
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-    border-radius: 13px;
-    background: var(--surface);
-    color: var(--fg);
-    box-shadow: var(--sh1);
-    display: grid;
-    place-items: center;
-    font-size: 19px;
-  }
-
-  .tile.warn {
-    background: color-mix(in oklab, var(--danger) 14%, var(--surface));
-    color: var(--danger);
-  }
-
-  .body {
-    flex: 1;
-    min-width: 0;
-    padding-top: 1px;
-  }
-
-  .line {
-    font-size: 14.5px;
-    line-height: 1.45;
-    text-wrap: pretty;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile .line {
-    font-size: 14px;
-  }
-
-  .who {
-    font-weight: 800;
-  }
-
-  .meta {
-    margin-top: 2px;
-    font-size: 13px;
-    color: var(--mfg);
-    overflow-wrap: anywhere;
-  }
-
-  .cat {
-    flex-shrink: 0;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    color: var(--mfg);
-    display: grid;
-    place-items: center;
-    font-size: 12px;
-    font-weight: 800;
-    white-space: nowrap;
-    margin-top: 7px;
-  }
-
-  /* Empty state, empty with shimmer at the same height during the first load */
-  .empty {
-    margin-top: 20px;
-    border-radius: 26px;
-    background: var(--surface2);
-  }
-
-  .empty.first {
-    animation: var(--shim, none);
-  }
-
-  .empty-text {
-    padding: 30px 18px;
-    text-align: center;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  /* "Loading failed" card in place of the list or the retention */
-  .load {
-    --load-card-top: 24px;
-  }
-
-  .mobile .load {
-    --load-card-top: 20px;
-  }
-
-  .keep-load {
-    --load-card-top: 18px;
-  }
-
-  .mobile .keep-load {
-    --load-card-top: 16px;
-  }
-
-  /* Retention */
-  .keep {
-    margin-top: 44px;
-  }
-
-  .mobile .keep {
-    margin-top: 34px;
-  }
-
-  .keep h2 {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile .keep h2 {
-    font-size: 22px;
-  }
-
-  .keep-desc {
-    margin: 6px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .mobile .keep-desc {
-    margin-top: 5px;
-    font-size: 14px;
-    line-height: 1.5;
-  }
-
-  .box {
-    margin-top: 18px;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 16px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .keep-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 24px;
-    padding: 16px 18px;
-    flex-wrap: wrap;
-  }
-
-  .mobile .keep-row {
-    display: block;
-    padding: 14px 14px 12px;
-  }
-
-  .keep-text {
-    flex: 1 1 220px;
-    min-width: 0;
-  }
-
-  .label {
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .mobile .label {
-    font-size: 15px;
-  }
-
-  .desc {
-    font-size: 14px;
-    color: var(--mfg);
-    margin-top: 3px;
-  }
-
-  .mobile .desc {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  .seg {
-    display: flex;
-    padding: 4px;
-    gap: 2px;
-    border-radius: 9999px;
-    background: var(--sunken);
-  }
-
-  .mobile .seg {
-    margin-top: 12px;
-  }
-
-  .seg button {
-    height: 36px;
-    padding: 0 16px;
-    border-radius: 9999px;
-    background: transparent;
-    color: var(--mfg);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .seg button:hover,
-  .seg button.on {
-    color: var(--fg);
-  }
-
-  .seg button.on {
-    background: var(--surface);
-    box-shadow: var(--sh1);
-  }
-
-  /* Without selection until the first response */
-  .seg button.dis {
-    cursor: default;
-  }
-
-  .mobile .seg button {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    font-size: 13.5px;
-  }
-
-  .mobile .seg button:hover:not(.on) {
-    color: var(--mfg);
-  }
-</style>
+<SettingsPage title={m.nav_audit()} lead={m.nav_audit_desc()} cards={slots} {action} {isMobile} />

@@ -1,6 +1,7 @@
 <!--
   Credit for the places from GeoIP below the signed-in devices (Settings › Security) and the audit log
-  (`#lib/place-source.ts`): "IP geolocation by DB-IP" with a link to each database's maker.
+  (`#lib/place-source.ts`): "IP geolocation by DB-IP" with a link to each database's maker. Its place, size and colour
+  come from the card (`credit` of `SettingsCard`).
 -->
 <script lang="ts">
   import { m } from '#lib/paraglide/messages.js';
@@ -9,7 +10,7 @@
   let { sources }: { sources: readonly PlaceSource[] } = $props();
 </script>
 
-<p class="place-source">
+<p>
   {m.place_source()}
   {#each sources as source, i (source.name)}
     {#if i > 0},{/if}
@@ -19,19 +20,13 @@
 </p>
 
 <style>
-  .place-source {
-    margin: 10px 4px 0;
-    font-size: 12.5px;
-    color: var(--mfg);
-  }
-
-  .place-source a {
+  a {
     color: inherit;
     text-decoration: underline;
     text-underline-offset: 2px;
   }
 
-  .place-source a:hover {
+  a:hover {
     color: var(--fg);
   }
 </style>

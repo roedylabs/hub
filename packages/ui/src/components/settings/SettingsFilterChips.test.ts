@@ -1,6 +1,7 @@
 // Filter chips with counts: several at once, "All" clears, every one picked is "All" again; or one at a time.
 import { fireEvent, render } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connectSettings } from '../../settings.svelte.ts';
 import type { SettingsFilterChip } from '../../settings-frame.ts';
 import { violations } from '../../testing/axe.ts';
 import SettingsFilterChips from './SettingsFilterChips.svelte';
@@ -31,6 +32,8 @@ function chips(value: Cat[] = [], extra = {}) {
   });
   return { ...view, onchange, label };
 }
+
+afterEach(() => connectSettings({}));
 
 describe('SettingsFilterChips', () => {
   it('is a group of check boxes named by the row, "All" first, each with its count', () => {
@@ -79,6 +82,24 @@ describe('SettingsFilterChips', () => {
     expect(view.onchange).toHaveBeenLastCalledWith([]);
     await fireEvent.click(view.getByRole('checkbox', { name: 'Security, 1 entry' }));
     expect(view.onchange).toHaveBeenLastCalledWith(['in']);
+    view.label.remove();
+  });
+
+  it('writes a count of thousands in the number format of the settings', () => {
+    connectSettings({ numberFormat: () => '1.234,56' });
+    const view = chips([], { all: { label: 'All', icon: 'ti-list', count: 12_345, countLabel: '12.345 entries' } });
+    const all = view.getByRole('checkbox', { name: 'All, 12.345 entries' });
+    expect(all.querySelector('.n')).toHaveTextContent('12.345');
+    view.label.remove();
+  });
+
+  it('has no badge for a count that is unknown, and names the chip without it', () => {
+    const view = chips([], { all: { label: 'All', icon: 'ti-list', count: null, countLabel: '' } });
+    const all = view.getByRole('checkbox', { name: 'All' });
+    expect(all).toHaveAttribute('aria-label', 'All');
+    expect(all.querySelector('.n')).toBeNull();
+    expect(all).toHaveClass('bare');
+    expect(view.getByRole('checkbox', { name: 'Sign-ins, 3 entries' })).not.toHaveClass('bare');
     view.label.remove();
   });
 

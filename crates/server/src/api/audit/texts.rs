@@ -211,10 +211,14 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         "auth.login" | "auth.reauth" if p.text("method") == Some("passkey") => {
             Line::new("ti-fingerprint", act(Some("passkey"), &[]))
         }
-        "auth.login" => plain("ti-login"),
+        "auth.login" => plain("ti-login-2"),
         "auth.reauth" => plain("ti-shield-check"),
         "auth.login_failed" => Line::new(
-            "ti-alert-triangle",
+            // The shield stands for the second factor, the lock for the account.
+            match p.text("reason") {
+                Some("totp" | "recovery") => "ti-shield-x",
+                _ => "ti-lock-x",
+            },
             act(
                 match p.text("reason") {
                     Some(reason @ ("locked" | "password" | "totp" | "recovery" | "passkey")) => {
@@ -272,7 +276,7 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         ),
         "users.invite_accept" => plain("ti-user-check"),
         "users.invite_renew" => with("ti-calendar-plus", "email", &p.text("email")?),
-        "users.invite_request" => plain("ti-user-plus"),
+        "users.invite_request" => plain("ti-mail-forward"),
         "users.invite_resend" => with("ti-send", "email", &p.text("email")?),
         "users.invite_revoke" => with("ti-user-minus", "email", &p.text("email")?),
         "users.invite_role" => Line::new(
@@ -290,7 +294,11 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         "users.remove" => with("ti-user-minus", "name", &p.text("name")?),
         "users.delete_self" => plain("ti-user-minus"),
         "users.role" => Line::new(
-            "ti-user-cog",
+            if p.text("role") == Some("admin") {
+                "ti-user-shield"
+            } else {
+                "ti-user-cog"
+            },
             act(
                 None,
                 &[
@@ -392,7 +400,7 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
         "banner.enable" | "banner.disable" | "banner.update" => {
             plain("ti-speakerphone").meta(p.text("title").map(str::to_owned))
         }
-        "system_mail.update" => plain("ti-mail"),
+        "system_mail.update" => plain("ti-mail-cog"),
         "audit.retention" => with("ti-history", "keep", &keep(lang, p.number("days")?)),
         "backups.schedule" => plain("ti-calendar-time"),
         // System
@@ -406,7 +414,7 @@ fn known(row: &Row, lang: Language) -> Option<Line> {
             .meta(p.text("error").map(str::to_owned))
             .warn(),
         "updates.available" => Line::new(
-            "ti-download",
+            "ti-cloud-download",
             act(
                 None,
                 &[("name", &p.text("name")?), ("version", &p.text("version")?)],
@@ -459,7 +467,7 @@ mod tests {
         );
         login.ip = Some("198.51.100.56".into());
         let line = render(&login, Language::English);
-        assert_eq!(line.icon, "ti-login");
+        assert_eq!(line.icon, "ti-login-2");
         assert_eq!(line.who, "Anna Example");
         assert_eq!(line.act, " signed in");
         assert_eq!(line.meta, "198.51.x.x");
@@ -470,7 +478,7 @@ mod tests {
             Category::Login,
             json!({ "reason": "locked" }),
         );
-        assert_eq!(locked.icon, "ti-alert-triangle");
+        assert_eq!(locked.icon, "ti-lock-x");
         assert!(locked.warn);
         let reset = shown_en(
             "auth.reset_admin",
@@ -478,6 +486,52 @@ mod tests {
             json!({ "user": "Anna Example" }),
         );
         assert!(reset.warn);
+    }
+
+    #[test]
+    fn symbols_tell_similar_entries_apart() {
+        use Category::{Login, Settings, System, Users};
+        let role = |role: &str| json!({ "name": "Mia Example", "role": role });
+        let update = json!({ "name": "Roedy Webmail", "version": "1.5.0" });
+        for (action, category, details, icon) in [
+            ("auth.login", Login, json!({}), "ti-login-2"),
+            (
+                "auth.login",
+                Login,
+                json!({ "method": "passkey" }),
+                "ti-fingerprint",
+            ),
+            (
+                "auth.login_failed",
+                Login,
+                json!({ "reason": "password" }),
+                "ti-lock-x",
+            ),
+            ("auth.login_failed", Login, json!({}), "ti-lock-x"),
+            (
+                "auth.login_failed",
+                Login,
+                json!({ "reason": "totp" }),
+                "ti-shield-x",
+            ),
+            (
+                "auth.login_failed",
+                Login,
+                json!({ "reason": "recovery" }),
+                "ti-shield-x",
+            ),
+            ("users.invite_request", Users, json!({}), "ti-mail-forward"),
+            ("users.role", Users, role("admin"), "ti-user-shield"),
+            ("users.role", Users, role("user"), "ti-user-cog"),
+            ("system_mail.update", Settings, json!({}), "ti-mail-cog"),
+            ("updates.available", System, update, "ti-cloud-download"),
+        ] {
+            assert_eq!(
+                shown_en(action, category, details.clone()).icon,
+                icon,
+                "{action} {details}"
+            );
+        }
     }
 
     /// All action keys the hub writes, with their category. A new key
