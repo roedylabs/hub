@@ -152,11 +152,15 @@ export default ({ mock, pending, SESSION }) => {
       async (page) => {
         await page.setViewportSize({ width: 360, height: 780 });
         await says(/^Security/, en.settings_sub_mfa_on)(page);
-        // The name, the address and the line of Profile each keep to one line and end in "…".
-        const cut = await page
-          .locator('main .index :is(.name, .mail, .box .row:first-child .sub)')
-          .evaluateAll((lines) => lines.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.className));
-        if (cut.length !== 3) throw new Error(`lists.mjs: ${cut.length} lines end in "…", not 3`);
+        // The name, the address and the line of Profile each keep to one line and end in "…", not just clipped.
+        const ended = await page.locator('main .index :is(.name, .mail, .box .row:first-child .sub)').evaluateAll(
+          (lines) =>
+            lines.filter((el) => {
+              const { overflowX, textOverflow } = getComputedStyle(el);
+              return el.scrollWidth > el.clientWidth && overflowX !== 'visible' && textOverflow === 'ellipsis';
+            }).length,
+        );
+        if (ended !== 3) throw new Error(`lists.mjs: ${ended} lines end in "…", not 3`);
       },
       {
         routes: user({
