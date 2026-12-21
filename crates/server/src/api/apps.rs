@@ -6,7 +6,8 @@
 //!   passed check), `contacted_at` (the app's last request with its secret,
 //!   to the minute), the event delivery (`events`), the number of users
 //!   with access (`user_count`), the access default, the manifest's roles,
-//!   the address of its home (`url`), its icon (`icon`, versioned), its
+//!   the address of its home (`url`), its icon (`icon`, versioned), whether
+//!   the app itself answers the search (`search`; with entries they do), its
 //!   entries (`entries`: `id`, `name` and `description` by language,
 //!   `home`, `url`, `icon`, `search`; empty without them, `null` while
 //!   pending) and a newer version from the update check (`update`:
@@ -38,8 +39,10 @@
 //!     once and its health is checked right away. Audit `apps.disable` /
 //!     `apps.enable`.
 //! - `GET admin/apps/:slug/users`: every user (active and locked) with
-//!   their role in the app (`app_role`, `null` without access) and every
-//!   open invitation with the role it will give.
+//!   their role in the app (`app_role`, `null` without access) and the
+//!   colour of their initials (`avatar`, as in `users`), and every open
+//!   invitation with the role it will give and whether it has expired
+//!   (`expired`: it stays until it is revoked or renewed).
 //! - `POST admin/apps/:slug/pairing-code`: a new code for the app (pending or
 //!   paired: "New pairing code"); it replaces the open one. The code is shown
 //!   only in this response, valid for 15 minutes.
@@ -169,6 +172,7 @@ pub fn app_json(state: &AppState, app: &App, extra: &Extra) -> Value {
         "home": manifest.map(|m| &m.home),
         "url": manifest.map(|m| format!("/{}{}", app.slug, m.home)),
         "icon": manifest.map(|m| apps::icon_url(&app.slug, m)),
+        "search": manifest.map(|m| m.search.is_some()),
         "entries": manifest.map(|m| m.entries.iter().map(|entry| {
             json!({
                 "id": entry.id,
@@ -419,6 +423,7 @@ async fn users(
                 "email": p.email,
                 "role": p.role.as_str(),
                 "app_role": user.app_role,
+                "avatar": { "color": user.avatar_color },
             })
         })
         .collect();
@@ -433,6 +438,7 @@ async fn users(
                 "email": invite.email,
                 "role": invite.role.as_str(),
                 "app_role": app_access::effective_for(&app, choice),
+                "expired": invite.expired,
             })
         })
         .collect();

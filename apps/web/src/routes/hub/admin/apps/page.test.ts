@@ -202,17 +202,21 @@ describe.each(['en', 'de'] as const)('Administration › Apps in every state (%s
 });
 
 describe('Administration › Apps', () => {
-  it('shows the hub built in: no link, no switch, no place to move to; its entries and a newer version', async () => {
+  it('shows the hub built in: no switch and no place to move to; its entries, a newer version and its page', async () => {
     const view = renderPage();
     await view.findByText('Built in');
     const hub = rowOf(view, 'Roedy Hub');
-    expect(within(hub).queryByRole('link')).toBeNull();
     expect(within(hub).queryByRole('switch')).toBeNull();
     expect(within(hub).queryByRole('button')).toBeNull();
     expect([...hub.querySelectorAll('.ent')].map((e) => e.textContent)).toEqual(['Hub', 'Account', 'Admin']);
-    expect(within(hub).getByText('Entries: Hub, Account, Admin')).toBeInTheDocument();
     expect(await within(hub).findByText('Update 0.2.0')).toBeInTheDocument();
-    expect(within(hub).getByText('Update to 0.2.0 available')).toBeInTheDocument();
+    // The whole row leads to its page, as the apps' rows do to theirs.
+    const link = within(hub).getByRole('link');
+    expect(link).toHaveAccessibleName(
+      'Roedy Hub, /hub/ · 4 users, Entries: Hub, Account, Admin, Built in, Update to 0.2.0 available',
+    );
+    expect(link).toHaveAttribute('href', '/hub/admin/apps/hub');
+    expect(hub.querySelector('.chev')).not.toBeNull();
   });
 
   it('leaves out only what it could not load beside the list', async () => {

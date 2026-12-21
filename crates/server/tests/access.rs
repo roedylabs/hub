@@ -610,10 +610,14 @@ async fn entries_are_listed_with_their_icons() {
     assert_eq!(app["entries"][1]["url"], "/webmail/echo/calendar/");
     assert_eq!(app["entries"][1]["icon"], icons[1].as_str());
     assert_eq!(app["entries"][1]["search"], json!(true));
+    // The search: the entries' with them, otherwise the app's own.
+    assert_eq!(app["search"], json!(false));
     let reply = hub.admin(Method::GET, "/admin/apps/mail", None).await;
     assert_eq!(reply.json()["app"]["entries"], json!([]));
+    assert_eq!(reply.json()["app"]["search"], json!(true));
     let reply = hub.admin(Method::GET, "/admin/apps/draft", None).await;
     assert_eq!(reply.json()["app"]["entries"], Value::Null);
+    assert_eq!(reply.json()["app"]["search"], Value::Null);
 
     // A new icon of one entry moves only its address; without entries the
     // app is shown as itself again.
@@ -828,35 +832,66 @@ async fn administration_shows_status_and_sets_order_and_access_default() {
         .await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND);
 
-    // The app's users: everyone with their role, and the invitations.
+    // The app's users: everyone with their role and the colour of their
+    // initials, and the invitations, an expired one marked.
     let reply = hub
         .admin(
             Method::POST,
             "/invites",
-            Some(json!({ "emails": ["jonas@example.com"], "role": "user" })),
+            Some(json!({ "emails": ["jonas@example.com", "ada@example.com"], "role": "user" })),
         )
         .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let id = hub.user_id("anna@example.com").await;
+    let reply = hub
+        .admin(
+            Method::PUT,
+            "/auth/me/avatar/color",
+            Some(json!({ "color": "honey", "id": id })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    hub.env
+        .sql(|c| {
+            c.execute(
+                "UPDATE invitations SET expires_at = '2000-01-01T00:00:00.000Z' \
+                 WHERE email = 'ada@example.com'",
+                [],
+            )
+        })
+        .await;
     let reply = hub
         .admin(Method::GET, "/admin/apps/notes/users", None)
         .await;
     assert_eq!(reply.status, StatusCode::OK);
-    let users: Vec<(String, Value)> = reply.json()["users"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|u| (u["email"].as_str().unwrap().into(), u["app_role"].clone()))
-        .collect();
-    assert_eq!(users.len(), 5);
-    assert!(users.contains(&("anna@example.com".into(), json!("admin"))));
-    assert!(users.contains(&("max@example.com".into(), Value::Null)));
+    let notes = reply.json();
+    let of = |list: &str, email: &str| -> Value {
+        let rows = notes[list].as_array().unwrap();
+        rows.iter().find(|r| r["email"] == email).unwrap().clone()
+    };
+    assert_eq!(notes["users"].as_array().unwrap().len(), 5);
+    let anna = of("users", "anna@example.com");
     assert_eq!(
-        reply.json()["invites"][0]["app_role"],
-        Value::Null,
-        "selected only"
+        (&anna["app_role"], &anna["avatar"]),
+        (&json!("admin"), &json!({ "color": "honey" }))
     );
+    let max = of("users", "max@example.com");
+    assert_eq!(
+        (&max["app_role"], &max["avatar"]),
+        (&Value::Null, &json!({ "color": null }))
+    );
+    for (email, expired) in [("jonas@example.com", false), ("ada@example.com", true)] {
+        let invite = of("invites", email);
+        assert_eq!(
+            (&invite["app_role"], &invite["expired"]),
+            (&Value::Null, &json!(expired)),
+            "selected only: {email}"
+        );
+    }
     let reply = hub.admin(Method::GET, "/admin/apps/mail/users", None).await;
-    assert_eq!(reply.json()["invites"][0]["app_role"], "user");
+    for invite in reply.json()["invites"].as_array().unwrap() {
+        assert_eq!(invite["app_role"], "user");
+    }
     let reply = hub
         .admin(Method::GET, "/admin/apps/nothing/users", None)
         .await;

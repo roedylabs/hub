@@ -7,7 +7,8 @@
   itself with `label` (`aria-label` and the tooltip). Busy, it shows the
   spinner and `busyLabel`; busy or greyed out it is `aria-disabled` and
   ignores clicks, but keeps the focus. With `href` it is a link (the app
-  opens it itself through `onclick`). A page's main action beside its title
+  opens it itself through `onclick`), with `external` one to another site in
+  a new tab. A page's main action beside its title
   (`main`) is 48 px high with larger text and icon; one in a row or a banner
   (`small`) is 40 px high with smaller text; `fontSize` sets the text size
   alone (a form dialog's buttons). `name` names a button whose label says too
@@ -34,6 +35,8 @@
     href?: string | null | undefined;
     /** The link saves what it leads to as a file (the browser's own download). */
     download?: boolean | undefined;
+    /** The link leads to another site, in a new tab. */
+    external?: boolean | undefined;
     id?: string | undefined;
     /** Mobile: 46 px high, quiet buttons on the second surface. */
     isMobile?: boolean | undefined;
@@ -61,6 +64,7 @@
     busyLabel,
     href = null,
     download = false,
+    external = false,
     id,
     isMobile = false,
     grow = false,
@@ -94,6 +98,8 @@
   <a
     {href}
     download={download ? '' : undefined}
+    target={external ? '_blank' : undefined}
+    rel={external ? 'noopener noreferrer' : undefined}
     {id}
     class="b {tone}"
     class:mob={isMobile}

@@ -22,11 +22,16 @@
  * (`fields.slug`, `fields.internal_url`). Each row has the switch "Switched
  * on" (`switchApp`, below).
  *
- * App page: status, addresses, version, the event delivery, "New pairing
- * code" (shown once), the access default for new users (`PATCH
- * admin/apps/:slug`; existing access stays as it is, the page says so), the
- * roles of the manifest, who has access (`GET admin/apps/:slug/users`) and
- * "Remove app" after a confirmation. A 404 shows "App not found".
+ * App page: the app (`GET admin/apps/:slug`) and, loaded with it, who has
+ * access (`GET admin/apps/:slug/users`) and what the update check knows
+ * (`GET admin/updates`); a first load shows them together, so nothing jumps
+ * in later, and one of the two that fails only leaves its own part out. "New
+ * pairing code" (shown once), the access default for new users (`PATCH
+ * admin/apps/:slug`; existing access stays as it is, the page says so) and
+ * "Remove app" after a confirmation that stays open, busy, until the answer.
+ * Each action shows only what it changed: its answer may be older than
+ * another one's. A 404 shows "App not found". The hub's own page has its
+ * state in `#lib/hub-page.svelte.ts`, what both show in `#lib/app-page.ts`.
  *
  * Both pages switch an app off and on (`PATCH admin/apps/:slug` with
  * `enabled`, `switchApp`): off only after a confirmation that says what
@@ -41,6 +46,7 @@ import { api, failText, fieldsOf, isApiError, loadFailText, Loading, ui } from '
 import type { UpdatesView } from '#lib/admin-updates.svelte.ts';
 import { appName, nameWithEntries, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
+import { Aside, Retry } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
 import { trimWs } from '#lib/trim.ts';
@@ -130,12 +136,13 @@ export function urlErrorText(code: UrlError): string {
   return code === 'required' ? m.apps_err_url_required() : m.apps_err_url_invalid();
 }
 
-/** Copies a pairing code; the toast says whether it worked, as does the result. */
-async function copyCode(code: string): Promise<boolean> {
-  const copied = await copyText(code);
-  if (copied) ui.toasts.show(m.apps_code_copied(), 'ti-copy');
-  else ui.toasts.error(m.error_copy());
-  return copied;
+/** Copies the code a page shows; the toast says whether it worked, as does the button ("Copied"). */
+async function copyShownCode(code: ShownCode | null): Promise<void> {
+  if (!code) return;
+  if (await copyText(code.pairing.code)) {
+    code.copied = true;
+    ui.toasts.show(m.apps_code_copied(), 'ti-copy');
+  } else ui.toasts.error(m.error_copy());
 }
 
 /** What the caller of `switchApp` hears. */
@@ -205,8 +212,6 @@ export class AppsPage {
   rows = $state<AdminApp[]>([]);
   status = $state<LoadStatus>('loading');
   failure = $state('');
-  /** The failed card's "Try again" is waiting for the list: the card stays until the answer. */
-  retrying = $state(false);
   readonly loading = new Loading();
   add = $state<AddForm | null>(null);
   /** Pairing code of the app just added. */
@@ -215,17 +220,22 @@ export class AppsPage {
   moved = $state('');
   /** The app just moved: its row is lit up for a moment. */
   lit = $state<string | null>(null);
-  /** The apps of everyone in the user list, accounts and open invitations; `null` until it is there. */
-  #people = $state.raw<readonly Record<string, string>[] | null>(null);
+  /** The apps of everyone in the user list, accounts and open invitations. */
+  readonly #people = new Aside(() =>
+    api<{ users: Pick<ListedUser, 'apps'>[] }>('GET', 'users').then(({ users }) => users.map((u) => u.apps ?? {})),
+  );
   /** The newer version of the hub that the update check found, if any. */
-  hubUpdate = $state<string | null>(null);
+  readonly #hubUpdate = new Aside(() =>
+    api<Pick<UpdatesView, 'items'>>('GET', 'admin/updates').then(({ items }) => {
+      const hub = items.find((i) => i.kind === 'hub');
+      return hub?.available ? hub.latest : null;
+    }),
+  );
 
   #seq = 0;
-  #asideSeq = 0;
   #formId = 0;
   #disposed = false;
-  /** The connection returned while "Try again" ran: if that try fails, the list loads once more. */
-  #againOnFail = false;
+  readonly #retry = new Retry();
   #litTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #order = serial();
   /** Order writes not settled yet. */
@@ -266,56 +276,39 @@ export class AppsPage {
     else void this.load();
   }
 
-  /**
-   * What the list shows beside the apps: the number of people and the hub's update. What fails to load is unknown
-   * again, not as it was: by then the list may be newer and the hub up to date.
-   */
+  /** What the list shows beside the apps: the number of people and the hub's update. */
   #loadAside(): void {
-    const seq = ++this.#asideSeq;
-    const current = () => seq === this.#asideSeq && !this.#disposed;
-    void api<{ users: Pick<ListedUser, 'apps'>[] }>('GET', 'users').then(
-      ({ users }) => {
-        if (current()) this.#people = users.map((u) => u.apps ?? {});
-      },
-      () => {
-        if (current()) this.#people = null;
-      },
-    );
-    void api<Pick<UpdatesView, 'items'>>('GET', 'admin/updates').then(
-      ({ items }) => {
-        const hub = items.find((i) => i.kind === 'hub');
-        if (current()) this.hubUpdate = hub?.available ? hub.latest : null;
-      },
-      () => {
-        if (current()) this.hubUpdate = null;
-      },
-    );
+    void this.#people.load();
+    void this.#hubUpdate.load();
   }
 
   /** Everyone in the user list, the hub's users; `null` while unknown. */
   get peopleCount(): number | null {
-    return this.#people?.length ?? null;
+    return this.#people.value?.length ?? null;
+  }
+
+  /** The newer version of the hub; `null` without one and while unknown. */
+  get hubUpdate(): string | null {
+    return this.#hubUpdate.value;
   }
 
   /** How many people have access to `app`, open invitations included; while unknown the accounts it came with. */
   usersOf(app: AdminApp): number {
-    return this.#people?.filter((apps) => Object.hasOwn(apps, app.slug)).length ?? app.user_count;
+    return this.#people.value?.filter((apps) => Object.hasOwn(apps, app.slug)).length ?? app.user_count;
   }
 
-  /** "Try again": the card stays, its button busy, until the answer; once more if the connection returned meanwhile. */
+  /** The failed card's "Try again" is waiting for the list: the card stays until the answer. */
+  get retrying(): boolean {
+    return this.#retry.running;
+  }
+
   async retry(): Promise<void> {
     if (this.retrying || this.#disposed) return;
-    this.retrying = true;
     this.#loadAside();
-    try {
-      do {
-        this.#againOnFail = false;
-        await this.load();
-      } while (this.#againOnFail && this.status === 'failed' && !this.#disposed);
-    } finally {
-      this.retrying = false;
-      this.#againOnFail = false;
-    }
+    await this.#retry.run(
+      () => this.load(),
+      () => this.status === 'failed' && !this.#disposed,
+    );
   }
 
   /**
@@ -328,13 +321,15 @@ export class AppsPage {
       void this.retry();
       return;
     }
-    if (this.retrying) this.#againOnFail = true;
+    if (this.retrying) this.#retry.again();
     else this.#refresh();
     this.#loadAside();
   }
 
   dispose(): void {
     this.#disposed = true;
+    this.#people.dispose();
+    this.#hubUpdate.dispose();
     this.shown = null;
     clearTimeout(this.#litTimer);
   }
@@ -485,19 +480,14 @@ export class AppsPage {
     });
   }
 
-  async copyShown(): Promise<void> {
-    const code = this.shown;
-    if (code && (await copyCode(code.pairing.code))) code.copied = true;
+  copyShown(): Promise<void> {
+    return copyShownCode(this.shown);
   }
 }
 
-/** Row of "Access" on an app's page (`GET admin/apps/:slug/users`). */
-export interface AppUser {
-  id: string;
-  status: 'active' | 'locked' | 'invited';
-  name: string | null;
-  email: string;
-  role: 'admin' | 'user';
+/** An account or an open invitation with its role in an app (`GET admin/apps/:slug/users`). */
+export interface AppUser extends Pick<ListedUser, 'id' | 'status' | 'name' | 'email' | 'role' | 'avatar' | 'expired'> {
+  /** `null`: no access. */
   app_role: string | null;
 }
 
@@ -513,30 +503,40 @@ export class AppPage {
   status = $state<AppPageStatus>('loading');
   failure = $state('');
   readonly loading = new Loading();
-  users = $state<AppUser[]>([]);
-  usersStatus = $state<LoadStatus>('loading');
+  /** Accounts and open invitations, each with their role in the app; only a paired app has them. */
+  readonly people: Aside<AppUser[]>;
+  /** The installed and the newest versions, as the update check knows them. */
+  readonly updates = new Aside(() => api<UpdatesView>('GET', 'admin/updates'));
   /** The pairing code just made (shown once). */
-  pairing = $state<Pairing | null>(null);
-  /** "New pairing code" or the access default on its way. */
-  busy = $state(false);
+  shown = $state<ShownCode | null>(null);
+  /** "New pairing code" is on its way. */
+  coding = $state(false);
+  /** The switch is on its way. */
+  switching = $state(false);
 
   readonly #slug: string;
   readonly #ctx: AppPageContext;
   #seq = 0;
-  #usersSeq = 0;
   #disposed = false;
+  readonly #retry = new Retry();
   readonly #save = serial();
   /** Counts `setDefault` calls: only the latest one's response or failure shows. */
   #defaultGen = 0;
   /** Default saves not settled yet; a reload waits for them (`#reload`). */
   #saving = 0;
   #reloadAfterSaves = false;
-  /** Loads on their way: one a switch discards is replaced. */
+  /** Loads on their way: one that an action discards is replaced. */
   #loadsOut = 0;
 
   constructor(slug: string, ctx: AppPageContext) {
     this.#slug = slug;
     this.#ctx = ctx;
+    this.people = new Aside(() =>
+      api<{ users: AppUser[]; invites: AppUser[] }>('GET', `admin/apps/${slug}/users`).then((res) => [
+        ...res.users,
+        ...res.invites,
+      ]),
+    );
   }
 
   get slug(): string {
@@ -544,20 +544,35 @@ export class AppPage {
   }
 
   start(): void {
-    void this.load();
+    void this.retry();
   }
 
+  /**
+   * Loads everything: the app and the versions, then who has access – asked for after the app, as it depends on the
+   * app's state and, for open invitations, on its default. An app that was not paired so far (the first load, too)
+   * shows together with both, so nothing jumps in later; one that was shows at once, and they follow. If only the app
+   * fails to load again, it stays as it was, but who has access is asked for all the same. What stands beside the app
+   * and has nothing to show yet keeps its request on its way, see `Aside.load`.
+   */
   async load(): Promise<void> {
     const seq = ++this.#seq;
+    const current = () => seq === this.#seq && !this.#disposed;
     this.#loadsOut++;
+    const updates = this.updates.load(true);
+    const request = async () => {
+      const { app } = await api<{ app: AdminApp }>('GET', `admin/apps/${this.#slug}`);
+      if (app.state !== 'paired' || !current()) return app;
+      const beside = Promise.all([this.people.load(true), updates]);
+      if (this.app?.state !== 'paired') await beside;
+      return app;
+    };
     try {
-      const { app } = await this.loading.run(api<{ app: AdminApp }>('GET', `admin/apps/${this.#slug}`));
-      if (seq !== this.#seq || this.#disposed) return;
+      const app = await this.loading.run(request());
+      if (!current()) return;
       this.app = app;
       this.status = 'ready';
-      if (app.state === 'paired') void this.loadUsers();
     } catch (error) {
-      if (seq !== this.#seq || this.#disposed) return;
+      if (!current()) return;
       if (isApiError(error, 404)) {
         this.status = 'gone';
         return;
@@ -566,35 +581,50 @@ export class AppPage {
       if (this.status !== 'ready') {
         this.failure = loadFailText(error);
         this.status = 'failed';
-      } else ui.toasts.error(failText(error, m.apps_app_failed()));
+        return;
+      }
+      ui.toasts.error(failText(error, m.apps_app_failed()));
+      if (this.app?.state === 'paired') void this.people.load(true);
     } finally {
       this.#loadsOut--;
     }
   }
 
-  async loadUsers(): Promise<void> {
-    const seq = ++this.#usersSeq;
-    try {
-      const res = await api<{ users: AppUser[]; invites: AppUser[] }>('GET', `admin/apps/${this.#slug}/users`);
-      if (seq !== this.#usersSeq || this.#disposed) return;
-      this.users = [...res.users, ...res.invites];
-      this.usersStatus = 'ready';
-    } catch {
-      if (seq !== this.#usersSeq || this.#disposed) return;
-      if (this.usersStatus !== 'ready') this.usersStatus = 'failed';
-    }
+  /** The failed card's "Try again" is waiting for the app: the card stays until the answer. */
+  get retrying(): boolean {
+    return this.status === 'failed' && this.#retry.running;
   }
 
+  /** The first load, and "Try again" on the failed card. */
   async retry(): Promise<void> {
-    this.status = 'loading';
-    await this.load();
+    if (this.#disposed) return;
+    await this.#retry.run(
+      () => this.load(),
+      () => !this.#disposed && this.status === 'failed',
+    );
+  }
+
+  /**
+   * The connection is back (`network.onReturn`): everything loads again. A page that failed to load keeps its card;
+   * the first load or "Try again", while on its way, is not dropped for a new one, nor is the first request for what
+   * stands beside the app, even if the page waits for it no longer.
+   */
+  reload(): void {
+    if (this.#disposed) return;
+    if (this.#retry.running) for (const load of [this.#retry, this.people, this.updates]) load.again();
+    else if (this.status === 'failed') void this.retry();
+    else if (this.#saving > 0) this.#reloadAfterSaves = true;
+    else void this.load();
   }
 
   dispose(): void {
     this.#disposed = true;
+    this.people.dispose();
+    this.updates.dispose();
+    this.shown = null;
   }
 
-  /** A failed action: toast; 404 shows "App not found", 401/403 reload the account, others reload the app. */
+  /** A failed action: toast; 404 shows "App not found", 401/403 reload the account, others load the page again. */
   #failed(error: unknown, text?: string): void {
     if (isApiError(error, 404)) {
       ui.toasts.error(m.apps_gone());
@@ -606,62 +636,75 @@ export class AppPage {
     this.#reload();
   }
 
-  /** Loads the app again, once the queued default saves have settled: it then reads the default the server ended with. */
+  /**
+   * Loads again after an action, once the queued default saves have settled: it then reads the default the server
+   * ended with. Who has access may have been asked for before the action: that answer no longer counts.
+   */
   #reload(): void {
-    if (this.#saving > 0) this.#reloadAfterSaves = true;
-    else void this.load();
+    if (this.#saving > 0) {
+      this.#reloadAfterSaves = true;
+      return;
+    }
+    this.people.drop();
+    void this.load();
+  }
+
+  /**
+   * Shows what an action changed (`patch`), and only that: its `answer` may be older than another one's. A load still
+   * on its way may predate it too and would show the old state: it is discarded and sent again. An app paired
+   * meanwhile is loaded again as well, with everything that comes with it.
+   */
+  #changed(answer: AdminApp, patch: Partial<AdminApp>): void {
+    if (this.#disposed || !this.app) return;
+    const again = this.#loadsOut > 0 || answer.state !== this.app.state;
+    this.#seq++;
+    this.app = { ...this.app, ...patch };
+    if (again) this.#reload();
   }
 
   async newCode(): Promise<void> {
-    if (this.busy || !this.app) return;
-    this.busy = true;
+    if (this.coding || !this.app) return;
+    this.coding = true;
     try {
       const res = await api<{ app: AdminApp; pairing: Pairing }>('POST', `admin/apps/${this.#slug}/pairing-code`);
       if (this.#disposed) return;
-      // A new code never changes the default, and the response may predate a save of it: the shown one stays.
-      const shown = this.app?.access_default;
-      this.app = shown ? { ...res.app, access_default: shown } : res.app;
-      this.pairing = res.pairing;
+      this.#changed(res.app, { pairing: res.app.pairing });
+      this.shown = { slug: this.#slug, name: appName(res.app), pairing: res.pairing, copied: false };
     } catch (error) {
       this.#failed(error);
     } finally {
-      this.busy = false;
+      this.coding = false;
     }
   }
 
-  closeCode(): void {
-    this.pairing = null;
+  closeShown(): void {
+    this.shown = null;
   }
 
-  copyCode(): void {
-    if (this.pairing) void copyCode(this.pairing.code);
+  copyShown(): Promise<void> {
+    return copyShownCode(this.shown);
   }
 
   /** "Switched on": off after a confirmation, on at once; shows the server's answer. */
   setEnabled(on: boolean): void {
     const app = this.app;
-    if (!app || app.enabled === on || this.busy) return;
+    if (!app || app.enabled === on || this.switching) return;
     switchApp(app, on, {
-      start: () => (this.busy = true),
+      start: () => (this.switching = true),
       done: (next) => {
-        this.busy = false;
-        if (this.#disposed || !this.app) return;
-        // A load still on its way may predate the switch: it would show the old state. It is discarded and
-        // loaded again after the switch.
-        const discarded = this.#loadsOut > 0;
-        this.#seq++;
-        // Only the switch: the response may predate a save of the default.
-        this.app = { ...this.app, enabled: next.enabled, disabled_at: next.disabled_at, events: next.events };
-        if (discarded) this.#reload();
+        const { enabled, disabled_at, events } = next;
+        this.switching = false;
+        // Switching on resets the event delivery's backoff.
+        this.#changed(next, { enabled, disabled_at, events });
       },
       failed: (error) => {
-        this.busy = false;
+        this.switching = false;
         this.#failed(error, m.apps_switch_failed());
       },
     });
   }
 
-  /** Access default for new users: shown at once, back on an error. */
+  /** Access default for new users: shown at once, back on an error. The page loads again after it, see `load`. */
   setDefault(value: AccessDefault): void {
     const app = this.app;
     if (!app || app.access_default === value) return;
@@ -670,56 +713,55 @@ export class AppPage {
     // A load on its way predates this change: it would show the old default.
     this.#seq++;
     this.app = { ...app, access_default: value };
-    const current = () => !this.#disposed && gen === this.#defaultGen && !!this.app;
+    const show = (access_default: AccessDefault) => {
+      if (!this.#disposed && gen === this.#defaultGen && this.app) this.app = { ...this.app, access_default };
+    };
     this.#saving++;
     void this.#save(() => api<{ app: AdminApp }>('PATCH', `admin/apps/${this.#slug}`, { access_default: value }))
       .then(
         (res) => {
-          // Not the switch: the response may predate a switch that succeeded meanwhile.
-          if (current() && this.app) {
-            const { enabled, disabled_at, events } = this.app;
-            this.app = { ...res.app, enabled, disabled_at, events };
-          }
+          show(res.app.access_default);
           ui.toasts.show(m.apps_default_saved());
+          // Who is invited without a choice of their own gets what the default gives: the list follows it.
+          this.#reload();
         },
         (error: unknown) => {
-          if (current() && this.app) this.app = { ...this.app, access_default: before };
-          // Every failure loads the app again (after the queued saves): the server's default then shows.
+          show(before);
+          // Every failure loads again as well: the server's default then shows.
           this.#failed(error, m.apps_default_failed());
         },
       )
       .finally(() => {
         if (--this.#saving > 0 || !this.#reloadAfterSaves) return;
         this.#reloadAfterSaves = false;
-        if (!this.#disposed) void this.load();
+        if (!this.#disposed) this.#reload();
       });
   }
 
-  /** "Remove app" after confirmation; then back to the list. */
+  /** "Remove app": the confirmation names its entries too and stays open, busy, until the answer; then the list. */
   remove(): void {
     const app = this.app;
     if (!app) return;
     const name = appName(app);
     ui.ask({
       title: m.apps_remove_title({ name }),
-      text: m.apps_remove_text({ name }),
+      text: m.apps_remove_text({ name: nameWithEntries(app) }),
       icon: 'ti-trash',
       ok: m.apps_remove(),
       danger: true,
-      run: () => {
-        void api('DELETE', `admin/apps/${this.#slug}`)
+      run: () =>
+        api('DELETE', `admin/apps/${this.#slug}`)
           .catch((error: unknown) => {
             // Removed in the meantime: done.
             if (!isApiError(error, 404)) throw error;
           })
           .then(
             () => {
-              ui.toasts.show(m.apps_removed({ name }));
+              ui.toasts.show(m.apps_removed({ name }), 'ti-trash');
               if (!this.#disposed) this.#ctx.leave();
             },
             (error: unknown) => this.#failed(error, m.apps_remove_failed()),
-          );
-      },
+          ),
     });
   }
 }

@@ -62,12 +62,13 @@ describe('SettingsCard without a head', () => {
 });
 
 describe('SettingsCard banner', () => {
-  it('leaves 4 px under the banner, 8 px before tiles and 6 px before a card’s options', () => {
+  it('leaves 4 px under the banner, 8 px before tiles, 6 px before a card’s options and none alone in its box', () => {
     const banner = { tone: 'quiet' as const, icon: 'ti-shield-check' as const, title: 'Everyone’s set', text: 'Done.' };
     for (const [spaced, cls] of [
       [undefined, []],
       [true, ['spaced']],
       ['rows', ['rows']],
+      ['none', ['alone']],
     ] as const) {
       const view = render(SettingsCard, {
         id: 'sec',
@@ -76,7 +77,7 @@ describe('SettingsCard banner', () => {
         isMobile: false,
       });
       const note = view.getByRole('note');
-      expect(['spaced', 'rows'].filter((c) => note.classList.contains(c))).toEqual(cls);
+      expect(['spaced', 'rows', 'alone'].filter((c) => note.classList.contains(c))).toEqual(cls);
       view.unmount();
     }
   });
