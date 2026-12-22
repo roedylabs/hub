@@ -171,60 +171,122 @@ describe('SettingsFilterChips one at a time', () => {
     expect(view.onchange).toHaveBeenLastCalledWith([]);
   });
 
-  /** Lays the line out 300 px wide and the chip named at `left` (100 px wide); scrolling it is recorded. */
-  function layout(view: ReturnType<typeof single>, name: string, left: number) {
+  /**
+   * A line as the phone lays it out, 300 px wide: each chip 100 px wide, 6 px apart, after 3 px of padding ("All" at 3,
+   * "Sign-ins" at 109, "Security" at 215, "Profile" at 321). A smooth scroll is under way until `rest`, as in a browser.
+   * Returns once the line has settled after it appeared; `calls` holds what it scrolled since.
+   */
+  async function line(value: Cat[] = [], isMobile = true) {
+    const view = single(value, isMobile);
     const group = view.getByRole('radiogroup');
-    const scrollBy = vi.fn();
-    group.scrollBy = scrollBy;
-    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 300, width: 300 } as DOMRect);
-    vi.spyOn(view.getByRole('radio', { name }), 'getBoundingClientRect').mockReturnValue({
-      left,
-      right: left + 100,
-      width: 100,
-    } as DOMRect);
-    return scrollBy;
+    let heading: number | undefined;
+    const scrollTo = vi.fn<(to: ScrollToOptions) => void>((to) => {
+      if (to.behavior === 'smooth') heading = to.left;
+      else group.scrollLeft = to.left ?? 0;
+    });
+    group.scrollTo = scrollTo as typeof group.scrollTo;
+    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 40));
+    view.getAllByRole('radio').forEach((chip, i) => {
+      vi.spyOn(chip, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(3 + i * 106 - group.scrollLeft, 0, 100, 32),
+      );
+    });
+    /** The line comes to rest where it was heading, or where a finger left it. */
+    const rest = async (left = heading) => {
+      group.scrollLeft = left ?? group.scrollLeft;
+      heading = undefined;
+      await fireEvent(group, new Event('scrollend'));
+    };
+    const settled = async () => {
+      await tick();
+      await tick();
+    };
+    await settled();
+    await rest();
+    scrollTo.mockClear();
+    return {
+      ...view,
+      group,
+      rest,
+      /** The page takes the choice, or makes one of its own. */
+      pick: async (next: Cat[]) => {
+        await view.rerender({ value: next });
+        await settled();
+      },
+      calls: () => scrollTo.mock.calls.map(([to]) => to),
+    };
   }
 
   it('stays on one line on the phone, scrolling only that line to the chip picked', async () => {
-    const view = single([], true);
-    expect(view.getByRole('radiogroup')).toHaveClass('scrolls');
-    const scrollBy = layout(view, 'Profile, 0 entries', 320);
+    const view = await line();
+    expect(view.group).toHaveClass('scrolls');
     await fireEvent.click(view.getByRole('radio', { name: 'Profile, 0 entries' }));
     expect(view.onchange).toHaveBeenLastCalledWith(['prof']);
+    expect(view.calls()).toEqual([]);
     // The page takes the choice: the chip comes into view, 3 px from the line's end.
-    await view.rerender({ value: ['prof'] });
-    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ left: 123, behavior: 'smooth' }));
+    await view.pick(['prof']);
+    expect(view.calls()).toEqual([{ left: 124, behavior: 'smooth' }]);
+  });
+
+  it('shows the chip that is on when it appears', async () => {
+    const view = await line(['prof']);
+    expect(view.group.scrollLeft).toBe(124);
   });
 
   it('scrolls back to the chip the page picks, and not where it is in view', async () => {
-    const view = single(['prof'], true);
-    const scrollBy = layout(view, 'All, 4 entries', -80);
+    const view = await line(['prof']);
+    // In view at 124: "Sign-ins" is cut off on the left, "Security" is not.
+    await view.pick(['sec']);
+    expect(view.calls()).toEqual([]);
     // The page resets the filter: "All" lies left of the line.
-    await view.rerender({ value: [] });
-    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ left: -83, behavior: 'smooth' }));
-    const again = layout(view, 'Security, 1 entry', 120);
-    await view.rerender({ value: ['sec'] });
-    await tick();
-    await tick();
-    expect(again).not.toHaveBeenCalled();
+    await view.pick([]);
+    expect(view.calls()).toEqual([{ left: 0, behavior: 'smooth' }]);
+  });
+
+  it('turns round for a chip picked while it still scrolls to the one before', async () => {
+    const view = await line();
+    await view.pick(['prof']);
+    // Still at 0, where "All" is in view – but not where the line is heading.
+    await view.pick([]);
+    expect(view.calls()).toEqual([
+      { left: 124, behavior: 'smooth' },
+      { left: 0, behavior: 'smooth' },
+    ]);
+    // "Security" needs 18 px from there, wherever the line is on its way back.
+    view.group.scrollLeft = 60;
+    await view.pick(['sec']);
+    expect(view.calls().at(-1)).toEqual({ left: 18, behavior: 'smooth' });
+    await view.rest();
+    expect(view.group.scrollLeft).toBe(18);
+  });
+
+  it('leaves a line moved by hand alone until another chip is picked', async () => {
+    const view = await line();
+    await view.pick(['prof']);
+    await view.rest();
+    // A swipe back to the start, "Profile" out of view; then a search: the same choice in a new list.
+    await view.rest(0);
+    await view.pick(['prof']);
+    expect(view.calls()).toEqual([{ left: 124, behavior: 'smooth' }]);
+    // The next pick is judged by where the finger left the line.
+    await view.pick(['sec']);
+    expect(view.calls().at(-1)).toEqual({ left: 18, behavior: 'smooth' });
   });
 
   it('wraps on the desktop, where nothing scrolls', async () => {
-    const view = single([], false);
-    expect(view.getByRole('radiogroup')).not.toHaveClass('scrolls');
-    const scrollBy = layout(view, 'Profile, 0 entries', 320);
-    await view.rerender({ value: ['prof'] });
-    await tick();
-    await tick();
-    expect(scrollBy).not.toHaveBeenCalled();
+    const view = await line([], false);
+    expect(view.group).not.toHaveClass('scrolls');
+    await view.pick(['prof']);
+    expect(view.calls()).toEqual([]);
   });
 
   it('scrolls without motion where motion is off', async () => {
     connectSettings({ animations: () => false });
-    const view = single([], true);
-    const scrollBy = layout(view, 'Security, 1 entry', 400);
-    await view.rerender({ value: ['sec'] });
-    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ left: 203, behavior: 'auto' }));
+    const view = await line();
+    await view.pick(['prof']);
+    expect(view.calls()).toEqual([{ left: 124, behavior: 'auto' }]);
+    await view.pick([]);
+    expect(view.calls().at(-1)).toEqual({ left: 0, behavior: 'auto' });
   });
 
   it('shows its icons on the desktop only', async () => {

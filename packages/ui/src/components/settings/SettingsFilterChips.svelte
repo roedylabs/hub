@@ -12,7 +12,8 @@
   keyboard of `radiogroup`, "All" one of its choices (none picked), without
   icons on the phone; where no element names the group, `label` does. On the
   phone its chips stay on one line and scroll sideways; the one picked moves
-  into view, also when the page picks it.
+  into view, also when the page picks it. A line moved by hand stays there
+  until the next pick.
 -->
 <script lang="ts" generics="T extends string">
   import { tick } from 'svelte';
@@ -46,8 +47,17 @@
   const scrolls = $derived(single && isMobile);
   let strip = $state<HTMLElement>();
 
+  /** The chip picked, none is "All". The same choice in a new list (the page counts anew for a search) is no new pick. */
+  const picked = $derived(value[0]);
+
   /** The room the line leaves at its ends (its padding), so that a chip's edge stays in view. */
   const END = 3;
+
+  /**
+   * Where a scroll of the line is heading, until it rests: a chip picked meanwhile is judged by that place, not by one
+   * on the way. Without `scrollend` in the browser it is judged by where the line is.
+   */
+  let goal: number | undefined;
 
   /**
    * Scrolls the line, and only the line, so that the chip picked lies in it: the page stays where it is, also
@@ -60,14 +70,19 @@
     // Not laid out (hidden, or a document without layout such as jsdom): nothing to scroll.
     if (!box.width) return;
     const at = chip.getBoundingClientRect();
-    const by =
-      at.left < box.left + END ? at.left - box.left - END : at.right > box.right - END ? at.right - box.right + END : 0;
-    if (by) strip.scrollBy({ left: by, behavior: ui.motion ? 'smooth' : 'auto' });
+    // The chip lies in the line from the position where its end shows to the one where its start does.
+    const least = strip.scrollLeft + at.right - box.right + END;
+    const most = strip.scrollLeft + at.left - box.left - END;
+    const from = goal ?? strip.scrollLeft;
+    const to = Math.min(Math.max(from, least), most);
+    if (to === from) return;
+    goal = 'onscrollend' in strip ? to : undefined;
+    strip.scrollTo({ left: to, behavior: ui.motion ? 'smooth' : 'auto' });
   }
 
   $effect(() => {
     if (!scrolls) return;
-    void value;
+    void picked;
     void tick().then(reveal);
   });
 
@@ -110,6 +125,7 @@
   class:single
   class:scrolls
   bind:this={strip}
+  onscrollend={() => (goal = undefined)}
   role={single ? 'radiogroup' : 'group'}
   aria-labelledby={labelledby}
   aria-label={labelledby ? undefined : label}
