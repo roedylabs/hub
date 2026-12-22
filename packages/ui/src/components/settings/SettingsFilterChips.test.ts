@@ -34,7 +34,10 @@ function chips(value: Cat[] = [], extra = {}) {
   return { ...view, onchange, label };
 }
 
-afterEach(() => connectSettings({}));
+afterEach(() => {
+  connectSettings({});
+  vi.useRealTimers();
+});
 
 describe('SettingsFilterChips', () => {
   it('is a group of check boxes named by the row, "All" first, each with its count', () => {
@@ -173,10 +176,12 @@ describe('SettingsFilterChips one at a time', () => {
 
   /**
    * A line as the phone lays it out, 300 px wide: each chip 100 px wide, 6 px apart, after 3 px of padding ("All" at 3,
-   * "Sign-ins" at 109, "Security" at 215, "Profile" at 321). A smooth scroll is under way until `rest`, as in a browser.
-   * Returns once the line has settled after it appeared; `calls` holds what it scrolled since.
+   * "Sign-ins" at 109, "Security" at 215, "Profile" at 321). A smooth scroll is under way until `rest`, told by its
+   * `scroll` events alone: older browsers know no `scrollend`. Returns once the line has settled after it appeared;
+   * `calls` holds what it scrolled since.
    */
   async function line(value: Cat[] = [], isMobile = true) {
+    vi.useFakeTimers();
     const view = single(value, isMobile);
     const group = view.getByRole('radiogroup');
     let heading: number | undefined;
@@ -191,11 +196,16 @@ describe('SettingsFilterChips one at a time', () => {
         () => new DOMRect(3 + i * 106 - group.scrollLeft, 0, 100, 32),
       );
     });
-    /** The line comes to rest where it was heading, or where a finger left it. */
-    const rest = async (left = heading) => {
-      group.scrollLeft = left ?? group.scrollLeft;
+    /** A frame of the line's scroll, or a finger that moves it. */
+    const move = async (left: number) => {
+      group.scrollLeft = left;
+      await fireEvent.scroll(group);
+    };
+    /** The line comes to rest where it was heading, or where a finger leaves it. */
+    const rest = async (left = heading ?? group.scrollLeft) => {
+      await move(left);
       heading = undefined;
-      await fireEvent(group, new Event('scrollend'));
+      vi.advanceTimersByTime(150);
     };
     const settled = async () => {
       await tick();
@@ -207,6 +217,7 @@ describe('SettingsFilterChips one at a time', () => {
     return {
       ...view,
       group,
+      move,
       rest,
       /** The page takes the choice, or makes one of its own. */
       pick: async (next: Cat[]) => {
@@ -252,8 +263,11 @@ describe('SettingsFilterChips one at a time', () => {
       { left: 124, behavior: 'smooth' },
       { left: 0, behavior: 'smooth' },
     ]);
-    // "Security" needs 18 px from there, wherever the line is on its way back.
-    view.group.scrollLeft = 60;
+    // On its way back for longer than it takes to rest. "Security" is in view there, but needs 18 px where it is heading.
+    for (const left of [100, 70, 40]) {
+      await view.move(left);
+      vi.advanceTimersByTime(100);
+    }
     await view.pick(['sec']);
     expect(view.calls().at(-1)).toEqual({ left: 18, behavior: 'smooth' });
     await view.rest();
@@ -263,8 +277,9 @@ describe('SettingsFilterChips one at a time', () => {
   it('leaves a line moved by hand alone until another chip is picked', async () => {
     const view = await line();
     await view.pick(['prof']);
-    await view.rest();
-    // A swipe back to the start, "Profile" out of view; then a search: the same choice in a new list.
+    // A finger takes the line on its way and leaves it at the start, "Profile" out of view. Then a search: the same
+    // choice in a new list.
+    await view.move(40);
     await view.rest(0);
     await view.pick(['prof']);
     expect(view.calls()).toEqual([{ left: 124, behavior: 'smooth' }]);

@@ -16,7 +16,7 @@
   until the next pick.
 -->
 <script lang="ts" generics="T extends string">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../Icon.svelte';
   import { radiogroup } from '../../actions/radiogroup.ts';
@@ -55,9 +55,21 @@
 
   /**
    * Where a scroll of the line is heading, until it rests: a chip picked meanwhile is judged by that place, not by one
-   * on the way. Without `scrollend` in the browser it is judged by where the line is.
+   * on the way.
    */
   let goal: number | undefined;
+  let rest: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Forgets the goal once the line rests, there or where a finger left it: no `scroll` event for 150 ms (they come with
+   * every frame). `scrollend` would say so, but older browsers on phones don't know it.
+   */
+  function untilRest() {
+    clearTimeout(rest);
+    if (goal !== undefined) rest = setTimeout(() => (goal = undefined), 150);
+  }
+
+  onDestroy(() => clearTimeout(rest));
 
   /**
    * Scrolls the line, and only the line, so that the chip picked lies in it: the page stays where it is, also
@@ -76,7 +88,8 @@
     const from = goal ?? strip.scrollLeft;
     const to = Math.min(Math.max(from, least), most);
     if (to === from) return;
-    goal = 'onscrollend' in strip ? to : undefined;
+    goal = to;
+    untilRest();
     strip.scrollTo({ left: to, behavior: ui.motion ? 'smooth' : 'auto' });
   }
 
@@ -125,7 +138,7 @@
   class:single
   class:scrolls
   bind:this={strip}
-  onscrollend={() => (goal = undefined)}
+  onscroll={untilRest}
   role={single ? 'radiogroup' : 'group'}
   aria-labelledby={labelledby}
   aria-label={labelledby ? undefined : label}
