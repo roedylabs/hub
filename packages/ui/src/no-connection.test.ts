@@ -143,11 +143,16 @@ describe('Reconnect', () => {
     expect(signals).toHaveLength(0);
     net.show();
     // "Try now" hangs; the attempt in its place gets no answer either: it counts once and shakes for the press.
-    answers.push(new Promise(() => {}), Promise.resolve(false));
+    let late: (answered: boolean) => void = () => {};
+    answers.push(new Promise((resolve) => (late = resolve)), Promise.resolve(false));
     void net.attempt(true);
     net.online();
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
-    expect([net.open, net.busy]).toEqual([true, true]);
+    // What the replaced attempt still brings changes nothing.
+    late(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([net.open, net.busy, net.tries]).toEqual([true, true, 0]);
+    expect(stayed).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(NET_PROBE_MS);
     expect([net.open, net.busy, net.tries, net.total]).toEqual([true, false, 1, 10]);
     expect(stayed).toHaveBeenCalledOnce();
