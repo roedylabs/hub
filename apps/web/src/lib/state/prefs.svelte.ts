@@ -270,7 +270,7 @@ export class Prefs {
   #confirmed: Settings = fresh();
   /** Changed, but not sent yet. */
   #pending: Partial<Settings> = {};
-  /** Until every running `load()` is through: what is changed meanwhile waits in `#pending` for the account's settings. */
+  /** Until a running `load()` brings the account's settings or the last one fails: what is changed waits in `#pending`. */
   #loading: Promise<void> | null = null;
   /** Currently in flight. */
   #inflight: Partial<Settings> | null = null;
@@ -286,19 +286,22 @@ export class Prefs {
    */
   load(signal?: AbortSignal): Promise<void> {
     const load = this.#load(signal);
-    const loading: Promise<void> = Promise.allSettled([this.#loading, load]).then(() => {
+    const loading: Promise<void> = Promise.any(this.#loading ? [this.#loading, load] : [load]).finally(() => {
       // Signed out, or another one started meanwhile: that one takes over what waits.
       if (this.#loading !== loading) return;
       this.#loading = null;
       // None brought the account's settings: such a change stays in this browser; a later load does not send it.
       if (!this.remote) this.#pending = {};
     });
+    // The caller hears of a failure from its own load.
+    loading.catch(() => {});
     this.#loading = loading;
     return load;
   }
 
   async #load(signal?: AbortSignal): Promise<void> {
     const generation = this.#generation;
+    const confirmed = this.#confirmed;
     let stored: StoredSettings;
     try {
       stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
@@ -306,6 +309,9 @@ export class Prefs {
       if (generation === this.#generation) this.loaded = true;
     }
     if (generation !== this.#generation) return;
+    // Another load or a save was faster, and this answer is from before it. An older version alone does not say so: the
+    // server goes back to one with a restored backup.
+    if (this.#confirmed !== confirmed && stored.version < this.version) return;
     // The language and theme as of now: one chosen while the settings loaded counts, not the one before.
     const guestLang = this.values.lang;
     const guestMode = this.values.mode;
@@ -371,7 +377,7 @@ export class Prefs {
     const generation = this.#generation;
     const reverts = this.#reverts;
     this.set(change);
-    while (!this.remote && this.#loading) await this.#loading;
+    while (!this.remote && this.#loading) await this.#loading.catch(() => {});
     await this.settled();
     return this.remote && generation === this.#generation && reverts === this.#reverts;
   }

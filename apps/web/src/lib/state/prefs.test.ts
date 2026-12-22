@@ -330,6 +330,36 @@ describe('prefs', () => {
     ]);
   });
 
+  it('does not wait for a second load once the first brought the settings, nor takes its older answer over', async () => {
+    let late: (a: { body: unknown }) => void = () => {};
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, () => new Promise((resolve) => (late = resolve))],
+      'PUT settings': [{ body: stored({ font_size: 'large' }, 2) }],
+    });
+    const first = prefs.load();
+    const second = prefs.load();
+    const saved = prefs.save({ font_size: 'large' });
+    await first;
+    expect(await saved).toBe(true);
+    // Sent before the change was saved: its answer is from before.
+    late({ body: stored() });
+    await second;
+    await prefs.settled();
+    expect(prefs.values.font_size).toBe('large');
+    expect(prefs.version).toBe(2);
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('takes over an older version when the server has gone back to it (a restored backup)', async () => {
+    mockApi({
+      'GET settings': [{ body: stored({ density: 'compact' }, 7) }, { body: stored({ font_size: 'large' }, 3) }],
+    });
+    await prefs.load();
+    await prefs.load();
+    expect(prefs.values).toMatchObject({ density: 'normal', font_size: 'large' });
+    expect(prefs.version).toBe(3);
+  });
+
   it('saves Saturday as the first day of the week and shares it with the apps', async () => {
     const { calls } = mockApi({
       'GET settings': [{ body: stored({ region: 'US', time_zone_auto: false }) }],
