@@ -252,6 +252,37 @@ describe('Appearance page', () => {
     await vi.waitFor(() => expect(checked('Color scheme')).toHaveTextContent('Dark'));
   });
 
+  it('does not say "Saved" when the account’s settings did not load: the choice stays in this browser', async () => {
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: { 'GET settings': [{ status: 500, body: { error: 'internal' } }] },
+    });
+    await expect(prefs.load()).rejects.toThrow();
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    expect(checked('Font size')).toHaveTextContent('Large');
+    await prefs.settled();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(puts(view)).toEqual([]);
+    expect(ui.toast).toBeNull();
+  });
+
+  it('does not say "Saved" after a sign-out while it was being saved', async () => {
+    let answer = (): void => {};
+    await loaded({
+      'PUT settings': [
+        () =>
+          new Promise<ReturnType<typeof saved>>((resolve) => {
+            answer = () => resolve(saved(4, { font_size: 'large' }));
+          }),
+      ],
+    });
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    prefs.reset();
+    answer();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(ui.toast).toBeNull();
+  });
+
   it('shows the stored choices of the account', async () => {
     await loaded(
       {},
