@@ -621,6 +621,14 @@
     gap: 12px;
   }
 
+  .row.card .text {
+    gap: 2px;
+  }
+
+  .row.card .lbl {
+    line-height: normal;
+  }
+
   .row.card .desc {
     font-size: 13px;
   }

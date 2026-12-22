@@ -21,6 +21,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
+  import { formatNumber } from '../../date.ts';
   import { texts } from '../../i18n.ts';
   import type { SettingsSelectionAction } from '../../settings-frame.ts';
   import { bottomBar } from '../../toast-lift.svelte.ts';
@@ -28,7 +29,7 @@
   const t = texts({
     en: {
       label: 'Edit selection',
-      count: ({ n }: { n: number }) => `${n} selected`,
+      count: ({ n }: { n: string }) => `${n} selected`,
       clear: 'Clear selection',
     },
     de: {
@@ -78,7 +79,7 @@
 
   // … and what the pill holds.
   $effect(() => {
-    void [t.count({ n: count }), t.clear(), ...actions.map((action) => action.label)];
+    void [t.count({ n: formatNumber(count) }), t.clear(), ...actions.map((action) => action.label)];
     void fit();
   });
 
@@ -97,7 +98,7 @@
   <div class="bar" role="toolbar" tabindex="-1" aria-label={t.label()} onkeydown={keydown} {@attach bottomBar}>
     <div class="sum">
       <span class="count" role="status">
-        <span class="tile" aria-hidden="true"><Icon name="ti-check" /></span>{t.count({ n: count })}
+        <span class="tile" aria-hidden="true"><Icon name="ti-check" /></span>{t.count({ n: formatNumber(count) })}
       </span>
       <button type="button" class="sb clear" onclick={onclear}>{t.clear()}</button>
     </div>

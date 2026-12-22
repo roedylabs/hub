@@ -1,9 +1,10 @@
 // Administration › Users (canvas board `verwaltung-benutzer`): the list, "Invite people" with marked addresses and
 // the apps' menus, its result for invitations created without system mail and not sent, the selection with its list
-// of roles and with "App access", no system mail, an empty search, a failed first load and "No connection" over
-// the list. A person's page (`/hub/admin/users/<id>`): an account, the own one, a suspended one,
-// a password link kept after the browser refused to copy it, invitations pending, requested again, expired, not sent
-// and without system mail, the devices loading and failed, an unknown ID and the list failed.
+// of roles and with "App access", no system mail, an empty search, the status filter scrolled to its last chip (on
+// the phone one line that scrolls sideways), a failed first load and "No connection" over the list. A person's page
+// (`/hub/admin/users/<id>`): an account, the own one, a suspended one, a user's app access (Admin greyed, "No
+// access"), a password link kept after the browser refused to copy it, invitations pending, requested again, expired,
+// not sent and without system mail, the devices loading and failed, an unknown ID and the list failed.
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 export default ({ mock, button, USER }) => {
@@ -124,6 +125,9 @@ export default ({ mock, button, USER }) => {
     body: { user: { ...users[0], sessions: [{ created_at: at(20), last_seen_at: at(0) }], recovery_codes: null } },
   };
   const robin = { body: { user: { ...users[3], sessions: [], recovery_codes: null } } };
+  const sam = {
+    body: { user: { ...users[2], sessions: [{ created_at: at(60), last_seen_at: at(30) }], recovery_codes: null } },
+  };
   /** The list with an invitation to morgan@example.com (`i3`), sent three days ago and valid for four more. */
   const withInvite = (over = {}) => ({
     'GET users': {
@@ -229,6 +233,25 @@ export default ({ mock, button, USER }) => {
       },
     },
     {
+      id: 'users status filter',
+      path,
+      opts: api(),
+      prepare: async (page) => {
+        await loaded(page);
+        // The last chip: on the phone the line scrolls to it.
+        await page
+          .getByRole('radio', { name: /^Suspended, / })
+          .first()
+          .click();
+        await page
+          .getByRole('radio', { name: /^Suspended, /, checked: true })
+          .first()
+          .waitFor();
+        await page.getByText('Jordan Hale').first().waitFor({ state: 'hidden' });
+        await page.waitForTimeout(400);
+      },
+    },
+    {
       id: 'users load failed',
       path,
       opts: api({ 'GET users': { status: 500, body: { error: 'internal' } } }),
@@ -252,6 +275,17 @@ export default ({ mock, button, USER }) => {
       prepare: async (page) => {
         await page.getByRole('link', { name: 'Edit your account' }).first().waitFor();
         await shown(/^Signed in on 1 device/)(page);
+      },
+    },
+    {
+      // A user: Hub and Account always, Admin greyed with "No access", then the apps' menus.
+      id: 'person user access',
+      path: person('u2'),
+      opts: api({ 'GET users/u2': sam }),
+      prepare: async (page) => {
+        const admin = page.locator('#st-l-acc-hub-admin');
+        await admin.waitFor();
+        await admin.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       },
     },
     {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import {
+  cardDate,
   cardTime,
   fromLocalInput,
   INVALID,
@@ -45,6 +46,19 @@ describe('datetime-input', () => {
       expect(cardTime('2026-12-06T02:00:00Z')).toBe('Dec 6, 2026, 3:00 AM');
       prefs.set({ lang: 'de', time_format: '24h' });
       expect(cardTime('2026-12-06T02:00:00Z')).toBe('6. Dez. 2026, 03:00');
+    } finally {
+      prefs.reset();
+    }
+  });
+
+  it('writes a date as the cards do: in words, with the year, in the zone of the account', () => {
+    try {
+      prefs.set({ lang: 'en', time_zone: 'Europe/Berlin', time_zone_auto: false });
+      expect(cardDate('2026-12-12T23:30:00Z')).toBe('Dec 13, 2026');
+      prefs.set({ lang: 'de' });
+      expect(cardDate(Date.parse('2026-12-12T23:30:00Z'))).toBe('13. Dez. 2026');
+      prefs.set({ time_zone: 'America/Los_Angeles' });
+      expect(cardDate('2026-12-12T23:30:00Z')).toBe('12. Dez. 2026');
     } finally {
       prefs.reset();
     }

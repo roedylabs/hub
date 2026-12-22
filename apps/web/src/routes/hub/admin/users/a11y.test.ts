@@ -161,6 +161,17 @@ const STATES: State[] = [
     },
   },
   {
+    // The last chip: on the phone the line scrolls to it.
+    name: 'status filter',
+    ready: async (view) => {
+      await listed(view);
+      const chips = view.container.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]');
+      const last = chips[chips.length - 1];
+      if (last) await fireEvent.click(last);
+      await vi.waitFor(() => expect(last).toHaveAttribute('aria-checked', 'true'));
+    },
+  },
+  {
     name: 'load error',
     routes: () => ({ 'GET users': [{ status: 500, body: { error: 'internal' } }] }),
     ready: (view) => view.findByRole('alert'),

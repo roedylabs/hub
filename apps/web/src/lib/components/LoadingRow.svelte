@@ -10,14 +10,16 @@
     id: string;
     /** The icon of the rows to come. */
     icon: IconName;
+    /** What is on its way, where "Loading data …" says too little ("Loading devices…"). */
+    label?: string | undefined;
     isMobile: boolean;
   }
 
-  let { id, icon, isMobile }: Props = $props();
+  let { id, icon, label, isMobile }: Props = $props();
 </script>
 
 <div class="loading">
-  <SettingsRow {id} first label={m.loading_data()} tile={{ icon }} {isMobile} />
+  <SettingsRow {id} first label={label ?? m.loading_data()} tile={{ icon }} {isMobile} />
 </div>
 
 <style>

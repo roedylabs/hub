@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MODES } from '@roedy/tokens';
 import { ui } from '@roedy/ui';
+import { contrast, hex } from '@roedy/ui/testing';
 import { greyed } from '#lib/person.ts';
 import { pairedApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
@@ -149,6 +153,15 @@ type View = ReturnType<typeof open>;
 const card = (view: View, name: string) => view.getByRole('region', { name });
 const facts = (view: View, name: string) =>
   [...card(view, name).querySelectorAll('.fact')].map((f) => f.textContent?.trim());
+/** The rows of app access: label, value (the hub's entries) or menu (an app), and whether the entry is greyed. */
+const accessRows = (view: View) =>
+  [...card(view, 'App access').querySelectorAll<HTMLElement>('.row')].map((row) => {
+    const label = row.querySelector('.lbl')?.textContent?.trim();
+    const value = row.querySelector('.val, .val2')?.textContent?.trim();
+    const menu = row.querySelector('[aria-haspopup="listbox"]')?.textContent?.trim();
+    return [label, value ?? menu, !!row.closest('.no')];
+  });
+const SOURCE = readFileSync(join(import.meta.dirname, '+page.svelte'), 'utf8');
 
 describe('Administration › Users › a person', () => {
   it('shows an account: hero, role, app access, sign-in and security, account', async () => {
@@ -197,6 +210,70 @@ describe('Administration › Users › a person', () => {
     expect(within(account).getByRole('button', { name: 'Suspend' })).toBeInTheDocument();
     expect(within(account).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
     expect(view.queryByRole('region', { name: 'Invitation' })).toBeNull();
+  });
+
+  it('lists the hub’s entries first in app access: what the role gives, without a menu', async () => {
+    const view = open('u1', { 'GET users/u1': [details(ALICE)] });
+    const access = await view.findByRole('region', { name: 'App access' });
+    expect(
+      within(access).getByText(
+        'Which apps this person can open, and with which role. Every change applies at once. ' +
+          'Everyone has Hub and Account; administrators also have Admin.',
+      ),
+    ).toBeInTheDocument();
+    expect(accessRows(view)).toEqual([
+      ['Hub', 'Always', false],
+      ['Account', 'Always', false],
+      ['Admin', 'Administrator', false],
+      ['Mail', 'Administrator', false],
+    ]);
+    expect(within(access).getByText('Start page with the apps')).toBeInTheDocument();
+    expect(within(access).getByText('Profile, security, and settings')).toBeInTheDocument();
+    expect(within(access).getByText('Users, apps, and system')).toBeInTheDocument();
+    // Only the app has a menu; the entries show the hub's logos.
+    expect(within(access).getAllByRole('button')).toHaveLength(1);
+    expect(access.querySelectorAll('.tile svg')).toHaveLength(3);
+  });
+
+  it('greys Admin for a user, whose "No access" stays legible', async () => {
+    const view = open('u3', { 'GET users/u3': [details(SOPHIE)] });
+    await view.findByRole('region', { name: 'App access' });
+    expect(accessRows(view)).toEqual([
+      ['Hub', 'Always', false],
+      ['Account', 'Always', false],
+      ['Admin', 'No access', true],
+      ['Mail', 'User (default)', false],
+    ]);
+    // Only the logo is pale: the text keeps the colours of the card.
+    expect(SOURCE).toMatch(/\.no :global\(\.tile\) \{\s*opacity: 0\.5;\s*\}/);
+    expect(card(view, 'App access').querySelector('.no .val')).toHaveClass('muted');
+    for (const mode of ['light', 'dark'] as const) {
+      for (const ground of ['--surface2', '--surface'] as const) {
+        expect(
+          contrast(hex(MODES[mode]['--mfg']), hex(MODES[mode][ground])),
+          `${mode} ${ground}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('takes Admin away with the role', async () => {
+    const server = accountServer();
+    const view = open('u1', { ...server.routes, 'PATCH users/u1': [server.becomes({ role: 'user' })] });
+    const role = await view.findByRole('radiogroup', { name: 'Role' });
+    expect(accessRows(view)[2]).toEqual(['Admin', 'Administrator', false]);
+    await fireEvent.click(within(role).getByRole('radio', { name: 'User' }));
+    await vi.waitFor(() => expect(accessRows(view)[2]).toEqual(['Admin', 'No access', true]));
+  });
+
+  it('shows the hub’s entries without paired apps', async () => {
+    const view = open('u1', { 'GET users/u1': [details(ALICE)], 'GET admin/apps': [{ body: { apps: [] } }] });
+    await view.findByRole('heading', { level: 1, name: 'Alice Brown' });
+    expect(accessRows(view)).toEqual([
+      ['Hub', 'Always', false],
+      ['Account', 'Always', false],
+      ['Admin', 'Administrator', false],
+    ]);
   });
 
   it('locks the own role and leaves out what only another administrator may do', async () => {
@@ -704,6 +781,8 @@ describe('Administration › Users › a person', () => {
   it('says when the person is not there, with the way back', async () => {
     const view = open('u9');
     const gone = await view.findByRole('status');
+    // In a card named by the page's title.
+    expect(view.getByRole('region', { name: 'User not found' })).toContainElement(gone);
     expect(gone).toHaveTextContent('User not found');
     expect(gone).toHaveTextContent('The account or invitation may have been removed in the meantime.');
     expect(view.getByRole('link', { name: 'Back to users' })).toHaveAttribute('href', '/hub/admin/users');
@@ -718,6 +797,7 @@ describe('Administration › Users › a person', () => {
     });
     const alert = await view.findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t load users');
+    expect(view.getByRole('region', { name: 'Couldn’t load users' })).toContainElement(alert);
     await fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await view.findByRole('heading', { level: 1, name: 'Alice Brown' })).toBeInTheDocument();
   });
