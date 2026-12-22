@@ -48,6 +48,8 @@ export class Reconnect {
   private timer: ReturnType<typeof setInterval> | undefined;
   /** The running attempt's probe: ends when it hangs (`NET_PROBE_MS`), the message closes or a new one takes its place. */
   private request: AbortController | undefined;
+  /** The running attempt answers a press of "Try now". */
+  private manual = false;
   /** Counts openings, closings and attempts replaced (`online()`): one from before, still running, changes nothing. */
   private generation = 0;
   private readonly hooks: ReconnectHooks;
@@ -77,6 +79,7 @@ export class Reconnect {
     /** Still the opening this attempt belongs to. */
     const current = () => this.open && this.generation === generation;
     this.busy = true;
+    this.manual = manual;
     clearInterval(this.timer);
     const started = Date.now();
     let answered: boolean;
@@ -116,15 +119,16 @@ export class Reconnect {
 
   /**
    * The browser is back online: attempts at once. An attempt that still runs began without the connection and may hang
-   * until its deadline; it ends for the new one.
+   * until its deadline; it ends for the new one, which answers its "Try now" too.
    */
   online(): void {
+    const manual = this.busy && this.manual;
     if (this.busy) {
       this.generation++;
       this.request?.abort();
       this.busy = false;
     }
-    void this.attempt();
+    void this.attempt(manual);
   }
 
   close(): void {
