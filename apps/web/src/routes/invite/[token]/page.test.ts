@@ -1,5 +1,6 @@
-// Page tests of the invitation, one block per screen plus the whole way through. The flow's rules (requests, locks,
-// what stays in memory) are in `#lib/invite.test.ts`; the shared steps 3–6 are tested in detail with the setup.
+// Page tests of the invitation, one block per screen plus the whole way through and what happens between the screens.
+// What each state shows is in `states.test.ts`, the flow's rules (requests, locks, what stays in memory) in
+// `#lib/invite.test.ts`; the shared steps 3–6 are tested in detail with the setup.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
@@ -17,11 +18,16 @@ const nav = vi.hoisted(() => ({
 }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', () => ({ page: nav.page }));
+const shake = vi.hoisted(() => vi.fn());
+vi.mock('#lib/shake.ts', () => ({ shake }));
 
 /** The public configuration as the server sends it. */
 const CONFIG: PublicConfig = { setup_required: false };
 const INFO = inviteInfo();
 const ME = sessionOf({ id: 'tok', email: INFO.email, name: 'Jordan Hale' });
+const EXPIRED = { body: { ...INFO, expired: true } };
+const FAILED = { status: 500, body: { error: 'internal' } };
+const lost = () => Promise.reject(new TypeError('Failed to fetch'));
 
 afterEach(() => {
   // The page first: its language and theme would otherwise go to the next test's session.
@@ -31,6 +37,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   nav.goto.mockClear();
+  shake.mockClear();
   session.config = null;
   session.user = null;
   session.status = 'idle';
@@ -48,6 +55,15 @@ function renderPage(routes: Parameters<typeof mockApi>[0] = inviteRoutes('tok'))
 async function click(name: string | RegExp) {
   await fireEvent.click(screen.getByRole('button', { name }));
 }
+
+/** A press as a person does it: the button has the focus. */
+async function press(name: string) {
+  screen.getByRole('button', { name }).focus();
+  await click(name);
+}
+
+/** What the status region of the pages beside the steps says. */
+const said = () => screen.getByRole('status').textContent;
 
 describe('Step 1: the invitation', () => {
   it('shows who invited, the address, the role and the expiry; "Sign in" leads to the sign-in', async () => {
@@ -95,6 +111,15 @@ describe('Step 1: the invitation', () => {
     await vi.waitFor(() => expect(view.getByText('Your administrator')).toBeInTheDocument());
     expect(view.getByText(/^Your administrator has invited you\./)).toBeInTheDocument();
     expect(view.getByText('Administrator')).toBeInTheDocument();
+  });
+
+  it('lets a long address wrap after its signs, not in the middle of a word', async () => {
+    const email = 'jordan-anne.example_hale@mail.example.com';
+    const { view } = renderPage({ 'GET invites/tok': [{ body: { ...INFO, email } }] });
+    const address = (await view.findAllByRole('definition'))[0]!;
+    expect(address).toHaveTextContent(email);
+    const words = [...address.querySelectorAll('wbr')].map((wbr) => wbr.previousSibling?.textContent);
+    expect(words).toEqual(['jordan-', 'anne.', 'example_', 'hale@', 'mail.', 'example.', 'com']);
   });
 });
 
@@ -442,11 +467,237 @@ describe('Invitation invalid and not loaded', () => {
     answer({ body: INFO });
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Join Roedy Hub'));
   });
+});
 
-  it('shows "No connection" when the invitation gets no answer', async () => {
-    renderPage({ 'GET invites/tok': [() => Promise.reject(new TypeError('Failed to fetch'))] });
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog).toHaveTextContent('Check your internet connection. You can carry on as soon as you’re back online.');
+describe('Between the states', () => {
+  const card = () => document.querySelector('.card');
+
+  it('leaves the focus on "Sign in" when the invitation arrives', async () => {
+    let answer: (a: { body: unknown }) => void = () => {};
+    const { view } = renderPage({ 'GET invites/tok': [() => new Promise((resolve) => (answer = resolve))] });
+    const link = view.getByRole('link', { name: 'Sign in' });
+    link.focus();
+    answer({ body: INFO });
+    await vi.waitFor(() => expect(view.getByText('Alex Example')).toBeInTheDocument());
+    // Longer than the focus takes.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(link).toHaveFocus();
+  });
+
+  it('"Request sent" takes the expired invitation’s place in the same card and gets the focus', async () => {
+    const { view } = renderPage({ 'GET invites/tok': [EXPIRED], 'POST invites/tok/request': [{ status: 202 }] });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation expired'));
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    const frame = [card(), heading(), view.container.querySelector('.tile')];
+    expect(frame[2]).toHaveClass('bad');
+    await press('Request a new invitation');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Request sent'));
+    // The frame stays, so it does not come in again; its tile turns sage.
+    expect([card(), heading(), view.container.querySelector('.tile')]).toEqual(frame);
+    expect(frame[2]).toHaveClass('ok');
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    // The focus says it: the status region stays quiet.
+    expect(said()).toBe('');
+  });
+
+  it('says a new heading that has the focus already', async () => {
+    renderPage({ 'GET invites/tok': [EXPIRED], 'POST invites/tok/request': [{ status: 202 }] });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation expired'));
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    // A tap leaves the focus where it was.
+    await click('Request a new invitation');
+    await vi.waitFor(() => expect(said()).toBe('Request sent'));
+    expect(heading()).toHaveFocus();
+  });
+
+  it.each([
+    ['Invitation expired', EXPIRED],
+    ['Invitation invalid', { status: 404, body: { error: 'not_found' } }],
+  ])('"Try again" leads to "%s" in the same card', async (title, answer) => {
+    renderPage({ 'GET invites/tok': [FAILED, answer] });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation not loaded'));
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    const frame = [card(), heading()];
+    await press('Try again');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(title));
+    expect([card(), heading()]).toEqual(frame);
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    expect([said(), shake.mock.calls.length]).toEqual(['', 0]);
+  });
+
+  it('"Try again" failing again shakes the card, the tile around its tilt, and is said', async () => {
+    const { view } = renderPage({ 'GET invites/tok': [FAILED, FAILED, FAILED, { body: INFO }] });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation not loaded'));
+    expect(said()).toBe('');
+    await press('Try again');
+    const sentence = 'Something went wrong while loading the invitation. Try again in a moment.';
+    await vi.waitFor(() => expect(said()).toBe(sentence));
+    await vi.waitFor(() =>
+      expect(shake.mock.calls).toEqual([[card(), view.container.querySelector('.tile'), [-6, -15, 2, -10, -6]]]),
+    );
+    expect(view.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    // Said anew when it fails once more.
+    await click('Try again');
+    expect(said()).toBe('');
+    await vi.waitFor(() => expect(said()).toBe(sentence));
+    // Answered: step 1 with the focus on its heading.
+    await click('Try again');
+    await vi.waitFor(() => expect(view.getByText('Alex Example')).toBeInTheDocument());
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    expect(shake).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows step 1 again when the invitation was sent again meanwhile', async () => {
+    renderPage({
+      'GET invites/tok': [EXPIRED, { body: INFO }],
+      'POST invites/tok/request': [{ status: 422, body: { error: 'invite_valid' } }],
+    });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation expired'));
+    await press('Request a new invitation');
+    await vi.waitFor(() => expect(screen.getByText('Alex Example')).toBeInTheDocument());
+    expect(heading()).toHaveTextContent('Join Roedy Hub');
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+  });
+
+  // Withdrawn or expired while someone is on their way through the steps: the next request says so.
+  describe.each([
+    ['withdrawn', 'Invitation invalid', { status: 404, body: { error: 'not_found' } }, null],
+    ['expired', 'Invitation expired', { status: 422, body: { error: 'invite_expired' } }, 'Request a new invitation'],
+  ])('%s meanwhile', (_what, title, gone, button) => {
+    it.each([
+      ['the key', 'POST invites/tok/totp', () => throughInvite(3).then(() => click('Continue'))],
+      ['the code', 'POST invites/tok/totp/verify', () => throughInvite(4).then(typeCode)],
+      ['"Activate account"', 'POST invites/tok/accept', () => throughInvite('done')],
+    ])(`leads from %s to "${title}"`, async (_step, request, lead) => {
+      const { view } = renderPage({ ...inviteRoutes('tok'), [request]: [gone] });
+      await lead();
+      await vi.waitFor(() => expect(heading()).toHaveTextContent(title));
+      await vi.waitFor(() => expect(heading()).toHaveFocus());
+      expect(view.queryByRole('alert')).toBeNull();
+      expect(view.getAllByRole('button').map((b) => b.textContent.trim())).toEqual(
+        // The language and the light/dark button.
+        ['EN Auf Deutsch umstellen', '', button].filter((name) => name !== null),
+      );
+      expect(view.getByRole('link', { name: 'Back to sign-in' })).toBeInTheDocument();
+      expect(shake).not.toHaveBeenCalled();
+    });
+  });
+
+  async function typeCode() {
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'iPhone' } });
+    await fireEvent.input(screen.getByLabelText('Verification code'), { target: { value: '123456' } });
+  }
+});
+
+describe('No connection', () => {
+  /** The server answers an attempt. */
+  const answers = () => ({ 'GET public/config': [{ body: CONFIG }] });
+  /** The message covers the page: screen readers do not see what is behind it. */
+  async function message(view: { container: Element }) {
+    const dialog = await screen.findByRole('alertdialog', { name: 'No connection' });
+    expect(view.container.querySelector('.root')).toHaveAttribute('aria-hidden', 'true');
+    return dialog;
+  }
+  const gone = () => vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  const paths = (calls: { path: string }[]) => calls.map((c) => c.path);
+
+  it('covers the placeholders of a lost invitation, which loads by itself once the server answers', async () => {
+    const { view, calls } = renderPage({ 'GET invites/tok': [lost, { body: INFO }], ...answers() });
+    const card = view.container.querySelector('.card')!;
+    await message(view);
+    // Not "Invitation not loaded": there was no answer.
+    expect(card.querySelector('h1')).toHaveTextContent('Join Roedy Hub');
+    expect(card.querySelectorAll('.ph').length).toBeGreaterThan(0);
+    await click('Try now');
+    await gone();
+    await vi.waitFor(() => expect(view.getByText('Alex Example')).toBeInTheDocument());
+    expect(paths(calls)).toEqual(['invites/tok', 'public/config', 'invites/tok']);
+    expect(view.container.querySelector('.card')).toBe(card);
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+  });
+
+  it('covers "Invitation not loaded" when "Try again" gets no answer, and tries once more by itself', async () => {
+    const { view, calls } = renderPage({ 'GET invites/tok': [FAILED, lost, { body: INFO }], ...answers() });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation not loaded'));
+    await press('Try again');
+    await message(view);
+    expect(screen.getByRole('heading', { level: 1, hidden: true })).toHaveTextContent('Invitation not loaded');
+    await click('Try now');
+    await gone();
+    await vi.waitFor(() => expect(view.getByText('Alex Example')).toBeInTheDocument());
+    expect(paths(calls)).toEqual(['invites/tok', 'invites/tok', 'public/config', 'invites/tok']);
+    expect(shake).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus while "Request sent" comes behind it; then the new heading gets it', async () => {
+    let answer: (a: { status: number }) => void = () => {};
+    const { view } = renderPage({
+      'GET invites/tok': [EXPIRED],
+      'POST invites/tok/request': [() => new Promise((resolve) => (answer = resolve))],
+      ...answers(),
+    });
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation expired'));
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    await press('Request a new invitation');
+    // The window goes offline with the request on its way; its answer still arrives.
+    await fireEvent(window, new Event('offline'));
+    await message(view);
+    const tryNow = screen.getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(tryNow).toHaveFocus());
+    answer({ status: 202 });
+    const behind = screen.getByRole('heading', { level: 1, hidden: true });
+    await vi.waitFor(() => expect(behind).toHaveTextContent('Request sent'));
+    // Longer than the focus takes.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(tryNow).toHaveFocus();
+    await click('Try now');
+    await gone();
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    expect(heading()).toHaveTextContent('Request sent');
+  });
+
+  it.each([
+    ['"Request a new invitation"', 'POST invites/tok/request', 'Request a new invitation', 'Request sent'],
+    ['"Activate account"', 'POST invites/tok/accept', 'Activate account', null],
+  ])('covers a lost %s, which waits for its button', async (_name, request, button, next) => {
+    const { view, calls } = renderPage({
+      ...inviteRoutes('tok', next ? EXPIRED.body : INFO),
+      'GET settings': [{ body: { version: 0, settings: RESET0 } }],
+      'GET session': [{ body: ME }],
+      [request]: [lost, { status: next ? 202 : 201, body: {} }],
+      ...answers(),
+    });
+    if (!next) await throughInvite(6);
+    await view.findByRole('button', { name: button });
+    // The page's own focus comes first.
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+    await press(button);
+    await message(view);
+    await click('Try now');
+    await gone();
+    // Nothing is sent by itself: the button has the focus back.
+    await vi.waitFor(() => expect(view.getByRole('button', { name: button })).toHaveFocus());
+    expect(paths(calls).filter((path) => request.endsWith(path))).toHaveLength(1);
+    expect(view.queryByRole('alert')).toBeNull();
+    await click(button);
+    if (next) await vi.waitFor(() => expect(heading()).toHaveTextContent(next));
+    else await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+  });
+
+  it('covers a lost key, which is asked for again by itself', async () => {
+    const { view, calls } = renderPage({
+      ...inviteRoutes('tok'),
+      'POST invites/tok/totp': [lost, ...inviteRoutes('tok')['POST invites/tok/totp']!],
+      ...answers(),
+    });
+    await throughInvite(3);
+    await click('Continue');
+    await message(view);
+    await click('Try now');
+    await gone();
+    await vi.waitFor(() => expect(view.getByRole('img', { name: /^QR code/ })).toBeInTheDocument());
+    expect(paths(calls).filter((path) => path === 'invites/tok/totp')).toHaveLength(2);
+    expect(view.getByLabelText('Verification code')).toBeEnabled();
   });
 });
 

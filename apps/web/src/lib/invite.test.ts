@@ -102,7 +102,9 @@ describe('Loading', () => {
     ]);
     expect(flow.roleName).toBe('User');
     expect(flow.untilLabel).toMatch(/3 December/);
-    expect(h.entered).toHaveBeenCalledWith(1, 'heading');
+    // Step 1 stood there while it loaded: the heading gets the focus unless a link or button of it has it by now.
+    expect(h.refocus).toHaveBeenCalledWith('heading');
+    expect(h.entered).not.toHaveBeenCalled();
   });
 
   it('names "Your administrator" when the inviter’s account is gone and an administrator’s role', async () => {
@@ -147,28 +149,68 @@ describe('Loading', () => {
     const h = hooks();
     const flow = new InviteFlow(h);
     await flow.open(TOKEN);
-    expect(flow.status).toBe('failed');
+    expect([flow.status, flow.failedAgain]).toEqual(['failed', false]);
     expect(h.fail).not.toHaveBeenCalled();
 
     flow.retry();
     expect(flow.retrying).toBe(true);
     answer({ status: 500, body: { error: 'internal' } });
     await vi.waitFor(() => expect(flow.retrying).toBe(false));
-    expect([flow.status, h.fail.mock.calls.length]).toEqual(['failed', 1]);
+    expect([flow.status, flow.failedAgain, h.fail.mock.calls.length]).toEqual(['failed', true, 1]);
 
     flow.retry();
+    // Taken back while it checks: failing once more is said once more.
+    expect(flow.failedAgain).toBe(false);
     await vi.waitFor(() => expect(flow.status).toBe('ready'));
   });
 
-  it('shows "No connection" without an answer and loads again once the server answers', async () => {
+  it('shows "No connection" over the placeholders without an answer and loads again once the server answers', async () => {
     session.config = CONFIG;
-    mockApi({ [show]: [noAnswer, { body: INFO }] });
+    const { calls } = mockApi({ [show]: [noAnswer, noAnswer, { body: INFO }] });
     const h = hooks();
     const flow = new InviteFlow(h);
     await flow.open(TOKEN);
-    expect([flow.status, h.offline.mock.calls.length]).toEqual(['failed', 1]);
+    expect([flow.status, h.offline.mock.calls.length]).toEqual(['loading', 1]);
+    // The server answered once, then the connection was gone again.
+    flow.online();
+    await vi.waitFor(() => expect(h.offline).toHaveBeenCalledTimes(2));
+    expect(flow.status).toBe('loading');
     flow.online();
     await vi.waitFor(() => expect(flow.status).toBe('ready'));
+    expect(h.fail).not.toHaveBeenCalled();
+    // Back online later, there is nothing left to ask for.
+    flow.online();
+    expect(calls).toHaveLength(3);
+  });
+
+  it('shows "No connection" over "Invitation not loaded" when "Try again" gets no answer', async () => {
+    session.config = CONFIG;
+    const { calls } = mockApi({ [show]: [{ status: 500, body: {} }, noAnswer, { body: INFO }] });
+    const h = hooks();
+    const flow = new InviteFlow(h);
+    await flow.open(TOKEN);
+    // Offline and back while the page only stands there: it asks when its button is pressed.
+    flow.online();
+    expect(calls).toHaveLength(1);
+    flow.retry();
+    await vi.waitFor(() => expect(h.offline).toHaveBeenCalled());
+    expect([flow.status, flow.retrying, flow.failedAgain]).toEqual(['failed', false, false]);
+    flow.online();
+    expect(flow.retrying).toBe(true);
+    await vi.waitFor(() => expect(flow.status).toBe('ready'));
+    expect(h.fail).not.toHaveBeenCalled();
+  });
+
+  it('drops the answer of an invitation the page has left for another one', async () => {
+    session.config = CONFIG;
+    let late: (a: { status: number; body: unknown }) => void = () => {};
+    mockApi({ [show]: [() => new Promise((resolve) => (late = resolve)), { body: INFO }] });
+    const flow = new InviteFlow(hooks());
+    const first = flow.open(TOKEN);
+    await flow.open(TOKEN);
+    late({ status: 404, body: { error: 'not_found' } });
+    await first;
+    expect(flow.status).toBe('ready');
   });
 });
 

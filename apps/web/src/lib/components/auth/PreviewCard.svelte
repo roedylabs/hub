@@ -215,6 +215,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    overflow-wrap: anywhere;
   }
 
   .rights :global(svg) {

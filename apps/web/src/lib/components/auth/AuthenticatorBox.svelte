@@ -127,7 +127,7 @@
           <Icon name="ti-key-off" />
         </div>
       {/if}
-      <div class="fail-text">
+      <div class="fail-text" class:wide={narrow}>
         {#if locked}
           <MessageBox strong text={lockText ?? ''} sr={lockSr} />
         {:else}
@@ -137,7 +137,6 @@
         <button
           type="button"
           class="retry"
-          class:wide={narrow}
           class:off={locked}
           aria-disabled={locked ? 'true' : undefined}
           bind:this={retryEl}
@@ -248,17 +247,20 @@
     min-width: 0;
   }
 
+  /* A key that arrives after waiting fades in; one that is there on entering the step just stands (a transition, so
+     nothing runs on entering) */
   .ready {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 14px 18px;
-    animation: suFade 260ms ease-out;
+    transition: opacity 260ms ease-out;
   }
 
   .ready.off {
     visibility: hidden;
-    animation: none;
+    opacity: 0;
+    transition: none;
   }
 
   .wait {
@@ -311,12 +313,19 @@
     align-items: flex-start;
   }
 
+  /* The sentence comes in with the box, not once more by itself */
   .fail-text :global(.plain) {
     padding: 0;
     font-size: 14.5px;
     line-height: 1.3;
+    animation: none;
   }
 
+  .fail-text :global(.plain-text) {
+    text-wrap: balance;
+  }
+
+  /* The text and "Try again" start under the sentence's text, on mobile at the box's edge */
   .fail-text p {
     margin: 1px 0 0;
     padding-left: 25px;
@@ -326,17 +335,13 @@
     text-wrap: pretty;
   }
 
-  .retry.wide {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .fail .retry {
-    margin-top: 12px;
+  .fail-text.wide p {
+    padding-left: 0;
   }
 
   .retry {
     position: relative;
+    margin: 10px 0 0 25px;
     min-height: 44px;
     display: inline-flex;
     align-items: center;
@@ -351,6 +356,12 @@
     transition:
       transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
       background-color 300ms;
+  }
+
+  .fail-text.wide .retry {
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
   }
 
   .retry :global(svg) {
@@ -376,7 +387,8 @@
     border-radius: inherit;
   }
 
-  .retry:active {
+  /* Pressed, it gives way under the mouse too: as strong as the hover rule */
+  :global([data-input]) .retry:active {
     transform: scale(0.98);
   }
 

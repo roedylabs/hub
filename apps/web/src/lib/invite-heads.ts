@@ -10,7 +10,6 @@
 import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
-import { MFA_TITLE_CQI } from '#lib/setup-heads.ts';
 
 export function invitationHeads(app: string, inviter: string | null): StepHead[] {
   return locales.flatMap((locale) => {
@@ -34,9 +33,8 @@ export function invitationHeads(app: string, inviter: string | null): StepHead[]
         short: plain(m.setup_pw_intro_short({}, o)),
       },
       {
-        title: m.setup_mfa_title({}, o),
-        // Never breaks inside a word: "Authentifizierung" fits one line of the column.
-        cqi: MFA_TITLE_CQI,
+        // The common size with soft hyphens, as in the setup: the overview stays where it is on every step.
+        title: m.setup_mfa_title_hyphenated({}, o),
         long: plain(m.invite_mfa_intro({}, o)),
         short: plain(m.setup_mfa_intro_short({}, o)),
       },

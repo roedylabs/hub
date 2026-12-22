@@ -9,7 +9,7 @@
  * checks (names, roles, labels, ARIA, landmarks inside the page) runs here on
  * every `pnpm test`.
  */
-import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
+import { fireEvent, render, screen, type RenderResult } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ErrorView, Header, network, ui, type ErrorCode } from '@roedy/ui';
@@ -27,7 +27,7 @@ import { setPhone } from '#lib/test/signed-in.ts';
 import { stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
 import ConfirmEmail from './routes/confirm-email/+page.svelte';
 import Invite from './routes/invite/[token]/+page.svelte';
-import { inviteInfo, inviteRoutes, throughInvite } from '#lib/test/invite.ts';
+import { inviteInfo, inviteRoutes, soon, throughInvite } from '#lib/test/invite.ts';
 import { homeApp } from '#lib/test/apps.ts';
 import Layout from './routes/+layout.svelte';
 import Home from './routes/hub/+page.svelte';
@@ -41,6 +41,10 @@ vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.
 /** `public/config` as the server sends it. */
 const CONFIG: PublicConfig = { setup_required: false };
 const INVITE = inviteInfo();
+const KEY = 'POST invites/tok/totp';
+const VERIFY = 'POST invites/tok/totp/verify';
+const ACCEPT = 'POST invites/tok/accept';
+const REQUEST = 'POST invites/tok/request';
 
 afterEach(() => {
   setPhone(false);
@@ -106,45 +110,172 @@ const login = (route: LoginRoute, url = 'http://localhost/login') => {
 };
 
 /**
- * The invitation at `step` (its steps, or a page beside them); `routes` replace answers (the key, the acceptance,
- * the request). `later`: the organization does not require the app for the role, so step 4 offers "Set up later",
- * taken on the way to steps 6 and `done`.
+ * The invitation at `step` (its steps, or a page beside them), laid out as `at` says; `routes` replace answers (the
+ * key, the code, the acceptance, the request) and `act` leads on from there. `later`: the organization does not
+ * require the app for the role, so step 4 offers "Set up later", taken on the way to steps 6 and `done`.
  */
 async function invite(
+  at: LayoutOptions,
   step: 'loading' | 1 | 2 | 3 | 4 | 5 | 6 | 'done' | 'expired' | 'invalid' | 'failed',
-  routes: Record<string, Answer[]> = {},
-  { later = false } = {},
+  {
+    routes = {},
+    later = false,
+    noMail = false,
+    act,
+  }: { routes?: Record<string, Reply[]>; later?: boolean; noMail?: boolean; act?: () => Promise<unknown> } = {},
 ) {
+  laidOut(at);
   const info = { ...INVITE, expired: step === 'expired', mfa_required: !later };
   mockApi({
     ...inviteRoutes('tok', info),
-    'GET invites/tok':
-      step === 'loading'
-        ? [() => new Promise(() => {})]
-        : step === 'invalid'
-          ? [{ status: 404, body: { error: 'not_found' } }]
-          : step === 'failed'
-            ? [{ status: 500, body: { error: 'internal' } }]
-            : [{ body: info }],
+    ...(step === 'loading' ? { 'GET invites/tok': [pending] } : {}),
+    ...(step === 'invalid' ? { 'GET invites/tok': [{ status: 404, body: { error: 'not_found' } }] } : {}),
+    ...(step === 'failed' ? { 'GET invites/tok': [SERVER_ERROR, pending] } : {}),
     ...routes,
   });
   page.params = { token: 'tok' };
-  ready();
+  ready(noMail ? { system_mail_configured: false } : {});
   const view = render(Invite) as RenderResult<never>;
-  await vi.waitFor(() => expect(view.container.querySelector('h1')).not.toBeNull());
-  if (typeof step === 'string' && step !== 'done') {
-    if (step !== 'loading') await vi.waitFor(() => expect(view.queryByText('Loading the invitation …')).toBeNull());
-    return view;
+  if (step !== 'loading') {
+    await soon(() => expect(view.queryByText(m.invite_loading())).toBeNull());
+    if (step === 'done' || (typeof step === 'number' && step > 1)) {
+      await throughInvite(step as 2 | 3 | 4 | 5 | 6 | 'done', { later });
+    }
   }
-  if (step === 1) {
-    await view.findByText('Alex Example');
-    return view;
-  }
-  await throughInvite(step, { later });
+  await act?.();
   return view;
 }
 
-type Answer = { status?: number; body?: unknown };
+/** Presses the button `label`. */
+const tap = async (label: () => string) => {
+  await fireEvent.click(await screen.findByRole('button', { name: label() }));
+};
+const enter = async (label: () => string, value: string) => {
+  await fireEvent.input(screen.getByLabelText(label()), { target: { value } });
+};
+/** Until the answer is there: a message, or "Checking …" and the like. */
+const answered = (selector = '[role="alert"]') => soon(() => expect(document.querySelector(selector)).not.toBeNull());
+/** Step 4 with a name and a code, which is sent; `shown` as soon as this is there. */
+const sendCode = async (shown?: string) => {
+  await enter(m.setup_app_label, 'iPhone');
+  await enter(m.invite_otp_label, '123456');
+  await answered(shown);
+};
+/** "Continue", until its answer (from step 3 on to a step 4 whose key does not come). */
+const onward = async (shown?: string) => {
+  await tap(m.setup_next);
+  await answered(shown);
+};
+const requesting = async (shown?: string) => {
+  await tap(m.invite_request);
+  await answered(shown);
+};
+const BUSY = '.primary[aria-busy="true"]';
+
+/** Every state of the invitation, on the desktop and on the phone in German. */
+const INVITATION: Case[] = (
+  [
+    ['loading', (at) => invite(at, 'loading')],
+    ['invitation', (at) => invite(at, 1)],
+    ['account', (at) => invite(at, 2)],
+    ['name invalid', (at) => invite(at, 2, { act: () => enter(m.setup_name_label, 'Jordan (2)') })],
+    ['name at the limit', (at) => invite(at, 2, { act: () => enter(m.setup_name_label, 'a'.repeat(100)) })],
+    ['password', (at) => invite(at, 3)],
+    [
+      'passwords do not match',
+      (at) => invite(at, 3, { act: () => enter(m.setup_pw2_label, 'Safe-enough2').then(() => onward()) }),
+    ],
+    [
+      'Caps Lock',
+      (at) =>
+        invite(at, 3, {
+          act: async () => {
+            // After the page's own focus.
+            await soon(() => expect(document.activeElement).not.toBe(document.body));
+            const field = screen.getByLabelText(m.setup_pw_label());
+            field.focus();
+            await fireEvent.keyDown(field, { key: 'A', modifierCapsLock: true });
+            await answered('.plain.caps');
+          },
+        }),
+    ],
+    ['authenticator app', (at) => invite(at, 4)],
+    ['authenticator app, optional', (at) => invite(at, 4, { later: true })],
+    ['checking the code', (at) => invite(at, 4, { routes: { [VERIFY]: [pending] }, act: () => sendCode(BUSY) })],
+    [
+      'code invalid',
+      (at) =>
+        invite(at, 4, {
+          routes: { [VERIFY]: [{ status: 422, body: { error: 'invalid_code', remaining: 4 } }] },
+          act: () => sendCode(),
+        }),
+    ],
+    ['code locked', (at) => invite(at, 4, { routes: { [VERIFY]: [LOCKED] }, act: () => sendCode() })],
+    ['code, server error', (at) => invite(at, 4, { routes: { [VERIFY]: [SERVER_ERROR] }, act: () => sendCode() })],
+    ['key loading', (at) => invite(at, 3, { routes: { [KEY]: [pending] }, act: () => onward('.wait') })],
+    ['key failed', (at) => invite(at, 3, { routes: { [KEY]: [SERVER_ERROR] }, act: () => onward() })],
+    ['key locked', (at) => invite(at, 3, { routes: { [KEY]: [LOCKED] }, act: () => onward() })],
+    ['app name missing', (at) => invite(at, 4, { act: () => tap(m.login_confirm).then(() => answered()) })],
+    ['app name invalid', (at) => invite(at, 4, { act: () => enter(m.setup_app_label, 'iPhone (work)') })],
+    ['app name at the limit', (at) => invite(at, 4, { act: () => enter(m.setup_app_label, 'a'.repeat(64)) })],
+    ['recovery codes', (at) => invite(at, 5)],
+    ['recovery codes, not confirmed', (at) => invite(at, 5, { act: () => onward() })],
+    ['review', (at) => invite(at, 6)],
+    ['review, set up later', (at) => invite(at, 6, { later: true })],
+    ['activating', (at) => invite(at, 'done', { routes: { [ACCEPT]: [pending] }, act: () => answered(BUSY) })],
+    ['activating, server error', (at) => invite(at, 'done', { routes: { [ACCEPT]: [SERVER_ERROR] }, act: answered })],
+    [
+      'activating, maintenance',
+      (at) =>
+        invite(at, 'done', {
+          routes: { [ACCEPT]: [{ status: 503, body: { error: 'maintenance' } }] },
+          act: () => answered(),
+        }),
+    ],
+    ['expired', (at) => invite(at, 'expired')],
+    [
+      'request sending',
+      (at) => invite(at, 'expired', { routes: { [REQUEST]: [pending] }, act: () => requesting(BUSY) }),
+    ],
+    ['request locked', (at) => invite(at, 'expired', { routes: { [REQUEST]: [LOCKED] }, act: () => requesting() })],
+    [
+      'request, server error',
+      (at) => invite(at, 'expired', { routes: { [REQUEST]: [SERVER_ERROR] }, act: () => requesting() }),
+    ],
+    [
+      'request sent',
+      (at) => invite(at, 'expired', { routes: { [REQUEST]: [{ status: 202 }] }, act: () => requesting('.tile.ok') }),
+    ],
+    [
+      'request sent without a system mail',
+      (at) =>
+        invite(at, 'expired', {
+          routes: { [REQUEST]: [{ status: 202 }] },
+          noMail: true,
+          act: () => requesting('.tile.ok'),
+        }),
+    ],
+    ['invalid', (at) => invite(at, 'invalid')],
+    ['not loaded', (at) => invite(at, 'failed')],
+    [
+      'not loaded, checking',
+      (at) => invite(at, 'failed', { act: () => tap(m.error_retry).then(() => answered(BUSY)) }),
+    ],
+    [
+      'no connection',
+      (at) =>
+        invite(at, 1, {
+          act: async () => {
+            window.dispatchEvent(new Event('offline'));
+            await screen.findByRole('alertdialog');
+          },
+        }),
+    ],
+  ] satisfies [string, (at: LayoutOptions) => ReturnType<typeof invite>][]
+).flatMap(([name, show]): Case[] => [
+  [`invitation: ${name}`, () => show({})],
+  [`invitation: ${name} (mobile, German)`, () => show({ phone: true, german: true })],
+]);
 
 type LayoutOptions = { phone?: boolean; german?: boolean };
 
@@ -1331,77 +1462,7 @@ const CASES: Case[] = [
     },
   ],
   ...RESET,
-  ['invitation: loading', () => invite('loading')],
-  ['invitation: invitation', () => invite(1)],
-  ['invitation: account', () => invite(2)],
-  [
-    'invitation: invalid name',
-    async () => {
-      const view = await invite(2);
-      await fireEvent.input(view.getByLabelText('Your name'), { target: { value: 'Jordan (2)' } });
-      return view;
-    },
-  ],
-  ['invitation: password', () => invite(3)],
-  ['invitation: authenticator app', () => invite(4)],
-  ['invitation: authenticator app, optional', () => invite(4, {}, { later: true })],
-  [
-    'invitation: key locked',
-    async () => {
-      const view = await invite(3, {
-        'POST invites/tok/totp': [{ status: 429, body: { error: 'rate_limited', retry_after: 360 } }],
-      });
-      await fireEvent.click(view.getByRole('button', { name: 'Continue' }));
-      await view.findByRole('alert');
-      return view;
-    },
-  ],
-  ['invitation: recovery codes', () => invite(5)],
-  ['invitation: review', () => invite(6)],
-  ['invitation: review, set up later', () => invite(6, {}, { later: true })],
-  [
-    'invitation: maintenance',
-    async () => {
-      const view = await invite('done', {
-        'POST invites/tok/accept': [{ status: 503, body: { error: 'maintenance' } }],
-      });
-      await view.findByRole('alert');
-      return view;
-    },
-  ],
-  ['invitation: expired', () => invite('expired')],
-  [
-    'invitation: request locked',
-    async () => {
-      const view = await invite('expired', {
-        'POST invites/tok/request': [{ status: 429, body: { error: 'rate_limited', retry_after: 360 } }],
-      });
-      await fireEvent.click(view.getByRole('button', { name: 'Request a new invitation' }));
-      await view.findByRole('alert');
-      return view;
-    },
-  ],
-  [
-    'invitation: request sent',
-    async () => {
-      const view = await invite('expired', { 'POST invites/tok/request': [{ status: 202 }] });
-      await fireEvent.click(view.getByRole('button', { name: 'Request a new invitation' }));
-      await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Request sent'));
-      return view;
-    },
-  ],
-  [
-    'invitation: request sent without a system mail',
-    async () => {
-      const view = await invite('expired', { 'POST invites/tok/request': [{ status: 202 }] });
-      session.config = { ...CONFIG, system_mail_configured: false };
-      await fireEvent.click(view.getByRole('button', { name: 'Request a new invitation' }));
-      await view.findByText(m.invite_requested_no_mail());
-      return view;
-    },
-  ],
-  ['invitation: invalid', () => invite('invalid')],
-  ['invitation: not loaded', () => invite('failed')],
+  ...INVITATION,
   ...CONFIRM_EMAIL,
   ...ERROR_CODES.flatMap((code): Case[] => [
     [`error ${code}`, () => errorPage(code)],

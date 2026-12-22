@@ -6,8 +6,8 @@
   and how long it is valid (smaller rows at the denser levels). Under it
   "Already have an account? Sign in". "Accept invitation" opens step 2 (no
   request); no Back on this step. While the invitation loads (`loading`) the
-  heading stands, the intro and the card are grey placeholders and "Accept
-  invitation" is greyed out.
+  heading stands (and, on desktop, the chip), the intro and the card are grey
+  placeholders that pulse and "Accept invitation" is greyed out.
 
   Design: the "Roedy Hub" design canvas, page "Invitation", step 1.
 -->
@@ -62,7 +62,6 @@
 
 {#snippet intro(short: boolean)}
   {#if loading}
-    <span class="sr-only">{m.invite_loading()}</span>
     <span class="ph-lines" aria-hidden="true">
       <span class="ph" style:width="92%"></span>{#if !short}<span class="ph" style:width="64%"></span>{/if}
     </span>
@@ -87,6 +86,8 @@
   {#snippet fields(look: Look, level: number)}
     {@const table = look.mobile ? mob : desk}
     {@const x = table[Math.min(level, table.length - 1)]!}
+    <!-- Here, not in the intro: the densest level has none. -->
+    {#if loading}<p class="sr-only">{m.invite_loading()}</p>{/if}
     <div
       class="inv"
       class:loading
@@ -111,7 +112,7 @@
           {/if}
           {#if look.mobile && !loading}{@render chip('in')}{/if}
         </div>
-        {#if !look.mobile && !loading}{@render chip('top')}{/if}
+        {#if !look.mobile}{@render chip('top')}{/if}
       </div>
       {#if loading}
         <div class="rows" aria-hidden="true">
@@ -299,7 +300,8 @@
     overflow-wrap: anywhere;
   }
 
-  /* While loading: grey bars in the texts' places, an empty avatar */
+  /* While loading: grey bars in the texts' places, an empty avatar and empty
+     tiles, pulsing together as on the confirm email page */
   .ph-lines {
     display: flex;
     flex-direction: column;
@@ -314,14 +316,34 @@
     background: var(--bd);
   }
 
-  .row .ph + .ph,
   .who-text .ph + .ph {
     margin-top: 6px;
+  }
+
+  /* With the row's gap 6 px apart */
+  .row .ph + .ph {
+    margin-top: 5px;
   }
 
   .loading .avatar {
     background: var(--bd);
     box-shadow: none;
+  }
+
+  .ph,
+  .loading .avatar,
+  .loading .tile {
+    animation: siPulse 1.4s ease-in-out infinite;
+  }
+
+  @keyframes siPulse {
+    0%,
+    100% {
+      opacity: 0.55;
+    }
+    50% {
+      opacity: 1;
+    }
   }
 
   .have {
