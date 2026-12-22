@@ -251,10 +251,12 @@ describe('prefs', () => {
     expect(prefs.values.font_size).toBe('large');
     await prefs.load();
     expect(prefs.values.font_size).toBe('medium');
-    // Signed out while they load: neither that change nor one on the sign-in page reaches the next account.
+    // Signed out while they load, without waiting for them: neither that change nor one on the sign-in page reaches the
+    // next account.
     prefs.reset();
     const old = prefs.load();
     const dropped = prefs.save({ font_size: 'large' });
+    await prefs.settled();
     prefs.reset();
     prefs.set({ mode: 'dark' });
     answer({ body: stored() });
@@ -264,6 +266,68 @@ describe('prefs', () => {
     await prefs.settled();
     expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
     expect(prefs.values).toMatchObject({ font_size: 'medium', mode: null });
+  });
+
+  it('keeps a format chosen while the settings of a new account load beside the browser’s region', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored({}, 0) });
+          }),
+      ],
+      'PUT settings': [({ body }) => ({ body: stored((body as { settings: Record<string, unknown> }).settings) })],
+    });
+    const loading = prefs.load();
+    const saved = prefs.save({ time_format: '24h' });
+    answer();
+    await loading;
+    expect(await saved).toBe(true);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      {
+        version: 0,
+        settings: { region: 'US', date_format: null, time_format: '24h', week_start: null, number_format: null },
+      },
+    ]);
+    expect(prefs.formats).toMatchObject({ date_format: 'us', time_format: '24h' });
+  });
+
+  it('sends a change made while two loads run once either brings the settings', async () => {
+    const answers: ((a: { status?: number; body: unknown }) => void)[] = [];
+    const later = () => new Promise<{ status?: number; body: unknown }>((resolve) => answers.push(resolve));
+    const { calls } = mockApi({
+      'GET settings': [later, later, later, later],
+      'PUT settings': [
+        { body: stored({ font_size: 'large' }, 2) },
+        { body: stored({ font_size: 'large', density: 'compact' }, 3) },
+      ],
+    });
+    const failed = { status: 500, body: { error: 'internal' } };
+    // The later one fails first.
+    const first = prefs.load();
+    const large = prefs.save({ font_size: 'large' });
+    const second = prefs.load();
+    answers[1]!(failed);
+    await expect(second).rejects.toThrow();
+    answers[0]!({ body: stored() });
+    await first;
+    expect(await large).toBe(true);
+    // The earlier one fails first: the page hears of it only once the other one is through too.
+    prefs.reset();
+    const third = prefs.load();
+    const compact = prefs.save({ density: 'compact' });
+    const fourth = prefs.load();
+    answers[2]!(failed);
+    await expect(third).rejects.toThrow();
+    answers[3]!({ body: stored({ font_size: 'large' }, 2) });
+    await fourth;
+    expect(await compact).toBe(true);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { version: 1, settings: { font_size: 'large' } },
+      { version: 2, settings: { density: 'compact' } },
+    ]);
   });
 
   it('saves Saturday as the first day of the week and shares it with the apps', async () => {

@@ -270,7 +270,7 @@ export class Prefs {
   #confirmed: Settings = fresh();
   /** Changed, but not sent yet. */
   #pending: Partial<Settings> = {};
-  /** The running `load()`: what is changed meanwhile waits in `#pending` for the account's settings. */
+  /** Until every running `load()` is through: what is changed meanwhile waits in `#pending` for the account's settings. */
   #loading: Promise<void> | null = null;
   /** Currently in flight. */
   #inflight: Partial<Settings> | null = null;
@@ -285,15 +285,16 @@ export class Prefs {
    * longer than its deadline for settings it can do without). A change made meanwhile counts and goes out afterwards.
    */
   load(signal?: AbortSignal): Promise<void> {
-    const loading: Promise<void> = this.#load(signal).finally(() => {
-      // Signed out, or loading again: that one takes over what waits.
+    const load = this.#load(signal);
+    const loading: Promise<void> = Promise.allSettled([this.#loading, load]).then(() => {
+      // Signed out, or another one started meanwhile: that one takes over what waits.
       if (this.#loading !== loading) return;
       this.#loading = null;
-      // Without the account's settings such a change stays in this browser; a later load does not send it.
+      // None brought the account's settings: such a change stays in this browser; a later load does not send it.
       if (!this.remote) this.#pending = {};
     });
     this.#loading = loading;
-    return loading;
+    return load;
   }
 
   async #load(signal?: AbortSignal): Promise<void> {
@@ -324,8 +325,9 @@ export class Prefs {
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
-    // Also with nothing of its own: what was changed while this loaded goes out now.
-    this.set(patch);
+    // Also with nothing of its own: what was changed while this loaded goes out now. It stays on top: the browser's
+    // region resets the formats, but not one chosen meanwhile.
+    this.set({ ...patch, ...this.#pending });
   }
 
   /** Back to the defaults without server (e.g. after sign-out). */
@@ -369,12 +371,15 @@ export class Prefs {
     const generation = this.#generation;
     const reverts = this.#reverts;
     this.set(change);
-    await this.#loading?.catch(() => {});
+    while (!this.remote && this.#loading) await this.#loading;
     await this.settled();
     return this.remote && generation === this.#generation && reverts === this.#reverts;
   }
 
-  /** Waits until all changes are sent (for tests and before sign-out). */
+  /**
+   * Waits until all changes are sent (for tests and before sign-out). Not for one that waits for the account's settings:
+   * a load that hangs does not hold the sign-out.
+   */
   async settled(): Promise<void> {
     let idle: Promise<void>;
     do {
