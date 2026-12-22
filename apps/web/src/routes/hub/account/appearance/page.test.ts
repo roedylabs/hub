@@ -2,14 +2,14 @@
 // every choice saved through `PUT settings`, "Saved" once the server saved font size, animations or density.
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { prefs } from '#lib/state/prefs.svelte.ts';
+import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
-const STORED = { version: 3, settings: { lang: 'en', mode: null } };
+const STORED: { version: number; settings: Partial<Settings> } = { version: 3, settings: { lang: 'en', mode: null } };
 const saved = (version: number, settings: Record<string, unknown>) => ({
   body: { version, settings: { ...STORED.settings, ...settings } },
 });
