@@ -59,7 +59,7 @@ function held() {
 }
 
 beforeEach(() => {
-  // Dates in words use the host's time zone: pinned, so "26 October" holds everywhere.
+  // Dates use the account's time zone, without one the host's: pinned, so "Oct 26, 2026" holds everywhere.
   vi.stubEnv('TZ', 'UTC');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
@@ -234,15 +234,19 @@ describe('List', () => {
     // `expired` of the API only applies on loading: `expires_at` is what counts.
     const old = invite('i3', 'eve.ross@example.com', { name: 'Eve Ross', expires_at: before(5), expired: false });
     const { p, v } = await loaded({}, [...USERS, old]);
-    expect(row(v(), 'Eve Ross')).toMatchObject({ state: 'expired', st: 'Expired', last: 'on 26 October' });
+    expect(row(v(), 'Eve Ross')).toMatchObject({ state: 'expired', st: 'Expired', last: 'on Oct 26, 2026' });
     expect(person(p, 'i3').invitation).toMatchObject({
       expired: true,
-      valid: 'Expired on 26 October',
+      valid: 'Expired on Oct 26, 2026',
       banner: {
         text: 'This invitation has expired and the link no longer works. Resend it, or extend it and share the link yourself.',
       },
     });
-    expect(person(p, 'i1').invitation).toMatchObject({ expired: false, valid: 'Valid until 2 November', banner: null });
+    expect(person(p, 'i1').invitation).toMatchObject({
+      expired: false,
+      valid: 'Valid until Nov 2, 2026',
+      banner: null,
+    });
   });
 
   it('shows that the invitee asked for a new invitation (`requested_at`)', async () => {
@@ -278,6 +282,19 @@ describe('List', () => {
       text: 'This invitation has expired and the link no longer works. Extend it and share the link yourself.',
       buttons: [{ label: 'Extend' }],
     });
+  });
+
+  it('counts thousands in the number format of the settings', async () => {
+    const crowd = Array.from({ length: 1234 }, (_, i) => ({
+      ...USERS[1]!,
+      id: `c${i}`,
+      name: `Person ${i}`,
+      email: `person${i}@example.com`,
+    }));
+    const { p, v } = await loaded({}, crowd);
+    expect(v().filter.all).toMatchObject({ count: 1234, countLabel: '1,234 people' });
+    p.toggleAll();
+    expect(v().selection?.rolesTitle).toBe('Role for 1,234 people');
   });
 
   it('searches, filters, sorts and resets locally', async () => {
@@ -1625,7 +1642,7 @@ describe('A person’s actions', () => {
     );
     p.sendFail = 'i3';
     await p.extend(listed(p, 'i3') as ListedUser);
-    expect(ui.toast?.text).toBe('Invitation extended until 2 November');
+    expect(ui.toast?.text).toBe('Invitation extended until Nov 2, 2026');
     expect(p.sendFail).toBeNull();
     expect(row(v(), 'eve.ross@example.com').state).toBe('invited');
     expect(person(p, 'i3').invitation).toMatchObject({ expired: false, banner: null });

@@ -68,6 +68,7 @@ import {
   avatarColors,
   failText,
   fieldsOf,
+  formatNumber,
   type IconName,
   isApiError,
   type KeyInput,
@@ -88,6 +89,7 @@ import {
   type AdminApp,
 } from '#lib/apps.ts';
 import { copyPending, copyText } from '#lib/clipboard.svelte.ts';
+import { cardDate } from '#lib/datetime-input.ts';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
 import { intlLocale } from '#lib/locale.ts';
@@ -255,7 +257,7 @@ export const statusLabel = (s: UserStatus) =>
 
 /** Shown name: name, otherwise the address. */
 export const displayName = (u: Pick<ListedUser, 'name' | 'email'>) => u.name || u.email;
-const people = (n: number) => (n === 1 ? m.users_people_one() : m.users_people_many({ n }));
+const people = (n: number) => (n === 1 ? m.users_people_one() : m.users_people_many({ n: formatNumber(n) }));
 /** Who changed for a toast: the name of a single changed row, otherwise the number. */
 function whoOf(list: readonly ListedUser[], changed: readonly string[]): string {
   const one = changed.length === 1 ? list.find((u) => u.id === changed[0]) : undefined;
@@ -1294,7 +1296,7 @@ export class UsersPage {
       // A failed "Resend" before no longer applies: the invitation is valid again.
       if (this.sendFail === u.id) this.sendFail = null;
       const until = now?.expires_at ?? null;
-      ui.toasts.show(m.users_extended({ date: until ? dayMonth(Date.parse(until)) : '' }));
+      ui.toasts.show(m.users_extended({ date: until ? cardDate(until) : '' }));
       void this.load();
     } catch (error) {
       this.#failed(error);
@@ -1870,11 +1872,6 @@ function selectionWho(p: UsersPage): string {
   );
 }
 
-/** Day and month in words ("2 November") in the browser's time zone. */
-export function dayMonth(t: number): string {
-  return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'long' }).format(t);
-}
-
 /** Expiry of an invitation in ms; expired as soon as it has passed (`expired` of the API only applies on loading). */
 export function expiryOf(u: ListedUser): number | null {
   return u.status === 'invited' && u.expires_at ? Date.parse(u.expires_at) : null;
@@ -1898,7 +1895,7 @@ function rowValues(p: UsersPage, u: ListedUser, now: number): UserRow {
   let extra = '';
   if (u.status === 'locked') last = m.users_last_locked({ ago: when });
   else if (expired) {
-    last = requested ? m.users_requested() : m.users_expired_on({ date: exp === null ? '' : dayMonth(exp) });
+    last = requested ? m.users_requested() : m.users_expired_on({ date: exp === null ? '' : cardDate(exp) });
     if (requested) [lastTone, extra] = ['deep', m.users_requested()];
   } else if (invited) {
     last = unsent ? m.users_unsent() : m.users_invited_long({ ago: when });

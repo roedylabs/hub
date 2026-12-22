@@ -122,6 +122,14 @@ const STATES: State[] = [
     ready: has('#st-l-udev'),
   },
   {
+    // Only the hub's entries in app access: Admin greyed, "No access".
+    name: 'user without paired apps',
+    id: 'u3',
+    user: SOPHIE,
+    routes: () => ({ 'GET users/u3': [details(SOPHIE, null)], 'GET admin/apps': [{ body: { apps: [] } }] }),
+    ready: has('#st-l-acc-hub-admin'),
+  },
+  {
     name: 'password link kept',
     id: 'u1',
     user: ALICE,

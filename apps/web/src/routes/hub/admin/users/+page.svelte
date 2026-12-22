@@ -48,6 +48,7 @@
     type SettingsCardSlot,
     type SettingsSelectionAction,
   } from '@roedy/ui';
+  import { tiltOf } from '#lib/apps.ts';
   import { m } from '#lib/paraglide/messages.js';
   import {
     rowsValues,
@@ -67,9 +68,6 @@
   const sel = $derived(v.selection);
   const isMobile = $derived(ui.isMobile);
   const failed = $derived(p.status === 'failed');
-
-  /** The tilt of the apps' tiles, as on the home page. */
-  const TILT = [-6, 5, -3, 6];
 
   const action = $derived<SettingsAction | null>(
     failed ? null : { id: 'ad-invite', label: m.users_invite(), icon: 'ti-user-plus', onclick: () => p.openInvite() },
@@ -453,53 +451,49 @@
 {/snippet}
 
 {#snippet failedCard()}
-  <SettingsEmpty
-    icon="ti-cloud-off"
-    tone="var(--danger)"
-    title={m.users_load_failed()}
-    text={p.failure}
-    alert
-    {isMobile}
-  >
-    {#snippet actions()}
-      <SettingsButton
-        label={p.retrying ? m.users_retrying() : m.error_retry()}
-        icon="ti-refresh"
-        busy={p.retrying}
-        {isMobile}
-        onclick={() => void p.retryList()}
-      />
-    {/snippet}
-  </SettingsEmpty>
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.users_load_failed()}
+      titleId="st-err-title"
+      text={p.failure}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={p.retrying ? m.users_retrying() : m.error_retry()}
+          icon="ti-refresh"
+          busy={p.retrying}
+          {isMobile}
+          onclick={() => void p.retryList()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
-<!-- The apps' menus of a dialog, on its sunken box; the raised pill on the phone too. -->
+<!--
+  The apps' menus of a dialog, on its sunken box: per app its tile, name and description, the menu beside them (under
+  them on the phone); the light pill on the phone too, there without its shadow.
+-->
 {#snippet accessBox(menus: AccessMenu[], mobile: boolean)}
-  <div class="abox">
+  <div class="abox" class:mob={mobile}>
     {#each menus as a, i (a.slug)}
-      <SettingsRow
-        id="fm-{a.slug}"
-        first={i === 0}
-        label={a.name}
-        desc={a.desc || undefined}
-        weight={800}
-        tile={{
-          icon: 'ti-apps',
-          img: a.icon ?? undefined,
-          size: 38,
-          radius: 13,
-          bg: 'var(--surface)',
-          fg: 'var(--mfg)',
-          shadow: 'var(--sh-edge)',
-          rotate: TILT[i % TILT.length],
-        }}
-        stack="wide"
-        isMobile={mobile}
-      >
-        {#snippet extra()}
-          {#if a.err}<span class="aerr" role="alert">{a.err}</span>{/if}
-        {/snippet}
-        {#snippet controls()}
+      <div class="arow">
+        <div class="aapp">
+          <span class="atile" aria-hidden="true" style:transform="rotate({tiltOf(i)}deg)">
+            {#if a.icon}<img src={a.icon} alt="" />{:else}<Icon name="ti-apps" />{/if}
+          </span>
+          <span class="atext">
+            <span id="st-l-fm-{a.slug}" class="aname">{a.name}</span>
+            {#if a.desc}<span class="adesc">{a.desc}</span>{/if}
+            {#if a.err}<span class="aerr" role="alert">{a.err}</span>{/if}
+          </span>
+        </div>
+        <div class="apick">
           <SettingsSelect
             id="st-pk-fm-{a.slug}"
             labelledby="st-l-fm-{a.slug}"
@@ -511,8 +505,8 @@
             isMobile={false}
             onchange={a.pick}
           />
-        {/snippet}
-      </SettingsRow>
+        </div>
+      </div>
     {/each}
   </div>
 {/snippet}
@@ -585,18 +579,20 @@
           </div>
         {/if}
       </div>
-      <SettingsField
-        id="ad-nm"
-        label={m.users_invite_name()}
-        optional
-        value={f.name}
-        oninput={f.onName}
-        placeholder={f.namePlaceholder}
-        disabled={f.nameOff}
-        onenter={f.send}
-        isMobile={mobile}
-      />
-      <div class="fgroup">
+      <div class="fname">
+        <SettingsField
+          id="ad-nm"
+          label={m.users_invite_name()}
+          optional
+          value={f.name}
+          oninput={f.onName}
+          placeholder={f.namePlaceholder}
+          disabled={f.nameOff}
+          onenter={f.send}
+          isMobile={mobile}
+        />
+      </div>
+      <div class="fgroup boxed">
         <span id="ad-r-l" class="flabel">{m.users_invite_role()}</span>
         <div class="roles" class:mob={mobile} role="radiogroup" aria-labelledby="ad-r-l" use:radiogroup>
           {#each f.roles as r (r.role)}
@@ -605,7 +601,7 @@
               label={r.label}
               desc={r.desc}
               weight={800}
-              tile={{ icon: r.icon, size: 38, radius: 13 }}
+              tile={{ icon: r.icon, size: 38, radius: 13, shadow: 'var(--sh-edge)' }}
               radio={{ id: `ad-r-${r.role}`, checked: r.on, card: true, onpick: r.pick }}
               isMobile={mobile}
             />
@@ -613,10 +609,10 @@
         </div>
       </div>
       {#if f.access.length}
-        <div class="fgroup" role="group" aria-labelledby="ad-acc-l">
+        <div class="fgroup boxed" role="group" aria-labelledby="ad-acc-l">
           <div class="ahead">
             <span id="ad-acc-l" class="flabel">{m.users_invite_access()}</span>
-            <span class="fhint">{m.users_invite_access_hint()}</span>
+            <span class="fhint">{m.users_invite_access_hint()} {m.users_access_hub()}</span>
           </div>
           {@render accessBox(f.access, mobile)}
         </div>
@@ -643,7 +639,7 @@
       oncancel={r.close}
       isMobile={mobile}
     >
-      <div class="fgroup">
+      <div class="fgroup boxed">
         <span id="ad-res-l" class="flabel">{m.users_res_label()}</span>
         <ul class="res" aria-labelledby="ad-res-l">
           {#each r.rows as x (x.id)}
@@ -657,15 +653,16 @@
                   <span class="rst" class:off={r.off}>{r.off ? m.users_res_not_mailed() : m.users_unsent()}</span>
                 </span>
               </div>
-              <SettingsButton
-                label={x.copied ? m.users_copied() : m.users_copy_link()}
-                icon={x.copied ? 'ti-check' : 'ti-link'}
-                tone={mobile ? 'tok' : 'quiet'}
-                height={40}
-                fontSize={13.5}
-                isMobile={mobile}
-                onclick={x.copy}
-              />
+              <div class="rbtns">
+                <SettingsButton
+                  label={x.copied ? m.users_copied() : m.users_copy_link()}
+                  icon={x.copied ? 'ti-check' : 'ti-link'}
+                  tone={mobile ? 'tok' : 'quiet'}
+                  small
+                  isMobile={mobile}
+                  onclick={x.copy}
+                />
+              </div>
             </li>
           {/each}
         </ul>
@@ -680,7 +677,7 @@
     <SettingsFormDialog
       icon="ti-grid-dots"
       title={b.title}
-      text={m.users_access_bulk_hint()}
+      text="{m.users_access_bulk_hint()} {m.users_access_hub()}"
       ok={m.users_access_apply()}
       okIcon="ti-check"
       disabled={!b.canApply}
@@ -1367,10 +1364,20 @@
 
   /* ---- The dialogs ---- */
 
+  /* The name as typed, as strong as the addresses beside it. */
+  .fname :global(input) {
+    font-weight: 600;
+  }
+
   .fgroup {
     display: flex;
     flex-direction: column;
     gap: 7px;
+  }
+
+  /* A group whose choices lie in a box: a little more room under its label. */
+  .fgroup.boxed {
+    gap: 8px;
   }
 
   .flabel {
@@ -1544,6 +1551,94 @@
     background: var(--surface2);
   }
 
+  .abox.mob :global([aria-haspopup='listbox']:not([aria-expanded='true'])) {
+    box-shadow: none;
+  }
+
+  /* An app: its menu beside it, on the phone under it; the row whose list is open lies above the others. */
+  .arow {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 10px 10px 10px 12px;
+  }
+
+  .arow + .arow {
+    box-shadow: inset 0 1px 0 var(--bd);
+  }
+
+  .arow:has(:global([aria-expanded='true'])) {
+    z-index: 30;
+  }
+
+  .mob .arow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .aapp {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .atile {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    color: var(--mfg);
+    box-shadow: var(--sh-edge);
+    font-size: 19px;
+  }
+
+  .atile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .atext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .aname {
+    font-size: 15px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .adesc {
+    font-size: 13px;
+    color: var(--mfg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .apick {
+    flex-shrink: 0;
+    min-width: 200px;
+    display: flex;
+  }
+
+  .mob .apick {
+    min-width: 0;
+  }
+
   .aerr {
     color: var(--errfg);
     font-size: 13px;
@@ -1574,6 +1669,14 @@
   .res li.mob {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  /* Its buttons keep their width on the phone too, under the address. */
+  .rbtns {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .rmain {

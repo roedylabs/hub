@@ -4,7 +4,8 @@
   person's colour, grey while suspended; "Account" or "Invitation", name,
   address, chips for role, status, multi-factor, the last activity or the
   validity, "You"), the role (radio rows; the own one locked, with "Edit your
-  account"), app access (a menu per paired app, applied at once), and on the
+  account"), app access (the hub's entries by the role, then a menu per paired
+  app, applied at once), and on the
   right for an account "Sign-in & security" (devices, multi-factor with
   "Reset", the recovery codes as slots, "Password link"; a link the browser
   refused to copy opens under its row) and "Account" (suspend or reactivate,
@@ -33,6 +34,8 @@
     ui,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { tiltOf } from '#lib/apps.ts';
+  import LoadingRow from '#lib/components/LoadingRow.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { personValues, type PersonButton, type PersonPage } from '#lib/person.ts';
   import { UsersPage } from '#lib/users.svelte.ts';
@@ -78,9 +81,6 @@
           : m.nav_users(),
   );
 
-  /** The tilt of the apps' tiles, as on the home page. */
-  const TILT = [-6, 5, -3, 6];
-
   const slots = $derived.by((): SettingsCardSlot[] => {
     if (v.state === 'failed') return [{ key: 'err', col: 'full', card: failed }];
     if (v.state === 'gone') return [{ key: 'gone', col: 'full', card: gone }];
@@ -88,7 +88,7 @@
     return [
       { key: 'hero', col: 'full', card: hero },
       { key: 'role', col: 'L', card: role },
-      ...(u.access.length ? [{ key: 'access', col: 'L' as const, card: access }] : []),
+      { key: 'access', col: 'L', card: access },
       ...(u.security ? [{ key: 'sec', col: 'R' as const, card: security }] : []),
       ...(u.invitation ? [{ key: 'inv', col: 'R' as const, card: invitation }] : []),
       ...(u.account ? [{ key: 'acct', col: 'R' as const, card: account }] : []),
@@ -111,33 +111,39 @@
 {/snippet}
 
 {#snippet failed()}
-  <SettingsEmpty
-    icon="ti-cloud-off"
-    tone="var(--danger)"
-    title={m.users_load_failed()}
-    text={v.state === 'failed' ? v.text : ''}
-    alert
-    {isMobile}
-  >
-    {#snippet actions()}
-      <SettingsButton
-        label={m.error_retry()}
-        icon="ti-refresh"
-        {isMobile}
-        onclick={() => {
-          if (v.state === 'failed') v.retry();
-        }}
-      />
-    {/snippet}
-  </SettingsEmpty>
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.users_load_failed()}
+      titleId="st-err-title"
+      text={v.state === 'failed' ? v.text : ''}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={m.error_retry()}
+          icon="ti-refresh"
+          {isMobile}
+          onclick={() => {
+            if (v.state === 'failed') v.retry();
+          }}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
 {#snippet gone()}
-  <SettingsEmpty icon="ti-map-question" title={m.users_gone_title()} text={m.users_gone_text()} {isMobile}>
-    {#snippet actions()}
-      <SettingsButton label={m.users_gone_back()} icon="ti-arrow-left" href={LIST} {isMobile} />
-    {/snippet}
-  </SettingsEmpty>
+  <SettingsCard id="gone" labelledby="st-h1" {isMobile}>
+    <SettingsEmpty icon="ti-map-question" title={m.users_gone_title()} text={m.users_gone_text()} {isMobile}>
+      {#snippet actions()}
+        <SettingsButton label={m.users_gone_back()} icon="ti-arrow-left" href={LIST} {isMobile} />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
 {#snippet hero()}
@@ -191,14 +197,28 @@
     <SettingsCard
       id="uacc"
       title={m.users_access()}
-      desc={m.users_access_desc()}
+      desc="{m.users_access_desc()} {m.users_access_hub()}"
       tile={{ icon: 'ti-grid-dots', bg: 'var(--surface)', fg: 'var(--fg)' }}
       {isMobile}
     >
+      <!-- The hub's entries: the role decides, no menu. -->
+      {#each u.hub as h, i (h.app)}
+        <div class:no={!h.open}>
+          <SettingsRow
+            id="acc-hub-{h.app}"
+            first={i === 0}
+            label={h.name}
+            desc={h.desc}
+            tile={{ app: h.app }}
+            val={h.value}
+            valStyle={h.open ? 'plain' : 'muted'}
+            {isMobile}
+          />
+        </div>
+      {/each}
       {#each u.access as a, i (a.slug)}
         <SettingsRow
           id="acc-{a.slug}"
-          first={i === 0}
           label={a.name}
           desc={a.desc}
           tile={{
@@ -207,7 +227,7 @@
             bg: 'var(--surface)',
             fg: 'var(--mfg)',
             shadow: 'var(--sh-edge)',
-            rotate: TILT[i % TILT.length],
+            rotate: tiltOf(i),
           }}
           stack="wide"
           {isMobile}
@@ -309,9 +329,7 @@
       {isMobile}
     >
       {#if s.loading}
-        <div class="loading">
-          <SettingsRow id="uload" first label={m.users_details_loading()} tile={{ icon: 'ti-devices' }} {isMobile} />
-        </div>
+        <LoadingRow id="uload" icon="ti-devices" label={m.users_details_loading()} {isMobile} />
       {:else if !s.failed}
         <SettingsRow
           id="udev"
@@ -497,9 +515,9 @@
 />
 
 <style>
-  /* "Loading devices…" in the quiet of the canvas. */
-  .loading {
-    opacity: 0.6;
+  /* An entry the role doesn't open: its logo greyed, its text legible. */
+  .no :global(.tile) {
+    opacity: 0.5;
   }
 
   .note {
