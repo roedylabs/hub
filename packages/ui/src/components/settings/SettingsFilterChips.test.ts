@@ -1,5 +1,6 @@
 // Filter chips with counts: several at once, "All" clears, every one picked is "All" again; or one at a time.
 import { fireEvent, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import type { SettingsFilterChip } from '../../settings-frame.ts';
@@ -170,31 +171,60 @@ describe('SettingsFilterChips one at a time', () => {
     expect(view.onchange).toHaveBeenLastCalledWith([]);
   });
 
-  it('stays on one line on the phone, scrolling sideways to the chip picked', async () => {
-    const view = single([], true);
+  /** Lays the line out 300 px wide and the chip named at `left` (100 px wide); scrolling it is recorded. */
+  function layout(view: ReturnType<typeof single>, name: string, left: number) {
     const group = view.getByRole('radiogroup');
-    expect(group).toHaveClass('scrolls');
-    const into = vi.fn();
-    const chip = view.getByRole('radio', { name: 'Profile, 0 entries' });
-    chip.scrollIntoView = into;
-    await fireEvent.click(chip);
+    const scrollBy = vi.fn();
+    group.scrollBy = scrollBy;
+    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 300, width: 300 } as DOMRect);
+    vi.spyOn(view.getByRole('radio', { name }), 'getBoundingClientRect').mockReturnValue({
+      left,
+      right: left + 100,
+      width: 100,
+    } as DOMRect);
+    return scrollBy;
+  }
+
+  it('stays on one line on the phone, scrolling only that line to the chip picked', async () => {
+    const view = single([], true);
+    expect(view.getByRole('radiogroup')).toHaveClass('scrolls');
+    const scrollBy = layout(view, 'Profile, 0 entries', 320);
+    await fireEvent.click(view.getByRole('radio', { name: 'Profile, 0 entries' }));
     expect(view.onchange).toHaveBeenLastCalledWith(['prof']);
-    expect(into).toHaveBeenCalledWith({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
-    // On the desktop they wrap, and nothing scrolls.
-    await view.rerender({ isMobile: false });
-    expect(group).not.toHaveClass('scrolls');
-    await fireEvent.click(view.getByRole('radio', { name: 'Security, 1 entry' }));
-    expect(into).toHaveBeenCalledOnce();
+    // The page takes the choice: the chip comes into view, 3 px from the line's end.
+    await view.rerender({ value: ['prof'] });
+    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ left: 123, behavior: 'smooth' }));
+  });
+
+  it('scrolls back to the chip the page picks, and not where it is in view', async () => {
+    const view = single(['prof'], true);
+    const scrollBy = layout(view, 'All, 4 entries', -80);
+    // The page resets the filter: "All" lies left of the line.
+    await view.rerender({ value: [] });
+    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ left: -83, behavior: 'smooth' }));
+    const again = layout(view, 'Security, 1 entry', 120);
+    await view.rerender({ value: ['sec'] });
+    await tick();
+    await tick();
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it('wraps on the desktop, where nothing scrolls', async () => {
+    const view = single([], false);
+    expect(view.getByRole('radiogroup')).not.toHaveClass('scrolls');
+    const scrollBy = layout(view, 'Profile, 0 entries', 320);
+    await view.rerender({ value: ['prof'] });
+    await tick();
+    await tick();
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it('scrolls without motion where motion is off', async () => {
     connectSettings({ animations: () => false });
     const view = single([], true);
-    const into = vi.fn();
-    const chip = view.getByRole('radio', { name: 'Security, 1 entry' });
-    chip.scrollIntoView = into;
-    await fireEvent.click(chip);
-    expect(into).toHaveBeenCalledWith({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+    const scrollBy = layout(view, 'Security, 1 entry', 400);
+    await view.rerender({ value: ['sec'] });
+    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ left: 203, behavior: 'auto' }));
   });
 
   it('shows its icons on the desktop only', async () => {

@@ -12,9 +12,10 @@
   keyboard of `radiogroup`, "All" one of its choices (none picked), without
   icons on the phone; where no element names the group, `label` does. On the
   phone its chips stay on one line and scroll sideways; the one picked moves
-  into view.
+  into view, also when the page picks it.
 -->
 <script lang="ts" generics="T extends string">
+  import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../Icon.svelte';
   import { radiogroup } from '../../actions/radiogroup.ts';
@@ -43,16 +44,32 @@
 
   /** The line that scrolls sideways (one at a time, on the phone): the chip picked moves into view. */
   const scrolls = $derived(single && isMobile);
+  let strip = $state<HTMLElement>();
 
-  function reveal(event: MouseEvent) {
-    if (!scrolls || !(event.currentTarget instanceof HTMLElement)) return;
-    // Optional: a document without layout (jsdom) has none.
-    event.currentTarget.scrollIntoView?.({
-      inline: 'nearest',
-      block: 'nearest',
-      behavior: ui.motion ? 'smooth' : 'auto',
-    });
+  /** The room the line leaves at its ends (its padding), so that a chip's edge stays in view. */
+  const END = 3;
+
+  /**
+   * Scrolls the line, and only the line, so that the chip picked lies in it: the page stays where it is, also
+   * when the page picks a chip out of view (a filter reset) or the line first appears.
+   */
+  function reveal() {
+    const chip = strip?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!strip || !chip) return;
+    const box = strip.getBoundingClientRect();
+    // Not laid out (hidden, or a document without layout such as jsdom): nothing to scroll.
+    if (!box.width) return;
+    const at = chip.getBoundingClientRect();
+    const by =
+      at.left < box.left + END ? at.left - box.left - END : at.right > box.right - END ? at.right - box.right + END : 0;
+    if (by) strip.scrollBy({ left: by, behavior: ui.motion ? 'smooth' : 'auto' });
   }
+
+  $effect(() => {
+    if (!scrolls) return;
+    void value;
+    void tick().then(reveal);
+  });
 
   function pick(chip: T) {
     if (single) {
@@ -78,10 +95,7 @@
     role={single ? 'radio' : 'checkbox'}
     aria-checked={on}
     aria-label={[chip.label, chip.countLabel].filter(Boolean).join(', ')}
-    onclick={(event) => {
-      choose();
-      reveal(event);
-    }}
+    onclick={choose}
   >
     {#if !single || !isMobile}<Icon name={chip.icon} />{/if}
     <span>{chip.label}</span>{#if chip.count !== null}<span class="n" aria-hidden="true">
@@ -95,6 +109,7 @@
   class:mob={isMobile}
   class:single
   class:scrolls
+  bind:this={strip}
   role={single ? 'radiogroup' : 'group'}
   aria-labelledby={labelledby}
   aria-label={labelledby ? undefined : label}

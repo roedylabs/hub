@@ -1618,6 +1618,7 @@
   .aname {
     font-size: 15px;
     font-weight: 800;
+    overflow-wrap: anywhere;
   }
 
   .adesc {
