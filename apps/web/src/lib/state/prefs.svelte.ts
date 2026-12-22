@@ -270,6 +270,8 @@ export class Prefs {
   #confirmed: Settings = fresh();
   /** Changed, but not sent yet. */
   #pending: Partial<Settings> = {};
+  /** The running `load()`: what is changed meanwhile waits in `#pending` for the account's settings. */
+  #loading: Promise<void> | null = null;
   /** Currently in flight. */
   #inflight: Partial<Settings> | null = null;
   #idle: Promise<void> = Promise.resolve();
@@ -280,9 +282,21 @@ export class Prefs {
 
   /**
    * Loads the settings of the signed-in account. `signal` ends the request early (the setup's sign-in does not wait
-   * longer than its deadline for settings it can do without).
+   * longer than its deadline for settings it can do without). A change made meanwhile counts and goes out afterwards.
    */
-  async load(signal?: AbortSignal): Promise<void> {
+  load(signal?: AbortSignal): Promise<void> {
+    const loading: Promise<void> = this.#load(signal).finally(() => {
+      // Signed out, or loading again: that one takes over what waits.
+      if (this.#loading !== loading) return;
+      this.#loading = null;
+      // Without the account's settings such a change stays in this browser; a later load does not send it.
+      if (!this.remote) this.#pending = {};
+    });
+    this.#loading = loading;
+    return loading;
+  }
+
+  async #load(signal?: AbortSignal): Promise<void> {
     const generation = this.#generation;
     let stored: StoredSettings;
     try {
@@ -294,7 +308,8 @@ export class Prefs {
     // The language and theme as of now: one chosen while the settings loaded counts, not the one before.
     const guestLang = this.values.lang;
     const guestMode = this.values.mode;
-    // Changes queued behind a running save stay: `#accept` lays them over the loaded state and they still go out.
+    // Changes queued behind a running save or made while this loaded stay: `#accept` lays them over the loaded state
+    // and they still go out.
     this.#accept(stored);
     this.remote = true;
     const patch: Partial<Settings> = {};
@@ -309,7 +324,8 @@ export class Prefs {
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
-    if (Object.keys(patch).length > 0) this.set(patch);
+    // Also with nothing of its own: what was changed while this loaded goes out now.
+    this.set(patch);
   }
 
   /** Back to the defaults without server (e.g. after sign-out). */
@@ -324,6 +340,7 @@ export class Prefs {
     this.error = null;
     this.#confirmed = fresh();
     this.#pending = {};
+    this.#loading = null;
     // The pages without sign-in keep only what they use (colour scheme, language, font size, animations).
     trimSharedPrefs();
   }
@@ -336,21 +353,23 @@ export class Prefs {
         : change;
     Object.assign(this.values, patch);
     this.share();
-    if (!this.remote) return;
+    if (!this.remote && !this.#loading) return;
     this.#pending = { ...this.#pending, ...patch };
-    // A running request then takes along what was added in the meantime.
-    if (!this.#inflight) this.#idle = this.#flush();
+    // A running request then takes along what was added in the meantime, a running `load()` sends it at its end.
+    if (this.remote && !this.#inflight) this.#idle = this.#flush();
   }
 
   /**
-   * `set()` for a page that says "Saved": once every change sent so far is answered, whether the server stored them
-   * all. `false` when a value went back meanwhile, this change's or another one's; when the account's settings did
-   * not load, so that the change stays in this browser; and after a sign-out in between.
+   * `set()` for a page that says "Saved": once every change made so far is sent (one made while the settings load,
+   * after them) and answered, whether the server stored them all. `false` when a value went back meanwhile, this
+   * change's or another one's; when the account's settings did not load, so that the change stays in this browser; and
+   * after a sign-out in between.
    */
   async save(change: Partial<Settings>): Promise<boolean> {
     const generation = this.#generation;
     const reverts = this.#reverts;
     this.set(change);
+    await this.#loading?.catch(() => {});
     await this.settled();
     return this.remote && generation === this.#generation && reverts === this.#reverts;
   }

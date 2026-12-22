@@ -293,6 +293,31 @@ describe('Appearance page', () => {
     expect(ui.toast).toBeNull();
   });
 
+  it('keeps a choice made while the account’s settings still load, and says "Saved" once it is stored', async () => {
+    let answer = (): void => {};
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: {
+        'GET settings': [
+          () =>
+            new Promise<ReturnType<typeof saved>>((resolve) => {
+              answer = () => resolve(saved(3, { font_size: 'small', density: 'compact' }));
+            }),
+        ],
+        'PUT settings': [saved(4, { font_size: 'large', density: 'compact' })],
+      },
+    });
+    const loading = prefs.load();
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    expect(ui.toast).toBeNull();
+    answer();
+    await loading;
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    expect(checked('Font size')).toHaveTextContent('Large');
+    expect(checked('Density')).toHaveTextContent('Compact');
+    expect(puts(view)).toEqual([{ version: 3, settings: { font_size: 'large' } }]);
+  });
+
   it('does not say "Saved" after a sign-out while it was being saved', async () => {
     let answer = (): void => {};
     await loaded({

@@ -214,6 +214,58 @@ describe('prefs', () => {
     expect(await saved).toBe(false);
   });
 
+  it('keeps a change made while the settings load, sends it after them and tells the page then', async () => {
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored({ font_size: 'small', density: 'compact' }, 3) });
+          }),
+      ],
+      'PUT settings': [{ body: stored({ font_size: 'large', density: 'compact' }, 4) }],
+    });
+    const loading = prefs.load();
+    const saved = prefs.save({ font_size: 'large' });
+    expect(prefs.values.font_size).toBe('large');
+    answer();
+    await loading;
+    expect(prefs.values).toMatchObject({ font_size: 'large', density: 'compact' });
+    expect(await saved).toBe(true);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { version: 3, settings: { font_size: 'large' } },
+    ]);
+    expect(prefs.values).toMatchObject({ font_size: 'large', density: 'compact' });
+  });
+
+  it('sends a change made while the settings load to no account when they do not load or it signs out', async () => {
+    let answer: (a: { status?: number; body: unknown }) => void = () => {};
+    const later = () => new Promise<{ status?: number; body: unknown }>((resolve) => (answer = resolve));
+    const { calls } = mockApi({ 'GET settings': [later, { body: stored() }, later, { body: stored() }] });
+    const failing = prefs.load();
+    const unsaved = prefs.save({ font_size: 'large' });
+    answer({ status: 500, body: { error: 'internal' } });
+    await expect(failing).rejects.toThrow();
+    expect(await unsaved).toBe(false);
+    // It stays in this browser until the account's settings are there.
+    expect(prefs.values.font_size).toBe('large');
+    await prefs.load();
+    expect(prefs.values.font_size).toBe('medium');
+    // Signed out while they load: neither that change nor one on the sign-in page reaches the next account.
+    prefs.reset();
+    const old = prefs.load();
+    const dropped = prefs.save({ font_size: 'large' });
+    prefs.reset();
+    prefs.set({ mode: 'dark' });
+    answer({ body: stored() });
+    await old;
+    expect(await dropped).toBe(false);
+    await prefs.load();
+    await prefs.settled();
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
+    expect(prefs.values).toMatchObject({ font_size: 'medium', mode: null });
+  });
+
   it('saves Saturday as the first day of the week and shares it with the apps', async () => {
     const { calls } = mockApi({
       'GET settings': [{ body: stored({ region: 'US', time_zone_auto: false }) }],
