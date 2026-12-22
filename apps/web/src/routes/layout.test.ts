@@ -1050,6 +1050,19 @@ describe('shell of settings and administration (desktop)', () => {
     expect(within(message).getByRole('button', { name: 'Jetzt versuchen' })).toBeInTheDocument();
   });
 
+  it('says a setting was not saved in words short enough for the phone’s one line', async () => {
+    const { view } = await shellAt('/hub/account/appearance', 'user', true, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light' } } }],
+      'PUT settings': [{ status: 500, body: { error: 'internal' } }],
+    });
+    await vi.waitFor(() => expect(prefs.remote).toBe(true));
+    prefs.set({ font_size: 'large' });
+    await prefs.settled();
+    const toast = await within(view.baseElement).findByRole('alert');
+    expect(toast).toHaveTextContent('Änderung nicht gespeichert');
+    expect(prefs.values.font_size).toBe('medium');
+  });
+
   it('puts "No connection" in front of an open confirmation, which waits under it with its focus', async () => {
     const { view } = await shellAt('/hub/admin/users', 'admin', false, {
       'GET public/config': [{ body: CONFIG }, { body: CONFIG }],

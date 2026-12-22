@@ -2,12 +2,14 @@
  * axe-core over Account › Appearance in every state – the defaults (the
  * system's scheme), each scheme chosen, text and layout changed –, on the
  * desktop and the phone, in the light and the dark theme, in English and
- * German. Colour contrast and the toast "Saved" (the layout's) are left to the
- * browser audit (`scripts/a11y/scenarios/appearance.mjs`).
+ * German; and the contrast of its pale text. All other colour contrast and the
+ * toast "Saved" (the layout's) are left to the browser audit
+ * (`scripts/a11y/scenarios/appearance.mjs`).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MODES } from '@roedy/tokens';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
-import { violations } from '@roedy/ui/testing';
+import { contrast, hex, violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -49,4 +51,15 @@ describe('Appearance page accessibility', () => {
       }
     }
   }
+});
+
+// The descriptions of the cards and rows and the segments not chosen: `--mfg` on the card of the desktop, the phone's
+// box, the page itself and a segment's sunken ground. axe leaves the rows in the desktop's cards undecided.
+describe('The appearance page’s pale text', () => {
+  it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
+    const text = hex(MODES[mode]['--mfg']);
+    for (const ground of ['--surface2', '--surface', '--cnv', '--sunken'] as const) {
+      expect(contrast(text, hex(MODES[mode][ground])), ground).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });

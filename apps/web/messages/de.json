@@ -197,7 +197,7 @@
   "error_name_invalid": "Der Name enthält unzulässige Zeichen.",
   "error_name_long": "Der Name ist zu lang.",
   "error_offline": "Keine Verbindung. Bitte versuchen Sie es erneut.",
-  "error_pref": "Änderung nicht gespeichert. Bitte versuchen Sie es erneut.",
+  "error_pref": "Änderung nicht gespeichert",
   "error_retry": "Erneut versuchen",
   "home_apps": "Apps",
   "home_empty_access_text": "Sie haben noch keinen Zugriff auf eine App. Geben Sie sich in der Administration Zugriff.",
