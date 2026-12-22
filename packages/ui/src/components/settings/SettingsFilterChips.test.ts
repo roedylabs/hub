@@ -196,14 +196,19 @@ describe('SettingsFilterChips one at a time', () => {
         () => new DOMRect(3 + i * 106 - group.scrollLeft, 0, 100, 32),
       );
     });
-    /** A frame of the line's scroll, or a finger that moves it. */
+    /** A frame of the line's scroll. */
     const move = async (left: number) => {
       group.scrollLeft = left;
       await fireEvent.scroll(group);
     };
-    /** The line comes to rest where it was heading, or where a finger leaves it. */
-    const rest = async (left = heading ?? group.scrollLeft) => {
-      await move(left);
+    /** A finger moves the line, which ends its own scroll. */
+    const drag = (left: number) => {
+      heading = undefined;
+      return move(left);
+    };
+    /** The line comes to rest where it was heading, or where a finger left it. */
+    const rest = async () => {
+      if (heading !== undefined) await move(heading);
       heading = undefined;
       vi.advanceTimersByTime(150);
     };
@@ -218,7 +223,13 @@ describe('SettingsFilterChips one at a time', () => {
       ...view,
       group,
       move,
+      drag,
       rest,
+      /** Whether the chip lies in the line, nothing of it cut off. */
+      shown: (name: string) => {
+        const chip = view.getByRole('radio', { name }).getBoundingClientRect();
+        return chip.left >= 0 && chip.right <= 300;
+      },
       /** The page takes the choice, or makes one of its own. */
       pick: async (next: Cat[]) => {
         await view.rerender({ value: next });
@@ -274,13 +285,36 @@ describe('SettingsFilterChips one at a time', () => {
     expect(view.group.scrollLeft).toBe(18);
   });
 
+  it('remembers where it is heading while a busy page keeps the scroll from beginning', async () => {
+    const view = await line();
+    await view.pick(['prof']);
+    await view.move(60);
+    await view.pick([]);
+    // Half a second without a frame; "Security" is in view where the line still is.
+    vi.advanceTimersByTime(500);
+    await view.pick(['sec']);
+    expect(view.calls().at(-1)).toEqual({ left: 18, behavior: 'smooth' });
+  });
+
+  it('shows a chip picked right after a finger stopped the line', async () => {
+    const view = await line();
+    await view.pick(['prof']);
+    await view.drag(0);
+    // The line isn't known to rest yet, and "Security" is cut off where the finger left it.
+    expect(view.shown('Security, 1 entry')).toBe(false);
+    await view.pick(['sec']);
+    await view.rest();
+    expect(view.shown('Security, 1 entry')).toBe(true);
+  });
+
   it('leaves a line moved by hand alone until another chip is picked', async () => {
     const view = await line();
     await view.pick(['prof']);
     // A finger takes the line on its way and leaves it at the start, "Profile" out of view. Then a search: the same
     // choice in a new list.
     await view.move(40);
-    await view.rest(0);
+    await view.drag(0);
+    await view.rest();
     await view.pick(['prof']);
     expect(view.calls()).toEqual([{ left: 124, behavior: 'smooth' }]);
     // The next pick is judged by where the finger left the line.

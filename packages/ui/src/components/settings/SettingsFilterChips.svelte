@@ -54,19 +54,19 @@
   const END = 3;
 
   /**
-   * Where a scroll of the line is heading, until it rests: a chip picked meanwhile is judged by that place, not by one
-   * on the way.
+   * Where a scroll of the line is heading, until the line rests: a chip picked meanwhile is judged by that place, not
+   * by one on the way.
    */
   let goal: number | undefined;
   let rest: ReturnType<typeof setTimeout> | undefined;
 
   /**
-   * Forgets the goal once the line rests, there or where a finger left it: no `scroll` event for 150 ms (they come with
-   * every frame). `scrollend` would say so, but older browsers on phones don't know it.
+   * The line moves, by a scroll of its own or a finger. It rests once no `scroll` event has come for 150 ms (they come
+   * with every frame). `scrollend` would say so, but older browsers on phones don't know it.
    */
-  function untilRest() {
+  function moved() {
     clearTimeout(rest);
-    if (goal !== undefined) rest = setTimeout(() => (goal = undefined), 150);
+    rest = setTimeout(() => (goal = undefined), 150);
   }
 
   onDestroy(() => clearTimeout(rest));
@@ -87,9 +87,11 @@
     const most = strip.scrollLeft + at.left - box.left - END;
     const from = goal ?? strip.scrollLeft;
     const to = Math.min(Math.max(from, least), most);
-    if (to === from) return;
+    // Nothing to do where the line rests with the chip in view. Before it rests it is always sent on: a finger may have
+    // stopped it on its way.
+    if (goal === undefined && to === from) return;
+    clearTimeout(rest);
     goal = to;
-    untilRest();
     strip.scrollTo({ left: to, behavior: ui.motion ? 'smooth' : 'auto' });
   }
 
@@ -138,7 +140,7 @@
   class:single
   class:scrolls
   bind:this={strip}
-  onscroll={untilRest}
+  onscroll={moved}
   role={single ? 'radiogroup' : 'group'}
   aria-labelledby={labelledby}
   aria-label={labelledby ? undefined : label}
