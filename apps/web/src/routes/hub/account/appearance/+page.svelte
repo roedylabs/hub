@@ -6,9 +6,10 @@
   at once through `prefs.set()` (one request after the other, conflicts
   handled there; a failure toasts from the layout and puts the confirmed
   value back); font size, animations and density say "Saved" once the server
-  saved them, the colour scheme shows itself. Desktop: scheme and text on the left, layout on the
-  right (from COLS2 on; one column below it); phone: one stack, the segments
-  across their row, the scheme cards with the dot and the name but no symbol. Values in `#lib/appearance.ts`. There is no accent to
+  saved them, the colour scheme shows itself. Desktop: scheme and text on the
+  left, layout on the right (from COLS2 on; one column below it); phone: one
+  stack, the segments across their row, the scheme cards with the dot and the
+  name but no symbol. Values in `#lib/appearance.ts`. There is no accent to
   choose: every area has its fixed colour.
 -->
 <script lang="ts">
