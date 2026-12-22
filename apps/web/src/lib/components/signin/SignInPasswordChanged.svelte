@@ -3,9 +3,9 @@
   on the sign-in's frame. The sage check tile floats; the text, and the chip
   "You’ve been signed out on all devices." (the reset ends every session;
   nobody is signed in by it, the page already forgot a session of this
-  browser, `LoginHooks.passwordReset`). "Go to sign-in" opens the sign-in
-  with the field empty. On mobile the content sits in the middle of the
-  panel; the focus goes to the heading on entering.
+  browser, `LoginHooks.passwordReset`). "Go to sign-in", a link, opens the
+  sign-in with the field empty. On mobile the content sits in the middle of
+  the panel; the focus goes to the heading on entering.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInPasswordChanged.svelte`).
 -->
@@ -13,11 +13,16 @@
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { Icon } from '@roedy/ui';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import type { LoginFlow } from '#lib/login.svelte.ts';
+  import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
-  let { flow, targets, hidden = false }: { flow: LoginFlow; targets: SignInTargets; hidden?: boolean } = $props();
+  let {
+    flow,
+    values,
+    targets,
+    hidden = false,
+  }: { flow: LoginFlow; values: LoginPageValues; targets: SignInTargets; hidden?: boolean } = $props();
 </script>
 
 <SignInShell
@@ -28,7 +33,12 @@
   {hidden}
   form={false}
   center
-  primary={{ label: m.login_to_login(), icon: 'ti-login-2', onclick: () => flow.pwDoneLogin() }}
+  primary={{
+    label: m.login_to_login(),
+    icon: 'ti-login-2',
+    href: values.hrefs.login,
+    onclick: () => flow.pwDoneLogin(),
+  }}
   reg={targets.reg}
 >
   {#snippet fields()}

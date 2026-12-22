@@ -380,9 +380,12 @@
 </div>
 
 <style>
+  /* As high as the window inside its insets; in the layout's column, with the notice bar above it, only what the bar
+     leaves of the window */
   .stage {
     position: relative;
     height: calc(100dvh - var(--sat) - var(--sab));
+    flex: 1 1 0;
     min-width: 320px;
     min-height: 480px;
     display: flex;

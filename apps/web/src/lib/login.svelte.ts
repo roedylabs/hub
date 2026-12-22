@@ -52,10 +52,12 @@ const sameAddress = (a: string, b: string) => foldAscii(a) === foldAscii(b);
 const FG_VIEWS: readonly View[] = ['forgot', 'sent'];
 const LINK_VIEWS: readonly View[] = ['newpw', 'pwdone', 'linkbad'];
 
-/** Values of the page that are not part of the flow (back button of "Reset password"). */
+/** Values of the page that are not part of the flow (back button of "Reset password", the result screens' links). */
 export interface LoginPageValues {
   fgAuthed: boolean;
   fgBackLabel: string;
+  /** Where the links lead in a new tab; a plain click changes the screen (`navigate`, `home`) and keeps the address. */
+  hrefs: { login: string; forgot: string; home: string };
 }
 
 /** User from the sign-in response (`api::auth::user_json`). */
@@ -248,6 +250,8 @@ export class LoginFlow {
   npSrv = $state(false);
   /** `sessions_ended` of the response. */
   ended = $state(0);
+  /** Checking the link got no answer: `online` checks it again. */
+  private checkLost = false;
 
   /** Locks and countdown (the clock only runs while one applies). */
   /** Locks and countdown (the clock only runs while one applies). */
@@ -1336,23 +1340,34 @@ export class LoginFlow {
 
   /**
    * The page behind the link checks it at once (`GET auth/password/reset/:token`, it stays valid): an expired, used
-   * or unknown one opens "Link expired or invalid"; a valid one names the account for password managers. Any other
-   * answer leaves the page as it is (saving checks the link again).
+   * or unknown one opens "Link expired or invalid"; a valid one names the account for password managers. Without an
+   * answer "No connection" shows, and `online` checks again. Any other answer leaves the page as it is (saving checks
+   * the link again).
    */
   private async checkLink(token: string): Promise<void> {
     const req = this.req;
     const here = () => req === this.req && this.view === 'newpw' && this.token === token;
+    this.checkLost = false;
     try {
       const res = await api<{ email: string }>('GET', `auth/password/reset/${encodeURIComponent(token)}`);
       if (here()) this.npEmail = res.email;
     } catch (error) {
-      if (here() && isApiError(error, 422, 'invalid_token')) {
+      if (!here()) return;
+      if (isApiError(error, 422, 'invalid_token')) {
         this.req++;
         this.npLoading = false;
         this.view = 'linkbad';
         this.clearNp();
+      } else if (error instanceof NetworkError) {
+        this.checkLost = true;
+        this.hooks.offline?.();
       }
     }
+  }
+
+  /** The server answers again ("No connection" has closed): a check of the link that got no answer runs again. */
+  online(): void {
+    if (this.checkLost && this.view === 'newpw') void this.checkLink(this.token);
   }
 
   /** Both passwords and what was said about them (they live in memory only). */

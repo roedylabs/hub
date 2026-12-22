@@ -7,10 +7,11 @@
   is only a picture); "Didn't get an email?" with "Resend", which counts
   down 30 s (`m:ss`) after each send. Under it one sentence: "Email sent
   again.", after a 429 the lock with its time (the countdown runs to
-  `retry_after`), or "Something went wrong". The primary button leads back to
-  the sign-in (signed in: "Back to ‹app name›", to the home page); "Use a
-  different email" (and "Back" in the mobile top bar) returns to "Reset
-  password" with the address. The focus goes to the heading on entering.
+  `retry_after`), or "Something went wrong". The primary button, a link,
+  leads back to the sign-in with the address (signed in: "Back to ‹app
+  name›", to the home page); "Use a different email" (and "Back" in the
+  mobile top bar) returns to "Reset password" with the address. The focus
+  goes to the heading on entering.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInSent.svelte`).
 -->
@@ -50,8 +51,8 @@
   deskBack={false}
   form={false}
   primary={values.fgAuthed
-    ? { label: values.fgBackLabel, icon: 'ti-home', onclick: () => flow.fgBack(true) }
-    : { label: m.login_back(), icon: 'ti-login-2', onclick: () => flow.fgBack(false) }}
+    ? { label: values.fgBackLabel, icon: 'ti-home', href: values.hrefs.home, onclick: () => flow.fgBack(true) }
+    : { label: m.login_back(), icon: 'ti-login-2', href: values.hrefs.login, onclick: () => flow.fgBack(false) }}
   actionsTop="18px"
   reg={targets.reg}
 >

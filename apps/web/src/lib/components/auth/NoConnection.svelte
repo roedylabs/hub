@@ -283,8 +283,7 @@
     color: var(--deep);
   }
 
-  .pic.busy .gap-icon,
-  .spinning {
+  .pic.busy .gap-icon {
     animation: suSpin 900ms linear infinite;
   }
 
@@ -449,6 +448,11 @@
   .bi {
     display: grid;
     font-size: 19px;
+  }
+
+  /* As fast as in every other button; the scene's chip takes its time */
+  .bi.spinning {
+    animation: suSpin 800ms linear infinite;
   }
 
   @keyframes suFade {

@@ -3,10 +3,10 @@
   used, replaced or unknown (checked on opening, or `422 invalid_token` when
   saving, without a difference), still on `/login/reset/‹token›`, on the
   sign-in's frame; typed passwords are discarded. Not the user's mistake: a
-  calm rose tile with the broken link and a way back. "Request a new link"
-  opens "Reset password" with an empty field; "Back to sign-in" keeps the
-  address. On mobile the content sits in the middle of the panel; the focus
-  goes to the heading on entering.
+  calm rose tile with the broken link and a way back. "Request a new link",
+  a link, opens "Reset password" with an empty field; "Back to sign-in"
+  keeps the address. On mobile the content sits in the middle of the panel;
+  the focus goes to the heading on entering.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInLinkInvalid.svelte`).
 -->
@@ -14,11 +14,16 @@
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { Icon } from '@roedy/ui';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import type { LoginFlow } from '#lib/login.svelte.ts';
+  import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
-  let { flow, targets, hidden = false }: { flow: LoginFlow; targets: SignInTargets; hidden?: boolean } = $props();
+  let {
+    flow,
+    values,
+    targets,
+    hidden = false,
+  }: { flow: LoginFlow; values: LoginPageValues; targets: SignInTargets; hidden?: boolean } = $props();
 </script>
 
 <SignInShell
@@ -29,7 +34,12 @@
   {hidden}
   form={false}
   center
-  primary={{ label: m.login_new_link(), icon: 'ti-refresh', onclick: () => flow.reqNewLink() }}
+  primary={{
+    label: m.login_new_link(),
+    icon: 'ti-refresh',
+    href: values.hrefs.forgot,
+    onclick: () => flow.reqNewLink(),
+  }}
   reg={targets.reg}
 >
   {#snippet after()}

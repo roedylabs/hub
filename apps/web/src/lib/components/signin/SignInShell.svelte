@@ -21,8 +21,8 @@
   ("Check your inbox", "Password changed", "Link expired or invalid") have
   no form (`form={false}`): their content, the primary button (a plain
   button with `primary.onclick`, busy or greyed out like the form's, or a
-  link to another page with `primary.href`; none once a result screen has
-  nothing left to do) and quiet links under it (`after`); the heading gets
+  link with `primary.href`; none once a result screen has nothing left to
+  do) and quiet links under it (`after`); the heading gets
   the focus on entering and, on mobile, the content sits in the middle of
   the panel (`center`). The hero tile may be sage (`ok`) or float. The
   invitation's "Invitation expired", "Request sent", "Invitation invalid"
@@ -33,7 +33,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { ACCENTS } from '@roedy/tokens';
   import AuthFrame from '#lib/components/auth/AuthFrame.svelte';
-  import { Icon, type IconName, ui } from '@roedy/ui';
+  import { Icon, type IconName, plainClick, ui } from '@roedy/ui';
   import { DESK_LEVELS, MOB_LEVELS, isMobileWidth, stepLook, type Look } from '#lib/auth-layout.ts';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -58,7 +58,7 @@
     /**
      * The primary button: its icon (default an arrow), `onclick` on a screen without a form; greyed out (`off`) it is
      * not clickable; busy it shows `busyLabel` with a spinner. A result screen may have none, or a link (`href`, from
-     * `resolve()`) that looks the same.
+     * `resolve()`) that looks the same; with `onclick` too, that runs on a plain click in place of the navigation.
      */
     primary?:
       | {
@@ -195,8 +195,11 @@
       {@render primaryInner(primary)}
     </button>
   {:else if primary?.href}
-    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes a resolve() result -->
-    <a class="primary" class:mobile href={primary.href}>{@render primaryInner(primary)}</a>
+    <!-- eslint-disable svelte/no-navigation-without-resolve -- the page passes a resolve() result -->
+    <a class="primary" class:mobile href={primary.href} onclick={plainClick(primary.onclick)}>
+      {@render primaryInner(primary)}
+    </a>
+    <!-- eslint-enable svelte/no-navigation-without-resolve -->
   {:else if primary}
     <button
       type="button"
