@@ -270,48 +270,46 @@ export class Prefs {
   #confirmed: Settings = fresh();
   /** Changed, but not sent yet. */
   #pending: Partial<Settings> = {};
-  /** Until a running `load()` brings the account's settings or the last one fails: what is changed waits in `#pending`. */
-  #loading: Promise<void> | null = null;
   /** Currently in flight. */
   #inflight: Partial<Settings> | null = null;
   #idle: Promise<void> = Promise.resolve();
   /** Counts `reset()`; responses from an earlier generation (e.g. before sign-out) expire. */
   #generation = 0;
+  /** Counts `load()` and `reset()`: only the newest load counts, the answer of an earlier one may be older. */
+  #loads = 0;
+  /** The newest one runs: what is changed meanwhile waits in `#pending` for the account's settings. */
+  #loading = false;
+  /** The `save()`s that wait for it. */
+  #waiting: (() => void)[] = [];
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
   #reverts = 0;
 
   /**
    * Loads the settings of the signed-in account. `signal` ends the request early (the setup's sign-in does not wait
    * longer than its deadline for settings it can do without). A change made meanwhile counts and goes out afterwards.
+   * Called again while one runs, the newest counts, also when it fails.
    */
-  load(signal?: AbortSignal): Promise<void> {
-    const load = this.#load(signal);
-    const loading: Promise<void> = Promise.any(this.#loading ? [this.#loading, load] : [load]).finally(() => {
-      // Signed out, or another one started meanwhile: that one takes over what waits.
-      if (this.#loading !== loading) return;
-      this.#loading = null;
-      // None brought the account's settings: such a change stays in this browser; a later load does not send it.
-      if (!this.remote) this.#pending = {};
-    });
-    // The caller hears of a failure from its own load.
-    loading.catch(() => {});
-    this.#loading = loading;
-    return load;
+  async load(signal?: AbortSignal): Promise<void> {
+    const run = ++this.#loads;
+    this.#loading = true;
+    try {
+      await this.#load(run, signal);
+    } finally {
+      if (run === this.#loads) {
+        this.loaded = true;
+        // Without the account's settings such a change stays in this browser; a later load does not send it.
+        if (!this.remote) this.#pending = {};
+        this.#endLoading();
+      }
+    }
   }
 
-  async #load(signal?: AbortSignal): Promise<void> {
-    const generation = this.#generation;
+  async #load(run: number, signal?: AbortSignal): Promise<void> {
     const confirmed = this.#confirmed;
-    let stored: StoredSettings;
-    try {
-      stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
-    } finally {
-      if (generation === this.#generation) this.loaded = true;
-    }
-    if (generation !== this.#generation) return;
-    // Another load or a save was faster, and this answer is from before it. An older version alone does not say so: the
-    // server goes back to one with a restored backup.
-    if (this.#confirmed !== confirmed && stored.version < this.version) return;
+    const stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
+    // Replaced by a newer load or a sign-out, or a save was confirmed since this was sent and brought the whole state:
+    // this answer may be from before. Its version does not tell: a restored backup takes the server back to an older one.
+    if (run !== this.#loads || this.#confirmed !== confirmed) return;
     // The language and theme as of now: one chosen while the settings loaded counts, not the one before.
     const guestLang = this.values.lang;
     const guestMode = this.values.mode;
@@ -320,7 +318,8 @@ export class Prefs {
     this.#accept(stored);
     this.remote = true;
     const patch: Partial<Settings> = {};
-    if (stored.version === 0) {
+    // Not while a change is being saved: the region would reset a format in it.
+    if (stored.version === 0 && !this.#inflight) {
       // Never saved (new account, such as an accepted invitation): it keeps the language and the theme it signed in
       // with and gets the browser's region.
       if (guestLang !== this.values.lang) patch.lang = guestLang;
@@ -336,9 +335,16 @@ export class Prefs {
     this.set({ ...patch, ...this.#pending });
   }
 
+  /** The newest load is over, or a sign-out ended it. */
+  #endLoading(): void {
+    this.#loading = false;
+    for (const go of this.#waiting.splice(0)) go();
+  }
+
   /** Back to the defaults without server (e.g. after sign-out). */
   reset(): void {
     this.#generation++;
+    this.#loads++;
     this.#inflight = null;
     this.#idle = Promise.resolve();
     this.values = fresh();
@@ -348,7 +354,7 @@ export class Prefs {
     this.error = null;
     this.#confirmed = fresh();
     this.#pending = {};
-    this.#loading = null;
+    this.#endLoading();
     // The pages without sign-in keep only what they use (colour scheme, language, font size, animations).
     trimSharedPrefs();
   }
@@ -377,21 +383,22 @@ export class Prefs {
     const generation = this.#generation;
     const reverts = this.#reverts;
     this.set(change);
-    while (!this.remote && this.#loading) await this.#loading.catch(() => {});
+    if (!this.remote && this.#loading) await new Promise<void>((go) => this.#waiting.push(go));
     await this.settled();
     return this.remote && generation === this.#generation && reverts === this.#reverts;
   }
 
   /**
    * Waits until all changes are sent (for tests and before sign-out). Not for one that waits for the account's settings:
-   * a load that hangs does not hold the sign-out.
+   * a load that hangs does not hold the sign-out. Nor, after a sign-out, for what the next account changes.
    */
   async settled(): Promise<void> {
+    const generation = this.#generation;
     let idle: Promise<void>;
     do {
       idle = this.#idle;
       await idle;
-    } while (idle !== this.#idle);
+    } while (idle !== this.#idle && generation === this.#generation);
   }
 
   /** The shared preferences for the apps and the pages without sign-in (`roedy.hub.prefs`). */

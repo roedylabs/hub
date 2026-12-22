@@ -193,15 +193,14 @@ describe('prefs', () => {
   });
 
   it('tells a page that nothing is saved without the account’s settings and after a sign-out', async () => {
-    let answer = (): void => {};
+    const answers: (() => void)[] = [];
+    const later = () =>
+      new Promise<{ body: unknown }>((resolve) =>
+        answers.push(() => resolve({ body: stored({ font_size: 'large' }, 2) })),
+      );
     const { calls } = mockApi({
-      'GET settings': [{ status: 500, body: { error: 'internal' } }, { body: stored() }],
-      'PUT settings': [
-        () =>
-          new Promise<{ body: unknown }>((resolve) => {
-            answer = () => resolve({ body: stored({ font_size: 'large' }, 2) });
-          }),
-      ],
+      'GET settings': [{ status: 500, body: { error: 'internal' } }, { body: stored() }, { body: stored() }],
+      'PUT settings': [later, later],
     });
     await expect(prefs.load()).rejects.toThrow();
     expect(await prefs.save({ font_size: 'large' })).toBe(false);
@@ -210,8 +209,13 @@ describe('prefs', () => {
     await prefs.load();
     const saved = prefs.save({ font_size: 'large' });
     prefs.reset();
-    answer();
+    await prefs.load();
+    const next = prefs.save({ font_size: 'large' });
+    // It does not wait for what the next account saves.
+    answers[0]!();
     expect(await saved).toBe(false);
+    answers[1]!();
+    expect(await next).toBe(true);
   });
 
   it('keeps a change made while the settings load, sends it after them and tells the page then', async () => {
@@ -258,10 +262,11 @@ describe('prefs', () => {
     const dropped = prefs.save({ font_size: 'large' });
     await prefs.settled();
     prefs.reset();
+    // The page hears of it at once, not only when the load answers.
+    expect(await dropped).toBe(false);
     prefs.set({ mode: 'dark' });
     answer({ body: stored() });
     await old;
-    expect(await dropped).toBe(false);
     await prefs.load();
     await prefs.settled();
     expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
@@ -294,60 +299,111 @@ describe('prefs', () => {
     expect(prefs.formats).toMatchObject({ date_format: 'us', time_format: '24h' });
   });
 
-  it('sends a change made while two loads run once either brings the settings', async () => {
-    const answers: ((a: { status?: number; body: unknown }) => void)[] = [];
-    const later = () => new Promise<{ status?: number; body: unknown }>((resolve) => answers.push(resolve));
+  it('keeps a format that is being saved for a new account when the settings load again meanwhile', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+    let answer = (): void => {};
     const { calls } = mockApi({
-      'GET settings': [later, later, later, later],
+      'GET settings': [{ body: stored({}, 0) }, { body: stored({}, 0) }],
       'PUT settings': [
-        { body: stored({ font_size: 'large' }, 2) },
-        { body: stored({ font_size: 'large', density: 'compact' }, 3) },
+        { status: 500, body: { error: 'internal' } },
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored({ week_start: 'saturday' }) });
+          }),
       ],
     });
-    const failed = { status: 500, body: { error: 'internal' } };
-    // The later one fails first.
-    const first = prefs.load();
-    const large = prefs.save({ font_size: 'large' });
-    const second = prefs.load();
-    answers[1]!(failed);
-    await expect(second).rejects.toThrow();
-    answers[0]!({ body: stored() });
-    await first;
-    expect(await large).toBe(true);
-    // The earlier one fails first: the page hears of it only once the other one is through too.
-    prefs.reset();
-    const third = prefs.load();
-    const compact = prefs.save({ density: 'compact' });
-    const fourth = prefs.load();
-    answers[2]!(failed);
-    await expect(third).rejects.toThrow();
-    answers[3]!({ body: stored({ font_size: 'large' }, 2) });
-    await fourth;
-    expect(await compact).toBe(true);
+    await prefs.load();
+    await prefs.settled();
+    const saved = prefs.save({ week_start: 'saturday' });
+    await prefs.load();
+    answer();
+    expect(await saved).toBe(true);
+    expect(prefs.values.week_start).toBe('saturday');
+    // The browser's region would have reset it.
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { version: 1, settings: { font_size: 'large' } },
-      { version: 2, settings: { density: 'compact' } },
+      { version: 0, settings: expect.objectContaining({ region: 'US' }) as unknown },
+      { version: 0, settings: { week_start: 'saturday' } },
     ]);
   });
 
-  it('does not wait for a second load once the first brought the settings, nor takes its older answer over', async () => {
-    let late: (a: { body: unknown }) => void = () => {};
+  it('lets only the newest of two loads count, whichever answers first', async () => {
+    const answers: ((a: { body: unknown }) => void)[] = [];
+    const later = () => new Promise<{ body: unknown }>((resolve) => answers.push(resolve));
     const { calls } = mockApi({
-      'GET settings': [{ body: stored() }, () => new Promise((resolve) => (late = resolve))],
+      'GET settings': [later, later, later, later],
+      'PUT settings': [{ body: stored({ font_size: 'large' }, 4) }, { body: stored({ font_size: 'large' }, 4) }],
+    });
+    // Between the two a restored backup took the server back from version 7 to 3.
+    const before = { body: stored({ density: 'compact' }, 7) };
+    const after = { body: stored({}, 3) };
+    const first = prefs.load();
+    const large = prefs.save({ font_size: 'large' });
+    const second = prefs.load();
+    answers[1]!(after);
+    await second;
+    // The page hears of it while the older one still hangs, and its late answer changes nothing.
+    expect(await large).toBe(true);
+    answers[0]!(before);
+    await first;
+    expect(prefs.values).toMatchObject({ font_size: 'large', density: 'normal' });
+    prefs.reset();
+    const third = prefs.load();
+    const again = prefs.save({ font_size: 'large' });
+    const fourth = prefs.load();
+    answers[2]!(before);
+    await third;
+    expect(prefs.remote).toBe(false);
+    answers[3]!(after);
+    await fourth;
+    expect(await again).toBe(true);
+    expect(prefs.values).toMatchObject({ font_size: 'large', density: 'normal' });
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { version: 3, settings: { font_size: 'large' } },
+      { version: 3, settings: { font_size: 'large' } },
+    ]);
+  });
+
+  it('tells a page that nothing is saved when the newest of two loads fails, although the older one answered', async () => {
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored() });
+          }),
+        { status: 500, body: { error: 'internal' } },
+      ],
+    });
+    const older = prefs.load();
+    const saved = prefs.save({ font_size: 'large' });
+    await expect(prefs.load()).rejects.toThrow();
+    expect(await saved).toBe(false);
+    answer();
+    await older;
+    expect(prefs.remote).toBe(false);
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
+  });
+
+  it('keeps a saved change when a load sent before its answer still brings the state from before', async () => {
+    let answer = (): void => {};
+    mockApi({
+      'GET settings': [
+        { body: stored() },
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored() });
+          }),
+      ],
       'PUT settings': [{ body: stored({ font_size: 'large' }, 2) }],
     });
-    const first = prefs.load();
-    const second = prefs.load();
+    await prefs.load();
     const saved = prefs.save({ font_size: 'large' });
-    await first;
+    const again = prefs.load();
     expect(await saved).toBe(true);
-    // Sent before the change was saved: its answer is from before.
-    late({ body: stored() });
-    await second;
-    await prefs.settled();
+    answer();
+    await again;
     expect(prefs.values.font_size).toBe('large');
     expect(prefs.version).toBe(2);
-    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
   });
 
   it('takes over an older version when the server has gone back to it (a restored backup)', async () => {
