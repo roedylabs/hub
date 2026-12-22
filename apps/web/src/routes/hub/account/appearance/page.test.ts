@@ -252,6 +252,33 @@ describe('Appearance page', () => {
     await vi.waitFor(() => expect(checked('Color scheme')).toHaveTextContent('Dark'));
   });
 
+  it('does not say "Saved" when a choice failed and one waiting behind it was saved', async () => {
+    let answer = (): void => {};
+    const view = await loaded({
+      'PUT settings': [
+        () =>
+          new Promise<{ status: number; body: unknown }>((resolve) => {
+            answer = () => resolve({ status: 500, body: { error: 'internal' } });
+          }),
+        saved(4, { mode: 'dark' }),
+      ],
+    });
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    await fireEvent.click(group('Color scheme').getByRole('radio', { name: 'Dark' }));
+    answer();
+    await prefs.settled();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { font_size: 'large' } },
+      { version: 3, settings: { mode: 'dark' } },
+    ]);
+    expect(checked('Font size')).toHaveTextContent('Medium');
+    expect(checked('Color scheme')).toHaveTextContent('Dark');
+    // The saved one cleared the error; the font size went back all the same.
+    expect(prefs.error).toBeNull();
+    expect(ui.toast).toBeNull();
+  });
+
   it('does not say "Saved" when the account’s settings did not load: the choice stays in this browser', async () => {
     const view = renderSignedIn(Page, {
       role: 'user',

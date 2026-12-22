@@ -134,6 +134,86 @@ describe('prefs', () => {
     expect(copy).toMatchObject({ region: 'US', font_size: 'large', date_format: 'us', week_start: 'sunday' });
   });
 
+  it('tells a page whether the server stored its change', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [
+        { body: stored({ font_size: 'large' }, 2) },
+        { status: 500, body: { error: 'internal' } },
+        { body: stored({ font_size: 'small' }, 3) },
+      ],
+    });
+    await prefs.load();
+    expect(await prefs.save({ font_size: 'large' })).toBe(true);
+    expect(await prefs.save({ font_size: 'medium' })).toBe(false);
+    expect(prefs.values.font_size).toBe('large');
+    // A failure from before does not count against the next one.
+    expect(await prefs.save({ font_size: 'small' })).toBe(true);
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(3);
+  });
+
+  it('tells none of several changes that it is saved when one of them failed, whichever it was', async () => {
+    const failed = { status: 500, body: { error: 'internal' } };
+    mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [
+        failed,
+        { body: stored({ density: 'compact' }, 2) },
+        { body: stored({ density: 'compact', font_size: 'large' }, 3) },
+        failed,
+      ],
+    });
+    await prefs.load();
+    // The first one fails, the one waiting behind it is stored and clears the error.
+    expect(await Promise.all([prefs.save({ font_size: 'large' }), prefs.save({ density: 'compact' })])).toEqual([
+      false,
+      false,
+    ]);
+    expect(prefs.error).toBeNull();
+    expect(prefs.values).toMatchObject({ font_size: 'medium', density: 'compact' });
+    // The other way round.
+    expect(await Promise.all([prefs.save({ font_size: 'large' }), prefs.save({ density: 'normal' })])).toEqual([
+      false,
+      false,
+    ]);
+    expect(prefs.values).toMatchObject({ font_size: 'large', density: 'compact' });
+  });
+
+  it('tells a page that a value changed again is saved once the newer one is, although the first save failed', async () => {
+    mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [{ status: 500, body: { error: 'internal' } }, { body: stored({ density: 'comfortable' }, 2) }],
+    });
+    await prefs.load();
+    expect(await Promise.all([prefs.save({ density: 'compact' }), prefs.save({ density: 'comfortable' })])).toEqual([
+      true,
+      true,
+    ]);
+    expect(prefs.values.density).toBe('comfortable');
+  });
+
+  it('tells a page that nothing is saved without the account’s settings and after a sign-out', async () => {
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [{ status: 500, body: { error: 'internal' } }, { body: stored() }],
+      'PUT settings': [
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored({ font_size: 'large' }, 2) });
+          }),
+      ],
+    });
+    await expect(prefs.load()).rejects.toThrow();
+    expect(await prefs.save({ font_size: 'large' })).toBe(false);
+    expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
+    prefs.reset();
+    await prefs.load();
+    const saved = prefs.save({ font_size: 'large' });
+    prefs.reset();
+    answer();
+    expect(await saved).toBe(false);
+  });
+
   it('saves Saturday as the first day of the week and shares it with the apps', async () => {
     const { calls } = mockApi({
       'GET settings': [{ body: stored({ region: 'US', time_zone_auto: false }) }],

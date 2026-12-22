@@ -42,13 +42,10 @@
 
   /**
    * Font size, animations, density: "Saved" once the server saved them – after every change sent so far, so that two
-   * quick ones say it once they both are. A failure says so instead (the layout), and the value goes back. Where the
-   * account's settings did not load (`remote`), a choice stays in this browser and nothing says "Saved".
+   * quick ones say it once they both are. If one of them fails, the layout says so instead and the value goes back.
    */
   async function set(patch: Partial<Settings>) {
-    prefs.set(patch);
-    await prefs.settled();
-    if (prefs.remote && !prefs.error) ui.toasts.show(m.appearance_saved());
+    if (await prefs.save(patch)) ui.toasts.show(m.appearance_saved());
   }
 
   const cards: SettingsCardSlot[] = [

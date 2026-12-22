@@ -275,6 +275,8 @@ export class Prefs {
   #idle: Promise<void> = Promise.resolve();
   /** Counts `reset()`; responses from an earlier generation (e.g. before sign-out) expire. */
   #generation = 0;
+  /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
+  #reverts = 0;
 
   /**
    * Loads the settings of the signed-in account. `signal` ends the request early (the setup's sign-in does not wait
@@ -340,6 +342,19 @@ export class Prefs {
     if (!this.#inflight) this.#idle = this.#flush();
   }
 
+  /**
+   * `set()` for a page that says "Saved": once every change sent so far is answered, whether the server stored them
+   * all. `false` when a value went back meanwhile, this change's or another one's; when the account's settings did
+   * not load, so that the change stays in this browser; and after a sign-out in between.
+   */
+  async save(change: Partial<Settings>): Promise<boolean> {
+    const generation = this.#generation;
+    const reverts = this.#reverts;
+    this.set(change);
+    await this.settled();
+    return this.remote && generation === this.#generation && reverts === this.#reverts;
+  }
+
   /** Waits until all changes are sent (for tests and before sign-out). */
   async settled(): Promise<void> {
     let idle: Promise<void>;
@@ -381,7 +396,10 @@ export class Prefs {
       }
     } catch (error) {
       for (const key of Object.keys(patch) as (keyof Settings)[]) {
-        if (!(key in this.#pending)) this.#assign(key, this.#confirmed[key]);
+        // Changed again meanwhile: the newer value goes out next.
+        if (key in this.#pending) continue;
+        this.#assign(key, this.#confirmed[key]);
+        this.#reverts++;
       }
       // The apps and the pages without sign-in follow the rollback too.
       this.share();
