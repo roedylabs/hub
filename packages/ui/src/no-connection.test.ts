@@ -126,6 +126,38 @@ describe('Reconnect', () => {
     expect(answered).toHaveBeenCalledOnce();
   });
 
+  it('attempts at once when the browser is back online, in place of an attempt that still runs', async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const answers: Promise<boolean>[] = [];
+    const net = new Reconnect({
+      probe: (signal) => {
+        signals.push(signal);
+        return answers.shift()!;
+      },
+    });
+    // Nothing to do while closed.
+    net.online();
+    expect(signals).toHaveLength(0);
+    net.show();
+    // The first attempt hangs; the one in its place gets no answer either and counts once.
+    answers.push(new Promise(() => {}), Promise.resolve(false));
+    void net.attempt(true);
+    net.online();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    expect([net.open, net.busy]).toEqual([true, true]);
+    await vi.advanceTimersByTimeAsync(NET_PROBE_MS);
+    expect([net.open, net.busy, net.tries, net.total]).toEqual([true, false, 1, 10]);
+    // "Checking …" of an attempt without an answer gives way too.
+    answers.push(Promise.resolve(false), Promise.resolve(true));
+    void net.attempt();
+    await vi.advanceTimersByTimeAsync(NET_CHECK_MS / 2);
+    expect(net.busy).toBe(true);
+    net.online();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([net.open, signals.length]).toEqual([false, 4]);
+  });
+
   it('ends a running probe when the message closes, and leaves one that answered alone', async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];

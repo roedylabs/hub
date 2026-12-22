@@ -575,9 +575,10 @@
     if (!netArea) untrack(() => net.close());
     else if (network.offline) untrack(() => net.show());
   });
-  // Any answer of the hub closes it, not only the one to the message's own attempt: of the requests a page sends at
-  // once, one can fail and the next be answered. An offline phase can also end without an answer (`reached` is empty
-  // then); the message stays until there is one.
+  // After a request without an answer any answer of the hub closes it, not only the one to the message's own attempt:
+  // of the requests a page sends at once, one can fail and the next be answered. An offline phase can also end without
+  // an answer (`reached` is empty then); the message stays until there is one. When only the browser said "offline",
+  // `network` knows nothing of it: the message's own attempts close it.
   $effect(() =>
     network.onReturn(() => {
       if (network.reached.size) net.close();
@@ -783,7 +784,7 @@
   onoffline={() => {
     if (netArea) net.show();
   }}
-  ononline={() => void net.attempt()}
+  ononline={() => net.online()}
 />
 <svelte:body onkeydown={onShortcut} />
 

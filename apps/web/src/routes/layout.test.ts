@@ -1042,6 +1042,20 @@ describe('shell of settings and administration (desktop)', () => {
     expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before);
   });
 
+  it('tries at once when the browser is back online, also while an attempt still hangs', async () => {
+    const { view } = await shellAt('/hub/account/security', 'user', false, {
+      // The attempt begun without the connection hangs, the next one is answered.
+      'GET public/config': [{ body: CONFIG }, () => new Promise<{ body: unknown }>(() => {}), { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    await started();
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
   it('keeps "No connection" open when an offline phase ends without an answer of the hub', async () => {
     const { view } = await shellAt('/hub/account/security', 'user', false, {
       'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
