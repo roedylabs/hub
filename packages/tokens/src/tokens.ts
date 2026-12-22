@@ -240,20 +240,19 @@ export const MA_COLORS = [
 export const CHIPS = ['var(--acc)', '#94c48d', '#b0a2f2', '#f2c46b', '#82bbec'] as const;
 
 /**
- * Mode previews on the appearance page: icon, background, panel,
- * lines and text of the mini app in the card. Fixed values because each card
- * shows its own mode, regardless of the active one.
+ * Mode previews on the appearance page: the icon, and the colours of the
+ * small picture of the hub in the card – the canvas (`bg`), a card on it
+ * (`card`), the lines of text (`line`, the paler one `line2`). Fixed values
+ * because each card shows its own mode, regardless of the active one; System
+ * is half light, half dark.
  */
+const PREV_LIGHT = { bg: '#f3eee7', card: '#fffdfa', line: '#d6cabd', line2: '#e6ddd2' } as const;
+const PREV_DARK = { bg: '#181411', card: '#221d19', line: '#4a4038', line2: '#352d27' } as const;
+const half = (key: keyof typeof PREV_LIGHT) => `linear-gradient(90deg,${PREV_LIGHT[key]} 50%,${PREV_DARK[key]} 50%)`;
 export const MODE_PREV = {
-  light: { icon: 'ti-sun', bg: '#f3eee7', panel: '#fffdfa', line: 'rgba(70,45,20,.14)', inkc: '#2b221c' },
-  dark: { icon: 'ti-moon', bg: '#181411', panel: '#2a241f', line: 'rgba(255,240,220,.16)', inkc: '#f4ece2' },
-  system: {
-    icon: 'ti-device-desktop',
-    bg: 'linear-gradient(115deg,#f3eee7 0 50%,#181411 50% 100%)',
-    panel: 'rgba(150,130,110,.3)',
-    line: 'rgba(150,130,110,.45)',
-    inkc: '#8a7a6c',
-  },
+  light: { icon: 'ti-sun', ...PREV_LIGHT },
+  dark: { icon: 'ti-moon', ...PREV_DARK },
+  system: { icon: 'ti-device-desktop', bg: half('bg'), card: half('card'), line: half('line'), line2: half('line2') },
 } as const;
 
 /** Font sizes, set as the `font-size` of `<html>`. */

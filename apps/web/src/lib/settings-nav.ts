@@ -92,7 +92,7 @@ function accountGroups(): PanelGroup[] {
     {
       label: m.nav_group_display(),
       pages: [
-        page('appearance', '/hub/account/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc(), OLD),
+        page('appearance', '/hub/account/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc()),
         page('language', '/hub/account/language', m.nav_language(), 'ti-language', m.nav_language_desc(), OLD),
         page(
           'general',

@@ -1,611 +1,310 @@
 <!--
-  Settings › Appearance: colour scheme, font size and animations, and
-  density, with section tabs; the apps follow through the shared settings. Values in
-  `#lib/appearance.ts`; saved at once via `prefs.set()` (sequenced, conflicts
-  handled there; a failure toasts from the layout). Card and ring styles are
-  classes, the fixed preview colours of the modes come via `style:`. There is
-  no accent to choose: every area has its fixed colour.
-
-  Taken over from Roedy Mail (`apps/web/src/routes/settings/appearance/+page.svelte`)
-  without the sidebar and the mailbox design of "Layout", which stay with Mail.
+  Account › Appearance, on the frame's cards: the colour scheme as three
+  cards – each with a small picture of the hub in that scheme, System half
+  light, half dark – in a radio group named by the card's title; Text & motion
+  (font size, animations) and Layout (density) as rows. Every choice is saved
+  at once through `prefs.set()` (one request after the other, conflicts
+  handled there; a failure toasts from the layout and puts the confirmed
+  value back); font size, animations and density say "Saved" once the server
+  saved them, the colour scheme shows itself. Desktop: scheme and text on the left, layout on the
+  right (from COLS2 on; one column below it); phone: one stack, the segments
+  across their row, the scheme cards with the dot and the name but no symbol. Values in `#lib/appearance.ts`. There is no accent to
+  choose: every area has its fixed colour.
 -->
 <script lang="ts">
-  import { Icon, radiogroup, ui } from '@roedy/ui';
-  import { appearanceValues, type AppearanceContext, type SegOption } from '#lib/appearance.ts';
+  import {
+    Icon,
+    radiogroup,
+    SettingsCard,
+    SettingsPage,
+    SettingsRow,
+    SettingsSegments,
+    SettingsSwitch,
+    ui,
+    type Density,
+    type FontSize,
+    type ModeName,
+    type SettingsCardSlot,
+  } from '@roedy/ui';
+  import { appearanceValues } from '#lib/appearance.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { scrollToSection } from '#lib/sections.ts';
-  import { pageOf } from '#lib/settings-nav.ts';
-  import { prefs } from '#lib/state/prefs.svelte.ts';
+  import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
 
-  let root: HTMLElement | undefined = $state();
-  const ctx: AppearanceContext = {
-    set: (patch) => prefs.set(patch),
-    scrollTo: (section) => scrollToSection(root, section, ui.motion),
-  };
-  const v = $derived(appearanceValues({ values: prefs.values }, ctx));
   const isMobile = $derived(ui.isMobile);
-  const info = $derived(pageOf('/hub/account/appearance'));
+  const values = $derived(prefs.values);
+  const v = $derived(appearanceValues(values));
+
+  /** The colour scheme: the page changes before your eyes, no toast. */
+  function setMode(mode: ModeName) {
+    if (mode !== v.modeCards.find((c) => c.on)?.name) prefs.set({ mode });
+  }
+
+  /**
+   * Font size, animations, density: "Saved" once the server saved them – after every change sent so far, so that two
+   * quick ones say it once they both are. A failure says so instead (the layout), and the value goes back.
+   */
+  async function set(patch: Partial<Settings>) {
+    prefs.set(patch);
+    await prefs.settled();
+    if (!prefs.error) ui.toasts.show(m.appearance_saved());
+  }
+
+  const cards: SettingsCardSlot[] = [
+    { key: 'scheme', col: 'L', card: scheme },
+    { key: 'text', col: 'L', card: text },
+    { key: 'layout', col: 'R', card: layout },
+  ];
 </script>
 
-{#snippet segment(label: string, opts: readonly SegOption<string>[])}
-  <div role="radiogroup" use:radiogroup aria-label={label} class="seg">
-    {#each opts as o (o.value)}
-      <button type="button" role="radio" aria-checked={o.on} class:on={o.on} onclick={o.onClick}>{o.label}</button>
-    {/each}
-  </div>
-{/snippet}
-
-{#snippet segRow(label: string, desc: string, opts: readonly SegOption<string>[])}
-  <div class="row wrap">
-    <div class="row-text">
-      <div class="row-label">{label}</div>
-      <div class="row-desc">{desc}</div>
-    </div>
-    {@render segment(label, opts)}
-  </div>
-{/snippet}
-
-<div bind:this={root} class="page" class:mobile={isMobile}>
-  {#if !isMobile}
-    <h1 class="title">{info?.label}</h1>
-    <p class="lead">{info?.desc}</p>
-  {:else}
-    <h1 class="m-title">{info?.label}</h1>
-    <p class="m-lead">{info?.desc}</p>
-  {/if}
-
-  <div class="tabs no-scrollbar">
-    {#each v.tabs as t (t.label)}<button type="button" class="tab" onclick={t.onClick}>{t.label}</button>{/each}
-  </div>
-
-  <section data-sec="mode" class="sec">
-    <h2>{m.appearance_tab_mode()}</h2>
-    <p class="sec-desc">{m.appearance_mode_desc()}</p>
-    <div role="radiogroup" use:radiogroup aria-label={m.appearance_tab_mode()} class="modes">
+{#snippet scheme()}
+  <SettingsCard id="scheme" title={m.appearance_tab_mode()} desc={m.appearance_mode_desc()} index={0} {isMobile}>
+    <div class="modes" class:mob={isMobile} role="radiogroup" aria-labelledby="st-g-scheme" use:radiogroup>
       {#each v.modeCards as c (c.name)}
-        <button type="button" role="radio" aria-checked={c.on} class="mode" class:on={c.on} onclick={c.onClick}>
-          {#if !isMobile}
-            <span class="prev" style:background={c.bg}>
-              <span class="prev-side">
-                <span class="bar-ink" style:background={c.inkc}></span>
-                <span class="bar-acc"></span>
-                <span class="bar-line w80" style:background={c.line}></span>
-                <span class="bar-line w65" style:background={c.line}></span>
-              </span>
-              <span class="prev-panel" style:background={c.panel}>
-                <span class="bar-head" style:background={c.line}></span>
-                <span class="grow"></span>
-                <span class="dot"></span>
-                <span class="grow"></span>
-              </span>
-            </span>
-          {:else}
-            <span class="m-prev" style:background={c.bg}>
-              <span class="m-bar" style:background={c.inkc}></span>
-              <span class="m-panel" style:background={c.panel}><span class="m-dot"></span></span>
-            </span>
-          {/if}
-          <span class="mode-foot">
-            <span class="mode-label"><span class="mode-icon"><Icon name={c.icon} /></span>{c.label}</span>
-            <span class="check"><Icon name="ti-check" /></span>
+        <button
+          type="button"
+          class="mode"
+          class:on={c.on}
+          role="radio"
+          aria-checked={c.on}
+          tabindex={c.on ? 0 : -1}
+          onclick={() => setMode(c.name)}
+        >
+          <span class="prev" aria-hidden="true" style:background={c.bg}>
+            <span class="p-tile"></span>
+            <span class="p-head" style:background={c.line}></span>
+            <span class="p-card" style:background={c.card}></span>
+            <span class="p-line" style:background={c.line}></span>
+            <span class="p-line short" style:background={c.line2}></span>
+          </span>
+          <span class="foot">
+            <span class="check" aria-hidden="true"><Icon name="ti-check" /></span>
+            {#if !isMobile}<span class="icon" aria-hidden="true"><Icon name={c.icon} /></span>{/if}
+            <span class="label">{c.label}</span>
           </span>
         </button>
       {/each}
     </div>
-  </section>
+  </SettingsCard>
+{/snippet}
 
-  <section data-sec="text" class="sec">
-    <h2>{m.appearance_tab_text()}</h2>
-    <div class="box">
-      {@render segRow(m.appearance_font_size(), m.appearance_font_size_desc(), v.fontOpts)}
-      <div class="sep"></div>
-      <div class="row anim">
-        <div class="row-text">
-          <div class="row-label">{m.appearance_animations()}</div>
-          <div class="row-desc">{m.appearance_animations_desc()}</div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          class="switch"
-          class:on={v.tgAnim.on}
-          aria-checked={v.tgAnim.on}
-          aria-label={m.appearance_animations()}
-          onclick={v.tgAnim.onClick}
-        >
-          <span class="knob"></span>
-        </button>
-      </div>
-    </div>
-  </section>
+{#snippet text()}
+  <SettingsCard id="text" title={m.appearance_tab_text()} index={1} {isMobile}>
+    <SettingsRow
+      id="size"
+      first
+      label={m.appearance_font_size()}
+      desc={m.appearance_font_size_desc()}
+      stack="wide"
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsSegments
+          labelledby="st-l-size"
+          options={v.fontOpts}
+          value={values.font_size}
+          wide={isMobile}
+          onchange={(font_size: string) => void set({ font_size: font_size as FontSize })}
+        />
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow id="anim" label={m.appearance_animations()} desc={m.appearance_animations_desc()} {isMobile}>
+      {#snippet controls()}
+        <SettingsSwitch
+          on={values.animations}
+          labelledby="st-l-anim"
+          describedby="st-d-anim"
+          onchange={() => void set({ animations: !values.animations })}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
 
-  <section data-sec="layout" class="sec">
-    <h2>{m.appearance_tab_layout()}</h2>
-    <div class="box">
-      {@render segRow(m.appearance_density(), m.appearance_density_desc(), v.densityOpts)}
-    </div>
-  </section>
-</div>
+{#snippet layout()}
+  <SettingsCard id="layout" title={m.appearance_tab_layout()} index={2} {isMobile}>
+    <SettingsRow
+      id="dens"
+      first
+      label={m.appearance_density()}
+      desc={m.appearance_density_desc()}
+      stack="wide"
+      {isMobile}
+    >
+      {#snippet controls()}
+        <SettingsSegments
+          labelledby="st-l-dens"
+          options={v.densityOpts}
+          value={values.density}
+          wide={isMobile}
+          onchange={(density: string) => void set({ density: density as Density })}
+        />
+      {/snippet}
+    </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+<SettingsPage title={m.nav_appearance()} lead={m.nav_appearance_desc()} {cards} {isMobile} />
 
 <style>
-  .title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 40px;
-    line-height: 1.1;
-  }
-
-  .lead {
-    margin: 10px 0 0;
-    color: var(--mfg);
-    font-size: 16px;
-  }
-
-  .m-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 32px;
-    line-height: 1.1;
-  }
-
-  .m-lead {
-    margin: 8px 0 0;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--mfg);
-  }
-
-  /* Tabs */
-  .tabs {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 22px;
-  }
-
-  .mobile .tabs {
-    flex-wrap: nowrap;
-    margin: 20px -18px 0;
-    padding: 0 18px;
-    overflow-x: auto;
-  }
-
-  .tab {
-    height: 40px;
-    padding: 0 18px;
-    border-radius: 9999px;
-    background: var(--surface2);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition: background-color var(--dur, 220ms);
-  }
-
-  .tab:hover {
-    background: var(--sunken);
-  }
-
-  .mobile .tab {
-    height: 38px;
-    flex-shrink: 0;
-    padding: 0 16px;
-    font-size: 13.5px;
-    transition: none;
-  }
-
-  .mobile .tab:hover {
-    background: var(--surface2);
-  }
-
-  .mobile .tab:active {
-    background: var(--sunken);
-  }
-
-  /* Section */
-  .sec {
-    margin-top: 44px;
-  }
-
-  .mobile .sec {
-    margin-top: 34px;
-  }
-
-  h2 {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-weight: 400;
-    font-size: 24px;
-  }
-
-  .mobile h2 {
-    font-size: 22px;
-  }
-
-  .sec-desc {
-    margin: 6px 0 0;
-    font-size: 14.5px;
-    color: var(--mfg);
-  }
-
-  .mobile .sec-desc {
-    margin: 5px 0 0;
-    font-size: 14px;
-  }
-
-  /* Colour scheme */
   .modes {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 16px;
-    margin-top: 18px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
   }
 
-  .mobile .modes {
-    display: flex;
-    flex-direction: column;
+  .modes.mob {
     gap: 8px;
-    margin-top: 16px;
+    padding: 10px;
   }
 
   .mode {
-    text-align: left;
-    padding: 10px;
-    border-radius: 26px;
-    background: var(--surface2);
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    padding: 8px 8px 12px;
+    border-radius: 22px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--bd);
+    text-align: left;
     transition:
-      box-shadow var(--dur, 220ms),
-      transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
+      box-shadow 220ms,
+      background-color 300ms,
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+
+  .mob .mode {
+    background: var(--surface2);
   }
 
   .mode.on {
-    background: var(--surface);
     box-shadow:
-      0 0 0 3px var(--acc),
-      var(--sh2);
+      0 0 0 2.5px var(--acc),
+      var(--sh1);
   }
 
-  .page:not(.mobile) .mode:hover {
-    transform: translateY(-3px);
+  @media (hover: hover) {
+    .mode:hover {
+      transform: translateY(-2px);
+    }
   }
 
-  .mobile .mode {
-    flex-direction: row;
-    align-items: center;
-    gap: 14px;
-    padding: 8px 16px 8px 8px;
-    border-radius: 22px;
-    transition:
-      box-shadow var(--dur, 220ms),
-      background-color var(--dur, 220ms);
+  .mode:active {
+    transform: scale(0.98);
   }
 
+  /* The picture: the canvas, the area's tile and a line of the header, a card with two lines of text */
   .prev {
-    height: 110px;
-    border-radius: 18px;
     position: relative;
-    overflow: hidden;
-    display: flex;
-    gap: 7px;
-    padding: 10px;
-  }
-
-  .prev-side {
-    width: 28%;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 2px;
-  }
-
-  .bar-ink {
-    height: 12px;
-    border-radius: 5px;
-  }
-
-  .bar-acc {
-    height: 10px;
-    border-radius: 5px;
-    background: var(--acc);
-  }
-
-  .bar-line {
-    height: 6px;
-    border-radius: 3px;
-  }
-
-  .w80 {
-    width: 80%;
-  }
-
-  .w65 {
-    width: 65%;
-  }
-
-  .prev-panel {
-    flex: 1;
-    border-radius: 12px;
-    /* fixed shadow (preview) */
-    box-shadow: 0 4px 10px -4px rgba(60, 35, 10, 0.2);
-    padding: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .bar-head {
-    height: 9px;
-    width: 55%;
-    border-radius: 4px;
-  }
-
-  .grow {
-    flex: 1;
-  }
-
-  .dot {
-    height: 22px;
-    width: 22px;
-    border-radius: 8px;
-    align-self: center;
-    background: var(--acc);
-    transform: rotate(-8deg);
-  }
-
-  .m-prev {
-    width: 76px;
-    height: 56px;
-    flex-shrink: 0;
+    display: block;
+    height: 92px;
     border-radius: 15px;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 8px 8px 0;
+    /* fixed: the picture's edge in either scheme */
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.07);
   }
 
-  .m-bar {
-    height: 5px;
-    width: 46%;
-    border-radius: 3px;
+  .mob .prev {
+    height: 78px;
   }
 
-  .m-panel {
-    flex: 1;
-    border-radius: 8px 8px 0 0;
-    /* fixed shadow (preview) */
-    box-shadow: 0 3px 8px -4px rgba(60, 35, 10, 0.2);
-    display: grid;
-    place-items: center;
+  .prev > span {
+    position: absolute;
+    border-radius: 9999px;
   }
 
-  .m-dot {
-    width: 13px;
-    height: 13px;
-    border-radius: 5px;
+  .prev > .p-tile {
+    left: 10px;
+    top: 9px;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
     background: var(--acc);
-    transform: rotate(-8deg);
+    transform: rotate(-6deg);
+    transition: background-color 300ms;
   }
 
-  .mode-foot {
+  .p-head {
+    left: 34px;
+    top: 14px;
+    width: 38%;
+    height: 8px;
+  }
+
+  .prev > .p-card {
+    left: 10px;
+    right: 10px;
+    top: 36px;
+    bottom: 10px;
+    border-radius: 11px;
+  }
+
+  .p-line {
+    left: 20px;
+    top: 48px;
+    width: 48%;
+    height: 7px;
+  }
+
+  .p-line.short {
+    top: 62px;
+    width: 30%;
+  }
+
+  .foot {
+    min-width: 0;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 2px 8px 4px;
+    gap: 9px;
+    padding: 0 4px;
   }
 
-  .mobile .mode-foot {
-    flex: 1;
-    min-width: 0;
-    gap: 14px;
+  /* The phone: the dot and the name alone and closer, so that "System" and "Dunkel" fit whole from 360 px on */
+  .mob .foot {
+    gap: 6px;
     padding: 0;
   }
 
-  .mode-label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 15px;
-    font-weight: 700;
-  }
-
-  .mobile .mode-label {
-    flex: 1;
-    min-width: 0;
-    font-size: 15.5px;
-  }
-
-  .mode-icon {
-    display: grid;
-    font-size: 18px;
-    color: var(--mfg);
-  }
-
   .check {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     flex-shrink: 0;
     border-radius: 9999px;
-    background: transparent;
-    border: 2px solid var(--bdhi);
     display: grid;
     place-items: center;
-    font-size: 14px;
-    color: var(--inkfg);
-    transition: background-color var(--dur, 220ms);
+    box-shadow: inset 0 0 0 2px var(--bdhi);
+    color: var(--accink);
+    font-size: 13px;
+    transition: background-color 220ms;
   }
 
   .check :global(svg) {
     opacity: 0;
   }
 
-  .mode.on .check {
-    background: var(--ink);
-    border: 0;
+  .on .check {
+    background: var(--acc);
+    box-shadow: none;
   }
 
-  .mode.on .check :global(svg) {
+  .on .check :global(svg) {
     opacity: 1;
   }
 
-  /* Box with settings */
-  .box {
-    margin-top: 18px;
-    border-radius: 26px;
-    background: var(--surface2);
-    padding: 6px;
-  }
-
-  .mobile .box {
-    margin-top: 16px;
-    border-radius: 24px;
-    padding: 4px;
-  }
-
-  .sep {
-    height: 1px;
-    margin: 0 18px;
-    background: var(--bd);
-  }
-
-  .mobile .sep {
-    margin: 0 14px;
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 16px 18px;
-  }
-
-  .row.wrap {
-    gap: 12px 24px;
-    flex-wrap: wrap;
-  }
-
-  .row.wrap .row-text {
-    flex: 1 1 220px;
-  }
-
-  .mobile .row.wrap {
-    display: block;
-    padding: 14px 14px 12px;
-  }
-
-  .mobile .row.anim {
-    justify-content: flex-start;
-    gap: 16px;
-    padding: 14px;
-  }
-
-  .row-text {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .row-label {
-    font-size: 15.5px;
-    font-weight: 700;
-  }
-
-  .mobile .row-label {
-    font-size: 15px;
-  }
-
-  .row-desc {
-    margin-top: 3px;
-    font-size: 14px;
-    color: var(--mfg);
-  }
-
-  .mobile .row-desc {
-    margin-top: 2px;
-    font-size: 13.5px;
-  }
-
-  /* Segment */
-  .seg {
-    display: flex;
-    gap: 2px;
-    padding: 4px;
-    border-radius: 9999px;
-    background: var(--sunken);
-  }
-
-  .mobile .seg {
-    margin-top: 12px;
-  }
-
-  .seg button {
-    height: 36px;
-    padding: 0 16px;
-    border-radius: 9999px;
-    background: transparent;
-    color: var(--mfg);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    transition:
-      background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
-  }
-
-  .seg button:hover,
-  .seg button.on {
-    color: var(--fg);
-  }
-
-  .seg button.on {
-    background: var(--surface);
-    box-shadow: var(--sh1);
-  }
-
-  .mobile .seg button {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    font-size: 13.5px;
-  }
-
-  .mobile .seg button:hover:not(.on) {
-    color: var(--mfg);
-  }
-
-  /* Switch */
-  .switch {
-    width: 52px;
-    height: 32px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    position: relative;
+  .icon {
+    display: inline-flex;
     flex-shrink: 0;
-    transition: background-color var(--dur, 220ms);
+    font-size: 17px;
+    color: var(--mfg);
   }
 
-  .switch.on {
-    background: var(--acc);
-  }
-
-  .knob {
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 24px;
-    height: 24px;
-    border-radius: 9999px;
-    /* fixed values (switch) */
-    background: #fff;
-    box-shadow: 0 2px 4px rgba(60, 35, 10, 0.25);
-    transition: transform var(--dur, 220ms) cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-
-  .switch.on .knob {
-    transform: translateX(20px);
+  .label {
+    min-width: 0;
+    font-size: 14.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

@@ -1,19 +1,18 @@
-// Taken over from Roedy Mail (`apps/web/src/routes/settings/appearance/page.test.ts`) without the sidebar and the
-// mailbox design, plus saving through `PUT settings`.
+// Account › Appearance on the frame's cards: the colour scheme as three cards, Text & motion and Layout as rows,
+// every choice saved through `PUT settings`, "Saved" once the server saved font size, animations or density.
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
-import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
+import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
-// The tabs scroll to the section; jsdom has no layout (`offsetParent`), hence only the call.
-const scrollToSection = vi.hoisted(() => vi.fn());
-vi.mock('#lib/sections.ts', () => ({ scrollToSection }));
-
 const STORED = { version: 3, settings: { lang: 'en', mode: null } };
+const saved = (version: number, settings: Record<string, unknown>) => ({
+  body: { version, settings: { ...STORED.settings, ...settings } },
+});
 
 function group(name: string) {
   return within(screen.getByRole('radiogroup', { name }));
@@ -23,77 +22,132 @@ function checked(name: string) {
   return group(name).getByRole('radio', { checked: true });
 }
 
+/** The page with the account's stored settings loaded, as after sign-in. */
+async function loaded(api: ApiRoutes = {}, stored = STORED) {
+  const view = renderSignedIn(Page, { role: 'user', api: { 'GET settings': [{ body: stored }], ...api } });
+  await prefs.load();
+  return view;
+}
+
+const puts = (view: { calls: { method: string; body?: unknown }[] }) =>
+  view.calls.filter((c) => c.method === 'PUT').map((c) => c.body);
+
 afterEach(() => {
-  scrollToSection.mockClear();
   resetSignedIn();
 });
 
 describe('Appearance page', () => {
-  it('shows header, tabs, the sections and the defaults', () => {
+  it('shows its heading and three cards: colour scheme, text & motion, layout', () => {
     const view = renderSignedIn(Page, { role: 'user' });
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Appearance');
     expect(view.getByText('Color scheme, text size and layout.')).toBeInTheDocument();
-    const tabs = ['Color scheme', 'Text & animation', 'Layout'];
-    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(tabs);
-    for (const t of tabs) expect(view.getByRole('button', { name: t })).toBeInTheDocument();
-    expect(view.getByText('Light, dark, or matching your system.')).toBeInTheDocument();
-    // Nothing of Roedy Mail's own settings (sidebar, mailbox design).
-    expect(view.getAllByRole('switch')).toHaveLength(1);
-    expect(view.container.querySelectorAll('[data-sec]')).toHaveLength(3);
-    expect(checked('Font size')).toHaveTextContent('Medium');
-    expect(checked('Density')).toHaveTextContent('Normal');
-    expect(view.getByRole('switch', { name: 'Animations' })).toHaveAttribute('aria-checked', 'true');
-
-    expect(
-      group('Color scheme')
-        .getAllByRole('radio')
-        .map((r) => r.textContent.trim()),
-    ).toEqual(['Light', 'Dark', 'System']);
-    // Without a choice the system's colour scheme applies.
-    expect(checked('Color scheme')).toHaveTextContent('System');
+    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Color scheme',
+      'Text & motion',
+      'Layout',
+    ]);
+    const scheme = view.getByRole('region', { name: 'Color scheme' });
+    expect(scheme).toHaveTextContent('Light, dark, or matching your device.');
+    // The two cards of rows have no line under their titles.
+    expect(view.getByRole('region', { name: 'Text & motion' }).querySelector('.htext p')).toBeNull();
+    expect(view.getByRole('region', { name: 'Layout' }).querySelector('.htext p')).toBeNull();
+    // Nothing of the earlier page: no tabs to jump, no column of its own.
+    expect(view.queryByRole('button', { name: 'Text & motion' })).toBeNull();
+    expect(view.container.querySelector('[data-sec]')).toBeNull();
   });
 
-  it('has no accent to choose: no card, no tab, no colour editor, nothing set by an administrator', () => {
+  it('offers the colour schemes as cards, without a choice the system’s', () => {
+    renderSignedIn(Page, { role: 'user' });
+    const radios = group('Color scheme').getAllByRole('radio');
+    expect(radios.map((r) => r.textContent.trim())).toEqual(['Light', 'Dark', 'System']);
+    expect(checked('Color scheme')).toHaveTextContent('System');
+    // One tab stop: the chosen card.
+    expect(radios.map((r) => r.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  it('draws each card’s picture in its scheme’s own colours, System half light, half dark', () => {
+    renderSignedIn(Page);
+    const prev = (name: string, part: string) =>
+      group('Color scheme').getByRole('radio', { name }).querySelector<HTMLElement>(part)?.style.background;
+    expect(prev('Light', '.prev')).toBe('rgb(243, 238, 231)');
+    expect(prev('Light', '.p-card')).toBe('rgb(255, 253, 250)');
+    expect(prev('Light', '.p-line')).toBe('rgb(214, 202, 189)');
+    expect(prev('Light', '.p-line.short')).toBe('rgb(230, 221, 210)');
+    expect(prev('Dark', '.prev')).toBe('rgb(24, 20, 17)');
+    expect(prev('Dark', '.p-card')).toBe('rgb(34, 29, 25)');
+    expect(prev('System', '.prev')).toContain('linear-gradient(90deg');
+    // The picture is decoration: the card is named by its word.
+    const light = group('Color scheme').getByRole('radio', { name: 'Light' });
+    expect(light.querySelector('.prev')).toHaveAttribute('aria-hidden', 'true');
+    // Below it the dot, the scheme's symbol and its name.
+    expect(light.querySelector('.foot .check')).not.toBeNull();
+    expect(light.querySelector('.foot .icon .tabler-icon-sun')).not.toBeNull();
+  });
+
+  it('has no accent to choose and nothing set by an administrator', () => {
     const view = renderSignedIn(Page, { role: 'user' });
     expect(view.queryByRole('radiogroup', { name: 'Accent color' })).toBeNull();
-    expect(view.queryByRole('button', { name: 'Accent color' })).toBeNull();
-    expect(view.container.querySelector('[data-sec="accent"]')).toBeNull();
     expect(view.queryByText('Set by your administrator')).toBeNull();
+    expect(view.queryByText('Set for everyone')).toBeNull();
     expect(view.queryByText(/accent/i)).toBeNull();
-    // The page registers no dialog of its own.
     expect(ui.pageDialog).toBeNull();
-    // A stored accent of an earlier version changes nothing.
     expect(Object.hasOwn(prefs.values, 'accent')).toBe(false);
   });
 
-  it('shows the preview of each mode in its fixed colours', () => {
-    renderSignedIn(Page);
-    const light = group('Color scheme').getByRole('radio', { name: 'Light' });
-    expect(light.querySelector<HTMLElement>('.prev')?.style.background).toBe('rgb(243, 238, 231)');
-    expect(light.querySelector<HTMLElement>('.prev-panel')?.style.background).toBe('rgb(255, 253, 250)');
-  });
-
-  it('selects the colour scheme via prefs', async () => {
-    renderSignedIn(Page);
+  it('picks a colour scheme with a click or the arrow keys, saved without "Saved"', async () => {
+    const view = await loaded({
+      'PUT settings': [saved(4, { mode: 'light' }), saved(5, { mode: 'dark' })],
+    });
     await fireEvent.click(group('Color scheme').getByRole('radio', { name: 'Light' }));
     expect(prefs.values.mode).toBe('light');
     expect(checked('Color scheme')).toHaveTextContent('Light');
+    await fireEvent.keyDown(checked('Color scheme'), { key: 'ArrowRight' });
+    expect(prefs.values.mode).toBe('dark');
+    expect(checked('Color scheme')).toHaveFocus();
+    await prefs.settled();
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { mode: 'light' } },
+      { version: 4, settings: { mode: 'dark' } },
+    ]);
+    // The scheme shows itself: no toast.
+    expect(ui.toast).toBeNull();
+    // The chosen card again changes nothing.
+    await fireEvent.click(checked('Color scheme'));
+    await prefs.settled();
+    expect(puts(view)).toHaveLength(2);
   });
 
-  it('selects font size, animations and density via prefs', async () => {
-    const view = renderSignedIn(Page);
+  it('saves font size, animations and density and says "Saved" once the server did', async () => {
+    const view = await loaded({
+      'PUT settings': [
+        saved(4, { font_size: 'large' }),
+        saved(5, { font_size: 'large', animations: false }),
+        saved(6, { font_size: 'large', animations: false, density: 'compact' }),
+      ],
+    });
     expect(
       group('Font size')
         .getAllByRole('radio')
         .map((r) => r.textContent.trim()),
     ).toEqual(['Small', 'Medium', 'Large']);
+    expect(checked('Font size')).toHaveTextContent('Medium');
     await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
     expect(prefs.values.font_size).toBe('large');
     expect(checked('Font size')).toHaveTextContent('Large');
+    // Without its own symbol: the toast's check.
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Saved', error: false }));
+    expect(ui.toast?.icon).toBeUndefined();
+    ui.toasts.dismiss();
+
     const anim = view.getByRole('switch', { name: 'Animations' });
+    expect(anim).toHaveAccessibleDescription('Springy transitions and floating elements');
+    expect(anim).toHaveAttribute('aria-checked', 'true');
     await fireEvent.click(anim);
     expect(prefs.values.animations).toBe(false);
     expect(anim).toHaveAttribute('aria-checked', 'false');
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    ui.toasts.dismiss();
+
     expect(
       group('Density')
         .getAllByRole('radio')
@@ -101,95 +155,150 @@ describe('Appearance page', () => {
     ).toEqual(['Compact', 'Normal', 'Comfortable']);
     await fireEvent.click(group('Density').getByRole('radio', { name: 'Compact' }));
     expect(prefs.values.density).toBe('compact');
-    await fireEvent.click(view.getByRole('button', { name: 'Layout' }));
-    expect(scrollToSection).toHaveBeenLastCalledWith(expect.any(HTMLElement), 'layout', false);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { font_size: 'large' } },
+      { version: 4, settings: { animations: false } },
+      { version: 5, settings: { density: 'compact' } },
+    ]);
   });
 
-  it('saves the choices of a signed-in account with PUT settings, one request after the other', async () => {
-    const view = renderSignedIn(Page, {
-      api: {
-        'GET settings': [{ body: STORED }],
-        'PUT settings': [
-          { body: { version: 4, settings: { ...STORED.settings, mode: 'dark' } } },
-          { body: { version: 5, settings: { ...STORED.settings, mode: 'dark', font_size: 'large' } } },
-        ],
-      },
+  it('says "Saved" only once the server answered', async () => {
+    let answer = (): void => {};
+    await loaded({
+      'PUT settings': [
+        () =>
+          new Promise<ReturnType<typeof saved>>((resolve) => {
+            answer = () => resolve(saved(4, { density: 'comfortable' }));
+          }),
+      ],
     });
-    await prefs.load();
-    await fireEvent.click(group('Color scheme').getByRole('radio', { name: 'Dark' }));
-    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    await fireEvent.click(group('Density').getByRole('radio', { name: 'Comfortable' }));
+    expect(checked('Density')).toHaveTextContent('Comfortable');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ui.toast).toBeNull();
+    answer();
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+  });
+
+  it('keeps the last choice when it changes again while the first is being saved', async () => {
+    let answer = (): void => {};
+    const view = await loaded({
+      'PUT settings': [
+        () =>
+          new Promise<ReturnType<typeof saved>>((resolve) => {
+            answer = () => resolve(saved(4, { density: 'compact' }));
+          }),
+        saved(5, { density: 'comfortable' }),
+      ],
+    });
+    await fireEvent.click(group('Density').getByRole('radio', { name: 'Compact' }));
+    await fireEvent.click(group('Density').getByRole('radio', { name: 'Comfortable' }));
+    expect(checked('Density')).toHaveTextContent('Comfortable');
+    answer();
+    // The first answer does not bring the earlier choice back.
     await prefs.settled();
-    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { version: 3, settings: { mode: 'dark' } },
-      { version: 4, settings: { font_size: 'large' } },
+    expect(checked('Density')).toHaveTextContent('Comfortable');
+    expect(prefs.values.density).toBe('comfortable');
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { density: 'compact' } },
+      { version: 4, settings: { density: 'comfortable' } },
     ]);
-    expect(prefs.version).toBe(5);
-    expect(checked('Color scheme')).toHaveTextContent('Dark');
-    expect(checked('Font size')).toHaveTextContent('Large');
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
   });
 
   it('takes a newer state over on a version conflict and sends the own choice on top of it', async () => {
-    const view = renderSignedIn(Page, {
-      api: {
-        'GET settings': [{ body: STORED }],
-        'PUT settings': [
-          {
-            status: 409,
-            body: { error: 'version_conflict', version: 7, settings: { ...STORED.settings, mode: 'light' } },
-          },
-          { body: { version: 8, settings: { ...STORED.settings, mode: 'light', font_size: 'small' } } },
-        ],
-      },
+    const view = await loaded({
+      'PUT settings': [
+        {
+          status: 409,
+          body: { error: 'version_conflict', version: 7, settings: { ...STORED.settings, mode: 'light' } },
+        },
+        saved(8, { mode: 'light', font_size: 'small' }),
+      ],
     });
-    await prefs.load();
     await fireEvent.click(group('Font size').getByRole('radio', { name: 'Small' }));
     await prefs.settled();
-    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+    expect(puts(view)).toEqual([
       { version: 3, settings: { font_size: 'small' } },
       { version: 7, settings: { font_size: 'small' } },
     ]);
     // The other device's colour scheme shows up too.
     expect(checked('Color scheme')).toHaveTextContent('Light');
     expect(checked('Font size')).toHaveTextContent('Small');
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
   });
 
-  it('goes back to the confirmed choice when saving fails', async () => {
-    renderSignedIn(Page, {
-      api: {
-        'GET settings': [{ body: { ...STORED, settings: { ...STORED.settings, mode: 'dark' } } }],
-        'PUT settings': [{ status: 500, body: { error: 'internal' } }],
+  it('goes back to the saved choice when saving fails, without "Saved"', async () => {
+    await loaded(
+      {
+        'PUT settings': [
+          { status: 500, body: { error: 'internal' } },
+          { status: 500, body: { error: 'internal' } },
+        ],
       },
-    });
-    await prefs.load();
-    await fireEvent.click(group('Color scheme').getByRole('radio', { name: 'Light' }));
-    expect(checked('Color scheme')).toHaveTextContent('Light');
+      { ...STORED, settings: { ...STORED.settings, mode: 'dark' } },
+    );
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    expect(checked('Font size')).toHaveTextContent('Large');
     await prefs.settled();
-    // The layout shows the toast for `prefs.error`.
+    // The layout shows the error for `prefs.error`.
     expect(prefs.error).not.toBeNull();
+    await vi.waitFor(() => expect(checked('Font size')).toHaveTextContent('Medium'));
+    expect(ui.toast).toBeNull();
+    // The scheme goes back as well.
+    await fireEvent.click(group('Color scheme').getByRole('radio', { name: 'Light' }));
+    await prefs.settled();
     await vi.waitFor(() => expect(checked('Color scheme')).toHaveTextContent('Dark'));
   });
 
-  it('scrolls to the section via the tabs, instantly without animations', async () => {
-    const view = renderSignedIn(Page);
-    ui.animations = true;
-    await fireEvent.click(view.getByRole('button', { name: 'Text & animation' }));
-    expect(scrollToSection).toHaveBeenLastCalledWith(expect.any(HTMLElement), 'text', true);
-    ui.animations = false;
-    await fireEvent.click(view.getByRole('button', { name: 'Color scheme' }));
-    expect(scrollToSection).toHaveBeenLastCalledWith(expect.any(HTMLElement), 'mode', false);
+  it('shows the stored choices of the account', async () => {
+    await loaded(
+      {},
+      {
+        version: 9,
+        settings: { lang: 'en', mode: 'dark', font_size: 'small', density: 'comfortable', animations: false },
+      },
+    );
+    expect(checked('Color scheme')).toHaveTextContent('Dark');
+    expect(checked('Font size')).toHaveTextContent('Small');
+    expect(checked('Density')).toHaveTextContent('Comfortable');
+    expect(screen.getByRole('switch', { name: 'Animations' })).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('shows header, tabs and the small previews on mobile', () => {
+  it('lays the cards out on the phone: the three schemes side by side, the segments across their rows', () => {
     setPhone(true);
-    const view = renderSignedIn(Page);
-    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Appearance');
-    expect(view.getAllByRole('button').map((b) => b.textContent)).toEqual(
-      expect.arrayContaining(['Color scheme', 'Text & animation', 'Layout']),
-    );
-    expect(view.container.querySelector('.page')).toHaveClass('mobile');
+    const view = renderSignedIn(Page, { role: 'user' });
+    // The bar above names the page: the heading is for screen readers.
+    expect(view.getByRole('heading', { level: 1 })).toHaveClass('sr-only');
+    expect(view.container.querySelector('.modes')).toHaveClass('mob');
     expect(group('Color scheme').getAllByRole('radio')).toHaveLength(3);
-    expect(view.container.querySelector('.m-prev')).not.toBeNull();
-    expect(view.container.querySelector('.prev')).toBeNull();
-    expect(view.queryByRole('radiogroup', { name: 'Accent color' })).toBeNull();
+    // Dot and name without the symbol, so that the names fit whole.
+    for (const card of group('Color scheme').getAllByRole('radio')) {
+      expect(card.querySelector('.foot .check')).not.toBeNull();
+      expect(card.querySelector('.foot .icon')).toBeNull();
+    }
+    for (const name of ['Font size', 'Density']) {
+      expect(screen.getByRole('radiogroup', { name })).toHaveClass('wide');
+    }
+    // The switch stays beside its words.
+    expect(view.getByRole('switch', { name: 'Animations' }).closest('.row')).not.toHaveClass('stack');
+  });
+
+  it('says it in German', async () => {
+    await loaded({}, { version: 1, settings: { lang: 'de', mode: null } });
+    await vi.waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Darstellung'));
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Farbschema',
+      'Text & Bewegung',
+      'Layout',
+    ]);
+    expect(screen.getByText('Hell, dunkel oder wie Ihr Gerät.')).toBeInTheDocument();
+    expect(screen.getByText('Abstände in der Oberfläche')).toBeInTheDocument();
+    expect(
+      group('Farbschema')
+        .getAllByRole('radio')
+        .map((r) => r.textContent.trim()),
+    ).toEqual(['Hell', 'Dunkel', 'System']);
   });
 });
