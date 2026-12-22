@@ -468,6 +468,8 @@ describe('Administration › Users', () => {
     const card = await view.findByRole('alert');
     expect(card).toHaveTextContent('Couldn’t load users');
     expect(card).toHaveTextContent('That didn’t work. Please try again.');
+    // In a card named by its title.
+    expect(view.getByRole('region', { name: 'Couldn’t load users' })).toContainElement(card);
     expect(view.queryByRole('searchbox')).toBeNull();
     expect(view.queryByRole('button', { name: 'Invite' })).toBeNull();
     expect(ui.pageAction?.()).toBeNull();
@@ -527,6 +529,12 @@ describe('Administration › Users › app access', () => {
     const field = await openInvite(view);
     const box = dialog(view);
     const access = within(box).getByRole('group', { name: 'App access' });
+    // The hub's entries have no menu here: the sentence says who has them.
+    expect(
+      within(access).getByText(
+        'Preset from each app’s default for new users. Everyone has Hub and Account; administrators also have Admin.',
+      ),
+    ).toBeInTheDocument();
     // The pending app offers no access.
     const menu = within(access).getByRole('button', { name: 'Mail User (default)' });
     expect(within(access).getAllByRole('button')).toHaveLength(1);
@@ -554,8 +562,10 @@ describe('Administration › Users › app access', () => {
     await fireEvent.click(view.getByRole('checkbox', { name: 'Select Sophie Taylor' }));
     await fireEvent.click(await view.findByRole('button', { name: 'App access' }));
     const box = view.getByRole('dialog', { name: 'App access for Sophie Taylor' });
+    // The hub's entries have no menu here: the sentence says who has them.
     expect(box).toHaveAccessibleDescription(
-      'Choose what the selected people get in each app. Apps left unchanged stay as they are.',
+      'Choose what the selected people get in each app. Apps left unchanged stay as they are. ' +
+        'Everyone has Hub and Account; administrators also have Admin.',
     );
     const menu = within(box).getByRole('button', { name: 'Mail Unchanged' });
     expect(menu).toHaveClass('muted');

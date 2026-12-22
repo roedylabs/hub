@@ -15,6 +15,12 @@ describe('a card whose contents are still on their way', () => {
     expect(view.queryByRole('button')).toBeNull();
   });
 
+  it('names what is on its way where it says more', () => {
+    const view = render(LoadingRow, { id: 'load', icon: 'ti-devices', label: 'Loading devices…', isMobile: false });
+    expect(view.getByText('Loading devices…')).toBeInTheDocument();
+    expect(view.queryByText('Loading data …')).toBeNull();
+  });
+
   // The browser audit sees it on the phone only: axe leaves the rows of the desktop's cards undecided.
   it.each(['light', 'dark'] as const)('is pale, but its text stays legible (%s)', (mode) => {
     const opacity = Number(/\.loading \{\s*opacity: ([\d.]+);/.exec(SOURCE)?.[1]);

@@ -10,7 +10,9 @@
 
   One at a time (`single`, the status on Users): a radio group with the
   keyboard of `radiogroup`, "All" one of its choices (none picked), without
-  icons on the phone; where no element names the group, `label` does.
+  icons on the phone; where no element names the group, `label` does. On the
+  phone its chips stay on one line and scroll sideways; the one picked moves
+  into view.
 -->
 <script lang="ts" generics="T extends string">
   import type { Attachment } from 'svelte/attachments';
@@ -18,6 +20,7 @@
   import { radiogroup } from '../../actions/radiogroup.ts';
   import { formatNumber } from '../../date.ts';
   import type { SettingsFilterChip } from '../../settings-frame.ts';
+  import { ui } from '../../state/ui.svelte.ts';
 
   interface Props {
     /** ID of the element that names the group (the row's label, `st-l-<id>`). */
@@ -38,6 +41,19 @@
 
   let { labelledby, label, all, chips, value, onchange, single = false, isMobile }: Props = $props();
 
+  /** The line that scrolls sideways (one at a time, on the phone): the chip picked moves into view. */
+  const scrolls = $derived(single && isMobile);
+
+  function reveal(event: MouseEvent) {
+    if (!scrolls || !(event.currentTarget instanceof HTMLElement)) return;
+    // Optional: a document without layout (jsdom) has none.
+    event.currentTarget.scrollIntoView?.({
+      inline: 'nearest',
+      block: 'nearest',
+      behavior: ui.motion ? 'smooth' : 'auto',
+    });
+  }
+
   function pick(chip: T) {
     if (single) {
       onchange([chip]);
@@ -53,7 +69,7 @@
   );
 </script>
 
-{#snippet pill(chip: Omit<SettingsFilterChip, 'value'>, on: boolean, onclick: () => void)}
+{#snippet pill(chip: Omit<SettingsFilterChip, 'value'>, on: boolean, choose: () => void)}
   <button
     type="button"
     class="chip"
@@ -62,7 +78,10 @@
     role={single ? 'radio' : 'checkbox'}
     aria-checked={on}
     aria-label={[chip.label, chip.countLabel].filter(Boolean).join(', ')}
-    {onclick}
+    onclick={(event) => {
+      choose();
+      reveal(event);
+    }}
   >
     {#if !single || !isMobile}<Icon name={chip.icon} />{/if}
     <span>{chip.label}</span>{#if chip.count !== null}<span class="n" aria-hidden="true">
@@ -75,6 +94,7 @@
   class="chips"
   class:mob={isMobile}
   class:single
+  class:scrolls
   role={single ? 'radiogroup' : 'group'}
   aria-labelledby={labelledby}
   aria-label={labelledby ? undefined : label}
@@ -177,5 +197,30 @@
 
   .single.mob .chip {
     padding-left: 14px;
+  }
+
+  /*
+   * One line that scrolls sideways (a swipe); its padding keeps the chosen chip's shadow uncut. Its chips don't widen
+   * what holds it (`contain`): it takes the width there is.
+   */
+  .scrolls {
+    contain: inline-size;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    min-width: 0;
+    max-width: calc(100% + 6px);
+    margin: -4px -3px;
+    padding: 4px 3px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .scrolls::-webkit-scrollbar {
+    display: none;
+  }
+
+  .scrolls .chip {
+    flex-shrink: 0;
   }
 </style>

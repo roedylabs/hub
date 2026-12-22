@@ -85,6 +85,12 @@ describe('SettingsSelectionBar', () => {
     expect(view.getByRole('status')).toHaveTextContent('1 selected');
   });
 
+  it('writes a count of thousands in the number format of the settings', () => {
+    connectSettings({ numberFormat: () => '1.234,56' });
+    const view = bar({ count: 1234 });
+    expect(view.getByRole('status')).toHaveTextContent('1.234 selected');
+  });
+
   it('speaks German', () => {
     connectSettings({ lang: () => 'de' });
     const view = bar();

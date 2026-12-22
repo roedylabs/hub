@@ -2,20 +2,21 @@
  * Administration › Users › a person (canvas "Administration", board `verwaltung-benutzer`, a person's page): the
  * values of the page from the users state (`UsersPage.show`). The hero (the avatar on the person's colour, grey
  * while suspended; "Account" or "Invitation", the name, the address, the chips), the role as radio rows (the own
- * one locked), app access as a menu per paired app, and on the right for an account "Sign-in & security" (devices,
- * multi-factor, recovery codes, password link – one the browser refused to copy opens under its row) and "Account"
- * (suspend or reactivate, remove; not for the own one), for an invitation its validity, what needs doing (a banner
- * with its buttons), its link and "Revoke".
+ * one locked), app access (the hub's entries by the role, then a menu per paired app), and on the right for an
+ * account "Sign-in & security" (devices, multi-factor, recovery codes, password link – one the browser refused to
+ * copy opens under its row) and "Account" (suspend or reactivate, remove; not for the own one), for an invitation its
+ * validity, what needs doing (a banner with its buttons), its link and "Revoke".
  */
 import { ago, type IconName } from '@roedy/ui';
 import { appName, textIn, type AdminApp } from '#lib/apps.ts';
+import { cardDate } from '#lib/datetime-input.ts';
+import { hubAccess, type HubAccess } from '#lib/hub-access.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { initialsOf, session } from '#lib/state/session.svelte.ts';
 import {
   accessMenuOptions,
   atOf,
   avatarFor,
-  dayMonth,
   displayName,
   expiryOf,
   ROLES,
@@ -141,7 +142,9 @@ export interface PersonValues {
   /** What the role is for, or for the own account that only another administrator changes it. */
   roleDesc: string;
   roles: PersonRole[];
-  /** Empty without paired apps: then there is no card. */
+  /** The hub's entries, by the role: no menu. */
+  hub: HubAccess[];
+  /** A menu per paired app, after the hub's entries. */
   access: PersonAccess[];
   security: PersonSecurity | null;
   invitation: PersonInvitation | null;
@@ -238,7 +241,7 @@ function security(p: UsersPage, u: ListedUser, isMe: boolean, name: string, now:
 function invitation(p: UsersPage, u: ListedUser, now: number): PersonInvitation {
   const exp = expiryOf(u);
   const expired = exp === null ? !!u.expired : exp <= now;
-  const until = exp === null ? '' : dayMonth(exp);
+  const until = exp === null ? '' : cardDate(exp);
   const off = !p.hasMail;
   const running = p.busy.get(u.id);
   const button = (kind: 'resend' | 'extend' | 'copy', tone: PersonButton['tone']): PersonButton =>
@@ -337,7 +340,7 @@ function person(p: UsersPage, u: ListedUser, now: number): PersonValues {
     : u.status === 'locked'
       ? m.users_last_locked({ ago: when })
       : expired
-        ? m.users_expired_long({ date: exp === null ? '' : dayMonth(exp) })
+        ? m.users_expired_long({ date: exp === null ? '' : cardDate(exp) })
         : invited
           ? m.users_invited_long({ ago: when })
           : m.users_last_long({ ago: when });
@@ -366,6 +369,7 @@ function person(p: UsersPage, u: ListedUser, now: number): PersonValues {
       checked: u.role === r,
       pick: () => p.setRole(u, r),
     })),
+    hub: hubAccess(u.role === 'admin'),
     access: p.paired.map((a) => accessMenu(p, u, a)),
     security: invited ? null : security(p, u, isMe, name, now),
     invitation: invited ? invitation(p, u, now) : null,

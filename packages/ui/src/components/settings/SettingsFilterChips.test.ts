@@ -170,6 +170,33 @@ describe('SettingsFilterChips one at a time', () => {
     expect(view.onchange).toHaveBeenLastCalledWith([]);
   });
 
+  it('stays on one line on the phone, scrolling sideways to the chip picked', async () => {
+    const view = single([], true);
+    const group = view.getByRole('radiogroup');
+    expect(group).toHaveClass('scrolls');
+    const into = vi.fn();
+    const chip = view.getByRole('radio', { name: 'Profile, 0 entries' });
+    chip.scrollIntoView = into;
+    await fireEvent.click(chip);
+    expect(view.onchange).toHaveBeenLastCalledWith(['prof']);
+    expect(into).toHaveBeenCalledWith({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    // On the desktop they wrap, and nothing scrolls.
+    await view.rerender({ isMobile: false });
+    expect(group).not.toHaveClass('scrolls');
+    await fireEvent.click(view.getByRole('radio', { name: 'Security, 1 entry' }));
+    expect(into).toHaveBeenCalledOnce();
+  });
+
+  it('scrolls without motion where motion is off', async () => {
+    connectSettings({ animations: () => false });
+    const view = single([], true);
+    const into = vi.fn();
+    const chip = view.getByRole('radio', { name: 'Security, 1 entry' });
+    chip.scrollIntoView = into;
+    await fireEvent.click(chip);
+    expect(into).toHaveBeenCalledWith({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+  });
+
   it('shows its icons on the desktop only', async () => {
     const view = single();
     expect(view.container.querySelectorAll('.chip svg')).toHaveLength(4);
