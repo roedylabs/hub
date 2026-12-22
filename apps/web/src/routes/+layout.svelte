@@ -575,6 +575,14 @@
     if (!netArea) untrack(() => net.close());
     else if (network.offline) untrack(() => net.show());
   });
+  // Any answer of the hub closes it, not only the one to the message's own attempt: of the requests a page sends at
+  // once, one can fail and the next be answered. An offline phase can also end without an answer (`reached` is empty
+  // then); the message stays until there is one.
+  $effect(() =>
+    network.onReturn(() => {
+      if (network.reached.size) net.close();
+    }),
+  );
   // Only when the layout goes.
   $effect(() => () => net.close());
 

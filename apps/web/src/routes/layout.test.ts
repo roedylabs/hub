@@ -8,7 +8,7 @@ import { forgetAccount } from '#lib/state/account.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { network, ui } from '@roedy/ui';
+import { api, network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -604,6 +604,12 @@ async function shellAt(
   return { view, ...api };
 }
 
+/** Every answer to the layout's own requests is in: from here on only the test's requests speak for the connection. */
+async function started() {
+  await vi.waitFor(() => expect(prefs.remote).toBe(true));
+  await prefs.settled();
+}
+
 describe('shell of settings and administration (desktop)', () => {
   it('shows header, the area’s sidebar and the page in one main', async () => {
     const { view } = await shellAt('/hub/admin/users');
@@ -952,8 +958,11 @@ describe('shell of settings and administration (desktop)', () => {
 
   it('shows "No connection" when a request of the administration gets no answer, in Account’s words there', async () => {
     const { view } = await shellAt('/hub/admin/users', 'admin', false, {
-      'GET admin/updates': [() => Promise.reject(new TypeError('Failed to fetch'))],
+      'GET admin/users': [() => Promise.reject(new TypeError('Failed to fetch'))],
     });
+    await view.findByRole('navigation', { name: 'Administration' });
+    await started();
+    await expect(api('GET', 'admin/users')).rejects.toThrow();
     const message = await view.findByRole('alertdialog', { name: 'No connection' });
     expect(message).toHaveTextContent('The administration shows again as soon as you’re back online.');
     // On to Account it stays, in Account's words.
@@ -1006,6 +1015,47 @@ describe('shell of settings and administration (desktop)', () => {
     await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
     expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before + 1);
+  });
+
+  it('closes "No connection" as soon as the hub answers any request, not only the message’s own attempt', async () => {
+    let answer = (): void => {};
+    const { view, calls } = await shellAt('/hub/account/security', 'user', false, {
+      'GET auth/passkeys': [() => Promise.reject(new TypeError('Failed to fetch'))],
+      'GET auth/tokens': [
+        () =>
+          new Promise<{ status: number; body: unknown }>((resolve) => {
+            answer = () => resolve({ status: 500, body: { error: 'internal' } });
+          }),
+      ],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    await started();
+    // Several requests at once, as Security sends them: one gets no answer …
+    const other = api('GET', 'auth/tokens').catch(() => {});
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    const before = calls.filter((c) => c.path === 'public/config').length;
+    // … and the next one does; an error of the server is an answer too.
+    answer();
+    await other;
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before);
+  });
+
+  it('keeps "No connection" open when an offline phase ends without an answer of the hub', async () => {
+    const { view } = await shellAt('/hub/account/security', 'user', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    await started();
+    onTestFinished(() => network.simulate(false));
+    network.simulate(true);
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    network.simulate(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(view.getByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
   });
 
   it('keeps "No connection" open over Account’s pages and closes it when the page is left for the hub', async () => {
