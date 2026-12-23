@@ -25,7 +25,8 @@ set -eu
 
 volume=${ROEDY_HUB_VOLUME:-roedy_roedy-hub-data}
 owner="${ROEDY_UID:-65532}:${ROEDY_GID:-65532}"
-# The same alpine as the Dockerfile; plain tag, as in docs/ops.md.
+# The helper container's image: a plain tag, as in docs/ops.md. Changed by hand,
+# independently of the Dockerfile's alpine, which Dependabot updates.
 alpine=alpine:3.24
 
 die() {
