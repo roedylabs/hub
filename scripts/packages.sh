@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The packages and crates the hub publishes for the Roedy apps
+# The packages and crates this repository publishes for the Roedy apps
 # (CONTRIBUTING.md › Packages and crates): `@roedy/tokens` and `@roedy/ui` on npm,
-# `roedy-hub-contract` and `roedy-jmap` on crates.io, all under the hub's
-# version (package.json; scripts/release.sh sets it everywhere).
+# with releases of their own under a version they share (packages/*/package.json);
+# `roedy-hub-contract` and `roedy-jmap` on crates.io, with every release of the
+# hub under its version (Cargo.toml). scripts/release.sh sets both versions.
 #
 #   scripts/packages.sh pack <dir>       Build and pack the npm packages into <dir> (pnpm pack:
 #                                        `workspace:` versions and publishConfig resolved).
@@ -14,8 +15,8 @@
 #                                        `cargo publish` and builds them from the packed sources.
 #   scripts/packages.sh publish-npm <dir> --dry-run
 #                                        `npm publish --dry-run` of the tarballs: no sign-in, no upload.
-#   scripts/packages.sh publish-npm <dir>    Release workflow only: publish the tarballs with provenance.
-#   scripts/packages.sh publish-crates       Release workflow only: publish both crates.
+#   scripts/packages.sh publish-npm <dir>    release-packages.yml only: publish the tarballs with provenance.
+#   scripts/packages.sh publish-crates       release.yml only: publish both crates.
 #
 # `just packages` runs everything but the publishing (CI job "Packages" on
 # every pull request). Publishing skips what the registry already has, so a
@@ -33,16 +34,33 @@ npm_packages=(tokens ui)
 crates=(roedy-hub-contract roedy-jmap)
 
 cd "$(git rev-parse --show-toplevel)"
-version=$(node -p 'require("./package.json").version')
+cmd=${1:-}
+
+# The version of what the command is about (scripts/versions.test.mjs checks
+# that both npm packages have the same one). Without Node.js for the crates.
+case $cmd in
+crates | publish-crates) version=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"$/\1/p' Cargo.toml) ;;
+*) version=$(node -p 'require("./packages/tokens/package.json").version') ;;
+esac
+[[ -n $version ]] || die "no version found"
 
 # Field of a tarball's package.json: <tarball> <field>
 tarball_field() { tar -xzOf "$1" package/package.json | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]]))' "$2"; }
 # The tarball of a package in <dir>: <dir> <name without scope>
 tarball() { echo "$1/roedy-$2-$version.tgz"; }
-# npm dist-tag: pre-releases (0.2.0-rc.1) must not become "latest".
-dist_tag() { case $version in *-*) echo next ;; *) echo latest ;; esac; }
+# npm dist-tag for the version: pre-releases (0.2.0-rc.1) must not become
+# "latest", and it must not move back when a release publishes after a newer one
+# (a failed run started again later): <npm's current "latest", or nothing>
+dist_tag() {
+  if [[ $version == *-* ]]; then
+    echo next
+  elif [[ $(printf '%s\n' "${1%%-*}" "$version" | sort -V | tail -n 1) == "$version" ]]; then
+    echo latest
+  else
+    echo older
+  fi
+}
 
-cmd=${1:-}
 case $cmd in
 pack)
   dir=${2:?usage: scripts/packages.sh pack <dir>}
@@ -157,22 +175,25 @@ publish-npm)
   [[ -z $dry_run || $dry_run == --dry-run ]] || die "unknown option $dry_run"
   # Absolute: npm reads a relative "dir/file.tgz" as a GitHub repository.
   dir=$(cd "$dir" && pwd)
-  tag=$(dist_tag)
   for name in "${npm_packages[@]}"; do
     file=$(tarball "$dir" "$name")
     [[ -f $file ]] || die "$file missing"
     pkg=$(tarball_field "$file" name)
     if [[ -n $dry_run ]]; then
       # Checks the tarball and the options without signing in or uploading.
-      npm publish "$file" --access public --tag "$tag" --dry-run
+      # --force: npm refuses a version it already has even in a dry run, and
+      # after a release that is what the files keep until the next one.
+      npm publish "$file" --access public --tag "$(dist_tag "")" --dry-run --force
       continue
     fi
     if [[ $(npm view "$pkg@$version" version 2>/dev/null) == "$version" ]]; then
       echo "$pkg@$version is already on npm"
       continue
     fi
+    # An assignment of its own: without npm's answer the script ends here.
+    latest=$(npm view "$pkg" dist-tags.latest)
     # Provenance links the package to this workflow run (needs id-token: write).
-    npm publish "$file" --access public --tag "$tag" --provenance
+    npm publish "$file" --access public --tag "$(dist_tag "$latest")" --provenance
   done
   ;;
 

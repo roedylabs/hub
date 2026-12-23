@@ -146,11 +146,12 @@ jobs:
       - name: License list
         run: pnpm licenses:server
 
-  # The shared packages as the release publishes them (scripts/packages.sh):
-  # the npm tarballs installed into a SvelteKit app outside the workspace
-  # (type check with the published declarations, build, a rendered component,
-  # Node), `npm publish --dry-run`, and `cargo package` of the crates, which
-  # builds them from the packed sources. Publishes nothing.
+  # The shared packages and crates as their releases publish them
+  # (release-packages.yml, release.yml; scripts/packages.sh): the npm tarballs
+  # installed into a SvelteKit app outside the workspace (type check with the
+  # published declarations, build, a rendered component, Node), `npm publish
+  # --dry-run`, and `cargo package` of the crates, which builds them from the
+  # packed sources. Publishes nothing.
   packages:
     name: Packages
     runs-on: ubuntu-24.04

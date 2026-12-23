@@ -3,8 +3,10 @@
 Svelte 5 components, actions and helpers that every Roedy app (the hub, Mail,
 Calendar, Contacts …) shares, so that they look and behave the same. The
 package brings its own English and German texts: apps need no message keys
-for it. The hub's web app uses it from the workspace; the apps get it from npm,
-published with every hub release under the hub's version.
+for it. The hub's web app uses it from the workspace; the apps get it from npm.
+It is released together with `@roedy/tokens` under one version of their own,
+apart from the hub (what changed: `packages/CHANGELOG.md`), and needs a hub that
+implements version 1 of the app contract (`docs/app-contract.md`).
 
 ```sh
 npm install @roedy/ui @roedy/tokens
@@ -96,7 +98,7 @@ published build rewrites it to `.js`). Checks: `pnpm --filter @roedy/ui check`
 and `pnpm --filter @roedy/ui test` (Vitest with jsdom and Testing Library;
 component tests include axe). `pnpm pack` builds `dist/` and the published
 exports; how the packages are versioned, checked and released is in
-CONTRIBUTING.md › Packages and crates.
+CONTRIBUTING.md › Releases and › Packages and crates.
 
 ## Origin
 
