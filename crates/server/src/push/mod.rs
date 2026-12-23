@@ -99,7 +99,8 @@ pub struct Data {
     pub url: String,
 }
 
-/// Target without a link: the hub's home page with the bell.
+/// Target without a link, or instead of one that does not fit into a message:
+/// the hub's home page with the bell.
 pub const START_PATH: &str = "/hub/start";
 
 /// The hub's icon on the messages: a file of the web app
@@ -108,23 +109,39 @@ pub const ICON_PATH: &str = "/_hub/app-icon-192.png";
 
 impl Message {
     /// JSON of the message; if it is too long for one record, the text is
-    /// shortened (with "…").
+    /// shortened (with "…"). A link that leaves no room even then (each `"` in
+    /// it takes two bytes) gives way to [`START_PATH`].
     pub fn to_bytes(&self) -> anyhow::Result<Vec<u8>> {
+        if let Some(bytes) = self.fitted()? {
+            return Ok(bytes);
+        }
+        let mut message = self.clone();
+        START_PATH.clone_into(&mut message.data.url);
+        message.fitted()?.context("push message too large")
+    }
+
+    /// The JSON with as much of the text as fits into one record; `None` if
+    /// the rest alone is too long.
+    fn fitted(&self) -> anyhow::Result<Option<Vec<u8>>> {
         let bytes = serde_json::to_vec(self)?;
         if bytes.len() <= ece::MAX_PLAINTEXT {
-            return Ok(bytes);
+            return Ok(Some(bytes));
         }
         // Longest prefix of the text that fits with "…" (escapes in the JSON
         // make the length per character uneven).
         let starts: Vec<usize> = self.body.char_indices().map(|(i, _)| i).collect();
-        anyhow::ensure!(!starts.is_empty(), "push message too large");
+        if starts.is_empty() {
+            return Ok(None);
+        }
         let mut message = self.clone();
         let mut fits = |chars: usize| -> anyhow::Result<Option<Vec<u8>>> {
             message.body = format!("{}…", &self.body[..starts[chars]]);
             let bytes = serde_json::to_vec(&message)?;
             Ok((bytes.len() <= ece::MAX_PLAINTEXT).then_some(bytes))
         };
-        let mut best = fits(0)?.context("push message too large")?;
+        let Some(mut best) = fits(0)? else {
+            return Ok(None);
+        };
         let (mut lo, mut hi) = (0, starts.len());
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;
@@ -133,7 +150,7 @@ impl Message {
                 None => hi = mid,
             }
         }
-        Ok(best)
+        Ok(Some(best))
     }
 }
 
@@ -307,6 +324,9 @@ impl Sender {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::internal::notifications::{
+        MAX_BODY_CHARS, MAX_LINK_LEN, MAX_TITLE_CHARS, is_app_link,
+    };
 
     fn message(body: String) -> Message {
         Message {
@@ -360,6 +380,26 @@ mod tests {
             assert!(bytes.len() > ece::MAX_PLAINTEXT - 16, "{}", bytes.len());
             let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert!(value["body"].as_str().unwrap().ends_with('…'));
+        }
+    }
+
+    /// Whatever an app may send goes out: with its link, or with the start page
+    /// if the link takes twice its length in the JSON.
+    #[test]
+    fn the_longest_notification_of_an_app_fits() {
+        let link = |c: &str| format!("/mail/{}", c.repeat(MAX_LINK_LEN - "/mail/".len()));
+        for (url, target) in [(link("a"), link("a")), (link("\""), START_PATH.to_owned())] {
+            assert!(is_app_link(&url, "mail"));
+            for body in [String::new(), "😀".repeat(MAX_BODY_CHARS)] {
+                let mut long = message(body);
+                long.title = "😀".repeat(MAX_TITLE_CHARS);
+                long.data.url.clone_from(&url);
+                let bytes = long.to_bytes().unwrap();
+                assert!(bytes.len() <= ece::MAX_PLAINTEXT, "{}", bytes.len());
+                let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(value["title"], long.title);
+                assert_eq!(value["data"]["url"], target);
+            }
         }
     }
 

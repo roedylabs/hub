@@ -30,7 +30,7 @@
 //!
 //! [`manifest`] describes the example as one app; [`manifest_with_entries`]
 //! as an app with two entries, Notes (its page) and Calendar
-//! (`/<slug>/echo/calendar/`), each with the search (contract § 8).
+//! (`/<slug>/echo/calendar`), each with the search (contract § 8).
 //!
 //! The example keeps its connection to the hub in memory only; a real app
 //! stores the secret encrypted with its instance key (contract § 9).
@@ -112,7 +112,7 @@ pub fn manifest() -> Value {
 }
 
 /// The example's manifest with two entries (contract § 8): Notes, its page
-/// at `/`, and Calendar at `/echo/calendar/`, each answering the search
+/// at `/`, and Calendar at `/echo/calendar`, each answering the search
 /// across apps for its own hits.
 pub fn manifest_with_entries() -> Value {
     let mut manifest = manifest();
@@ -131,7 +131,7 @@ pub fn manifest_with_entries() -> Value {
               "name": { "en": "Calendar", "de": "Kalender" },
               "description": { "en": "Events of the example", "de": "Termine des Beispiels" },
               "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M3 5h18v16H3zM3 10h18\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>",
-              "home": "/echo/calendar/",
+              "home": "/echo/calendar",
               "search": {} }
         ]),
     );
@@ -1262,7 +1262,7 @@ mod tests {
         let shown = manifest.shown();
         assert_eq!(
             shown.iter().map(|s| (s.id, s.home)).collect::<Vec<_>>(),
-            [(Some("notes"), "/"), (Some("calendar"), "/echo/calendar/")]
+            [(Some("notes"), "/"), (Some("calendar"), "/echo/calendar")]
         );
         assert!(shown.iter().all(|s| s.search));
     }
@@ -1369,6 +1369,20 @@ mod tests {
             get(&example, "/other/echo", &[]).await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn every_entry_opens_at_its_home() {
+        let example = paired();
+        let manifest = Manifest::parse(&manifest_with_entries()).unwrap();
+        for entry in &manifest.entries {
+            let home = format!("/example{}", entry.home);
+            // The same page with a slash at the end of its address.
+            let with_slash = format!("{}/", home.trim_end_matches('/'));
+            for path in [home, with_slash] {
+                assert_eq!(get(&example, &path, &[]).await.0, StatusCode::OK, "{path}");
+            }
+        }
     }
 
     #[tokio::test]

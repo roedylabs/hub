@@ -7,7 +7,7 @@ import { HubPage, type HubUser } from '#lib/hub-page.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
+import { adminEntry, APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { avatarFor } from '#lib/users.svelte.ts';
 import { app as updateOf, HUB, updatesView } from '#lib/test/updates.ts';
@@ -52,12 +52,12 @@ describe('the page of an app', () => {
 
   it('introduces a paired app with its description, status, address, users and version', async () => {
     const v = await values(pairedApp());
-    expect([v.name, v.path, v.eyebrow, v.text]).toEqual(['Mail', '/mail/', 'App', 'Email for the team']);
-    expect(v.facts.map((f) => f.label)).toEqual(['Online', '/mail/', '4 users', 'Version 1.2.0']);
+    expect([v.name, v.path, v.eyebrow, v.text]).toEqual(['Mail', '/mail', 'App', 'Email for the team']);
+    expect(v.facts.map((f) => f.label)).toEqual(['Online', '/mail', '4 users', 'Version 1.2.0']);
     expect([v.paired, v.on, v.grey, v.open, v.events]).toEqual([true, true, false, '/mail/', '']);
     expect(v.status).toMatchObject({ label: 'Online', detail: 'Last contact 2 min ago', chip: { tone: 'ok' } });
     expect(v.connection.map((f) => [f.label, f.value, f.mono])).toEqual([
-      ['Address', '/mail/', false],
+      ['Address', '/mail', false],
       ['Internal address', 'http://mail.internal:8080', true],
       ['App ID', 'roedy.mail', true],
       ['Paired', '1 October 2026', false],
@@ -78,7 +78,7 @@ describe('the page of an app', () => {
     const v = await values(pendingApp('2026-10-26T12:09:30Z'));
     expect([v.name, v.eyebrow, v.paired, v.grey, v.open]).toEqual(['wiki', 'New app', false, false, null]);
     expect(v.text).toBe('Waiting for pairing: give the app a pairing code.');
-    expect(v.facts.map((f) => f.label)).toEqual(['Waiting for pairing', '/wiki/', 'Pairing code valid for 10 min']);
+    expect(v.facts.map((f) => f.label)).toEqual(['Waiting for pairing', '/wiki', 'Pairing code valid for 10 min']);
     expect(v.waiting).toContain('10 min');
     expect(v.connection.map((f) => f.label)).toEqual(['Address', 'Internal address', 'Added']);
     const expired = await values(pendingApp('2026-10-26T11:00:00Z'));
@@ -89,17 +89,44 @@ describe('the page of an app', () => {
   it('lists the entries with their search; an app without any is its own', async () => {
     const v = await values(entriesApp());
     expect(v.entries.map((e) => [e.key, e.name, e.desc, e.path, e.chips.map((c) => c.label)])).toEqual([
-      ['mail', 'Mail', 'Mail for the team', '/webmail/mail/', ['Search']],
-      ['calendar', 'Calendar', 'Calendar for the team', '/webmail/calendar/', ['Search']],
-      ['contacts', 'Contacts', 'Contacts for the team', '/webmail/contacts/', []],
+      ['mail', 'Mail', 'Mail for the team', '/webmail/mail', ['Search']],
+      ['calendar', 'Calendar', 'Calendar for the team', '/webmail/calendar', ['Search']],
+      ['contacts', 'Contacts', 'Contacts for the team', '/webmail/contacts', []],
     ]);
     expect(v.entriesNote).toBe('The entries share the app’s access, roles, and status.');
     const own = await values(pairedApp({ search: true }));
     expect(own.entries).toMatchObject([
-      { key: '', name: 'Mail', desc: 'Email for the team', path: '/mail/', chips: [{ label: 'Search' }] },
+      { key: '', name: 'Mail', desc: 'Email for the team', path: '/mail', chips: [{ label: 'Search' }] },
     ]);
     expect(own.entriesNote).toContain('Mail');
     expect((await values(pairedApp())).entries[0]?.chips).toEqual([]);
+  });
+
+  it('shows no address with a slash at its end; the start of an app keeps it in its link', async () => {
+    const entries = [
+      adminEntry('webmail', 'start', 'Start', { home: '/', url: '/webmail/' }),
+      adminEntry('webmail', 'mail', 'Mail'),
+    ];
+    const paths = async (app: AdminApp) => {
+      const v = await values(app);
+      return [v.path, v.entries.map((e) => e.path), v.open];
+    };
+    expect(await paths(entriesApp({ entries }))).toEqual(['/webmail', ['/webmail', '/webmail/mail'], '/webmail/']);
+    expect(await paths(offlineApp())).toEqual(['/notes', ['/notes'], '/notes/']);
+    const inbox = pairedApp({ home: '/inbox', url: '/mail/inbox' });
+    expect(await paths(inbox)).toEqual(['/mail', ['/mail/inbox'], '/mail/inbox']);
+    expect(await paths(pendingApp())).toEqual(['/wiki', ['/wiki'], null]);
+  });
+
+  it('takes the slash off the path of an address alone, never off its query', async () => {
+    const entries = [
+      adminEntry('webmail', 'start', 'Start', { home: '/?view=unread', url: '/webmail/?view=unread' }),
+      adminEntry('webmail', 'mail', 'Mail', { home: '/mail?next=/inbox/', url: '/webmail/mail?next=/inbox/' }),
+    ];
+    const shown = async (app: AdminApp) => (await values(app)).entries.map((e) => e.path);
+    expect(await shown(entriesApp({ entries }))).toEqual(['/webmail?view=unread', '/webmail/mail?next=/inbox/']);
+    const own = pairedApp({ home: '/inbox?next=/a/', url: '/mail/inbox?next=/a/' });
+    expect(await shown(own)).toEqual(['/mail/inbox?next=/a/']);
   });
 
   it('marks the default role and the administrator’s, and names the role new users get', async () => {

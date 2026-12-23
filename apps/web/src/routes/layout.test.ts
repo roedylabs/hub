@@ -1970,7 +1970,7 @@ describe('header of the home page', () => {
       'Calendar',
       'Contacts',
     ]);
-    expect(items[4]).toHaveAttribute('href', '/webmail/calendar/');
+    expect(items[4]).toHaveAttribute('href', '/webmail/calendar');
     await fireEvent.keyDown(items[0]!, { key: 'Escape' });
     expect(view.queryByRole('menu')).toBeNull();
     expect(view.getByRole('button', { name: 'Apps' })).toHaveFocus();
@@ -2276,9 +2276,9 @@ describe('frame of the hub’s own pages', () => {
       ['Account', '/hub/account'],
       ...(role === 'admin' ? [['Admin', '/hub/admin']] : []),
       ['Mail', '/mail/'],
-      ['Mail', '/webmail/mail/'],
-      ['Calendar', '/webmail/calendar/'],
-      ['Contacts', '/webmail/contacts/'],
+      ['Mail', '/webmail/mail'],
+      ['Calendar', '/webmail/calendar'],
+      ['Contacts', '/webmail/contacts'],
     ]);
     expect(links[0]).toHaveAttribute('aria-current', 'page');
     // The open entry only closes it.

@@ -94,7 +94,7 @@ const agoInGerman = (n: number, unit: 'minute' | 'hour') => new Intl.RelativeTim
 const TEXTS = {
   en: {
     cards: ['Status', 'Version', 'Connection', 'Pairing', 'Entries', 'Access', 'Roles', 'Who has access', 'Remove'],
-    facts: ['Online', '/webmail/', '4 users', 'Version 1.2.0'],
+    facts: ['Online', '/webmail', '4 users', 'Version 1.2.0'],
     on: ['Switched on', 'People with access see the app on the start page and in the app switcher.'],
     online: ['Status', 'Online', 'Last contact 2 min ago'],
     version: [
@@ -102,16 +102,16 @@ const TEXTS = {
       ['Newest version', '1.3.0'],
     ],
     connection: [
-      ['Address', '/webmail/'],
+      ['Address', '/webmail'],
       ['Internal address', 'http://webmail.internal:8080'],
       ['App ID', 'roedy.webmail'],
       ['Paired', '1 October 2026'],
     ],
     pairing: [['Pair again', 'To pair the app again, e.g. after a reinstall.']],
     entries: [
-      ['Mail', 'Search', 'Mail for the team', '/webmail/mail/'],
-      ['Calendar', 'Search', 'Calendar for the team', '/webmail/calendar/'],
-      ['Contacts', 'Contacts for the team', '/webmail/contacts/'],
+      ['Mail', 'Search', 'Mail for the team', '/webmail/mail'],
+      ['Calendar', 'Search', 'Calendar for the team', '/webmail/calendar'],
+      ['Contacts', 'Contacts for the team', '/webmail/contacts'],
     ],
     access: [
       ['Everyone', 'New users get access as User.'],
@@ -135,7 +135,7 @@ const TEXTS = {
     off: /^Hidden for everyone, and its address answers “Switched off”\./,
     disabled: ['Status', 'Switched off', 'Hidden for everyone'],
     lead: 'Waiting for pairing: give the app a pairing code.',
-    waiting: ['Waiting for pairing', '/wiki/', 'Pairing code valid for 10 min'],
+    waiting: ['Waiting for pairing', '/wiki', 'Pairing code valid for 10 min'],
     waitingCards: ['Status', 'Connection', 'Pairing', 'Remove'],
     pending: ['Status', 'Waiting for pairing', 'Pairing code valid for 10 min'],
     added: ['Added', '1 October 2026'],
@@ -169,7 +169,7 @@ const TEXTS = {
     ],
     facts: [
       m.apps_status_online({}, german),
-      '/webmail/',
+      '/webmail',
       m.apps_users_many({ n: 4 }, german),
       m.apps_version({ version: '1.2.0' }, german),
     ],
@@ -184,7 +184,7 @@ const TEXTS = {
       [m.apps_fact_latest({}, german), '1.3.0'],
     ],
     connection: [
-      [m.apps_fact_address({}, german), '/webmail/'],
+      [m.apps_fact_address({}, german), '/webmail'],
       [m.apps_fact_internal({}, german), 'http://webmail.internal:8080'],
       [m.apps_fact_id({}, german), 'roedy.webmail'],
       [m.apps_fact_paired({}, german), FIRST_DAY],
@@ -223,7 +223,7 @@ const TEXTS = {
     off: m.apps_switch_off_desc({}, german),
     disabled: [m.apps_fact_status({}, german), m.apps_status_disabled({}, german), m.apps_hidden({}, german)],
     lead: m.apps_pending_lead({}, german),
-    waiting: [m.apps_status_pending({}, german), '/wiki/', m.apps_code_valid({ left: TEN_MINUTES }, german)],
+    waiting: [m.apps_status_pending({}, german), '/wiki', m.apps_code_valid({ left: TEN_MINUTES }, german)],
     waitingCards: [
       m.apps_sec_status({}, german),
       m.apps_sec_connection({}, german),
@@ -444,7 +444,7 @@ describe('Administration › Apps › an app', () => {
   it('shows an app without entries as its one entry', async () => {
     const view = open('mail', { 'GET admin/apps/mail': [{ body: { app: pairedApp() } }] });
     await view.findByRole('heading', { level: 1, name: 'Mail' });
-    expect(rowsOf(view, 'Entries')).toEqual([['Mail', 'Email for the team', '/mail/']]);
+    expect(rowsOf(view, 'Entries')).toEqual([['Mail', 'Email for the team', '/mail']]);
     expect(card(view, 'Entries')).toHaveTextContent('Mail names no entries of its own, so it appears as one tile.');
   });
 

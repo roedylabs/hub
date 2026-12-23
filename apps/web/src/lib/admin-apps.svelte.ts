@@ -14,7 +14,7 @@
  * whole order (`PATCH admin/apps`, every slug once); the requests go out one
  * after another (`serial`). A 422 means an app was added or removed in the
  * meantime: the list loads again with a toast; other failures load it again
- * too. "Add app" asks for the slug (the address `/<slug>/`) and the internal
+ * too. "Add app" asks for the slug (the address `/<slug>`) and the internal
  * address; the response carries the first pairing code, a secret that is
  * shown once with "Copy" and forgotten when it is closed. Field errors are
  * checked before sending like the server does (`apps::check_slug`,
@@ -413,7 +413,7 @@ export class AppsPage {
   async submitAdd(): Promise<void> {
     const form = this.add;
     if (!form || form.busy) return;
-    // The hint names the path, `/mail/`: typed with its slashes it is the same address. Inside it, one is an error.
+    // The hint names the path, `/mail`: typed with slashes around it, it is the same address. Inside it, one is an error.
     const slug = trimWs(form.slug).split('/').filter(Boolean).join('/');
     const internal = trimWs(form.internal);
     const slugErr = slugError(slug);

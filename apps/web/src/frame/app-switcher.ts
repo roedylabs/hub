@@ -32,9 +32,9 @@
  * focus to the button, Tab or a click outside closes it.
  *
  * Attributes: `current` (slug of the current app, default: first segment of
- * the path; of an app with entries the entry whose address is the longest
- * start of the page's path is marked, else its first; a hub's entry is
- * marked by the path alone), `theme` (`light`, `dark`; default: the system's), `lang`
+ * the path; of an app with entries the one with the longest address the page
+ * is at or below, by whole segments, is marked, else its first; a hub's entry
+ * is marked by the path alone), `theme` (`light`, `dark`; default: the system's), `lang`
  * (default: the closest `lang` in the page, then the browser's language),
  * `align` (`end` (default) or `start`: which edge of the button the menu
  * lines up with). Property `open`, methods `close()` and `refresh()`, event
@@ -153,7 +153,7 @@ export function parseApps(body: unknown): HubApp[] | null {
 
 /**
  * The path of `url` as the browser serializes it (`location.pathname`: percent-encoded, without query or fragment),
- * so that an entry at `/work/café/` matches the page `/work/caf%C3%A9/`.
+ * so that an entry at `/work/café` matches the page `/work/caf%C3%A9`.
  */
 function pathOf(url: string): string {
   try {
@@ -163,17 +163,29 @@ function pathOf(url: string): string {
   }
 }
 
+/** Where an address starts: its path without a slash at the end, since `/work/` and `/work` are one page. */
+function startOf(address: string): string {
+  return pathOf(address).replace(/\/+$/, '');
+}
+
 /**
- * The entry marked as current of the current app (contract § 5.5): the one whose address is the longest start of
- * `path` (the address without its final `/` counts too), else the first. Both are compared as serialized paths.
+ * Whether the page at the serialized path `page` is `start` or below it, by whole segments: below `/webmail/mail` is
+ * `/webmail/mail/42`, not `/webmail/mailbox`.
+ */
+function within(page: string, start: string): boolean {
+  return page === start || page.startsWith(`${start}/`);
+}
+
+/**
+ * The entry marked as current of the current app (contract § 5.5): the one with the longest address the page is at or
+ * below, else the first.
  */
 export function currentEntry(entries: readonly HubEntry[], path: string): HubEntry | undefined {
   const page = pathOf(path);
   let best: { entry: HubEntry; length: number } | undefined;
   for (const entry of entries) {
-    const start = pathOf(entry.url);
-    const covers = page.startsWith(start) || `${page}/` === start;
-    if (covers && (!best || start.length > best.length)) best = { entry, length: start.length };
+    const start = startOf(entry.url);
+    if (within(page, start) && (!best || start.length > best.length)) best = { entry, length: start.length };
   }
   return best?.entry ?? entries[0];
 }
@@ -190,17 +202,17 @@ export function parseLinks(body: unknown): HubLinks {
 
 /**
  * The hub's entry the page at `path` belongs to – Start, Account or Administration: its address or one below it, as
- * Notifications is below Start; else `null`. Compared as serialized paths.
+ * Notifications is below Start; else `null`.
  */
 export function currentHubEntry(links: HubLinks, path: string): HubEntryKey | null {
   const page = pathOf(path);
-  const within = (address: string | null) => {
-    const start = address === null ? '' : pathOf(address).replace(/\/+$/, '');
-    return start !== '' && (page === start || page.startsWith(`${start}/`));
+  const holds = (address: string | null) => {
+    const start = address === null ? '' : startOf(address);
+    return start !== '' && within(page, start);
   };
-  if (within(links.start)) return 'home';
-  if (within(links.account)) return 'account';
-  if (within(links.admin)) return 'admin';
+  if (holds(links.start)) return 'home';
+  if (holds(links.account)) return 'account';
+  if (holds(links.admin)) return 'admin';
   return null;
 }
 

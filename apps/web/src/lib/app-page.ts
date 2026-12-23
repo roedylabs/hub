@@ -94,7 +94,7 @@ export interface PersonValues {
 
 export interface AppValues {
   name: string;
-  /** `/<slug>/`. */
+  /** `/<slug>`: no address is shown with a slash at its end. */
   path: string;
   paired: boolean;
   /** Switched on. */
@@ -221,7 +221,8 @@ function entriesOf(app: AdminApp, name: string, path: string): EntryValues[] {
     key: e.id,
     name: textIn(e.name, e.id || name),
     desc: textIn(e.description),
-    path: e.url,
+    // At the app's start that is `/<slug>/`: the slash is for the link alone. A query stays as it is.
+    path: e.url.replace(/^([^?]*)\/(?=\?|$)/, '$1'),
     icon: e.icon,
     tilt: tiltOf(i),
     chips: e.search ? [searchChip()] : [],
@@ -289,7 +290,7 @@ export function appValues(p: AppPage, now: number): AppValues | null {
   const { app } = p;
   if (!app) return null;
   const name = appName(app);
-  const path = `/${app.slug}/`;
+  const path = `/${app.slug}`;
   const paired = isPaired(app);
   const status = appStatus(app, now);
   const look = STATUS[status.kind];
@@ -316,7 +317,7 @@ export function appValues(p: AppPage, now: number): AppValues | null {
           ]
         : [{ label: codeValidity(app, now), icon: 'ti-hourglass' as const }]),
     ],
-    open: paired && app.enabled ? (app.url ?? path) : null,
+    open: paired && app.enabled ? (app.url ?? `${path}/`) : null,
     status: {
       label: status.label,
       detail: status.detail,

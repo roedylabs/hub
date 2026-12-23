@@ -4,7 +4,8 @@
 // paired with its entries, roles and who has access, offline with events waiting, switched off, waiting for pairing, a
 // new pairing code, the questions before switching off and removing, without a release so far, who has access still
 // loading, that and the versions not loaded, not found and the failed load; the hub's own page, also with who has access
-// still loading. Each on the desktop, the narrow desktop (one column beside the rail) and the phone.
+// still loading. Each on the desktop, the narrow desktop (one column beside the rail) and the phone; the list and an
+// app's page with the longest slug on the narrowest phone instead.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button }) => {
@@ -24,6 +25,17 @@ export default ({ mock, button }) => {
     },
   ];
   const files = list[3];
+  /** Mail under the longest slug (32 characters); its first entry opens the app's start. */
+  const LONG = 'customer-relationship-management';
+  const longest = {
+    ...mail,
+    slug: LONG,
+    url: `/${LONG}/`,
+    entries: mail.entries.map((entry, i) => {
+      const home = i === 0 ? '/' : entry.home;
+      return { ...entry, home, url: `/${LONG}${home}` };
+    }),
+  };
   const person = (id, name, role, app_role, over = {}) => ({
     id,
     status: 'active',
@@ -126,6 +138,16 @@ export default ({ mock, button }) => {
     await row.scrollIntoViewIfNeeded();
   };
   const never = () => new Promise(() => {});
+  /** The address shows, and neither the page nor its panel is wider than its place. */
+  const fits = (address) => async (page) => {
+    await page.getByText(address).first().waitFor();
+    const wide = await page.evaluate(() =>
+      [document.documentElement, document.querySelector('main')]
+        .filter((el) => el.scrollWidth > el.clientWidth)
+        .map((el) => el.tagName.toLowerCase()),
+    );
+    if (wide.length) throw new Error(`wider than its place: ${wide}`);
+  };
   /** "Add app" with both addresses typed in. */
   const fillAdd = async (page, slug, internal) => {
     await loaded(page);
@@ -140,6 +162,12 @@ export default ({ mock, button }) => {
 
   return [
     { id: 'apps list', ...at(), prepare: loaded },
+    {
+      id: 'apps list, long address',
+      ...at({ 'GET admin/apps': { body: { apps: [longest] } } }),
+      views: ['desktop', 'narrow', 'small'],
+      prepare: fits(`/${LONG} · `),
+    },
     { id: 'apps add', ...at(), prepare: (page) => fillAdd(page, 'wiki', 'http://wiki.internal:3000') },
     {
       id: 'apps add with errors',
@@ -187,6 +215,15 @@ export default ({ mock, button }) => {
     { id: 'app hub', ...atApp('hub'), prepare: shows(/^Everyone with an account or an open invitation/) },
     { id: 'app hub loading users', ...atApp('hub', { 'GET users': never }), prepare: stillLoading },
     { id: 'app paired', ...atApp('mail'), prepare: shows('6 of 7 with access, including open invitations.') },
+    {
+      id: 'app long addresses',
+      ...atApp(LONG, {
+        [`GET admin/apps/${LONG}`]: { body: { app: longest } },
+        [`GET admin/apps/${LONG}/users`]: { body: users },
+      }),
+      views: ['desktop', 'narrow', 'small'],
+      prepare: fits(`/${LONG}/calendar`),
+    },
     { id: 'app offline', ...atApp('notes'), prepare: shows(/Events can’t be delivered/) },
     { id: 'app switched off', ...atApp('files'), prepare: shows('Hidden for everyone') },
     { id: 'app waiting for pairing', ...atApp('calendar'), prepare: shows(/Lost the code\?/) },
