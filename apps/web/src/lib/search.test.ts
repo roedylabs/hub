@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import de from '../../messages/de.json';
 import { slugError } from '#lib/admin-apps.svelte.ts';
 import type { HomeApp } from '#lib/apps.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import {
   DEBOUNCE_MS,
@@ -365,16 +366,17 @@ describe('search across apps', () => {
       'Search Mail …',
       'Search Calendar …',
     ]);
+    const german = { locale: 'de' } as const;
     const locale = getLocale;
     overwriteGetLocale(() => 'de');
     try {
       expect(placeholders()).toEqual([
-        'Überall suchen …',
-        'Start durchsuchen …',
-        'Account durchsuchen …',
-        'Admin durchsuchen …',
-        'Mail durchsuchen …',
-        'Calendar durchsuchen …',
+        m.search_placeholder({}, german),
+        m.search_placeholder_in({ scope: 'Start' }, german),
+        m.search_placeholder_in({ scope: 'Account' }, german),
+        m.search_placeholder_in({ scope: 'Admin' }, german),
+        m.search_placeholder_in({ scope: 'Mail' }, german),
+        m.search_placeholder_in({ scope: 'Calendar' }, german),
       ]);
     } finally {
       overwriteGetLocale(locale);
