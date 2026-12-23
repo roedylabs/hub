@@ -111,7 +111,7 @@ function routerErrorAt(routes: Parameters<typeof mockApi>[0]) {
 }
 
 describe('root layout', () => {
-  it.each(['/hub/', '/login'])('sends %s to the setup while no administrator exists', async (path) => {
+  it.each(['/hub/start', '/login'])('sends %s to the setup while no administrator exists', async (path) => {
     const { view, calls } = renderAt(path, false, { setup_required: true });
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/setup', { replace: true }));
     expect(view.queryByText('Page content')).toBeNull();
@@ -121,7 +121,7 @@ describe('root layout', () => {
 
   it('treats a session whose recovery codes are unconfirmed as signed out, without browser storage', async () => {
     const { calls } = renderAt(
-      '/hub/',
+      '/hub/start',
       false,
       {},
       { 'GET session': [{ status: 401, body: { error: 'codes_unconfirmed' } }] },
@@ -133,11 +133,12 @@ describe('root layout', () => {
   });
 
   it('sends guests from the home page to the sign-in, without `next`', async () => {
-    renderAt('/hub/', false);
+    renderAt('/hub/start', false);
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true }));
   });
 
   it.each([
+    ['/hub/start/notifications', '/login?next=%2Fhub%2Fstart%2Fnotifications'],
     ['/hub/account/security?tab=2#apps', '/login?next=%2Fhub%2Faccount%2Fsecurity%3Ftab%3D2%23apps'],
     ['/hub/admin/apps/mail?tab=2#log', '/login?next=%2Fhub%2Fadmin%2Fapps%2Fmail%3Ftab%3D2%23log'],
   ])('sends guests from %s to the sign-in with the whole address as `next`', async (path, to) => {
@@ -154,8 +155,8 @@ describe('root layout', () => {
     },
   );
 
-  // `/` leads on to the home page (`routes/+page.ts`).
-  it.each(['/', '/hub/', '/hub/account', '/hub/admin/users'])(
+  // `/` and `/hub` lead on to the home page (`routes/+page.ts`, `routes/hub/+page.ts`).
+  it.each(['/', '/hub', '/hub/start', '/hub/start/notifications', '/hub/account', '/hub/admin/users'])(
     'leads the signed-in sign-in on to the hub page %s in `next`',
     async (path) => {
       renderAt(`/login?next=${encodeURIComponent(path)}`, 'admin');
@@ -166,7 +167,7 @@ describe('root layout', () => {
 
   it('leads the signed-in sign-in home without `next`', async () => {
     renderAt('/login', true);
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/start', { replace: true }));
     expect(nav.replace).not.toHaveBeenCalled();
   });
 
@@ -201,11 +202,11 @@ describe('root layout', () => {
 
   it('sends the signed-in account from the setup home', async () => {
     renderAt('/setup', true);
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/start', { replace: true }));
   });
 
   it('loads the settings of a signed-in account and applies theme and language', async () => {
-    const { view, calls } = renderAt('/hub/', true);
+    const { view, calls } = renderAt('/hub/start', true);
     expect(await view.findByText('Page content')).toBeInTheDocument();
     await vi.waitFor(() => expect(document.documentElement.dataset.mode).toBe('dark'));
     // The stored accent of the account (`sage`) is not read: the home page is Start's honey.
@@ -229,7 +230,7 @@ describe('root layout', () => {
 
   it.each([
     ['/login', false],
-    ['/hub/', true],
+    ['/hub/start', true],
     ['/hub/account/profile', true],
   ] as const)('puts the notice bar on top of %s', async (path, signedIn) => {
     const { view } = renderAt(path, signedIn);
@@ -239,7 +240,7 @@ describe('root layout', () => {
 
   it('keeps the notice bar in the language of the page, also once that changes', async () => {
     const { view } = renderAt(
-      '/hub/',
+      '/hub/start',
       true,
       {},
       { 'GET notices': [{ body: { maintenance: null, banner: NOTICE_BANNER } }] },
@@ -290,7 +291,7 @@ describe('root layout', () => {
   });
 
   it('loads the configuration again when the bar shows maintenance mode and it does not, until that works', async () => {
-    const { view, calls } = renderAt('/hub/', true);
+    const { view, calls } = renderAt('/hub/start', true);
     expect(await view.findByText('Page content')).toBeInTheDocument();
     const configs = () => calls.filter((c) => c.path === 'public/config').length;
     const before = configs();
@@ -328,7 +329,7 @@ describe('root layout', () => {
   it('compares only what the bar there now showed', async () => {
     // An administrator, who keeps working in maintenance mode.
     const { view, calls } = renderAt(
-      '/hub/',
+      '/hub/start',
       'admin',
       {},
       {
@@ -395,7 +396,7 @@ describe('root layout', () => {
     // … unless the maintenance page opens meanwhile, here on the way to the home page.
     page.error = null;
     page.status = 200;
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     expect(await view.findByRole('heading', { name: 'Down for maintenance' })).toBeInTheDocument();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(configs()).toBe(2);
@@ -441,7 +442,7 @@ describe('root layout', () => {
 
   it('shows the offline page when the hub does not answer, and opens the page once it does, trying by itself', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     const offline = () => Promise.reject(new TypeError('Failed to fetch'));
     mockApi({
       'GET public/config': [offline, offline, { body: CONFIG }],
@@ -467,7 +468,7 @@ describe('root layout', () => {
 
   it('tries at once on "Try now" and when the browser is back online', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     const offline = () => Promise.reject(new TypeError('Failed to fetch'));
     const { calls } = mockApi({
       'GET public/config': [offline, offline, { body: CONFIG }],
@@ -486,7 +487,7 @@ describe('root layout', () => {
   });
 
   it('shows "Something went wrong" when the hub answers an attempt with an error', async () => {
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     mockApi({
       'GET public/config': [
         () => Promise.reject(new TypeError('Failed to fetch')),
@@ -502,7 +503,7 @@ describe('root layout', () => {
 
   it('loads the account’s settings after a successful "Try again" too', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     const { calls } = mockApi({
       'GET public/config': [{ status: 500, body: { error: 'internal' } }, { body: CONFIG }],
       'GET session': [{ body: SESSION }],
@@ -704,10 +705,10 @@ describe('shell of settings and administration (desktop)', () => {
     await fireEvent.click(view.getByRole('link', { name: 'Administration' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin/users');
     // The way home is Start in the apps menu, not a link in the sidebar.
-    expect(side.querySelector('a[href="/hub/"]')).toBeNull();
+    expect(side.querySelector('a[href="/hub/start"]')).toBeNull();
     await fireEvent.click(within(header).getByRole('button', { name: 'Apps' }));
     await fireEvent.click(await view.findByRole('menuitem', { name: 'Start' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start');
     await vi.waitFor(() => expect(document.title).toBe('Security · Account · Roedy Hub'));
   });
 
@@ -728,14 +729,14 @@ describe('shell of settings and administration (desktop)', () => {
     const brand = within(banner).getByRole('button', { name: 'Roedy Hub' });
     expect(brand.querySelector('.app-icon')).toHaveAttribute('data-app', 'hub');
     await fireEvent.click(brand);
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start');
     // None of the hub's entries is open: the apps menu marks none, and its Start leads home too.
     nav.goto.mockClear();
     await fireEvent.click(within(banner).getByRole('button', { name: 'Apps' }));
     const start = await denied.view.findByRole('menuitem', { name: 'Start' });
     expect(denied.view.getByRole('menu').querySelector('[aria-current]')).toBeNull();
     await fireEvent.click(start);
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start');
     expect(denied.view.queryByRole('menu')).toBeNull();
   });
 
@@ -790,7 +791,7 @@ describe('shell of settings and administration (desktop)', () => {
     await vi.waitFor(() => expect(document.title).toBe('Access denied – Roedy Hub'));
     // The header keeps the brand, which leads home.
     await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Hub' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start');
     // No way on to the first page either.
     nav.goto.mockClear();
     page.url = new URL('http://localhost/hub/admin');
@@ -812,7 +813,7 @@ describe('shell of settings and administration (desktop)', () => {
   });
 
   it('puts the header and the hub’s sidebar around the home page, with one main', async () => {
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     mockApi({
       'GET public/config': [{ body: CONFIG }],
       'GET session': [{ body: SESSION }],
@@ -975,7 +976,7 @@ describe('shell of settings and administration (desktop)', () => {
       ),
     );
     // The hub's own pages show their own: leaving both areas closes the frame's.
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
     window.dispatchEvent(new Event('offline'));
     await Promise.resolve();
@@ -983,7 +984,7 @@ describe('shell of settings and administration (desktop)', () => {
   });
 
   it('keeps "No connection" open when the administration is entered without a connection', async () => {
-    const { view } = await shellAt('/hub/');
+    const { view } = await shellAt('/hub/start');
     await view.findByRole('navigation', { name: 'Roedy Start' });
     // Without a connection already (as after a request without an answer): the frame shows nothing on the hub's pages.
     network.online = false;
@@ -1088,7 +1089,7 @@ describe('shell of settings and administration (desktop)', () => {
         'Your settings show again as soon as you’re back online.',
       );
     }
-    page.url = new URL('http://localhost/hub/notifications');
+    page.url = new URL('http://localhost/hub/start/notifications');
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
   });
 
@@ -1240,7 +1241,7 @@ describe('shell of settings and administration (mobile)', () => {
     await fireEvent.click(within(view.getByRole('main')).getByRole('link', { name: /^Alex Example/ }));
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/account/profile');
     await vi.waitFor(() => expect(document.title).toBe('Account · Roedy Hub'));
-    expect(view.getByRole('link', { name: 'Back to Start' })).toHaveAttribute('href', '/hub/');
+    expect(view.getByRole('link', { name: 'Back to Start' })).toHaveAttribute('href', '/hub/start');
   });
 
   /** The phone's list of the account with what `GET auth/me` says (or does instead) and these settings. */
@@ -1344,7 +1345,7 @@ describe('shell of settings and administration (mobile)', () => {
     expect(nav.goto).not.toHaveBeenCalledWith('/hub/admin/users', { replace: true });
     await fireEvent.click(within(main).getByRole('link', { name: /^Maintenance/ }));
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin/maintenance');
-    expect(view.getByRole('link', { name: 'Back to Start' })).toHaveAttribute('href', '/hub/');
+    expect(view.getByRole('link', { name: 'Back to Start' })).toHaveAttribute('href', '/hub/start');
     await vi.waitFor(() => expect(document.title).toBe('Administration · Roedy Hub'));
   });
 
@@ -1420,9 +1421,9 @@ describe('shell of settings and administration (mobile)', () => {
     // Neither the list of pages nor a way to one.
     expect(view.queryByRole('link', { name: /^Users/ })).toBeNull();
     const back = view.getByRole('link', { name: 'Back to Start' });
-    expect(back).toHaveAttribute('href', '/hub/');
+    expect(back).toHaveAttribute('href', '/hub/start');
     await fireEvent.click(back);
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start');
   });
 
   it('asks in a sheet from the bottom on the phone, the action above Cancel', async () => {
@@ -1605,7 +1606,7 @@ describe('shell of settings and administration (narrow desktop)', () => {
     await vi.waitFor(() => expect(side).toHaveClass('rail'));
     const updates = await within(side).findByRole('link', { name: 'Updates 2 updates available' });
     expect(updates.querySelector('.badge')).toHaveTextContent('2');
-    expect(side.querySelector('a[href="/hub/"]')).toBeNull();
+    expect(side.querySelector('a[href="/hub/start"]')).toBeNull();
   });
 });
 
@@ -1700,7 +1701,7 @@ describe('"Back" of the shell', () => {
   it('goes home through the history when the home page is the entry before', async () => {
     const back = vi.spyOn(history, 'back').mockImplementation(() => {});
     const { view } = await shellAt('/hub/account', 'admin', true);
-    arrived('/hub/');
+    arrived('/hub/start');
     await fireEvent.click(view.getByRole('link', { name: 'Back to Start' }));
     expect(back).toHaveBeenCalledOnce();
     expect(nav.goto).not.toHaveBeenCalled();
@@ -1708,7 +1709,7 @@ describe('"Back" of the shell', () => {
     arrived('/hub/account/profile');
     await fireEvent.click(view.getByRole('link', { name: 'Back to Start' }));
     expect(back).toHaveBeenCalledOnce();
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start');
   });
 
   it('goes back in the history only to the entry before (without the Navigation API)', async () => {
@@ -1717,7 +1718,7 @@ describe('"Back" of the shell', () => {
     arrived('/hub/account');
     await fireEvent.click(view.getByRole('button', { name: 'Back: Account' }));
     expect(back).toHaveBeenCalledOnce();
-    // `/hub/` → `/hub/account/profile` → `/hub/account`, then browser Back: `/hub/account` now lies ahead, not before.
+    // `/hub/start` → `/hub/account/profile` → `/hub/account`, then browser Back: `/hub/account` now lies ahead, not before.
     nav.goto.mockClear();
     arrived('/hub/account', 'popstate', -1);
     await fireEvent.click(view.getByRole('button', { name: 'Back: Account' }));
@@ -1729,14 +1730,14 @@ describe('"Back" of the shell', () => {
     const browser = { length: 4, back: vi.fn() };
     vi.stubGlobal('history', browser);
     const { view } = await shellAt('/hub/account/profile', 'admin', true);
-    // `/hub/` → `/hub/account` (a new entry) → `/hub/account/profile` in its place (the desktop's redirect).
-    arrived('/hub/');
+    // `/hub/start` → `/hub/account` (a new entry) → `/hub/account/profile` in its place (the desktop's redirect).
+    arrived('/hub/start');
     arrived('/hub/account', 'goto');
     await fireEvent.click(view.getByRole('button', { name: 'Back: Account' }));
     expect(browser.back).not.toHaveBeenCalled();
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/account');
     // Two entries back, then on to a new one: the two ahead are dropped, the history shrinks, the entry is new.
-    arrived('/hub/', 'popstate', -2);
+    arrived('/hub/start', 'popstate', -2);
     browser.length = 3;
     arrived('/hub/account');
     await fireEvent.click(view.getByRole('button', { name: 'Back: Account' }));
@@ -1749,7 +1750,7 @@ describe('"Back" of the shell', () => {
     const navigation = {
       canGoBack: true,
       currentEntry: { index: 1 },
-      entries: () => entries('/hub/', '/hub/account/profile', '/hub/account'),
+      entries: () => entries('/hub/start', '/hub/account/profile', '/hub/account'),
     };
     vi.stubGlobal('navigation', navigation);
     const { view } = await shellAt('/hub/account/profile', 'admin', true);
@@ -1758,7 +1759,7 @@ describe('"Back" of the shell', () => {
     expect(back).not.toHaveBeenCalled();
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/account');
     navigation.currentEntry = { index: 2 };
-    navigation.entries = () => entries('/hub/', '/hub/account', '/hub/account/profile');
+    navigation.entries = () => entries('/hub/start', '/hub/account', '/hub/account/profile');
     await fireEvent.click(view.getByRole('button', { name: 'Back: Account' }));
     expect(back).toHaveBeenCalledOnce();
   });
@@ -1766,10 +1767,10 @@ describe('"Back" of the shell', () => {
 
 const APPS = [homeApp({ icon: '/api/v1/apps/mail/icon.svg', search: true })];
 
-/** The home page of the layout (`/hub/`), signed in, with `routes` for further answers. */
+/** The home page of the layout (`/hub/start`), signed in, with `routes` for further answers. */
 async function homeAt(phone: boolean, routes: Parameters<typeof mockApi>[0] = {}) {
   setPhone(phone);
-  page.url = new URL('http://localhost/hub/');
+  page.url = new URL('http://localhost/hub/start');
   const api = mockApi({
     'GET public/config': [{ body: CONFIG }],
     'GET session': [{ body: SESSION }],
@@ -2107,9 +2108,9 @@ describe('frame of the hub’s own pages', () => {
     const side = view.getByRole('navigation', { name: 'Roedy Start' });
     const bell = await within(side).findByRole('link', { name: 'Notifications 2 unread' });
     expect(bell.querySelector('.badge')).toHaveTextContent(/^2$/);
-    expect(bell).toHaveAttribute('href', '/hub/notifications');
+    expect(bell).toHaveAttribute('href', '/hub/start/notifications');
     const dashboard = within(side).getByRole('link', { name: 'Dashboard' });
-    expect(dashboard).toHaveAttribute('href', '/hub/');
+    expect(dashboard).toHaveAttribute('href', '/hub/start');
     expect(dashboard).toHaveAttribute('aria-current', 'page');
     expect(within(side).getAllByRole('link')).toHaveLength(2);
     // One group without a label, and the page on the panel beside it.
@@ -2118,14 +2119,14 @@ describe('frame of the hub’s own pages', () => {
     expect(view.queryByRole('navigation', { name: 'Navigation' })).toBeNull();
 
     await fireEvent.click(bell);
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/notifications');
-    page.url = new URL('http://localhost/hub/notifications');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start/notifications');
+    page.url = new URL('http://localhost/hub/start/notifications');
     await vi.waitFor(() => expect(document.title).toBe('Notifications · Start · Roedy Hub'));
     expect(bell).toHaveAttribute('aria-current', 'page');
     expect(dashboard).not.toHaveAttribute('aria-current');
     // The plate stays Start's, and leads home from here.
     await fireEvent.click(within(view.getByRole('banner')).getByRole('button', { name: 'Roedy Start' }));
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start');
   });
 
   it('counts nothing without unread ones', async () => {
@@ -2172,8 +2173,8 @@ describe('frame of the hub’s own pages', () => {
     const tabs = view.getByRole('navigation', { name: 'Navigation' });
     const bell = await within(tabs).findByRole('button', { name: 'Notifications 3 unread' });
     await fireEvent.click(bell);
-    expect(nav.goto).toHaveBeenLastCalledWith('/hub/notifications');
-    page.url = new URL('http://localhost/hub/notifications');
+    expect(nav.goto).toHaveBeenLastCalledWith('/hub/start/notifications');
+    page.url = new URL('http://localhost/hub/start/notifications');
     await vi.waitFor(() => expect(bell).toHaveAttribute('aria-current', 'page'));
     expect(within(tabs).getByRole('button', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
     // "/" opens the search here as on the dashboard; the number comes back with the tabs.
@@ -2189,7 +2190,7 @@ describe('frame of the hub’s own pages', () => {
     const header = view.getByRole('banner');
     const bell = await within(header).findByRole('link', { name: 'Notifications, 3 unread' });
     expect(bell.querySelector('.badge')).toHaveTextContent(/^3$/);
-    expect(bell).toHaveAttribute('href', '/hub/notifications');
+    expect(bell).toHaveAttribute('href', '/hub/start/notifications');
     expect(bell).not.toHaveAttribute('aria-current');
     expect(bell).not.toHaveAttribute('aria-haspopup');
     expect(view.container.querySelector('roedy-notification-bell')).toBeNull();
@@ -2202,8 +2203,8 @@ describe('frame of the hub’s own pages', () => {
     bell.dispatchEvent(tab);
     expect(nav.goto).not.toHaveBeenCalled();
     await fireEvent.click(bell);
-    expect(nav.goto).toHaveBeenCalledExactlyOnceWith('/hub/notifications');
-    page.url = new URL('http://localhost/hub/notifications');
+    expect(nav.goto).toHaveBeenCalledExactlyOnceWith('/hub/start/notifications');
+    page.url = new URL('http://localhost/hub/start/notifications');
     await vi.waitFor(() => expect(bell).toHaveAttribute('aria-current', 'page'));
     // The page that is open goes back to its top, as from its tab.
     const scrollTo = vi.fn();
@@ -2271,7 +2272,7 @@ describe('frame of the hub’s own pages', () => {
     expect(apps).toHaveAttribute('aria-current', 'page');
     const links = within(sheet).getAllByRole('link');
     expect(links.map((link) => [link.querySelector('.name')?.textContent, link.getAttribute('href')])).toEqual([
-      ['Start', '/hub/'],
+      ['Start', '/hub/start'],
       ['Account', '/hub/account'],
       ...(role === 'admin' ? [['Admin', '/hub/admin']] : []),
       ['Mail', '/mail/'],
@@ -2311,8 +2312,8 @@ describe('accent of the area', () => {
   });
 
   it.each([
-    ['/hub/', true, 'honey'],
-    ['/hub/notifications', true, 'honey'],
+    ['/hub/start', true, 'honey'],
+    ['/hub/start/notifications', true, 'honey'],
     ['/login', false, 'apricot'],
     ['/login/reset', false, 'apricot'],
     ['/invite/abc', false, 'apricot'],
@@ -2354,14 +2355,14 @@ describe('accent of the area', () => {
   });
 
   it('follows the address from area to area', async () => {
-    const { view } = renderAt('/hub/', 'admin');
+    const { view } = renderAt('/hub/start', 'admin');
     expect(await view.findByText('Page content')).toBeInTheDocument();
     expect(document.documentElement.dataset.accent).toBe('honey');
     page.url = new URL('http://localhost/hub/account/profile');
     await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('orchid'));
     page.url = new URL('http://localhost/hub/admin/users');
     await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('lavender'));
-    page.url = new URL('http://localhost/hub/');
+    page.url = new URL('http://localhost/hub/start');
     await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('honey'));
   });
 

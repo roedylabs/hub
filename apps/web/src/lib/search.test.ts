@@ -53,7 +53,7 @@ const hit = (title: string, extra: Record<string, unknown> = {}) => ({
 /** The hub's addresses on its home page, for a user and for an administrator. */
 const USER: HubLinks = {
   current: 'home',
-  homeHref: '/hub/',
+  homeHref: '/hub/start',
   accountHref: '/hub/account/profile',
   adminHref: null,
   pageHref: (route) => route,
@@ -186,14 +186,14 @@ describe('search across apps', () => {
     const apps = (hub: HubLinks) => values(s, hub).groups.find((g) => g.key === 'apps')!;
     expect(apps(USER).title).toBe('Apps');
     expect(apps(USER).rows.map((r) => [r.kind, r.pre + r.hit + r.post, r.meta, r.href, r.logo])).toEqual([
-      ['entry', 'Start', 'Start page with the apps', '/hub/', 'start'],
+      ['entry', 'Start', 'Start page with the apps', '/hub/start', 'start'],
       ['entry', 'Account', 'Profile, security, and settings', '/hub/account/profile', 'account'],
       ['app', 'Mail', 'Mail for the team', '/mail/', null],
     ]);
     // Three hits and "n more", not "in the app".
     expect(apps(USER).more).toBe('1 more');
     expect(apps(ADMIN).rows.map((r) => [r.pre + r.hit + r.post, r.meta, r.href, r.logo])).toEqual([
-      ['Start', 'Start page with the apps', '/hub/', 'start'],
+      ['Start', 'Start page with the apps', '/hub/start', 'start'],
       ['Account', 'Profile, security, and settings', '/hub/account/profile', 'account'],
       ['Admin', 'Users, apps, and system', '/hub/admin/users', 'admin'],
     ]);
@@ -210,7 +210,9 @@ describe('search across apps', () => {
     const s = make();
     s.setQuery('start');
     const entries = (hub: HubLinks) => values(s, hub).rows.filter((r) => r.kind === 'entry');
-    expect(entries(USER).map((r) => [r.meta, r.href, r.here])).toEqual([['Start page with the apps', '/hub/', true]]);
+    expect(entries(USER).map((r) => [r.meta, r.href, r.here])).toEqual([
+      ['Start page with the apps', '/hub/start', true],
+    ]);
     // On an account page, and where none of the entries is open.
     expect(entries({ ...USER, current: 'account' }).map((r) => r.here)).toEqual([false]);
     expect(entries({ ...USER, current: null }).map((r) => r.here)).toEqual([false]);
@@ -248,7 +250,7 @@ describe('search across apps', () => {
       s.setQuery(q);
       return values(s, hub).groups.map((g) => [g.key, g.title, ...g.rows.map((r) => r.href)]);
     };
-    const start = ['hub', 'Start', '/hub/notifications'];
+    const start = ['hub', 'Start', '/hub/start/notifications'];
     const settings = ['account', 'Account', '/hub/account/notifications'];
     expect(groups('notif')).toEqual([start, settings]);
     expect(groups('notif', USER)).toEqual([start, settings]);

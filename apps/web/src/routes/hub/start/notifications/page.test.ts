@@ -10,7 +10,7 @@ import Page from './+page.svelte';
 
 // The live count: the tests play the stream.
 const live = vi.hoisted(() => ({ listeners: new Set<(unread: number) => void>() }));
-vi.mock('../../../frame/live.ts', () => ({
+vi.mock('../../../../frame/live.ts', () => ({
   subscribe: (listener: (unread: number) => void) => {
     live.listeners.add(listener);
     return () => live.listeners.delete(listener);
@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 const show = (api: ApiRoutes, role: 'admin' | 'user' = 'user') =>
-  renderSignedIn(Page, { role, api, path: '/hub/notifications' });
+  renderSignedIn(Page, { role, api, path: '/hub/start/notifications' });
 
 /** The page with this list, once it is there. */
 async function listed(notifications: Sent[], api: ApiRoutes = {}) {
@@ -311,6 +311,21 @@ describe('notifications', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
     expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('tries at once when the browser is back online, also while an attempt still hangs', async () => {
+    const view = show({
+      [INBOX]: [{ body: inboxBody(mixed().slice(1)) }, { body: inboxBody(mixed()) }],
+      // The attempt begun without the connection hangs, the next one is answered.
+      'GET public/config': [() => new Promise(() => {}), { body: { setup_required: false } }],
+    });
+    await view.findByRole('radio', { name: 'All 3' });
+    window.dispatchEvent(new Event('offline'));
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(await view.findByRole('radio', { name: 'All 4' })).toBeInTheDocument();
   });
 
   test('says nothing of a failure from before it opened', async () => {

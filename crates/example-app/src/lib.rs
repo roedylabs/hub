@@ -758,7 +758,7 @@ async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
          <title>Example</title>\
          <script type=\"module\" src=\"{FRAME}\"></script>\
          <roedy-notice-bar></roedy-notice-bar>\
-         <header><nav aria-label=\"Hub\"><a href=\"/hub/\">Home</a>\
+         <header><nav aria-label=\"Hub\"><a href=\"/hub/start\">Home</a>\
          <roedy-notification-bell></roedy-notification-bell>\
          <roedy-app-switcher></roedy-app-switcher></nav></header>\
          <main><h1>Example</h1>{who}</main></html>"
@@ -1329,7 +1329,7 @@ mod tests {
         let (_, headers, body) = get(&example, "/example/", &[(IDENTITY_HEADER, &token)]).await;
         let page = String::from_utf8(body.to_vec()).unwrap();
         assert!(
-            page.contains("Alex &lt;Example&gt;") && page.contains("href=\"/hub/\""),
+            page.contains("Alex &lt;Example&gt;") && page.contains("href=\"/hub/start\""),
             "{page}"
         );
         assert!(

@@ -15,7 +15,7 @@ export default ({ mock, SESSION }) => {
   return [
     {
       id: 'area start',
-      path: '/hub/',
+      path: '/hub/start',
       accent: 'honey',
       opts: signedIn(home),
       prepare: (page) => page.getByRole('link', { name: 'Mail' }).first().waitFor(),

@@ -375,7 +375,7 @@ async fn completion_creates_and_signs_in_the_administrator() {
     assert_eq!(
         me.json()["hub"],
         json!({
-            "home": "/hub/", "account": "/hub/account", "admin": "/hub/admin",
+            "start": "/hub/start", "account": "/hub/account", "admin": "/hub/admin",
             "version": env!("CARGO_PKG_VERSION"),
         })
     );

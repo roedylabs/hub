@@ -136,7 +136,7 @@ const STATES: Record<string, () => State> = {
     check: [{ body: GUEST }],
     confirm: [{ body: { ...LINK, state: 'confirmed' } }],
     press: true,
-    href: '/hub/',
+    href: '/hub/start',
     en: {
       title: 'Email address confirmed',
       texts: ['Your account now uses new@example.com. Sign in with it from now on.'],
@@ -150,7 +150,7 @@ const STATES: Record<string, () => State> = {
   }),
   'already confirmed': () => ({
     check: [{ body: { ...LINK, state: 'already_confirmed' } }],
-    href: '/hub/',
+    href: '/hub/start',
     en: {
       title: 'Already confirmed',
       texts: ['new@example.com is already your account’s address. There’s nothing more to do.'],

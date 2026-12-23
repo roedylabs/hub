@@ -63,7 +63,7 @@ describe('settings navigation', () => {
     // The guest page "Confirm email" has no shell.
     expect(sectionOf('/confirm-email')).toBeNull();
     // Only the areas' own addresses: not the home page above them, nor what merely starts alike.
-    expect(sectionOf('/hub/')).toBeNull();
+    expect(sectionOf('/hub/start')).toBeNull();
     expect(sectionOf('/hub')).toBeNull();
     expect(sectionOf('/hub/accounts')).toBeNull();
     expect(sectionOf('/hub/administrator')).toBeNull();
@@ -73,7 +73,7 @@ describe('settings navigation', () => {
     expect(sectionOf('/hub/account/')).toBe('account');
     expect(pageOf('/hub/account/profile/')?.id).toBe('profile');
     expect(pageOf('/hub/account')).toBeNull();
-    expect(pageOf('/hub/')).toBeNull();
+    expect(pageOf('/hub/start')).toBeNull();
     expect(pageOf('/confirm-email')).toBeNull();
     expect(pageOf('/login')).toBeNull();
   });
@@ -99,7 +99,7 @@ describe('settings navigation', () => {
     expect(isSectionHome('/hub/account')).toBe(true);
     expect(isSectionHome('/hub/admin/')).toBe(true);
     expect(isSectionHome('/hub/account/profile')).toBe(false);
-    expect(isSectionHome('/hub/')).toBe(false);
+    expect(isSectionHome('/hub/start')).toBe(false);
     expect(FIRST_PAGE).toEqual({ account: '/hub/account/profile', admin: '/hub/admin/users' });
     // An area opens on its first page, on the phone on its list.
     expect([sectionEntry('account', false), sectionEntry('admin', false)]).toEqual([
@@ -128,7 +128,7 @@ describe('settings navigation', () => {
     expect(parentOf('/hub/admin/apps/')).toBeNull();
     expect(parentOf('/hub/admin')).toBeNull();
     expect(parentOf('/hub/account/profile')).toBeNull();
-    expect(parentOf('/hub/')).toBeNull();
+    expect(parentOf('/hub/start')).toBeNull();
   });
 
   it('flags the pages that still draw their own heading inside the frame', () => {
@@ -150,6 +150,6 @@ describe('settings navigation', () => {
     expect(isLegacy('/hub/admin/apps/hub')).toBe(false);
     expect(isLegacy('/hub/admin/users/01J')).toBe(false);
     expect(isLegacy('/hub/admin')).toBe(false);
-    expect(isLegacy('/hub/')).toBe(false);
+    expect(isLegacy('/hub/start')).toBe(false);
   });
 });

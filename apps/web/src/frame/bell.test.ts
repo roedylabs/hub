@@ -270,7 +270,7 @@ describe('<roedy-notification-bell>', () => {
       const link = all(bell);
       expect(link.hidden, state).toBe(state === 'signed out');
       expect(link.textContent, state).toBe('All notifications');
-      expect(link.getAttribute('href'), state).toBe('/hub/notifications');
+      expect(link.getAttribute('href'), state).toBe('/hub/start/notifications');
       // Outside of what scrolls, the last one in the panel.
       expect(link.previousElementSibling, state).toBe(shadow(bell).querySelector('.body'));
       expect(link.nextElementSibling, state).toBeNull();

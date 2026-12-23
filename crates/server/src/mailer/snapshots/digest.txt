@@ -13,7 +13,7 @@ You have 3 new notifications since your last digest.
   https://hub.example.com/hub/admin/users
 
 Open Roedy Hub:
-https://hub.example.com/
+https://hub.example.com/hub/start
 
 To change the frequency, go to Account > Notifications.
 

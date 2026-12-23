@@ -53,7 +53,7 @@ export default ({ mock, SESSION }) => {
   });
   const state = (id, more, prepare, extra = {}) => ({
     id: `inbox ${id}`,
-    path: '/hub/notifications',
+    path: '/hub/start/notifications',
     accent: 'honey',
     opts: mock({ signedIn: true, routes: more }),
     prepare,
@@ -69,7 +69,7 @@ export default ({ mock, SESSION }) => {
   /** The dashboard in the frame, with the number of unread notifications. */
   const dashboard = (id, prepare, extra = {}) => ({
     id: `hub ${id}`,
-    path: '/hub/',
+    path: '/hub/start',
     accent: 'honey',
     opts: mock({ signedIn: true, routes: routes() }),
     prepare: async (page) => {

@@ -39,7 +39,7 @@ export interface SessionInfo {
   /** The shared settings for the apps; the hub's own pages use `GET settings` (`prefs`). */
   prefs: HubPrefs;
   session: { id: string; auth_time: number };
-  hub: { home: string; account: string; admin: string | null; version: string };
+  hub: { start: string; account: string; admin: string | null; version: string };
 }
 
 /** The signed-in account as the pages use it. */

@@ -34,6 +34,7 @@ import {
 import type { HubPage } from '#lib/hub-page.svelte.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { HOME_PATH } from '#lib/routes.ts';
 import { SECTION_HOME } from '#lib/settings-nav.ts';
 import { initialsOf, session } from '#lib/state/session.svelte.ts';
 import { avatarFor, displayName } from '#lib/users.svelte.ts';
@@ -361,7 +362,7 @@ export function hubEntries(): HubValues['entries'] {
       app: 'start',
       name: m.switcher_hub(),
       desc: `${m.apps_hub_start_name()} · ${m.search_hub_desc()}`,
-      path: '/hub/',
+      path: HOME_PATH,
       chips: [],
     },
     {
@@ -393,7 +394,7 @@ export function hubValues(p: HubPage): HubValues {
   return {
     facts: [
       { label: m.apps_hub_builtin(), icon: 'ti-lock' },
-      { label: '/hub/', icon: 'ti-link' },
+      { label: '/hub', icon: 'ti-link' },
       ...(users ? [{ label: usersText(users.length), icon: 'ti-users' as const }] : []),
       { label: m.apps_version({ version }), icon: 'ti-tag' },
     ],

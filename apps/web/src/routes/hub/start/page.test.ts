@@ -203,6 +203,28 @@ describe('home page', () => {
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
   });
 
+  test('tries at once when the browser is back online, also while an attempt still hangs', async () => {
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: {
+        'GET apps': [
+          { body: { apps: [MAIL] } },
+          // The attempt begun without the connection hangs, the next one is answered.
+          () => new Promise(() => {}),
+          { body: { apps: [MAIL] } },
+          { body: { apps: [MAIL, NOTES] } },
+        ],
+      },
+    });
+    await view.findByRole('link', { name: 'Mail' });
+    window.dispatchEvent(new Event('offline'));
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(await view.findByRole('link', { name: 'Notes' })).toBeInTheDocument();
+  });
+
   test('covers the header, the tabs and an open sheet on the phone with "No connection"', async () => {
     const shown: HTMLElement[] = [];
     // jsdom knows no popovers.

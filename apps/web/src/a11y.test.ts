@@ -30,7 +30,7 @@ import Invite from './routes/invite/[token]/+page.svelte';
 import { inviteInfo, inviteRoutes, soon, throughInvite } from '#lib/test/invite.ts';
 import { homeApp } from '#lib/test/apps.ts';
 import Layout from './routes/+layout.svelte';
-import Home from './routes/hub/+page.svelte';
+import Home from './routes/hub/start/+page.svelte';
 import Setup from './routes/setup/+page.svelte';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
@@ -786,15 +786,15 @@ const SHELL: Case[] = [
   ],
   [
     'shell: home page with "Roedy Start" and the apps menu, Start tilted (desktop)',
-    () => shell('/hub/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="start"]' }),
+    () => shell('/hub/start', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="start"]' }),
   ],
   [
     'shell: home page with "Roedy Start" (mobile)',
-    () => shell('/hub/', { phone: true, sees: 'header.mobile .brand [data-app="start"]' }),
+    () => shell('/hub/start', { phone: true, sees: 'header.mobile .brand [data-app="start"]' }),
   ],
   [
     'shell: home page with "Roedy Start" (mobile, German)',
-    () => shell('/hub/', { phone: true, german: true, sees: 'header.mobile .brand [data-app="start"]' }),
+    () => shell('/hub/start', { phone: true, german: true, sees: 'header.mobile .brand [data-app="start"]' }),
   ],
   ['shell: confirmation (desktop)', () => shell('/hub/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
   ['shell: access denied (desktop)', () => shell('/hub/admin/users', { role: 'user', sees: 'main .error' })],

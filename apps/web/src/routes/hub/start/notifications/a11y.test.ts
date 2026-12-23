@@ -27,7 +27,7 @@ afterEach(() => {
 
 async function show(phone: boolean, api: ApiRoutes, wait: (v: View) => Promise<unknown>) {
   setPhone(phone);
-  const view = renderSignedIn(Page, { api, path: '/hub/notifications' }) as unknown as View;
+  const view = renderSignedIn(Page, { api, path: '/hub/start/notifications' }) as unknown as View;
   await wait(view);
   return view;
 }

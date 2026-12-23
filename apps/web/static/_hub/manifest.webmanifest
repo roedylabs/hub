@@ -1,9 +1,9 @@
 {
-  "id": "/hub/",
+  "id": "/hub/start",
   "name": "Roedy Hub",
   "short_name": "Roedy Hub",
   "dir": "ltr",
-  "start_url": "/hub/",
+  "start_url": "/hub/start",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f5a06e",

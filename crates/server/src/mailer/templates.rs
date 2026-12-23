@@ -25,6 +25,7 @@ use super::{
 use crate::{
     db::repo::users::Role,
     i18n::{plural, t, tf},
+    push::START_PATH,
     settings::Language,
 };
 
@@ -899,7 +900,7 @@ impl Digest<'_> {
                     link: notice.path.as_deref().map(|path| ctx.link(path)),
                 })
                 .collect(),
-            link: ctx.link("/"),
+            link: ctx.link(START_PATH),
         };
         let pair = digest::pair(lang, &f, &v)?;
         Ok(assemble("digest", self.to, subject, pair))
@@ -933,7 +934,7 @@ impl DigestInstant<'_> {
             text: &self.notice.text,
             source: &self.notice.source,
             when: ctx.format.when(self.notice.at, ctx.now),
-            link: ctx.link(self.notice.path.as_deref().unwrap_or("/")),
+            link: ctx.link(self.notice.path.as_deref().unwrap_or(START_PATH)),
         };
         let pair = digest_instant::pair(ctx.lang(), &f, &v)?;
         Ok(assemble("digest_instant", self.to, subject, pair))
@@ -2089,6 +2090,22 @@ pub(super) mod tests {
             totp_added(false, false).render(&ctx).unwrap(),
             "/hub/account/security",
         );
+        // "Open Roedy Hub" and a notification without a link of its own: the
+        // home page itself, not an address that only leads there.
+        let notices = digest_notices(Language::English);
+        let without = notices.iter().find(|notice| notice.path.is_none());
+        let digest = Digest {
+            to: "max@example.net",
+            name: "",
+            notices: &notices,
+        };
+        link(digest.render(&ctx).unwrap(), "/hub/start\n");
+        let instant = DigestInstant {
+            to: "max@example.net",
+            name: "",
+            notice: without.unwrap(),
+        };
+        link(instant.render(&ctx).unwrap(), "/hub/start\n");
 
         let mail = SecurityPassword {
             name: "",

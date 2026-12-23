@@ -454,7 +454,7 @@ async fn the_test_message_reaches_this_browser() {
     let message = browser.read(&received[0].body);
     assert_eq!(message["title"], "Roedy Hub");
     assert_eq!(message["body"], test_text(Language::English));
-    assert_eq!(message["data"]["url"], "/hub/");
+    assert_eq!(message["data"]["url"], "/hub/start");
     let auth = received[0].headers[header::AUTHORIZATION].to_str().unwrap();
     assert!(auth.starts_with("vapid t="), "{auth}");
     assert_eq!(received[0].headers[header::CONTENT_ENCODING], "aes128gcm");
@@ -513,6 +513,42 @@ async fn a_notification_goes_out_on_every_channel_the_user_chose() {
     hub.mail_at(&now).await;
     assert!(hub.push.take().is_empty());
     assert_eq!(hub.mails("Hallo").len(), 2);
+}
+
+/// Without a link of its own, push and email open the hub's home page.
+#[tokio::test]
+async fn a_notification_without_a_link_opens_the_home_page() {
+    let hub = hub().await;
+    hub.settings(json!({ "email_digest": "instant" })).await;
+    hub.channels(json!("mail"), "greetings", json!(["email", "push"]))
+        .await;
+    let mut browser = Browser::new();
+    hub.subscribe(&browser).await;
+    let reply = hub
+        .internal(
+            &format!("/users/{}/notifications", hub.alex_id),
+            Some(&hub.secret),
+            json!({ "topic": "greetings", "title": { "en": "Hi", "de": "Hallo" } }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+
+    let now = Timestamp::now().to_string();
+    hub.push_at(&now).await;
+    let received = hub.push.take();
+    assert_eq!(received.len(), 1);
+    let message = browser.read(&received[0].body);
+    assert_eq!(message["data"]["url"], "/hub/start");
+
+    hub.mail_at(&now).await;
+    let mails = hub.mails("Hi");
+    assert_eq!(mails.len(), 1);
+    let text = MailState::text(&mails[0]);
+    assert!(
+        text.lines()
+            .any(|line| line == "https://app.example.com/hub/start"),
+        "{text}"
+    );
 }
 
 #[tokio::test]

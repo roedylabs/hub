@@ -155,7 +155,7 @@ describe('Invitation page: the accounts of several invitations', () => {
     await acceptAll();
     older({ status: 200, body: { version: 1, settings: { lang: 'en', mode: 'light' } } });
     await vi.waitFor(() => expect(session.user?.email).toBe('b@example.com'));
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/start', { replace: true }));
     await vi.waitFor(() => expect(prefs.values.mode).toBe('dark'));
     // One load after the other: B's settings are only asked for once A's load has ended.
     const paths = calls.map((c) => c.path).filter((p) => p === 'settings' || p === 'session');

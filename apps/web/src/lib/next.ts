@@ -2,8 +2,8 @@
  * `?next=` of the sign-in (docs/app-contract.md › Not signed in): where the
  * sign-in leads afterwards. Only a path on the same origin counts – it starts
  * with exactly one `/`, contains no `\` and no control characters; anything
- * else leads to the home page `/hub/`, so that a link from outside can never
- * send the browser to another site after the sign-in (open redirect).
+ * else leads to the home page `/hub/start`, so that a link from outside can
+ * never send the browser to another site after the sign-in (open redirect).
  *
  * `?reauth=1` (› Fresh sign-in for sensitive actions) asks for password and
  * second factor again while the session is still valid.
