@@ -3,8 +3,9 @@
 // repository whose origin is a directory, in the order packages, hub, packages,
 // hub. A release must change only its own files, each changelog must hold all
 // of its commits whatever was released in between, and the step "Version" of
-// the release workflows must let exactly these tags pass. Stand-ins replace
-// gh, pnpm and cargo: nothing reaches the network or this repository.
+// the release workflows must let exactly these tags pass. Then the npm tag that
+// scripts/packages.sh publishes under. Stand-ins replace gh, pnpm, cargo and
+// npm: nothing reaches the network or this repository.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -70,6 +71,19 @@ describe('release.sh', () => {
   write(join(bin, 'pnpm'), '#!/bin/sh\nshift\ntool=$1\nshift\nexec "$TOOLS/$tool" "$@"\n', 0o755);
   // `cargo update --workspace`: the version of the crates in the lockfile.
   write(join(bin, 'cargo'), "#!/bin/sh\ngrep '^version = ' Cargo.toml >Cargo.lock\n", 0o755);
+  // `npm view <package>@<version> version` finds nothing, `npm view <package> dist-tags.latest` answers with
+  // $LATEST or fails without it, `npm publish` records its arguments.
+  write(
+    join(bin, 'npm'),
+    `#!/bin/sh
+case "$1 $3" in
+"view version") exit 1 ;;
+"view dist-tags.latest") [ -n "$LATEST" ] && echo "$LATEST" ;;
+*) echo "$@" >>"$PUBLISHED" ;;
+esac
+`,
+    0o755,
+  );
 
   // The real files, at the version they once started with.
   mkdirSync(repo);
@@ -122,6 +136,11 @@ describe('release.sh', () => {
     git('merge', '--quiet', '--squash', option('--head'));
     const commit = squash(option('--title'));
     refuses(['prepare', what, version], /origin\/main already has version/);
+    // A push that fails must not get in the way of the next try.
+    const hook = join(tmp, 'origin.git', 'hooks', 'pre-receive');
+    write(hook, '#!/bin/sh\nexit 1\n', 0o755);
+    refuses(['tag', what, version], /could not push tag/);
+    rmSync(hook);
     succeeds('tag', what, version);
     assert.equal(git('rev-parse', 'origin/main'), commit);
     assert.equal(git('rev-parse', `${tag}${version}^{commit}`), commit);
@@ -147,6 +166,11 @@ describe('release.sh', () => {
     land('feat(tokens): add the tokens', 'packages/tokens/src/tokens.ts');
     land('feat(ui): add the dialog', 'packages/ui/src/dialog.ts', 'apps/web/src/page.ts');
     land('docs(repo): describe the packages', 'packages/README.md');
+    for (const version of ['0.0.0', '0.0.9', '0.0.9-rc.1']) {
+      refuses(['prepare', 'packages', version], / is lower than 0\.1\.0, which the files start with/);
+    }
+    // A pre-release of that version may come first; its pull request stays open here.
+    succeeds('prepare', 'packages', '0.1.0-rc.1');
     assert.deepEqual(release(PACKAGES, '0.1.0'), ['packages/CHANGELOG.md']);
     // The first commit carries the packages' package.json.
     assert.deepEqual(released(PACKAGES), [['0.1.0', [1, 2, 3]]]);
@@ -198,6 +222,42 @@ describe('release.sh', () => {
     refuses(['prepare', 'hub', '0.1.1'], /version 0\.1\.1 is not greater than 0\.2\.0 on origin\/main/);
     refuses(['prepare', 'hub', '1.0.0'], /version '1\.0\.0' invalid/);
     refuses(['prepare', 'crates', '0.3.0'], /usage: /);
+  });
+
+  /** Publishes the packages at a version while npm has another one as "latest"; returns the npm tag each one got. */
+  function publish(version, latest) {
+    const tarballs = join(tmp, 'tarballs', version);
+    mkdirSync(tarballs, { recursive: true });
+    git('switch', '--quiet', 'main');
+    for (const name of ['tokens', 'ui']) {
+      const manifest = JSON.stringify({ name: `@roedy/${name}`, version });
+      write(join(repo, 'packages', name, 'package.json'), manifest);
+      write(join(tmp, 'package', 'package.json'), manifest);
+      run('tar', ['-czf', join(tarballs, `roedy-${name}-${version}.tgz`), '-C', tmp, 'package']);
+    }
+    const published = join(tmp, 'published');
+    writeFileSync(published, '');
+    const { status, stderr } = run(join(root, 'scripts', 'packages.sh'), ['publish-npm', tarballs], {
+      LATEST: latest,
+      PUBLISHED: published,
+    });
+    git('restore', '.');
+    assert.equal(status === 0, latest !== '', stderr);
+    return [...readFileSync(published, 'utf8').matchAll(/^publish .* --tag (\S+) --provenance$/gm)].map(
+      ([, tag]) => tag,
+    );
+  }
+
+  test('npm\'s "latest" moves only to a newer stable version', () => {
+    // 0.0.0 is the empty version that a maintainer publishes first.
+    assert.deepEqual(publish('0.1.0', '0.0.0'), ['latest', 'latest']);
+    assert.deepEqual(publish('0.1.10', '0.1.9'), ['latest', 'latest']);
+    assert.deepEqual(publish('0.1.9', '0.1.10'), ['older', 'older']);
+    assert.deepEqual(publish('0.2.0-rc.1', '0.1.10'), ['next', 'next']);
+    // npm makes the very first version "latest", whatever its tag.
+    assert.deepEqual(publish('0.1.0', '0.1.0-rc.1'), ['latest', 'latest']);
+    // Without an answer from npm nothing is published.
+    assert.deepEqual(publish('0.1.0', ''), []);
   });
 
   /** Runs the step "Version" of a release workflow for a tag that was pushed on a commit. */

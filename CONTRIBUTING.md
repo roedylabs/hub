@@ -112,10 +112,12 @@ checks that before it changes anything. It opens a PR from `main` with the new v
 workflow builds, checks and publishes. Only a pushed tag publishes; a manual run of a workflow is a dry run.
 
 Versions are `0.x` for now, and pre-releases such as `0.2.0-rc.1` never become `latest`. The version the files start with
-was never released, so the first release may take it. Never change a version by hand: `scripts/versions.test.mjs`
-compares the copies, and `scripts/release.test.mjs` plays both kinds of release through in a throwaway repository.
+was never released, so the first release may take it or a pre-release of it, but nothing lower. Never change a version by
+hand: `scripts/versions.test.mjs` compares the copies, and `scripts/release.test.mjs` plays both kinds of release through
+in a throwaway repository.
 
-The image's `x.y` and `latest` move only to the newest stable version, whatever order releases publish in.
+The image's `x.y` and `latest` and npm's `latest` move only to the newest stable version, whatever order releases publish
+in.
 
 **After the first release of the hub:** GitHub creates the package `hub` as private, and the workflow cannot change
 that. A maintainer makes it public once (the package's settings › Danger Zone › Change visibility), so that `docker
@@ -130,8 +132,9 @@ What the Roedy apps share: `@roedy/tokens` and `@roedy/ui` on npm with provenanc
 - **npm packages:** both share one version and are always released together, apart from the hub, so that an app gets a
   change without waiting for the hub's next release. Their version says nothing about the hub's; which version of the
   app contract they need is in their READMEs. `@roedy/ui` depends on exactly the `@roedy/tokens` of its own version.
-  Pre-releases go to the npm tag `next`. There is no GitHub release for them: the hub's update check reads only the
-  newest releases of this repository, and theirs would push the hub's out of its view.
+  Pre-releases go to the npm tag `next`, and a version that publishes after a newer one (a failed release that is run
+  again later) goes to `older`. The packages get no GitHub release: the hub's update check reads only the newest releases
+  of this repository, and theirs would push the hub's out of its view.
 - **Crates:** they carry the hub's version and appear with its releases, after the image and the GitHub release (job
   "Crates" of `release.yml`): `roedy-hub-contract` is the contract as that very hub implements it.
 - **Compatibility:** there are no promises before the first release.

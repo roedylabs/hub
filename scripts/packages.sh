@@ -48,8 +48,18 @@ esac
 tarball_field() { tar -xzOf "$1" package/package.json | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]]))' "$2"; }
 # The tarball of a package in <dir>: <dir> <name without scope>
 tarball() { echo "$1/roedy-$2-$version.tgz"; }
-# npm dist-tag: pre-releases (0.2.0-rc.1) must not become "latest".
-dist_tag() { case $version in *-*) echo next ;; *) echo latest ;; esac; }
+# npm dist-tag for the version: pre-releases (0.2.0-rc.1) must not become
+# "latest", and it must not move back when a release publishes after a newer one
+# (a failed run started again later): <npm's current "latest", or nothing>
+dist_tag() {
+  if [[ $version == *-* ]]; then
+    echo next
+  elif [[ $(printf '%s\n' "${1%%-*}" "$version" | sort -V | tail -n 1) == "$version" ]]; then
+    echo latest
+  else
+    echo older
+  fi
+}
 
 case $cmd in
 pack)
@@ -165,7 +175,6 @@ publish-npm)
   [[ -z $dry_run || $dry_run == --dry-run ]] || die "unknown option $dry_run"
   # Absolute: npm reads a relative "dir/file.tgz" as a GitHub repository.
   dir=$(cd "$dir" && pwd)
-  tag=$(dist_tag)
   for name in "${npm_packages[@]}"; do
     file=$(tarball "$dir" "$name")
     [[ -f $file ]] || die "$file missing"
@@ -174,15 +183,17 @@ publish-npm)
       # Checks the tarball and the options without signing in or uploading.
       # --force: npm refuses a version it already has even in a dry run, and
       # after a release that is what the files keep until the next one.
-      npm publish "$file" --access public --tag "$tag" --dry-run --force
+      npm publish "$file" --access public --tag "$(dist_tag "")" --dry-run --force
       continue
     fi
     if [[ $(npm view "$pkg@$version" version 2>/dev/null) == "$version" ]]; then
       echo "$pkg@$version is already on npm"
       continue
     fi
+    # An assignment of its own: without npm's answer the script ends here.
+    latest=$(npm view "$pkg" dist-tags.latest)
     # Provenance links the package to this workflow run (needs id-token: write).
-    npm publish "$file" --access public --tag "$tag" --provenance
+    npm publish "$file" --access public --tag "$(dist_tag "$latest")" --provenance
   done
   ;;
 

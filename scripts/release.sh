@@ -22,7 +22,8 @@
 # This way the release commit also goes through PR and CI; the pre-push hook
 # keeps no exception. Versions stay 0.x for now; pre-releases such as
 # 0.2.0-rc.1 appear without "latest". The files start with a version that was
-# never released: the first release may take that very version.
+# never released: the first release may take that very version or a pre-release
+# of it, but nothing lower.
 #
 # ROEDY_COMMIT_TRAILERS (optional): lines appended to the commit message,
 # e.g. Co-Authored-By.
@@ -150,13 +151,16 @@ git fetch --quiet origin main --tags
 case $cmd in
 prepare)
   current=$(version_at origin/main "$(version_files origin/main | sed -n 1p)")
-  # Without a section in the changelog the version was never released: it is
-  # the one the files start with, and any version may be the first.
   if has_section origin/main "$current"; then
     [[ $current != "$version" ]] || die "origin/main already has version $version – continue with 'just $tag_recipe $version'"
     # Otherwise "latest" (default in deploy/compose.yml; the npm tag) would
     # move to an older version.
     semver_gt "$version" "$current" || die "version $version is not greater than $current on origin/main"
+  else
+    # Without a section in the changelog the version was never released: it is
+    # the one the files start with.
+    [[ ${version%%-*} == "$current" ]] || semver_gt "$version" "$current" ||
+      die "version $version is lower than $current, which the files start with"
   fi
   original=$(git symbolic-ref --quiet --short HEAD || git rev-parse HEAD)
   # --no-track: the release branch needs no upstream configuration
@@ -235,7 +239,11 @@ tag)
   done
   has_section "$release" "$version" || die "$changelog in release commit ${release:0:7} has no section $version"
   git tag -a "$tag" -m "$tag" "$release"
-  git push --quiet origin "refs/tags/$tag"
+  # A tag that stayed here would stop the next try ("already exists").
+  git push --quiet origin "refs/tags/$tag" || {
+    git tag -d "$tag" >/dev/null
+    die "could not push tag $tag; it was removed here again, so 'just $tag_recipe $version' can be repeated"
+  }
   echo "Tag $tag pushed on ${release:0:7}; $workflow is running: gh run list --workflow $workflow"
   later=$(git rev-list --count "$release..origin/main" -- "$content")
   if [[ $later -gt 0 ]]; then

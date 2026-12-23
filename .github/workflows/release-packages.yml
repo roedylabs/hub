@@ -99,7 +99,8 @@ jobs:
     needs: check
     # Only a pushed tag publishes; a manual run stays a dry run even on a tag.
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    # One release at a time, so that two cannot move npm's "latest" at once.
+    # One release at a time: scripts/packages.sh reads npm's "latest" and moves
+    # it only to a newer version.
     concurrency:
       group: release-packages
       cancel-in-progress: false
