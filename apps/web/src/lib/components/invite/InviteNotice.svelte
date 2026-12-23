@@ -13,15 +13,20 @@
   - `invalid`: "Invitation invalid" – an unknown, accepted or withdrawn link;
     only the way back.
   - `failed`: "Invitation not loaded" (a server error); "Try again" loads the
-    invitation again ("Checking …"; failing again shakes the card). Without a
-    connection "No connection" shows over it instead.
+    invitation again ("Checking …"; failing again shakes the card).
+
+  The frame stays while one of them takes the other's place: the card does
+  not come in again, the tile changes its colour in place, and the focus goes
+  to the new heading.
 
   Design: the "Roedy Hub" design canvas, page "Invitation" (Invitation
   expired, Invitation not loaded).
 -->
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
-  import { Icon } from '@roedy/ui';
+  import { Icon, ui } from '@roedy/ui';
+  import { isMobileWidth } from '#lib/auth-layout.ts';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
@@ -94,41 +99,55 @@
           }
         : undefined,
   );
+
+  /** The focus was on the heading already: its new text would pass unheard, so it is said. */
+  let said = $state(false);
+  const screen = $derived(`${kind}|${sent}`);
+  let shown = untrack(() => screen);
+  // Another page in the same frame: its heading gets the focus, as the first one's did (`SignInShell`).
+  $effect(() => {
+    // "No connection" keeps the focus until it closes.
+    if (hidden || screen === shown) return;
+    shown = screen;
+    void tick().then(() => {
+      const heading = targets.get('heading');
+      said = heading === document.activeElement;
+      if (!said) heading?.focus(isMobileWidth(ui.width) ? undefined : { preventScroll: true });
+    });
+  });
 </script>
 
-<!-- A new title or text (the request went through) is a new screen: the heading gets the focus again. -->
-{#key `${kind}|${sent}`}
-  <SignInShell
-    docTitle={m.invite_doc_screen({ screen: docScreen, app: session.appName })}
-    {title}
-    {intro}
-    tile={kind === 'invalid'
-      ? { icon: 'ti-link-off', bad: true }
-      : kind === 'failed'
-        ? { icon: 'ti-alert-circle', bad: true }
-        : sent
-          ? { icon: 'ti-check', ok: true }
-          : { icon: 'ti-calendar-time', bad: true }}
-    {hidden}
-    form={false}
-    center
-    {primary}
-    reg={targets.reg}
-  >
-    {#snippet after()}
-      {#if note}
-        <div class="note">
-          <MessageBox id="in-req-msg" role="alert" text={note} sr={flow.reqLocked ? m.login_locked_sr() : undefined} />
-        </div>
-      {/if}
-      <div class="back">
-        <a class="quiet" href={resolve('/login')}>
-          <span class="qi"><Icon name="ti-arrow-left" /></span><span>{m.login_back()}</span>
-        </a>
+<SignInShell
+  docTitle={m.invite_doc_screen({ screen: docScreen, app: session.appName })}
+  {title}
+  {intro}
+  tile={kind === 'invalid'
+    ? { icon: 'ti-link-off', bad: true }
+    : kind === 'failed'
+      ? { icon: 'ti-alert-circle', bad: true }
+      : sent
+        ? { icon: 'ti-check', ok: true }
+        : { icon: 'ti-calendar-time', bad: true }}
+  {hidden}
+  form={false}
+  center
+  {primary}
+  reg={targets.reg}
+>
+  {#snippet after()}
+    {#if note}
+      <div class="note">
+        <MessageBox id="in-req-msg" role="alert" text={note} sr={flow.reqLocked ? m.login_locked_sr() : undefined} />
       </div>
-    {/snippet}
-  </SignInShell>
-{/key}
+    {/if}
+    <div class="back">
+      <a class="quiet" href={resolve('/login')}>
+        <span class="qi"><Icon name="ti-arrow-left" /></span><span>{m.login_back()}</span>
+      </a>
+    </div>
+    <p class="sr-only" role="status">{flow.failedAgain ? m.invite_load_text() : said ? title : ''}</p>
+  {/snippet}
+</SignInShell>
 
 <style>
   .note {

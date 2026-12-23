@@ -384,12 +384,14 @@
     overflow-wrap: anywhere;
   }
 
+  /* It may name a person: a long word breaks instead of leaving the column */
   .intro {
     margin: var(--f-pm);
     font-size: var(--f-pfs);
     line-height: 1.45;
     color: var(--mfg);
     text-wrap: pretty;
+    overflow-wrap: anywhere;
   }
 
   .overview {
@@ -630,11 +632,6 @@
     animation: suSpin 800ms linear infinite;
   }
 
-  /* Before the hover lift: a button pressed with the mouse stays lifted */
-  .press:not(.off, [aria-busy='true']):active {
-    transform: scale(0.98);
-  }
-
   :global([data-input='mouse']) .lift:hover {
     transform: translateY(-2px);
   }
@@ -644,6 +641,11 @@
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh2);
+  }
+
+  /* Pressed, a button gives way under the mouse too: after the hover rules and as strong as theirs */
+  :global([data-input]) .press:not(.off, [aria-busy='true']):active {
+    transform: scale(0.98);
   }
 
   /* The lifted button keeps its hit area down to where it was, so a resting pointer at its lower edge does not flicker between hover and not. */

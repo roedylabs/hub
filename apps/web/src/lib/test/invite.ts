@@ -6,6 +6,7 @@
 import { fireEvent, screen } from '@testing-library/svelte';
 import { expect, vi } from 'vitest';
 import type { InviteInfo } from '#lib/invite.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 
 export const INVITE_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 export const INVITE_CODES = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i + 2)}A`);
@@ -49,48 +50,56 @@ export function heading(): HTMLElement {
   return screen.getByRole('heading', { level: 1 });
 }
 
-async function click(name: string | RegExp) {
+async function click(name: string) {
   await fireEvent.click(screen.getByRole('button', { name }));
 }
 
-async function type(label: string | RegExp, value: string) {
+async function type(label: string, value: string) {
   await fireEvent.input(screen.getByLabelText(label), { target: { value } });
+}
+
+/** Waits as `vi.waitFor`, but looks more often: a way through six steps waits many times. */
+export const soon = (check: () => void) => vi.waitFor(check, { interval: 5 });
+
+/** The step with this heading shows. */
+async function shows(title: string) {
+  await soon(() => expect(heading()).toHaveTextContent(title));
 }
 
 /**
  * From the loaded invitation through the steps up to `until` (2 account, 3 password, 4 multi-factor with the key
- * there, 5 recovery codes, 6 review; `done` presses "Activate account" too). `later`: "Set up later" on step 4 (an
- * invitation with `mfa_required: false`) leads straight to the review.
+ * there, 5 recovery codes, 6 review; `done` presses "Activate account" too), in the language that is on. `later`:
+ * "Set up later" on step 4 (an invitation with `mfa_required: false`) leads straight to the review.
  */
 export async function throughInvite(until: 2 | 3 | 4 | 5 | 6 | 'done', { later = false } = {}): Promise<void> {
   const at = (n: number) => until === 'done' || until >= n;
-  await vi.waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Accept invitation' })).toHaveAttribute('aria-disabled', 'false'),
+  await soon(() =>
+    expect(screen.getByRole('button', { name: m.invite_accept() })).toHaveAttribute('aria-disabled', 'false'),
   );
-  await click('Accept invitation');
-  await vi.waitFor(() => expect(heading()).toHaveTextContent('Create your account'));
+  await click(m.invite_accept());
+  await shows(m.invite_account_title());
   if (!at(3)) return;
-  await click('Continue');
-  await vi.waitFor(() => expect(heading()).toHaveTextContent('Set password'));
-  await type(/^Password$/, 'Safe-enough1');
-  await type('Confirm password', 'Safe-enough1');
+  await click(m.setup_next());
+  await shows(m.setup_pw_title());
+  await type(m.setup_pw_label(), 'Safe-enough1');
+  await type(m.setup_pw2_label(), 'Safe-enough1');
   if (!at(4)) return;
-  await click('Continue');
-  await vi.waitFor(() => expect(screen.getByLabelText('Verification code')).toBeEnabled());
+  await click(m.setup_next());
+  await soon(() => expect(screen.getByLabelText(m.invite_otp_label())).toBeEnabled());
   if (!at(5)) return;
   if (later) {
-    await click('Set up later');
-    await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
-    if (until === 'done') await click('Activate account');
+    await click(m.invite_mfa_later());
+    await shows(m.setup_review_title());
+    if (until === 'done') await click(m.invite_activate());
     return;
   }
-  await type('Name', 'iPhone');
-  await type('Verification code', '123456');
-  await vi.waitFor(() => expect(heading()).toHaveTextContent('Recovery codes'));
+  await type(m.setup_app_label(), 'iPhone');
+  await type(m.invite_otp_label(), '123456');
+  await shows(m.setup_codes_title());
   if (!at(6)) return;
-  await fireEvent.click(screen.getByRole('checkbox', { name: 'I’ve saved the codes in a safe place' }));
-  await click('Continue');
-  await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
+  await fireEvent.click(screen.getByRole('checkbox', { name: m.invite_saved() }));
+  await click(m.setup_next());
+  await shows(m.setup_review_title());
   if (until !== 'done') return;
-  await click('Activate account');
+  await click(m.invite_activate());
 }

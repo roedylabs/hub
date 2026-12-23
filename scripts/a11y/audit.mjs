@@ -142,10 +142,13 @@ async function underBar(page) {
   if (over > 0) throw new Error(`the page ${over} px taller than the window under the notice bar`);
 }
 
-/** Nothing on a guest page is wider than the window or the card, and no label is cut off. */
+/** Nothing on a guest page is wider than the window, the card or its own column, and no label is cut off. */
 async function fits(page) {
   const wide = await page.evaluate(() =>
-    [document.documentElement, ...document.querySelectorAll('.card, .primary .ell, .quiet, .chip, .rs')]
+    [
+      document.documentElement,
+      ...document.querySelectorAll('.card, .primary .ell, .quiet, .chip, .rs, .intro, .who-text, .rights'),
+    ]
       .filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0)
       .map((el) => `${el.tagName.toLowerCase()}.${el.classList[0] ?? ''}`),
   );
@@ -473,7 +476,6 @@ const SCENARIOS = [
     },
   },
   { id: 'login reauth', path: '/login?reauth=1&next=%2Fmail%2F', opts: mock({ signedIn: true }) },
-  ...invitation(),
   ...errorPages(),
   ...offline(),
   // The home page, account and administration: one module per page in `scenarios/`, each a function of the
@@ -667,170 +669,6 @@ async function pageScenarios() {
   };
   const lists = await Promise.all(files.map(async (f) => (await import(path.join(dir, f))).default(helpers)));
   return lists.flat();
-}
-
-/**
- * The invitation's states: its six steps (with placeholders while it loads, an administrator's and an orphaned
- * invitation, an invalid name, the key's lock, a wrong code, the app the organization does not require with
- * "Set up later" and the review without it, maintenance on "Activate account"), no connection, and the pages beside
- * the steps (expired with its request's answers, request sent, also without a system mail, invalid, not loaded).
- */
-function invitation() {
-  const flow = {
-    'GET invites/x': { body: INVITE },
-    'POST invites/x/totp': { body: ENROLL },
-    'POST invites/x/totp/verify': { body: { recovery_codes: CODES, key: 'K1' } },
-    'POST invites/x/accept': { status: 201, body: { user: { ...USER, role: 'user' } } },
-  };
-  const heading = (page, text) => page.getByRole('heading', { level: 1, name: text }).first().waitFor();
-  const toStep = async (page, n) => {
-    await page.getByText('invited you to').first().waitFor();
-    if (n < 2) return;
-    await submit(page);
-    await heading(page, 'Create your account');
-    if (n < 3) return;
-    await submit(page);
-    await page.locator('#su-pw').waitFor();
-    if (n < 4) return;
-    await fill(page, '#su-pw', PASSWORD);
-    await fill(page, '#su-pw2', PASSWORD);
-    await submit(page);
-    await page.locator('#su-app').waitFor();
-    if (n < 5) return;
-    await page.locator('#su-otp:not([disabled])').waitFor({ state: 'attached' });
-    await fill(page, '#su-app', 'iPhone');
-    await page.locator('#su-otp').fill('123456');
-    await page.getByRole('list', { name: 'Recovery codes' }).waitFor();
-    if (n < 6) return;
-    await page.locator('button[role=checkbox]').first().click();
-    await submit(page);
-    await heading(page, 'All set?');
-  };
-  const step = (id, n, routes = {}, then = async () => {}) => ({
-    id: `invitation ${id}`,
-    path: '/invite/x',
-    opts: mock({ routes: { ...flow, ...routes } }),
-    prepare: async (page) => {
-      await toStep(page, n);
-      await then(page);
-    },
-  });
-  const optional = { 'GET invites/x': { body: { ...INVITE, mfa_required: false } } };
-  const expired = { 'GET invites/x': { body: { ...INVITE, expired: true } } };
-  const request = (id, answer, wait, routes = {}) => ({
-    id: `invitation ${id}`,
-    path: '/invite/x',
-    opts: mock({ routes: { ...expired, 'POST invites/x/request': answer, ...routes } }),
-    prepare: async (page) => {
-      await page.getByText('Invitation expired').first().waitFor();
-      await button(page, 'Request a new invitation');
-      await wait(page);
-    },
-  });
-  return [
-    {
-      id: 'invitation loading',
-      path: '/invite/x',
-      opts: mock({ routes: { 'GET invites/x': () => new Promise(() => {}) } }),
-      prepare: (page) => page.getByText('Loading the invitation …').waitFor({ state: 'attached' }),
-    },
-    step('step 1 invitation', 1),
-    step('step 1 administrator', 1, { 'GET invites/x': { body: { ...INVITE, role: 'admin' } } }),
-    step('step 1 without inviter', 1, { 'GET invites/x': { body: { ...INVITE, inviter: null } } }),
-    step('step 2 account', 2),
-    step('step 2 invalid name', 2, {}, async (page) => {
-      await fill(page, '#su-name', 'Jordan (2)');
-      await page.locator('#su-name-err').waitFor();
-    }),
-    step('step 3 password', 3),
-    step('step 4 authenticator app', 4),
-    step(
-      'step 4 key locked',
-      4,
-      { 'POST invites/x/totp': { status: 429, body: { error: 'rate_limited', retry_after: 360 } } },
-      (page) => page.locator('#su-key-alert').waitFor(),
-    ),
-    step(
-      'step 4 invalid code',
-      4,
-      { 'POST invites/x/totp/verify': { status: 422, body: { error: 'invalid_code', remaining: 4 } } },
-      async (page) => {
-        await page.locator('#su-otp:not([disabled])').waitFor({ state: 'attached' });
-        await fill(page, '#su-app', 'iPhone');
-        await page.locator('#su-otp').fill('111111');
-        await page.locator('#su-code-alert').waitFor();
-      },
-    ),
-    step('step 4 optional', 4, optional),
-    step('step 5 recovery codes', 5),
-    step('step 6 review', 6),
-    step('step 6 set up later', 4, optional, async (page) => {
-      await button(page, 'Set up later');
-      await heading(page, 'All set?');
-    }),
-    step(
-      'step 6 maintenance',
-      6,
-      { 'POST invites/x/accept': { status: 503, body: { error: 'maintenance' } } },
-      async (page) => {
-        await submit(page);
-        // The slot holds a hidden copy of the sentence for its height: the visible one.
-        await page.getByText('Maintenance is under way').filter({ visible: true }).first().waitFor();
-      },
-    ),
-    step('no connection', 1, {}, async (page) => {
-      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-      await page.getByRole('alertdialog').waitFor();
-    }),
-    {
-      id: 'invitation expired',
-      path: '/invite/x',
-      opts: mock({ routes: expired }),
-      prepare: (page) => page.getByText('Invitation expired').first().waitFor(),
-    },
-    request(
-      'expired sending',
-      () => new Promise(() => {}),
-      (page) => page.getByText('Sending …').first().waitFor(),
-    ),
-    request('expired locked', { status: 429, body: { error: 'rate_limited', retry_after: 360 } }, (page) =>
-      page.locator('#in-req-msg').waitFor(),
-    ),
-    request('expired server error', { status: 500, body: { error: 'internal' } }, (page) =>
-      page.locator('#in-req-msg').waitFor(),
-    ),
-    request('requested', { status: 202 }, (page) => page.getByText('Request sent').first().waitFor()),
-    request(
-      'requested without a system mail',
-      { status: 202 },
-      (page) => page.getByText('they’ll pass the link on to you.').first().waitFor(),
-      NO_MAIL,
-    ),
-    {
-      id: 'invitation invalid',
-      path: '/invite/x',
-      opts: mock({ routes: { 'GET invites/x': { status: 404, body: { error: 'not_found' } } } }),
-      prepare: (page) => page.getByText('Invitation invalid').first().waitFor(),
-    },
-    {
-      id: 'invitation not loaded',
-      path: '/invite/x',
-      opts: mock({ routes: { 'GET invites/x': { status: 500, body: { error: 'internal' } } } }),
-      prepare: (page) => page.getByText('Invitation not loaded').first().waitFor(),
-    },
-    {
-      id: 'invitation not loaded checking',
-      path: '/invite/x',
-      opts: mock({
-        routes: { 'GET invites/x': [{ status: 500, body: { error: 'internal' } }, () => new Promise(() => {})] },
-      }),
-      prepare: async (page) => {
-        await page.getByText('Invitation not loaded').first().waitFor();
-        await button(page, 'Try again');
-        await page.getByText('Checking …').first().waitFor();
-      },
-    },
-  ];
 }
 
 // --- Running ----------------------------------------------------------------

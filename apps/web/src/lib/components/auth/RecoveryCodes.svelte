@@ -173,7 +173,8 @@
     transform: translateY(-2px);
   }
 
-  .pill:active {
+  /* Pressed, it gives way under the mouse too: as strong as the hover rule */
+  :global([data-input]) .pill:active {
     transform: scale(0.98);
   }
 </style>

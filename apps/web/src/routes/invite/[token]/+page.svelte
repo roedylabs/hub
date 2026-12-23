@@ -5,7 +5,9 @@
   (placeholders while it loads), the account, the password, multi-factor
   authentication, the recovery codes and the review. Beside them, on the
   sign-in's frame: "Invitation expired" / "Request sent", "Invitation
-  invalid" and "Invitation not loaded" (`InviteNotice`). After "Activate
+  invalid" and "Invitation not loaded" (`InviteNotice`). Step 1 fills in
+  where its placeholders were, and one of those pages takes the other's
+  place in the same card: a frame comes in only once. After "Activate
   account" the page loads the signed-in session and opens the home page with
   "Welcome to Roedy Hub." ("Activating …" stays until then). "No
   connection" covers every screen when the window goes offline or a request
@@ -85,7 +87,8 @@
   const flow = new InviteFlow({
     fail: (field) => {
       void tick().then(() => {
-        shake(targets.get('card'), targets.get('tile'));
+        // Only the pages beside the steps have a tile: it rests at −6° and wobbles around it.
+        shake(targets.get('card'), targets.get('tile'), [-6, -15, 2, -10, -6]);
         if (field) focus(field, false);
       });
     },
@@ -174,6 +177,15 @@
     adopt();
   });
 
+  /** The page beside the steps to show, if any. */
+  const notice = $derived(
+    flow.status === 'invalid' || flow.status === 'failed'
+      ? flow.status
+      : flow.status === 'ready' && flow.expired
+        ? 'expired'
+        : null,
+  );
+
   // New link (visit, switch between invitations): load from the start.
   $effect(() => {
     const value = token;
@@ -187,16 +199,10 @@
 
 <svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
 
-{#if flow.status === 'invalid'}
-  <InviteNotice {flow} kind="invalid" {targets} hidden={net.open} />
-{:else if flow.status === 'failed'}
-  <InviteNotice {flow} kind="failed" {targets} hidden={net.open} />
-{:else if flow.status === 'loading'}
-  <InviteStep1 {flow} {targets} loading hidden={net.open} />
-{:else if flow.expired}
-  <InviteNotice {flow} kind="expired" {targets} hidden={net.open} />
-{:else if flow.step === 1}
-  <InviteStep1 {flow} {targets} hidden={net.open} />
+{#if notice}
+  <InviteNotice {flow} kind={notice} {targets} hidden={net.open} />
+{:else if flow.status === 'loading' || flow.step === 1}
+  <InviteStep1 {flow} {targets} loading={flow.status === 'loading'} hidden={net.open} />
 {:else if flow.step === 2}
   <InviteAccount {flow} {targets} hidden={net.open} />
 {:else if flow.step === 3}
