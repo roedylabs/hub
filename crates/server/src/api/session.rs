@@ -44,7 +44,7 @@ async fn current(
         "prefs": stored.browser_prefs(),
         "session": { "id": user.session_id, "auth_time": user.auth_time },
         "hub": {
-            "home": "/hub/",
+            "start": "/hub/start",
             "account": "/hub/account",
             "admin": user.is_admin().then_some("/hub/admin"),
             "version": env!("CARGO_PKG_VERSION"),

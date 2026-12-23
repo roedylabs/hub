@@ -1,7 +1,7 @@
 /**
  * The signed-in user's notifications as the frame's bell (`bell.ts`) and the
- * hub's page with all of them (`/hub/notifications`) show them: one list per
- * document, so that both have the same rows and the same number at any time
+ * hub's page with all of them (`/hub/start/notifications`) show them: one list
+ * per document, so that both have the same rows and the same number at any time
  * and the hub is asked once (docs/app-contract.md › Notification bell). Plain
  * TypeScript without dependencies at runtime, like the frame it is part of.
  *

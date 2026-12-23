@@ -9,10 +9,10 @@ describe('routes', () => {
     }
     // With and without the slash at the end: the router opens both.
     for (const path of [
-      '/hub/',
-      '/hub',
-      '/hub/notifications',
-      '/hub/notifications/',
+      '/hub/start',
+      '/hub/start/',
+      '/hub/start/notifications',
+      '/hub/start/notifications/',
       '/hub/account',
       '/hub/account/',
       '/hub/account/security',
@@ -24,14 +24,18 @@ describe('routes', () => {
       expect(needsUser(path), path).toBe(true);
       expect(isGuestPath(path), path).toBe(false);
     }
-    // Other paths belong to the apps (or are the router's 404); `/` only leads on to the home page.
+    // Other paths belong to the apps (or are the router's 404); `/` and `/hub` only lead on to the home page.
     for (const path of [
       '/',
+      '/hub',
+      '/hub/',
       '/mail/',
       '/hubs/',
       '/hub/accounts',
       '/hub/administrator',
-      '/hub/notifications/x',
+      '/hub/starter',
+      '/hub/start/x',
+      '/hub/start/notifications/x',
       '/invite',
     ]) {
       expect(needsUser(path), path).toBe(false);
@@ -39,25 +43,25 @@ describe('routes', () => {
   });
 
   it('knows the hub’s own pages: the dashboard and Notifications', () => {
-    for (const path of ['/hub/', '/hub']) expect(hubPageOf(path), path).toBe('dashboard');
-    for (const path of ['/hub/notifications', '/hub/notifications/']) {
+    for (const path of ['/hub/start', '/hub/start/']) expect(hubPageOf(path), path).toBe('dashboard');
+    for (const path of ['/hub/start/notifications', '/hub/start/notifications/']) {
       expect(hubPageOf(path), path).toBe('notifications');
     }
-    for (const path of ['/', '/hub/notifications/x', '/hub/account/notifications', '/hub/admin', '/notifications']) {
+    for (const path of ['/', '/hub', '/hub/start/notifications/x', '/hub/account/notifications', '/hub/admin']) {
       expect(hubPageOf(path), path).toBeNull();
     }
   });
 
-  it('knows the home page with and without the slash at its end, and nothing else', () => {
-    expect(HOME_PATH).toBe('/hub/');
-    for (const path of ['/hub/', '/hub']) expect(isHome(path), path).toBe(true);
-    for (const path of ['/', '', '/hub//', '/hubs/', '/hub/account', '/mail/hub/']) {
+  it('knows the home page with and without a slash at its end, and nothing else', () => {
+    expect(HOME_PATH).toBe('/hub/start');
+    for (const path of ['/hub/start', '/hub/start/']) expect(isHome(path), path).toBe(true);
+    for (const path of ['/', '', '/hub', '/hub/start//', '/hub/starter', '/hub/account', '/start', '/mail/hub/start']) {
       expect(isHome(path), path).toBe(false);
     }
   });
 
-  it('has no page and no redirect at `/settings` and `/admin`: the router’s 404, signed in or not', () => {
-    for (const path of ['/settings', '/settings/profile', '/admin', '/admin/users']) {
+  it('has no page and no redirect outside its areas: the router’s 404, signed in or not', () => {
+    for (const path of ['/settings', '/settings/profile', '/admin', '/admin/users', '/start', '/notifications']) {
       expect(needsUser(path), path).toBe(false);
       expect(isGuestPath(path), path).toBe(false);
       for (const authed of [true, false]) {
@@ -71,14 +75,14 @@ describe('routes', () => {
     const user = { setupRequired: false, authed: true };
     expect(redirectFor('/login', { setupRequired: true, authed: false })).toEqual({ to: 'setup' });
     expect(redirectFor('/setup', { setupRequired: true, authed: false })).toBeNull();
-    expect(redirectFor('/hub/', { setupRequired: true, authed: false })).toEqual({ to: 'setup' });
-    expect(redirectFor('/hub/', guest)).toEqual({ to: 'login', next: '/hub/' });
-    expect(redirectFor('/hub', guest)).toEqual({ to: 'login', next: '/hub' });
+    expect(redirectFor('/hub/start', { setupRequired: true, authed: false })).toEqual({ to: 'setup' });
+    expect(redirectFor('/hub/start', guest)).toEqual({ to: 'login', next: '/hub/start' });
+    expect(redirectFor('/hub/start/notifications', guest)).toEqual({ to: 'login', next: '/hub/start/notifications' });
     expect(redirectFor('/hub/account', { ...guest, here: '/hub/account?x=1' })).toEqual({
       to: 'login',
       next: '/hub/account?x=1',
     });
-    expect(redirectFor('/setup', guest)).toEqual({ to: 'login', next: '/hub/' });
+    expect(redirectFor('/setup', guest)).toEqual({ to: 'login', next: '/hub/start' });
     expect(redirectFor('/login', guest)).toBeNull();
     expect(redirectFor('/mail/', guest)).toBeNull();
     expect(redirectFor('/login', user)).toEqual({ to: 'next' });
@@ -86,14 +90,16 @@ describe('routes', () => {
     expect(redirectFor('/login/forgot', user)).toBeNull();
     expect(redirectFor('/setup', user)).toEqual({ to: 'home' });
     expect(redirectFor('/setup', { ...user, leavingSetup: true })).toBeNull();
-    expect(redirectFor('/hub/', user)).toBeNull();
-    expect(redirectFor('/hub', user)).toBeNull();
+    expect(redirectFor('/hub/start', user)).toBeNull();
+    expect(redirectFor('/hub/start/notifications', user)).toBeNull();
   });
 
   it('titles the pages', () => {
     // The hub's own pages belong to Start, as others to Account and Administration.
-    expect(pageTitle({ path: '/hub/', appName: 'Roedy Hub' })).toBe('Dashboard · Start · Roedy Hub');
-    expect(pageTitle({ path: '/hub/notifications', appName: 'Roedy Hub' })).toBe('Notifications · Start · Roedy Hub');
+    expect(pageTitle({ path: '/hub/start', appName: 'Roedy Hub' })).toBe('Dashboard · Start · Roedy Hub');
+    expect(pageTitle({ path: '/hub/start/notifications', appName: 'Roedy Hub' })).toBe(
+      'Notifications · Start · Roedy Hub',
+    );
     expect(pageTitle({ path: '/login', appName: 'Roedy Hub', auth: 'Sign in · Roedy Hub' })).toBe(
       'Sign in · Roedy Hub',
     );

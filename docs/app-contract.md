@@ -415,8 +415,8 @@ a page that needs a user – it navigates the whole page to:
 
 Example: `/login?next=%2Fmail%2Fmailbox%2Finbox`. The hub only follows `next`
 when it is a path on the same origin (starts with exactly one `/`, contains no
-`\`, no control characters); otherwise it goes to the home page `/hub/` after
-sign-in.
+`\`, no control characters); otherwise it goes to the home page `/hub/start`
+after sign-in.
 
 ### 5.2 Fresh sign-in for sensitive actions
 
@@ -451,8 +451,8 @@ client-side storage being cleared at sign-out.
 
 ### 5.4 Links to the hub
 
-The app MUST show a visible link to the hub's home page `/hub/` in its main
-navigation. It SHOULD offer the app switcher of the hub's
+The app MUST show a visible link to the hub's home page `/hub/start` in its
+main navigation. It SHOULD offer the app switcher of the hub's
 frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
 `GET /api/v1/apps` ([§ 6](#6-browser-api-of-the-hub)).
 
@@ -469,8 +469,8 @@ into the hub:
 
 | Purpose | Link |
 |---|---|
-| Home page with all apps | `/hub/` |
-| Every notification of the hub and of the apps | `/hub/notifications` |
+| Home page with all apps | `/hub/start` |
+| Every notification of the hub and of the apps | `/hub/start/notifications` |
 | Account: profile, security, notification settings, appearance, language | `/hub/account` |
 | Name, email address, profile picture | `/hub/account/profile` |
 | Password, two-factor authentication, signed-in devices | `/hub/account/security` |
@@ -522,10 +522,10 @@ For the frame as a whole:
 A 40 × 40 px button that opens a menu that is the same in every app and in
 the hub's own header. First come the hub's entries
 ([§ 5.4](#54-links-to-the-hub)), each by its short name, the same in every
-language: Start (its logo on honey, to the home page), Account (its logo on
-orchid, to `hub.account`) and, for administrators, Admin (its logo on
-lavender, to `hub.admin`). Then, where there are any, a line and the apps
-the user can open – of an app with entries, its entries in its place –,
+language: Start (its logo on honey, to the home page, `hub.start`), Account
+(its logo on orchid, to `hub.account`) and, for administrators, Admin (its
+logo on lavender, to `hub.admin`). Then, where there are any, a line and the
+apps the user can open – of an app with entries, its entries in its place –,
 each with its icon and name. An app whose health check failed shows a pale
 icon, with all its entries, and screen readers hear "Offline" after its
 name. The entry that is open is marked: the current app's (see `current`)
@@ -594,11 +594,11 @@ hub's own with the icon of their topic and the hub's entry they belong to:
 marked; the number counts every unread one, also those further back. Opening a
 notification marks it as read and follows its link; its × removes it. Below
 the list, always in sight, the link "All notifications" leads to the hub's page
-with all of them (`/hub/notifications`). Narrower than 640 px the panel is a
-bottom sheet over a scrim: edge to edge, its top corners rounded, with a grab
-handle; the list scrolls between the title and the link. Signed out, it offers
-`/login?next=<the current page>` and no link to the page; when the hub cannot
-be reached, a retry.
+with all of them (`/hub/start/notifications`). Narrower than 640 px the panel
+is a bottom sheet over a scrim: edge to edge, its top corners rounded, with a
+grab handle; the list scrolls between the title and the link. Signed out, it
+offers `/login?next=<the current page>` and no link to the page; when the hub
+cannot be reached, a retry.
 
 - **Attributes,** all optional: `theme`, `lang` and `align` as for the app
   switcher.
@@ -672,16 +672,16 @@ the hub.
   },
   "session": { "id": "01JDX3…", "auth_time": 1795600000 },
   "hub": {
-    "home": "/hub/", "account": "/hub/account", "admin": null, "version": "0.6.0"
+    "start": "/hub/start", "account": "/hub/account", "admin": null, "version": "0.6.0"
   }
 }
 ```
 
-`hub.home` is `"/hub/"`, the address of the home page (`/` leads there),
-`hub.account` is `"/hub/account"`, the address of Account (the user's own
-settings), and `hub.admin` is `"/hub/admin"` for administrators, else `null`
-([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the hub writes in
-(as in the identity); `prefs` are the user's shared settings
+`hub.start` is `"/hub/start"`, the address of the home page (`/` and `/hub`
+lead there), `hub.account` is `"/hub/account"`, the address of Account (the
+user's own settings), and `hub.admin` is `"/hub/admin"` for administrators,
+else `null` ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the
+hub writes in (as in the identity); `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
 for signed-in users of the hub, cached for good – a new picture gets a new
@@ -1623,7 +1623,7 @@ An app in hub mode MUST:
 - [ ] sign out via `POST /api/v1/auth/logout` and cope with cleared client storage;
 - [ ] keep all client-side storage, service worker and manifest in its namespace, and leave the hub's service worker at `/` alone ([§ 3.6](#36-namespaces-in-the-browser));
 - [ ] check `Origin` on WebSocket upgrades;
-- [ ] show a link to the hub's home page `/hub/`;
+- [ ] show a link to the hub's home page `/hub/start`;
 - [ ] serve `GET /<slug>/healthz` and `GET /<slug>/readyz` without sign-in (`200` when healthy or ready);
 - [ ] pair with a code, store `app_secret` encrypted, and send its manifest on every start;
 - [ ] accept events at `POST /<slug>/_roedy/v1/events`, idempotently, answering `204`.

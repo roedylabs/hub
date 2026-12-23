@@ -373,7 +373,7 @@ const STATES: Record<string, () => State> = {
     routes: { [FORGOT]: [SENT] },
     go: send,
     main: 'toHub',
-    href: '/hub/',
+    href: '/hub/start',
   }),
   'set a new password': () => ({
     ...newPassword,

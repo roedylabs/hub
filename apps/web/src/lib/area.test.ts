@@ -3,10 +3,10 @@ import { areaAccent } from '#lib/area.ts';
 
 describe('areaAccent', () => {
   it.each([
-    ['/hub/', 'honey'],
-    ['/hub', 'honey'],
-    ['/hub/notifications', 'honey'],
-    ['/hub/notifications/', 'honey'],
+    ['/hub/start', 'honey'],
+    ['/hub/start/', 'honey'],
+    ['/hub/start/notifications', 'honey'],
+    ['/hub/start/notifications/', 'honey'],
     ['/login', 'apricot'],
     ['/login/reset', 'apricot'],
     ['/setup', 'apricot'],
@@ -18,9 +18,11 @@ describe('areaAccent', () => {
     ['/hub/account/security/passkeys', 'orchid'],
     ['/hub/admin', 'lavender'],
     ['/hub/admin/users/01J', 'lavender'],
-    // Only the area's own addresses, not what merely starts alike.
+    // Only the area's own addresses, not what merely starts alike, nor `/hub` above them.
+    ['/hub', 'apricot'],
+    ['/hub/starter', 'apricot'],
     ['/hub/accounts', 'apricot'],
-    ['/hub/notifications/all', 'apricot'],
+    ['/hub/start/notifications/all', 'apricot'],
     ['/hub/administrator', 'apricot'],
     ['/settings/profile', 'apricot'],
     ['/admin', 'apricot'],
@@ -30,7 +32,7 @@ describe('areaAccent', () => {
   });
 
   it('gives an error page the hub’s colour, whatever the address', () => {
-    for (const path of ['/hub/', '/hub/notifications', '/hub/account/profile', '/hub/admin/users'])
+    for (const path of ['/hub/start', '/hub/start/notifications', '/hub/account/profile', '/hub/admin/users'])
       expect(areaAccent(path, true)).toBe('apricot');
   });
 });

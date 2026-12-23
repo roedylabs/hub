@@ -95,7 +95,7 @@ export default ({ mock, SESSION }) => {
   const home = Object.entries(states).flatMap(([id, state]) =>
     languages.map(([lang, m, suffix]) => ({
       id: `search ${id}${suffix}`,
-      path: '/hub/',
+      path: '/hub/start',
       views: ['desktop', 'narrow', 'mobile'],
       opts: mock({ signedIn: true, routes: answers(lang, state) }),
       prepare: (page) => show(page, m, state),
@@ -104,7 +104,7 @@ export default ({ mock, SESSION }) => {
 
   const keyboard = {
     id: 'search scopes by keyboard',
-    path: '/hub/',
+    path: '/hub/start',
     opts: mock({ signedIn: true, routes: answers('en', {}) }),
     // From the field on to the scopes (on the desktop past the button "Search in"), then to the next one.
     prepare: (page) => show(page, en, { keys: [...(phone(page) ? [] : ['Tab']), 'Tab', 'ArrowRight'] }),

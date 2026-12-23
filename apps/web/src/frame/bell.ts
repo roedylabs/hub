@@ -71,7 +71,7 @@ import {
 export const TAG = 'roedy-notification-bell';
 export const SETTINGS_PATH = '/hub/account/notifications';
 /** The hub's page with all of them. */
-export const ALL_PATH = '/hub/notifications';
+export const ALL_PATH = '/hub/start/notifications';
 /** Distance of the panel from the button and from the edge of the window, and how far it reaches past the button, in px. */
 const GAP = 14;
 const EDGE = 12;

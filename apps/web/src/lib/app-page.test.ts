@@ -296,7 +296,7 @@ describe('the page of the hub', () => {
 
   it('tells its address, people and version', async () => {
     const v = await hub(USERS, updatesView());
-    expect(v.facts.map((f) => f.label)).toEqual(['Built in', '/hub/', '3 users', 'Version 0.1.0']);
+    expect(v.facts.map((f) => f.label)).toEqual(['Built in', '/hub', '3 users', 'Version 0.1.0']);
     expect(v.people).toEqual({
       users: '1 user',
       admins: '2 users',
@@ -310,13 +310,13 @@ describe('the page of the hub', () => {
     session.version = '0.1.0';
     const v = await hub(null, null);
     expect(v.people).toBeNull();
-    expect(v.facts.map((f) => f.label)).toEqual(['Built in', '/hub/', 'Version 0.1.0']);
+    expect(v.facts.map((f) => f.label)).toEqual(['Built in', '/hub', 'Version 0.1.0']);
     expect(v.version).toMatchObject({ version: '0.1.0', chip: null, releases: null, newer: null });
   });
 
   it('appears as its three entries, the administration marked', () => {
     expect(hubEntries().map((e) => [e.app, e.name, e.path, e.chips.map((c) => c.label)])).toEqual([
-      ['start', 'Start', '/hub/', []],
+      ['start', 'Start', '/hub/start', []],
       ['account', 'Account', '/hub/account', []],
       ['admin', 'Admin', '/hub/admin', ['Administrators']],
     ]);

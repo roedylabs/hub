@@ -142,7 +142,7 @@
               onclick: confirm,
             }
           : done
-            ? { label: m.ce_continue({ app }), href: resolve('hub/') }
+            ? { label: m.ce_continue({ app }), href: resolve('/hub/start') }
             : { label: m.ce_profile(), icon: 'ti-user', href: resolve('/hub/account/profile') },
   );
   /** Under the button: the check failed, the lock, or the confirmation failed. */

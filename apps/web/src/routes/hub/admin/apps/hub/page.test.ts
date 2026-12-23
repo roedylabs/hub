@@ -59,16 +59,16 @@ const ADMINS_IN_GERMAN = new Intl.ListFormat('de').format(['Alex Example', 'Jord
 const TEXTS = {
   en: {
     lead: 'Start page, account, and administration',
-    facts: ['Built in', '/hub/', '4 users', 'Version 0.1.0'],
+    facts: ['Built in', '/hub', '4 users', 'Version 0.1.0'],
     cards: ['Entries', 'Address and version', 'Who has access'],
     entries: [
-      ['Start', 'Roedy Start · Start page with the apps', '/hub/'],
+      ['Start', 'Roedy Start · Start page with the apps', '/hub/start'],
       ['Account', 'Roedy Account · Profile, security, and settings', '/hub/account'],
       ['Admin', 'Administrators', 'Roedy Admin · Users, apps, and system', '/hub/admin'],
     ],
     note: 'Built in: the hub and its entries can’t be switched off, moved, or removed.',
     address: [
-      ['Address', '/hub/'],
+      ['Address', '/hub'],
       ['Version', 'Update to 0.2.0', '0.1.0'],
       ['Newest version', '0.2.0'],
     ],
@@ -85,13 +85,13 @@ const TEXTS = {
     lead: m.apps_hub_desc({}, german),
     facts: [
       m.apps_hub_builtin({}, german),
-      '/hub/',
+      '/hub',
       m.apps_users_many({ n: 4 }, german),
       m.apps_version({ version: '0.1.0' }, german),
     ],
     cards: [m.apps_sec_entries({}, german), m.apps_hub_address({}, german), m.apps_sec_users({}, german)],
     entries: [
-      [m.switcher_hub({}, german), `Roedy Start · ${m.search_hub_desc({}, german)}`, '/hub/'],
+      [m.switcher_hub({}, german), `Roedy Start · ${m.search_hub_desc({}, german)}`, '/hub/start'],
       [m.switcher_account({}, german), `Roedy Account · ${m.search_account_desc({}, german)}`, '/hub/account'],
       [
         m.switcher_admin({}, german),
@@ -102,7 +102,7 @@ const TEXTS = {
     ],
     note: m.apps_hub_entries_note({}, german),
     address: [
-      [m.apps_fact_address({}, german), '/hub/'],
+      [m.apps_fact_address({}, german), '/hub'],
       [m.apps_fact_version({}, german), m.up_item_avail({ version: '0.2.0' }, german), '0.1.0'],
       [m.apps_fact_latest({}, german), '0.2.0'],
     ],
@@ -144,7 +144,7 @@ describe.each(['en', 'de'] as const)('Administration › Apps › the hub (%s)',
     expect(card(view, people)).toHaveTextContent(t.everyone);
     expect(rowsOf(view, people)).toEqual(t.people);
     const hrefs = t.links.map((name) => view.getByRole('link', { name }).getAttribute('href'));
-    expect(hrefs).toEqual(['/hub/', NOTES_URL, '/hub/admin/updates#how-to-update', '/hub/admin/users']);
+    expect(hrefs).toEqual(['/hub/start', NOTES_URL, '/hub/admin/updates#how-to-update', '/hub/admin/users']);
   });
 
   it('leaves out only who has access when the users cannot be loaded, and tries them again', async () => {
@@ -198,7 +198,7 @@ describe('Administration › Apps › the hub', () => {
     const unknown = open({ 'GET admin/updates': [DOWN] });
     await unknown.findByText('Built in');
     expect(rowsOf(unknown, 'Address and version')).toEqual([
-      ['Address', '/hub/'],
+      ['Address', '/hub'],
       ['Version', '0.1.0'],
     ]);
     expect(unknown.queryByRole('alert')).toBeNull();

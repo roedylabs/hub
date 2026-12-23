@@ -278,7 +278,7 @@ export default ({ mock, button, USER }) => {
       },
     },
     {
-      // A user: Hub and Account always, Admin greyed with "No access", then the apps' menus.
+      // A user: Start and Account always, Admin greyed with "No access", then the apps' menus.
       id: 'person user access',
       path: person('u2'),
       opts: api({ 'GET users/u2': sam }),

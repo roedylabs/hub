@@ -18,7 +18,7 @@ export default ({ mock, SESSION }) => {
     topic,
     title,
     body,
-    link: '/hub/',
+    link: '/hub/start',
     created_at: at(hours),
     read: hours > 30,
   });
@@ -87,7 +87,7 @@ export default ({ mock, SESSION }) => {
     },
   };
   const areas = [
-    { area: 'start', path: '/hub/', open: 'Start', accent: 'honey' },
+    { area: 'start', path: '/hub/start', open: 'Start', accent: 'honey' },
     { area: 'account', path: '/hub/account/general', open: 'Account', accent: 'orchid' },
     { area: 'administration', path: '/hub/admin/apps', open: 'Admin', accent: 'lavender' },
   ];
@@ -214,7 +214,7 @@ export default ({ mock, SESSION }) => {
   // Maintenance mode warns, with the way to its page for administrators.
   const maintenance = languages.map(([lang, suffix]) => ({
     id: `notice bar maintenance${suffix}`,
-    path: '/hub/',
+    path: '/hub/start',
     accent: 'honey',
     views: ['desktop', 'narrow', 'mobile'],
     opts: mock({

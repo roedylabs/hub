@@ -158,7 +158,7 @@
     hrefs: {
       login: resolve('/login') + page.url.search,
       forgot: resolve('/login/forgot') + page.url.search,
-      home: resolve('hub/'),
+      home: resolve('/hub/start'),
     },
   });
 </script>

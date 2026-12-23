@@ -89,7 +89,7 @@ const SESSION = {
   user: USER,
   prefs: PREFS,
   session: { id: '01JSESSION', auth_time: 1795600000 },
-  hub: { home: '/hub/', account: '/hub/account', admin: '/hub/admin', version: '1.0.0' },
+  hub: { start: '/hub/start', account: '/hub/account', admin: '/hub/admin', version: '1.0.0' },
 };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const ENROLL = { secret: SECRET, uri: `otpauth://totp/Roedy%20Hub:alex%40example.com?secret=${SECRET}` };
@@ -541,12 +541,12 @@ function errorPages() {
     },
     {
       id: 'router error',
-      path: '/hub/',
+      path: '/hub/start',
       opts: mock(),
       // The home page's module fails to load: the router shows its error page with 500.
       before: (page) =>
         page.route(
-          (url) => url.pathname === '/src/routes/hub/+page.svelte',
+          (url) => url.pathname === '/src/routes/hub/start/+page.svelte',
           (req) => req.fulfill({ contentType: 'text/javascript', body: 'throw new Error("audit: page not loaded");' }),
         ),
     },
@@ -569,12 +569,12 @@ function errorPages() {
     }),
     {
       id: 'maintenance page',
-      path: '/hub/',
+      path: '/hub/start',
       opts: mock({ signedIn: true, routes: { ...withMaintenance, 'GET session': { body: member } } }),
     },
     {
       id: 'maintenance page with the banner',
-      path: '/hub/',
+      path: '/hub/start',
       opts: mock({ signedIn: true, routes: { ...withBoth, 'GET session': { body: member } } }),
       prepare: bannerAlone,
     },
@@ -618,11 +618,17 @@ function offline() {
   };
   const opts = { offline: true };
   return [
-    { id: 'offline', path: '/hub/', opts, clock: true, prepare: still, focus: 'Try now' },
-    { id: 'offline, checking', path: '/hub/', opts, prepare: checking('Try now'), focus: 'Checking the connection …' },
+    { id: 'offline', path: '/hub/start', opts, clock: true, prepare: still, focus: 'Try now' },
+    {
+      id: 'offline, checking',
+      path: '/hub/start',
+      opts,
+      prepare: checking('Try now'),
+      focus: 'Checking the connection …',
+    },
     {
       id: 'offline (German)',
-      path: '/hub/',
+      path: '/hub/start',
       opts,
       locale: 'de-DE',
       clock: true,
@@ -631,7 +637,7 @@ function offline() {
     },
     {
       id: 'offline, checking (German)',
-      path: '/hub/',
+      path: '/hub/start',
       opts,
       locale: 'de-DE',
       prepare: checking('Jetzt versuchen'),

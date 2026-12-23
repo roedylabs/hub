@@ -206,11 +206,11 @@ describe('the manifest', () => {
   it('names the hub, its home page, its colour and the icons of static/_hub, without a theme colour', () => {
     const value = JSON.parse(manifest()) as Record<string, unknown>;
     expect(value).toMatchObject({
-      id: '/hub/',
+      id: '/hub/start',
       name: 'Roedy Hub',
       short_name: 'Roedy Hub',
-      start_url: '/hub/',
-      // The whole origin: the sign-in, the setup, the invitation and the apps are not below `/hub/`.
+      start_url: '/hub/start',
+      // The whole origin: the sign-in, the setup, the invitation and the apps are not below `/hub`.
       scope: '/',
       display: 'standalone',
       background_color: '#f5a06e',

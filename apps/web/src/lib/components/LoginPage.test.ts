@@ -627,8 +627,8 @@ describe('page sign-in, password', () => {
     vi.stubGlobal('location', { ...location, replace, origin: 'http://localhost' });
     for (const [next, to] of [
       ['%2Fmail%2Fmailbox%2Finbox%3Fq%3D1%23top', '/mail/mailbox/inbox?q=1#top'],
-      ['https%3A%2F%2Fevil.example%2F', '/hub/'],
-      ['%2F%2Fevil.example', '/hub/'],
+      ['https%3A%2F%2Fevil.example%2F', '/hub/start'],
+      ['%2F%2Fevil.example', '/hub/start'],
     ] as const) {
       page.url = new URL(`http://localhost/login?reauth=1&next=${next}`);
       session.user = SESSION.user;
@@ -640,7 +640,7 @@ describe('page sign-in, password', () => {
       const view = show();
       await type('Password', 'Secure-enough1');
       await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
-      if (to === '/hub/') await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith(to, { replace: true }));
+      if (to === '/hub/start') await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith(to, { replace: true }));
       else await vi.waitFor(() => expect(replace).toHaveBeenCalledWith(to));
       view.unmount();
       nav.goto.mockClear();
@@ -1306,7 +1306,7 @@ describe('page check your inbox', () => {
     session.user = SESSION.user;
     const view = await atSent();
     const back = view.getByRole('link', { name: 'Back to Roedy Hub' });
-    expect(back).toHaveAttribute('href', '/hub/');
+    expect(back).toHaveAttribute('href', '/hub/start');
     await fireEvent.click(back);
     expect(view.home).toHaveBeenCalledOnce();
   });

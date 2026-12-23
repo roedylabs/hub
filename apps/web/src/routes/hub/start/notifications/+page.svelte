@@ -1,7 +1,7 @@
 <!--
-  Notifications (`/hub/notifications`): everything the hub and the apps have
-  told the signed-in user, by Today and Earlier as in the header's bell – and
-  the very list the bell shows (`#lib/state/inbox.svelte.ts`), so that both
+  Notifications (`/hub/start/notifications`): everything the hub and the apps
+  have told the signed-in user, by Today and Earlier as in the header's bell –
+  and the very list the bell shows (`#lib/state/inbox.svelte.ts`), so that both
   always agree. On top All and Unread with their numbers, "Mark all as read"
   and the way to the notification settings; on the phone this head stays while
   the rows scroll under it, with the last two as icons beside the title.
@@ -34,7 +34,7 @@
     tooltip,
     ui,
   } from '@roedy/ui';
-  import { BELL_MESSAGES } from '../../../frame/messages.ts';
+  import { BELL_MESSAGES } from '../../../../frame/messages.ts';
   import {
     ALL,
     byDay,
@@ -43,7 +43,7 @@
     when,
     whenExactly,
     type NotificationItem,
-  } from '../../../frame/notifications.ts';
+  } from '../../../../frame/notifications.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { keepPlace } from '#lib/keep-place.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -191,7 +191,7 @@
   ]);
 </script>
 
-<svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 <svelte:document onvisibilitychange={() => (now = Date.now())} />
 
 {#snippet filters()}

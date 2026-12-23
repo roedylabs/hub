@@ -68,7 +68,7 @@
   });
 </script>
 
-<svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
 <div class="page" class:mobile={isMobile}>
   <h1>{v.greeting}</h1>

@@ -48,7 +48,11 @@ describe('parsePush', () => {
   });
 
   it('shows an unreadable message with the fallback title and then opens the home page', () => {
-    expect(parsePush('not JSON', 'hub.example.test')).toEqual({ title: 'hub.example.test', body: '', url: '/hub/' });
+    expect(parsePush('not JSON', 'hub.example.test')).toEqual({
+      title: 'hub.example.test',
+      body: '',
+      url: '/hub/start',
+    });
     expect(parsePush(null, 'hub.example.test').title).toBe('hub.example.test');
     expect(parsePush('[]', 'hub.example.test').url).toBe(START_PATH);
   });

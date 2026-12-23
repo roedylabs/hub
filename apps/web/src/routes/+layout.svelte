@@ -23,15 +23,16 @@
   leads there. A page that is not rebuilt on the frame's cards yet keeps its
   old column inside it (`isLegacy`, `#lib/settings-nav.ts`).
 
-  The hub's own pages – the dashboard (`/hub/`; `/` leads there,
-  `routes/+page.ts`) and Notifications (`/hub/notifications`) – have the same
-  frame on the desktop, their sidebar lists the two with the number of unread
-  ones (`#lib/hub-nav.ts`). On the phone they have Start's plate, the bell – there
-  the way to Notifications, without a panel of its own (`HubBell`) – and the
-  avatar over the page on its panel and the tabs under it: the two pages,
-  Search, whose screen takes the place of all of it, and Apps, which opens the
-  app switcher as a sheet and is the current tab meanwhile. The plate, and the
-  row, tab or bell of the open page, lead back to its top.
+  The hub's own pages – the dashboard (`/hub/start`; `/` and `/hub` lead
+  there, `routes/+page.ts`) and Notifications (`/hub/start/notifications`) –
+  have the same frame on the desktop, their sidebar lists the two with the
+  number of unread ones (`#lib/hub-nav.ts`). On the phone they have Start's
+  plate, the bell – there the way to Notifications, without a panel of its own
+  (`HubBell`) – and the avatar over the page on its panel and the tabs under
+  it: the two pages, Search, whose screen takes the place of all of it, and
+  Apps, which opens the app switcher as a sheet and is the current tab
+  meanwhile. The plate, and the row, tab or bell of the open page, lead back to
+  its top.
 
   Start (these two), Account (`/hub/account`) and Administration (`/hub/admin`)
   are entries of the hub (decided on 2026-12-09, Start's name and logo on
@@ -242,7 +243,7 @@
           void goto(resolve('/setup'), { replace: true });
           break;
         case 'home':
-          void goto(resolve('hub/'), { replace: true });
+          void goto(resolve('/hub/start'), { replace: true });
           break;
         case 'login':
           // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the checked `next`
@@ -412,11 +413,11 @@
     } else go(to);
   }
 
-  const HOME = resolve('hub/');
+  const HOME = resolve('/hub/start');
 
   /** The address of one of the hub's own pages. */
   function hubHref(to: HubPage): string {
-    return to === 'dashboard' ? HOME : resolve('/hub/notifications');
+    return to === 'dashboard' ? HOME : resolve('/hub/start/notifications');
   }
 
   /** One of the hub's own pages from the sidebar, the tabs, the phone's bell or the plate; the open one goes back to its top. */

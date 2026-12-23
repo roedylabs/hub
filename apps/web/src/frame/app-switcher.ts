@@ -80,12 +80,12 @@ export interface HubEntry {
 
 /** The hub's links of `GET /api/v1/session` (`hub`). */
 export interface HubLinks {
-  home: string;
+  start: string;
   account: string;
   admin: string | null;
 }
 
-export const DEFAULT_LINKS: HubLinks = { home: '/hub/', account: '/hub/account', admin: null };
+export const DEFAULT_LINKS: HubLinks = { start: '/hub/start', account: '/hub/account', admin: null };
 
 /** The hub's entries, in the menu's order. */
 export type HubEntryKey = 'home' | 'account' | 'admin';
@@ -182,15 +182,15 @@ export function currentEntry(entries: readonly HubEntry[], path: string): HubEnt
 export function parseLinks(body: unknown): HubLinks {
   const hub = (body as { hub?: Record<string, unknown> } | null)?.hub;
   return {
-    home: localPath(hub?.home) ?? DEFAULT_LINKS.home,
+    start: localPath(hub?.start) ?? DEFAULT_LINKS.start,
     account: localPath(hub?.account) ?? DEFAULT_LINKS.account,
     admin: localPath(hub?.admin),
   };
 }
 
 /**
- * The hub's entry the page at `path` belongs to: the home page itself, or a page of Account or of Administration
- * (its address or one below it); else `null`. Compared as serialized paths.
+ * The hub's entry the page at `path` belongs to – Start, Account or Administration: its address or one below it, as
+ * Notifications is below Start; else `null`. Compared as serialized paths.
  */
 export function currentHubEntry(links: HubLinks, path: string): HubEntryKey | null {
   const page = pathOf(path);
@@ -198,8 +198,7 @@ export function currentHubEntry(links: HubLinks, path: string): HubEntryKey | nu
     const start = address === null ? '' : pathOf(address).replace(/\/+$/, '');
     return start !== '' && (page === start || page.startsWith(`${start}/`));
   };
-  const home = pathOf(links.home);
-  if (page === home || `${page}/` === home) return 'home';
+  if (within(links.start)) return 'home';
   if (within(links.account)) return 'account';
   if (within(links.admin)) return 'admin';
   return null;
@@ -467,7 +466,7 @@ export class RoedyAppSwitcher extends HTMLElement {
         const next = encodeURIComponent(here.pathname + here.search + here.hash);
         menu.append(this.#row('sign-in', t.signIn, 'signIn', `/login?next=${next}`));
       }
-      menu.append(this.#row('home', t.hub, 'home', DEFAULT_LINKS.home));
+      menu.append(this.#row('home', t.hub, 'home', DEFAULT_LINKS.start));
       parts.push(menu);
     }
     this.#pop.replaceChildren(...parts);
@@ -499,7 +498,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     grid.setAttribute('role', 'none');
     const open = currentHubEntry(links, doc.location.pathname);
     grid.append(
-      this.#item('home', t.hub, links.home, open === 'home', this.#logoTile('start')),
+      this.#item('home', t.hub, links.start, open === 'home', this.#logoTile('start')),
       this.#item('account', t.account, links.account, open === 'account', this.#logoTile('account')),
     );
     if (links.admin) grid.append(this.#item('admin', t.admin, links.admin, open === 'admin', this.#logoTile('admin')));

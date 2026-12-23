@@ -79,7 +79,7 @@ const WITH_ENTRIES = {
 };
 const SESSION = {
   user: { role: 'admin', name: 'Alex Example', avatar: { color: 'sage', photo: null } },
-  hub: { home: '/hub/', account: '/hub/account', admin: '/hub/admin' },
+  hub: { start: '/hub/start', account: '/hub/account', admin: '/hub/admin' },
 };
 
 type Reply = { status: number; body?: unknown };
@@ -196,29 +196,32 @@ describe('parsing', () => {
   });
 
   it('takes the hub links from the session, with defaults', () => {
-    expect(parseLinks(SESSION)).toEqual({ home: '/hub/', account: '/hub/account', admin: '/hub/admin' });
+    expect(parseLinks(SESSION)).toEqual({ start: '/hub/start', account: '/hub/account', admin: '/hub/admin' });
     expect(parseLinks({ hub: { account: '/\t/evil.example/', admin: '/hub/admin\u0000' } })).toEqual({
-      home: '/hub/',
+      start: '/hub/start',
       account: '/hub/account',
       admin: null,
     });
-    expect(parseLinks({ hub: { home: 'https://evil.example/', admin: null } })).toEqual({
-      home: '/hub/',
+    expect(parseLinks({ hub: { start: 'https://evil.example/', admin: null } })).toEqual({
+      start: '/hub/start',
       account: '/hub/account',
       admin: null,
     });
-    expect(parseLinks(null)).toEqual({ home: '/hub/', account: '/hub/account', admin: null });
+    expect(parseLinks(null)).toEqual({ start: '/hub/start', account: '/hub/account', admin: null });
   });
 
-  it('finds the hub’s entry of a page: the home page itself, Account and Administration with their pages', () => {
-    const links = { home: '/hub/', account: '/hub/account', admin: '/hub/admin' };
-    expect(currentHubEntry(links, '/hub/')).toBe('home');
-    expect(currentHubEntry(links, '/hub')).toBe('home');
+  it('finds the hub’s entry of a page: Start, Account and Administration, each with its pages', () => {
+    const links = { start: '/hub/start', account: '/hub/account', admin: '/hub/admin' };
+    expect(currentHubEntry(links, '/hub/start')).toBe('home');
+    expect(currentHubEntry(links, '/hub/start/')).toBe('home');
+    expect(currentHubEntry(links, '/hub/start/notifications')).toBe('home');
     expect(currentHubEntry(links, '/hub/account')).toBe('account');
     expect(currentHubEntry(links, '/hub/account/profile')).toBe('account');
     expect(currentHubEntry(links, '/hub/admin/users')).toBe('admin');
-    // The home page only itself: the other pages below `/hub/` are not its own.
+    // `/hub` itself belongs to none, and neither does what only starts alike.
+    expect(currentHubEntry(links, '/hub')).toBeNull();
     expect(currentHubEntry(links, '/hub/nowhere')).toBeNull();
+    expect(currentHubEntry(links, '/hub/starter')).toBeNull();
     expect(currentHubEntry(links, '/hub/accounts')).toBeNull();
     expect(currentHubEntry(links, '/hub/administrator')).toBeNull();
     expect(currentHubEntry(links, '/admin/users')).toBeNull();
@@ -415,7 +418,7 @@ describe('<roedy-app-switcher>', () => {
     expect(contacts).toHaveTextContent(/^Contacts$/);
     expect(mail).not.toHaveClass('offline');
     expect(mail).not.toHaveAttribute('aria-describedby');
-    expect(home).toHaveAttribute('href', '/hub/');
+    expect(home).toHaveAttribute('href', '/hub/start');
     expect(account).toHaveAttribute('href', '/hub/account');
     expect(admin).toHaveAttribute('href', '/hub/admin');
     // Focus on the first item; the items are reached with the arrow keys, not Tab.
@@ -443,9 +446,20 @@ describe('<roedy-app-switcher>', () => {
     expect(home!.querySelector('img')).toBeNull();
   });
 
+  it.each(['/hub/start', '/hub/start/notifications'])('marks Start, and it alone, on its page %s', async (path) => {
+    mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+    history.replaceState(null, '', path);
+    const element = await mount();
+    toggle(element).click();
+    const [start] = items(element);
+    expect(label(start)).toBe('Start');
+    expect(start).toHaveAttribute('href', '/hub/start');
+    expect(items(element).filter((item) => item.hasAttribute('aria-current'))).toEqual([start]);
+  });
+
   it('shows Start and Account with the default links without a session', async () => {
     mockHub({ apps: { status: 200, body: APPS }, session: { status: 500 } });
-    history.replaceState(null, '', '/hub/');
+    history.replaceState(null, '', '/hub/start');
     const element = await mount();
     toggle(element).click();
     expect(items(element).map(label)).toEqual(['Start', 'Account', 'Mail', 'Contacts']);
@@ -568,7 +582,7 @@ describe('<roedy-app-switcher>', () => {
     expect(menu).toHaveAccessibleDescription('You’re not signed in');
     expect(items(element).map(label)).toEqual(['Sign in', 'Start']);
     expect(items(element)[0]).toHaveAttribute('href', `/login?next=${encodeURIComponent('/mail/inbox?q=1#top')}`);
-    expect(items(element)[1]).toHaveAttribute('href', '/hub/');
+    expect(items(element)[1]).toHaveAttribute('href', '/hub/start');
     // The home page's short name is the same in German.
     element.setAttribute('lang', 'de');
     expect(items(element).map(label)).toEqual(['Anmelden', 'Start']);

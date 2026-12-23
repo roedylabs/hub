@@ -1,7 +1,7 @@
 <!--
   Administration › Apps › the hub itself: the hero (its logo, what it holds,
   chips for "Built in", the address, how many people use it and the version),
-  on the left its entries – Hub, Account and, for administrators, Admin – and
+  on the left its entries – Start, Account and, for administrators, Admin – and
   its address with the version and what the update check found, on the right who
   has access: everyone with an account or an open invitation, by role. It is
   built in, so there is nothing to switch, pair or remove, and the role in Users
@@ -116,7 +116,7 @@
     tone="icon"
     icon="ti-arrow-up-right"
     iconOnly
-    href={resolve('hub/')}
+    href={resolve('/hub/start')}
     {isMobile}
   />
 {/snippet}
@@ -134,7 +134,7 @@
         id="af-addr"
         first
         label={m.apps_fact_address()}
-        val="/hub/"
+        val="/hub"
         valStyle="plain"
         minHeight={58}
         controls={openHub}

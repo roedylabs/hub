@@ -194,7 +194,7 @@ describe('Steps 3–6: the setup’s steps for the own account', () => {
     expect(guest.title).toBe('Review · Invitation');
 
     await click('Activate account');
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/start', { replace: true }));
     expect(calls.find((c) => c.path === 'invites/tok/accept')?.body).toEqual({
       name: 'Jordan Hale',
       password: 'Safe-enough1',
@@ -277,7 +277,7 @@ describe('Set up later: where the organization does not require the app', () => 
     await click('Set up later');
     await vi.waitFor(() => expect(heading()).toHaveTextContent('All set?'));
     await click('Activate account');
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/start', { replace: true }));
     expect(calls.find((c) => c.path === 'invites/tok/accept')?.body).toEqual({
       name: 'Jordan Hale',
       password: 'Safe-enough1',
@@ -299,7 +299,7 @@ describe('Set up later: where the organization does not require the app', () => 
     expect(view.getByText('iPhone')).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Change Recovery codes' })).toBeInTheDocument();
     await click('Activate account');
-    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+    await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/start', { replace: true }));
     expect(calls.find((c) => c.path === 'invites/tok/accept')?.body).toEqual({
       name: 'Jordan Hale',
       password: 'Safe-enough1',
@@ -681,7 +681,7 @@ describe('No connection', () => {
     expect(view.queryByRole('alert')).toBeNull();
     await click(button);
     if (next) await vi.waitFor(() => expect(heading()).toHaveTextContent(next));
-    else await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/', { replace: true }));
+    else await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/hub/start', { replace: true }));
   });
 
   it('covers a lost key, which is asked for again by itself', async () => {

@@ -278,7 +278,7 @@ describe('header', () => {
     expect(items[0]).toHaveAttribute('aria-current', 'page');
     expect(items[1]).not.toHaveAttribute('aria-current');
     // Without `homeHref` the hub's own home page.
-    expect(items[0]).toHaveAttribute('href', '/hub/');
+    expect(items[0]).toHaveAttribute('href', '/hub/start');
     expect(items[1]).toHaveAttribute('href', '/hub/account/profile');
     expect(items[2]).toHaveAttribute('href', '/hub/admin/users');
     expect(items[3]).toHaveAttribute('href', '/mail/');
@@ -390,11 +390,11 @@ describe('header', () => {
     ];
     const { getAllByRole } = render(Header, {
       ...values({ apps, appsOpen: true, entry: 'admin' }),
-      homeHref: '/hub/',
+      homeHref: '/hub/start',
       toggleApps: vi.fn(),
     });
     const start = getAllByRole('menuitem')[0]!;
-    expect(start).toHaveAttribute('href', '/hub/');
+    expect(start).toHaveAttribute('href', '/hub/start');
     // Not prevented: the link opens the home page itself.
     expect(await fireEvent.click(start)).toBe(true);
   });

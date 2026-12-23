@@ -1,7 +1,7 @@
 /**
  * The accent of a page: the fixed colour of the area it belongs to
  * (`APP_COLORS` of `@roedy/tokens`), the same for everyone. Start (the hub's
- * own pages: `/hub/`, `/hub/notifications`) is honey, Account
+ * own pages: `/hub/start`, `/hub/start/notifications`) is honey, Account
  * (`/hub/account/…`) orchid and Administration (`/hub/admin/…`) lavender;
  * everything else – the guest pages (sign-in, setup, invitation, password
  * reset) and the error pages – belongs to Roedy Hub itself and is its

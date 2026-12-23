@@ -17,7 +17,7 @@ const props = (extra = {}) => ({
   isMobile: true,
   apps: APPS,
   current: 'home' as const,
-  homeHref: '/hub/',
+  homeHref: '/hub/start',
   goHome: vi.fn(),
   accountHref: '/hub/account',
   openAccount: vi.fn(),
@@ -37,7 +37,7 @@ describe('apps menu in a sheet', () => {
     expect(view.getByText('Apps')).toBeInTheDocument();
     const links = view.getAllByRole('link');
     expect(links.map((link) => [link.querySelector('.name')?.textContent, link.getAttribute('href')])).toEqual([
-      ['Start', '/hub/'],
+      ['Start', '/hub/start'],
       ['Account', '/hub/account'],
       ['Admin', '/hub/admin'],
       ['Mail', '/mail/'],

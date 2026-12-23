@@ -114,7 +114,7 @@
     signedIn: async () => {
       if (!(await loadAccount())) return false;
       if (!leaving) {
-        await goto(resolve('hub/'), { replace: true });
+        await goto(resolve('/hub/start'), { replace: true });
         ui.toasts.show(m.invite_welcome({ app: session.appName }));
       }
       return true;
