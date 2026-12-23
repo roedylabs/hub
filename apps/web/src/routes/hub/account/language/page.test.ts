@@ -191,6 +191,16 @@ describe('Language & region page', () => {
     ]);
     expect(view.getByText(m.region_formats_auto_note({}, german))).toBeInTheDocument();
   });
+
+  it('has one menu open at a time, which a click beside it closes', async () => {
+    const view = await loaded();
+    await open('Country or region');
+    await open('Date format');
+    expect(view.getAllByRole('listbox')).toEqual([view.getByRole('listbox', { name: 'Date format' })]);
+    await fireEvent.click(view.getByRole('heading', { level: 1 }));
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(puts(view)).toEqual([]);
+  });
 });
 
 describe('The languages', () => {

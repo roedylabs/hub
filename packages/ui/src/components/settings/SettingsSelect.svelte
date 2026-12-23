@@ -3,7 +3,8 @@
   with the chosen value and the selector icon; its list opens under it
   (listbox) – or above it (`up`: the last menu of a dialog, which then does
   not grow). The chosen option takes the focus; arrows, Home and End move,
-  Enter or a click picks, Escape closes back to the button, Tab closes.
+  Enter or a click picks, Escape closes back to the button, Tab closes, and so
+  does a click outside – on another menu too, so only one is open.
   Disabled (`disabled`) the button is flat, an outline without the selector
   icon, and `aria-disabled`: its value stays legible, since it still says what
   applies (the time zone while it is automatic); it keeps the focus but opens
@@ -52,6 +53,7 @@
   }: Props = $props();
 
   let open = $state(false);
+  let root = $state<HTMLElement | undefined>();
   let button = $state<HTMLButtonElement | undefined>();
   let list = $state<HTMLElement | undefined>();
   const current = $derived(options.find((o) => o.value === value) ?? options[0]);
@@ -92,6 +94,25 @@
     button?.focus();
   }
 
+  const outside = (target: EventTarget | null) => target instanceof Node && !root?.contains(target);
+
+  /**
+   * From a press to its click. Outside, only the click closes the list: an open list at the end of the page makes it
+   * longer, so closing on the press would move the page under the pointer, and the click would miss its control or
+   * reach another one.
+   */
+  let pressing = false;
+
+  function click(event: MouseEvent) {
+    pressing = false;
+    if (outside(event.target)) open = false;
+  }
+
+  /** The focus goes on to something outside without a press ("/": the search) – not to nowhere, as with another window. */
+  function leave(event: FocusEvent) {
+    if (!pressing && outside(event.relatedTarget)) open = false;
+  }
+
   function keydown(event: KeyboardEvent) {
     if (!open) return;
     const all = items();
@@ -115,8 +136,14 @@
   }
 </script>
 
+<svelte:document
+  onmousedowncapture={() => (pressing = true)}
+  onkeydowncapture={() => (pressing = false)}
+  onclickcapture={click}
+/>
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="pick" class:wide class:up data-pop onkeydown={keydown}>
+<div bind:this={root} class="pick" class:wide class:up onkeydown={keydown} onfocusout={leave}>
   <button
     bind:this={button}
     id="{id}-b"

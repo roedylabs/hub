@@ -1,7 +1,8 @@
 // A menu of a settings row: a value that changes nothing ("Unchanged" of the selection's app access) muted on the
-// button only, and the page scrolled no further than the chosen option needs.
+// button only, the page scrolled no further than the chosen option needs, and what closes the list from outside.
 import { fireEvent, render } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { violations } from '../../testing/axe.ts';
 import SettingsSelect from './SettingsSelect.svelte';
 
@@ -67,5 +68,67 @@ describe('SettingsSelect opening', () => {
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
     expect(scroll.mock.contexts[0]).toBe(chosen);
+  });
+});
+
+describe('SettingsSelect closing from outside', () => {
+  let next: HTMLButtonElement;
+  beforeEach(() => (next = document.body.appendChild(document.createElement('button'))));
+  afterEach(() => next.remove());
+
+  const lists = () => [...document.querySelectorAll<HTMLElement>('[role="listbox"]')];
+  /** The menu with its list open and the focus on the chosen option. */
+  async function opened() {
+    const { view, button, onchange } = menu('user');
+    await fireEvent.click(button!);
+    const chosen = view.getByRole('option', { selected: true });
+    await vi.waitFor(() => expect(chosen).toHaveFocus());
+    return { list: view.getByRole('listbox'), chosen, onchange };
+  }
+
+  it('closes with a click elsewhere, and only with the click, not on the press before it', async () => {
+    const { list, onchange } = await opened();
+    await fireEvent.mouseDown(next);
+    // The press takes the focus along.
+    next.focus();
+    await tick();
+    expect(list).toBeInTheDocument();
+    await fireEvent.mouseUp(next);
+    await fireEvent.click(next);
+    expect(list).not.toBeInTheDocument();
+    expect(next).toHaveFocus();
+    expect(onchange).not.toHaveBeenCalled();
+  });
+
+  it('stays open with a click on the list itself, between its options', async () => {
+    const { list } = await opened();
+    await fireEvent.mouseDown(list);
+    await fireEvent.click(list);
+    expect(list).toBeInTheDocument();
+  });
+
+  it('leaves one list open: the one opened last', async () => {
+    const { list } = await opened();
+    const other = menu('*');
+    await fireEvent.click(other.button!);
+    expect(list).not.toBeInTheDocument();
+    expect(lists()).toHaveLength(1);
+    expect(other.view.container).toContainElement(lists()[0]!);
+  });
+
+  it('closes when the focus goes on without a press, and stays when it goes nowhere', async () => {
+    const { list, chosen } = await opened();
+    // Another window.
+    chosen.blur();
+    await tick();
+    expect(list).toBeInTheDocument();
+    // "/" after an earlier press without a click (a drag).
+    await fireEvent.mouseDown(list);
+    chosen.focus();
+    await fireEvent.keyDown(chosen, { key: '/' });
+    next.focus();
+    await tick();
+    expect(list).not.toBeInTheDocument();
+    expect(next).toHaveFocus();
   });
 });
