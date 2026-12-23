@@ -311,7 +311,7 @@ describe('Administration › Apps list', () => {
     p.setSlug('Chat');
     expect(p.add).toMatchObject({ slug: 'chat', slugErr: null, urlErr: 'required' });
     p.setInternal(' http://chat.internal:4000 ');
-    // Typed like the path in the hint.
+    // Typed as a path, with slashes around it.
     p.setSlug(' /chat/ ');
     await p.submitAdd();
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
@@ -321,7 +321,7 @@ describe('Administration › Apps list', () => {
     expect(p.add).toBeNull();
     expect(p.shown).toEqual({ slug: 'chat', name: 'chat', pairing: PAIRING, copied: false });
     expect(p.rows.map((a) => a.slug)).toEqual(['mail', 'wiki', 'notes', 'chat']);
-    expect(ui.toast).toMatchObject({ text: 'App /chat/ added', icon: 'ti-plus' });
+    expect(ui.toast).toMatchObject({ text: 'App /chat added', icon: 'ti-plus' });
     // Nothing of the code in what is announced or stays.
     expect(ui.toast?.text).not.toContain(PAIRING.code);
     p.closeShown();

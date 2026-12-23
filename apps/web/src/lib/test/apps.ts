@@ -122,14 +122,14 @@ export function disabledApp(over: Partial<AdminApp> = {}): AdminApp {
   });
 }
 
-/** An entry of an app's manifest (`/<slug>/<id>/`) in the administration. */
+/** An entry of an app's manifest (`/<slug>/<id>`) in the administration. */
 export function adminEntry(slug: string, id: string, name: string, over: Partial<AdminEntry> = {}): AdminEntry {
   return {
     id,
     name: { en: name, de: name },
     description: { en: `${name} for the team`, de: `${name} für das Team` },
-    home: `/${id}/`,
-    url: `/${slug}/${id}/`,
+    home: `/${id}`,
+    url: `/${slug}/${id}`,
     icon: `/api/v1/apps/${slug}/entries/${id}/icon.svg?v=0123456789abcdef`,
     search: true,
     ...over,
@@ -220,13 +220,13 @@ export function homeApp(over: Partial<Omit<HomeApp, 'entries'>> = {}): HomeApp {
   return { ...app, entries: [{ id: null, name, description, url, icon, search }] };
 }
 
-/** An entry of `GET apps` (`/<slug>/<id>/`). */
+/** An entry of `GET apps` (`/<slug>/<id>`). */
 export function homeEntry(slug: string, id: string, name: string, over: Partial<HomeEntry> = {}): HomeEntry {
   return {
     id,
     name,
     description: `${name} for the team`,
-    url: `/${slug}/${id}/`,
+    url: `/${slug}/${id}`,
     icon: `/api/v1/apps/${slug}/entries/${id}/icon.svg?v=0123456789abcdef`,
     search: true,
     ...over,

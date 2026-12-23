@@ -72,7 +72,7 @@ const WITH_ENTRIES = {
       id: 'calendar',
       name: 'Calendar',
       description: 'Events',
-      url: '/work/calendar/',
+      url: '/work/calendar',
       icon: '/api/v1/apps/work/entries/calendar/icon.svg',
     },
   ],
@@ -157,7 +157,7 @@ describe('parsing', () => {
           entries: [
             ...WITH_ENTRIES.entries,
             { id: 'x', name: 'X', url: '//evil.example/', icon: '/i.svg' },
-            { id: 'y', url: '/work/y/', icon: '/i.svg' },
+            { id: 'y', url: '/work/y', icon: '/i.svg' },
             null,
           ],
         },
@@ -174,25 +174,48 @@ describe('parsing', () => {
     expect(apps?.map((app) => app.entries.map((e) => [e.id, e.name, e.url]))).toEqual([
       [
         ['notes', 'Notes', '/work/'],
-        ['calendar', 'Calendar', '/work/calendar/'],
+        ['calendar', 'Calendar', '/work/calendar'],
       ],
       [[null, 'Q', '/q/']],
       [[null, 'R', '/r/']],
     ]);
   });
 
-  it('marks the entry with the longest address the path starts with, else the first', () => {
+  it('marks the entry with the longest address the page is at or below, else the first', () => {
     const [app] = parseApps({ apps: [WITH_ENTRIES] }) ?? [];
     const entries = app?.entries ?? [];
     expect(currentEntry(entries, '/work/calendar/event/7')?.id).toBe('calendar');
     expect(currentEntry(entries, '/work/calendar')?.id).toBe('calendar');
+    expect(currentEntry(entries, '/work/calendar/')?.id).toBe('calendar');
     expect(currentEntry(entries, '/work/notes/1')?.id).toBe('notes');
+    expect(currentEntry(entries, '/work')?.id).toBe('notes');
     expect(currentEntry(entries.slice(1), '/work/notes/1')?.id).toBe('calendar');
     expect(currentEntry([], '/work/')).toBeUndefined();
     // Compared as the browser serializes paths: an address with "é" matches the encoded page path.
-    const cafe = [entries[0]!, { ...entries[1]!, id: 'cafe', url: '/work/café/' }];
+    const cafe = [entries[0]!, { ...entries[1]!, id: 'cafe', url: '/work/café' }];
     expect(currentEntry(cafe, '/work/caf%C3%A9/menu')?.id).toBe('cafe');
     expect(currentEntry(cafe, '/work/café/menu')?.id).toBe('cafe');
+  });
+
+  it('compares the addresses of entries by whole segments', () => {
+    const at = (id: string, url: string) => ({ id, name: id, description: '', url, icon: '/i.svg' });
+    const entries = [at('contacts', '/webmail/contacts'), at('mail', '/webmail/mail')];
+    expect(currentEntry(entries, '/webmail/mail')?.id).toBe('mail');
+    expect(currentEntry(entries, '/webmail/mail/42')?.id).toBe('mail');
+    // A path that only starts alike is another page: the first entry, as everywhere else in the app.
+    expect(currentEntry(entries, '/webmail/mailbox')?.id).toBe('contacts');
+    expect(currentEntry(entries, '/webmail/mail-rules/1')?.id).toBe('contacts');
+    expect(currentEntry(entries, '/webmail')?.id).toBe('contacts');
+    // An entry at the app's start holds every page no other entry does.
+    const start = [...entries, at('start', '/webmail/')];
+    expect(currentEntry(start, '/webmail/mail/42')?.id).toBe('mail');
+    expect(currentEntry(start, '/webmail/mailbox')?.id).toBe('start');
+    expect(currentEntry(start, '/webmail')?.id).toBe('start');
+    // The longer address wins whether or not the other one ends with a slash, and a query is no part of it.
+    const nested = [at('mail', '/webmail/mail/'), at('rules', '/webmail/mail/r?view=all')];
+    expect(currentEntry(nested, '/webmail/mail/r')?.id).toBe('rules');
+    expect(currentEntry(nested, '/webmail/mail/r/7')?.id).toBe('rules');
+    expect(currentEntry(nested, '/webmail/mail/rest')?.id).toBe('mail');
   });
 
   it('takes the hub links from the session, with defaults', () => {
@@ -493,7 +516,7 @@ describe('<roedy-app-switcher>', () => {
     expect(mail).not.toHaveAttribute('aria-current');
     expect(notes).not.toHaveAttribute('aria-current');
     expect(calendar).toHaveAttribute('aria-current', 'page');
-    expect(calendar).toHaveAttribute('href', '/work/calendar/');
+    expect(calendar).toHaveAttribute('href', '/work/calendar');
     expect(calendar).toHaveAttribute('title', 'Events');
     expect(calendar?.querySelector('img')).toHaveAttribute('src', '/api/v1/apps/work/entries/calendar/icon.svg');
     expect(notes).toHaveAccessibleDescription('Offline');

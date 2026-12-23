@@ -20,7 +20,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse as _, Response},
 };
-use roedy_hub_contract::manifest::{REQUIRED_LANGUAGES, Texts, is_valid_home};
+use roedy_hub_contract::manifest::{REQUIRED_LANGUAGES, Texts, stays_below_prefix};
 use serde_json::{Map, Value, json};
 
 use super::PairedApp;
@@ -194,9 +194,10 @@ fn check(body: &Value, slug: &str, topics: &[&str]) -> Result<Checked, Errors> {
     }
 }
 
-/// A path below the app's prefix: `/<slug>` or `/<slug>/…`, with the rules
-/// of the manifest's `home` for the rest (no `..`, no `\`, no fragment, no
-/// control characters or spaces).
+/// A path below the app's prefix: `/<slug>` or `/<slug>/…`, up to
+/// [`MAX_LINK_LEN`] bytes, where the rest [`stays_below_prefix`] (no `..`, no
+/// `\`, no fragment, no control characters or spaces). Unlike the manifest's
+/// `home`, it may end with a slash.
 pub fn is_app_link(link: &str, slug: &str) -> bool {
     let Some(rest) = link
         .strip_prefix('/')
@@ -206,7 +207,7 @@ pub fn is_app_link(link: &str, slug: &str) -> bool {
     };
     link.len() <= MAX_LINK_LEN
         && (rest.is_empty() || rest.starts_with(['/', '?']))
-        && is_valid_home(if rest.starts_with('/') { rest } else { "/" })
+        && stays_below_prefix(if rest.starts_with('/') { rest } else { "/" })
         && !rest.contains(['\\', '#'])
         && !rest.chars().any(|c| c.is_control() || c.is_whitespace())
 }
@@ -303,7 +304,14 @@ mod tests {
 
     #[test]
     fn links_stay_below_the_prefix() {
-        for ok in ["/mail", "/mail/", "/mail/inbox/1?x=y", "/mail?tab=2"] {
+        for ok in [
+            "/mail",
+            "/mail/",
+            "/mail/inbox/",
+            "/mail/inbox/1?x=y",
+            "/mail/inbox/?x=y",
+            "/mail?tab=2",
+        ] {
             assert!(is_app_link(ok, "mail"), "{ok}");
         }
         for bad in [
@@ -320,10 +328,9 @@ mod tests {
         ] {
             assert!(!is_app_link(bad, "mail"), "{bad}");
         }
-        assert!(!is_app_link(
-            &format!("/mail/{}", "a".repeat(MAX_LINK_LEN)),
-            "mail"
-        ));
+        let long = |bytes: usize| format!("/mail/{}", "a".repeat(bytes - "/mail/".len()));
+        assert!(is_app_link(&long(MAX_LINK_LEN), "mail"));
+        assert!(!is_app_link(&long(MAX_LINK_LEN + 1), "mail"));
     }
 
     fn fields(body: Value) -> Vec<(String, String)> {

@@ -85,7 +85,8 @@ pub struct Entry {
     pub description: Texts,
     /// The SVG document, by the rules of the manifest's `icon`.
     pub icon: String,
-    /// Start path relative to the app's prefix, like the manifest's `home`.
+    /// Start path relative to the app's prefix, by the rules of the
+    /// manifest's `home` ([`is_valid_home`]).
     pub home: String,
     /// The entry answers the search across apps, asked with `entry=<id>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -860,21 +861,32 @@ fn is_language(code: &str) -> bool {
         })
 }
 
-/// `home`: a path that starts with exactly one `/`, without `\`, control
-/// characters, spaces, fragment or `.`/`..` segments, so that
-/// `/<slug><home>` stays inside the app's prefix.
+/// `home`: a path up to [`MAX_HOME_LEN`] bytes that [`stays_below_prefix`]
+/// and does not end with `/`, except for `/` itself: no address the hub
+/// shows ends with one.
 pub fn is_valid_home(home: &str) -> bool {
-    let path = home.split('?').next().unwrap_or_default();
-    home.len() <= MAX_HOME_LEN
-        && home.starts_with('/')
-        && !home.starts_with("//")
-        && !home.contains(['\\', '#'])
-        && !home.chars().any(|c| c.is_control() || c.is_whitespace())
-        && path.split('/').all(|segment| {
+    let path = without_query(home);
+    home.len() <= MAX_HOME_LEN && stays_below_prefix(home) && (path == "/" || !path.ends_with('/'))
+}
+
+/// A path, with or without a query, that starts with exactly one `/`,
+/// without `\`, control characters, spaces, fragment or `.`/`..` segments, so
+/// that `/<slug><path>` stays inside the app's prefix.
+pub fn stays_below_prefix(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && !path.contains(['\\', '#'])
+        && !path.chars().any(|c| c.is_control() || c.is_whitespace())
+        && without_query(path).split('/').all(|segment| {
             // Browsers read `%2e` as a dot in a path segment too.
             let segment = segment.to_ascii_lowercase().replace("%2e", ".");
             segment != "." && segment != ".."
         })
+}
+
+/// `path` up to its query.
+fn without_query(path: &str) -> &str {
+    path.split('?').next().unwrap_or_default()
 }
 
 /// `updates.github`: `owner/name` as GitHub allows them – the owner 1–39
@@ -1320,17 +1332,17 @@ mod tests {
         );
 
         let value = with(|v| {
-            let mut mail = entry("mail", "/mail/");
+            let mut mail = entry("mail", "/mail");
             mail["search"] = json!({ "x-later": 1 });
             mail["name"] = json!({ "en": "Mail", "de": "E-Mail", "fr": "Courriel" });
             mail["x-later"] = json!(true);
-            v["entries"] = json!([mail, entry("calendar", "/calendar/?view=week")]);
+            v["entries"] = json!([mail, entry("calendar", "/calendar?view=week")]);
         });
         let parsed = Manifest::parse(&value).unwrap();
         assert_eq!(parsed.entries.len(), 2);
         assert_eq!(
             parsed.entry("calendar").unwrap().home,
-            "/calendar/?view=week"
+            "/calendar?view=week"
         );
         assert!(parsed.entry("contacts").is_none());
         let shown = parsed.shown();
@@ -1351,7 +1363,7 @@ mod tests {
 
         // The most entries.
         let most: Vec<Value> = (0..MAX_ENTRIES)
-            .map(|i| entry(&format!("e{i}"), &format!("/e{i}/")))
+            .map(|i| entry(&format!("e{i}"), &format!("/e{i}")))
             .collect();
         assert!(Manifest::parse(&with(|v| v["entries"] = json!(most))).is_ok());
     }
@@ -1360,9 +1372,9 @@ mod tests {
     fn entry_rules() {
         let one = |change: &dyn Fn(&mut Value)| {
             with(|v| {
-                let mut first = entry("mail", "/mail/");
+                let mut first = entry("mail", "/mail");
                 change(&mut first);
-                v["entries"] = json!([first, entry("contacts", "/contacts/")]);
+                v["entries"] = json!([first, entry("contacts", "/contacts")]);
             })
         };
         for (value, field, code) in [
@@ -1393,7 +1405,7 @@ mod tests {
                 "duplicate",
             ),
             (
-                one(&|e| e["home"] = json!("/contacts/")),
+                one(&|e| e["home"] = json!("/contacts")),
                 "entries.1.home",
                 "duplicate",
             ),
@@ -1406,6 +1418,11 @@ mod tests {
             ),
             (
                 one(&|e| e["home"] = json!("/../admin")),
+                "entries.0.home",
+                "invalid",
+            ),
+            (
+                one(&|e| e["home"] = json!("/mail/")),
                 "entries.0.home",
                 "invalid",
             ),
@@ -1441,7 +1458,7 @@ mod tests {
             (
                 with(|v| {
                     v["search"] = json!({});
-                    v["entries"] = json!([entry("mail", "/mail/")]);
+                    v["entries"] = json!([entry("mail", "/mail")]);
                 }),
                 "search",
                 "invalid",
@@ -1450,7 +1467,7 @@ mod tests {
             assert_eq!(fields(&value), [(field.to_owned(), code)], "{field} {code}");
         }
         let many: Vec<Value> = (0..=MAX_ENTRIES)
-            .map(|i| entry(&format!("e{i}"), &format!("/e{i}/")))
+            .map(|i| entry(&format!("e{i}"), &format!("/e{i}")))
             .collect();
         assert_eq!(
             fields(&with(|v| v["entries"] = json!(many))),
@@ -1558,7 +1575,7 @@ mod tests {
 
     #[test]
     fn home_paths() {
-        for home in ["/", "/inbox", "/a/b?x=1", "/a.b/c"] {
+        for home in ["/", "/inbox", "/a/b?x=1", "/a.b/c", "/?x=1", "/a?next=/b/"] {
             assert!(is_valid_home(home), "{home}");
         }
         for home in [
@@ -1576,8 +1593,21 @@ mod tests {
             "/a/.%2e/b",
             "/%2e/x?y",
         ] {
+            assert!(!stays_below_prefix(home), "{home}");
             assert!(!is_valid_home(home), "{home}");
         }
+        // Only `/` itself ends with a slash.
+        for home in ["/inbox/", "/a/b/", "/a//", "/a/?x=1"] {
+            assert!(stays_below_prefix(home), "{home}");
+            assert!(!is_valid_home(home), "{home}");
+        }
+        assert_eq!(
+            fields(&with(|v| v["home"] = json!("/inbox/"))),
+            [("home".to_owned(), "invalid")]
+        );
+        let long = |bytes: usize| format!("/{}", "a".repeat(bytes - 1));
+        assert!(is_valid_home(&long(MAX_HOME_LEN)));
+        assert!(!is_valid_home(&long(MAX_HOME_LEN + 1)));
     }
 
     #[test]

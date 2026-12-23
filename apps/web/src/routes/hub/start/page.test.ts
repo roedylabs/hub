@@ -115,7 +115,7 @@ describe('home page', () => {
       api: { 'GET apps': [{ body: { apps: [MAIL, homeEntriesApp({ status: 'offline' })] } }] },
     });
     const calendar = await view.findByRole('link', { name: 'Calendar' });
-    expect(calendar).toHaveAttribute('href', '/webmail/calendar/');
+    expect(calendar).toHaveAttribute('href', '/webmail/calendar');
     expect(calendar).toHaveAccessibleDescription('Calendar for the team Offline');
     expect(calendar.closest('li')?.querySelector('img')).toHaveAttribute(
       'src',

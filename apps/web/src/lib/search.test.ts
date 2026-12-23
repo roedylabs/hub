@@ -169,7 +169,7 @@ describe('search across apps', () => {
     // The apps by name are the entries, each to its own address.
     s.setQuery('con');
     expect(view().groups[0]?.rows.map((r) => [r.kind, r.href, r.appIcon])).toEqual([
-      ['app', '/webmail/contacts/', '/api/v1/apps/webmail/entries/contacts/icon.svg?v=0123456789abcdef'],
+      ['app', '/webmail/contacts', '/api/v1/apps/webmail/entries/contacts/icon.svg?v=0123456789abcdef'],
     ]);
     // One entry in its scope.
     const scoped = mockApi({ 'GET search/webmail?q=sam&entry=calendar': [{ body: { results: [], total: 0 } }] });

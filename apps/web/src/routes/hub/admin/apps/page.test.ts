@@ -3,6 +3,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
+import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
@@ -15,12 +16,10 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 /** One app per status, in this order; Webmail with entries and a newer version, the events of Notes wait. */
-const APPS = [
-  entriesApp({ update: { latest: '1.5.0', notes_url: null } }),
-  pendingApp('2026-10-26T12:10:00Z'),
-  offlineApp(),
-  disabledApp({ slug: 'files', name: { en: 'Files', de: 'Dateien' } }),
-];
+const WEBMAIL = entriesApp({ update: { latest: '1.5.0', notes_url: null } });
+const NOTES = offlineApp();
+const FILES = disabledApp({ slug: 'files', name: { en: 'Files', de: 'Dateien' } });
+const APPS = [WEBMAIL, pendingApp('2026-10-26T12:10:00Z'), NOTES, FILES];
 /** Four people, two of them with Webmail, one with Notes. */
 const USERS = [{ apps: { webmail: 'admin', notes: 'user' } }, { apps: { webmail: 'user' } }, { apps: {} }, {}];
 const CREATED = pendingApp('2026-10-26T12:15:00Z', { slug: 'chat' });
@@ -79,24 +78,31 @@ async function addChat(view: View) {
   return view.findByRole('dialog', { name: 'Pairing code for chat' });
 }
 
-/** The page's texts per language. */
+const german = { locale: 'de' } as const;
+const germanName = (named: { name: Record<string, string> | null }) => named.name?.de ?? '';
+const ENTRY_NAMES = (WEBMAIL.entries ?? []).map(germanName);
+const usersInGerman = (n: number) => m.apps_users_many({ n }, german);
+/** How long ago in German, as `ago` puts it. */
+const agoInGerman = (n: number, unit: 'minute' | 'hour') => new Intl.RelativeTimeFormat('de').format(-n, unit);
+
+/** The page's texts per language: English as it reads, German from its catalogue and the apps' own. */
 const TEXTS = {
   en: {
     lead: 'Add, pair, and order apps; who gets access.',
     list: 'Apps in the order of the start page',
     hint: 'This order applies to everyone’s start page.',
-    hub: ['Roedy Hub', '/hub/ · 4 users', 'Built in', 'Always on'],
+    hub: ['Roedy Hub', '/hub · 4 users', 'Built in', 'Always on'],
     rows: [
-      ['Webmail', '/webmail/ · 2 users', 'Online', 'Last contact 2 min ago'],
-      ['wiki', '/wiki/', 'Waiting for pairing', 'Pairing code valid for 10 min'],
-      ['Notes', '/notes/ · 1 user', 'Offline', 'Last online 3 hours ago'],
-      ['Files', '/files/ · 0 users', 'Switched off', 'Hidden for everyone'],
+      ['Webmail', '/webmail · 2 users', 'Online', 'Last contact 2 min ago'],
+      ['wiki', '/wiki', 'Waiting for pairing', 'Pairing code valid for 10 min'],
+      ['Notes', '/notes · 1 user', 'Offline', 'Last online 3 hours ago'],
+      ['Files', '/files · 0 users', 'Switched off', 'Hidden for everyone'],
     ],
-    link: 'Webmail, /webmail/ · 2 users, Entries: Mail, Calendar, Contacts, Online, Update to 1.5.0 available',
+    link: 'Webmail, /webmail · 2 users, Entries: Mail, Calendar, Contacts, Online, Update to 1.5.0 available',
     on: 'Webmail switched on',
     add: 'Add app',
     submit: 'Add',
-    hints: ['The path of the app in the hub, e.g. /mail/.', /^Where the hub reaches the app in your network/],
+    hints: ['The path of the app in the hub, e.g. /mail.', /^Where the hub reaches the app in your network/],
     errors: ['Enter an address.', 'Enter the app’s internal address.'],
     code: [
       'Pairing code for chat',
@@ -110,32 +116,64 @@ const TEXTS = {
     failed: ['Couldn’t load apps', 'Try again'],
   },
   de: {
-    lead: 'Apps hinzufügen, koppeln und ordnen; wer Zugriff bekommt.',
-    list: 'Apps in der Reihenfolge der Startseite',
-    hint: 'Diese Reihenfolge gilt für die Startseite aller.',
-    hub: ['Roedy Hub', '/hub/ · 4 Benutzer', 'Integriert', 'Immer eingeschaltet'],
+    lead: m.nav_apps_desc({}, german),
+    list: m.apps_list_label({}, german),
+    hint: m.apps_order_hint({}, german),
+    hub: ['Roedy Hub', `/hub · ${usersInGerman(4)}`, m.apps_hub_builtin({}, german), m.apps_hub_always({}, german)],
     rows: [
-      ['Webmail', '/webmail/ · 2 Benutzer', 'Online', 'Letzter Kontakt vor 2 Minuten'],
-      ['wiki', '/wiki/', 'Wartet auf Kopplung', 'Kopplungscode noch 10 Min. gültig'],
-      ['Notizen', '/notes/ · 1 Benutzer', 'Offline', 'Zuletzt online vor 3 Stunden'],
-      ['Dateien', '/files/ · 0 Benutzer', 'Ausgeschaltet', 'Für alle ausgeblendet'],
+      [
+        'Webmail',
+        `/webmail · ${usersInGerman(2)}`,
+        m.apps_status_online({}, german),
+        m.apps_contacted({ ago: agoInGerman(2, 'minute') }, german),
+      ],
+      [
+        'wiki',
+        '/wiki',
+        m.apps_status_pending({}, german),
+        m.apps_code_valid({ left: m.apps_minutes({ n: 10 }, german) }, german),
+      ],
+      [
+        germanName(NOTES),
+        `/notes · ${m.apps_users_one({}, german)}`,
+        m.apps_status_offline({}, german),
+        m.apps_offline_since({ ago: agoInGerman(3, 'hour') }, german),
+      ],
+      [
+        germanName(FILES),
+        `/files · ${usersInGerman(0)}`,
+        m.apps_status_disabled({}, german),
+        m.apps_hidden({}, german),
+      ],
     ],
-    link: 'Webmail, /webmail/ · 2 Benutzer, Einträge: Mail, Kalender, Kontakte, Online, Update auf 1.5.0 verfügbar',
-    on: 'Webmail eingeschaltet',
-    add: 'App hinzufügen',
-    submit: 'Hinzufügen',
-    hints: [/^Der Pfad der App im Hub/, /^Wo der Hub die App in Ihrem Netz erreicht/],
-    errors: ['Geben Sie eine Adresse ein.', 'Geben Sie die interne Adresse der App ein.'],
+    link: [
+      'Webmail',
+      `/webmail · ${usersInGerman(2)}`,
+      m.apps_entries({ list: ENTRY_NAMES.join(', ') }, german),
+      m.apps_status_online({}, german),
+      m.apps_update_label({ version: '1.5.0' }, german),
+    ].join(', '),
+    on: m.apps_switch_label({ name: 'Webmail' }, german),
+    add: m.apps_add({}, german),
+    submit: m.apps_add_submit({}, german),
+    hints: [m.apps_slug_hint({}, german), m.apps_internal_hint({}, german)],
+    errors: [m.apps_err_slug_required({}, german), m.apps_err_url_required({}, german)],
     code: [
-      'Kopplungscode für chat',
-      /Er gilt einmal und wird nur jetzt angezeigt\.$/,
-      'Kopieren',
-      /^Gültig bis \d{1,2}:15/,
-      'Fertig',
+      m.apps_code_title({ name: 'chat' }, german),
+      m.apps_code_text({}, german),
+      m.apps_code_copy({}, german),
+      new RegExp(`^${m.apps_code_until({ time: String.raw`\d{1,2}:15` }, german)}$`),
+      m.sec_done({}, german),
     ],
-    off: ['Webmail ausschalten?', /^Webmail mit Mail, Kalender und Kontakte verschwindet von der Startseite/],
-    empty: ['Noch keine Apps', /Danach erscheint sie auf der Startseite\.$/],
-    failed: ['Die Apps konnten nicht geladen werden', 'Erneut versuchen'],
+    off: [
+      m.apps_disable_title({ name: 'Webmail' }, german),
+      m.apps_disable_text(
+        { name: m.apps_with_entries({ name: 'Webmail', list: new Intl.ListFormat('de').format(ENTRY_NAMES) }, german) },
+        german,
+      ),
+    ],
+    empty: [m.apps_empty_title({}, german), m.apps_empty_text({}, german)],
+    failed: [m.apps_load_failed({}, german), m.prof_retry({}, german)],
   },
 } as const;
 
@@ -163,6 +201,7 @@ describe.each(['en', 'de'] as const)('Administration › Apps in every state (%s
     const box = view.getByRole('dialog', { name: t.add });
     const [slug, internal] = within(box).getAllByRole('textbox') as [HTMLElement, HTMLElement];
     expect(slug).toHaveAccessibleDescription(t.hints[0]);
+    expect(slug).toHaveAccessibleDescription(/ \/mail\.$/);
     expect(internal).toHaveAccessibleDescription(t.hints[1]);
     await fireEvent.click(within(box).getByRole('button', { name: t.submit }));
     expect(slug).toHaveAccessibleDescription(t.errors[0]);
@@ -213,7 +252,7 @@ describe('Administration › Apps', () => {
     // The whole row leads to its page, as the apps' rows do to theirs.
     const link = within(hub).getByRole('link');
     expect(link).toHaveAccessibleName(
-      'Roedy Hub, /hub/ · 4 users, Entries: Start, Account, Admin, Built in, Update to 0.2.0 available',
+      'Roedy Hub, /hub · 4 users, Entries: Start, Account, Admin, Built in, Update to 0.2.0 available',
     );
     expect(link).toHaveAttribute('href', '/hub/admin/apps/hub');
     expect(hub.querySelector('.chev')).not.toBeNull();
@@ -223,10 +262,10 @@ describe('Administration › Apps', () => {
     const view = renderPage({ 'GET users': [failed], 'GET admin/updates': [failed] });
     await view.findByText('Built in');
     await vi.waitFor(() => expect(view.calls).toHaveLength(3));
-    expect(text(rowOf(view, 'Roedy Hub'), '.sub')).toBe('/hub/');
+    expect(text(rowOf(view, 'Roedy Hub'), '.sub')).toBe('/hub');
     expect(rowOf(view, 'Roedy Hub').querySelector('.upd')).toBeNull();
     // The apps keep the number they came with.
-    expect(text(rowOf(view, 'Webmail'), '.sub')).toBe('/webmail/ · 3 users');
+    expect(text(rowOf(view, 'Webmail'), '.sub')).toBe('/webmail · 3 users');
     expect(ui.toast).toBeNull();
   });
 
@@ -344,7 +383,7 @@ describe('Administration › Apps', () => {
     const copy = within(box).getByRole('button', { name: 'Copy' });
     await vi.waitFor(() => expect(copy).toHaveFocus());
     expect(within(box).queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(ui.toast?.text).toBe('App /chat/ added');
+    expect(ui.toast?.text).toBe('App /chat added');
     await fireEvent.click(within(box).getByRole('button', { name: 'Done' }));
     expect(view.queryByRole('dialog')).toBeNull();
     await vi.waitFor(() => expect(main()).toHaveFocus());
