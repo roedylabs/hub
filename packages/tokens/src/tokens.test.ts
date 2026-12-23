@@ -15,6 +15,7 @@ import {
   INK_SHADOWS,
   LAYERS,
   MOBILE_BP,
+  MODE_PREV,
   MODES,
   NARROW,
   PALETTE,
@@ -336,5 +337,16 @@ describe('constants', () => {
     expect(SMALL_PHONE).toBeLessThan(MOBILE_BP);
     expect(MOBILE_BP).toBeLessThan(NARROW);
     expect(NARROW).toBeLessThan(COLS2);
+  });
+
+  it('draw the previews of the colour schemes on each mode’s own canvas and card, System half light, half dark', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      expect(MODE_PREV[mode].bg).toBe(MODES[mode]['--cnv']);
+      expect(MODE_PREV[mode].card).toBe(MODES[mode]['--surface']);
+    }
+    for (const part of ['bg', 'card', 'line', 'line2'] as const) {
+      const [light, dark] = [MODE_PREV.light[part], MODE_PREV.dark[part]];
+      expect(MODE_PREV.system[part]).toBe(`linear-gradient(90deg,${light} 50%,${dark} 50%)`);
+    }
   });
 });

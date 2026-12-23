@@ -8,7 +8,7 @@ import { forgetAccount } from '#lib/state/account.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { network, ui } from '@roedy/ui';
+import { api, network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -604,6 +604,12 @@ async function shellAt(
   return { view, ...api };
 }
 
+/** Every answer to the layout's own requests is in: from here on only the test's requests speak for the connection. */
+async function started() {
+  await vi.waitFor(() => expect(prefs.remote).toBe(true));
+  await prefs.settled();
+}
+
 describe('shell of settings and administration (desktop)', () => {
   it('shows header, the area’s sidebar and the page in one main', async () => {
     const { view } = await shellAt('/hub/admin/users');
@@ -950,13 +956,24 @@ describe('shell of settings and administration (desktop)', () => {
     expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before + 1);
   });
 
-  it('shows "No connection" when a request of the administration gets no answer, and not in the settings', async () => {
+  it('shows "No connection" when a request of the administration gets no answer, in Account’s words there', async () => {
     const { view } = await shellAt('/hub/admin/users', 'admin', false, {
-      'GET admin/updates': [() => Promise.reject(new TypeError('Failed to fetch'))],
+      'GET admin/users': [() => Promise.reject(new TypeError('Failed to fetch'))],
     });
-    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
-    // Leaving the administration closes it: the settings have no such message.
+    await view.findByRole('navigation', { name: 'Administration' });
+    await started();
+    await expect(api('GET', 'admin/users')).rejects.toThrow();
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    expect(message).toHaveTextContent('The administration shows again as soon as you’re back online.');
+    // On to Account it stays, in Account's words.
     page.url = new URL('http://localhost/hub/account/profile');
+    await vi.waitFor(() =>
+      expect(view.getByRole('alertdialog', { name: 'No connection' })).toHaveTextContent(
+        'Your settings show again as soon as you’re back online.',
+      ),
+    );
+    // The hub's own pages show their own: leaving both areas closes the frame's.
+    page.url = new URL('http://localhost/hub/');
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
     window.dispatchEvent(new Event('offline'));
     await Promise.resolve();
@@ -964,9 +981,9 @@ describe('shell of settings and administration (desktop)', () => {
   });
 
   it('keeps "No connection" open when the administration is entered without a connection', async () => {
-    const { view } = await shellAt('/hub/account/profile');
-    await view.findByRole('navigation', { name: 'Account' });
-    // Without a connection already (as after a request without an answer): the settings show nothing.
+    const { view } = await shellAt('/hub/');
+    await view.findByRole('navigation', { name: 'Roedy Hub' });
+    // Without a connection already (as after a request without an answer): the frame shows nothing on the hub's pages.
     network.online = false;
     network.reached = new Map();
     onTestFinished(() => {
@@ -978,6 +995,136 @@ describe('shell of settings and administration (desktop)', () => {
     expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(view.getByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+  });
+
+  it('covers Account with "No connection" in its own words when the browser goes offline, until the hub answers', async () => {
+    const { view, calls } = await shellAt('/hub/account/appearance', 'user', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    expect(message).toHaveTextContent('Check your internet connection.');
+    expect(message).toHaveTextContent('Your settings show again as soon as you’re back online.');
+    expect(message).toHaveTextContent('Nothing is lost.');
+    expect(message).not.toHaveTextContent('administration');
+    expect(message.querySelector('.end.here .tabler-icon-device-desktop')).not.toBeNull();
+    // The page behind stays as it is.
+    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBeInTheDocument();
+    const before = calls.filter((c) => c.path === 'public/config').length;
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before + 1);
+  });
+
+  it('closes "No connection" as soon as the hub answers any request, not only the message’s own attempt', async () => {
+    let answer = (): void => {};
+    const { view, calls } = await shellAt('/hub/account/security', 'user', false, {
+      'GET auth/passkeys': [() => Promise.reject(new TypeError('Failed to fetch'))],
+      'GET auth/tokens': [
+        () =>
+          new Promise<{ status: number; body: unknown }>((resolve) => {
+            answer = () => resolve({ status: 500, body: { error: 'internal' } });
+          }),
+      ],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    await started();
+    // Several requests at once, as Security sends them: one gets no answer …
+    const other = api('GET', 'auth/tokens').catch(() => {});
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    const before = calls.filter((c) => c.path === 'public/config').length;
+    // … and the next one does; an error of the server is an answer too.
+    answer();
+    await other;
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before);
+  });
+
+  it('tries at once when the browser is back online, also while an attempt still hangs', async () => {
+    const { view } = await shellAt('/hub/account/security', 'user', false, {
+      // The attempt begun without the connection hangs, the next one is answered.
+      'GET public/config': [{ body: CONFIG }, () => new Promise<{ body: unknown }>(() => {}), { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    await started();
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('keeps "No connection" open when an offline phase ends without an answer of the hub', async () => {
+    const { view } = await shellAt('/hub/account/security', 'user', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    await started();
+    onTestFinished(() => network.simulate(false));
+    network.simulate(true);
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    network.simulate(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(view.getByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('keeps "No connection" open over Account’s pages and closes it when the page is left for the hub', async () => {
+    const { view } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await view.findByRole('navigation', { name: 'Account' });
+    window.dispatchEvent(new Event('offline'));
+    expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    for (const path of ['security', 'notifications', 'log', 'appearance', 'language', 'general']) {
+      page.url = new URL(`http://localhost/hub/account/${path}`);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(view.getByRole('alertdialog', { name: 'No connection' })).toHaveTextContent(
+        'Your settings show again as soon as you’re back online.',
+      );
+    }
+    page.url = new URL('http://localhost/hub/notifications');
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('shows "No connection" over Account’s list on the phone, with the phone as this device', async () => {
+    const { view } = await shellAt('/hub/account', 'user', true);
+    await view.findByRole('heading', { level: 1, name: 'Account' });
+    window.dispatchEvent(new Event('offline'));
+    const message = await vi.waitFor(() =>
+      within(view.baseElement).getByRole('alertdialog', { name: 'No connection' }),
+    );
+    expect(message).toHaveTextContent('Your settings show again as soon as you’re back online.');
+    expect(message.querySelector('.end.here .tabler-icon-device-mobile')).not.toBeNull();
+  });
+
+  it('says "No connection" in German with Account’s words', async () => {
+    const { view } = await shellAt('/hub/account/appearance', 'user', false, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light' } } }],
+    });
+    await view.findByRole('navigation', { name: 'Konto' });
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('de'));
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'Keine Verbindung' });
+    expect(message).toHaveTextContent('Ihre Einstellungen erscheinen wieder, sobald die Verbindung steht.');
+    expect(message).toHaveTextContent('Es geht nichts verloren.');
+    expect(within(message).getByRole('button', { name: 'Jetzt versuchen' })).toBeInTheDocument();
+  });
+
+  it('says a setting was not saved in words short enough for the phone’s one line', async () => {
+    const { view } = await shellAt('/hub/account/appearance', 'user', true, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light' } } }],
+      'PUT settings': [{ status: 500, body: { error: 'internal' } }],
+    });
+    await vi.waitFor(() => expect(prefs.remote).toBe(true));
+    prefs.set({ font_size: 'large' });
+    await prefs.settled();
+    const toast = await within(view.baseElement).findByRole('alert');
+    expect(toast).toHaveTextContent('Änderung nicht gespeichert');
+    expect(prefs.values.font_size).toBe('medium');
   });
 
   it('puts "No connection" in front of an open confirmation, which waits under it with its focus', async () => {
@@ -1330,7 +1477,7 @@ describe('shell across the breakpoint', () => {
   });
 
   // A setting in the new design and one that keeps its column.
-  it.each(['/hub/account/profile', '/hub/account/appearance'])(
+  it.each(['/hub/account/profile', '/hub/account/general'])(
     'keeps %s mounted when the window crosses between desktop and mobile',
     async (path) => {
       const { view } = await shellAt(path);

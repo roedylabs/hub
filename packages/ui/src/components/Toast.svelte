@@ -55,8 +55,6 @@
   <span class="text">{toast.text}</span>
   {#if toast.undo && !toast.error}
     <button type="button" class="undo" onclick={onundo}>{t.undo()}</button>
-  {:else}
-    <span class="end"></span>
   {/if}
 </div>
 
@@ -115,7 +113,7 @@
     min-width: 0;
     font-size: 14.5px;
     font-weight: 700;
-    line-height: 1.3;
+    line-height: normal;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -144,10 +142,5 @@
 
   .mobile .undo:hover {
     background: none;
-  }
-
-  .end {
-    width: 8px;
-    flex-shrink: 0;
   }
 </style>

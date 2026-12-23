@@ -126,6 +126,54 @@ describe('Reconnect', () => {
     expect(answered).toHaveBeenCalledOnce();
   });
 
+  it('attempts at once when the browser is back online, in place of an attempt that still runs', async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const answers: Promise<boolean>[] = [];
+    const stayed = vi.fn();
+    const net = new Reconnect({
+      probe: (signal) => {
+        signals.push(signal);
+        return answers.shift()!;
+      },
+      stayed,
+    });
+    // Nothing to do while closed.
+    net.online();
+    expect(signals).toHaveLength(0);
+    net.show();
+    // "Try now" hangs; the attempt in its place gets no answer either: it counts once and shakes for the press.
+    let late: (answered: boolean) => void = () => {};
+    answers.push(new Promise((resolve) => (late = resolve)), Promise.resolve(false));
+    void net.attempt(true);
+    net.online();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    // What the replaced attempt still brings changes nothing.
+    late(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([net.open, net.busy, net.tries]).toEqual([true, true, 0]);
+    expect(stayed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(NET_PROBE_MS);
+    expect([net.open, net.busy, net.tries, net.total]).toEqual([true, false, 1, 10]);
+    expect(stayed).toHaveBeenCalledOnce();
+    // In place of an automatic one, here in the rest of its "Checking …", it does not shake.
+    answers.push(Promise.resolve(false), Promise.resolve(false));
+    void net.attempt();
+    await vi.advanceTimersByTimeAsync(NET_CHECK_MS / 2);
+    expect(net.busy).toBe(true);
+    net.online();
+    await vi.advanceTimersByTimeAsync(NET_CHECK_MS);
+    expect([net.open, net.busy, net.tries]).toEqual([true, false, 2]);
+    // Nor without one running, after a "Try now" from before.
+    answers.push(Promise.resolve(false), Promise.resolve(true));
+    net.online();
+    await vi.advanceTimersByTimeAsync(NET_CHECK_MS);
+    expect(stayed).toHaveBeenCalledOnce();
+    net.online();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([net.open, signals.length]).toEqual([false, 6]);
+  });
+
   it('ends a running probe when the message closes, and leaves one that answered alone', async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];

@@ -1,11 +1,12 @@
 /**
- * Values of the Settings › Appearance page: colour scheme (`modeCards`), font
- * size, animations and density, plus the segment and switch types the other
- * settings pages use. Changes go through `prefs.set()`; the layout applies
- * theme, font size, density and animations at once (`applyTheme()`,
- * `applyDisplay()` of `@roedy/ui`), and the apps follow through the shared
- * settings. The accent is no setting: it is the fixed colour of the area
- * (`#lib/area.ts`).
+ * Values of Account › Appearance: the colour scheme as three cards
+ * (`modeCards`), each with a small picture of the hub in that scheme – System
+ * half light, half dark –, and the choices of font size and density; plus the
+ * segment and switch types the other settings pages use. Changes go through
+ * `prefs.set()`; the layout applies theme, font size, density and animations
+ * at once (`applyTheme()`, `applyDisplay()` of `@roedy/ui`), and the apps
+ * follow through the shared settings. The accent is no setting: it is the
+ * fixed colour of the area (`#lib/area.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/appearance.ts`) without the
  * mailbox design and the sidebar, which stay with Mail. `Toggle` comes from
@@ -25,9 +26,6 @@ import {
 import { m } from '#lib/paraglide/messages.js';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
 
-/** Sections of the page (`data-sec`, `tabs`). */
-export type AppearanceSection = 'mode' | 'text' | 'layout';
-
 /** Option of a segmented control. */
 export interface SegOption<T extends string> {
   value: T;
@@ -42,34 +40,31 @@ export interface Toggle {
   onClick: () => void;
 }
 
-/** Colour scheme card with a preview in the fixed colours of its mode (`MODE_PREV`). */
+/** A choice of the page's segments (`SettingsSegments`). */
+export interface Choice<T extends string> {
+  value: T;
+  label: string;
+}
+
+/**
+ * A colour scheme's card, with a picture of the hub in that scheme in its fixed colours (`MODE_PREV`): the canvas
+ * behind (`bg`), a card on it (`card`), the lines of text (`line`, the second one paler: `line2`).
+ */
 export interface ModeCard {
   name: ModeName;
   label: string;
   on: boolean;
   icon: IconName;
   bg: string;
-  panel: string;
+  card: string;
   line: string;
-  inkc: string;
-  onClick: () => void;
+  line2: string;
 }
 
 export interface AppearanceValues {
-  tabs: { label: string; onClick: () => void }[];
   modeCards: ModeCard[];
-  fontOpts: SegOption<FontSize>[];
-  densityOpts: SegOption<Density>[];
-  tgAnim: Toggle;
-}
-
-export interface AppearanceInput {
-  values: Pick<Settings, 'mode' | 'font_size' | 'density' | 'animations'>;
-}
-
-export interface AppearanceContext {
-  set: (patch: Partial<Settings>) => void;
-  scrollTo: (section: AppearanceSection) => void;
+  fontOpts: Choice<FontSize>[];
+  densityOpts: Choice<Density>[];
 }
 
 export function modeLabel(mode: ModeName): string {
@@ -85,28 +80,15 @@ const LABELS: Record<FontSize | Density, () => string> = {
   comfortable: m.appearance_density_comfortable,
 };
 
-function seg<T extends keyof typeof LABELS>(opts: readonly T[], current: T, set: (value: T) => void): SegOption<T>[] {
-  return opts.map((value) => ({ value, label: LABELS[value](), on: value === current, onClick: () => set(value) }));
-}
+const choices = <T extends keyof typeof LABELS>(opts: readonly T[]): Choice<T>[] =>
+  opts.map((value) => ({ value, label: LABELS[value]() }));
 
-export function appearanceValues(input: AppearanceInput, ctx: AppearanceContext): AppearanceValues {
-  const { values } = input;
+/** The page's cards and choices; without a stored colour scheme the system's applies. */
+export function appearanceValues(values: Pick<Settings, 'mode'>): AppearanceValues {
   const mode = modeName(values.mode);
   return {
-    tabs: [
-      { label: m.appearance_tab_mode(), onClick: () => ctx.scrollTo('mode') },
-      { label: m.appearance_tab_text(), onClick: () => ctx.scrollTo('text') },
-      { label: m.appearance_tab_layout(), onClick: () => ctx.scrollTo('layout') },
-    ],
-    modeCards: MODES.map((name) => ({
-      name,
-      label: modeLabel(name),
-      on: name === mode,
-      ...MODE_PREV[name],
-      onClick: () => ctx.set({ mode: name }),
-    })),
-    fontOpts: seg(FONT_SIZES, values.font_size, (font_size) => ctx.set({ font_size })),
-    densityOpts: seg(DENSITIES, values.density, (density) => ctx.set({ density })),
-    tgAnim: { on: values.animations, onClick: () => ctx.set({ animations: !values.animations }) },
+    modeCards: MODES.map((name) => ({ name, label: modeLabel(name), on: name === mode, ...MODE_PREV[name] })),
+    fontOpts: choices(FONT_SIZES),
+    densityOpts: choices(DENSITIES),
   };
 }

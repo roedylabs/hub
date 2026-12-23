@@ -1,68 +1,61 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/appearance.test.ts`) without the sidebar and the mailbox design.
-import { describe, expect, it, vi } from 'vitest';
-import { appearanceValues, type AppearanceContext, type AppearanceInput } from '#lib/appearance.ts';
+import { describe, expect, it } from 'vitest';
+import { appearanceValues, modeLabel } from '#lib/appearance.ts';
 import { RESET0 } from '#lib/state/prefs.svelte.ts';
-
-function setup(patch: Partial<AppearanceInput> = {}) {
-  const ctx: AppearanceContext = { set: vi.fn(), scrollTo: vi.fn() };
-  const input: AppearanceInput = {
-    values: { ...RESET0 },
-    ...patch,
-  };
-  return { ctx, v: appearanceValues(input, ctx) };
-}
 
 describe('Appearance', () => {
   it('shows the defaults like RESET0: the system’s colour scheme', () => {
-    const { v } = setup();
-    expect(v.modeCards.map((c) => [c.label, c.on])).toEqual([
-      ['Light', false],
-      ['Dark', false],
-      ['System', true],
+    const v = appearanceValues(RESET0);
+    expect(v.modeCards.map((c) => [c.name, c.label, c.on])).toEqual([
+      ['light', 'Light', false],
+      ['dark', 'Dark', false],
+      ['system', 'System', true],
     ]);
     // Nothing about an accent: it is the fixed colour of the area.
-    expect(Object.keys(v).sort()).toEqual(['densityOpts', 'fontOpts', 'modeCards', 'tabs', 'tgAnim']);
+    expect(Object.keys(v).sort()).toEqual(['densityOpts', 'fontOpts', 'modeCards']);
   });
 
-  it('returns preview and icon per mode from MODE_PREV', () => {
-    const { v } = setup();
-    expect(v.modeCards[0]).toMatchObject({ icon: 'ti-sun', panel: '#fffdfa', inkc: '#2b221c' });
-    expect(v.modeCards[2]).toMatchObject({ icon: 'ti-device-desktop', line: 'rgba(150,130,110,.45)' });
+  it('marks the stored colour scheme', () => {
+    expect(
+      appearanceValues({ mode: 'dark' })
+        .modeCards.filter((c) => c.on)
+        .map((c) => c.name),
+    ).toEqual(['dark']);
+    expect(
+      appearanceValues({ mode: 'light' })
+        .modeCards.filter((c) => c.on)
+        .map((c) => c.name),
+    ).toEqual(['light']);
   });
 
-  it('saves every choice via prefs', () => {
-    const { v, ctx } = setup();
-    v.modeCards[1]!.onClick();
-    expect(vi.mocked(ctx.set).mock.calls).toEqual([[{ mode: 'dark' }]]);
+  it('draws each scheme in its own fixed colours, System half light, half dark', () => {
+    const [light, dark, system] = appearanceValues(RESET0).modeCards;
+    expect(light).toMatchObject({ icon: 'ti-sun', bg: '#f3eee7', card: '#fffdfa', line: '#d6cabd', line2: '#e6ddd2' });
+    expect(dark).toMatchObject({ icon: 'ti-moon', bg: '#181411', card: '#221d19', line: '#4a4038', line2: '#352d27' });
+    expect(system).toMatchObject({
+      icon: 'ti-device-desktop',
+      bg: 'linear-gradient(90deg,#f3eee7 50%,#181411 50%)',
+      card: 'linear-gradient(90deg,#fffdfa 50%,#221d19 50%)',
+      line: 'linear-gradient(90deg,#d6cabd 50%,#4a4038 50%)',
+      line2: 'linear-gradient(90deg,#e6ddd2 50%,#352d27 50%)',
+    });
   });
 
-  it('scrolls to the sections via the tabs', () => {
-    const { v, ctx } = setup();
-    expect(v.tabs.map((t) => t.label)).toEqual(['Color scheme', 'Text & animation', 'Layout']);
-    v.tabs.forEach((t) => t.onClick());
-    expect(vi.mocked(ctx.scrollTo).mock.calls.flat()).toEqual(['mode', 'text', 'layout']);
-  });
-
-  it('offers font size, density and animations and saves a choice', () => {
-    const { v, ctx } = setup();
-    expect(v.fontOpts.map((o) => [o.label, o.on])).toEqual([
-      ['Small', false],
-      ['Medium', true],
-      ['Large', false],
+  it('offers font size and density in their order', () => {
+    const v = appearanceValues(RESET0);
+    expect(v.fontOpts).toEqual([
+      { value: 'small', label: 'Small' },
+      { value: 'medium', label: 'Medium' },
+      { value: 'large', label: 'Large' },
     ]);
-    expect(v.densityOpts.map((o) => [o.value, o.on])).toEqual([
-      ['compact', false],
-      ['normal', true],
-      ['comfortable', false],
+    expect(v.densityOpts).toEqual([
+      { value: 'compact', label: 'Compact' },
+      { value: 'normal', label: 'Normal' },
+      { value: 'comfortable', label: 'Comfortable' },
     ]);
-    expect(v.tgAnim.on).toBe(true);
-    v.fontOpts[0]!.onClick();
-    v.densityOpts[2]!.onClick();
-    v.tgAnim.onClick();
-    expect(vi.mocked(ctx.set).mock.calls).toEqual([
-      [{ font_size: 'small' }],
-      [{ density: 'comfortable' }],
-      [{ animations: false }],
-    ]);
+  });
+
+  it('names each colour scheme', () => {
+    expect(['light', 'dark', 'system'].map((m) => modeLabel(m as 'light'))).toEqual(['Light', 'Dark', 'System']);
   });
 });
