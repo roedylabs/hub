@@ -50,12 +50,12 @@ hub)
   name="v$version"
   tag="v$version"
   branch="chore/release-$version"
-  tag_recipe=release-tag
-  workflow=release.yml
-  changelog=CHANGELOG.md
-  cliff=cliff.toml
+  tag_recipe="release-tag"
+  workflow="release.yml"
+  changelog="CHANGELOG.md"
+  cliff="cliff.toml"
   files=(package.json Cargo.toml Cargo.lock "$changelog")
-  content=.
+  content="."
   versions="\`package.json\`, \`Cargo.toml\` and \`Cargo.lock\`"
   publishes="builds, checks and publishes \`ghcr.io/roedylabs/hub:$version\`, then \`roedy-hub-contract\` and \`roedy-jmap\` on crates.io"
   ;;
@@ -63,12 +63,12 @@ packages)
   name="packages v$version"
   tag="packages-v$version"
   branch="chore/release-packages-$version"
-  tag_recipe=release-packages-tag
-  workflow=release-packages.yml
-  changelog=packages/CHANGELOG.md
-  cliff=cliff.packages.toml
+  tag_recipe="release-packages-tag"
+  workflow="release-packages.yml"
+  changelog="packages/CHANGELOG.md"
+  cliff="cliff.packages.toml"
   files=('packages/*/package.json' "$changelog")
-  content=packages
+  content="packages"
   versions="\`packages/*/package.json\`"
   publishes="checks \`@roedy/tokens\` and \`@roedy/ui\` and publishes them on npm"
   ;;
@@ -175,7 +175,7 @@ prepare)
   trap rollback EXIT
 
   for file in $(version_files HEAD); do
-    text=$(version_in "$file" "$version" <"$file")
+    text=$(git show "HEAD:$file" | version_in "$file" "$version")
     printf '%s\n' "$text" >"$file"
   done
   if [[ $what == hub ]]; then
