@@ -61,7 +61,7 @@ jiff = { version = "1.0.0", default-features = false, features = ["std", "tzdb-b
 # Places of client IPs (`geoip`): reads MaxMind DB files (DB-IP Lite,
 # GeoLite2), as in Roedy Mail. New in the tree with ipnetwork; memchr,
 # serde and thiserror are there already.
-maxminddb = "0.33.0"
+maxminddb = "0.34.0"
 mimalloc = "0.1.52"
 # Decoding request paths for the embedded web app.
 percent-encoding = "2.3.2"
