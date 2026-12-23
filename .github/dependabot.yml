@@ -57,9 +57,12 @@ updates:
 
   - package-ecosystem: docker
     # Dockerfile: base image of the image's file system; apps/e2e/: the example
-    # app's image for the Compose tests; .github/buildkit/: BuildKit image of
-    # ci.yml and release.yml.
-    directories: ["/", "/apps/e2e", "/.github/buildkit"]
+    # app's image for the Compose tests; scripts/buildkit/: BuildKit image of
+    # ci.yml and release.yml. Every directory with a Dockerfile must be listed,
+    # and none may be under .github/: GitHub rejected this entry's pull requests
+    # whenever they changed a Dockerfile there, which blocked the whole group
+    # (scripts/docker-pins.test.mjs checks both).
+    directories: ["/", "/apps/e2e", "/scripts/buildkit"]
     schedule:
       interval: weekly
     # Room for separate major-update PRs next to the grouped minor/patch PR.

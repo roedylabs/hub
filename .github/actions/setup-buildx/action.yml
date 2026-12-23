@@ -1,6 +1,6 @@
 name: Set up Docker Buildx
 description: >-
-  Buildx with the BuildKit image pinned by digest in .github/buildkit/Dockerfile
+  Buildx with the BuildKit image pinned by digest in scripts/buildkit/Dockerfile
   instead of the moby/buildkit tag that setup-buildx-action would pull;
   Dependabot maintains the FROM line. Needs the repository checked out.
   Taken over from Roedy Mail (../mail).
@@ -12,9 +12,9 @@ runs:
       id: buildkit
       shell: bash
       run: |
-        image=$(sed -n 's/^FROM //p' .github/buildkit/Dockerfile)
+        image=$(sed -n 's/^FROM //p' scripts/buildkit/Dockerfile)
         if ! printf '%s\n' "$image" | grep -Eqx 'moby/buildkit:[^@ ]+@sha256:[0-9a-f]{64}'; then
-          echo "::error::.github/buildkit/Dockerfile has no FROM moby/buildkit:<tag>@sha256:<digest> (found '$image')"
+          echo "::error::scripts/buildkit/Dockerfile has no FROM moby/buildkit:<tag>@sha256:<digest> (found '$image')"
           exit 1
         fi
         echo "image=$image" >>"$GITHUB_OUTPUT"

@@ -8,7 +8,7 @@
 #
 # No `# syntax=` line on purpose: the Dockerfile frontend built into BuildKit
 # is used, and the workflows run BuildKit pinned by digest
-# (.github/buildkit/Dockerfile). Every image is pinned by tag and digest, which
+# (scripts/buildkit/Dockerfile). Every image is pinned by tag and digest, which
 # Dependabot keeps up to date; scripts/docker-pins.test.mjs checks that.
 
 # File system for scratch: CA certificates (apps with an `https` internal

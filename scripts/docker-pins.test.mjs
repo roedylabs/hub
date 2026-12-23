@@ -2,14 +2,16 @@
 // `# syntax=` line in the repository's Dockerfiles names its image with
 // @sha256:<digest> (Dependabot keeps tag and digest up to date), and every
 // docker/setup-buildx-action in the workflows runs the BuildKit image from
-// .github/buildkit/Dockerfile instead of a moby/buildkit tag. A replaced tag on
+// scripts/buildkit/Dockerfile instead of a moby/buildkit tag. A replaced tag on
 // a registry can then not slip a different base image or CA bundle into the
-// build. Taken over from Roedy Mail (../mail).
+// build. Dependabot must be able to update every Dockerfile: its docker entry
+// names the directory, and the file is not under .github/. Taken over from
+// Roedy Mail (../mail).
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 
 const root = join(import.meta.dirname, '..');
@@ -83,6 +85,24 @@ function dockerfileProblems(text) {
     if (as?.toLowerCase() === 'as' && stage) stages.add(stage.toLowerCase());
   }
   return problems;
+}
+
+/**
+ * Directories of the docker entry in dependabot.yml, as written there ("/" is
+ * the root). Reads the form used there, `directories: ["/", …]` on one line,
+ * and throws for any other, which would otherwise look like a missing directory.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function dockerDirectories(text) {
+  return text
+    .split(/^\s*-\s+(?=package-ecosystem:)/m)
+    .filter((entry) => /^package-ecosystem:\s*(['"]?)docker\1\s*(?:#.*)?$/m.test(entry))
+    .flatMap((entry) => {
+      const list = /^\s+directories:\s*(\["[^\]]*"\])\s*(?:#.*)?$/m.exec(entry);
+      assert.ok(list, 'the docker entry has no directories: ["/", …] on one line');
+      return JSON.parse(list[1]);
+    });
 }
 
 /**
@@ -177,6 +197,33 @@ describe('dockerfileProblems', () => {
   });
 });
 
+describe('dockerDirectories', () => {
+  test('reads the docker entry and no other', () => {
+    const text = [
+      'updates:',
+      '  - package-ecosystem: npm',
+      '    directories: ["/", "/scripts/dev/corepack"]',
+      '',
+      '  - package-ecosystem: docker',
+      '    # directories: ["/old"]',
+      '    directories: ["/", "/apps/e2e"] # comment',
+      '    schedule:',
+      '      interval: weekly',
+      '',
+      '  - package-ecosystem: docker-compose',
+      '    directories: ["/deploy"]',
+    ].join('\n');
+    assert.deepEqual(dockerDirectories(text), ['/', '/apps/e2e']);
+  });
+
+  test('throws for a list in another form', () => {
+    for (const lines of [['directory: /'], ['directories:', '  - /'], ["directories: ['/']"], ['directories: [/]']]) {
+      const text = ['  - package-ecosystem: docker', ...lines.map((line) => `    ${line}`)].join('\n');
+      assert.throws(() => dockerDirectories(text), /the docker entry has no directories/, lines[0]);
+    }
+  });
+});
+
 describe('buildxProblems', () => {
   test('requires the pinned BuildKit image', () => {
     const text = [
@@ -231,19 +278,37 @@ describe('buildxProblems', () => {
 
 describe('repository', () => {
   const files = repoFiles();
+  const dockerfiles = files.filter(isDockerfile);
 
   test('every Dockerfile pins its images by digest', () => {
-    const dockerfiles = files.filter(isDockerfile);
     assert.ok(dockerfiles.includes('Dockerfile'), 'Dockerfile not found');
-    assert.ok(dockerfiles.includes('.github/buildkit/Dockerfile'), '.github/buildkit/Dockerfile not found');
+    assert.ok(dockerfiles.includes('scripts/buildkit/Dockerfile'), 'scripts/buildkit/Dockerfile not found');
     const problems = dockerfiles.flatMap((f) =>
       dockerfileProblems(readFileSync(join(root, f), 'utf8')).map((p) => `${f} ${p}`),
     );
     assert.deepEqual(problems, []);
   });
 
+  // GitHub rejected every pull request of Dependabot's docker updates that changed a Dockerfile there ("The request
+  // contains invalid or unauthorized changes"), and with it the updates of the other images in the group. Only the
+  // github-actions updates seem to be allowed to: https://github.com/dependabot/dependabot-core/issues/15237
+  test('no Dockerfile is under .github/', () => {
+    assert.deepEqual(
+      dockerfiles.filter((f) => f.startsWith('.github/')),
+      [],
+    );
+  });
+
+  test("Dependabot's docker entry names the directory of every Dockerfile", () => {
+    const directories = dockerDirectories(readFileSync(join(root, '.github/dependabot.yml'), 'utf8'));
+    assert.deepEqual(
+      dockerfiles.filter((f) => !directories.includes(join('/', dirname(f)))),
+      [],
+    );
+  });
+
   test('the BuildKit file names moby/buildkit by tag and digest', () => {
-    const text = readFileSync(join(root, '.github/buildkit/Dockerfile'), 'utf8');
+    const text = readFileSync(join(root, 'scripts/buildkit/Dockerfile'), 'utf8');
     const from = text.split('\n').filter((l) => l.startsWith('FROM '));
     assert.equal(from.length, 1);
     assert.match(from[0], /^FROM moby\/buildkit:[^@\s]+@sha256:[0-9a-f]{64}$/);

@@ -201,7 +201,7 @@ jobs:
       - name: Example app (just dist-example)
         run: pnpm exec just dist-example x86_64-unknown-linux-musl
 
-      # BuildKit pinned by digest (.github/buildkit/Dockerfile).
+      # BuildKit pinned by digest (scripts/buildkit/Dockerfile).
       - name: Set up Docker Buildx
         uses: ./.github/actions/setup-buildx
       - name: Build image

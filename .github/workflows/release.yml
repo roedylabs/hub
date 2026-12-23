@@ -113,7 +113,7 @@ jobs:
           check dist/amd64/roedy-hub x86-64
           check dist/arm64/roedy-hub aarch64
 
-      # BuildKit pinned by digest (.github/buildkit/Dockerfile).
+      # BuildKit pinned by digest (scripts/buildkit/Dockerfile).
       - name: Set up Docker Buildx
         uses: ./.github/actions/setup-buildx
       - name: Build image for amd64
@@ -210,7 +210,7 @@ jobs:
           name: dist
           path: dist
 
-      # BuildKit pinned by digest (.github/buildkit/Dockerfile).
+      # BuildKit pinned by digest (scripts/buildkit/Dockerfile).
       - name: Set up Docker Buildx
         uses: ./.github/actions/setup-buildx
       - name: Log in to ghcr.io
