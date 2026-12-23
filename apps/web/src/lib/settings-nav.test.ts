@@ -137,11 +137,12 @@ describe('settings navigation', () => {
         .flatMap((g) => g.pages)
         .filter((p) => p.legacy)
         .map((p) => p.id);
-    // Rebuilt on the frame's cards: Profile, Security, Notifications, Log and Appearance, and the whole administration.
-    expect(flagged('account')).toEqual(['language', 'general']);
+    // Rebuilt on the frame's cards: every page of the account but General, and the whole administration.
+    expect(flagged('account')).toEqual(['general']);
     expect(flagged('admin')).toEqual([]);
     expect(isLegacy('/hub/account/profile')).toBe(false);
     expect(isLegacy('/hub/account/appearance')).toBe(false);
+    expect(isLegacy('/hub/account/language')).toBe(false);
     expect(isLegacy('/hub/account/general')).toBe(true);
     expect(isLegacy('/hub/admin/users')).toBe(false);
     expect(isLegacy('/hub/admin/apps')).toBe(false);

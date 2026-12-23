@@ -5,10 +5,9 @@ import users from './users.mjs';
 
 // Bottom sheets on the phone (the shell boards' "Bottom sheets (2026-12-14)"): the app switcher from "Apps" in the
 // bottom bar, the account menu from the avatar, the notification bell – opened in Account, the hub's own pages have a
-// link there – with a list longer than the sheet, the pick list "Country or region" of Language & region, the
-// confirmation "Sign out all others" of Security and the form "Invite people" of Users – each open, and held 120 px
-// down by the finger, the backdrop fading along. Only in the phone's view (`views`). The app switcher without
-// administrator rights: `inbox.mjs`.
+// link there – with a list longer than the sheet, the confirmation "Sign out all others" of Security and the form
+// "Invite people" of Users – each open, and held 120 px down by the finger, the backdrop fading along. Only in the
+// phone's view (`views`). The app switcher without administrator rights: `inbox.mjs`.
 export default (helpers) => {
   const { mock } = helpers;
   const views = ['mobile'];
@@ -120,21 +119,6 @@ export default (helpers) => {
       },
       'sheet bell',
       (page) => bell(page).locator('[part~="panel"]'),
-    ),
-    ...both(
-      {
-        path: '/hub/account/language',
-        opts: mock({ signedIn: true }),
-        prepare: async (page) => {
-          await page
-            .getByRole('button', { name: /^Country or region/ })
-            .first()
-            .click();
-          await page.getByRole('dialog', { name: 'Country or region' }).waitFor();
-        },
-      },
-      'sheet pick list',
-      (page) => page.getByRole('dialog', { name: 'Country or region' }),
     ),
     ...both(pick(security(helpers), 'security sign out others'), 'sheet sign out others', (page) =>
       page.getByRole('alertdialog').first(),

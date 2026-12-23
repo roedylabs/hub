@@ -14,7 +14,6 @@
 import { UNDO_DELAYS, type UndoDelay } from '@roedy/ui';
 import type { SegOption, Toggle } from '#lib/appearance.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { segOptions } from '#lib/select.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
 
 /** Sections of the page (`data-sec`, `genTabs`). */
@@ -49,12 +48,12 @@ export function generalValues(input: GeneralInput, ctx: GeneralContext): General
       { label: m.general_tab_developer(), onClick: () => ctx.scrollTo('developer') },
     ],
     tgConfirm: toggle('confirm_delete'),
-    undoOpts: segOptions(
-      UNDO_DELAYS.map((s) => `${s}` as const),
-      `${values.undo_delay}`,
-      (s) => m.general_undo_seconds({ n: s }),
-      (s) => ctx.set({ undo_delay: Number(s) as UndoDelay }),
-    ),
+    undoOpts: UNDO_DELAYS.map((s) => ({
+      value: `${s}` as const,
+      label: m.general_undo_seconds({ n: s }),
+      on: s === values.undo_delay,
+      onClick: () => ctx.set({ undo_delay: s }),
+    })),
     tgKeys: toggle('shortcuts'),
     tgDeveloper: toggle('developer'),
   };

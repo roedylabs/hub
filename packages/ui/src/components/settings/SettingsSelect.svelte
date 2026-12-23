@@ -4,10 +4,12 @@
   (listbox) – or above it (`up`: the last menu of a dialog, which then does
   not grow). The chosen option takes the focus; arrows, Home and End move,
   Enter or a click picks, Escape closes back to the button, Tab closes.
-  Disabled (`disabled`) the button is paled and `aria-disabled`: it keeps the
-  focus but opens nothing; an open list closes, and the focus returns from it
-  to the button. A value that changes nothing (`muted`: "Unchanged" of the
-  selection's app access) is muted on the button.
+  Disabled (`disabled`) the button is flat, an outline without the selector
+  icon, and `aria-disabled`: its value stays legible, since it still says what
+  applies (the time zone while it is automatic); it keeps the focus but opens
+  nothing; an open list closes, and the focus returns from it to the button. A
+  value that changes nothing (`muted`: "Unchanged" of the selection's app
+  access) is muted on the button.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -26,7 +28,7 @@
     options: Option[];
     value: string;
     isMobile: boolean;
-    /** Across the whole row (the phone); the list then opens from its left edge. */
+    /** Across the whole row (the phone). */
     wide?: boolean | undefined;
     disabled?: boolean | undefined;
     /** The list opens above the button. */
@@ -74,7 +76,14 @@
     if (open)
       queueMicrotask(() => {
         const all = items();
-        (all.find((o) => o.getAttribute('aria-selected') === 'true') ?? all[0])?.focus();
+        const chosen = all.find((o) => o.getAttribute('aria-selected') === 'true') ?? all[0];
+        chosen?.focus({ preventScroll: true });
+        // Scrolled only as far as the option needs it: on focus alone a browser centres one that is out of the list's
+        // view, and the page with it, until the row itself is gone. Measured where the list comes to rest, not at the
+        // start of its animation (smaller and lower), which then begins.
+        if (list) list.style.animation = 'none';
+        chosen?.scrollIntoView?.({ block: 'nearest' });
+        if (list) list.style.animation = '';
       });
   }
 
@@ -181,7 +190,8 @@
     font-weight: 700;
     transition:
       box-shadow 220ms,
-      background-color 220ms;
+      background-color 220ms,
+      color 220ms;
   }
 
   .btn.mob {
@@ -196,8 +206,15 @@
   }
 
   .btn.off {
-    opacity: 0.5;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--bd);
+    color: var(--mfg);
     cursor: default;
+  }
+
+  /* Hidden, not gone: the button keeps its width while it is locked. */
+  .off .sel {
+    visibility: hidden;
   }
 
   @media (hover: hover) {
@@ -245,11 +262,6 @@
       var(--sh3);
     transform-origin: top right;
     animation: suPop 240ms cubic-bezier(0.2, 1.2, 0.3, 1);
-  }
-
-  .wide .list {
-    left: 0;
-    right: auto;
   }
 
   .up .list {
