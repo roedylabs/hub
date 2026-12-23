@@ -262,14 +262,14 @@ describe('frame', () => {
   });
 
   it('draws the entries’ logos on their plates, tilts only the hub’s open entry', () => {
-    // Hub on apricot, Account on orchid, Admin on lavender, the page's colours where it sets them; the same in light
+    // Start on honey, Account on orchid, Admin on lavender, the page's colours where it sets them; the same in light
     // and dark.
-    expect(CSS).toContain('.logo.hub{--_plate:var(--apricot,#f5a06e);--_plateink:var(--apricot-ink,#3a1b06)}');
+    expect(CSS).toContain('.logo.start{--_plate:var(--honey,#f2c46b);--_plateink:var(--honey-ink,#3d2a00)}');
     expect(CSS).toContain('.logo.account{--_plate:var(--orchid,#da98d9);--_plateink:var(--orchid-ink,#3d103e)}');
     expect(CSS).toContain('.logo.admin{--_plate:var(--lavender,#b0a2f2);--_plateink:var(--lavender-ink,#21134d)}');
     expect(CSS).toContain('.tile.logo{background:var(--_plate);color:var(--_plateink)}');
     // Only the logos the menu shows.
-    expect([...CSS.matchAll(/\.logo\.(\w+)\{/g)].map((match) => match[1])).toEqual(['hub', 'account', 'admin']);
+    expect([...CSS.matchAll(/\.logo\.(\w+)\{/g)].map((match) => match[1])).toEqual(['start', 'account', 'admin']);
     // The mark's layers: the back at 55 %, the front with a rim in the plate's colour.
     expect(CSS).toContain('.logo .back{fill:currentColor;opacity:.55}');
     expect(CSS).toContain('.logo .front{fill:currentColor;stroke:var(--_plate);');
@@ -362,16 +362,16 @@ describe('<roedy-app-switcher>', () => {
     const menu = menuOf(element);
     expect(menu).toHaveAccessibleName('Apps');
     // The hub's entries by their short names.
-    expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin', 'Mail', 'Contacts']);
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Admin', 'Mail', 'Contacts']);
     const [home, account, admin, mail, contacts] = items(element);
-    // Hub, Account and Admin with their logos: the mark's shapes, each with its layer.
-    expect(home).toHaveAccessibleName('Hub');
-    const hubLogo = home!.querySelector('.tile')!;
-    expect(hubLogo.className).toBe('tile logo hub');
-    expect([...hubLogo.querySelectorAll('path')].map((path) => path.getAttribute('class'))).toEqual(
-      APP_ICONS.hub.mark.map((shape) => shape.layer),
+    // Start, Account and Admin with their logos: the mark's shapes, each with its layer.
+    expect(home).toHaveAccessibleName('Start');
+    const startLogo = home!.querySelector('.tile')!;
+    expect(startLogo.className).toBe('tile logo start');
+    expect([...startLogo.querySelectorAll('path')].map((path) => path.getAttribute('class'))).toEqual(
+      APP_ICONS.start.mark.map((shape) => shape.layer),
     );
-    expect(hubLogo.querySelector('img')).toBeNull();
+    expect(startLogo.querySelector('img')).toBeNull();
     expect(account).toHaveAccessibleName('Account');
     const accountLogo = account!.querySelector('.tile')!;
     expect(accountLogo.className).toBe('tile logo account');
@@ -438,17 +438,17 @@ describe('<roedy-app-switcher>', () => {
     // The user's picture is the avatar's, not Account's tile.
     expect(account!.querySelector('.tile')).toHaveClass('logo', 'account');
     expect(account!.querySelector('img')).toBeNull();
-    // Hub's tile is its logo, drawn in the page: nothing to load, nothing to fall back from.
-    expect(home!.querySelector('.tile')).toHaveClass('logo', 'hub');
+    // Start's tile is its logo, drawn in the page: nothing to load, nothing to fall back from.
+    expect(home!.querySelector('.tile')).toHaveClass('logo', 'start');
     expect(home!.querySelector('img')).toBeNull();
   });
 
-  it('shows Hub and Account with the default links without a session', async () => {
+  it('shows Start and Account with the default links without a session', async () => {
     mockHub({ apps: { status: 200, body: APPS }, session: { status: 500 } });
     history.replaceState(null, '', '/hub/');
     const element = await mount();
     toggle(element).click();
-    expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Mail', 'Contacts']);
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Mail', 'Contacts']);
     expect(items(element)[0]).toHaveAttribute('aria-current', 'page');
     expect(items(element)[1]).toHaveAttribute('href', '/hub/account');
     expect(items(element)[1]?.querySelector('.tile.logo.account svg')).not.toBeNull();
@@ -461,7 +461,7 @@ describe('<roedy-app-switcher>', () => {
     });
     const element = await mount({ current: 'contacts' });
     toggle(element).click();
-    expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Mail', 'Contacts']);
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Mail', 'Contacts']);
     expect(items(element)[3]).toHaveAttribute('aria-current', 'page');
     expect(items(element)[2]).not.toHaveAttribute('aria-current');
   });
@@ -474,7 +474,7 @@ describe('<roedy-app-switcher>', () => {
     history.replaceState(null, '', '/work/calendar/week');
     const element = await mount();
     toggle(element).click();
-    expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin', 'Mail', 'Notes', 'Calendar']);
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Admin', 'Mail', 'Notes', 'Calendar']);
     const [, , , mail, notes, calendar] = items(element);
     expect(mail).not.toHaveAttribute('aria-current');
     expect(notes).not.toHaveAttribute('aria-current');
@@ -504,14 +504,14 @@ describe('<roedy-app-switcher>', () => {
     expect(element.open).toBe(true);
     expect(label(focused(element))).toBe('Contacts');
     key(element, 'ArrowDown');
-    expect(label(focused(element))).toBe('Hub');
+    expect(label(focused(element))).toBe('Start');
     key(element, 'ArrowRight');
     expect(label(focused(element))).toBe('Account');
     key(element, 'ArrowLeft');
     key(element, 'ArrowLeft');
     expect(label(focused(element))).toBe('Contacts');
     key(element, 'Home');
-    expect(label(focused(element))).toBe('Hub');
+    expect(label(focused(element))).toBe('Start');
     key(element, 'End');
     expect(label(focused(element))).toBe('Contacts');
     key(element, 'a');
@@ -534,7 +534,7 @@ describe('<roedy-app-switcher>', () => {
 
     // ArrowDown on the button opens at the first item; Tab closes.
     key(element, 'ArrowDown');
-    expect(label(focused(element))).toBe('Hub');
+    expect(label(focused(element))).toBe('Start');
     key(element, 'Tab');
     expect(element.open).toBe(false);
   });
@@ -566,12 +566,12 @@ describe('<roedy-app-switcher>', () => {
     toggle(element).click();
     const menu = shadow(element).querySelector('[role="menu"]')!;
     expect(menu).toHaveAccessibleDescription('You’re not signed in');
-    expect(items(element).map(label)).toEqual(['Sign in', 'Hub']);
+    expect(items(element).map(label)).toEqual(['Sign in', 'Start']);
     expect(items(element)[0]).toHaveAttribute('href', `/login?next=${encodeURIComponent('/mail/inbox?q=1#top')}`);
     expect(items(element)[1]).toHaveAttribute('href', '/hub/');
     // The home page's short name is the same in German.
     element.setAttribute('lang', 'de');
-    expect(items(element).map(label)).toEqual(['Anmelden', 'Hub']);
+    expect(items(element).map(label)).toEqual(['Anmelden', 'Start']);
   });
 
   it('shows an error with a retry, and keeps shown apps when a refresh fails', async () => {
@@ -580,14 +580,14 @@ describe('<roedy-app-switcher>', () => {
     const element = await mount();
     toggle(element).click();
     expect(shadow(element).querySelector('[role="menu"]')).toHaveAccessibleDescription('Couldn’t load your apps');
-    expect(items(element).map(label)).toEqual(['Try again', 'Hub']);
+    expect(items(element).map(label)).toEqual(['Try again', 'Start']);
 
     replies.apps = { status: 200, body: APPS };
     replies.session = { status: 200, body: SESSION };
     items(element)[0]!.click();
     expect(shadow(element).querySelector('[role="status"]')).toHaveTextContent('Loading apps …');
     await vi.waitFor(() => expect(items(element).map(label)).toContain('Mail'));
-    expect(label(focused(element))).toBe('Hub');
+    expect(label(focused(element))).toBe('Start');
 
     // Stale data is fetched again on opening; a failure keeps the apps.
     element.close();
@@ -605,7 +605,7 @@ describe('<roedy-app-switcher>', () => {
     const element = await mount();
     toggle(element).click();
     const menu = menuOf(element);
-    expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin']);
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Admin']);
     expect(menu).not.toHaveAttribute('aria-describedby');
     expect(shadow(element).querySelector('.sep, .msg')).toBeNull();
   });
@@ -638,13 +638,13 @@ describe('<roedy-app-switcher>', () => {
     document.documentElement.lang = 'de-DE';
     const element = await mount();
     toggle(element).click();
-    // The entries' names are names: Hub, Account and Admin in German too.
-    expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin', 'Mail', 'Contacts']);
+    // The entries' names are names: Start, Account and Admin in German too.
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Admin', 'Mail', 'Contacts']);
     expect(items(element)[4]).toHaveAccessibleDescription('Offline');
     expect(shadow(element).querySelector('.pop')).toHaveAttribute('lang', 'de');
 
     element.setAttribute('lang', 'en');
-    expect(items(element).map(label)).toEqual(['Hub', 'Account', 'Admin', 'Mail', 'Contacts']);
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Admin', 'Mail', 'Contacts']);
     expect(toggle(element)).toHaveAccessibleName('Apps');
   });
 

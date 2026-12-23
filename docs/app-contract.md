@@ -456,8 +456,8 @@ navigation. It SHOULD offer the app switcher of the hub's
 frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
 `GET /api/v1/apps` ([§ 6](#6-browser-api-of-the-hub)).
 
-The hub's pages are the hub's entries, as an app's pages are its own: Roedy
-Hub (the home page and the notifications), Account (the user's profile,
+The hub's pages are the hub's entries, as an app's pages are its own: Start
+(the home page and the notifications), Account (the user's profile,
 security, notification settings, appearance and language) and, for
 administrators, Administration. They have no settings of their own. An app's
 gear – and its shortcut `,`, if it has one – SHOULD open the settings of
@@ -522,7 +522,7 @@ For the frame as a whole:
 A 40 × 40 px button that opens a menu that is the same in every app and in
 the hub's own header. First come the hub's entries
 ([§ 5.4](#54-links-to-the-hub)), each by its short name, the same in every
-language: Hub (its logo on apricot, to the home page), Account (its logo on
+language: Start (its logo on honey, to the home page), Account (its logo on
 orchid, to `hub.account`) and, for administrators, Admin (its logo on
 lavender, to `hub.admin`). Then, where there are any, a line and the apps
 the user can open – of an app with entries, its entries in its place –,
@@ -531,7 +531,7 @@ icon, with all its entries, and screen readers hear "Offline" after its
 name. The entry that is open is marked: the current app's (see `current`)
 or the hub's entry the page belongs to, whose tile is tilted as well.
 Signed out, it offers `/login?next=<the current page>`; when the hub cannot
-be reached, a retry; both with Hub, the link to the home page.
+be reached, a retry; both with Start, the link to the home page.
 
 - **Attributes,** all optional:
 
@@ -548,7 +548,7 @@ be reached, a retry; both with Hub, the link to the home page.
   event `toggle` (does not bubble) when the menu opens or closes.
 - **Parts:** `button` and `menu`.
 - **Behaviour:** the menu button pattern of WAI-ARIA: Enter, Space or ↓ open
-  the menu on its first item (Hub), ↑ on its last; in the menu the
+  the menu on its first item (Start), ↑ on its last; in the menu the
   arrow keys move (↑/↓ by row, across the line too; ←/→ one by one), Home
   and End go to the ends, a letter to the
   next item starting with it, Escape closes it and puts focus back on the

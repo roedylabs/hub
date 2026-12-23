@@ -316,9 +316,11 @@ describe('the page of the hub', () => {
 
   it('appears as its three entries, the administration marked', () => {
     expect(hubEntries().map((e) => [e.app, e.name, e.path, e.chips.map((c) => c.label)])).toEqual([
-      ['hub', 'Hub', '/hub/', []],
+      ['start', 'Start', '/hub/', []],
       ['account', 'Account', '/hub/account', []],
       ['admin', 'Admin', '/hub/admin', ['Administrators']],
     ]);
+    // Each by its full name, as its header has it, before what it holds.
+    expect(hubEntries().map((e) => e.desc.split(' · ')[0])).toEqual(['Roedy Start', 'Roedy Account', 'Roedy Admin']);
   });
 });

@@ -53,12 +53,12 @@ each as `--<name>` with `--<name>-ink` for what stands on it:
 
 | Name | Fill | Ink | Accent | App |
 |---|---|---|---|---|
-| `apricot` | `#f5a06e` | `#3a1b06` | yes (the default) | Hub |
+| `apricot` | `#f5a06e` | `#3a1b06` | yes (the default) | Roedy Hub |
 | `sage` | `#94c48d` | `#13300f` | yes | Calendar |
 | `lavender` | `#b0a2f2` | `#21134d` | yes | Admin |
 | `sky` | `#82bbec` | `#0b2a47` | yes | Contacts |
 | `rose` | `#f097ad` | `#4a0f20` | yes | |
-| `honey` | `#f2c46b` | `#3d2a00` | no | |
+| `honey` | `#f2c46b` | `#3d2a00` | yes | Start |
 | `teal` | `#64c9c6` | `#032e2e` | yes | Mail |
 | `orchid` | `#da98d9` | `#3d103e` | yes | Account |
 
@@ -66,13 +66,18 @@ An accent (`ACCENTS`, `data-accent="<name>"` on `<html>`) is a colour of the
 palette as `--acc` with its ink as `--accink`. The tones around it are the
 same formulas for every accent, per mode: `--accsoft` (the accent-tinted
 surface), `--deep` (accent text on a surface) and `--toastacc` (on the
-`--ink` pill). Tests keep each of them at 4.5:1 on what it stands on, for
-every accent in both modes.
+`--ink` pill). Honey alone, the lightest accent, takes smaller shares in two
+of them (`ACCENT_SHARES`): 48 % instead of 52 % in the light `--deep`, 43 %
+instead of 45 % in the dark `--toastacc`. Tests keep each of them at 4.5:1 on
+what it stands on, for every accent in both modes. On Honey's dark
+`--accsoft`, `--mfg` stays under that (4.4:1): text there is `--deep` or
+`--fg`.
 
 Every app has one colour, fixed and the same for everyone: `APP_COLORS` maps
-`hub`, `account`, `admin`, `mail`, `calendar` and `contacts` to it. An app
-sets it as its accent and carries it on its logo's plate; no colour is used
-twice.
+`hub`, `start`, `account`, `admin`, `mail`, `calendar` and `contacts` to it.
+An app sets it as its accent and carries it on its logo's plate; no colour is
+used twice. `hub` is Roedy Hub itself, the product: its pages before the
+sign-in and its error pages. `start`, `account` and `admin` are its entries.
 
 ## Logos
 
@@ -81,7 +86,8 @@ shapes of its mark on a 48 × 48 grid, by layer (`AppIconShape`):
 
 | Logo | Plate | Mark |
 |---|---|---|
-| `hub` | `--apricot` | four app tiles, the first in full ink |
+| `hub` | `--apricot` | four app tiles in front of their connections to three points |
+| `start` | `--honey` | a dashboard in front of three tiles |
 | `account` | `--orchid` | a person in front of a card |
 | `admin` | `--lavender` | a shield with a tick in front of three tiles |
 

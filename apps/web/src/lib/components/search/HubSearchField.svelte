@@ -1,6 +1,7 @@
 <!--
   The search across apps in the desktop header (canvas "Startseite"): a 50 px
-  pill with the magnifier, "Clear" while there is text and the scope button
+  pill with the magnifier, "Search everywhere …" or, with a scope, its name
+  ("Search Mail …"), "Clear" while there is text and the scope button
   ("Search in: …", a dot unless that is everywhere) at its end. Focus opens the
   popover under it (`SearchBody`); the field is a combobox over its listbox.
   Tab goes on from the field to its buttons and the scopes; the popover closes
@@ -108,7 +109,7 @@
     aria-activedescendant={s.open && v.active >= 0 ? `${idBase}-${v.active}` : undefined}
     aria-label={m.search_label()}
     aria-keyshortcuts="/"
-    placeholder={m.search_placeholder({ app: session.appName })}
+    placeholder={v.placeholder}
     class:has-q={!!s.q}
     value={s.q}
     oninput={onInput}
@@ -213,6 +214,11 @@
   input::placeholder {
     color: var(--mfg);
     opacity: 1;
+  }
+
+  /* The placeholder with the name of an app, which can be long: cut with an ellipsis */
+  input:placeholder-shown {
+    text-overflow: ellipsis;
   }
 
   input::-webkit-search-cancel-button {

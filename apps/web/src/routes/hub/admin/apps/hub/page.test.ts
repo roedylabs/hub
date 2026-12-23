@@ -62,7 +62,7 @@ const TEXTS = {
     facts: ['Built in', '/hub/', '4 users', 'Version 0.1.0'],
     cards: ['Entries', 'Address and version', 'Who has access'],
     entries: [
-      ['Hub', 'Roedy Hub · Start page with the apps', '/hub/'],
+      ['Start', 'Roedy Start · Start page with the apps', '/hub/'],
       ['Account', 'Roedy Account · Profile, security, and settings', '/hub/account'],
       ['Admin', 'Administrators', 'Roedy Admin · Users, apps, and system', '/hub/admin'],
     ],
@@ -74,8 +74,8 @@ const TEXTS = {
     ],
     everyone: 'Everyone with an account or an open invitation, by their role under Users.',
     people: [
-      ['User', 'Hub and Account', '2 users'],
-      ['Administrator', 'Hub, Account, and Admin: Alex Example and Jordan Example', '2 users'],
+      ['User', 'Start and Account', '2 users'],
+      ['Administrator', 'Start, Account, and Admin: Alex Example and Jordan Example', '2 users'],
     ],
     links: ['Open Roedy Hub', 'Release notes of Roedy Hub 0.2.0', 'How to update', 'Manage access'],
     unknown: ['Couldn’t load who has access.', 'Try again'],
@@ -91,7 +91,7 @@ const TEXTS = {
     ],
     cards: [m.apps_sec_entries({}, german), m.apps_hub_address({}, german), m.apps_sec_users({}, german)],
     entries: [
-      [m.switcher_hub({}, german), `Roedy Hub · ${m.search_hub_desc({}, german)}`, '/hub/'],
+      [m.switcher_hub({}, german), `Roedy Start · ${m.search_hub_desc({}, german)}`, '/hub/'],
       [m.switcher_account({}, german), `Roedy Account · ${m.search_account_desc({}, german)}`, '/hub/account'],
       [
         m.switcher_admin({}, german),

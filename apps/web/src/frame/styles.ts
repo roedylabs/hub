@@ -61,7 +61,7 @@ export function modeVars(mode: ModeName, used: readonly (keyof (typeof MODES)[Mo
 }
 
 /** The logos the menu shows: the hub's entries. The apps bring their icons. */
-const LOGOS = ['hub', 'account', 'admin'] as const satisfies readonly AppIconName[];
+const LOGOS = ['start', 'account', 'admin'] as const satisfies readonly AppIconName[];
 
 /**
  * The plates of the entries' logos (`APP_ICONS`), the same in light and dark: the plate's colour of the palette as

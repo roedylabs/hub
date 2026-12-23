@@ -4,7 +4,7 @@
  *
  * Controlled by attributes on <html>:
  *   data-mode       light | dark | system   (no attribute: dark)
- *   data-accent     apricot | sage | lavender | sky | rose | teal | orchid   (none: apricot)
+ *   data-accent     apricot | sage | lavender | sky | rose | honey | teal | orchid   (none: apricot)
  *   data-density    compact | normal | comfortable   (none: normal)
  *   data-font-size  small | medium | large   (none: browser default)
  *   data-animations off   (also prefers-reduced-motion: reduce)
@@ -223,6 +223,11 @@
   --accink: #4a0f20;
 }
 
+:root[data-accent='honey'] {
+  --acc: #f2c46b;
+  --accink: #3d2a00;
+}
+
 :root[data-accent='teal'] {
   --acc: #64c9c6;
   --accink: #032e2e;
@@ -231,6 +236,23 @@
 :root[data-accent='orchid'] {
   --acc: #da98d9;
   --accink: #3d103e;
+}
+
+:root[data-accent='honey'] {
+  --deep: color-mix(in oklab, var(--acc) 80%, #ffffff);
+  --toastacc: color-mix(in oklab, var(--acc) 43%, #2b1405);
+}
+
+:root[data-mode='light'][data-accent='honey'] {
+  --deep: color-mix(in oklab, var(--acc) 48%, #2b1405);
+  --toastacc: var(--acc);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-mode='system'][data-accent='honey'] {
+    --deep: color-mix(in oklab, var(--acc) 48%, #2b1405);
+    --toastacc: var(--acc);
+  }
 }
 
 :root[data-density='compact'] {

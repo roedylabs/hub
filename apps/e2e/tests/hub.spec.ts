@@ -213,7 +213,7 @@ test('the root and every spelling of the home page lead to /hub/, and Back does 
     await page.goto(path);
     await expect(page).toHaveURL(`${env.url}/hub/`);
     await expect(page.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
-    await expect(page).toHaveTitle('Dashboard · Roedy Hub');
+    await expect(page).toHaveTitle('Dashboard · Start · Roedy Hub');
     await page.goBack();
     await expect(page).toHaveURL(`${env.url}/hub/account/profile`);
   }
@@ -399,8 +399,8 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await page.goto('/example/');
   await state(page, 'Example', 'example app with the switcher');
 
-  // The menu button opens with the keyboard, on the first item. The hub's entries first, by their short names – Hub,
-  // Account, Admin –, a line, then the apps: the example, marked as the current app.
+  // The menu button opens with the keyboard, on the first item. The hub's entries first, by their short names –
+  // Start, Account, Admin –, a line, then the apps: the example, marked as the current app.
   const button = page.getByRole('button', { name: 'Apps' });
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.focus();
@@ -410,13 +410,13 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitem');
   await expect(items).toHaveCount(4);
-  for (const [index, name] of ['Hub', 'Account', 'Admin', 'Example'].entries()) {
+  for (const [index, name] of ['Start', 'Account', 'Admin', 'Example'].entries()) {
     await expect(items.nth(index)).toHaveAccessibleName(name);
   }
   await expect(menu.getByRole('separator')).toHaveCount(1);
-  const hub = menu.getByRole('menuitem', { name: 'Hub' });
-  await expect(hub).toBeFocused();
-  await expect(hub).toHaveAttribute('href', '/hub/');
+  const start = menu.getByRole('menuitem', { name: 'Start' });
+  await expect(start).toBeFocused();
+  await expect(start).toHaveAttribute('href', '/hub/');
   await expect(menu.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/hub/account');
   const example = menu.getByRole('menuitem', { name: 'Example' });
   await expect(example).toHaveAttribute('aria-current', 'page');
@@ -430,12 +430,12 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   const pop = page.locator('roedy-app-switcher .pop');
   await expect(pop).toHaveCSS('border-radius', '28px');
   await expect(pop).toHaveCSS('background-color', 'rgb(50, 43, 37)');
-  // The hub's, Account's and Admin's logos, drawn in the page: the mark on the plate in its colour – apricot, orchid,
+  // Start's, Account's and Admin's logos, drawn in the page: the mark on the plate in its colour – honey, orchid,
   // lavender –, the same for everyone.
-  const hubLogo = pop.locator('.tile.logo.hub');
-  await expect(hubLogo).toHaveCSS('background-color', 'rgb(245, 160, 110)');
-  await expect(hubLogo.locator('svg path')).toHaveCount(4);
-  await expect(hub.locator('img')).toHaveCount(0);
+  const startLogo = pop.locator('.tile.logo.start');
+  await expect(startLogo).toHaveCSS('background-color', 'rgb(242, 196, 107)');
+  await expect(startLogo.locator('svg path')).toHaveCount(4);
+  await expect(start.locator('img')).toHaveCount(0);
   const accountLogo = pop.locator('.tile.logo.account');
   await expect(accountLogo).toHaveCSS('background-color', 'rgb(218, 152, 217)');
   await expect(accountLogo.locator('svg path')).toHaveCount(5);
@@ -449,37 +449,41 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await expect(example).toBeFocused();
   // Up by a row, across the line: the item above the example.
   await page.keyboard.press('ArrowUp');
-  await expect(hub).toBeFocused();
+  await expect(start).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(example).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
 
-  // A click outside closes it; Hub leads to the hub's home page.
+  // A click outside closes it; Start leads to the hub's home page.
   await button.click();
   await expect(menu).toBeVisible();
   await page.getByRole('heading', { name: 'Example' }).click();
   await expect(menu).toBeHidden();
   await button.click();
-  await menu.getByRole('menuitem', { name: 'Hub' }).click();
+  await start.click();
   await expect(page).toHaveURL(`${env.url}/hub/`);
   await state(page, 'Hello, Alex', 'home page after the switcher');
   expect(blocked).toEqual([]);
 
-  // The hub's own header shows the same entries. The home page: the hub's logo with "Roedy Hub", and in the apps
-  // menu Hub is the open entry – marked, and it alone tilted.
+  // The hub's own header shows the same entries. The home page: Start's logo with "Roedy Start", and in the apps menu
+  // Start is the open entry – marked, and it alone tilted.
   const banner = page.getByRole('banner');
-  await expect(banner.getByRole('button', { name: 'Roedy Hub' })).toBeVisible();
+  await expect(banner.getByRole('button', { name: 'Roedy Start' }).locator('.app-icon')).toHaveCSS(
+    'background-color',
+    'rgb(242, 196, 107)',
+  );
   await banner.getByRole('button', { name: 'Apps' }).click();
   const own = page.getByRole('menu', { name: 'Apps' });
-  for (const [index, name] of ['Hub', 'Account', 'Admin', 'Example'].entries()) {
+  for (const [index, name] of ['Start', 'Account', 'Admin', 'Example'].entries()) {
     await expect(own.getByRole('menuitem').nth(index)).toHaveAccessibleName(name);
   }
   const tileOf = (name: string) => own.getByRole('menuitem', { name }).locator('.tile');
-  await expect(own.getByRole('menuitem', { name: 'Hub' })).toHaveAttribute('aria-current', 'page');
-  await expect(tileOf('Hub')).not.toHaveCSS('transform', 'none');
+  await expect(own.getByRole('menuitem', { name: 'Start' })).toHaveAttribute('aria-current', 'page');
+  await expect(tileOf('Start')).not.toHaveCSS('transform', 'none');
   for (const name of ['Account', 'Admin', 'Example']) await expect(tileOf(name)).toHaveCSS('transform', 'none');
+  await expect(tileOf('Start').locator('.app-icon')).toHaveCSS('background-color', 'rgb(242, 196, 107)');
   await expect(tileOf('Account').locator('.app-icon')).toHaveCSS('background-color', 'rgb(218, 152, 217)');
   await expect(tileOf('Admin').locator('.app-icon')).toHaveCSS('background-color', 'rgb(176, 162, 242)');
   await expectAccessible(page, 'apps menu on the home page');
@@ -492,7 +496,7 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   await banner.getByRole('button', { name: 'Apps' }).click();
   await expect(own.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('aria-current', 'page');
   await expect(tileOf('Account')).not.toHaveCSS('transform', 'none');
-  for (const name of ['Hub', 'Admin', 'Example']) await expect(tileOf(name)).toHaveCSS('transform', 'none');
+  for (const name of ['Start', 'Admin', 'Example']) await expect(tileOf(name)).toHaveCSS('transform', 'none');
   await expectAccessible(page, 'apps menu on Account');
 
   // Admin: its logo on lavender with "Roedy Admin".
@@ -599,11 +603,11 @@ test('the page Notifications follows live, opens what it is about, marks as read
   const page = await newPage(context);
   await page.goto('/hub/');
   await state(page, 'Hello, Alex', 'dashboard before the notifications');
-  const entry = page.getByRole('navigation', { name: 'Roedy Hub' }).getByRole('link', { name: /^Notifications/ });
+  const entry = page.getByRole('navigation', { name: 'Roedy Start' }).getByRole('link', { name: /^Notifications/ });
   await entry.click();
   await expect(page).toHaveURL(`${env.url}/hub/notifications`);
   await state(page, 'Notifications', 'notifications');
-  await expect(page).toHaveTitle('Notifications · Roedy Hub');
+  await expect(page).toHaveTitle('Notifications · Start · Roedy Hub');
 
   // All read: nothing is left under "Unread", nor the number in the sidebar.
   await button(page, 'Mark all as read').click();
@@ -659,7 +663,7 @@ test('the page Notifications follows live, opens what it is about, marks as read
   await state(phone, 'Notifications', 'notifications on the phone');
   await tabs.getByRole('button', { name: 'Apps' }).click();
   const sheet = phone.getByRole('dialog', { name: 'Apps' });
-  await expect(sheet.getByRole('link', { name: 'Hub' })).toHaveAttribute('aria-current', 'page');
+  await expect(sheet.getByRole('link', { name: 'Start' })).toHaveAttribute('aria-current', 'page');
   await expectAccessible(phone, 'apps sheet');
   await sheet.getByRole('link', { name: 'Example' }).click();
   await state(phone, 'Example', 'example app from the apps sheet');

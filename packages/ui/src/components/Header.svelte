@@ -1,18 +1,21 @@
 <!--
   Header of the shell: on the desktop the entry that is open (`entry`; decided
   on 2026-12-09, Account and Administration are entries of the hub as Mail,
-  Calendar and Contacts are entries of the webmail) – the brand (the hub's
-  logo and the product's name, "Roedy Hub", to the home page), Account's
-  plate and name (its logo on orchid and "Roedy Account", to `accountHref`) or
-  Administration's (its logo on lavender and "Roedy Admin", to `adminHref`;
-  the logos since 2026-12-11, `AppIcon`), each plate tilted, the link named by
-  the entry alone –, in a frame with a
+  Calendar and Contacts are entries of the webmail) – Start's plate and name
+  (its logo on honey and "Roedy Start", to the top of the home page; an entry
+  of its own since 2026-12-22), Account's (its logo on orchid and "Roedy
+  Account", to `accountHref`) or Administration's (its logo on lavender and
+  "Roedy Admin", to `adminHref`; the logos since 2026-12-11, `AppIcon`), each
+  plate tilted, the link named by the entry alone; where none is open
+  (`null`) the brand, the hub's logo and the product's name, "Roedy Hub", to
+  the home page –, in a frame with a
   sidebar (`toggleSidebar`) after ≡, which folds the sidebar or lays it over
   the page (`aria-expanded`, `aria-controls`, "[" as its shortcut); the search
   in the middle (`search`), the toolbar in one pill (`tools` first – the
   frame's notification bell –, the gear only where the open app has settings
   (`settingsHref`), the apps menu) and the avatar with its online dot
-  and the account menu below it; on mobile the brand, `tools` in a bordered
+  and the account menu below it; on mobile Start's plate and name (or the
+  brand), `tools` in a bordered
   circle and the avatar, which opens the account menu as a sheet. Account and
   apps menu come as popovers and follow the disclosure and the menu button
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
@@ -40,6 +43,7 @@
       apps: 'Apps',
       expand: 'Expand sidebar',
       collapse: 'Collapse sidebar',
+      start: 'Roedy Start',
       account: 'Roedy Account',
       admin: 'Roedy Admin',
     },
@@ -48,6 +52,7 @@
       apps: 'Apps',
       expand: 'Seitenleiste ausklappen',
       collapse: 'Seitenleiste einklappen',
+      start: 'Roedy Start',
       account: 'Roedy Account',
       admin: 'Roedy Admin',
     },
@@ -60,7 +65,7 @@
     tools?: Snippet;
     /** Desktop: the search between the brand and the toolbar. */
     search?: Snippet;
-    /** Address of the home page (the apps menu's Hub). */
+    /** Address of the home page (the apps menu's Start). */
     homeHref?: string;
   }
 
@@ -95,9 +100,10 @@
 {/snippet}
 
 <!--
-  The entry that is open (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): Account's or
-  Administration's plate – its logo, which is decoration – with its name, a link named by the entry alone; otherwise
-  the brand – on the home page, and where none of the entries is open (`null`: the administration is not the user's).
+  The entry that is open (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): its plate – its
+  logo, which is decoration – with its name, Account's and Administration's a link named by the entry alone. Start's
+  leads to the top of its page, a button as the brand's, which stands where none of the entries is open (`null`: the
+  administration is not the user's).
 -->
 {#snippet entry()}
   {#if props.entry === 'account'}
@@ -111,14 +117,15 @@
       <span class="name">{t.admin()}</span>
     </a>
   {:else}
-    {@render brand('desk')}
+    {@render home('desk')}
   {/if}
 {/snippet}
 
-{#snippet brand(size: 'desk' | 'mobile')}
+{#snippet home(size: 'desk' | 'mobile')}
+  {@const start = props.entry === undefined || props.entry === 'home'}
   <button type="button" class="brand {size}" onclick={props.goHome}>
-    <span class="logo plate"><AppIcon app="hub" fill /></span>
-    <span class="name">{props.appName}</span>
+    <span class="logo plate"><AppIcon app={start ? 'start' : 'hub'} fill /></span>
+    <span class="name">{start ? t.start() : props.appName}</span>
   </button>
 {/snippet}
 
@@ -223,7 +230,7 @@
   </header>
 {:else}
   <header class="mobile">
-    {@render brand('mobile')}
+    {@render home('mobile')}
     {#if props.tools}<span class="m-tools">{@render props.tools()}</span>{/if}
     <button
       type="button"

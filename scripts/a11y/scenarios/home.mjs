@@ -27,7 +27,7 @@ export default ({ mock, SESSION }) => {
   const state = (id, routes, prepare, extra = {}) => ({
     id: `home${id && ` ${id}`}`,
     path: '/hub/',
-    accent: 'apricot',
+    accent: 'honey',
     views: ['desktop', 'narrow', 'mobile'],
     opts: mock({ signedIn: true, routes }),
     prepare,

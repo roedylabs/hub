@@ -2,8 +2,8 @@ import de from '../../../apps/web/messages/de.json' with { type: 'json' };
 import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
-// The header with each of its menus open, in the hub, in Account and in Administration, on the desktop and the narrow
-// desktop, in English and in German: the apps menu (Hub, Account and Admin with their logos, the open one tilted; a
+// The header with each of its menus open, in Start, in Account and in Administration, on the desktop and the narrow
+// desktop, in English and in German: the apps menu (Start, Account and Admin with their logos, the open one tilted; a
 // line; the apps, one of them offline), the account menu, the bell with notifications of apps and of the hub itself.
 // On the phone the account sheet of the hub's header, whose bell is a link there (`inbox.mjs`); Account and
 // Administration have neither bell nor avatar there. Then the hub's frame in an app's page, which brings no tokens of
@@ -68,8 +68,9 @@ export default ({ mock, SESSION }) => {
   const menus = {
     'apps menu': async (page, lang, open) => {
       await page.getByRole('button', { name: 'Apps', exact: true }).click();
-      // Names, not translated: Hub, Account and Admin.
-      for (const name of ['Hub', 'Account', 'Admin']) await page.getByRole('menuitem', { name, exact: true }).waitFor();
+      // Names, not translated: Start, Account and Admin.
+      for (const name of ['Start', 'Account', 'Admin'])
+        await page.getByRole('menuitem', { name, exact: true }).waitFor();
       const current = page.getByRole('menu').locator('[aria-current="page"]');
       if ((await current.textContent()).trim() !== open) throw new Error(`header.mjs: ${open} is not the marked entry`);
     },
@@ -86,7 +87,7 @@ export default ({ mock, SESSION }) => {
     },
   };
   const areas = [
-    { area: 'hub', path: '/hub/', open: 'Hub', accent: 'apricot' },
+    { area: 'start', path: '/hub/', open: 'Start', accent: 'honey' },
     { area: 'account', path: '/hub/account/general', open: 'Account', accent: 'orchid' },
     { area: 'administration', path: '/hub/admin/apps', open: 'Admin', accent: 'lavender' },
   ];
@@ -100,7 +101,7 @@ export default ({ mock, SESSION }) => {
         id: `header ${area} ${menu}${suffix}`,
         path,
         accent,
-        views: area === 'hub' && menu === 'account menu' ? ['desktop', 'narrow', 'mobile'] : ['desktop', 'narrow'],
+        views: area === 'start' && menu === 'account menu' ? ['desktop', 'narrow', 'mobile'] : ['desktop', 'narrow'],
         opts: mock({ signedIn: true, routes: answers(lang) }),
         prepare: async (page) => {
           await page.locator(`html[lang="${lang}"]`).waitFor({ state: 'attached' });
@@ -130,7 +131,7 @@ export default ({ mock, SESSION }) => {
   const pending = () => new Promise(() => {});
   const switcher = async (page) => {
     await page.getByRole('button', { name: 'Apps', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Hub', exact: true }).waitFor();
+    await page.getByRole('menuitem', { name: 'Start', exact: true }).waitFor();
   };
   /** Opens the bell without a list: `text` stands in its place, and below it the link, except signed out. */
   const without = (text) => async (page, lang) => {
@@ -199,7 +200,7 @@ export default ({ mock, SESSION }) => {
   });
   // "Accent" and "soft" take the area's colour, "dark" and "warning" look the same everywhere.
   const bar = areas.flatMap(({ area, path, accent }) =>
-    (area === 'hub' ? ['accent', 'soft', 'dark', 'warning'] : ['accent', 'soft']).map((tone) => ({
+    (area === 'start' ? ['accent', 'soft', 'dark', 'warning'] : ['accent', 'soft']).map((tone) => ({
       id: `notice bar ${area} ${tone}`,
       path,
       accent,
@@ -214,7 +215,7 @@ export default ({ mock, SESSION }) => {
   const maintenance = languages.map(([lang, suffix]) => ({
     id: `notice bar maintenance${suffix}`,
     path: '/hub/',
-    accent: 'apricot',
+    accent: 'honey',
     views: ['desktop', 'narrow', 'mobile'],
     opts: mock({
       signedIn: true,

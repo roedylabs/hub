@@ -1,4 +1,5 @@
 import {
+  ACCENT_SHARES,
   ACCENTS,
   DEFAULT_ACCENT,
   DEFAULT_DENSITY,
@@ -17,6 +18,7 @@ import {
   RADII,
   SIZES,
   derivedAccentVars,
+  type AccentName,
   type CssVars,
   type ModeName,
 } from './tokens.ts';
@@ -49,9 +51,27 @@ const rule = (selector: string, body: string) => `${selector} {\n${body}\n}`;
 const modeBody = (mode: ModeName) =>
   [declarations(MODES[mode]), declarations(derivedAccentVars(mode)), `  color-scheme: ${mode};`].join('\n');
 
+const OTHER_MODE: ModeName = DEFAULT_MODE === 'dark' ? 'light' : 'dark';
+
+/**
+ * The text colours of an accent with shares of its own (`ACCENT_SHARES`), over the modes' rules and built as they
+ * are: the default mode's without an attribute, the other one's chosen and by the system.
+ */
+function ownText(accent: AccentName): string[] {
+  const body = (mode: ModeName) => {
+    const { '--deep': deep, '--toastacc': toastacc } = derivedAccentVars(mode, accent);
+    return declarations({ '--deep': deep!, '--toastacc': toastacc! });
+  };
+  const selector = `[data-accent='${accent}']`;
+  return [
+    rule(`:root${selector}`, body(DEFAULT_MODE)),
+    rule(`:root[data-mode='${OTHER_MODE}']${selector}`, body(OTHER_MODE)),
+    `@media (prefers-color-scheme: ${OTHER_MODE}) {\n${nested(rule(`:root[data-mode='system']${selector}`, body(OTHER_MODE)))}\n}`,
+  ];
+}
+
 /** Renders the content of `tokens.css`. */
 export function renderTokensCss(): string {
-  const otherMode: ModeName = DEFAULT_MODE === 'dark' ? 'light' : 'dark';
   const blocks = [
     HEADER,
     rule(
@@ -75,14 +95,15 @@ export function renderTokensCss(): string {
       }),
     ),
     rule(`:root,\n:root[data-mode='${DEFAULT_MODE}']`, modeBody(DEFAULT_MODE)),
-    rule(`:root[data-mode='${otherMode}']`, modeBody(otherMode)),
-    `@media (prefers-color-scheme: ${otherMode}) {\n${rule(`  :root[data-mode='system']`, modeBody(otherMode).replace(/^/gm, '  ')).replace(/\n}$/, '\n  }')}\n}`,
+    rule(`:root[data-mode='${OTHER_MODE}']`, modeBody(OTHER_MODE)),
+    `@media (prefers-color-scheme: ${OTHER_MODE}) {\n${nested(rule(`:root[data-mode='system']`, modeBody(OTHER_MODE)))}\n}`,
     ...Object.entries(ACCENTS).map(([name, accent]) =>
       rule(
         name === DEFAULT_ACCENT ? `:root,\n:root[data-accent='${name}']` : `:root[data-accent='${name}']`,
         declarations({ '--acc': accent.base, '--accink': accent.ink }),
       ),
     ),
+    ...(Object.keys(ACCENT_SHARES) as AccentName[]).flatMap(ownText),
     ...Object.entries(DENSITY)
       .filter(([name]) => name !== DEFAULT_DENSITY)
       .map(([name, px]) => rule(`:root[data-density='${name}']`, declarations({ '--rowh': `${px}px` }))),

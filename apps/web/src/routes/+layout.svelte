@@ -26,22 +26,23 @@
   The hub's own pages – the dashboard (`/hub/`; `/` leads there,
   `routes/+page.ts`) and Notifications (`/hub/notifications`) – have the same
   frame on the desktop, their sidebar lists the two with the number of unread
-  ones (`#lib/hub-nav.ts`). On the phone they have the brand, the bell – there
+  ones (`#lib/hub-nav.ts`). On the phone they have Start's plate, the bell – there
   the way to Notifications, without a panel of its own (`HubBell`) – and the
   avatar over the page on its panel and the tabs under it: the two pages,
   Search, whose screen takes the place of all of it, and Apps, which opens the
-  app switcher as a sheet and is the current tab meanwhile. The brand, and the
+  app switcher as a sheet and is the current tab meanwhile. The plate, and the
   row, tab or bell of the open page, lead back to its top.
 
-  Account (`/hub/account`) and Administration (`/hub/admin`) are entries of the hub (decided
-  on 2026-12-09): their header starts, after ≡, with their plate and name
-  ("Roedy Account", "Roedy Admin") in place of the brand, and no page of the
+  Start (these two), Account (`/hub/account`) and Administration (`/hub/admin`)
+  are entries of the hub (decided on 2026-12-09, Start's name and logo on
+  2026-12-22): their header starts, after ≡, with their plate and name ("Roedy
+  Start", "Roedy Account", "Roedy Admin"), and no page of the
   hub has a gear – it opens the settings of the app that is open, and the hub
   has none of its own. "Manage account", the apps menu and Account's plate
   lead to Profile, Account's first page (it has no overview). On the
   desktop `/hub/account` and `/hub/admin` lead on to their first page. A user who is
   no administrator sees "Access denied" in place of an administration page,
-  without the sidebar, under the brand. Exactly one `main` per route: the
+  without the sidebar, under the brand, "Roedy Hub". Exactly one `main` per route: the
   shell's, otherwise the page's own (`#lib/landmark.ts`).
 
   In the administration "No connection" covers the frame when the browser
@@ -355,8 +356,9 @@
   /** An administration page for an account without administrator rights: "Access denied" (the server says 403 too). */
   const forbidden = $derived(shell && section === 'admin' && !session.isAdmin);
   /**
-   * The accent: the fixed colour of the area – Account orchid, Administration lavender, everything else the hub's
-   * apricot, as are the pages shown in place of the one at the address (errors, "Access denied", maintenance).
+   * The accent: the fixed colour of the area – Start honey, Account orchid, Administration lavender, everything else
+   * the hub's apricot, as are the pages shown in place of the one at the address (errors, "Access denied",
+   * maintenance).
    */
   const accent = $derived(
     areaAccent(path, !!gatewayError || !!page.error || session.status === 'error' || maintenancePage || forbidden),
@@ -417,7 +419,7 @@
     return to === 'dashboard' ? HOME : resolve('/hub/notifications');
   }
 
-  /** One of the hub's own pages from the sidebar, the tabs, the phone's bell or the brand; the open one goes back to its top. */
+  /** One of the hub's own pages from the sidebar, the tabs, the phone's bell or the plate; the open one goes back to its top. */
   function openHubPage(to: HubPage): void {
     if (to === hubPage) {
       ui.closeMenu();
@@ -425,7 +427,7 @@
     } else go(hubHref(to));
   }
 
-  /** The brand: home; on the home page itself back to its top. */
+  /** Start's plate and the brand: home; on the home page itself back to its top. */
   const brandHome = () => openHubPage('dashboard');
 
   /**
@@ -534,8 +536,8 @@
         })
       : hubGroups({ current: hubPage, unread: inbox.unread, href: hubHref, open: openHubPage }),
   );
-  /** The area's name: the sidebar's for screen readers, the list's heading and its bar; on the hub's pages the hub's. */
-  const areaName = $derived(section ? sectionName(section) : session.appName);
+  /** The area's name: the sidebar's for screen readers, the list's heading and its bar; on the hub's pages Start's. */
+  const areaName = $derived(section ? sectionName(section) : m.apps_hub_start_name());
   /** The phone's tabs on the hub's own pages. */
   const tabs = $derived(
     hubTabs({
@@ -588,10 +590,10 @@
   $effect(() => () => net.close());
 
   /**
-   * The hub's entry that is open, the header's plate on the desktop: Account on its pages ("Roedy Account", to
-   * Profile), Administration on its own ("Roedy Admin", to Users) – for an account without the rights ("Access
-   * denied") the hub's brand (asked on 2026-12-10: the canvas does not draw it) and no entry at all (`null`): the
-   * apps menu marks none, its Hub leads home.
+   * The hub's entry that is open, the header's plate: Start on the hub's own pages ("Roedy Start", to the home page),
+   * on the desktop Account on its pages ("Roedy Account", to Profile) and Administration on its own ("Roedy Admin", to
+   * Users) – for an account without the rights ("Access denied") the hub's brand (asked on 2026-12-10: the canvas does
+   * not draw it) and no entry at all (`null`): the apps menu marks none, its Start leads home.
    */
   const entry: HubEntryKey | null = $derived(
     section === 'account' ? 'account' : section === 'admin' ? (forbidden ? null : 'admin') : 'home',
@@ -602,7 +604,7 @@
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
-    // The brand's name, as "Roedy Account" and "Roedy Admin": the product's, in every language.
+    // The brand's name, where no entry is open: the product's, in every language.
     appName: m.app_name(),
     accountOpen: ui.menu === 'account',
     userName: accountName,
@@ -860,7 +862,7 @@
   <!--
     The frame of a signed-in account's pages: on the desktop the header, the area's (or the hub's own) sidebar and
     the panel with the page. On the phone the settings have a bar with Back, the title and the page's main action over
-    the area's list or the page, the hub's own pages the brand over their panel and the tabs under it. One tree for
+    the area's list or the page, the hub's own pages Start's plate over their panel and the tabs under it. One tree for
     both: the page stays mounted across the breakpoint (unsaved inputs stay). "Access denied" comes without the
     sidebar, Back leads home.
   -->

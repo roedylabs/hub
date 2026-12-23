@@ -871,7 +871,7 @@ async function runAxe(page) {
 }
 
 /** The colours of the hub's areas (`APP_COLORS` and `ACCENTS` of `@roedy/tokens`), as `--acc` computes in both themes. */
-const ACCENT_BASE = { apricot: '#f5a06e', orchid: '#da98d9', lavender: '#b0a2f2' };
+const ACCENT_BASE = { apricot: '#f5a06e', honey: '#f2c46b', orchid: '#da98d9', lavender: '#b0a2f2' };
 
 async function check(browser, scenario, view, theme) {
   const context = await browser.newContext({
@@ -915,18 +915,21 @@ async function check(browser, scenario, view, theme) {
     if (!lang) problems.push('no lang on <html>');
     if (h1 !== 1) problems.push(`${h1} h1`);
     if (main !== 1) problems.push(`${main} main landmarks`);
-    // The hub's brand wherever one shows: its logo and "Roedy Hub" (Account's and Administration's plates are theirs).
-    const brands = await page.evaluate(() =>
+    // The brand wherever one shows: on the pages of Start, which are in honey, its logo and "Roedy Start", on every
+    // other one the hub's and "Roedy Hub" (Account's and Administration's plates are theirs).
+    const [start, brands] = await page.evaluate(() => [
+      document.documentElement.dataset.accent === 'honey',
       [...document.querySelectorAll('.brand')]
         .filter((el) => el.getClientRects().length && !el.querySelector('[data-app="account"], [data-app="admin"]'))
         .map((el) => ({
-          hub: !!el.querySelector('.app-icon[data-app="hub"]'),
+          logo: el.querySelector('.app-icon')?.dataset.app ?? 'none',
           name: el.querySelector('.name')?.textContent.trim() ?? '',
         })),
-    );
+    ]);
+    const [logo, called] = start ? ['start', 'Roedy Start'] : ['hub', 'Roedy Hub'];
     for (const brand of brands) {
-      if (!brand.hub) problems.push('a brand without the hub’s logo');
-      if (brand.name !== 'Roedy Hub') problems.push(`the brand "${brand.name}", not "Roedy Hub"`);
+      if (brand.logo !== logo) problems.push(`a brand with the logo "${brand.logo}", not "${logo}"`);
+      if (brand.name !== called) problems.push(`the brand "${brand.name}", not "${called}"`);
     }
     // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
     if (scenario.accent) {

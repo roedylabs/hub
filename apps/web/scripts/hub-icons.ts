@@ -1,15 +1,16 @@
 /**
  * The hub's icons, the logo of its mails and its web manifest, drawn from its logo as `AppIcon` of `@roedy/ui` draws
  * it: the plate in the hub's colour with a third of its edge as corners, and on 64 % of it the mark of
- * `APP_ICONS.hub` (`@roedy/tokens`), the back layer at 55 %. They are the files in `static/_hub/`, which the web app
- * serves at `/_hub/…`: written once and checked in (`pnpm --filter @roedy/hub-web icons`, `write-hub-icons.ts`);
- * `hub-icons.test.ts` fails when they no longer match the logo.
+ * `APP_ICONS.hub` (`@roedy/tokens`), the back layer at 55 %, the front one set off from it by a rim in the plate's
+ * colour. They are the files in `static/_hub/`, which the web app serves at `/_hub/…`: written once and checked in
+ * (`pnpm --filter @roedy/hub-web icons`, `write-hub-icons.ts`); `hub-icons.test.ts` fails when they no longer match
+ * the logo.
  *
  * The shapes are filled with smooth edges (sixteen samples down a pixel, the exact share across it) and written as
  * PNG with Node's zlib: five small pictures need no image library.
  */
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
-import { APP_ICONS, PALETTE, RADII } from '@roedy/tokens';
+import { APP_ICONS, PALETTE, RADII, type AppIconShape } from '@roedy/tokens';
 import en from '../messages/en.json' with { type: 'json' };
 
 /** Where the web app serves them (`static/_hub/`). */
@@ -28,6 +29,8 @@ export const MARK = 0.64;
 export const SAFE_ZONE = 0.8;
 /** Opacity of the mark's back layer (`AppIcon`). */
 const BACK = 0.55;
+/** Width of the stroke in the plate's colour under the mark's front layer, of which its outer half shows (`AppIcon`). */
+const RIM = 3;
 /** Samples down each pixel row. */
 const SAMPLES = 16;
 
@@ -174,15 +177,62 @@ function arc(from: Point, rx: number, ry: number, rotation: number, large: boole
 }
 
 /**
+ * What a stroke of `width` with round joins covers along closed polygons: a strip along each edge and a sector around
+ * each corner, all wound the same way round, so that `coverage` fills them as one.
+ */
+export function stroke(polygons: readonly Point[][], width: number): Point[][] {
+  const reach = width / 2;
+  const pieces: Point[][] = [];
+  for (const outline of polygons) {
+    // An arc that closes its outline ends where that began: an edge without a direction.
+    const polygon = outline.filter(([x, y], index) => {
+      const [toX, toY] = outline[(index + 1) % outline.length]!;
+      return Math.hypot(toX - x, toY - y) > 1e-6;
+    });
+    polygon.forEach(([x, y], index) => {
+      const [fromX, fromY] = polygon.at(index - 1)!;
+      const [toX, toY] = polygon[(index + 1) % polygon.length]!;
+      const heading = Math.atan2(toY - y, toX - x);
+      const [nx, ny] = [-Math.sin(heading) * reach, Math.cos(heading) * reach];
+      pieces.push([
+        [x - nx, y - ny],
+        [toX - nx, toY - ny],
+        [toX + nx, toY + ny],
+        [x + nx, y + ny],
+      ]);
+      const before = Math.atan2(y - fromY, x - fromX);
+      const turn = Math.atan2(Math.sin(heading - before), Math.cos(heading - before));
+      // On the outer side of the turn, from one edge's normal to the other's.
+      const first = turn > 0 ? before - Math.PI / 2 : heading + Math.PI / 2;
+      const steps = Math.max(1, Math.ceil(Math.abs(turn) / (Math.PI / 128)));
+      const sector: Point[] = [[x, y]];
+      for (let step = 0; step <= steps; step++) {
+        const t = first + (Math.abs(turn) * step) / steps;
+        sector.push([x + reach * Math.cos(t), y + reach * Math.sin(t)]);
+      }
+      pieces.push(sector);
+    });
+  }
+  return pieces;
+}
+
+/**
  * How much of each pixel of a `size` × `size` picture the polygons cover (non-zero winding), 0 … 1: per row
  * `SAMPLES` lines through it, and on each the exact share of the pixels a span crosses.
  */
 export function coverage(polygons: readonly Point[][], size: number): Float64Array {
   const cover = new Float64Array(size * size);
-  const edges = polygons.flatMap((polygon) =>
-    polygon.map((point, index): [Point, Point] => [point, polygon[(index + 1) % polygon.length]!]),
-  );
-  for (let row = 0; row < size; row++) {
+  // The edges by the rows they pass through: a rim has thousands, a row crosses few.
+  const rows: [Point, Point][][] = Array.from({ length: size }, () => []);
+  for (const polygon of polygons) {
+    polygon.forEach((point, index) => {
+      const to = polygon[(index + 1) % polygon.length]!;
+      const last = Math.min(size - 1, Math.floor(Math.max(point[1], to[1])));
+      for (let row = Math.max(0, Math.floor(Math.min(point[1], to[1]))); row <= last; row++)
+        rows[row]!.push([point, to]);
+    });
+  }
+  for (const [row, edges] of rows.entries()) {
     for (let sample = 0; sample < SAMPLES; sample++) {
       const y = row + (sample + 0.5) / SAMPLES;
       const crossings: [number, number][] = [];
@@ -240,16 +290,16 @@ export function draw(icon: Icon): Uint8Array {
   const offset = (size * (1 - icon.mark)) / 2;
   const layers = [
     { polygons: outlines(roundedRect(size, icon.corners ? size * CORNER : 0)), color: rgb(PLATE), opacity: 1 },
-    ...HUB.mark.map((shape) => {
+    ...HUB.mark.flatMap((shape) => {
       const layer: string = shape.layer;
-      if (layer !== 'fill' && layer !== 'back') throw new Error(`hub icon: no ${layer} layer`);
-      return {
-        polygons: outlines(shape.d).map((polygon) =>
-          polygon.map(([x, y]): Point => [offset + x * scale, offset + y * scale]),
-        ),
-        color: rgb(INK),
-        opacity: layer === 'back' ? BACK : 1,
-      };
+      if (layer !== 'fill' && layer !== 'back' && layer !== 'front') throw new Error(`hub icon: no ${layer} layer`);
+      const polygons = outlines(shape.d).map((polygon) =>
+        polygon.map(([x, y]): Point => [offset + x * scale, offset + y * scale]),
+      );
+      const mark = { polygons, color: rgb(INK), opacity: layer === 'back' ? BACK : 1 };
+      return layer === 'front'
+        ? [{ polygons: stroke(polygons, RIM * scale), color: rgb(PLATE), opacity: 1 }, mark]
+        : [mark];
     }),
   ];
   // Premultiplied while the layers are mixed.
@@ -388,9 +438,11 @@ export function decodePng(png: Uint8Array): { width: number; height: number; rgb
 export function faviconSvg(): string {
   const edge = 48;
   const offset = num((edge * (1 - MARK)) / 2);
-  const paths = HUB.mark
-    .map((shape) => `<path d="${shape.d}"${shape.layer === 'back' ? ` opacity="${BACK}"` : ''}/>`)
-    .join('');
+  const looks: Partial<Record<AppIconShape['layer'], string>> = {
+    back: ` opacity="${BACK}"`,
+    front: ` stroke="${PLATE}" stroke-width="${RIM}" stroke-linejoin="round" paint-order="stroke"`,
+  };
+  const paths = HUB.mark.map((shape) => `<path d="${shape.d}"${looks[shape.layer] ?? ''}/>`).join('');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${edge} ${edge}">` +
     `<rect width="${edge}" height="${edge}" rx="${num(edge * CORNER)}" fill="${PLATE}"/>` +

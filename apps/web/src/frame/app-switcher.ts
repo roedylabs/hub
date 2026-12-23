@@ -11,7 +11,7 @@
  * A button with a menu that is the same in every Roedy app and in the hub's
  * header (decided on 2026-12-09: Account and Administration are entries of
  * the hub, as Mail, Calendar and Contacts are entries of the webmail): first
- * the hub's entries – Hub (its logo on apricot, to its home page), Account
+ * the hub's entries – Start (its logo on honey, to the home page), Account
  * (its logo on orchid, to its address `hub.account`) and, for administrators,
  * Admin (its logo on lavender; the logos since 2026-12-11, `APP_ICONS` of
  * `@roedy/tokens`), each by its short name, the same in every language –, a
@@ -491,7 +491,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     return message;
   }
 
-  /** The hub's entries: Hub, Account and, for administrators, Admin; the open one marked (and its tile tilted). */
+  /** The hub's entries: Start, Account and, for administrators, Admin; the open one marked (and its tile tilted). */
   #hubEntries(links: HubLinks, t: Messages): HTMLElement {
     const doc = this.ownerDocument;
     const grid = doc.createElement('div');
@@ -499,7 +499,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     grid.setAttribute('role', 'none');
     const open = currentHubEntry(links, doc.location.pathname);
     grid.append(
-      this.#item('home', t.hub, links.home, open === 'home', this.#logoTile('hub')),
+      this.#item('home', t.hub, links.home, open === 'home', this.#logoTile('start')),
       this.#item('account', t.account, links.account, open === 'account', this.#logoTile('account')),
     );
     if (links.admin) grid.append(this.#item('admin', t.admin, links.admin, open === 'admin', this.#logoTile('admin')));

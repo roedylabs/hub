@@ -5,7 +5,7 @@
   the avatar colour), an app's icon (`app`: the hub's own logo or what a
   paired app brought, a plug while it waits for pairing, grey while it is
   off) or the page's symbol – with a round badge, which on the profile is the
-  camera button; the eyebrow with the hub's mark, the title in the serif, one
+  camera button; the eyebrow with Roedy Hub's mark, the title in the serif, one
   short line, then chips (facts) or the one step that fixes something
   (`actions`). It does not move in. Phone: one centred column.
   A verdict (`status`) is announced when it changes.
@@ -108,23 +108,7 @@
   </div>
   <div class="text">
     <span class="eyebrow">
-      <svg viewBox="0 0 48 48" aria-hidden="true">
-        <rect x="8" y="8" width="14" height="14" rx="4"></rect><rect
-          x="26"
-          y="8"
-          width="14"
-          height="14"
-          rx="4"
-          opacity=".55"
-        ></rect><rect x="8" y="26" width="14" height="14" rx="4" opacity=".55"></rect><rect
-          x="26"
-          y="26"
-          width="14"
-          height="14"
-          rx="4"
-          opacity=".55"
-        ></rect>
-      </svg>{eyebrow}
+      <AppIcon app="hub" size={16} bare />{eyebrow}
     </span>
     <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>{title}</span>
     <span class="line">{text}</span>
@@ -290,14 +274,6 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--deep);
-  }
-
-  .eyebrow svg {
-    display: block;
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
-    fill: currentColor;
   }
 
   .title {
