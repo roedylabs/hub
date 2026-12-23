@@ -1102,6 +1102,12 @@ they turned off for the channel or that left the manifest, or of an app they
 lost access to or that is switched off, is not delivered. Delivery is best
 effort: a mail or push that fails is retried a few times, then dropped.
 
+**Size of a push.** A push message holds just under 4 KB: a body that is too
+long for it is cut (with `…`). If the `link` leaves no room even then, a click
+on the push opens the hub's home page instead. That takes over a thousand `"`
+in the `link`, each of which counts twice in the message; written as `%22`,
+every `link` up to 2048 bytes fits.
+
 **Errors:** `400 invalid_notification` with `fields` per broken field (its
 path, such as `title.de`, and `{"code": "<code>"}`; the codes `required`,
 `invalid`, `too_long` and `unknown_topic`); `404 no_access` for users
