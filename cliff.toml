@@ -1,5 +1,7 @@
 # git-cliff: CHANGELOG.md and release notes from the Conventional Commits on
 # main (squash commits = PR titles). Run via `just release` or release.yml.
+# The npm packages have a changelog of their own (cliff.packages.toml) in the
+# same format; scripts/release.test.mjs compares the two files.
 # https://git-cliff.org/docs/configuration
 
 [changelog]
@@ -50,5 +52,7 @@ commit_parsers = [
   { message = "^(chore|style)", group = "<!-- 7 -->Maintenance" },
   { message = "^revert", group = "<!-- 8 -->Reverted" },
 ]
-tag_pattern = "v[0-9]+\\.[0-9]+\\.[0-9]+.*"
+# Anchored: the tags of the npm packages (packages-v0.1.0) contain "v0.1.0" too
+# and would take their share of the commits out of the hub's changelog.
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+.*"
 sort_commits = "oldest"

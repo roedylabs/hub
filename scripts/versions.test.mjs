@@ -1,8 +1,10 @@
-// One version for everything the hub releases (node --test scripts/): the
-// root package.json is the source, and `scripts/release.sh prepare` writes it
-// to Cargo.toml (the crates, also `roedy-hub-contract` and `roedy-jmap` on
-// crates.io) and to the published npm packages (packages/*). A copy that
-// drifts would publish a package under another version than the release.
+// The two versions of this repository (node --test scripts/); each has releases
+// of its own (scripts/release.sh). The hub's: the root package.json is the
+// source, and `just release` writes it to Cargo.toml (the crates, also
+// `roedy-hub-contract` and `roedy-jmap` on crates.io). The npm packages'
+// (packages/*): one version for all of them, set by `just release-packages`;
+// it says nothing about the hub's. A copy that drifts would publish under
+// another version than the release.
 
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -11,7 +13,7 @@ import { test } from 'node:test';
 
 const root = join(import.meta.dirname, '..');
 const json = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'));
-const version = json('package.json').version;
+const SEMVER_0X = /^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/;
 
 /** The workspace packages under packages/, which are all published. */
 const packages = readdirSync(join(root, 'packages'), { withFileTypes: true })
@@ -19,24 +21,27 @@ const packages = readdirSync(join(root, 'packages'), { withFileTypes: true })
   .map((entry) => `packages/${entry.name}/package.json`)
   .filter((path) => existsSync(join(root, path)));
 
-test('the release version is SemVer 0.x', () => {
-  assert.match(version, /^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/);
-});
-
-test('Cargo.toml has the release version', () => {
+test("the hub's version is SemVer 0.x, the same in Cargo.toml", () => {
+  const { version } = json('package.json');
+  assert.match(version, SEMVER_0X);
   const cargo = readFileSync(join(root, 'Cargo.toml'), 'utf8');
   const section = cargo.slice(cargo.indexOf('[workspace.package]'));
   assert.equal(/^version = "([^"]+)"$/m.exec(section)?.[1], version);
 });
 
-test('the published packages have the release version and are publishable', () => {
+test('the npm packages share one SemVer 0.x version', () => {
   assert.deepEqual(
     packages.map((path) => json(path).name),
     ['@roedy/tokens', '@roedy/ui'],
   );
+  const versions = new Set(packages.map((path) => json(path).version));
+  assert.equal(versions.size, 1, `different versions: ${[...versions].join(', ')}`);
+  assert.match([...versions][0], SEMVER_0X);
+});
+
+test('the npm packages are publishable', () => {
   for (const path of packages) {
     const pkg = json(path);
-    assert.equal(pkg.version, version, path);
     assert.equal(pkg.private, undefined, `${path} must not be private`);
     assert.equal(pkg.license, 'AGPL-3.0-only', path);
     assert.equal(pkg.repository?.url, 'git+https://github.com/roedylabs/hub.git', path);
@@ -51,7 +56,7 @@ test('the published packages have the release version and are publishable', () =
   }
 });
 
-test('the npm packages depend on each other in the release version', () => {
+test('the npm packages depend on each other in their shared version', () => {
   for (const path of packages) {
     const pkg = json(path);
     for (const [name, spec] of Object.entries({ ...pkg.dependencies, ...pkg.peerDependencies })) {

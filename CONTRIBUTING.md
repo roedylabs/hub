@@ -34,8 +34,9 @@ Common tasks are in the [`justfile`](justfile) (`pnpm exec just …` if [just](h
 | `just image` / `just smoke` | Image for the local platform from `dist/` and its smoke test with the budgets |
 | `just dist-example`, `just image-example`, `just smoke-compose` | The example app's image and the smoke test of `deploy/compose.yml` (the smoke tests need curl, openssl and, for Compose, jq) |
 | `just e2e` / `just e2e-host` | The [end-to-end suite](#end-to-end-suite) against the Compose test setup or against debug binaries on the host |
-| `just release <version>` / `just release-tag <version>` | Release PR, then the tag on `main` ([`release.yml`](.github/workflows/release.yml)) |
-| `just packages [<dir>]` | The npm packages and crates as the release publishes them, without publishing ([Packages and crates](#packages-and-crates); needs npm and crates.io) |
+| `just release <version>` / `just release-tag <version>` | A [release](#releases) of the hub: release PR, then the tag on `main` ([`release.yml`](.github/workflows/release.yml)) |
+| `just release-packages <version>` / `just release-packages-tag <version>` | The same for the npm packages, apart from the hub ([`release-packages.yml`](.github/workflows/release-packages.yml)) |
+| `just packages [<dir>]` | The npm packages and crates as their releases publish them, without publishing ([Packages and crates](#packages-and-crates); needs npm and crates.io) |
 
 ## Checks
 
@@ -93,29 +94,47 @@ the example above for the sign-out).
 
 ## Releases
 
-Releases need the [GitHub CLI](https://cli.github.com), signed in with push access (`gh auth status`); `just release`
-checks that before it changes anything. `just release <version>` opens the release PR (the version in `package.json`, the packages and
-`Cargo.toml`, `CHANGELOG.md` with git-cliff); after the maintainer merged it,
-`just release-tag <version>` sets the tag on `main`, and [`release.yml`](.github/workflows/release.yml) builds, checks,
-signs and publishes `ghcr.io/roedylabs/hub`, then the [packages and crates](#packages-and-crates). Only a pushed tag publishes; a manual run of the workflow is a dry run.
-`x.y` and `latest` move only to the newest stable version, whatever order releases publish in.
+The hub and the [npm packages](#packages-and-crates) each have a version and releases of their own. A release of one
+leaves the version, the tags and the changelog of the other alone:
 
-**After the first release:** GitHub creates the package `hub` as private, and the workflow cannot change that. A
-maintainer makes it public once (the package's settings › Danger Zone › Change visibility), so that `docker compose
-pull` works without login as `docs/ops.md` describes; until then the workflow's step "Image pullable without login"
-warns. Check it with `gh api orgs/roedylabs/packages/container/hub --jq .visibility`.
+| | Hub | npm packages |
+|---|---|---|
+| Publishes | the image `ghcr.io/roedylabs/hub`, the GitHub release, the crates | `@roedy/tokens` and `@roedy/ui` |
+| 1. Release PR | `just release <version>` | `just release-packages <version>` |
+| 2. Tag, after the merge | `just release-tag <version>` sets `v<version>` | `just release-packages-tag <version>` sets `packages-v<version>` |
+| 3. Workflow, started by the tag | [`release.yml`](.github/workflows/release.yml) | [`release-packages.yml`](.github/workflows/release-packages.yml) |
+| Version in | `package.json` (the source), `Cargo.toml`, `Cargo.lock` | `packages/*/package.json` |
+| Changelog | `CHANGELOG.md`: every change | `packages/CHANGELOG.md`: the changes that touch one of the two packages |
+
+Releases need the [GitHub CLI](https://cli.github.com), signed in with push access (`gh auth status`); the first command
+checks that before it changes anything. It opens a PR from `main` with the new version and the section of the changelog
+(git-cliff). After the maintainer merged it, the second command sets the tag on the release commit on `main`, and the
+workflow builds, checks and publishes. Only a pushed tag publishes; a manual run of a workflow is a dry run.
+
+Versions are `0.x` for now, and pre-releases such as `0.2.0-rc.1` never become `latest`. The version the files start with
+was never released, so the first release may take it. Never change a version by hand: `scripts/versions.test.mjs`
+compares the copies, and `scripts/release.test.mjs` plays both kinds of release through in a throwaway repository.
+
+The image's `x.y` and `latest` move only to the newest stable version, whatever order releases publish in.
+
+**After the first release of the hub:** GitHub creates the package `hub` as private, and the workflow cannot change
+that. A maintainer makes it public once (the package's settings › Danger Zone › Change visibility), so that `docker
+compose pull` works without login as `docs/ops.md` describes; until then the workflow's step "Image pullable without
+login" warns. Check it with `gh api orgs/roedylabs/packages/container/hub --jq .visibility`.
 
 ### Packages and crates
 
-The hub publishes what the Roedy apps share with every release, after the image and the GitHub
-release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on npm with provenance,
-`roedy-hub-contract` and `roedy-jmap` on crates.io.
+What the Roedy apps share: `@roedy/tokens` and `@roedy/ui` on npm with provenance, `roedy-hub-contract` and
+`roedy-jmap` on crates.io.
 
-- **One version:** everything carries the hub's version. The root `package.json` is the source; `just release` writes
-  it to `Cargo.toml` (and with it the crates) and to `packages/*/package.json`, and `scripts/versions.test.mjs` fails
-  on a copy that differs. Never change a package's version by hand. Until the first release the versions are `0.x`
-  (pre-releases such as `0.2.0-rc.1` go to the npm tag `next`, not `latest`); there are no compatibility promises
-  before it.
+- **npm packages:** both share one version and are always released together, apart from the hub, so that an app gets a
+  change without waiting for the hub's next release. Their version says nothing about the hub's; which version of the
+  app contract they need is in their READMEs. `@roedy/ui` depends on exactly the `@roedy/tokens` of its own version.
+  Pre-releases go to the npm tag `next`. There is no GitHub release for them: the hub's update check reads only the
+  newest releases of this repository, and theirs would push the hub's out of its view.
+- **Crates:** they carry the hub's version and appear with its releases, after the image and the GitHub release (job
+  "Crates" of `release.yml`): `roedy-hub-contract` is the contract as that very hub implements it.
+- **Compatibility:** there are no promises before the first release.
 - **Packing:** in the workspace the packages export their TypeScript sources; `pnpm pack` builds `dist/` (`prepack`:
   `svelte-package` for `@roedy/ui`, which keeps the components as Svelte source with declarations, `tsc` for the
   others), switches the exports to it (`publishConfig.exports`), turns `workspace:*` into the exact version and adds
@@ -127,17 +146,31 @@ release (job "Packages" of `release.yml`): `@roedy/tokens` and `@roedy/ui` on np
 - **Publishing:** only a pushed release tag publishes. What a registry already has is skipped, so rerunning a failed
   job continues where it stopped; a published version is never overwritten.
 
-**Before the first release** a maintainer sets up, once (nothing of this is created by the workflow):
+### Before the first release
 
-1. **npm:** the organization `roedy` (scope `@roedy`) with the maintainers as owners, and a granular access token with
-   read and write access to the scope's packages as the repository secret `NPM_TOKEN`. The first publication creates
-   the packages publicly. Afterwards configure each package's trusted publisher on npmjs.com (repository
-   `roedylabs/hub`, workflow `release.yml`) and remove the secret: the job then publishes with GitHub's OIDC token
-   (`id-token: write`), which also signs the provenance.
+A maintainer sets up, once (no workflow creates any of this):
+
+1. **npm:** the organization `roedy` (scope `@roedy`) with the maintainers as owners, each with two-factor
+   authentication. `release-packages.yml` publishes as a [trusted publisher](https://docs.npmjs.com/trusted-publishers/):
+   it signs in with GitHub's OIDC token (`id-token: write`), which also signs the provenance, and no npm token is stored
+   anywhere. npm accepts a trusted publisher only for a package that exists. So first publish an empty version `0.0.0` of
+   both packages by hand: `npm publish --access public` in a directory with nothing but a `package.json` (`name`,
+   `version`, `license`, `repository` as in `packages/*/package.json`). Then, at most two days before the first tag
+   (a new configuration that has not published by then expires), with npm 11.15 or newer:
+
+   ```sh
+   npm trust github @roedy/tokens --repo roedylabs/hub --file release-packages.yml --allow-publish
+   npm trust github @roedy/ui --repo roedylabs/hub --file release-packages.yml --allow-publish
+   ```
+
+   After the first release, set "Publishing access" in both packages' settings to "Require two-factor authentication and
+   disallow tokens".
 2. **crates.io:** an account with the crate names `roedy-hub-contract` and `roedy-jmap` free, and an API token with the
    scopes `publish-new` and `publish-update` for these two crates as the repository secret `CARGO_REGISTRY_TOKEN`. After
    the first publication add the other maintainers as owners (`cargo owner --add`) and narrow the token to
    `publish-update`, or switch to crates.io's trusted publishing.
+3. **GitHub:** two rulesets for the tags `v*` and `packages-v*`, since a tag is what publishes: one restricts creations,
+   with the maintainers on its bypass list, the other restricts updates and deletions for everyone.
 
 ## Project layout
 

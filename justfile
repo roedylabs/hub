@@ -76,15 +76,23 @@ e2e *args:
 e2e-host *args:
     scripts/e2e.sh --host {{ args }}
 
-# Prepare a release: version, CHANGELOG.md and PR (version without v, e.g. 0.2.0)
+# Prepare a release of the hub: version, CHANGELOG.md and PR (version without v, e.g. 0.2.0)
 release version:
-    scripts/release.sh prepare {{ version }}
+    scripts/release.sh prepare hub {{ version }}
 
-# After merging the release PR: set tag v<version> on main and push it
+# After merging the hub's release PR: set tag v<version> on main and push it
 release-tag version:
-    scripts/release.sh tag {{ version }}
+    scripts/release.sh tag hub {{ version }}
 
-# The npm packages and crates as the release publishes them, without publishing: pack, install into an app outside the workspace, `npm publish --dry-run`, `cargo package` (CI job "Packages"; npm and crates.io must be reachable)
+# Prepare a release of the npm packages, apart from the hub's: their version, packages/CHANGELOG.md and PR (version without v, e.g. 0.1.1)
+release-packages version:
+    scripts/release.sh prepare packages {{ version }}
+
+# After merging the packages' release PR: set tag packages-v<version> on main and push it
+release-packages-tag version:
+    scripts/release.sh tag packages {{ version }}
+
+# The npm packages and crates as their releases publish them, without publishing: pack, install into an app outside the workspace, `npm publish --dry-run`, `cargo package` (CI job "Packages"; npm and crates.io must be reachable)
 packages dir="target/packages":
     scripts/packages.sh pack {{ dir }}
     scripts/packages.sh verify {{ dir }}

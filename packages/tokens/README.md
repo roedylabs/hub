@@ -22,9 +22,12 @@ npm install @roedy/tokens
 import { ACCENTS, DEFAULT_ACCENT, MODES } from '@roedy/tokens';
 ```
 
-Published with every hub release under the hub's version (`0.x` until the
-first release), as JavaScript with type declarations and the style sheet
-(CONTRIBUTING.md › Packages and crates).
+Published as JavaScript with type declarations and the style sheet, together
+with `@roedy/ui` under one version of their own (`0.x` for now), apart from the
+hub: what changed is in `packages/CHANGELOG.md`, how a release works in
+CONTRIBUTING.md › Releases. The package needs no particular version of the app
+contract: it only holds values, and the hub's frame brings its own for what a
+page does not set (`docs/app-contract.md` § 5.5).
 
 ## Layout
 
