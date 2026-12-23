@@ -20,18 +20,19 @@ const ZONE_NAMES: Record<string, () => string> = {
   'America/New_York': m.region_tz_new_york,
   'America/Los_Angeles': m.region_tz_los_angeles,
   'Asia/Tokyo': m.region_tz_tokyo,
-  UTC: () => 'UTC',
+  UTC: m.region_tz_utc,
 };
 
 /** The time zones of the selection in Language & region, in their order. */
 export const ZONES: readonly string[] = Object.keys(ZONE_NAMES);
 
 /**
- * The language whose `Intl` knows a zone's own abbreviation: "EST" is American English, "JST" Japanese; any other
- * language has only the offset there ("GMT-5"). The other zones take the interface's ("CET", in German "MEZ").
+ * The language whose `Intl` has the abbreviation for all cities of a zone's name: "EST" is American English, "JST"
+ * Japanese; any other language has only the offset there ("GMT-5"). London keeps the offset, "GMT+1" in summer: the
+ * "BST" of British English is not Dublin's name for it. The other zones take the interface's ("CET", in German "MEZ").
  */
 const ABBR_LOCALES: Record<string, string> = {
-  'Europe/London': 'en-GB',
+  'Europe/London': 'en-US',
   'America/New_York': 'en-US',
   'America/Los_Angeles': 'en-US',
   'Asia/Tokyo': 'ja-JP',

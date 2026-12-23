@@ -127,7 +127,7 @@ const WEEK_LABELS: Record<WeekStart, () => string> = {
  * the same when day and month are equal.
  */
 const DATE_SUBS: Partial<Record<DateFormat, () => string>> = {
-  iso: () => 'ISO 8601',
+  iso: m.region_date_iso,
   dmy: m.region_date_dmy,
   us: m.region_date_us,
 };

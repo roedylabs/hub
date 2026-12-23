@@ -22,7 +22,7 @@ describe('the time zones of Language & region', () => {
       'Tokyo (JST)',
       'UTC',
     ]);
-    expect(ZONES.map((tz) => zoneAbbr(tz, SUMMER))).toEqual(['CEST', 'BST', 'EEST', 'EDT', 'PDT', 'JST', 'UTC']);
+    expect(ZONES.map((tz) => zoneAbbr(tz, SUMMER))).toEqual(['CEST', 'GMT+1', 'EEST', 'EDT', 'PDT', 'JST', 'UTC']);
   });
 
   it('names them in German, with the German abbreviations where there are some', () => {
@@ -36,7 +36,7 @@ describe('the time zones of Language & region', () => {
       'Tokio (JST)',
       'UTC',
     ]);
-    expect(ZONES.map((tz) => zoneAbbr(tz, SUMMER))).toEqual(['MESZ', 'BST', 'OESZ', 'EDT', 'PDT', 'JST', 'UTC']);
+    expect(ZONES.map((tz) => zoneAbbr(tz, SUMMER))).toEqual(['MESZ', 'GMT+1', 'OESZ', 'EDT', 'PDT', 'JST', 'UTC']);
   });
 
   it('takes any other zone’s place from its name, with the offset', () => {
@@ -70,21 +70,38 @@ describe('the time zones of Language & region', () => {
     expect(zonePlace('Asia/Kolkata')).toBe('Kolkata');
   });
 
-  // A name stands for several cities: whoever lives in one of them gets the right time all year. Seattle has no zone
-  // of its own; Vancouver has, and left Los Angeles's time in 2026.
-  it('names only cities that keep the same time all year', () => {
-    const cities: Record<string, string[]> = {
-      'Europe/Berlin': ['Europe/Vienna', 'Europe/Zurich'],
-      'Europe/London': ['Europe/Dublin'],
-      'Europe/Athens': ['Europe/Helsinki', 'Europe/Kiev'],
-      'America/New_York': ['America/Toronto'],
+  // A name stands for several cities: whoever lives in one of them gets the right time all year, and no abbreviation
+  // that is only another's. Seattle has no zone of its own; Vancouver has, and left Los Angeles's time in 2026.
+  it('names only cities that keep the same time all year, with an abbreviation that fits each', () => {
+    prefs.set({ lang: 'en' });
+    // With each city the English that has its own abbreviations: in Ireland's, Dublin's summer is "IST".
+    const cities: Record<string, [city: string, locale: string][]> = {
+      'Europe/Berlin': [
+        ['Europe/Vienna', 'en-GB'],
+        ['Europe/Zurich', 'en-GB'],
+      ],
+      'Europe/London': [['Europe/Dublin', 'en-IE']],
+      'Europe/Athens': [
+        ['Europe/Helsinki', 'en-GB'],
+        ['Europe/Kiev', 'en-GB'],
+      ],
+      'America/New_York': [['America/Toronto', 'en-CA']],
     };
     const clock = (timeZone: string, at: number) =>
       new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(at);
+    const abbr = (timeZone: string, locale: string, at: number) =>
+      new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: 'short' })
+        .formatToParts(at)
+        .find((p) => p.type === 'timeZoneName')?.value;
     for (const [tz, others] of Object.entries(cities)) {
       for (let month = 0; month < 24; month++) {
         const at = Date.UTC(2026, month, 15, 12);
-        for (const city of others) expect(clock(city, at), `${city}, month ${month}`).toBe(clock(tz, at));
+        const shown = zoneAbbr(tz, at);
+        for (const [city, locale] of others) {
+          expect(clock(city, at), `${city}, month ${month}`).toBe(clock(tz, at));
+          // An offset fits every city with the same time, a name has to be the city's own.
+          if (!shown.startsWith('GMT')) expect(abbr(city, locale, at), `${city}, month ${month}`).toBe(shown);
+        }
       }
     }
   });
