@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { invitationHeads } from '#lib/invite-heads.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { setupHeads } from '#lib/setup-heads.ts';
 
+const german = { locale: 'de' } as const;
 /** Without the soft hyphens of the German headings. */
 const plain = (text: string) => text.replaceAll('\u00ad', '');
 
@@ -14,12 +16,12 @@ describe('invitationHeads', () => {
       'Multi-factor authentication',
       'Recovery codes',
       'All set?',
-      'Roedy Hub beitreten',
-      'Konto anlegen',
-      'Passwort festlegen',
-      'Multi-Faktor-Authentifizierung',
-      'Wiederherstellungscodes',
-      'Alles bereit?',
+      m.invite_join_title({ app: 'Roedy Hub' }, german),
+      m.invite_account_title({}, german),
+      m.setup_pw_title({}, german),
+      m.setup_mfa_title({}, german),
+      plain(m.setup_codes_title({}, german)),
+      m.setup_review_title({}, german),
     ]);
   });
 
@@ -28,8 +30,14 @@ describe('invitationHeads', () => {
       const heads = invitationHeads('Roedy Hub', inviter);
       return [heads[0]!, heads[6]!].map((h) => h.short.join(''));
     };
-    expect(intros('Alex Example')).toEqual(['Alex Example has invited you.', 'Alex Example hat Sie eingeladen.']);
-    expect(intros(null)).toEqual(['Your administrator has invited you.', 'Ihre Administration hat Sie eingeladen.']);
+    expect(intros('Alex Example')).toEqual([
+      'Alex Example has invited you.',
+      m.invite_join_intro_short({ from: 'Alex Example' }, german),
+    ]);
+    expect(intros(null)).toEqual([
+      'Your administrator has invited you.',
+      m.invite_join_intro_short({ from: m.invite_from_fallback_subject({}, german) }, german),
+    ]);
   });
 
   it('keeps the same room for the multi-factor heading as the setup: the common size, with soft hyphens', () => {

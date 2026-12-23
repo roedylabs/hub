@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
 import type { InviteInfo } from '#lib/invite.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -57,7 +58,27 @@ afterEach(() => {
   ui.reset();
 });
 
-/** The words of the pages. */
+/** A heading without its soft hyphens. */
+const bare = (title: string) => title.replaceAll('\u00ad', '');
+
+const german = { locale: 'de' } as const;
+const app = 'Roedy Hub';
+const from = 'Alex Example';
+const email = 'jordan@example.com';
+/** The invitation's last day as the browser writes it: "Thu 3 December". */
+const until = (locale: string) =>
+  new Date(inviteInfo().expires_at).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'long' });
+/** The document's title of a step, and of a page beside the steps. */
+const stepDoc = (step: string) => m.invite_doc_title({ step }, german);
+const pageDoc = (screen: string) => m.invite_doc_screen({ screen, app }, german);
+const change = (label: string) => m.setup_review_edit_label({ label }, german);
+/** The still sentence of a lock. `@roedy/ui` words the wait in the page's language only; the browser says it the same. */
+const lockedStill = (minutes: number) => {
+  const wait = minutes.toLocaleString('de-DE', { style: 'unit', unit: 'minute', unitDisplay: 'long' });
+  return `${m.limit_title({}, german)} ${m.limit_text({ wait }, german)}`;
+};
+
+/** The words of the pages: the English ones spelled out, the German ones from the messages. */
 const TEXTS = {
   en: {
     joinTitle: 'Join Roedy Hub',
@@ -68,7 +89,7 @@ const TEXTS = {
     address: 'Email address',
     role: 'Role',
     until: 'Valid until',
-    day: '3 December',
+    day: until('en-GB'),
     user: 'User',
     admin: 'Administrator',
     loading: 'Loading the invitation …',
@@ -130,6 +151,11 @@ const TEXTS = {
     reviewTitle: 'All set?',
     reviewDoc: 'Review · Invitation',
     reviewIntro: 'Review the details. After you finish, the invitation is no longer valid.',
+    details: 'Your details',
+    changeName: 'Change Name',
+    changePw: 'Change Password',
+    changeApp: 'Change Authenticator app',
+    changeCodes: 'Change Recovery codes',
     codesKept: '10 codes saved',
     notSetUp: 'Not set up',
     notSetUpSub: 'Later under Account › Security',
@@ -140,9 +166,8 @@ const TEXTS = {
     back: 'Back',
     expiredTitle: 'Invitation expired',
     expiredDoc: 'Invitation expired · Roedy Hub',
-    expiredText: 'The invitation for jordan@example.com was valid until',
-    expiredAsk: '3 December. Ask Alex Example for a new one.',
-    expiredAskNobody: '3 December. Ask your administrator for a new one.',
+    expiredText: `The invitation for jordan@example.com was valid until ${until('en-GB')}. Ask Alex Example for a new one.`,
+    expiredTextNobody: `The invitation for jordan@example.com was valid until ${until('en-GB')}. Ask your administrator for a new one.`,
     request: 'Request a new invitation',
     sending: 'Sending …',
     failed: 'Something went wrong. Please try again.',
@@ -166,115 +191,109 @@ const TEXTS = {
     netText: 'Check your internet connection. You can carry on as soon as you’re back online. Your details are kept.',
   },
   de: {
-    joinTitle: 'Roedy Hub beitreten',
-    joinDoc: 'Einladung · Roedy Hub',
-    joinIntro:
-      'Alex Example hat Sie eingeladen. Prüfen Sie die Einladung und nehmen Sie sie an, um Ihr Konto einzurichten.',
-    joinIntroNobody:
-      'Ihre Administration hat Sie eingeladen. Prüfen Sie die Einladung und nehmen Sie sie an, um Ihr Konto einzurichten.',
-    invited: 'hat Sie zu Roedy Hub eingeladen',
-    address: 'E-Mail-Adresse',
-    role: 'Rolle',
-    until: 'Gültig bis',
-    day: '3. Dezember',
-    user: 'Benutzer',
-    admin: 'Administrator',
-    loading: 'Einladung wird geladen …',
-    accept: 'Einladung annehmen',
-    signIn: 'Anmelden',
-    haveAccount: 'Schon ein Konto?',
-    accountTitle: 'Konto anlegen',
-    accountDoc: 'Konto · Einladung',
-    accountIntro: 'Geben Sie Ihren Namen ein. Die E-Mail-Adresse stammt aus der Einladung.',
-    accountSr: 'Das Konto bekommt die E-Mail-Adresse jordan@example.com und die Rolle Benutzer.',
-    accountSrAdmin: 'Das Konto bekommt die E-Mail-Adresse jordan@example.com und die Rolle Administrator.',
-    invitedBy: 'Eingeladen von Alex Example',
-    yourName: 'Ihr Name',
-    digits: 'Ziffern sind nicht erlaubt.',
-    special: 'Sonderzeichen sind nicht erlaubt.',
+    joinTitle: m.invite_join_title({ app }, german),
+    joinDoc: pageDoc(m.invite_step_invite({}, german)),
+    joinIntro: m.invite_join_intro({ from }, german),
+    joinIntroNobody: m.invite_join_intro({ from: m.invite_from_fallback_subject({}, german) }, german),
+    invited: m.invite_invited_to({ app }, german),
+    address: m.invite_email({}, german),
+    role: m.invite_role({}, german),
+    until: m.invite_until({}, german),
+    day: until('de-DE'),
+    user: m.invite_role_user({}, german),
+    admin: m.invite_role_admin({}, german),
+    loading: m.invite_loading({}, german),
+    accept: m.invite_accept({}, german),
+    signIn: m.invite_login({}, german),
+    haveAccount: m.invite_have_account({}, german),
+    accountTitle: m.invite_account_title({}, german),
+    accountDoc: stepDoc(m.invite_step_account({}, german)),
+    accountIntro: m.invite_account_intro({}, german),
+    accountSr: m.invite_account_sr({ email, role: m.invite_role_user({}, german) }, german),
+    accountSrAdmin: m.invite_account_sr({ email, role: m.invite_role_admin({}, german) }, german),
+    invitedBy: m.invite_invited_by({ from }, german),
+    yourName: m.setup_name_label({}, german),
+    digits: m.setup_name_digits({}, german),
+    special: m.setup_name_chars({}, german),
     full: '100 / 100',
-    pwTitle: 'Passwort festlegen',
-    pwDoc: 'Passwort · Einladung',
-    pwIntro: 'Wählen Sie ein sicheres Passwort für Ihr Konto. Damit melden Sie sich künftig an.',
-    pw: 'Passwort',
-    pw2: 'Passwort wiederholen',
-    empty: 'Noch leer',
-    good: 'Gut',
-    match: 'Passwörter stimmen überein',
-    mismatch: 'Die Passwörter stimmen nicht überein.',
-    tooLong: 'Das Passwort ist zu lang (höchstens 1024 Byte).',
-    caps: 'Die Feststelltaste ist aktiviert.',
-    mfaTitle: 'Multi-Faktor-Authentifizierung',
-    mfaDoc: 'Authenticator-App · Einladung',
-    mfaIntro:
-      'Schützen Sie Ihr Konto mit einem zweiten Faktor. Scannen Sie den QR-Code mit Ihrer Authenticator-App und geben Sie den angezeigten Code ein.',
-    manual: 'Oder Schlüssel manuell eingeben',
-    copyKey: 'Schlüssel kopieren',
-    creating: 'Schlüssel wird erstellt …',
-    keyFailed:
-      'Etwas ist schiefgelaufen. Der Schlüssel konnte nicht erstellt werden. Bitte versuchen Sie es gleich noch einmal.',
-    keyLocked: 'Zu viele Versuche – erneut möglich in 6 min.',
-    keyLockedStill: 'Zu viele Versuche. Versuchen Sie es in 6 Minuten erneut.',
-    app: 'Bezeichnung',
-    appEmpty: 'Bitte geben Sie eine Bezeichnung ein.',
+    pwTitle: m.setup_pw_title({}, german),
+    pwDoc: stepDoc(m.setup_step_password({}, german)),
+    pwIntro: m.invite_pw_intro({}, german),
+    pw: m.setup_pw_label({}, german),
+    pw2: m.setup_pw2_label({}, german),
+    empty: m.setup_pw_strength_0({}, german),
+    good: m.setup_pw_strength_3({}, german),
+    match: m.setup_pw_match({}, german),
+    mismatch: m.setup_pw2_mismatch({}, german),
+    tooLong: m.setup_pw_too_long({}, german),
+    caps: m.setup_caps({}, german),
+    mfaTitle: m.setup_mfa_title({}, german),
+    mfaDoc: stepDoc(m.setup_review_app({}, german)),
+    mfaIntro: m.invite_mfa_intro({}, german),
+    manual: m.invite_key_manual({}, german),
+    copyKey: m.invite_key_copy({}, german),
+    creating: m.setup_mfa_key_loading({}, german),
+    keyFailed: `${m.setup_server_error({}, german)} ${m.invite_key_error({}, german)}`,
+    keyLocked: m.setup_locked_in({ time: '6 min' }, german),
+    keyLockedStill: lockedStill(6),
+    app: m.setup_app_label({}, german),
+    appEmpty: m.setup_app_empty({}, german),
     appFull: '64 / 64',
-    code: 'Bestätigungscode',
-    codeShort: 'Bitte geben Sie alle 6 Ziffern ein.',
-    codeWrong: 'Code ungültig – noch 4 Versuche.',
-    codeWrongOne: 'Code ungültig – noch 1 Versuch.',
-    codeLocked: 'Zu viele Versuche – erneut möglich in 15 min.',
-    codeLockedStill: 'Zu viele Versuche. Versuchen Sie es in 15 Minuten erneut.',
-    wrong: 'Etwas ist schiefgelaufen.',
-    confirm: 'Bestätigen',
-    checking: 'Wird geprüft …',
-    later: 'Später einrichten',
-    codesTitle: 'Wiederherstellungscodes',
-    codesDoc: 'Wiederherstellungscodes · Einladung',
-    codesIntro:
-      'Mit diesen Codes melden Sie sich an, wenn Sie keinen Zugriff auf Ihre Authenticator-App haben. Jeder Code kann nur einmal verwendet werden.',
-    copyCodes: 'Kopieren: Wiederherstellungscodes',
-    download: 'Herunterladen',
-    saved: 'Ich habe die Codes sicher aufbewahrt',
-    savedErr: 'Bestätigen Sie, dass Sie die Codes aufbewahrt haben.',
-    reviewTitle: 'Alles bereit?',
-    reviewDoc: 'Überprüfen · Einladung',
-    reviewIntro: 'Prüfen Sie die Angaben. Nach dem Abschluss ist die Einladung nicht mehr gültig.',
-    codesKept: '10 Codes aufbewahrt',
-    notSetUp: 'Nicht eingerichtet',
-    notSetUpSub: 'Später unter Konto › Sicherheit',
-    activate: 'Konto aktivieren',
-    activating: 'Wird aktiviert …',
-    maintenance:
-      'Gerade laufen Wartungsarbeiten: Nur Administratoren können sich anmelden. Bitte versuchen Sie es später erneut.',
-    next: 'Weiter',
-    back: 'Zurück',
-    expiredTitle: 'Einladung abgelaufen',
-    expiredDoc: 'Einladung abgelaufen · Roedy Hub',
-    expiredText: 'Die Einladung für jordan@example.com war bis',
-    expiredAsk: '3. Dezember gültig. Bitten Sie Alex Example um eine neue.',
-    expiredAskNobody: '3. Dezember gültig. Bitten Sie Ihre Administration um eine neue.',
-    request: 'Neue Einladung anfordern',
-    sending: 'Wird gesendet …',
-    failed: 'Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.',
-    requestLocked: 'Zu viele Versuche – erneut möglich in 6 min.',
-    lockedStill: 'Zu viele Versuche. Die Eingabe ist kurz gesperrt.',
-    sentTitle: 'Anfrage gesendet',
-    sentText:
-      'Ihre Anfrage ist eingegangen. Sobald Ihre Administration eine neue Einladung sendet, kommt sie an jordan@example.com.',
-    sentNoMail:
-      'Ihre Anfrage ist eingegangen. Sobald Ihre Administration eine neue Einladung erstellt, gibt sie Ihnen den Link weiter.',
-    badTitle: 'Einladung ungültig',
-    badDoc: 'Einladung ungültig · Roedy Hub',
-    badText:
-      'Dieser Einladungslink ist ungültig. Vielleicht wurde die Einladung schon angenommen oder zurückgezogen, oder der Link ist unvollständig.',
-    failedTitle: 'Einladung nicht geladen',
-    failedDoc: 'Einladung nicht geladen · Roedy Hub',
-    failedText: 'Beim Laden der Einladung ist etwas schiefgelaufen. Versuchen Sie es gleich noch einmal.',
-    retry: 'Erneut versuchen',
-    toSignIn: 'Zur Anmeldung',
-    net: 'Keine Verbindung',
-    netText:
-      'Prüfen Sie Ihre Internetverbindung. Sie können weitermachen, sobald die Verbindung wieder steht. Ihre Angaben bleiben erhalten.',
+    code: m.invite_otp_label({}, german),
+    codeShort: m.invite_otp_short({}, german),
+    codeWrong: m.setup_code_invalid_left({ n: 4 }, german),
+    codeWrongOne: m.setup_code_invalid_one({}, german),
+    codeLocked: m.setup_locked_in({ time: '15 min' }, german),
+    codeLockedStill: lockedStill(15),
+    wrong: m.setup_server_error({}, german),
+    confirm: m.login_confirm({}, german),
+    checking: m.setup_checking({}, german),
+    later: m.invite_mfa_later({}, german),
+    codesTitle: bare(m.setup_codes_title({}, german)),
+    codesDoc: stepDoc(m.setup_step_codes({}, german)),
+    codesIntro: m.setup_codes_intro({}, german),
+    copyCodes: m.setup_codes_copy_label({}, german),
+    download: m.invite_codes_download({}, german),
+    saved: m.invite_saved({}, german),
+    savedErr: m.invite_saved_required({}, german),
+    reviewTitle: m.setup_review_title({}, german),
+    reviewDoc: stepDoc(m.setup_step_review({}, german)),
+    reviewIntro: m.invite_review_intro({}, german),
+    details: m.setup_review_summary({}, german),
+    changeName: change(m.invite_review_name({}, german)),
+    changePw: change(m.setup_review_pw({}, german)),
+    changeApp: change(m.setup_review_app({}, german)),
+    changeCodes: change(m.setup_review_codes({}, german)),
+    codesKept: m.setup_review_codes_value({}, german),
+    notSetUp: m.invite_review_app_later({}, german),
+    notSetUpSub: m.invite_review_app_later_sub({}, german),
+    activate: m.invite_activate({}, german),
+    activating: m.invite_activating({}, german),
+    maintenance: m.login_maintenance({}, german),
+    next: m.setup_next({}, german),
+    back: m.setup_back({}, german),
+    expiredTitle: m.invite_expired_title({}, german),
+    expiredDoc: pageDoc(m.invite_expired_title({}, german)),
+    expiredText: m.invite_expired_text({ email, until: until('de-DE'), from }, german),
+    expiredTextNobody: m.invite_expired_text_admin({ email, until: until('de-DE') }, german),
+    request: m.invite_request({}, german),
+    sending: m.invite_requesting({}, german),
+    failed: m.login_server_error({}, german),
+    requestLocked: m.setup_locked_in({ time: '6 min' }, german),
+    lockedStill: m.login_locked_sr({}, german),
+    sentTitle: m.invite_requested_title({}, german),
+    sentText: m.invite_requested_text({ email }, german),
+    sentNoMail: m.invite_requested_no_mail({}, german),
+    badTitle: m.invite_invalid_title({}, german),
+    badDoc: pageDoc(m.invite_invalid_title({}, german)),
+    badText: m.invite_invalid_text({}, german),
+    failedTitle: m.invite_load_title({}, german),
+    failedDoc: pageDoc(m.invite_load_title({}, german)),
+    failedText: m.invite_load_text({}, german),
+    retry: m.error_retry({}, german),
+    toSignIn: m.login_back({}, german),
+    net: m.net_title({}, german),
+    netText: `${m.net_text_invite({}, german)} ${m.net_kept({}, german)}`,
   },
 } satisfies Record<Lang, Record<string, string>>;
 type Word = keyof (typeof TEXTS)['en'];
@@ -394,7 +413,7 @@ const expired = {
   info: { expired: true },
   title: 'expiredTitle',
   doc: 'expiredDoc',
-  texts: ['expiredText', 'expiredAsk'],
+  texts: ['expiredText'],
   main: 'request',
   link: 'toSignIn',
   tile: ['calendar-time', 'bad'],
@@ -629,7 +648,7 @@ const STATES: Record<string, () => State> = {
   'invitation expired: without an inviter': () => ({
     ...expired,
     info: { expired: true, inviter: null },
-    texts: ['expiredText', 'expiredAskNobody'],
+    texts: ['expiredTextNobody'],
   }),
   'invitation expired: without a system mail': () => ({ ...expired, config: { system_mail_configured: false } }),
   'invitation expired: sending': () => ({
@@ -694,8 +713,7 @@ function open(state: Pick<State, 'info' | 'routes' | 'config'>, layout: Layout, 
   return { view: render(Page), calls, t: TEXTS[lang] };
 }
 
-/** The heading without its soft hyphens. */
-const headed = (title: string) => soon(() => expect(heading().textContent.replaceAll('\u00ad', '')).toBe(title));
+const headed = (title: string) => soon(() => expect(bare(heading().textContent)).toBe(title));
 
 /** Opens the page and leads it to the state. */
 async function reach(state: State, layout: Layout, lang: Lang) {
@@ -819,8 +837,7 @@ describe.each([
 
   it('review: every detail with its "Change"', async () => {
     const { view, t } = await reach({ ...review, info: { role: 'admin' } }, layout, lang);
-    const rows = within(view.getByRole('list', { name: lang === 'en' ? 'Your details' : 'Ihre Angaben' }));
-    const change = (label: string) => (lang === 'en' ? `Change ${label}` : `${label} ändern`);
+    const rows = within(view.getByRole('list', { name: t.details }));
     expect(
       rows.getAllByRole('listitem').map((row) => {
         const button = within(row).queryByRole('button');
@@ -833,17 +850,17 @@ describe.each([
       }),
     ).toEqual([
       ['Alex Example', null, false],
-      ['Jordan Hale', change('Name'), layout === 'phone'],
+      ['Jordan Hale', t.changeName, layout === 'phone'],
       ['jordan@example.com', null, false],
-      ['••••••••••', change(t.pw), layout === 'phone'],
-      ['iPhone', change(lang === 'en' ? 'Authenticator app' : 'Authenticator-App'), layout === 'phone'],
-      [t.codesKept, change(t.codesTitle), layout === 'phone'],
+      ['••••••••••', t.changePw, layout === 'phone'],
+      ['iPhone', t.changeApp, layout === 'phone'],
+      [t.codesKept, t.changeCodes, layout === 'phone'],
     ]);
   });
 
   it('recovery codes: all ten, numbered', async () => {
-    const { view } = await reach(codes, layout, lang);
-    const list = view.getByRole('list', { name: TEXTS[lang].codesTitle });
+    const { view, t } = await reach(codes, layout, lang);
+    const list = view.getByRole('list', { name: t.codesTitle });
     const shown = within(list).getAllByRole('listitem');
     expect(shown.map((code) => code.textContent.replace(/\s+/g, ''))).toEqual(
       INVITE_CODES.map((code, i) => `${String(i + 1)}${code}`),
