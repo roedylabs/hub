@@ -4,7 +4,8 @@
  * 10 s, 20 s, then every 30 s; an attempt asks the server for the setup
  * status (`probe`) and shows "Checking …" for at least 1.2 s. The first
  * answer closes the message; "Try now" and the `online` event attempt at
- * once. A server error is an answer too: it never shows this message.
+ * once (`online()` also while an attempt runs). A server error is an answer
+ * too: it never shows this message.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/no-connection.svelte.ts`).
  */
@@ -25,8 +26,8 @@ export function netWait(n: number): number {
 
 export interface ReconnectHooks {
   /**
-   * `true` once the server answers (any status), `false` without an answer; `signal` ends at `NET_PROBE_MS` and when
-   * the message closes.
+   * `true` once the server answers (any status), `false` without an answer; `signal` ends at `NET_PROBE_MS`, when the
+   * message closes and when a new attempt takes this one's place (`online()`).
    */
   probe: (signal: AbortSignal) => Promise<boolean>;
   /** An attempt via "Try now" got no answer: shake the message. */
@@ -45,9 +46,11 @@ export class Reconnect {
   /** Clock for the countdown, updated every 250 ms while waiting. */
   now = $state(Date.now());
   private timer: ReturnType<typeof setInterval> | undefined;
-  /** The running attempt's probe: ends when it hangs (`NET_PROBE_MS`) or the message closes. */
+  /** The running attempt's probe: ends when it hangs (`NET_PROBE_MS`), the message closes or a new one takes its place. */
   private request: AbortController | undefined;
-  /** Counts openings and closings: an attempt of an earlier opening, still running, changes nothing afterwards. */
+  /** The running attempt answers a press of "Try now". */
+  private manual = false;
+  /** Counts openings, closings and attempts replaced (`online()`): one from before, still running, changes nothing. */
   private generation = 0;
   private readonly hooks: ReconnectHooks;
 
@@ -76,6 +79,7 @@ export class Reconnect {
     /** Still the opening this attempt belongs to. */
     const current = () => this.open && this.generation === generation;
     this.busy = true;
+    this.manual = manual;
     clearInterval(this.timer);
     const started = Date.now();
     let answered: boolean;
@@ -111,6 +115,20 @@ export class Reconnect {
     this.tries += 1;
     this.wait();
     if (manual) this.hooks.stayed?.();
+  }
+
+  /**
+   * The browser is back online: attempts at once. An attempt that still runs began without the connection and may hang
+   * until its deadline; it ends for the new one, which answers its "Try now" too.
+   */
+  online(): void {
+    const manual = this.busy && this.manual;
+    if (this.busy) {
+      this.generation++;
+      this.request?.abort();
+      this.busy = false;
+    }
+    void this.attempt(manual);
   }
 
   close(): void {

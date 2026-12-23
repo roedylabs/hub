@@ -617,6 +617,19 @@ const SHELL: Case[] = [
       }),
   ],
   [
+    'shell: no connection over Account (desktop)',
+    () => shell('/hub/account/appearance', { then: () => window.dispatchEvent(new Event('offline')), sees: '#net-t' }),
+  ],
+  [
+    'shell: no connection over Account’s list (mobile)',
+    () =>
+      shell('/hub/account', {
+        phone: true,
+        then: () => window.dispatchEvent(new Event('offline')),
+        sees: '#net-t',
+      }),
+  ],
+  [
     'shell: account menu open (desktop)',
     () => shell('/hub/admin/users', { then: () => (ui.menu = 'account'), sees: '[role="group"] .manage' }),
   ],

@@ -555,7 +555,7 @@
   /** The page's main action (`ui.pageAction`), for the phone's bar; the page shows it beside its title. */
   const pageAction = $derived(backHome ? null : (ui.pageAction?.() ?? null));
 
-  // ---- "No connection" in the administration (canvas "Administration", the simulation "No connection") ----
+  // ---- "No connection" over the settings: the administration's and Account's pages, each in its own words ----
 
   /** An attempt: any answer of the hub counts, an error too. */
   async function probe(signal: AbortSignal): Promise<boolean> {
@@ -567,12 +567,23 @@
     }
   }
   const net = new Reconnect({ probe });
+  /** Where the frame shows "No connection": the administration (for administrators) and Account, its list too. */
+  const netArea = $derived(inAdmin ? 'admin' : settingsArea ? 'account' : null);
   // A request without an answer (`network`, which every request of `api()` reports to) opens the message; leaving
-  // the administration closes it. One effect for both, so that entering it while offline keeps the message open.
+  // both areas closes it. One effect for both, so that entering one while offline keeps the message open.
   $effect(() => {
-    if (!inAdmin) untrack(() => net.close());
+    if (!netArea) untrack(() => net.close());
     else if (network.offline) untrack(() => net.show());
   });
+  // After a request without an answer any answer of the hub closes it, not only the one to the message's own attempt:
+  // of the requests a page sends at once, one can fail and the next be answered. An offline phase can also end without
+  // an answer (`reached` is empty then); the message stays until there is one. When only the browser said "offline",
+  // `network` knows nothing of it: the message's own attempts close it.
+  $effect(() =>
+    network.onReturn(() => {
+      if (network.reached.size) net.close();
+    }),
+  );
   // Only when the layout goes.
   $effect(() => () => net.close());
 
@@ -771,9 +782,9 @@
 <svelte:window
   onkeydown={onKey}
   onoffline={() => {
-    if (inAdmin) net.show();
+    if (netArea) net.show();
   }}
-  ononline={() => void net.attempt()}
+  ononline={() => net.online()}
 />
 <svelte:body onkeydown={onShortcut} />
 
@@ -974,8 +985,8 @@
     {#if net.open}
       <NoConnection
         {net}
-        text={m.admin_net_text()}
-        kept={m.admin_net_kept()}
+        text={netArea === 'account' ? m.account_net_text() : m.admin_net_text()}
+        kept={netArea === 'account' ? m.account_net_kept() : m.admin_net_kept()}
         device={ui.isMobile ? 'ti-device-mobile' : 'ti-device-desktop'}
       />
     {/if}

@@ -95,6 +95,8 @@ describe('toast', () => {
     const { getByRole, queryByRole } = render(Toast, { toast: notice, isMobile: true, swipe });
     expect(queryByRole('button')).toBeNull();
     expect(getByRole('status')).toHaveClass('mobile');
+    // The pill ends with its padding right after the text, nothing after it.
+    expect(getByRole('status').lastElementChild).toHaveClass('text');
   });
 
   it('sits above the bar "Unsaved changes" while there is one and glides there', async () => {

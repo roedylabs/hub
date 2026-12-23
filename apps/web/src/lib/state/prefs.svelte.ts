@@ -275,28 +275,51 @@ export class Prefs {
   #idle: Promise<void> = Promise.resolve();
   /** Counts `reset()`; responses from an earlier generation (e.g. before sign-out) expire. */
   #generation = 0;
+  /** Counts `load()` and `reset()`: only the newest load counts, the answer of an earlier one may be older. */
+  #loads = 0;
+  /** The newest one runs: what is changed meanwhile waits in `#pending` for the account's settings. */
+  #loading = false;
+  /** The `save()`s that wait for it. */
+  #waiting: (() => void)[] = [];
+  /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
+  #reverts = 0;
 
   /**
    * Loads the settings of the signed-in account. `signal` ends the request early (the setup's sign-in does not wait
-   * longer than its deadline for settings it can do without).
+   * longer than its deadline for settings it can do without). A change made meanwhile counts and goes out afterwards.
+   * Called again while one runs, the newest counts, also when it fails.
    */
   async load(signal?: AbortSignal): Promise<void> {
-    const generation = this.#generation;
-    let stored: StoredSettings;
+    const run = ++this.#loads;
+    this.#loading = true;
     try {
-      stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
+      await this.#load(run, signal);
     } finally {
-      if (generation === this.#generation) this.loaded = true;
+      if (run === this.#loads) {
+        this.loaded = true;
+        // Without the account's settings such a change stays in this browser; a later load does not send it.
+        if (!this.remote) this.#pending = {};
+        this.#endLoading();
+      }
     }
-    if (generation !== this.#generation) return;
+  }
+
+  async #load(run: number, signal?: AbortSignal): Promise<void> {
+    const confirmed = this.#confirmed;
+    const stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
+    // Replaced by a newer load or a sign-out, or a save was confirmed since this was sent and brought the whole state:
+    // this answer may be from before. Its version does not tell: a restored backup takes the server back to an older one.
+    if (run !== this.#loads || this.#confirmed !== confirmed) return;
     // The language and theme as of now: one chosen while the settings loaded counts, not the one before.
     const guestLang = this.values.lang;
     const guestMode = this.values.mode;
-    // Changes queued behind a running save stay: `#accept` lays them over the loaded state and they still go out.
+    // Changes queued behind a running save or made while this loaded stay: `#accept` lays them over the loaded state
+    // and they still go out.
     this.#accept(stored);
     this.remote = true;
     const patch: Partial<Settings> = {};
-    if (stored.version === 0) {
+    // Not while a change is being saved: the region would reset a format in it.
+    if (stored.version === 0 && !this.#inflight) {
       // Never saved (new account, such as an accepted invitation): it keeps the language and the theme it signed in
       // with and gets the browser's region.
       if (guestLang !== this.values.lang) patch.lang = guestLang;
@@ -307,12 +330,21 @@ export class Prefs {
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
-    if (Object.keys(patch).length > 0) this.set(patch);
+    // Also with nothing of its own: what was changed while this loaded goes out now. It stays on top: the browser's
+    // region resets the formats, but not one chosen meanwhile.
+    this.set({ ...patch, ...this.#pending });
+  }
+
+  /** The newest load is over, or a sign-out ended it. */
+  #endLoading(): void {
+    this.#loading = false;
+    for (const go of this.#waiting.splice(0)) go();
   }
 
   /** Back to the defaults without server (e.g. after sign-out). */
   reset(): void {
     this.#generation++;
+    this.#loads++;
     this.#inflight = null;
     this.#idle = Promise.resolve();
     this.values = fresh();
@@ -322,6 +354,7 @@ export class Prefs {
     this.error = null;
     this.#confirmed = fresh();
     this.#pending = {};
+    this.#endLoading();
     // The pages without sign-in keep only what they use (colour scheme, language, font size, animations).
     trimSharedPrefs();
   }
@@ -334,19 +367,38 @@ export class Prefs {
         : change;
     Object.assign(this.values, patch);
     this.share();
-    if (!this.remote) return;
+    if (!this.remote && !this.#loading) return;
     this.#pending = { ...this.#pending, ...patch };
-    // A running request then takes along what was added in the meantime.
-    if (!this.#inflight) this.#idle = this.#flush();
+    // A running request then takes along what was added in the meantime, a running `load()` sends it at its end.
+    if (this.remote && !this.#inflight) this.#idle = this.#flush();
   }
 
-  /** Waits until all changes are sent (for tests and before sign-out). */
+  /**
+   * `set()` for a page that says "Saved": once every change made so far is sent (one made while the settings load,
+   * after them) and answered, whether the server stored them all. `false` when a value went back meanwhile, this
+   * change's or another one's; when the account's settings did not load, so that the change stays in this browser; and
+   * after a sign-out in between.
+   */
+  async save(change: Partial<Settings>): Promise<boolean> {
+    const generation = this.#generation;
+    const reverts = this.#reverts;
+    this.set(change);
+    if (!this.remote && this.#loading) await new Promise<void>((go) => this.#waiting.push(go));
+    await this.settled();
+    return this.remote && generation === this.#generation && reverts === this.#reverts;
+  }
+
+  /**
+   * Waits until all changes are sent (for tests and before sign-out). Not for one that waits for the account's settings:
+   * a load that hangs does not hold the sign-out. Nor, after a sign-out, for what the next account changes.
+   */
   async settled(): Promise<void> {
+    const generation = this.#generation;
     let idle: Promise<void>;
     do {
       idle = this.#idle;
       await idle;
-    } while (idle !== this.#idle);
+    } while (idle !== this.#idle && generation === this.#generation);
   }
 
   /** The shared preferences for the apps and the pages without sign-in (`roedy.hub.prefs`). */
@@ -381,7 +433,10 @@ export class Prefs {
       }
     } catch (error) {
       for (const key of Object.keys(patch) as (keyof Settings)[]) {
-        if (!(key in this.#pending)) this.#assign(key, this.#confirmed[key]);
+        // Changed again meanwhile: the newer value goes out next.
+        if (key in this.#pending) continue;
+        this.#assign(key, this.#confirmed[key]);
+        this.#reverts++;
       }
       // The apps and the pages without sign-in follow the rollback too.
       this.share();
