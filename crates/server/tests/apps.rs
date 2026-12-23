@@ -741,11 +741,17 @@ async fn the_manifest_is_updated() {
     // The rules of the entries themselves.
     let mut entries = roedy_hub_example::manifest_with_entries();
     entries["entries"][1]["id"] = json!("notes");
+    entries["entries"][1]["home"] = json!("/echo/calendar/");
     entries["search"] = json!({});
     let reply = put(entries, Some(secret.clone())).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
     assert_eq!(
-        reply.json()["fields"],
-        json!({ "entries.1.id": { "code": "duplicate" }, "search": { "code": "invalid" } })
+        reply.json(),
+        json!({ "error": "invalid_manifest", "fields": {
+            "entries.1.id": { "code": "duplicate" },
+            "entries.1.home": { "code": "invalid" },
+            "search": { "code": "invalid" },
+        } })
     );
     // Eight entries with icons near 64 KiB each fit in one request, and
     // are stored sanitized.
@@ -764,7 +770,7 @@ async fn the_manifest_is_updated() {
                 "name": { "en": "E", "de": "E" },
                 "description": { "en": "", "de": "" },
                 "icon": padded(i),
-                "home": format!("/e{i}/"),
+                "home": format!("/e{i}"),
             }))
             .collect::<Vec<_>>()
     );

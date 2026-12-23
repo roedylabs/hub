@@ -256,13 +256,13 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   await shown.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('code')).toHaveCount(0);
   await focused(button(page, 'Add app'));
-  await expect(page.getByRole('link', { name: 'example, /example/, Waiting for pairing', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'example, /example, Waiting for pairing', exact: true })).toBeVisible();
   await pairExample(code);
 
   // Paired with its manifest's name, and reachable.
   await expect(async () => {
     await page.reload();
-    await expect(page.getByRole('link', { name: 'Example, /example/ · 1 user, Online', exact: true })).toBeVisible({
+    await expect(page.getByRole('link', { name: 'Example, /example · 1 user, Online', exact: true })).toBeVisible({
       timeout: 1000,
     });
   }).toPass({ timeout: 30_000 });

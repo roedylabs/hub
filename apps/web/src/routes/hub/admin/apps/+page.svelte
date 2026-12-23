@@ -76,7 +76,7 @@
   }
 
   const pathOf = (slug: string, n: number | null) =>
-    n === null ? `/${slug}/` : m.apps_row_sub({ slug, users: usersText(n) });
+    n === null ? `/${slug}` : m.apps_row_sub({ slug, users: usersText(n) });
   /** The name of a row's link: what the row says, with the entries and the newer version. */
   const linkName = (r: Lines) =>
     [

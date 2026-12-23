@@ -249,7 +249,7 @@ describe('header', () => {
         key: 'webmail/calendar',
         slug: 'webmail',
         name: 'Calendar',
-        url: '/webmail/calendar/',
+        url: '/webmail/calendar',
         icon: '/api/v1/apps/webmail/entries/calendar/icon.svg',
         offline: true,
       },
@@ -282,7 +282,7 @@ describe('header', () => {
     expect(items[1]).toHaveAttribute('href', '/hub/account/profile');
     expect(items[2]).toHaveAttribute('href', '/hub/admin/users');
     expect(items[3]).toHaveAttribute('href', '/mail/');
-    expect(items[4]).toHaveAttribute('href', '/webmail/calendar/');
+    expect(items[4]).toHaveAttribute('href', '/webmail/calendar');
     // An app that is offline: its tile is pale, and its description says why; the word itself does not show.
     expect(items[4]).toHaveAccessibleName('Calendar');
     expect(items[4]).toHaveAccessibleDescription('Offline');

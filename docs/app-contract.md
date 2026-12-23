@@ -34,7 +34,7 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 |---|---|
 | **Hub** | Roedy Hub: gateway, sign-in and home page at the root of the public origin, e.g. `https://app.example.com`. |
 | **App** | A Roedy app (Mail, Contacts, …) that runs in its own container and is reached through the hub: one slug, one pairing, one secret, one set of roles and one access per user. An app MAY offer several **entries** ([§ 8](#8-manifest)). |
-| **Entry** | What the home page, the app switcher and the search show of an app as if it were an app of its own, with its own name, description, icon and start path below the app's prefix – e.g. Mail, Calendar and Contacts of one image `webmail` at `/webmail/mail/`, `/webmail/calendar/` and `/webmail/contacts/`. Entries share everything else with their app: slug, namespace, access, role, status. An app without entries is shown as one entry made of itself. |
+| **Entry** | What the home page, the app switcher and the search show of an app as if it were an app of its own, with its own name, description, icon and start path below the app's prefix – e.g. Mail, Calendar and Contacts of one image `webmail` at `/webmail/mail`, `/webmail/calendar` and `/webmail/contacts`. Entries share everything else with their app: slug, namespace, access, role, status. An app without entries is shown as one entry made of itself. |
 | **Slug** | Path prefix of an app, e.g. `mail`. Format `^[a-z][a-z0-9-]{0,30}[a-z0-9]$` (2–32 characters), not one of the [reserved names](#reserved-paths). Chosen by the administrator in the hub. |
 | **Public URL of the app** | `<hub public URL>/<slug>`, e.g. `https://app.example.com/mail`. The app's `ROEDY_PUBLIC_URL` MUST be exactly this. |
 | **Internal address** | Scheme, host and port at which the hub reaches the app, e.g. `http://roedy-mail:8080`. No path. |
@@ -537,7 +537,7 @@ be reached, a retry; both with Start, the link to the home page.
 
   | Attribute | Meaning |
   |---|---|
-  | `current` | Slug of the current app; default the first segment of the page's path. Of an app with entries, the entry whose `url` is the longest prefix of the page's path is marked, else its first. A hub's entry is marked by the page's path alone. |
+  | `current` | Slug of the current app; default the first segment of the page's path. Of an app with entries, the entry whose `url` is the longest prefix of the page's path by whole segments is marked (`/webmail/mail` for `/webmail/mail/42`, not for `/webmail/mailbox`), else its first. A hub's entry is marked by the page's path alone. |
   | `theme` | `light` or `dark` for the tokens the page does not set; default `prefers-color-scheme`. |
   | `lang` | Language of its texts (see above). |
   | `align` | `end` (default) or `start`: the edge of the button the menu lines up with. |
@@ -714,10 +714,10 @@ names and descriptions in the user's language (`user.locale` of
       "search": false,
       "entries": [
         { "id": "mail", "name": "Mail", "description": "Email for the team",
-          "url": "/webmail/mail/", "icon": "/api/v1/apps/webmail/entries/mail/icon.svg?v=5d1e…",
+          "url": "/webmail/mail", "icon": "/api/v1/apps/webmail/entries/mail/icon.svg?v=5d1e…",
           "search": true },
         { "id": "calendar", "name": "Calendar", "description": "Appointments and events",
-          "url": "/webmail/calendar/", "icon": "/api/v1/apps/webmail/entries/calendar/icon.svg?v=a7b4…",
+          "url": "/webmail/calendar", "icon": "/api/v1/apps/webmail/entries/calendar/icon.svg?v=a7b4…",
           "search": true }
       ] }
   ]
@@ -1070,7 +1070,7 @@ reminder. Only on a topic of the app's manifest ([§ 8](#8-manifest)).
 | `topic` | Required, an `id` of the manifest's `notifications.topics`. |
 | `title` | Required, plain text by language: `en` and `de` required, further languages optional; 1–120 characters each, no control characters. The hub shows the user's language, else English. |
 | `body` | Optional, as `title` with up to 500 characters each; line breaks allowed. |
-| `link` | Optional, a path below the app's prefix (`/<slug>` or `/<slug>/…`, with a query if needed), no fragment; up to 2048 bytes. Opening the notification goes there. |
+| `link` | Optional, a path below the app's prefix: `/<slug>` or `/<slug>/…` (not `/<slug>//…`), with a query if needed. No `.` or `..` segments (`%2e` counts as `.`), no `\`, fragment, whitespace or control characters, up to 2048 bytes. Opening the notification goes there. |
 | `key` | Optional idempotency key, 1–128 printable ASCII characters. The same key for the same user gives the earlier notification again instead of a new one – also when the user has removed it, for at least 7 days. Use it when a retry could send the notification twice. |
 
 Write the texts for the user like any other text for them, with their time
@@ -1101,6 +1101,12 @@ hub checks again: a notification the user removed from the bell, of a topic
 they turned off for the channel or that left the manifest, or of an app they
 lost access to or that is switched off, is not delivered. Delivery is best
 effort: a mail or push that fails is retried a few times, then dropped.
+
+**Size of a push.** A push message holds just under 4 KB: a body that is too
+long for it is cut (with `…`). If the `link` leaves no room even then, a click
+on the push opens the hub's home page instead. That takes over a thousand `"`
+in the `link`, each of which counts twice in the message; written as `%22`,
+every `link` up to 2048 bytes fits.
 
 **Errors:** `400 invalid_notification` with `fields` per broken field (its
 path, such as `title.de`, and `{"code": "<code>"}`; the codes `required`,
@@ -1147,7 +1153,7 @@ in the order it finds best, and answers within **3 s** with `200`:
 | `results` | Up to `limit` hits; more are cut off. |
 | `title` | 1–200 characters, in the user's language where it is the app's own text. |
 | `detail` | Optional, up to 200 characters: sender, date, address …; empty is the same as missing. |
-| `path` | Where the hit opens, relative to the app's prefix like the manifest's `home` – also for an entry, e.g. `/calendar/event/7` (one leading `/`, no `.` or `..` segments, no `\`, spaces or control characters, up to 1024 bytes); query and fragment allowed. |
+| `path` | Where the hit opens, relative to the app's prefix like the manifest's `home` – also for an entry, e.g. `/calendar/event/7`. One leading `/`, no `.` or `..` segments (`%2e` counts as `.`), no `\`, whitespace or control characters, up to 1024 bytes; query and fragment allowed. |
 | `icon` | Optional symbol: `mail`, `event`, `contact`, `document`, `folder`, `task`, `note`, `chat`, `link` or `file`. |
 | `initials` | Optional, 1–2 letters or digits shown in place of the symbol, e.g. for a person. |
 | `total` | How many hits the app has in all for this search, at least the number of `results`; the hub shows the rest as "n more in the app". |
@@ -1210,13 +1216,13 @@ administration, the notification bell and updates:
   "entries": [
     { "id": "mail", "name": { "en": "Mail", "de": "Mail" },
       "description": { "en": "Email for the team", "de": "E-Mail für das Team" },
-      "icon": "<svg …>…</svg>", "home": "/mail/", "search": {} },
+      "icon": "<svg …>…</svg>", "home": "/mail", "search": {} },
     { "id": "calendar", "name": { "en": "Calendar", "de": "Kalender" },
       "description": { "en": "Appointments and events", "de": "Termine und Ereignisse" },
-      "icon": "<svg …>…</svg>", "home": "/calendar/", "search": {} },
+      "icon": "<svg …>…</svg>", "home": "/calendar", "search": {} },
     { "id": "contacts", "name": { "en": "Contacts", "de": "Kontakte" },
       "description": { "en": "People and addresses", "de": "Personen und Adressen" },
-      "icon": "<svg …>…</svg>", "home": "/contacts/", "search": {} }
+      "icon": "<svg …>…</svg>", "home": "/contacts", "search": {} }
   ],
   "roles": [ … ]
 }
@@ -1229,13 +1235,12 @@ administration, the notification bell and updates:
 | `version` | SemVer 2.0 of the app. |
 | `name`, `description` | Objects by language; `en` and `de` required, further languages optional. `name` 1–40 characters, `description` up to 200. |
 | `icon` | SVG document as a string, up to 64 KiB, square `viewBox`. The hub sanitizes it (no scripts, no event handlers, no external references, no `foreignObject`) and only ever shows it as an image. An SVG it cannot sanitize is rejected. |
-| `home` | Start path relative to the prefix, default `/`. The tile links to `/<slug><home>`; with `entries`, each entry's tile to its own `home`, and the hub's administration still links to this one. |
+| `home` | Start path relative to the prefix, default `/`. One leading `/` and none at the end, except for `/` itself: `/inbox`, not `/inbox/`; a query may follow (`/inbox?view=unread`). No `.` or `..` segments (`%2e` counts as `.`), no `\`, fragment, whitespace or control characters, up to 256 bytes. The tile links to `/<slug><home>`; with `entries`, each entry's tile to its own `home`, and the hub's administration still links to this one. |
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `notifications` | Optional object: what the app notifies its users about ([§ 7.1](#71-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.1](#71-notifications-for-a-user). Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
-
 | `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.2](#72-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. Not together with `entries`: there each entry names its own. |
-| `entries` | Optional list of 1–8 entries ([§ 1](#1-terms)); `null` counts as absent. Each: `id` `^[a-z][a-z0-9-]{0,31}$`, unique, stable (the hub names it in addresses); `name` and `description` as the manifest's; `icon` by the rules of the manifest's `icon`; `home`, its start path relative to the app's prefix by the rules of the manifest's `home`, required and unique; optional `search` as the manifest's, for this entry's hits ([§ 7.2](#72-search-across-apps)). Without `entries` the app is shown as one entry made of its `name`, `description`, `icon`, `home` and `search`. |
+| `entries` | Optional list of 1–8 entries ([§ 1](#1-terms)); `null` counts as absent. Each: `id` `^[a-z][a-z0-9-]{0,31}$`, unique, stable (the hub names it in addresses); `name` and `description` as the manifest's; `icon` by the rules of the manifest's `icon`; `home`, its start path relative to the app's prefix by the rules of the manifest's `home`, e.g. `/mail`, required and unique; optional `search` as the manifest's, for this entry's hits ([§ 7.2](#72-search-across-apps)). Without `entries` the app is shown as one entry made of its `name`, `description`, `icon`, `home` and `search`. |
 
 Unknown fields are ignored; names starting with `x-` are reserved for
 experiments.
@@ -1265,10 +1270,10 @@ it stands beside `entries`; `entries` `invalid` when it is no list,
 when an entry is no object, `entries.<n>.id` `duplicate` and
 `entries.<n>.home` `duplicate` for an `id` or `home` twice, and per entry
 the codes of the fields above (`entries.<n>.name.de` `required`,
-`entries.<n>.icon` `not_square`, …). The hub stores the icons as it
-sanitized them. The body of `PUT /internal/v1/manifest` and
-`POST /internal/v1/pair` may be up to 1 MiB, enough for nine icons of
-64 KiB.
+`entries.<n>.home` `invalid` for `/mail/`, `entries.<n>.icon` `not_square`,
+…). The hub stores the icons as it sanitized them. The body of
+`PUT /internal/v1/manifest` and `POST /internal/v1/pair` may be up to 1 MiB,
+enough for nine icons of 64 KiB.
 
 **Changed roles:** when a manifest no longer contains a role, users who had it
 fall back to the default role (with an entry in the hub's audit log and a

@@ -550,7 +550,7 @@ async fn entries_are_listed_with_their_icons() {
             { "id": "notes", "name": "Notes", "description": "Notes of the example",
               "url": "/webmail/", "icon": icons[0], "search": true },
             { "id": "calendar", "name": "Calendar", "description": "Events of the example",
-              "url": "/webmail/echo/calendar/", "icon": icons[1], "search": true },
+              "url": "/webmail/echo/calendar", "icon": icons[1], "search": true },
         ])
     );
 
@@ -606,8 +606,8 @@ async fn entries_are_listed_with_their_icons() {
         app["entries"][1]["name"],
         json!({ "en": "Calendar", "de": "Kalender" })
     );
-    assert_eq!(app["entries"][1]["home"], "/echo/calendar/");
-    assert_eq!(app["entries"][1]["url"], "/webmail/echo/calendar/");
+    assert_eq!(app["entries"][1]["home"], "/echo/calendar");
+    assert_eq!(app["entries"][1]["url"], "/webmail/echo/calendar");
     assert_eq!(app["entries"][1]["icon"], icons[1].as_str());
     assert_eq!(app["entries"][1]["search"], json!(true));
     // The search: the entries' with them, otherwise the app's own.
