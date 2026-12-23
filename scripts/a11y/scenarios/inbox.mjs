@@ -54,7 +54,7 @@ export default ({ mock, SESSION }) => {
   const state = (id, more, prepare, extra = {}) => ({
     id: `inbox ${id}`,
     path: '/hub/notifications',
-    accent: 'apricot',
+    accent: 'honey',
     opts: mock({ signedIn: true, routes: more }),
     prepare,
     ...extra,
@@ -70,7 +70,7 @@ export default ({ mock, SESSION }) => {
   const dashboard = (id, prepare, extra = {}) => ({
     id: `hub ${id}`,
     path: '/hub/',
-    accent: 'apricot',
+    accent: 'honey',
     opts: mock({ signedIn: true, routes: routes() }),
     prepare: async (page) => {
       await tiles(page);

@@ -1,7 +1,7 @@
 <!--
   The apps menu, the same in every Roedy app (decided on 2026-12-09): on the
   desktop the popover under the header's button, on the phone the content of
-  a sheet (`isMobile`). "Apps" over the hub's entries – Hub (to the home page),
+  a sheet (`isMobile`). "Apps" over the hub's entries – Start (the home page),
   Account and, for administrators, Admin, each with its logo (`AppIcon`) and
   by its short name without "Roedy", the same in every language –, a line,
   then the apps the user can open – of an app with entries
@@ -33,9 +33,9 @@
   import { plainClick } from '../links.ts';
 
   const t = texts({
-    // The entries' names are names: Hub, Account and Admin in German too.
-    en: { title: 'Apps', offline: 'Offline', hub: 'Hub', account: 'Account', admin: 'Admin' },
-    de: { title: 'Apps', offline: 'Offline', hub: 'Hub', account: 'Account', admin: 'Admin' },
+    // The entries' names are names: Start, Account and Admin in German too.
+    en: { title: 'Apps', offline: 'Offline', start: 'Start', account: 'Account', admin: 'Admin' },
+    de: { title: 'Apps', offline: 'Offline', start: 'Start', account: 'Account', admin: 'Admin' },
   });
 
   interface Props {
@@ -70,7 +70,7 @@
   /** The hub's entries in their order, with where they lead and their navigation. */
   const hub = $derived(
     [
-      { key: 'home' as const, name: t.hub(), href: props.homeHref, open: props.goHome },
+      { key: 'home' as const, name: t.start(), href: props.homeHref, open: props.goHome },
       { key: 'account' as const, name: t.account(), href: props.accountHref, open: props.openAccount },
       ...(props.adminHref
         ? [{ key: 'admin' as const, name: t.admin(), href: props.adminHref, open: props.openAdmin }]
@@ -155,7 +155,7 @@
         onclick={entry.onclick}
       >
         <span class="tile" aria-hidden="true">
-          <AppIcon app={entry.key === 'home' ? 'hub' : entry.key} fill />
+          <AppIcon app={entry.key === 'home' ? 'start' : entry.key} fill />
         </span>
         <span class="name">{entry.name}</span>
       </a>

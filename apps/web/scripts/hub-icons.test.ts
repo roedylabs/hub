@@ -7,6 +7,7 @@ import {
   ICONS,
   MARK,
   SAFE_ZONE,
+  coverage,
   decodePng,
   draw,
   encodePng,
@@ -15,6 +16,7 @@ import {
   hubFiles,
   manifest,
   outlines,
+  stroke,
 } from './hub-icons.ts';
 
 const DIR = new URL('../static/_hub/', import.meta.url);
@@ -55,39 +57,61 @@ describe('static/_hub', () => {
 });
 
 describe('the icons', () => {
+  /** The middle of the four tiles and of the three points on the mark's 48 × 48 grid. */
+  const TILES = [
+    [10.9, 24.3],
+    [23.7, 24.3],
+    [10.9, 37.1],
+    [23.7, 37.1],
+  ] as const;
+  const POINTS = [
+    [17.3, 9.8],
+    [34.8, 13.2],
+    [38.2, 30.7],
+  ] as const;
+
   /** A point of the mark's 48 × 48 grid as the pixel it falls on. */
   const grid = (size: number, mark: number) => (unit: number) =>
     Math.floor((size * (1 - mark)) / 2 + (unit * size * mark) / 48);
 
-  it('draw the four tiles on 64 % of the plate: 16 wide at 6 and 26, corners 4.5, the first in full ink', () => {
+  it('draw the four tiles in full ink on 64 % of the plate, behind them three points, each with its line', () => {
     const { size, mark } = ICONS[1];
     expect(size).toBe(512);
     const rgba = draw(ICONS[1]);
     const at = grid(size, mark);
-    expect(pixel(rgba, size, at(14), at(14))).toEqual([...INK, 255]);
+    const shade = (x: number, y: number) => pixel(rgba, size, at(x), at(y));
+    for (const [x, y] of TILES) expect(shade(x, y)).toEqual([...INK, 255]);
     for (const [x, y] of [
-      [34, 14],
-      [14, 34],
-      [34, 34],
+      ...POINTS,
+      // Along the lines, and where they run into the points: no darker there.
+      [17.3, 15.5],
+      [17.3, 12.5],
+      [30.5, 17.5],
+      [32, 16],
+      [32, 30.7],
+      [35.5, 30.7],
     ] as const) {
-      expect(pixel(rgba, size, at(x), at(y))).toEqual([...BACK, 255]);
+      expect(shade(x, y)).toEqual([...BACK, 255]);
     }
-    // The plate between the tiles and around them.
+    // The plate between the tiles, between them and the lines, and around the mark.
     for (const [x, y] of [
-      [24, 14],
-      [14, 24],
-      [24, 24],
+      [17.3, 24.3],
+      [10.9, 30.7],
+      [17.3, 30.7],
+      [17.3, 18.6],
+      [29.4, 30.7],
       [3, 3],
       [45, 45],
     ] as const) {
-      expect(pixel(rgba, size, at(x), at(y))).toEqual([...PLATE, 255]);
+      expect(shade(x, y)).toEqual([...PLATE, 255]);
     }
-    // The tile's edges, a pixel inside and outside; its round corner leaves the plate.
-    expect(pixel(rgba, size, at(6) + 1, at(14))).toEqual([...INK, 255]);
-    expect(pixel(rgba, size, at(6) - 2, at(14))).toEqual([...PLATE, 255]);
-    expect(pixel(rgba, size, at(22) - 2, at(14))).toEqual([...INK, 255]);
-    expect(pixel(rgba, size, at(22) + 1, at(14))).toEqual([...PLATE, 255]);
-    expect(pixel(rgba, size, at(6) + 1, at(6) + 1)).toEqual([...PLATE, 255]);
+    // A tile's edges, a pixel inside and outside; its round corner leaves the plate.
+    const y = at(24.3);
+    expect(pixel(rgba, size, at(6) + 1, y)).toEqual([...INK, 255]);
+    expect(pixel(rgba, size, at(6) - 2, y)).toEqual([...PLATE, 255]);
+    expect(pixel(rgba, size, at(15.8) - 2, y)).toEqual([...INK, 255]);
+    expect(pixel(rgba, size, at(15.8) + 1, y)).toEqual([...PLATE, 255]);
+    expect(pixel(rgba, size, at(6) + 1, at(19.4) + 1)).toEqual([...PLATE, 255]);
   });
 
   it('round the plate by a third of its edge, transparent outside', () => {
@@ -137,8 +161,8 @@ describe('the icons', () => {
     }
     expect(farthest).toBeLessThan(size * 0.4);
     const at = grid(size, maskable.mark);
-    expect(pixel(rgba, size, at(14), at(14))).toEqual([...INK, 255]);
-    expect(pixel(rgba, size, at(34), at(34))).toEqual([...BACK, 255]);
+    for (const [x, y] of TILES) expect(pixel(rgba, size, at(x), at(y))).toEqual([...INK, 255]);
+    for (const [x, y] of POINTS) expect(pixel(rgba, size, at(x), at(y))).toEqual([...BACK, 255]);
   });
 
   it('come in the sizes the manifest, iOS and the mails ask for', () => {
@@ -157,8 +181,8 @@ describe('the icons', () => {
     expect(logo).not.toHaveProperty('purpose');
     const rgba = draw(logo);
     const at = grid(logo.size, logo.mark);
-    expect(pixel(rgba, logo.size, at(14), at(14))).toEqual([...INK, 255]);
-    expect(pixel(rgba, logo.size, at(34), at(34))).toEqual([...BACK, 255]);
+    for (const [x, y] of TILES) expect(pixel(rgba, logo.size, at(x), at(y))).toEqual([...INK, 255]);
+    for (const [x, y] of POINTS) expect(pixel(rgba, logo.size, at(x), at(y))).toEqual([...BACK, 255]);
     expect(pixel(rgba, logo.size, 0, 0)).toEqual([0, 0, 0, 0]);
   });
 });
@@ -169,9 +193,12 @@ describe('the favicon', () => {
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 48 48">/);
     expect(svg).toContain(`<rect width="48" height="48" rx="16" fill="${PALETTE.apricot[0]}"/>`);
     expect(svg).toContain(`<g fill="${PALETTE.apricot[1]}" transform="translate(8.64 8.64) scale(0.64)">`);
-    for (const shape of APP_ICONS.hub.mark) {
-      expect(svg).toContain(`<path d="${shape.d}"${shape.layer === 'back' ? ' opacity="0.55"' : ''}/>`);
-    }
+    // The front with its rim in the plate's colour, painted under its ink.
+    const [back, front] = APP_ICONS.hub.mark;
+    expect(svg).toContain(
+      `<path d="${back.d}" opacity="0.55"/>` +
+        `<path d="${front.d}" stroke="${PALETTE.apricot[0]}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></g>`,
+    );
   });
 });
 
@@ -236,6 +263,30 @@ describe('outlines', () => {
     expect(() => outlines('M0 0a1 1 0 2 1 1 1z')).toThrow(/flags/);
     expect(() => outlines('M0 0h')).toThrow(/number expected/);
     expect(() => outlines('M0 0#')).toThrow(/path/);
+  });
+});
+
+describe('stroke', () => {
+  const SIZE = 20;
+  const drawn = (d: string, width: number) => {
+    const cover = coverage(stroke(outlines(d), width), SIZE);
+    return { at: (x: number, y: number) => cover[y * SIZE + x], area: cover.reduce((sum, share) => sum + share, 0) };
+  };
+
+  it('covers half its width on either side of the outline, round at the corners, whichever way that runs', () => {
+    for (const square of ['M5 5H15V15H5z', 'M5 5V15H15V5z']) {
+      const { at, area } = drawn(square, 4);
+      expect([2, 3, 6, 7, 10].map((x) => at(x, 10))).toEqual([0, 1, 1, 0, 0]);
+      expect([12, 13, 16, 17].map((y) => at(10, y))).toEqual([0, 1, 1, 0]);
+      // 14 wide with corners of 2, without the 6 wide square inside.
+      expect(area).toBeCloseTo(14 ** 2 - (4 - Math.PI) * 2 ** 2 - 6 ** 2, 1);
+    }
+  });
+
+  it('follows arcs, also one that ends where its outline began', () => {
+    const { at, area } = drawn('M5 10a5 5 0 0 1 10 0a5 5 0 0 1-10 0z', 2);
+    expect([3, 4, 5, 6, 10].map((x) => at(x, 10)! > 0.9)).toEqual([false, true, true, false, false]);
+    expect(area).toBeCloseTo((6 ** 2 - 4 ** 2) * Math.PI, 1);
   });
 });
 

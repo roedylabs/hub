@@ -131,6 +131,7 @@ export const ACCENTS = {
   lavender: accent('lavender'),
   sky: accent('sky'),
   rose: accent('rose'),
+  honey: accent('honey'),
   teal: accent('teal'),
   orchid: accent('orchid'),
 } as const;
@@ -138,10 +139,12 @@ export type AccentName = keyof typeof ACCENTS;
 
 /**
  * The colour of each app, fixed and the same for everyone: its accent (`data-accent`) and the plate of its logo
- * (`APP_ICONS`). No colour is used twice.
+ * (`APP_ICONS`). No colour is used twice. `hub` is Roedy Hub itself, the product: the pages before the sign-in and
+ * the error pages; `start`, `account` and `admin` are its entries.
  */
 export const APP_COLORS = {
   hub: 'apricot',
+  start: 'honey',
   account: 'orchid',
   admin: 'lavender',
   mail: 'teal',
@@ -161,31 +164,44 @@ export interface AppIconShape {
   width?: number;
 }
 
+/** The three app tiles behind the marks of Start and Admin, at the top right. */
+const TILES_BEHIND = [
+  { layer: 'back', d: 'M23 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
+  { layer: 'back', d: 'M35 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
+  { layer: 'back', d: 'M35 18h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3z' },
+] as const satisfies readonly AppIconShape[];
+
 /**
- * The hub's own logos, those of Hub, Account and Admin: a plate in the entry's colour (`plate`, from `APP_COLORS`;
- * the ink on it for the mark) with a mark in two layers, drawn in the order given. `AppIcon` of `@roedy/ui` and the
- * hub's frame draw them. Every other app brings its logo in its manifest (`icon`, `entries[].icon`).
+ * The hub's own logos, those of Roedy Hub itself and of its entries Start, Account and Admin: a plate in their colour
+ * (`plate`, from `APP_COLORS`; the ink on it for the mark) with a mark in two layers, drawn in the order given.
+ * `AppIcon` of `@roedy/ui` and the hub's frame draw them. Every other app brings its logo in its manifest (`icon`,
+ * `entries[].icon`).
  */
 export const APP_ICONS = {
-  /** Roedy Hub, on apricot: four app tiles, the first in full ink. */
+  /** Roedy Hub, on apricot: four app tiles in front of their connections to three points. */
   hub: {
     plate: APP_COLORS.hub,
     mark: [
       {
-        layer: 'fill',
-        d: 'M10.5 6h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
+        // The three lines, each into its point: one path, so that where they meet they are no darker.
+        layer: 'back',
+        d: 'M15.8 10h3v6.4a1.5 1.5 0 0 1-3 0zM32.94 12.94l2.12 2.12-4.4 4.4a1.5 1.5 0 0 1-2.12-2.12zM38 29.2v3h-6.4a1.5 1.5 0 0 1 0-3zM17.3 5.6a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4zM34.8 8a5.2 5.2 0 1 1 0 10.4 5.2 5.2 0 0 1 0-10.4zM38.2 26.5a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4z',
       },
       {
-        layer: 'back',
-        d: 'M30.5 6h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
+        layer: 'front',
+        d: 'M9.5 19.4h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5zM22.3 19.4h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5zM9.5 32.2h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5zM22.3 32.2h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5z',
       },
+    ],
+  },
+  /** Roedy Start, on honey: a dashboard in front of the apps' tiles. */
+  start: {
+    plate: APP_COLORS.start,
+    mark: [
+      ...TILES_BEHIND,
       {
-        layer: 'back',
-        d: 'M10.5 26h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
-      },
-      {
-        layer: 'back',
-        d: 'M30.5 26h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7a4.5 4.5 0 0 1-4.5-4.5v-7a4.5 4.5 0 0 1 4.5-4.5z',
+        // The card, and its three panels drawn the other way round: they are cut out of it and show the plate.
+        layer: 'front',
+        d: 'M11.4 17h15.2a5.4 5.4 0 0 1 5.4 5.4v14.2a5.4 5.4 0 0 1-5.4 5.4h-15.2a5.4 5.4 0 0 1-5.4-5.4v-14.2a5.4 5.4 0 0 1 5.4-5.4zM12.3 21.2a2.1 2.1 0 0 0-2.1 2.1v12.4a2.1 2.1 0 0 0 2.1 2.1h3.25a2.1 2.1 0 0 0 2.1-2.1v-12.4a2.1 2.1 0 0 0-2.1-2.1zM22.45 21.2a2.1 2.1 0 0 0-2.1 2.1v2.75a2.1 2.1 0 0 0 2.1 2.1h3.25a2.1 2.1 0 0 0 2.1-2.1v-2.75a2.1 2.1 0 0 0-2.1-2.1zM22.45 30.85a2.1 2.1 0 0 0-2.1 2.1v2.75a2.1 2.1 0 0 0 2.1 2.1h3.25a2.1 2.1 0 0 0 2.1-2.1v-2.75a2.1 2.1 0 0 0-2.1-2.1z',
       },
     ],
   },
@@ -207,9 +223,7 @@ export const APP_ICONS = {
   admin: {
     plate: APP_COLORS.admin,
     mark: [
-      { layer: 'back', d: 'M23 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
-      { layer: 'back', d: 'M35 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
-      { layer: 'back', d: 'M35 18h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3z' },
+      ...TILES_BEHIND,
       {
         layer: 'front',
         d: 'M19 14.5l10.2 3.6a2.6 2.6 0 0 1 1.8 2.5v6.6c0 6.6-4.6 11.2-12 13.8-7.4-2.6-12-7.2-12-13.8v-6.6a2.6 2.6 0 0 1 1.8-2.5z',
@@ -376,6 +390,27 @@ export const ACCENT_TEXT = {
 } as const satisfies Record<ModeName, Record<'--deep' | '--toastacc', AccentMix>>;
 
 /**
+ * The shares in percent of an accent that takes others than `ACCENT_TEXT` says. Honey is the lightest of them: with
+ * those its light `--deep` would have 4.36:1 on the canvas (`--cnv`) and its dark `--toastacc` 4.44:1 under the
+ * pointer, with these they have 4.84:1 and 4.68:1.
+ */
+export const ACCENT_SHARES: Readonly<
+  Partial<Record<AccentName, Record<ModeName, Partial<Record<'--deep' | '--toastacc', number>>>>>
+> = {
+  honey: { dark: { '--toastacc': 43 }, light: { '--deep': 48 } },
+};
+
+/** The text colours of an accent in a mode: `ACCENT_TEXT`, with the accent's own shares where it has some. */
+export function accentText(accent: AccentName, mode: ModeName): Record<'--deep' | '--toastacc', AccentMix> {
+  const own = ACCENT_SHARES[accent]?.[mode];
+  const mix = (name: '--deep' | '--toastacc'): AccentMix => {
+    const text: AccentMix = ACCENT_TEXT[mode][name];
+    return text && { ...text, share: own?.[name] ?? text.share };
+  };
+  return { '--deep': mix('--deep'), '--toastacc': mix('--toastacc') };
+}
+
+/**
  * Share of the accent in percent in `--accsoft` (the accent-tinted surface,
  * mixed in oklab with `--surface`).
  */
@@ -387,10 +422,11 @@ const mixCss = (mix: AccentMix) =>
 /**
  * Colours derived from accent and mode. They refer to
  * `var(--acc)` so that in CSS they follow the active accent: `--accsoft` mixes
- * with `--surface`, `--deep` and `--toastacc` follow `ACCENT_TEXT`.
+ * with `--surface`, `--deep` and `--toastacc` follow `ACCENT_TEXT` – with
+ * `accent` those of an accent that has shares of its own (`accentText()`).
  */
-export function derivedAccentVars(mode: ModeName): CssVars {
-  const text = ACCENT_TEXT[mode];
+export function derivedAccentVars(mode: ModeName, accent: AccentName = DEFAULT_ACCENT): CssVars {
+  const text = accentText(accent, mode);
   return {
     '--accsoft': `color-mix(in oklab, var(--acc) ${ACCSOFT_SHARE[mode]}%, var(--surface))`,
     '--deep': mixCss(text['--deep']),

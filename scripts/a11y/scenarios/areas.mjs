@@ -1,6 +1,6 @@
-// The fixed colour of each area, the same for everyone: the hub's home, the guest pages and the error pages in
-// apricot, Account in orchid, Administration in lavender – also where the account stored an accent earlier. Every
-// state runs in the light and the dark theme; `accent` is what `<html>` must carry.
+// The fixed colour of each area, the same for everyone: Start in honey, Account in orchid, Administration in
+// lavender, the guest pages and the error pages in the hub's apricot – also where the account stored an accent
+// earlier. Every state runs in the light and the dark theme; `accent` is what `<html>` must carry.
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 export default ({ mock, SESSION }) => {
@@ -14,9 +14,9 @@ export default ({ mock, SESSION }) => {
   const signedIn = (routes = {}) => mock({ signedIn: true, routes: { ...stored, ...routes } });
   return [
     {
-      id: 'area hub',
+      id: 'area start',
       path: '/hub/',
-      accent: 'apricot',
+      accent: 'honey',
       opts: signedIn(home),
       prepare: (page) => page.getByRole('link', { name: 'Mail' }).first().waitFor(),
     },

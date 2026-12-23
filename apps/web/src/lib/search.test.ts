@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import de from '../../messages/de.json';
 import { slugError } from '#lib/admin-apps.svelte.ts';
 import type { HomeApp } from '#lib/apps.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import {
   DEBOUNCE_MS,
@@ -185,18 +186,21 @@ describe('search across apps', () => {
     const apps = (hub: HubLinks) => values(s, hub).groups.find((g) => g.key === 'apps')!;
     expect(apps(USER).title).toBe('Apps');
     expect(apps(USER).rows.map((r) => [r.kind, r.pre + r.hit + r.post, r.meta, r.href, r.logo])).toEqual([
+      ['entry', 'Start', 'Start page with the apps', '/hub/', 'start'],
       ['entry', 'Account', 'Profile, security, and settings', '/hub/account/profile', 'account'],
       ['app', 'Mail', 'Mail for the team', '/mail/', null],
-      ['app', 'Calendar', 'Calendar for the team', '/cal/', null],
     ]);
-    expect(apps(USER).more).toBeNull();
     // Three hits and "n more", not "in the app".
+    expect(apps(USER).more).toBe('1 more');
     expect(apps(ADMIN).rows.map((r) => [r.pre + r.hit + r.post, r.meta, r.href, r.logo])).toEqual([
+      ['Start', 'Start page with the apps', '/hub/', 'start'],
       ['Account', 'Profile, security, and settings', '/hub/account/profile', 'account'],
       ['Admin', 'Users, apps, and system', '/hub/admin/users', 'admin'],
-      ['Mail', 'Mail for the team', '/mail/', null],
     ]);
-    expect(apps(ADMIN).more).toBe('1 more');
+    expect(apps(ADMIN).more).toBe('2 more');
+    s.setQuery('n');
+    expect(apps(ADMIN).rows.map((r) => r.pre + r.hit + r.post)).toEqual(['Account', 'Admin', 'Calendar']);
+    expect(apps(ADMIN).more).toBeNull();
     // Not by what they are: "system" stands under Admin.
     s.setQuery('system');
     expect(values(s, ADMIN).groups.map((g) => g.key)).not.toContain('apps');
@@ -204,7 +208,7 @@ describe('search across apps', () => {
 
   it('knows the entry that is open', () => {
     const s = make();
-    s.setQuery('hub');
+    s.setQuery('start');
     const entries = (hub: HubLinks) => values(s, hub).rows.filter((r) => r.kind === 'entry');
     expect(entries(USER).map((r) => [r.meta, r.href, r.here])).toEqual([['Start page with the apps', '/hub/', true]]);
     // On an account page, and where none of the entries is open.
@@ -244,10 +248,10 @@ describe('search across apps', () => {
       s.setQuery(q);
       return values(s, hub).groups.map((g) => [g.key, g.title, ...g.rows.map((r) => r.href)]);
     };
-    const hub = ['hub', 'Hub', '/hub/notifications'];
+    const start = ['hub', 'Start', '/hub/notifications'];
     const settings = ['account', 'Account', '/hub/account/notifications'];
-    expect(groups('notif')).toEqual([hub, settings]);
-    expect(groups('notif', USER)).toEqual([hub, settings]);
+    expect(groups('notif')).toEqual([start, settings]);
+    expect(groups('notif', USER)).toEqual([start, settings]);
     expect(values(s).rows[0]).toMatchObject({
       kind: 'page',
       pre: '',
@@ -259,19 +263,19 @@ describe('search across apps', () => {
       here: false,
     });
     // By its own words, and by those of its settings, which its row does not show.
-    expect(groups('told you')).toEqual([hub]);
-    expect(groups('channels')).toEqual([hub, settings]);
-    // Between the entries and Account's pages; in the scope Hub without those.
+    expect(groups('told you')).toEqual([start]);
+    expect(groups('channels')).toEqual([start, settings]);
+    // Between the entries and Account's pages; in the scope Start without those.
     expect(groups('a').map(([key]) => key)).toEqual(['apps', 'hub', 'account', 'admin']);
     s.setScope('hub');
-    expect(groups('notif')).toEqual([hub]);
+    expect(groups('notif')).toEqual([start]);
     s.setScope('account');
     expect(groups('notif')).toEqual([settings]);
     const locale = getLocale;
     overwriteGetLocale(() => 'de');
     s.setScope(EVERYWHERE);
-    expect(groups(de.nav_notifications.slice(0, 6).toLowerCase())).toEqual([hub, settings]);
-    expect(groups(de.search_page_notifications.split(' ')[0]!.toLowerCase())).toEqual([hub, settings]);
+    expect(groups(de.nav_notifications.slice(0, 6).toLowerCase())).toEqual([start, settings]);
+    expect(groups(de.search_page_notifications.split(' ')[0]!.toLowerCase())).toEqual([start, settings]);
     expect(values(s).rows[0]!.meta).toBe(de.inbox_lead);
     overwriteGetLocale(locale);
   });
@@ -319,11 +323,11 @@ describe('search across apps', () => {
     expect(v).toMatchObject({ scoped: true, scopeLabel: 'Search in: Admin', none: false });
     s.setScope('account');
     expect(values(s, ADMIN).groups.map((g) => g.key)).toEqual(['account']);
-    // Hub: its entries and the apps, by name, and its page.
+    // Start: the entries and the apps, by name, and its page.
     s.setScope('hub');
     s.setQuery('a');
     expect(values(s, ADMIN).groups.map((g) => [g.key, g.rows.length, g.more])).toEqual([
-      ['apps', 4, null],
+      ['apps', 5, null],
       ['hub', 1, null],
     ]);
     // Nothing found: at once, without waiting for an app.
@@ -338,13 +342,45 @@ describe('search across apps', () => {
     const scopes = (hub: HubLinks) => values(s, hub).scopes.map((x) => [x.label, x.logo, x.icon]);
     expect(scopes(ADMIN)).toEqual([
       ['Everywhere', null, null],
-      ['Hub', 'hub', null],
+      ['Start', 'start', null],
       ['Account', 'account', null],
       ['Admin', 'admin', null],
       ['Mail', null, '/api/v1/apps/mail/icon.svg'],
       ['Calendar', null, '/api/v1/apps/cal/icon.svg'],
     ]);
-    expect(scopes(USER).map(([label]) => label)).toEqual(['Everywhere', 'Hub', 'Account', 'Mail', 'Calendar']);
+    expect(scopes(USER).map(([label]) => label)).toEqual(['Everywhere', 'Start', 'Account', 'Mail', 'Calendar']);
+  });
+
+  it('says in the empty field where it looks: everywhere, in an entry of the hub or in an app', () => {
+    const s = make();
+    const placeholders = () =>
+      values(s, ADMIN).scopes.map(({ key }) => {
+        s.setScope(key);
+        return values(s, ADMIN).placeholder;
+      });
+    expect(placeholders()).toEqual([
+      'Search everywhere …',
+      'Search Start …',
+      'Search Account …',
+      'Search Admin …',
+      'Search Mail …',
+      'Search Calendar …',
+    ]);
+    const german = { locale: 'de' } as const;
+    const locale = getLocale;
+    overwriteGetLocale(() => 'de');
+    try {
+      expect(placeholders()).toEqual([
+        m.search_placeholder({}, german),
+        m.search_placeholder_in({ scope: 'Start' }, german),
+        m.search_placeholder_in({ scope: 'Account' }, german),
+        m.search_placeholder_in({ scope: 'Admin' }, german),
+        m.search_placeholder_in({ scope: 'Mail' }, german),
+        m.search_placeholder_in({ scope: 'Calendar' }, german),
+      ]);
+    } finally {
+      overwriteGetLocale(locale);
+    }
   });
 
   it('keeps its own scopes and groups apart from the apps: no app can have one of these names', () => {
@@ -509,7 +545,7 @@ describe('search across apps', () => {
     expect(Object.keys(s.results)).toEqual(['mail']);
   });
 
-  it('leaves the scope Admin with the administrator role, not Hub and Account', async () => {
+  it('leaves the scope Admin with the administrator role, not Start and Account', async () => {
     const { calls } = mockApi({
       'GET search/mail?q=inv': [{ body: { results: [hit('Invoice')], total: 1 } }],
       'GET search/cal?q=inv': [{ body: { results: [], total: 0 } }],
@@ -569,15 +605,15 @@ describe('search across apps', () => {
     expect(on.go).toHaveBeenCalledTimes(2);
     expect(on.close).not.toHaveBeenCalled();
     // The open entry only closes the search.
-    expect(click('hub', USER)).toBe(true);
+    expect(click('start', USER)).toBe(true);
     expect(on.close).toHaveBeenCalledOnce();
     expect(on.go).toHaveBeenCalledTimes(2);
-    expect(s.q).toBe('hub');
+    expect(s.q).toBe('start');
     // Every one of them is a recent search now; one of those goes into the field.
-    expect(s.recent).toEqual(['hub', 'wiki', 'password', 'account']);
+    expect(s.recent).toEqual(['start', 'wiki', 'password', 'account']);
     s.clear();
     expect(click('', USER)).toBe(true);
-    expect(s.q).toBe('hub');
+    expect(s.q).toBe('start');
     expect(on.focus).toHaveBeenCalledOnce();
   });
 

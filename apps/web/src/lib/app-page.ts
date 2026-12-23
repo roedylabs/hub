@@ -358,9 +358,9 @@ export function appValues(p: AppPage, now: number): AppValues | null {
 export function hubEntries(): HubValues['entries'] {
   return [
     {
-      app: 'hub',
+      app: 'start',
       name: m.switcher_hub(),
-      desc: `${session.appName} · ${m.search_hub_desc()}`,
+      desc: `${m.apps_hub_start_name()} · ${m.search_hub_desc()}`,
       path: '/hub/',
       chips: [],
     },

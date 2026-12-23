@@ -218,11 +218,11 @@ describe('Administration › Users › a person', () => {
     expect(
       within(access).getByText(
         'Which apps this person can open, and with which role. Every change applies at once. ' +
-          'Everyone has Hub and Account; administrators also have Admin.',
+          'Everyone has Start and Account; administrators also have Admin.',
       ),
     ).toBeInTheDocument();
     expect(accessRows(view)).toEqual([
-      ['Hub', 'Always', false],
+      ['Start', 'Always', false],
       ['Account', 'Always', false],
       ['Admin', 'Administrator', false],
       ['Mail', 'Administrator', false],
@@ -239,7 +239,7 @@ describe('Administration › Users › a person', () => {
     const view = open('u3', { 'GET users/u3': [details(SOPHIE)] });
     await view.findByRole('region', { name: 'App access' });
     expect(accessRows(view)).toEqual([
-      ['Hub', 'Always', false],
+      ['Start', 'Always', false],
       ['Account', 'Always', false],
       ['Admin', 'No access', true],
       ['Mail', 'User (default)', false],
@@ -270,7 +270,7 @@ describe('Administration › Users › a person', () => {
     const view = open('u1', { 'GET users/u1': [details(ALICE)], 'GET admin/apps': [{ body: { apps: [] } }] });
     await view.findByRole('heading', { level: 1, name: 'Alice Brown' });
     expect(accessRows(view)).toEqual([
-      ['Hub', 'Always', false],
+      ['Start', 'Always', false],
       ['Account', 'Always', false],
       ['Admin', 'Administrator', false],
     ]);

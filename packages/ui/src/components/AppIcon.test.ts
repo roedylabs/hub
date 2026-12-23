@@ -9,11 +9,12 @@ const icon = (container: HTMLElement) => container.querySelector<HTMLElement>('.
 
 describe('AppIcon', () => {
   it('knows the hub\u2019s own logos and no others', () => {
-    expect(Object.keys(APP_ICONS)).toEqual(['hub', 'account', 'admin']);
+    expect(Object.keys(APP_ICONS)).toEqual(['hub', 'start', 'account', 'admin']);
   });
 
   it.each([
     ['hub', 'apricot'],
+    ['start', 'honey'],
     ['account', 'orchid'],
     ['admin', 'lavender'],
   ] as const)('draws the logo of %s on %s: the mark’s shapes, each on its layer', (app, plate) => {
@@ -77,6 +78,21 @@ describe('AppIcon', () => {
     // Without a size: 44 px from the styles.
     await view.rerender({ app: 'admin', size: undefined, fill: false });
     expect(icon(view.container).style.getPropertyValue('--size')).toBe('');
+  });
+
+  it.each(['hub', 'start'] as const)('draws the mark of %s alone, in the colour of its text (`bare`)', (app) => {
+    const { container } = render(AppIcon, { app, size: 16, bare: true });
+    const mark = icon(container);
+    expect(mark).toHaveClass('bare');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    // No plate and no ink of its own: `currentColor` is the text's.
+    expect(mark.style.getPropertyValue('--plate')).toBe('');
+    expect(mark.style.color).toBe('');
+    expect(mark.style.getPropertyValue('--size')).toBe('16px');
+    const paths = [...mark.querySelectorAll('path')];
+    expect(paths.map((path) => path.getAttribute('d'))).toEqual(APP_ICONS[app].mark.map((shape) => shape.d));
+    // Nothing in it needs the plate's colour, which it does not have.
+    for (const { layer } of APP_ICONS[app].mark) expect(['back', 'fill', 'front']).toContain(layer);
   });
 
   it('shows a paired app\u2019s icon as an image, without plate or mark', () => {

@@ -785,13 +785,16 @@ const SHELL: Case[] = [
     () => shell('/hub/account/profile', { role: 'user', then: appsMenu, sees: '[role="menu"] .sep' }),
   ],
   [
-    'shell: home page with "Roedy Hub" and the apps menu, Hub tilted (desktop)',
-    () => shell('/hub/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="hub"]' }),
+    'shell: home page with "Roedy Start" and the apps menu, Start tilted (desktop)',
+    () => shell('/hub/', { then: appsMenu, sees: '[role="menu"] [aria-current="page"] [data-app="start"]' }),
   ],
-  ['shell: home page with "Roedy Hub" (mobile)', () => shell('/hub/', { phone: true, sees: 'header.mobile .brand' })],
   [
-    'shell: home page with "Roedy Hub" (mobile, German)',
-    () => shell('/hub/', { phone: true, german: true, sees: 'header.mobile .brand' }),
+    'shell: home page with "Roedy Start" (mobile)',
+    () => shell('/hub/', { phone: true, sees: 'header.mobile .brand [data-app="start"]' }),
+  ],
+  [
+    'shell: home page with "Roedy Start" (mobile, German)',
+    () => shell('/hub/', { phone: true, german: true, sees: 'header.mobile .brand [data-app="start"]' }),
   ],
   ['shell: confirmation (desktop)', () => shell('/hub/admin/users', { then: askRemove, sees: '[role="alertdialog"]' })],
   ['shell: access denied (desktop)', () => shell('/hub/admin/users', { role: 'user', sees: 'main .error' })],

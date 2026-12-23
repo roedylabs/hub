@@ -89,7 +89,7 @@
         aria-expanded="true"
         aria-activedescendant={v.active >= 0 ? `${idBase}-${v.active}` : undefined}
         aria-label={m.search_label()}
-        placeholder={m.search_placeholder_mobile()}
+        placeholder={v.placeholder}
         enterkeyhint="search"
         class:has-q={!!s.q}
         value={s.q}
@@ -192,6 +192,11 @@
   input::placeholder {
     color: var(--mfg);
     opacity: 1;
+  }
+
+  /* The placeholder with the name of an app, which can be long: cut with an ellipsis */
+  input:placeholder-shown {
+    text-overflow: ellipsis;
   }
 
   input::-webkit-search-cancel-button {

@@ -7,14 +7,14 @@ const rows = (admin: boolean) => hubAccess(admin).map((e) => [e.app, e.name, e.o
 afterEach(() => prefs.reset());
 
 describe('the hub’s entries a person opens', () => {
-  it('gives everyone Hub and Account, and Admin with the role Administrator', () => {
+  it('gives everyone Start and Account, and Admin with the role Administrator', () => {
     expect(rows(true)).toEqual([
-      ['hub', 'Hub', true, 'Always'],
+      ['start', 'Start', true, 'Always'],
       ['account', 'Account', true, 'Always'],
       ['admin', 'Admin', true, 'Administrator'],
     ]);
     expect(rows(false)).toEqual([
-      ['hub', 'Hub', true, 'Always'],
+      ['start', 'Start', true, 'Always'],
       ['account', 'Account', true, 'Always'],
       ['admin', 'Admin', false, 'No access'],
     ]);

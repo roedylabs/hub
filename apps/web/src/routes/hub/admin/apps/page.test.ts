@@ -208,12 +208,12 @@ describe('Administration › Apps', () => {
     const hub = rowOf(view, 'Roedy Hub');
     expect(within(hub).queryByRole('switch')).toBeNull();
     expect(within(hub).queryByRole('button')).toBeNull();
-    expect([...hub.querySelectorAll('.ent')].map((e) => e.textContent)).toEqual(['Hub', 'Account', 'Admin']);
+    expect([...hub.querySelectorAll('.ent')].map((e) => e.textContent)).toEqual(['Start', 'Account', 'Admin']);
     expect(await within(hub).findByText('Update 0.2.0')).toBeInTheDocument();
     // The whole row leads to its page, as the apps' rows do to theirs.
     const link = within(hub).getByRole('link');
     expect(link).toHaveAccessibleName(
-      'Roedy Hub, /hub/ · 4 users, Entries: Hub, Account, Admin, Built in, Update to 0.2.0 available',
+      'Roedy Hub, /hub/ · 4 users, Entries: Start, Account, Admin, Built in, Update to 0.2.0 available',
     );
     expect(link).toHaveAttribute('href', '/hub/admin/apps/hub');
     expect(hub.querySelector('.chev')).not.toBeNull();

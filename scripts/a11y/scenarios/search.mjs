@@ -4,9 +4,10 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 // The header's search in each of its states, in English and in German: the popover under the field on the desktop and
 // the narrow desktop, the search screen on the phone. Without text the recent searches, one of them marked, or the
-// hint; with text the hits everywhere (an app that does not answer), all hits of Hub (its entries, the apps and its
-// page Notifications), Account and Admin and those of an app, each chosen as the scope, no hits everywhere and in a
-// scope, and the search of a user, who has no Admin. Then the keyboard among the scopes, and the search in Account and
+// hint, also with an app chosen as the scope; with text the hits everywhere (an app that does not answer), all hits of
+// Start (the hub's entries, the apps and its page Notifications), Account and Admin and those of an app, each chosen
+// as the scope, no hits everywhere and in a scope, and the search of a user, who has no Admin. The field says where it
+// searches: everywhere, or in the scope. Then the keyboard among the scopes, and the search in Account and
 // Administration with the open entry marked – on the phone these two have none.
 export default ({ mock, SESSION }) => {
   const hit = (title, detail, path, icon, initials) => ({ title, detail, url: path, icon, initials: initials ?? null });
@@ -47,6 +48,9 @@ export default ({ mock, SESSION }) => {
     const admin = await scopes.getByRole('radio', { name: 'Admin', exact: true }).count();
     if (admin !== (state.user ? 0 : 1)) throw new Error(`search.mjs: ${admin} scopes "Admin"`);
     if (state.scope) await scopes.getByRole('radio', { name: state.scope, exact: true }).click();
+    const wanted = state.scope ? fit(m.search_placeholder_in, { scope: state.scope }) : m.search_placeholder;
+    const placeholder = await field.getAttribute('placeholder');
+    if (placeholder !== wanted) throw new Error(`search.mjs: the placeholder is "${placeholder}", not "${wanted}"`);
     if (state.text) await field.fill(state.text);
     for (const text of state.shows?.(m) ?? []) await page.getByText(text, { exact: true }).first().waitFor();
     if (state.hits !== undefined) {
@@ -61,6 +65,7 @@ export default ({ mock, SESSION }) => {
     recent: { recent, shows: (m) => [m.search_recent, 'Invoice'] },
     'recent marked': { recent, shows: () => ['Invoice'], keys: ['ArrowDown', 'ArrowDown'] },
     hint: { shows: (m) => [m.search_idle] },
+    'hint in an app': { scope: 'Mail', shows: (m) => [m.search_idle] },
     results: {
       text: 'sam',
       mail: true,
@@ -72,8 +77,8 @@ export default ({ mock, SESSION }) => {
     // "n more".
     'results of the hub': { text: 'a', shows: (m) => [m.search_admin_desc, m.inbox_lead, m.search_page_users] },
     none: { text: 'xyzzy', shows: (m) => [fit(m.search_none_title, { q: 'xyzzy' }), m.search_none_text_all] },
-    'in Hub': {
-      scope: 'Hub',
+    'in Start': {
+      scope: 'Start',
       text: 'a',
       shows: (m) => [m.search_account_desc, m.search_admin_desc, m.inbox_lead],
     },
@@ -103,7 +108,7 @@ export default ({ mock, SESSION }) => {
     opts: mock({ signedIn: true, routes: answers('en', {}) }),
     // From the field on to the scopes (on the desktop past the button "Search in"), then to the next one.
     prepare: (page) => show(page, en, { keys: [...(phone(page) ? [] : ['Tab']), 'Tab', 'ArrowRight'] }),
-    focus: 'Hub',
+    focus: 'Start',
   };
 
   const areas = [

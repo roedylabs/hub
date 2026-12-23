@@ -40,10 +40,10 @@ export function isHome(path: string): boolean {
   return path === HOME_PATH || `${path}/` === HOME_PATH;
 }
 
-/** A page of the hub itself, beside Account and the administration: its dashboard (the home page) or Notifications. */
+/** A page of Start, beside Account and the administration: the dashboard (the home page) or Notifications. */
 export type HubPage = 'dashboard' | 'notifications';
 
-/** The hub's own page at `path`, also with a slash at its end; `null` on every other one. */
+/** The page of Start at `path`, also with a slash at its end; `null` on every other one. */
 export function hubPageOf(path: string): HubPage | null {
   if (isHome(path)) return 'dashboard';
   return path === NOTIFICATIONS_PATH || path === `${NOTIFICATIONS_PATH}/` ? 'notifications' : null;
@@ -95,7 +95,7 @@ const SEP = ' – ';
 
 /**
  * Document title: the guest page's own (`auth`, set by its shell on `/setup`, `/login…` and `/invite/…`), on the
- * hub's own pages "‹Page› · ‹Hub name›", in the settings and the administration "‹Page› · ‹Area› · ‹Hub name›"
+ * hub's own pages "‹Page› · Start · ‹Hub name›", in the settings and the administration "‹Page› · ‹Area› · ‹Hub name›"
  * (their start: "‹Area› · ‹Hub name›"), otherwise "‹Page› – ‹Hub name›" (the error page's title instead of the page:
  * "Access denied – Roedy Hub") or only the hub's name.
  */

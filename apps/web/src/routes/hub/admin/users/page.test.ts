@@ -532,7 +532,7 @@ describe('Administration › Users › app access', () => {
     // The hub's entries have no menu here: the sentence says who has them.
     expect(
       within(access).getByText(
-        'Preset from each app’s default for new users. Everyone has Hub and Account; administrators also have Admin.',
+        'Preset from each app’s default for new users. Everyone has Start and Account; administrators also have Admin.',
       ),
     ).toBeInTheDocument();
     // The pending app offers no access.
@@ -565,7 +565,7 @@ describe('Administration › Users › app access', () => {
     // The hub's entries have no menu here: the sentence says who has them.
     expect(box).toHaveAccessibleDescription(
       'Choose what the selected people get in each app. Apps left unchanged stay as they are. ' +
-        'Everyone has Hub and Account; administrators also have Admin.',
+        'Everyone has Start and Account; administrators also have Admin.',
     );
     const menu = within(box).getByRole('button', { name: 'Mail Unchanged' });
     expect(menu).toHaveClass('muted');

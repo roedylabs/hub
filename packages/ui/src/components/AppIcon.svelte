@@ -1,17 +1,18 @@
 <!--
   The one place the hub's own logos come from, and the icon of a paired app.
 
-  With `app` a logo of `APP_ICONS` (`@roedy/tokens`): a plate in the entry's
-  colour with a mark in two layers – Roedy Hub's four tiles on apricot,
-  Account on orchid, Admin on lavender. With `src` instead the icon a paired
-  app brought in its manifest, as an image on a neutral tile (the hub never
-  draws an app's icon itself); `null` while the app waits for pairing and has
-  none yet: a plug.
+  With `app` a logo of `APP_ICONS` (`@roedy/tokens`): a plate in its colour
+  with a mark in two layers – Roedy Hub itself on apricot, its entries Start
+  on honey, Account on orchid and Admin on lavender. With `src` instead the
+  icon a paired app brought in its manifest, as an image on a neutral tile
+  (the hub never draws an app's icon itself); `null` while the app waits for
+  pairing and has none yet: a plug.
 
   44 px with the plate's corners, edge and shadow, or another `size` – the
   corners follow it. With `fill` it fills the frame around it, which then
-  gives size, corners and shadow (the header's plate). Decoration unless it
-  has a `label`: what it stands beside names it.
+  gives size, corners and shadow (the header's plate). With `bare` the mark
+  alone, in the colour of the text it stands in (a page's eyebrow).
+  Decoration unless it has a `label`: what it stands beside names it.
 -->
 <script lang="ts">
   import { APP_ICONS, type AppIconName } from '@roedy/tokens';
@@ -32,27 +33,38 @@
           /** One of the hub's own logos. */
           app: AppIconName;
           src?: undefined;
+          bare?: false | undefined;
+        }
+      | {
+          /** The mark alone, without plate: one that draws nothing in the plate's colour (Account and Admin do). */
+          app: Extract<AppIconName, 'hub' | 'start'>;
+          src?: undefined;
+          bare: true;
         }
       | {
           app?: undefined;
           /** The address of a paired app's icon; `null` while it has none. */
           src: string | null;
+          bare?: undefined;
         }
     );
 
-  let { app, src, size, fill = false, label }: Props = $props();
+  let { app, src, size, fill = false, bare = false, label }: Props = $props();
 
   const logo = $derived(app ? APP_ICONS[app] : undefined);
+  /** The plate's colour; none without a plate: the mark then takes the text's. */
+  const plate = $derived(logo && !bare ? logo.plate : undefined);
   const edge = $derived(fill ? undefined : typeof size === 'number' ? `${size}px` : size);
 </script>
 
 <span
   class="app-icon"
   class:framed={fill}
+  class:bare
   class:image={!logo}
   class:pending={!logo && !src}
-  style:--plate={logo ? `var(--${logo.plate})` : undefined}
-  style:color={logo ? `var(--${logo.plate}-ink)` : undefined}
+  style:--plate={plate ? `var(--${plate})` : undefined}
+  style:color={plate ? `var(--${plate}-ink)` : undefined}
   style:--size={edge}
   data-app={app}
   role={label ? 'img' : undefined}
@@ -131,6 +143,23 @@
     stroke: var(--plate);
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+
+  /* The mark alone: as large as the icon, in the text's colour, nothing to set its front off from */
+  .bare {
+    overflow: visible;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .bare svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .bare .front {
+    stroke: none;
   }
 
   /* A paired app's icon: the image on a neutral tile, about two thirds of it */

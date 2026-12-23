@@ -91,9 +91,9 @@ describe('routes', () => {
   });
 
   it('titles the pages', () => {
-    // The hub's own pages belong neither to Account nor to Administration: only the page and the hub's name.
-    expect(pageTitle({ path: '/hub/', appName: 'Roedy Hub' })).toBe('Dashboard · Roedy Hub');
-    expect(pageTitle({ path: '/hub/notifications', appName: 'Roedy Hub' })).toBe('Notifications · Roedy Hub');
+    // The hub's own pages belong to Start, as others to Account and Administration.
+    expect(pageTitle({ path: '/hub/', appName: 'Roedy Hub' })).toBe('Dashboard · Start · Roedy Hub');
+    expect(pageTitle({ path: '/hub/notifications', appName: 'Roedy Hub' })).toBe('Notifications · Start · Roedy Hub');
     expect(pageTitle({ path: '/login', appName: 'Roedy Hub', auth: 'Sign in · Roedy Hub' })).toBe(
       'Sign in · Roedy Hub',
     );

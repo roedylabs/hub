@@ -11,7 +11,7 @@
   label starts at the top; a `tight` first label (the administration's
   "Directory") sits closer under the top and is left out in the rail, so that
   its tiles start at the top there too. It holds the area's pages alone: the
-  way home is Hub in the apps menu, on the phone the arrow over the area's
+  way home is Start in the apps menu, on the phone the arrow over the area's
   list. Its sizes are those of Roedy Mail's settings navigation: rows of
   44 px with 3 px between them (a row with a hint grows), tiles of 32 px, the
   group labels 14 px in from the edge.

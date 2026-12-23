@@ -93,7 +93,9 @@ describe('Banner page', () => {
     expect(shown('act')).toBeUndefined();
     expect(preview().querySelector('.close')).not.toBeNull();
     // In the hub's frame: its name, the own initials.
-    expect(preview().querySelector('.name')).toHaveTextContent('Roedy Hub');
+    // Over a sketch of Start's header.
+    expect(preview().querySelector('.logo .app-icon')).toHaveAttribute('data-app', 'start');
+    expect(preview().querySelector('.name')).toHaveTextContent('Roedy Start');
 
     // German: an empty text shows the English one; a link brings the button, unnamed "Learn more" in German.
     await fireEvent.click(view.getByRole('radio', { name: 'German' }));

@@ -32,7 +32,7 @@ export interface AvatarValues {
 }
 
 /**
- * The avatar's colour until one is picked: the hub's, in every app and area alike, so that a person looks the same
+ * The avatar's colour until one is picked: Roedy Hub's, in every app and area alike, so that a person looks the same
  * everywhere (the accent differs from app to app).
  */
 export const AVATAR_DEFAULT = APP_COLORS.hub;
@@ -52,8 +52,8 @@ export function avatarColors(
 }
 
 /**
- * The hub's entries (decided on 2026-12-09), as Mail, Calendar and Contacts are entries of the webmail: the home
- * page, Account (the user's settings) and, for administrators, Administration.
+ * The hub's entries (decided on 2026-12-09), as Mail, Calendar and Contacts are entries of the webmail: Start (`home`,
+ * the home page), Account (the user's settings) and, for administrators, Administration.
  */
 export type HubEntryKey = 'home' | 'account' | 'admin';
 
@@ -61,7 +61,10 @@ export interface HeaderValues {
   isMobile: boolean;
   /** Tablet (desktop layout on touch): 44 instead of 40 px buttons in the toolbar. */
   isTablet?: boolean;
-  /** The brand's name beside the hub's logo: the product's ("Roedy Hub"), the same in every language. */
+  /**
+   * The brand's name beside the hub's logo, where none of the entries is open: the product's ("Roedy Hub"), the same
+   * in every language.
+   */
   appName: string;
   accountOpen: boolean;
   userName: string;
@@ -71,10 +74,11 @@ export interface HeaderValues {
   avatarSoft?: string | undefined;
   avatarSoftFg?: string | undefined;
   /**
-   * The hub's entry that is open, on the desktop at the start of the header: the brand (`home`, the default),
-   * Account's plate (its logo on orchid) with "Roedy Account" or Administration's (its logo on lavender) with "Roedy
-   * Admin"; the apps menu marks it and tilts its tile. `null` where none of them is open ("Access denied"): the
-   * brand, and the apps menu marks none, so that its Hub leads home.
+   * The hub's entry that is open, at the start of the header: Start's plate (its logo on honey) with "Roedy Start"
+   * (`home`, the default) and, on the desktop, Account's (its logo on orchid) with "Roedy Account" or
+   * Administration's (its logo on lavender) with "Roedy Admin"; the apps menu marks it and tilts its tile. `null`
+   * where none of them is open ("Access denied"): the brand, and the apps menu marks none, so that its Start leads
+   * home.
    */
   entry?: HubEntryKey | null;
   /** Where Account leads (its first page, Profile): its plate and its item in the apps menu. */
@@ -117,7 +121,7 @@ export interface AppsMenuItem {
 }
 
 export interface HeaderActions {
-  /** The brand and the apps menu's first item: to the home page. */
+  /** Start's plate, the brand and the apps menu's first item: to the home page. */
   goHome?: () => void;
   /** Account's plate and item, clicked plainly: the app's own way to `accountHref`. */
   openAccount?: () => void;
@@ -131,7 +135,7 @@ export interface HeaderActions {
   openAccountSheet?: () => void;
   /** Desktop: the apps menu below its button. */
   toggleApps?: () => void;
-  /** Desktop: ≡ before the brand folds the frame's sidebar or lays it over the page ("[" does the same). */
+  /** Desktop: ≡ before the entry folds the frame's sidebar or lays it over the page ("[" does the same). */
   toggleSidebar?: (() => void) | undefined;
 }
 

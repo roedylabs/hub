@@ -1,7 +1,7 @@
 <!--
   Administration › Banner, the preview: the inputs as the notice bar shows
   them (`frame/notice-bar.ts`, its tones from `frame/notice-styles.ts`) over
-  a sketch of the hub's header and a page. In the language being edited: a
+  a sketch of Start's header and a page. In the language being edited: a
   text left empty there shows the other language's, as the bar does. On the
   phone the text and the button stand under the title, as in the bar there.
 
@@ -48,8 +48,8 @@
       {#if draft.closable}<span class="close"><Icon name="ti-x" /></span>{/if}
     </div>
     <div class="header">
-      <span class="logo"><AppIcon app="hub" fill /></span>
-      <span class="name">{session.appName}</span>
+      <span class="logo"><AppIcon app="start" fill /></span>
+      <span class="name">{m.apps_hub_start_name()}</span>
       <span class="search"><Icon name="ti-search" /><span class="line"></span></span>
       <span class="avatar">{session.initials}</span>
     </div>

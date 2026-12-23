@@ -5,10 +5,11 @@
  *
  * The apps are what the user sees of them: an app with entries is its
  * entries, each like an app of its own (`shownEntries`). Where it looks
- * (`scope`): everywhere, in one entry of the hub – Hub, Account and, for
- * administrators, Admin, as in the apps menu – or in one app. The hub's own
- * hits are found at once, in the browser: under "Apps" (Hub) its entries,
- * then the user's apps, by name; under Hub its page Notifications, under
+ * (`scope`): everywhere, in one entry of the hub – Start, Account and, for
+ * administrators, Admin, as in the apps menu – or in one app; the empty field
+ * says it ("Search everywhere …", "Search Mail …"). The hub's own
+ * hits are found at once, in the browser: under "Apps" (Start) its entries,
+ * then the user's apps, by name; under Start its page Notifications, under
  * Account and Admin their pages, by name and by what is on them ({@link
  * PAGE_WORDS}); three of each and "n more", in the entry chosen as the scope
  * all of them. Every app with `search` is
@@ -33,14 +34,17 @@
 import type { Attachment } from 'svelte/attachments';
 import { api, ApiError, type HubEntryKey, type IconName } from '@roedy/ui';
 import { shownEntries, type HomeApp, type ShownEntry } from '#lib/apps.ts';
+import type { HubAccess } from '#lib/hub-access.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { NOTIFICATIONS_PATH, hubPageName } from '#lib/routes.ts';
 import { panelGroups, sectionName, type PanelRoute } from '#lib/settings-nav.ts';
 
 /** The scope "Everywhere". */
 export const EVERYWHERE = '*';
-/** The scope of an entry of the hub, named like its logo: `hub` is the home page's. */
+/** The scope of an entry of the hub, each a slug no app can have: `hub` is Start's. */
 export type HubScope = 'hub' | 'account' | 'admin';
+/** The logo of an entry of the hub. */
+type HubLogo = HubAccess['app'];
 
 /** Wait after the last keystroke before the apps are asked. */
 export const DEBOUNCE_MS = 150;
@@ -373,7 +377,7 @@ export interface SearchRow {
   /** The entry that is open: it only closes the search. */
   here: boolean;
   /** An entry's logo; an app's icon (address); the symbol or initials of a hit. */
-  logo: HubScope | null;
+  logo: HubLogo | null;
   appIcon: string | null;
   icon: IconName | null;
   initials: string | null;
@@ -393,7 +397,7 @@ export interface SearchScope {
   key: string;
   label: string;
   /** The logo of an entry of the hub, or an app's (entry's) icon (address); neither for "Everywhere". */
-  logo: HubScope | null;
+  logo: HubLogo | null;
   icon: string | null;
   on: boolean;
 }
@@ -411,6 +415,8 @@ export interface SearchView {
   late: string | null;
   scopes: SearchScope[];
   scoped: boolean;
+  /** What the empty field says: "Search everywhere …", with a scope "Search Mail …". */
+  placeholder: string;
   /** Name of the scope button: "Search in: Everywhere". */
   scopeLabel: string;
   /** Index of the marked row among `rows`, `-1` for none. */
@@ -465,7 +471,7 @@ interface FoundPage {
 }
 
 /**
- * The pages of an entry of the hub. The hub's own is Notifications – its dashboard is the entry itself –, also found by
+ * The pages of an entry of the hub. Start's is Notifications – its dashboard is the entry itself –, also found by
  * the words of the page in Account where they are set.
  */
 function pagesOf(entry: HubScope): FoundPage[] {
@@ -487,6 +493,7 @@ function pagesOf(entry: HubScope): FoundPage[] {
 /** An entry of the hub: its short name (the same in every language), what it is and where it leads. */
 interface HubEntry {
   key: HubScope;
+  logo: HubLogo;
   name: string;
   /** Words it is found by too, from their start: the area's own name ("Administration"), "Settings" for Account. */
   words: string[];
@@ -500,6 +507,7 @@ function hubEntries({ current, homeHref, accountHref, adminHref }: HubLinks): Hu
   const entries: HubEntry[] = [
     {
       key: 'hub',
+      logo: 'start',
       name: m.switcher_hub(),
       words: [],
       desc: m.search_hub_desc(),
@@ -508,6 +516,7 @@ function hubEntries({ current, homeHref, accountHref, adminHref }: HubLinks): Hu
     },
     {
       key: 'account',
+      logo: 'account',
       name: m.switcher_account(),
       words: [sectionName('account'), m.search_account_word()],
       desc: m.search_account_desc(),
@@ -518,6 +527,7 @@ function hubEntries({ current, homeHref, accountHref, adminHref }: HubLinks): Hu
   if (adminHref !== null)
     entries.push({
       key: 'admin',
+      logo: 'admin',
       name: m.switcher_admin(),
       words: [sectionName('admin')],
       desc: m.search_admin_desc(),
@@ -588,7 +598,7 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
       meta: e.desc,
       href: e.href,
       here: e.here,
-      logo: e.key,
+      logo: e.logo,
     });
     const appRow = (a: ShownEntry): Found => ({
       ...blank,
@@ -649,7 +659,7 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
   const rows = idle ? recent : groups.flatMap((g) => g.rows);
   const scopes: SearchScope[] = [
     { key: EVERYWHERE, label: m.search_all(), logo: null, icon: null },
-    ...entries.map((e) => ({ key: e.key, label: e.name, logo: e.key, icon: null })),
+    ...entries.map((e) => ({ key: e.key, label: e.name, logo: e.logo, icon: null })),
     ...shown.filter((a) => a.search).map((a) => ({ key: a.key, label: a.name, logo: null, icon: a.icon })),
   ].map((x) => ({ ...x, on: s.scope === x.key }));
   const scoped = s.scope !== EVERYWHERE;
@@ -669,6 +679,7 @@ export function searchValues(s: HubSearch, ctx: SearchContext): SearchView {
       : null,
     scopes,
     scoped,
+    placeholder: scoped ? m.search_placeholder_in({ scope: scopeName }) : m.search_placeholder(),
     scopeLabel: m.search_scope_in({ scope: scopeName }),
     active: s.idx >= 0 && s.idx < rows.length ? s.idx : -1,
   };

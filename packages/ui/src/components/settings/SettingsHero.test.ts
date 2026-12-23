@@ -32,6 +32,19 @@ describe('SettingsHero of an app', () => {
     expect(container.querySelector('.plate img')).toBeNull();
   });
 
+  it('has Roedy Hub’s mark in the eyebrow, in the eyebrow’s colour and as decoration', () => {
+    const view = hero({ src: '/api/v1/apps/mail/icon.svg?v=1' });
+    const eyebrow = view.container.querySelector<HTMLElement>('.eyebrow')!;
+    const mark = eyebrow.querySelector<HTMLElement>('.app-icon')!;
+    expect(mark).toHaveAttribute('data-app', 'hub');
+    expect(mark).toHaveClass('bare');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(mark.style.getPropertyValue('--size')).toBe('16px');
+    expect(mark.style.color).toBe('');
+    // The eyebrow says its own text alone.
+    expect(eyebrow.textContent.trim()).toBe('App');
+  });
+
   it('shows a plug while the app waits for pairing', () => {
     const { container } = hero({ src: null });
     expect(container.querySelector('.plate :is(img, .app-icon)')).toBeNull();
