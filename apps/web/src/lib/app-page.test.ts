@@ -118,6 +118,17 @@ describe('the page of an app', () => {
     expect(await paths(pendingApp())).toEqual(['/wiki', ['/wiki'], null]);
   });
 
+  it('takes the slash off the path of an address alone, never off its query', async () => {
+    const entries = [
+      adminEntry('webmail', 'start', 'Start', { home: '/?view=unread', url: '/webmail/?view=unread' }),
+      adminEntry('webmail', 'mail', 'Mail', { home: '/mail?next=/inbox/', url: '/webmail/mail?next=/inbox/' }),
+    ];
+    const shown = async (app: AdminApp) => (await values(app)).entries.map((e) => e.path);
+    expect(await shown(entriesApp({ entries }))).toEqual(['/webmail?view=unread', '/webmail/mail?next=/inbox/']);
+    const own = pairedApp({ home: '/inbox?next=/a/', url: '/mail/inbox?next=/a/' });
+    expect(await shown(own)).toEqual(['/mail/inbox?next=/a/']);
+  });
+
   it('marks the default role and the administrator’s, and names the role new users get', async () => {
     const v = await values(pairedApp());
     expect(v.roles.map((r) => [r.name, r.desc, r.icon, r.chips.map((c) => c.label)])).toEqual([

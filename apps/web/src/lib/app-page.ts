@@ -221,8 +221,8 @@ function entriesOf(app: AdminApp, name: string, path: string): EntryValues[] {
     key: e.id,
     name: textIn(e.name, e.id || name),
     desc: textIn(e.description),
-    // At the app's start that is `/<slug>/`: the slash is for the link alone.
-    path: e.url.replace(/\/$/, ''),
+    // At the app's start that is `/<slug>/`: the slash is for the link alone. A query stays as it is.
+    path: e.url.replace(/^([^?]*)\/(?=\?|$)/, '$1'),
     icon: e.icon,
     tilt: tiltOf(i),
     chips: e.search ? [searchChip()] : [],
