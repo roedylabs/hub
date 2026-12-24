@@ -10,6 +10,7 @@
  *   a backdrop with `data-scrim` that closes on click.
  * - Tab and Shift+Tab run from the last to the first element and back, by way
  *   of the buttons in those live regions: "Undo" works with the keyboard too.
+ *   Escape there counts as pressed in the dialog.
  * - If the dialog loses focus because its content changes (mobile
  *   "More actions" → source), or the toast that has it goes, focus returns to
  *   the dialog.
@@ -155,12 +156,27 @@ function lost(node: HTMLElement): boolean {
   return !active || active === document.body || node.contains(active);
 }
 
-/** Tab at the edge of the topmost dialog; on `document` so that it also applies when focus is on `body`. */
-function onTab(event: KeyboardEvent): void {
+/** The keys of the topmost dialog; on `document` so that Tab also applies when focus is on `body`. */
+function onKey(event: KeyboardEvent): void {
   const current = top();
-  if (!current || event.key !== 'Tab' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
-    return;
-  }
+  if (!current || event.defaultPrevented) return;
+  if (event.key === 'Escape') onEscape(event, current);
+  else if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) onTab(event, current);
+}
+
+/**
+ * Escape on a button next to the dialog: back into the dialog, as pressed there. Only the dialog knows whether it may
+ * close now (its action may be running); a layout that listens on `window` would close it.
+ */
+function onEscape(event: KeyboardEvent, { node }: Trap): void {
+  if (!beside(node).some((el) => el === document.activeElement)) return;
+  event.stopImmediatePropagation();
+  node.focus({ preventScroll: true });
+  if (!node.dispatchEvent(new KeyboardEvent('keydown', event))) event.preventDefault();
+}
+
+/** Tab at the edge of the dialog. */
+function onTab(event: KeyboardEvent, current: Trap): void {
   const { node } = current;
   // Only the edges: in long lists this does not check every element for visibility.
   const candidates = [...node.querySelectorAll<HTMLElement>(TABBABLE)];
@@ -215,7 +231,7 @@ export function focustrap(node: HTMLElement): { destroy: () => void } {
   const trap: Trap = { node, opener, observer };
   observer.observe(node, { childList: true, subtree: true });
 
-  if (!stack.length) document.addEventListener('keydown', onTab);
+  if (!stack.length) document.addEventListener('keydown', onKey);
   stack.push(trap);
   refresh();
 
@@ -224,7 +240,7 @@ export function focustrap(node: HTMLElement): { destroy: () => void } {
       observer.disconnect();
       const i = stack.indexOf(trap);
       if (i >= 0) stack.splice(i, 1);
-      if (!stack.length) document.removeEventListener('keydown', onTab);
+      if (!stack.length) document.removeEventListener('keydown', onKey);
       refresh();
       restore(trap);
     },

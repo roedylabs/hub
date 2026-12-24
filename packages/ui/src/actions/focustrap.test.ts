@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/focustrap.test.ts`).
 import { fireEvent } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { focustrap, tabbables } from './focustrap.ts';
 
 type Inertable = HTMLElement & { inert?: boolean };
@@ -250,7 +250,7 @@ describe('use:focustrap', () => {
     });
   });
 
-  describe('Tab and a toast next to the dialog', () => {
+  describe('a toast next to the dialog', () => {
     /** A toast with "Undo" in the shell, as the component draws it. */
     function toast(): HTMLElement {
       const el = document.createElement('div');
@@ -347,6 +347,57 @@ describe('use:focustrap', () => {
       next.remove();
       await settle();
       expect(document.activeElement).toBe($('middle'));
+    });
+
+    describe('Escape', () => {
+      const escape = () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      /** What closes the dialog for the page, on `window` like a layout: where the key came from. */
+      const from: (EventTarget | null)[] = [];
+      const layout = (event: KeyboardEvent) => {
+        from.push(event.target);
+        event.preventDefault();
+      };
+      beforeEach(() => {
+        from.length = 0;
+        addEventListener('keydown', layout);
+      });
+      afterEach(() => removeEventListener('keydown', layout));
+
+      it('counts on "Undo" as pressed in the dialog, which may refuse it, and leads back there', async () => {
+        page();
+        toast();
+        trap($('dialog'));
+        $('undo').focus();
+        expect(await escape()).toBe(false);
+        expect(from).toEqual([$('dialog')]);
+        expect(document.activeElement).toBe($('dialog'));
+        // The dialog takes the key itself, for example while its action runs: nothing behind it hears of it.
+        const refuse = vi.fn((event: KeyboardEvent) => event.stopPropagation());
+        $('dialog').addEventListener('keydown', refuse);
+        $('undo').focus();
+        expect(await escape()).toBe(true);
+        expect(refuse).toHaveBeenCalledOnce();
+        expect(from).toHaveLength(1);
+      });
+
+      it('stays where it was pressed otherwise: in the dialog, on the body, on what handles it, without a dialog', async () => {
+        page();
+        const status = toast();
+        const dialog = trap($('dialog'));
+        $('middle').focus();
+        await escape();
+        $('middle').blur();
+        await escape();
+        $('undo').focus();
+        const own = (event: KeyboardEvent) => event.preventDefault();
+        status.addEventListener('keydown', own);
+        await escape();
+        status.removeEventListener('keydown', own);
+        dialog.destroy();
+        $('undo').focus();
+        await escape();
+        expect(from).toEqual([$('middle'), document.body, $('undo'), $('undo')]);
+      });
     });
   });
 

@@ -13,7 +13,8 @@
   dialog's action. A press on it then reaches neither the backdrop nor the
   sheet, and leaves the focus, and with it Escape and the phone's keyboard, in
   the dialog. With the keyboard Tab leads from the dialog's last element to
-  "Undo" and back to its first (`focustrap`).
+  "Undo" and back to its first; Escape there is the dialog's too
+  (`focustrap`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Toast.svelte`)
   with the toast as one prop instead of Mail's `ToastValues` and without the
