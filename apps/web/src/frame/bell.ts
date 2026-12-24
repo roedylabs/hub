@@ -61,12 +61,12 @@ import {
   PAGE,
   sourceOf,
   when,
-  whenExactly,
   type NotificationItem,
   type NotificationsChange,
   type NotificationsNeed,
   type NotificationsView,
 } from './notifications.ts';
+import { dateTime } from './time.ts';
 
 export const TAG = 'roedy-notification-bell';
 export const SETTINGS_PATH = '/hub/account/notifications';
@@ -583,7 +583,7 @@ export class RoedyNotificationBell extends HTMLElement {
     time.className = 'time';
     time.dateTime = new Date(item.createdAt).toISOString();
     time.textContent = when(item.createdAt, now, t, locale);
-    time.title = whenExactly(item.createdAt, locale);
+    time.title = dateTime(item.createdAt, locale, 'full');
     line.append(title, time);
     text.append(line);
     if (item.body) {

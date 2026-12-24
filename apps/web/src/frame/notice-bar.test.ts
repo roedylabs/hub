@@ -17,10 +17,10 @@ import {
   readClosed,
   reopenBanner,
   rowsOf,
-  timeText,
   type Notices,
 } from './notice-bar.ts';
 import { NOTICE_CSS } from './notice-styles.ts';
+import { endText, PREFS_EVENT, PREFS_KEY } from './time.ts';
 
 const NOW = Date.parse('2026-11-28T18:00:00Z');
 
@@ -141,7 +141,7 @@ describe('rows', () => {
       { ...ctx, locale: 'de' },
       NOTICE_MESSAGES.de,
     );
-    expect(own?.text).toBe(`Update. Bis etwa ${timeText(until, NOW, 'de')}.`);
+    expect(own?.text).toBe(`Update. Bis etwa ${endText(until, NOW, 'de')}.`);
     // A past end is not shown.
     const [past] = rowsOf(notices({ maintenance: { ...MAINTENANCE, until: '2026-11-28T17:00:00Z' } }), ctx, t);
     expect(past?.text).toBe(t.maintText);
@@ -187,19 +187,6 @@ describe('rows', () => {
     expect(keys('banner')).toEqual(['maintenance']);
     expect(keys('maintenance', 'banner')).toEqual([]);
     expect(keys()).toEqual(['maintenance', 'banner']);
-  });
-
-  it('writes the time, with the date when it is not today', () => {
-    // In local time, so that the day does not depend on the time zone of the machine.
-    const morning = new Date(2026, 10, 28, 9, 0).getTime();
-    const evening = new Date(2026, 10, 28, 21, 30).getTime();
-    expect(timeText(evening, morning, 'en')).toBe(
-      new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(evening),
-    );
-    const tomorrow = new Date(2026, 10, 29, 21, 30).getTime();
-    expect(timeText(tomorrow, morning, 'de')).toBe(
-      new Intl.DateTimeFormat('de', { dateStyle: 'medium', timeStyle: 'short' }).format(tomorrow),
-    );
   });
 });
 
@@ -352,6 +339,32 @@ describe('<roedy-notice-bar>', () => {
     dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY }));
     expect(readClosed()).toBe(2);
     expect(rows(element)).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it('writes the end of maintenance mode in the account’s time format, and follows its change silently', async () => {
+    // Another day at any time of the day the test runs, in local time.
+    const end = new Date(new Date().getFullYear() + 1, 10, 28, 21, 30);
+    const day = `Nov 28, ${end.getFullYear()}`;
+    mockNotices({ body: { maintenance: { ...MAINTENANCE, until: end.toISOString() }, banner: null } });
+    const element = await mount();
+    const text = () => rows(element)[0]?.querySelector('.text')?.textContent;
+    const announced = () => shadow(element).querySelector('[role="status"]')?.textContent;
+    expect(text()).toBe(`${NOTICE_MESSAGES.en.maintText} Until about ${day}, 21:30.`);
+    // Chosen in this tab, then another one in another tab.
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
+    dispatchEvent(new Event(PREFS_EVENT));
+    expect(text()).toBe(`${NOTICE_MESSAGES.en.maintText} Until about ${day}, 9:30 PM.`);
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '24h' }));
+    dispatchEvent(new StorageEvent('storage', { key: 'roedy.mail.view' }));
+    expect(text()).toContain('9:30 PM');
+    dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    expect(text()).toContain('21:30');
+    expect(announced()).toBe('');
+    element.remove();
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
+    dispatchEvent(new Event(PREFS_EVENT));
+    expect(text()).toContain('21:30');
     localStorage.clear();
   });
 

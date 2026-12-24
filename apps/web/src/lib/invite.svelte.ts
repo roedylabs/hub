@@ -31,8 +31,8 @@
  * Roedy Mail (`apps/web/src/lib/invite.svelte.ts`) in the setup's steps.
  */
 import { api, ApiError, failText, fieldsOf, isApiError, retryAfter } from '@roedy/ui';
+import { cardDate } from '#lib/datetime-input.ts';
 import { invitationHeads } from '#lib/invite-heads.ts';
-import { intlLocale } from '#lib/locale.ts';
 import { initials, nameError, normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { PW_RULES } from '#lib/password.ts';
@@ -95,11 +95,6 @@ export interface InviteHooks extends WizardHooks {
 type SessionKey = 'email' | 'name' | 'app';
 export const SESSION_PREFIX = 'roedy.hub.invite.';
 const SESSION = new TabSession<SessionKey>(SESSION_PREFIX);
-
-/** Expiry of the invitation: "Thu 3 December". */
-function untilText(iso: string): string {
-  return new Date(iso).toLocaleDateString(intlLocale(), { weekday: 'short', day: 'numeric', month: 'long' });
-}
 
 /** Focus when a step opens: its first field, otherwise its heading (step 4 decides on entering it). */
 const FIRST: Partial<Record<Step, Focus>> = { 2: 'name', 3: 'pw', 4: 'otp' };
@@ -172,7 +167,8 @@ export class InviteFlow extends WizardFlow {
   inviterInitials = $derived(
     this.info?.inviter ? initials(this.info.inviter) : ([...session.appName.trim()][0] ?? 'A').toUpperCase(),
   );
-  untilLabel = $derived(this.info ? untilText(this.info.expires_at) : '');
+  /** The invitation's last day: "Thu, December 3". */
+  untilLabel = $derived(this.info ? cardDate(this.info.expires_at, 'weekday') : '');
   admin = $derived(this.info?.role === 'admin');
   roleName = $derived(this.admin ? m.invite_role_admin() : m.invite_role_user());
   /** "Request a new invitation" is locked after too many requests (`retry_after`). */

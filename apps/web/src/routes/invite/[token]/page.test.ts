@@ -85,7 +85,7 @@ describe('Step 1: the invitation', () => {
       within(details)
         .getAllByRole('definition')
         .map((d) => d.textContent?.trim()),
-    ).toEqual(['jordan@example.com', 'User', expect.stringMatching(/3 December/)]);
+    ).toEqual(['jordan@example.com', 'User', 'Thu, December 3']);
     expect(view.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     // First step: no Back; the language and the light/dark buttons.
     expect(view.queryByRole('button', { name: /^Back/ })).toBeNull();
@@ -379,7 +379,7 @@ describe('Invitation expired', () => {
     expect(guest.title).toBe('Invitation expired · Roedy Hub');
     expect(
       view.getByText(
-        /^The invitation for jordan@example\.com was valid until .*3 December\. Ask Alex Example for a new one\.$/,
+        'The invitation for jordan@example.com was valid until Thu, December 3. Ask Alex Example for a new one.',
       ),
     ).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Back to sign-in' })).toHaveAttribute('href', '/login');

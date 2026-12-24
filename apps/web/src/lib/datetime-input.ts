@@ -1,10 +1,10 @@
 /**
  * Points in time on the administration pages Maintenance and Banner (expected end, end of the banner): a native
  * `datetime-local` field holds local time without a zone (`2026-11-28T21:30`); the server takes and returns RFC 3339
- * in UTC. Plus the checks the server applies (in the future, readable) and the text of a time.
+ * in UTC. Plus the checks the server applies (in the future, readable), and how every page writes a date in words
+ * (`cardDate`) and a time (`cardTime`).
  */
 import { formatTime } from '@roedy/ui';
-import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 
@@ -49,13 +49,24 @@ export function timeErrorText(code: TimeError): string {
   return code === 'past' ? m.time_err_past() : m.time_err_invalid();
 }
 
+/** The parts of a date in words. */
+const DATES = {
+  /** "Dec 6, 2026" */
+  short: { day: 'numeric', month: 'short', year: 'numeric' },
+  /** "December 6, 2026" */
+  long: { day: 'numeric', month: 'long', year: 'numeric' },
+  /** "Sun, December 6" */
+  weekday: { weekday: 'short', day: 'numeric', month: 'long' },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+
 /**
- * A date as the settings' cards write it ("Dec 6, 2026", "6. Dez. 2026"): in the words of the interface's language and
- * the time zone that applies (`prefs.timeZone`; while it is automatic, another one may still be stored).
+ * A date in words ("Dec 6, 2026", "6. Dez. 2026"), also with the month in full (`long`) or, for a day of the next
+ * weeks, with its weekday (`weekday`): in the words and the order of the interface's language, and in the time zone
+ * that applies (`prefs.timeZone`; while it is automatic, another one may still be stored).
  */
-export function cardDate(at: string | number): string {
+export function cardDate(at: string | number, form: keyof typeof DATES = 'short'): string {
   const t = new Date(at).getTime();
-  const options = { day: 'numeric', month: 'short', year: 'numeric' } as const;
+  const options = DATES[form];
   try {
     return new Intl.DateTimeFormat(prefs.lang, { ...options, timeZone: prefs.timeZone || undefined }).format(t);
   } catch {
@@ -71,9 +82,4 @@ export function cardDate(at: string | number): string {
 export function cardTime(at: string | number): string {
   const t = new Date(at).getTime();
   return `${cardDate(t)}, ${formatTime(t)}`;
-}
-
-/** A time as text in the interface language ("28 Nov 2026, 21:30"). */
-export function whenText(at: string | number): string {
-  return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at));
 }

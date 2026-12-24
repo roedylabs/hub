@@ -1,0 +1,52 @@
+/**
+ * Dates and times as the frame writes them, and the hub's pages where they show the same (the notifications, the end
+ * of maintenance mode). The date in words in the language's own order ("Nov 28, 2026", "28. Nov. 2026"), like
+ * `cardDate` in `#lib/datetime-input.ts`; the clock in the account's time format ("21:30", "9:30 PM"), like
+ * `formatTime` of `@roedy/ui`. In the device's time zone, in which the administrators set that end as well. Plain
+ * TypeScript without dependencies at runtime, like the frame it is part of.
+ */
+import type { Locale } from './messages.ts';
+
+export type TimeFormat = '12h' | '24h';
+
+/** `localStorage` key of the user's shared settings, which the hub writes for every app (contract § 3.6). */
+export const PREFS_KEY = 'roedy.hub.prefs';
+
+/** On `window` when the hub has written them: a tab gets no `storage` event of its own change. */
+export const PREFS_EVENT = 'roedy-hub-prefs';
+
+/** The account's time format; signed out, and where storage refuses, the languages' own: 24 hours in both. */
+export function timeFormat(): TimeFormat {
+  try {
+    const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as { time_format?: unknown } | null;
+    return prefs?.time_format === '12h' ? '12h' : '24h';
+  } catch {
+    return '24h';
+  }
+}
+
+/** "21:30", or "9:30 PM" in 12 hours, in either language. */
+function clock(at: number, format: TimeFormat): string {
+  const date = new Date(at);
+  const two = (n: number) => String(n).padStart(2, '0');
+  const hours = date.getHours();
+  if (format === '24h') return `${two(hours)}:${two(date.getMinutes())}`;
+  return `${hours % 12 || 12}:${two(date.getMinutes())} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+/** The date, short or with the weekday and all of it in full, and the clock: "Nov 28, 2026, 21:30". */
+export function dateTime(
+  at: number,
+  locale: Locale,
+  dateStyle: 'short' | 'full' = 'short',
+  format: TimeFormat = timeFormat(),
+): string {
+  const parts = dateStyle === 'full' ? { dateStyle } : ({ day: 'numeric', month: 'short', year: 'numeric' } as const);
+  return `${new Intl.DateTimeFormat(locale, parts).format(at)}, ${clock(at, format)}`;
+}
+
+/** The end of maintenance mode: the clock, with the date when it is not today. */
+export function endText(at: number, now: number, locale: Locale, format: TimeFormat = timeFormat()): string {
+  const today = new Date(at).toDateString() === new Date(now).toDateString();
+  return today ? clock(at, format) : dateTime(at, locale, 'short', format);
+}

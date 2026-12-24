@@ -1018,7 +1018,7 @@
   .layer {
     position: fixed;
     inset: var(--sat) var(--sar) var(--sab) var(--sal);
-    z-index: 95;
+    z-index: var(--z-toast);
     pointer-events: none;
   }
 

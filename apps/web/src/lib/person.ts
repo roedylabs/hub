@@ -107,7 +107,7 @@ export interface PersonSecurity {
 /** The invitation's card. */
 export interface PersonInvitation {
   expired: boolean;
-  /** "Valid until 13 December" or "Expired on 2 December". */
+  /** "Valid until Dec 13, 2026" or "Expired on Dec 2, 2026". */
   valid: string;
   /** "Invited 2 days ago". */
   invited: string;

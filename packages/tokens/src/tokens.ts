@@ -350,8 +350,9 @@ export const EASINGS = {
 /**
  * Layers (`z-index`), from the bottom up: the desktop header, popovers and
  * menus, the sync pill, the scrim of sheets and the command palette, a sheet
- * (a second one above it: 92 and 93), the toast, a dialog with its scrim, the
- * splash screen and the tooltip.
+ * (a second and a third one above it: up to 95), a dialog with its scrim, the
+ * toast, the splash screen and the tooltip. The toast lies above every dialog:
+ * it says what became of the dialog's action, and its "Undo" has to work there.
  */
 export const LAYERS = {
   '--z-header': '40',
@@ -359,8 +360,8 @@ export const LAYERS = {
   '--z-sync': '70',
   '--z-scrim': '90',
   '--z-sheet': '91',
-  '--z-toast': '95',
   '--z-dialog': '98',
+  '--z-toast': '99',
   '--z-splash': '150',
   '--z-tip': '200',
 } as const satisfies CssVars;

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFS } from '@roedy/ui';
 import { readSharedPrefs, sharedPrefsOf, trimSharedPrefs, writeSharedPrefs } from '#lib/shared-prefs.ts';
 import { RESET0 } from '#lib/state/prefs.svelte.ts';
+import { PREFS_EVENT } from '../frame/time.ts';
 
 /** The key the apps read (docs/app-contract.md), written out so that a rename of the constant fails here. */
 const KEY = 'roedy.hub.prefs';
@@ -51,6 +52,16 @@ describe('shared preferences (docs/app-contract.md › Namespaces in the browser
     localStorage.clear();
     trimSharedPrefs();
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('tells the frame in this tab, which gets no `storage` event of its own change', () => {
+    const heard: unknown[] = [];
+    const listen = () => heard.push(readSharedPrefs().time_format);
+    addEventListener(PREFS_EVENT, listen);
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    trimSharedPrefs();
+    expect(heard).toEqual(['12h', undefined]);
+    removeEventListener(PREFS_EVENT, listen);
   });
 
   it('ignores broken and unknown values', () => {

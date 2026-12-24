@@ -4,12 +4,15 @@ import { ACCENTS, derivedAccentVars, MODES, type AccentName, type CssVars, type 
 import { fireEvent, render } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import SettingsFormDialog from './settings/SettingsFormDialog.svelte';
 import Toast from './Toast.svelte';
 import { TOAST_HOVER } from '../color.ts';
 import { ui } from '../state/ui.svelte.ts';
 import { contrast, hex, mixOklab, over, type Rgb } from '../testing/contrast.ts';
 import { violations } from '../testing/axe.ts';
+import { pointer } from '../testing/pointer.ts';
 
 const SOURCE = readFileSync(join(import.meta.dirname, 'Toast.svelte'), 'utf8');
 
@@ -107,6 +110,87 @@ describe('toast', () => {
     // Without the bar back to the position from the stylesheet.
     expect(view.getByRole('status')).toHaveInlineStyle({ bottom: '' });
     expect(rule('.toast')).toMatch(/transition: bottom var\(--dur, 220ms\) ease;/);
+  });
+
+  describe('over an open dialog', () => {
+    /** "Add app" on the phone, with the focus in its field. */
+    const sheet = async (oncancel = vi.fn()) => {
+      const view = render(SettingsFormDialog, {
+        icon: 'ti-plus',
+        title: 'Add app',
+        text: 'The hub shows the app under its address.',
+        ok: 'Add',
+        focus: 'ap-slug',
+        onconfirm: vi.fn(),
+        oncancel,
+        isMobile: true,
+        children: createRawSnippet(() => ({ render: () => '<input id="ap-slug" aria-label="Address" />' })),
+      });
+      await vi.waitFor(() => expect(view.getByLabelText('Address')).toHaveFocus());
+      return view;
+    };
+
+    it('lies above it: the dialogs and the toast take their layers from the tokens', () => {
+      const layer = (file: string) =>
+        [...readFileSync(join(import.meta.dirname, file), 'utf8').matchAll(/z-index: ([^;]+);/g)].map(([, z]) => z);
+      expect(layer('Toast.svelte')).toEqual(['var(--z-toast)']);
+      for (const file of [
+        'ConfirmDialog.svelte',
+        'settings/SettingsDialog.svelte',
+        'settings/SettingsFormDialog.svelte',
+      ])
+        expect(layer(file), file).toEqual(['var(--z-dialog)']);
+    });
+
+    it('keeps the focus in it when pressed; without a dialog its text can be selected', async () => {
+      const view = render(Toast, { toast: withUndo, isMobile: true });
+      // `fireEvent` says whether the press went on: one that is prevented neither moves the focus nor selects.
+      expect(await fireEvent.mouseDown(view.getByText('Device signed out'))).toBe(true);
+      const dialog = await sheet();
+      expect(await fireEvent.mouseDown(view.getByText('Device signed out'))).toBe(false);
+      expect(await fireEvent.mouseDown(view.getByRole('button', { name: 'Undo' }))).toBe(false);
+      expect(dialog.getByLabelText('Address')).toHaveFocus();
+    });
+
+    it('takes a tap and a swipe for itself: the sheet neither closes nor moves', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const oncancel = vi.fn();
+        const onundo = vi.fn();
+        const away = vi.fn();
+        const dialog = await sheet(oncancel);
+        const view = render(Toast, { toast: withUndo, isMobile: true, onundo, swipe: { ...swipe, away } });
+        const toast = view.getByRole('status');
+        const undo = view.getByRole('button', { name: 'Undo' });
+        pointer('pointerdown', 100, 100, undo);
+        pointer('pointerup', 100, 100, undo);
+        await fireEvent.mouseDown(undo);
+        await fireEvent.click(undo);
+        expect(onundo).toHaveBeenCalledOnce();
+
+        pointer('pointerdown', 100, 100, toast);
+        pointer('pointermove', 100, 110);
+        pointer('pointermove', 100, 300);
+        expect(toast.style.translate).not.toBe('');
+        expect(dialog.getByRole('dialog').style.translate).toBe('');
+        pointer('pointerup', 100, 300);
+        window.dispatchEvent(new MouseEvent('click'));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(away).toHaveBeenCalledOnce();
+        expect(oncancel).not.toHaveBeenCalled();
+        expect(dialog.getByRole('dialog').style.translate).toBe('');
+      } finally {
+        // jsdom's animation frames run on a timer too: one still waiting here would hold up those of the next tests.
+        vi.runOnlyPendingTimers();
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it('stands at its place as it appears; only a later change of it glides', async () => {
+    const { getByRole } = render(Toast, { toast: notice, isMobile: true, lift: 106 });
+    expect(getByRole('status')).toHaveStyle({ bottom: '106px', transition: 'none' });
+    await vi.waitFor(() => expect(getByRole('status').style.transition).toBe(''));
   });
 
   it('reports errors as `alert` with a warning icon and without undo', () => {

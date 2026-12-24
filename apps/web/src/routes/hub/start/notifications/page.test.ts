@@ -75,7 +75,11 @@ describe('notifications', () => {
     const signIn = within(before).getByRole('link', { name: /^New sign-in/ });
     expect(signIn.querySelector('.dot')).toBeNull();
     expect(signIn.querySelector('.tile')).toHaveClass('danger');
-    expect(signIn.querySelector('time')).toHaveAttribute('title', expect.stringMatching(/Friday.*27 November 2026/));
+    // Day and time in full, in the account's time format, also when its settings come after the list.
+    const time = signIn.querySelector('time')!;
+    expect(time.title).toMatch(/^Friday, November 27, 2026, \d\d:\d\d$/);
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(time.title).toMatch(/^Friday, November 27, 2026, \d{1,2}:\d\d [AP]M$/));
     expect(before.querySelector('[data-row="N1"] .tile')).not.toHaveClass('danger');
     expect(before.querySelector('[data-row="N1"] .body')).toBeNull();
 

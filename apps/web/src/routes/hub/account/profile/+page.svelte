@@ -31,10 +31,10 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { shownEntries } from '#lib/apps.ts';
+  import { cardDate } from '#lib/datetime-input.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { AVATAR_COLORS, ProfilePage, daysSince, type AvatarColor } from '#lib/profile.svelte.ts';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
-  import { prefs } from '#lib/state/prefs.svelte.ts';
   import { initialsOf, session } from '#lib/state/session.svelte.ts';
 
   const p = new ProfilePage();
@@ -67,16 +67,7 @@
   const admin = $derived(me?.role === 'admin');
   const colors = $derived(avatarColors(me?.avatar.color, ui.dark));
   const initials = $derived(initialsOf(me?.display_name ?? ''));
-  const dateText = (at: string | undefined) =>
-    at
-      ? new Intl.DateTimeFormat(prefs.lang, {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-          timeZone: prefs.timeZone,
-        }).format(Date.parse(at))
-      : '';
-  const since = $derived(dateText(me?.created_at));
+  const since = $derived(me?.created_at ? cardDate(me.created_at) : '');
 
   /** A system mail is set up: confirmation links can go out. */
   const canMail = $derived(session.systemMail);

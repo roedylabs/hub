@@ -11,6 +11,7 @@
   import type { ConfirmDialogValues } from '../shell.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
+  import { sheetButtons } from '../toast-lift.svelte.ts';
 
   const t = texts({
     en: {
@@ -38,6 +39,9 @@
 
   const uid = $props.id();
   let dialog: HTMLDivElement | undefined = $state();
+
+  /** On the phone the buttons are side by side, so a toast sits above both – but not on the word being typed there. */
+  const toastAbove = $derived(!cf.hasWord);
 
   // Focus into the word field or onto the button; on close back to where it was.
   $effect(() => {
@@ -80,7 +84,7 @@
         />
       </label>
     {/if}
-    <div class="buttons">
+    <div class="buttons" {@attach isMobile && sheetButtons(toastAbove)}>
       {#if cf.hasCancel}<button class="cancel" onclick={confirmCancel}>{t.cancel()}</button>{/if}
       <button
         data-cf-ok="1"
@@ -100,7 +104,7 @@
   .scrim {
     position: absolute;
     inset: 0;
-    z-index: 98;
+    z-index: var(--z-dialog);
     background: var(--scrim);
     backdrop-filter: blur(4px);
     display: grid;

@@ -152,8 +152,9 @@
     border: 0;
     overflow: visible;
     color: inherit;
-    /* Above everything that takes input, a confirmation included: the message has the focus, the rest waits under it. */
-    z-index: calc(var(--z-dialog) + 1);
+    /* Above everything that takes input, a confirmation and a toast included: the message has the focus, the rest waits
+       under it. */
+    z-index: calc(var(--z-toast) + 1);
     display: flex;
     align-items: center;
     justify-content: center;

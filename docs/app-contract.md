@@ -562,7 +562,10 @@ maintenance mode ([§ 3.8](#38-maintenance-mode)) and the banner (a title,
 optionally a text, a link opened in a new tab and an end; its colour and
 icon). Without notices it is empty and takes no room; the app's layout
 needs no gap for it. Each notice is one row, centred; narrower than 640 px
-its title, text and link stand one below the other.
+its title, text and link stand one below the other. The expected end of
+maintenance is in the device's time zone and in the user's time format, from
+the copy of the shared settings ([§ 3.6](#36-namespaces-in-the-browser)); in
+24 hours without one.
 
 - **Attributes,** all optional: `theme` and `lang` as for the app switcher.
 - **Script interface:** the method `refresh()` (fetch the notices again; the

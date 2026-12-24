@@ -139,11 +139,13 @@ describe('error page of the gateway', () => {
         },
       ],
     });
+    localStorage.setItem('roedy.hub.prefs', JSON.stringify({ time_format: '12h' }));
     gateway('maintenance');
     page.status = 404;
     const view = render(ErrorPage);
     expect(await view.findByText(/New hardware\./)).toHaveClass('note');
-    expect(view.getByText(/Expected back at about/)).toBeInTheDocument();
+    // Without the account's settings, which this page does not load: the time format stored in this browser.
+    expect(view.getByText(/Expected back at about .*\d{1,2}:\d\d [AP]M\./)).toBeInTheDocument();
     // "Try again" and "Go to overview": signing out is the hub's maintenance page's (the layout's).
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Go to overview' })).toBeInTheDocument();

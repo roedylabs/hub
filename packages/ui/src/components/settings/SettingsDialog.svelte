@@ -27,6 +27,7 @@
   import { typedWord, type SettingsDialogTone } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
   import { closeSheet, dragSheet } from '../../swipe.ts';
+  import { sheetButtons } from '../../toast-lift.svelte.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', working: 'One moment …' },
@@ -153,7 +154,8 @@
         />
       </div>
     {/if}
-    <div class="btns">
+    <!-- The sheet has the action on top: a toast at its usual place covers Cancel only. -->
+    <div class="btns" {@attach isMobile && sheetButtons(false)}>
       {#snippet cancel()}
         <span class="cwrap">
           <SettingsButton
@@ -192,7 +194,7 @@
   .layer {
     position: fixed;
     inset: 0;
-    z-index: 98;
+    z-index: var(--z-dialog);
     display: flex;
     align-items: center;
     justify-content: center;

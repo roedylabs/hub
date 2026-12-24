@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import ConfirmDialog from './ConfirmDialog.svelte';
 import { confirmValues, type ConfirmDialogValues } from '../shell.ts';
+import { toastLift } from '../toast-lift.svelte.ts';
 
 function values(patch: Partial<ConfirmDialogValues> = {}): ConfirmDialogValues {
   return {
@@ -53,6 +54,24 @@ describe('confirmation', () => {
     expect(confirmOk).toHaveBeenCalled();
     await fireEvent.click(getByRole('button', { name: 'Cancel' }));
     expect(confirmCancel).toHaveBeenCalled();
+  });
+
+  it('has a toast above its buttons on the phone, where they are side by side, but not on the word being typed', () => {
+    const leave = vi.fn();
+    const add = vi.spyOn(toastLift, 'addSheet').mockReturnValue(leave);
+    try {
+      const phone = render(ConfirmDialog, values({ isMobile: true }));
+      expect(add.mock.calls).toEqual([[phone.container.querySelector('.buttons'), true]]);
+      phone.unmount();
+      expect(leave).toHaveBeenCalledOnce();
+      const cf = confirmValues({ title: 'Delete account?', text: 'This is final.', word: 'DELETE' }, false);
+      const word = render(ConfirmDialog, values({ isMobile: true, cf }));
+      expect(add.mock.calls.slice(1)).toEqual([[word.container.querySelector('.buttons'), false]]);
+      render(ConfirmDialog, values());
+      expect(add).toHaveBeenCalledTimes(2);
+    } finally {
+      add.mockRestore();
+    }
   });
 
   it('requires the confirmation word', async () => {

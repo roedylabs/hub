@@ -6,11 +6,13 @@
  * that the apps apply them before their first request and follow them in
  * other tabs (`storage` events, `connectHub()`); its own pages without
  * sign-in read colour scheme, language, font size and animations from it. On
- * sign-out only these four stay. Apps only read it.
+ * sign-out only these four stay. Apps only read it. The frame takes the time
+ * format from it, in this tab too (`PREFS_EVENT`).
  */
 import { browserStorage, type HubPrefs, PREFS_KEY, readHubPrefs, resolveFormats } from '@roedy/ui';
 import type { Lang } from '#lib/locale.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
+import { PREFS_EVENT } from '../frame/time.ts';
 
 export const SHARED_PREFS_KEY = PREFS_KEY;
 
@@ -54,6 +56,7 @@ function store(prefs: Partial<HubPrefs>, storage: Pick<Storage, 'setItem'> | und
   } catch {
     // Without storage the defaults apply next time.
   }
+  globalThis.dispatchEvent?.(new Event(PREFS_EVENT));
 }
 
 /** Stores `prefs` as the shared preferences (the whole object). */

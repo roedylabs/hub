@@ -26,6 +26,7 @@
   import type { IconName } from '../../icons.ts';
   import { ui } from '../../state/ui.svelte.ts';
   import { closeSheet, dragSheet } from '../../swipe.ts';
+  import { sheetButtons } from '../../toast-lift.svelte.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', close: 'Close', working: 'One moment …' },
@@ -161,7 +162,8 @@
     <div bind:this={body} class="body" class:tight>
       <div bind:this={form} class="form">{@render children()}</div>
     </div>
-    <div class="foot">
+    <!-- The sheet's action alone is where a toast sits: it moves above the foot. With Cancel under it, it stays there. -->
+    <div class="foot" {@attach isMobile && sheetButtons(single)}>
       {#snippet cancel()}
         <SettingsButton
           id="st-fm-c"
