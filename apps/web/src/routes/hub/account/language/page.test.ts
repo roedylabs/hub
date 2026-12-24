@@ -486,6 +486,11 @@ describe('Saving', () => {
     });
     await pick('Time format', '12-hour · 11:00 AM');
     await prefs.settled();
+    // First on the state it knew, then the same choice alone on the newer one.
+    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { version: 3, settings: { time_format: '12h' } },
+      { version: 7, settings: { time_format: '12h' } },
+    ]);
     // The other device's country shows up too.
     expect(button('Country or region')).toHaveTextContent('Switzerland');
     expect(examples(view)).toEqual(['01.11.2026', '11:00 AM', '12’345.67']);
