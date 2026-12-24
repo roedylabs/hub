@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'svelte';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { toastLift } from '../../toast-lift.svelte.ts';
@@ -6,7 +7,7 @@ import SettingsDialog from './SettingsDialog.svelte';
 
 // The dialog itself is tested with the rest of the settings' kit (`settings.test.ts`).
 describe('SettingsDialog', () => {
-  const signOut = (isMobile: boolean, more: { busy?: boolean; oncancel?: () => void } = {}) =>
+  const signOut = (isMobile: boolean, more: Partial<ComponentProps<typeof SettingsDialog>> = {}) =>
     render(SettingsDialog, {
       icon: 'ti-logout',
       title: 'Sign out other devices?',
@@ -54,5 +55,47 @@ describe('SettingsDialog', () => {
     } finally {
       removeEventListener('keydown', behind);
     }
+  });
+
+  describe('with a word to type, once a toast with "Undo" that had the focus has gone', () => {
+    const word = { word: 'RESTORE', label: 'Type RESTORE to continue.' };
+
+    /** `typed` is in the field; Shift+Tab leads from there to "Undo", then the toast goes: pressed, or in time. */
+    async function afterUndo(typed: string) {
+      const onconfirm = vi.fn();
+      signOut(false, { word, onconfirm });
+      const field = screen.getByLabelText(word.label);
+      // The focus starts there, a moment after the dialog has opened.
+      await vi.waitFor(() => expect(field).toHaveFocus());
+      await fireEvent.input(field, { target: { value: typed } });
+      const toast = render(Toast, {
+        toast: { id: 1, text: 'Backup deleted', undo: true, error: false },
+        isMobile: false,
+      });
+      await fireEvent.keyDown(field, { key: 'Tab', shiftKey: true });
+      expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+      toast.unmount();
+      await vi.waitFor(() => expect(document.body).not.toHaveFocus());
+      return { field, onconfirm };
+    }
+
+    it('does not take an Enter meant for "Undo" as its answer: the focus stays on the dialog', async () => {
+      const { field, onconfirm } = await afterUndo('RESTORE');
+      // Held, or pressed a moment too late.
+      await fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+      expect(onconfirm).not.toHaveBeenCalled();
+      expect(screen.getByRole('alertdialog')).toHaveFocus();
+      // Back in the field on purpose, Enter confirms.
+      field.focus();
+      await fireEvent.keyDown(field, { key: 'Enter' });
+      expect(onconfirm).toHaveBeenCalledOnce();
+    });
+
+    it('has the focus in the field again while the word is not complete', async () => {
+      const { field, onconfirm } = await afterUndo('REST');
+      expect(field).toHaveFocus();
+      await fireEvent.keyDown(field, { key: 'Enter' });
+      expect(onconfirm).not.toHaveBeenCalled();
+    });
   });
 });

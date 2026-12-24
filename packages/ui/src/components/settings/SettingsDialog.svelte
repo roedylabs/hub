@@ -16,6 +16,9 @@
   returns to the button that opened it (`focustrap`). Something in front of
   it that takes the focus first (the hub's "No connection") keeps it;
   focusing the dialog itself later puts the focus on its first target again.
+  Not into the field once the word is typed: Enter confirms there, and may
+  have been meant for what was in front (a toast's "Undo"). It then stays on
+  the dialog, and Tab leads into the field.
   The page renders it through `ui.pageDialog` (`bare`), above the header.
 -->
 <script lang="ts">
@@ -127,7 +130,7 @@
     aria-describedby="st-dlg-d"
     tabindex="-1"
     onfocus={(event) => {
-      if (event.target === box) first()?.focus({ preventScroll: true });
+      if (event.target === box && !(word && ready)) first()?.focus({ preventScroll: true });
     }}
     onkeydown={keydown}
     use:focustrap
@@ -221,6 +224,8 @@
     flex-direction: column;
     padding: 28px 28px 26px;
     border-radius: 30px;
+    /* It can have the focus itself. */
+    outline: none;
     background: var(--pop);
     color: var(--fg);
     box-shadow:

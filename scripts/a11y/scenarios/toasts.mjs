@@ -2,7 +2,8 @@
 // sheet with one button), and "Backup deleted" with "Undo" over the question before a restore. The browser says what
 // lies on top at its place, since a covered text is on the page as well. The dialog's main button stays free, and
 // neither a press on the toast nor its "Undo" closes the dialog or takes the focus out of it; on the desktop Tab leads
-// from the dialog to "Undo", and Enter presses it. Each on the desktop, the narrow desktop and two phones.
+// from the dialog to "Undo", and Enter presses it: held, it does not go on to answer the question, whose word is typed.
+// Each on the desktop, the narrow desktop and two phones.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button }) => {
@@ -36,7 +37,7 @@ export default ({ mock, button }) => {
     return toast;
   };
 
-  /** Tab leads through the dialog to `undo` and round again, Shift+Tab the other way; Enter presses it. */
+  /** Tab leads through the dialog to `undo` and round again, Shift+Tab the other way; Enter, held, presses it. */
   const byKeyboard = async (page, undo) => {
     const onUndo = () => undo.evaluate((el) => el === document.activeElement);
     const press = async (key, there, where) => {
@@ -51,7 +52,11 @@ export default ({ mock, button }) => {
     await press('Shift+Tab', onUndo, 'from the dialog\'s first element to "Undo"');
     await press('Shift+Tab', inDialog, 'from "Undo" back into the dialog');
     await press('Tab', onUndo, 'from the dialog\'s last element to "Undo"');
-    await page.keyboard.press('Enter');
+    await page.keyboard.down('Enter');
+    await undo.waitFor({ state: 'detached' });
+    // The next ones while it is held go to what has the focus now.
+    for (let i = 0; i < 3; i++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
   };
 
   const [mail, , calendar] = ADMIN_APPS;
@@ -123,6 +128,8 @@ export default ({ mock, button }) => {
         const dialog = page.getByRole('alertdialog', { name: 'Restore backup?' });
         const toast = await over(page, dialog, 'Restore', 'Backup deleted');
         const undo = toast.getByRole('button', { name: 'Undo' });
+        // Enter in the field would restore the backup now.
+        await dialog.getByRole('textbox').fill('RESTORE');
         if (page.viewportSize().width < 640) await undo.click();
         else await byKeyboard(page, undo);
         await toast.waitFor({ state: 'detached' });
