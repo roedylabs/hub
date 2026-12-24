@@ -1153,7 +1153,13 @@ describe('shell of settings and administration (desktop)', () => {
     const message = await view.findByRole('alertdialog', { name: 'No connection' });
     const retry = within(message).getByRole('button', { name: 'Try now' });
     await vi.waitFor(() => expect(retry).toHaveFocus());
-    await fireEvent.click(retry);
+    // With the mouse: first on the ground around the message, then on its button.
+    for (const target of [message.parentElement!, retry]) {
+      await fireEvent.mouseDown(target);
+      await fireEvent.mouseUp(target);
+      expect(manage).toBeInTheDocument();
+      await fireEvent.click(target);
+    }
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
     expect(manage).toBeInTheDocument();
     expect(manage).toHaveFocus();

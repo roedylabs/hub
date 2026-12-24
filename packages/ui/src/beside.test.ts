@@ -6,9 +6,11 @@ describe('beside', () => {
   beforeEach(() => {
     document.body.innerHTML = `
       <main id="page"><div id="popup"><button id="inside"></button></div><button id="next"></button></main>
-      <div role="dialog" aria-modal="true" id="over"><button id="ok"></button></div>
-      <div role="dialog" aria-modal="true" id="form">
-        <div id="own"><button id="option"></button></div><button id="save"></button>
+      <div id="ground"><div role="dialog" aria-modal="true" id="over"><button id="ok"></button></div></div>
+      <div id="around">
+        <div role="dialog" aria-modal="true" id="form">
+          <div id="own"><button id="option"></button></div><button id="save"></button>
+        </div>
       </div>`;
   });
   afterEach(() => (document.body.innerHTML = ''));
@@ -18,11 +20,10 @@ describe('beside', () => {
     for (const id of ['popup', 'inside']) expect(beside(find('popup'), find(id))).toBe(false);
   });
 
-  it('is nothing in a dialog laid over the popup, and the rest of the dialog the popup is in', () => {
-    for (const id of ['over', 'ok', 'save']) expect(beside(find('popup'), find(id))).toBe(false);
-    for (const id of ['form', 'save']) expect(beside(find('own'), find(id))).toBe(true);
-    expect(beside(find('own'), find('option'))).toBe(false);
-    expect(beside(find('own'), find('ok'))).toBe(false);
+  it('is nothing in and around a dialog laid over the popup, and the rest of the dialog the popup is in', () => {
+    for (const id of ['over', 'ok', 'ground', 'save']) expect(beside(find('popup'), find(id))).toBe(false);
+    for (const id of ['form', 'save', 'around']) expect(beside(find('own'), find(id))).toBe(true);
+    for (const id of ['option', 'ok', 'ground']) expect(beside(find('own'), find(id))).toBe(false);
   });
 
   it('is not where the focus goes nowhere, nor without a popup', () => {
