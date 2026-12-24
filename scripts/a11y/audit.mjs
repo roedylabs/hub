@@ -179,7 +179,7 @@ async function toPassword(page) {
   await page.locator('#si-pw').waitFor();
 }
 
-/** Fills the visible fields of the open setup step, ticks its checkbox and continues. */
+/** Goes to step `n` of the setup: fills the visible fields of each step before it, ticks its checkbox and continues. */
 async function setupStep(page, n) {
   const values = {
     'su-token': 'ABCD-EFGH-JKLM',
@@ -190,6 +190,7 @@ async function setupStep(page, n) {
     'su-app': 'iPhone',
     'su-otp': '123456',
   };
+  let done = 0;
   for (let guard = 0; guard < 12; guard++) {
     // The step bars (one column, mobile), or the current step of the overview on the side panel (two columns).
     const at = await page.evaluate(() => {
@@ -200,13 +201,20 @@ async function setupStep(page, n) {
     });
     if (at === n) return;
     if (at > n || !at) throw new Error(`setup: step ${n} not reached (at ${at})`);
-    for (const [id, value] of Object.entries(values)) {
-      const field = page.locator(`#${id}`);
-      if ((await field.count()) && !(await field.inputValue())) await field.fill(value).catch(() => {});
+    // Each step once: its answer may open the next one at any moment, and a second round would press that one's button.
+    if (at !== done) {
+      done = at;
+      for (const [id, value] of Object.entries(values)) {
+        const field = page.locator(`#${id}`);
+        if ((await field.count()) && !(await field.inputValue())) await field.fill(value).catch(() => {});
+      }
+      // Step 4 goes on by itself with the sixth digit: a checkbox and a button after it can be step 5's already.
+      if (at !== 4) {
+        const box = page.locator('button[role=checkbox][aria-checked=false]').filter({ visible: true });
+        if (await box.count()) await box.first().click();
+        await submit(page);
+      }
     }
-    const box = page.locator('button[role=checkbox][aria-checked=false]').filter({ visible: true });
-    if (await box.count()) await box.first().click();
-    if (!(await page.locator('#su-otp').count())) await submit(page);
     await page.waitForTimeout(700);
   }
   throw new Error(`setup: step ${n} not reached`);
