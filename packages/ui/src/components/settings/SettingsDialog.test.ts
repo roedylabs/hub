@@ -91,6 +91,13 @@ describe('SettingsDialog', () => {
       expect(onconfirm).toHaveBeenCalledOnce();
     });
 
+    it('does not take an Enter held from elsewhere in the field either', async () => {
+      const { field, onconfirm } = await afterUndo('RESTORE');
+      field.focus();
+      await fireEvent.keyDown(field, { key: 'Enter', repeat: true });
+      expect(onconfirm).not.toHaveBeenCalled();
+    });
+
     it('has the focus in the field again while the word is not complete', async () => {
       const { field, onconfirm } = await afterUndo('REST');
       expect(field).toHaveFocus();

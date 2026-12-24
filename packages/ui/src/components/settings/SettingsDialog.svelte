@@ -18,7 +18,8 @@
   focusing the dialog itself later puts the focus on its first target again.
   Not into the field once the word is typed: Enter confirms there, and may
   have been meant for what was in front (a toast's "Undo"). It then stays on
-  the dialog, and Tab leads into the field.
+  the dialog, and Tab leads into the field. An Enter still held from elsewhere
+  does not confirm either.
   The page renders it through `ui.pageDialog` (`bare`), above the header.
 -->
 <script lang="ts">
@@ -102,7 +103,7 @@
       event.preventDefault();
       event.stopPropagation();
       dismiss();
-    } else if (event.key === 'Enter' && event.target === field && ready && !busy) {
+    } else if (event.key === 'Enter' && !event.repeat && event.target === field && ready && !busy) {
       event.preventDefault();
       onconfirm();
     }
