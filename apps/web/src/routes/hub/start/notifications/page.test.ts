@@ -1,4 +1,5 @@
 import { fireEvent, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
@@ -54,6 +55,13 @@ const fullTime = (root: Element) => root.querySelector<HTMLElement>('[data-row] 
 const inBell = (root: Element) =>
   dateTime(Date.parse(root.querySelector<HTMLTimeElement>('[data-row] time')!.dateTime), 'en', 'full');
 const titles = (root: Element) => [...root.querySelectorAll('[data-row] .title')].map((title) => title.textContent);
+/** The browser refuses to read or to store from here on. */
+function refuse(what: 'getItem' | 'setItem') {
+  const spy = vi.spyOn(Storage.prototype, what).mockImplementation(() => {
+    throw new DOMException('refused', what === 'getItem' ? 'SecurityError' : 'QuotaExceededError');
+  });
+  onTestFinished(() => spy.mockRestore());
+}
 
 describe('notifications', () => {
   test('lists them by day with where they come from, the unread ones marked', async () => {
@@ -104,10 +112,7 @@ describe('notifications', () => {
     await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
     expect(fullTime(view.container)).toBe(inBell(view.container));
     // Chosen here after that, this tab's counts again, also where the browser refuses to store it.
-    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('full', 'QuotaExceededError');
-    });
-    onTestFinished(() => refuse.mockRestore());
+    refuse('setItem');
     prefs.set({ time_format: '24h' });
     await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
     expect(fullTime(view.container)).toBe(inBell(view.container));
@@ -123,13 +128,35 @@ describe('notifications', () => {
     dispatchEvent(new StorageEvent('storage'));
     await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
     expect(fullTime(view.container)).toBe(inBell(view.container));
+    // Nothing is stored now: also when the browser refuses this tab's and another one clears once more.
+    refuse('setItem');
+    prefs.set({ time_format: '24h' });
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    expect(localStorage.getItem(PREFS_KEY)).toBeNull();
+    dispatchEvent(new StorageEvent('storage'));
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+  });
+
+  test('writes them as the bell does also once the storage can no longer be read', async () => {
+    const view = await listed(mixed());
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    refuse('getItem');
+    const otherTab = (stored: object) =>
+      dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY, newValue: JSON.stringify(stored) }));
+    otherTab({ theme: 'dark', time_format: '12h' });
+    await tick();
+    expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/);
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+    otherTab({ theme: 'dark', time_format: '24h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
   });
 
   test('writes them as the bell does also where the browser blocks the storage', async () => {
-    const refuse = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new DOMException('blocked', 'SecurityError');
-    });
-    onTestFinished(() => refuse.mockRestore());
+    refuse('getItem');
     const view = await listed(mixed());
     prefs.set({ time_format: '12h' });
     await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));

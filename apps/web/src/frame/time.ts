@@ -13,29 +13,38 @@ export type TimeFormat = '12h' | '24h';
 export const PREFS_KEY = 'roedy.hub.prefs';
 
 /** On `window` when the hub has written them: a tab gets no `storage` event of its own change. */
-export const PREFS_EVENT = 'roedy-hub-prefs';
+const PREFS_EVENT = 'roedy-hub-prefs';
 
-/** What the hub has set in this tab, and what was stored right after: something else where storage refuses. */
-let own: { format: TimeFormat; stored: string | null } | null = null;
+/** What the hub has set in this tab while storage refused to keep it: it wins over what storage says. */
+let unsaved: TimeFormat | null = null;
+/** The stored settings as last read, or as another tab has stored them: for when they can no longer be read. */
+let known: string | null = null;
+
+// Another tab stored the settings (or cleared the storage): from then on storage speaks for this page again. Registered
+// when the module loads, so it runs before the listeners of `onTimeFormat`.
+globalThis.addEventListener?.('storage', (event) => {
+  if (event.key !== null && event.key !== PREFS_KEY) return;
+  unsaved = null;
+  known = event.newValue;
+});
 
 function stored(): string | null {
   try {
-    return localStorage.getItem(PREFS_KEY);
+    known = localStorage.getItem(PREFS_KEY);
   } catch {
-    return null;
+    // Blocked: as last known.
   }
+  return known;
 }
 
 /**
- * The account's time format: what the hub has set in this tab, until another tab stores something else or clears it;
+ * The account's time format: what the hub has set in this tab, until another tab stores the settings or clears them;
  * in an app what is stored. Signed out, and with nothing stored, the languages' own: 24 hours in both.
  */
 export function timeFormat(): TimeFormat {
-  const now = stored();
-  if (own && own.stored !== now) own = null;
-  if (own) return own.format;
+  if (unsaved) return unsaved;
   try {
-    const prefs = JSON.parse(now ?? 'null') as { time_format?: unknown } | null;
+    const prefs = JSON.parse(stored() ?? 'null') as { time_format?: unknown } | null;
     return prefs?.time_format === '12h' ? '12h' : '24h';
   } catch {
     return '24h';
@@ -44,7 +53,8 @@ export function timeFormat(): TimeFormat {
 
 /** For the hub, once it has written the settings: their time format, none signed out. Tells the frame in this tab. */
 export function setTimeFormat(format: TimeFormat = '24h'): void {
-  own = { format, stored: stored() };
+  unsaved = null;
+  if (timeFormat() !== format) unsaved = format;
   globalThis.dispatchEvent?.(new Event(PREFS_EVENT));
 }
 
