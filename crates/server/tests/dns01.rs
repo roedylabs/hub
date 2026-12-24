@@ -309,14 +309,20 @@ async fn waits_until_every_name_server_has_the_record() {
 
 #[tokio::test]
 async fn gives_up_when_a_name_server_never_has_the_record() {
+    // The hub asks again every `poll` until the next round would start after
+    // the deadline, so the last one has at most about `poll` for its answers.
+    // With a short one a busy machine misses them, and the error names the
+    // time instead of the reason. Hence a long one: two rounds here, the last
+    // with half a second, and a single round in the cases below.
     let setup = setup(|dns, desec| {
-        dns.propagation_timeout = Duration::from_millis(400);
+        dns.propagation_timeout = Duration::from_millis(1500);
+        dns.poll = Duration::from_secs(1);
         desec.knobs(|knobs| knobs.publish = vec![Publish::Now, Publish::Never]);
     })
     .await;
     let error = format!("{:#}", setup.issuer.run_once().await.unwrap_err());
     assert!(
-        error.contains("is not on all name servers after 400ms: ns2.desec.test (not there yet)"),
+        error.contains("is not on all name servers after 1.5s: ns2.desec.test (not there yet)"),
         "{error}"
     );
     assert!(
@@ -344,7 +350,8 @@ async fn gives_up_when_a_name_server_never_has_the_record() {
         (failing, "answered with code 2"),
     ] {
         let setup = self::setup(|dns, desec| {
-            dns.propagation_timeout = Duration::from_millis(300);
+            dns.propagation_timeout = Duration::from_secs(2);
+            dns.poll = dns.propagation_timeout;
             let ns2 = dns.name_servers.get_mut("ns2.desec.test").unwrap();
             ns2.push(server.addr);
             // It gets the value like the others.
@@ -369,7 +376,8 @@ async fn setup_with_silent_name_server() -> Setup {
     let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = silent.local_addr().unwrap();
     let mut setup = setup(move |dns, _| {
-        dns.propagation_timeout = Duration::from_millis(300);
+        dns.propagation_timeout = Duration::from_secs(2);
+        dns.poll = dns.propagation_timeout;
         dns.query_timeout = Duration::from_millis(100);
         dns.name_servers
             .insert("ns2.desec.test".to_owned(), vec![addr]);
