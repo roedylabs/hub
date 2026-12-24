@@ -5,7 +5,7 @@ import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { settingsFrame } from '#lib/settings-frame.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
-import { SecurityPage, securityDate, type ListedSession, type MfaOverview } from '#lib/security.svelte.ts';
+import { SecurityPage, type ListedSession, type MfaOverview } from '#lib/security.svelte.ts';
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
@@ -206,13 +206,6 @@ describe('Loading', () => {
     stale.release({ body: MFA });
     await load;
     expect([p.status, p.devices, p.sessions]).toEqual(['loading', [], []]);
-  });
-
-  it('formats dates in the language of the interface', () => {
-    expect(securityDate(Date.parse('2026-10-01T09:00:00Z'), 'UTC')).toBe('Oct 1, 2026');
-    expect(securityDate(Date.parse('2026-10-01T09:00:00Z'), 'UTC', 'de')).toBe('1. Okt. 2026');
-    // The day in the account's time zone.
-    expect(securityDate(Date.parse('2026-10-01T23:30:00Z'), 'Europe/Berlin')).toBe('Oct 2, 2026');
   });
 });
 

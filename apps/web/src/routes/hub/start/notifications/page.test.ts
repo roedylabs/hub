@@ -1,4 +1,5 @@
 import { fireEvent, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
@@ -6,6 +7,7 @@ import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { INBOX, INBOX_SESSION, inboxBody, mixed, sent, type Sent } from '#lib/test/inbox.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { dateTime, PREFS_KEY } from '../../../../frame/time.ts';
 import Page from './+page.svelte';
 
 // The live count: the tests play the stream.
@@ -48,7 +50,18 @@ async function bellKnows(notifications: Sent[]) {
   await vi.waitFor(() => expect(inbox.view.kind).toBe('ready'));
 }
 
+/** The first row's day and time in full, and as the bell writes them now. */
+const fullTime = (root: Element) => root.querySelector<HTMLElement>('[data-row] time')?.title;
+const inBell = (root: Element) =>
+  dateTime(Date.parse(root.querySelector<HTMLTimeElement>('[data-row] time')!.dateTime), 'en', 'full');
 const titles = (root: Element) => [...root.querySelectorAll('[data-row] .title')].map((title) => title.textContent);
+/** The browser refuses to read or to store from here on. */
+function refuse(what: 'getItem' | 'setItem') {
+  const spy = vi.spyOn(Storage.prototype, what).mockImplementation(() => {
+    throw new DOMException('refused', what === 'getItem' ? 'SecurityError' : 'QuotaExceededError');
+  });
+  onTestFinished(() => spy.mockRestore());
+}
 
 describe('notifications', () => {
   test('lists them by day with where they come from, the unread ones marked', async () => {
@@ -75,7 +88,11 @@ describe('notifications', () => {
     const signIn = within(before).getByRole('link', { name: /^New sign-in/ });
     expect(signIn.querySelector('.dot')).toBeNull();
     expect(signIn.querySelector('.tile')).toHaveClass('danger');
-    expect(signIn.querySelector('time')).toHaveAttribute('title', expect.stringMatching(/Friday.*27 November 2026/));
+    // Day and time in full, in the account's time format, also when its settings come after the list.
+    const time = signIn.querySelector('time')!;
+    expect(time.title).toMatch(/^Friday, November 27, 2026, \d\d:\d\d$/);
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(time.title).toMatch(/^Friday, November 27, 2026, \d{1,2}:\d\d [AP]M$/));
     expect(before.querySelector('[data-row="N1"] .tile')).not.toHaveClass('danger');
     expect(before.querySelector('[data-row="N1"] .body')).toBeNull();
 
@@ -85,6 +102,65 @@ describe('notifications', () => {
       'href',
       '/hub/account/notifications',
     );
+  });
+
+  test('writes the times in full in the time format another tab chose, as the bell does', async () => {
+    const view = await listed(mixed());
+    expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/);
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
+    dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+    // Chosen here after that, this tab's counts again, also where the browser refuses to store it.
+    refuse('setItem');
+    prefs.set({ time_format: '24h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY)!)).toEqual({ time_format: '12h' });
+  });
+
+  test('writes them as the bell does also after another tab has cleared the storage', async () => {
+    const view = await listed(mixed());
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    localStorage.clear();
+    // The event of `clear()` has no key.
+    dispatchEvent(new StorageEvent('storage'));
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+    // Nothing is stored now: also when the browser refuses this tab's and another one clears once more.
+    refuse('setItem');
+    prefs.set({ time_format: '24h' });
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    expect(localStorage.getItem(PREFS_KEY)).toBeNull();
+    dispatchEvent(new StorageEvent('storage'));
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+  });
+
+  test('writes them as the bell does also once the storage can no longer be read', async () => {
+    const view = await listed(mixed());
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    refuse('getItem');
+    const otherTab = (stored: object) =>
+      dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY, newValue: JSON.stringify(stored) }));
+    otherTab({ theme: 'dark', time_format: '12h' });
+    await tick();
+    expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/);
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+    otherTab({ theme: 'dark', time_format: '24h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+  });
+
+  test('writes them as the bell does also where the browser blocks the storage', async () => {
+    refuse('getItem');
+    const view = await listed(mixed());
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
   });
 
   test('asks the hub once for everything it keeps', async () => {

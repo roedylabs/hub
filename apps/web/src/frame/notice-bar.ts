@@ -25,7 +25,8 @@
  * page is visible, when the page becomes visible again or the browser
  * comes back online (at most every 30 s), and on `refresh()` (the hub's
  * Maintenance and Banner pages call it after saving). A banner
- * leaves at its end by itself.
+ * leaves at its end by itself. The expected end of maintenance mode is
+ * written in the account's time format (`time.ts`) and follows its change.
  *
  * Plain DOM in a shadow root without dependencies, like the app switcher:
  * a constructed style sheet, no inline script or style, only same-origin
@@ -44,6 +45,7 @@
 import { BANNER_ICONS, icon, type BannerIcon } from './icons.ts';
 import { NOTICE_MESSAGES, localeOf, type Locale, type NoticeMessages } from './messages.ts';
 import { NOTICE_CSS, TONE_NAMES, type Tone } from './notice-styles.ts';
+import { endText, onTimeFormat } from './time.ts';
 
 export const TAG = 'roedy-notice-bar';
 export const NOTICES_URL = '/api/v1/notices';
@@ -161,15 +163,6 @@ export function parseNotices(body: unknown): Notices {
   return { maintenance, banner };
 }
 
-/** The expected end as a time, with the date when it is not today. */
-export function timeText(at: number, now: number, locale: Locale): string {
-  const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
-  return new Intl.DateTimeFormat(
-    locale,
-    sameDay ? { hour: '2-digit', minute: '2-digit' } : { dateStyle: 'medium', timeStyle: 'short' },
-  ).format(at);
-}
-
 /**
  * The rows to show at `now`: maintenance mode first (for administrators
  * with "Manage", except on that page itself), then the banner unless it
@@ -186,7 +179,7 @@ export function rowsOf(
   if (m) {
     const admin = m.manage !== null;
     const until =
-      m.until !== null && m.until > ctx.now ? t.maintUntil.replace('{time}', timeText(m.until, ctx.now, lang)) : '';
+      m.until !== null && m.until > ctx.now ? t.maintUntil.replace('{time}', endText(m.until, ctx.now, lang)) : '';
     const text = m.message?.[lang] ?? (admin ? t.maintAdminText : t.maintText);
     rows.push({
       key: 'maintenance',
@@ -315,9 +308,12 @@ export class RoedyNoticeBar extends HTMLElement {
   #closed: number | null = null;
   /** Keys and texts shown last, for announcing what is new. */
   #shown = new Map<string, string>();
+  /** Language and rows as they were drawn last. */
+  #drawn = '';
   #poll: ReturnType<typeof setInterval> | null = null;
   #end: ReturnType<typeof setTimeout> | null = null;
   #scheme: MediaQueryList | null = null;
+  #leave: (() => void) | null = null;
 
   constructor() {
     super();
@@ -340,6 +336,9 @@ export class RoedyNoticeBar extends HTMLElement {
     this.#scheme?.addEventListener('change', this.#applyTheme);
     this.#applyTheme();
     this.#closed = readClosed();
+    // Another time format is no news, so nothing is announced. Before the closed banner's listener: when the whole
+    // storage is cleared, only the banner that shows again is announced.
+    this.#leave = onTimeFormat(() => this.#render(false));
     addEventListener('storage', this.#onStorage);
     addEventListener(CLOSED_EVENT, this.#onStorage);
     addEventListener('online', this.#onWake);
@@ -353,6 +352,8 @@ export class RoedyNoticeBar extends HTMLElement {
 
   disconnectedCallback() {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
+    this.#leave?.();
+    this.#leave = null;
     removeEventListener('storage', this.#onStorage);
     removeEventListener(CLOSED_EVENT, this.#onStorage);
     removeEventListener('online', this.#onWake);
@@ -420,7 +421,7 @@ export class RoedyNoticeBar extends HTMLElement {
     return localeOf(tag);
   }
 
-  #render() {
+  #render(announce = this.#loaded) {
     const doc = this.ownerDocument;
     const locale = this.#locale();
     const t = NOTICE_MESSAGES[locale];
@@ -434,23 +435,28 @@ export class RoedyNoticeBar extends HTMLElement {
     const end = this.#notices.banner?.endsAt;
     if (end && end > now && end - now < 2 ** 31 - 1) this.#end = setTimeout(() => this.#render(), end - now + 50);
 
-    const focusKey = (() => {
-      const active = this.#shadow.activeElement;
-      return active instanceof HTMLElement ? active.dataset.key : undefined;
-    })();
+    // The same rows stay as they are: new ones fade in.
+    const drawing = JSON.stringify([locale, rows]);
+    if (drawing !== this.#drawn) {
+      this.#drawn = drawing;
+      const focusKey = (() => {
+        const active = this.#shadow.activeElement;
+        return active instanceof HTMLElement ? active.dataset.key : undefined;
+      })();
 
-    this.#region.lang = locale;
-    this.#region.setAttribute('aria-label', t.region);
-    this.#region.hidden = rows.length === 0;
-    const list = doc.createElement('ul');
-    list.className = 'list';
-    for (const row of rows) list.append(this.#row(row, t));
-    this.#region.replaceChildren(...(rows.length ? [list] : []));
-    if (focusKey) this.#shadow.querySelector<HTMLElement>(`[data-key="${focusKey}"]`)?.focus();
+      this.#region.lang = locale;
+      this.#region.setAttribute('aria-label', t.region);
+      this.#region.hidden = rows.length === 0;
+      const list = doc.createElement('ul');
+      list.className = 'list';
+      for (const row of rows) list.append(this.#row(row, t));
+      this.#region.replaceChildren(...(rows.length ? [list] : []));
+      if (focusKey) this.#shadow.querySelector<HTMLElement>(`[data-key="${focusKey}"]`)?.focus();
+    }
 
     // New after the first load: announce it (politely).
     const shown = new Map(rows.map((row) => [row.key, `${row.title}. ${row.text}`]));
-    if (this.#loaded) {
+    if (announce) {
       const fresh = rows.filter((row) => this.#shown.get(row.key) !== shown.get(row.key));
       this.#live.textContent = fresh.map((row) => shown.get(row.key)).join(' ');
     }

@@ -31,6 +31,7 @@ import {
   type AdminApp,
   type AppStatus,
 } from '#lib/apps.ts';
+import { cardDate } from '#lib/datetime-input.ts';
 import type { HubPage } from '#lib/hub-page.svelte.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -159,9 +160,8 @@ const VERSION: Record<ItemKind, { tone: SettingsChipTone; icon: IconName }> = {
   no_release: { tone: 'quiet', icon: 'ti-tag-off' },
 };
 
-/** "6 December 2026". */
-const day = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+/** "December 6, 2026". */
+const day = (iso: string | null) => (iso ? cardDate(iso, 'long') : '');
 
 /**
  * The version that runs with what the last check found. While the check is off, what it knew before does not count,

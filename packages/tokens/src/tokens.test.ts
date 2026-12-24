@@ -330,14 +330,14 @@ describe('layout tokens', () => {
     }
   });
 
-  it('stacks the layers as the frame needs them, with room for a second sheet under the toast', () => {
-    const order = ['header', 'pop', 'sync', 'scrim', 'sheet', 'toast', 'dialog', 'splash', 'tip'];
+  it('stacks the layers as the frame needs them: the toast above every dialog, sheets over sheets below', () => {
+    const order = ['header', 'pop', 'sync', 'scrim', 'sheet', 'dialog', 'toast', 'splash', 'tip'];
     expect(Object.keys(LAYERS)).toEqual(order.map((name) => `--z-${name}`));
     const z = Object.values(LAYERS).map(Number);
     expect(z).toEqual([...z].sort((a, b) => a - b));
     expect(new Set(z).size).toBe(z.length);
-    // A sheet over a sheet takes the two layers above (its scrim and itself).
-    expect(Number(LAYERS['--z-toast'])).toBeGreaterThan(Number(LAYERS['--z-sheet']) + 2);
+    // Each sheet over a sheet takes the two layers above (its scrim and itself); there are up to three.
+    expect(Number(LAYERS['--z-dialog'])).toBeGreaterThan(Number(LAYERS['--z-sheet']) + 4);
   });
 
   it('orders the radii from the main card down to the checkbox', () => {

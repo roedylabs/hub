@@ -50,11 +50,12 @@
   } from '#lib/access-tokens.svelte.ts';
   import { loginHref } from '#lib/next.ts';
   import { dayNumber } from '#lib/audit-time.ts';
+  import { cardDate } from '#lib/datetime-input.ts';
   import { logTime, shown } from '#lib/own-log.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { PW_RULES } from '#lib/password.ts';
   import { ADD_ID, CREATE_ID, NAME_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
-  import { MAX_APP_NAME, SecurityPage, securityDate } from '#lib/security.svelte.ts';
+  import { MAX_APP_NAME, SecurityPage } from '#lib/security.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -131,7 +132,6 @@
   const app = $derived(session.appName);
   const DAY = 86_400_000;
   const days = (at: string | null) => (at ? Math.max(0, Math.floor((now - Date.parse(at)) / DAY)) : 0);
-  const date = (at: string) => securityDate(Date.parse(at), prefs.timeZone);
 
   const mfaOn = $derived(s.devices.length > 0);
   const codesLeft = $derived(s.recovery?.unused ?? null);
@@ -514,7 +514,9 @@
         variant="tok"
         first={i === 0}
         label={a.name}
-        desc={s.fresh.has(a.id) ? m.sec_app_new() : `${m.sec_app_added({ added: date(a.created_at) })} · ${appUsed(a)}`}
+        desc={s.fresh.has(a.id)
+          ? m.sec_app_new()
+          : `${m.sec_app_added({ added: cardDate(a.created_at) })} · ${appUsed(a)}`}
         tile={{ icon: 'ti-device-mobile' }}
         editorOpen={rm}
         controls={rm ? undefined : trash}
@@ -739,7 +741,7 @@
         label={p.name}
         desc={fresh
           ? `${passkeyWhere(p)} · ${m.sec_app_new()}`
-          : m.pk_meta({ where: passkeyWhere(p), added: date(p.created_at) })}
+          : m.pk_meta({ where: passkeyWhere(p), added: cardDate(p.created_at) })}
         desc2={fresh ? undefined : pkUsed(p)}
         tile={{ icon: 'ti-fingerprint' }}
         editorOpen={rm}
@@ -1095,7 +1097,7 @@
             ? ago(Date.parse(d.last_seen_at), now)
             : n === 1
               ? m.sec_active_day()
-              : m.sec_active_n({ n })) + ` · ${m.sec_dev_since({ d: date(d.created_at) })}`}
+              : m.sec_active_n({ n })) + ` · ${m.sec_dev_since({ d: cardDate(d.created_at) })}`}
         tile={{
           icon: DEVICE_ICON[d.device_type] ?? 'ti-device-desktop',
           bg: d.current ? undefined : 'var(--sunken)',
@@ -1192,8 +1194,8 @@
         desc={fresh
           ? m.tk_fresh()
           : t.expired
-            ? m.tk_meta_exp({ c: date(t.created_at), e: date(t.expires_at) })
-            : m.tk_meta({ c: date(t.created_at), e: date(t.expires_at) })}
+            ? m.tk_meta_exp({ c: cardDate(t.created_at), e: cardDate(t.expires_at) })
+            : m.tk_meta({ c: cardDate(t.created_at), e: cardDate(t.expires_at) })}
         desc2={fresh ? undefined : tkUsed(t)}
         tile={t.expired
           ? { icon: 'ti-terminal-2', bg: 'var(--sunken)', fg: 'var(--fg)', rotate: 0 }

@@ -35,15 +35,8 @@
     ui,
   } from '@roedy/ui';
   import { BELL_MESSAGES } from '../../../../frame/messages.ts';
-  import {
-    ALL,
-    byDay,
-    newest,
-    sourceOf,
-    when,
-    whenExactly,
-    type NotificationItem,
-  } from '../../../../frame/notifications.ts';
+  import { ALL, byDay, newest, sourceOf, when, type NotificationItem } from '../../../../frame/notifications.ts';
+  import { dateTime, onTimeFormat, timeFormat } from '../../../../frame/time.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { keepPlace } from '#lib/keep-place.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -81,6 +74,10 @@
   const refused = $derived(
     items || !failure || failure.status === null ? null : new ApiError(failure.status, failure.body),
   );
+
+  /** The account's time format for a row's day and time in full, from where the bell has it. */
+  let format = $state(timeFormat());
+  onMount(() => onTimeFormat(() => (format = timeFormat())));
 
   let now = $state(Date.now());
   onMount(() => {
@@ -229,7 +226,7 @@
     <span class="meta">
       {source ? `${source} · ` : ''}<time
         datetime={new Date(n.createdAt).toISOString()}
-        title={whenExactly(n.createdAt, locale)}
+        title={dateTime(n.createdAt, locale, 'full', format)}
       >
         {when(n.createdAt, now, t, locale)}
       </time>

@@ -12,7 +12,7 @@
   running empty (sweeping while checking); "Try now" attempts at once. Panel
   and button never change size, so nothing moves between waiting and
   checking. The focus moves to the button and Tab stays on it; closing puts
-  it back.
+  it back, in a question onto the dialog, which then places it itself.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`),
   in the setup's design.
@@ -74,9 +74,11 @@
     void tick().then(() => button?.focus({ preventScroll: true }));
     return () => {
       cover?.remove();
+      // Not onto a question's action or into its field: Enter, meant for "Try now", would answer it.
+      const back = before?.closest<HTMLElement>('[role="alertdialog"]') ?? before;
       // `body` is no place to go back to: the focus had already left an opener that went inert.
-      if (before && before !== document.body && before.isConnected && !inert(before)) {
-        before.focus({ preventScroll: true });
+      if (back && back !== document.body && back.isConnected && !inert(back)) {
+        back.focus({ preventScroll: true });
         return;
       }
       // Came in front of a dialog before that had the focus (its opener lies inert behind it): back into the
@@ -155,8 +157,9 @@
     border: 0;
     overflow: visible;
     color: inherit;
-    /* Above everything that takes input, a confirmation included: the message has the focus, the rest waits under it. */
-    z-index: calc(var(--z-dialog) + 1);
+    /* Above everything that takes input, a confirmation and a toast included: the message has the focus, the rest waits
+       under it. */
+    z-index: calc(var(--z-toast) + 1);
     display: flex;
     align-items: center;
     justify-content: center;

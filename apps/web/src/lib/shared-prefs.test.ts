@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFS } from '@roedy/ui';
 import { readSharedPrefs, sharedPrefsOf, trimSharedPrefs, writeSharedPrefs } from '#lib/shared-prefs.ts';
 import { RESET0 } from '#lib/state/prefs.svelte.ts';
+import { onTimeFormat, timeFormat } from '../frame/time.ts';
 
 /** The key the apps read (docs/app-contract.md), written out so that a rename of the constant fails here. */
 const KEY = 'roedy.hub.prefs';
@@ -53,6 +54,31 @@ describe('shared preferences (docs/app-contract.md › Namespaces in the browser
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
+  it('tells the frame in this tab the time format: it gets no `storage` event of its own change', () => {
+    const heard: string[] = [];
+    const leave = onTimeFormat(() => heard.push(timeFormat()));
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    trimSharedPrefs();
+    expect(heard).toEqual(['12h', '24h']);
+    // Signed out also with nothing stored any more.
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    localStorage.clear();
+    trimSharedPrefs();
+    expect(heard.slice(2)).toEqual(['12h', '24h']);
+    // Refused, the older one stays stored.
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '24h' });
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    trimSharedPrefs();
+    refuse.mockRestore();
+    expect(readSharedPrefs().time_format).toBe('12h');
+    expect(heard.slice(4)).toEqual(['12h', '24h', '12h', '24h']);
+    leave();
+  });
+
   it('ignores broken and unknown values', () => {
     localStorage.setItem(KEY, '{');
     expect(readSharedPrefs()).toEqual({});
@@ -71,7 +97,10 @@ describe('shared preferences (docs/app-contract.md › Namespaces in the browser
       },
     });
     expect(readSharedPrefs()).toEqual({});
-    expect(() => writeSharedPrefs(DEFAULT_PREFS)).not.toThrow();
+    expect(() => writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' })).not.toThrow();
+    // The frame has the time format all the same, until the sign-out.
+    expect(timeFormat()).toBe('12h');
     expect(() => trimSharedPrefs()).not.toThrow();
+    expect(timeFormat()).toBe('24h');
   });
 });

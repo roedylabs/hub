@@ -51,11 +51,14 @@
 
   /**
    * Escape on the document: after the content (which may take it, e.g. a list of its own) and before the window,
-   * where a layout would close the sheet at once. Not while a confirmation lies above it, which takes Escape itself.
+   * where a layout would close the sheet at once. Not while a confirmation lies above it, which takes Escape itself,
+   * nor from a toast's "Undo": the focus trap hands that one to the dialog in front, which need not be this sheet.
    */
   function onkeydown(event: KeyboardEvent) {
+    const { target } = event;
+    const outside = target instanceof Element && target !== document.body && !panel?.contains(target);
     // Already handled, e.g. by the layout for the level 2 sheet above.
-    if (event.key === 'Escape' && !behind && !event.defaultPrevented && !ui.confirm) {
+    if (event.key === 'Escape' && !behind && !event.defaultPrevented && !ui.confirm && !outside) {
       event.preventDefault();
       close();
     }

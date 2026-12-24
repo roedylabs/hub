@@ -142,7 +142,10 @@ export function parseList(body: unknown): NotificationList | null {
   return { items, unread, more: b.more === true, session: typeof b.session === 'string' ? b.session : null };
 }
 
-/** "Just now", "5 min", "3 h" (today), "Yesterday", a weekday within a week, else the date. */
+/**
+ * "Just now", "5 min", "3 h" (today), "Yesterday", a weekday within a week, else the date ("Nov 12": the hub keeps
+ * them for 90 days, so that it needs no year). Day and time in full, `dateTime` of `time.ts`, are its tooltip.
+ */
 export function when(at: number, now: number, t: BellMessages, locale: Locale): string {
   const minutes = Math.floor((now - at) / 60_000);
   if (minutes < 1) return t.now;
@@ -151,19 +154,12 @@ export function when(at: number, now: number, t: BellMessages, locale: Locale): 
   const days = Math.round((day(now) - day(at)) / 86_400_000);
   if (days <= 0) return fill(t.hours, { count: Math.floor(minutes / 60) });
   if (days === 1) return t.yesterday;
-  const tag = locale === 'de' ? 'de-DE' : 'en-GB';
   if (days < 7) {
-    const weekday = new Intl.DateTimeFormat(tag, { weekday: 'short' }).format(at);
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(at);
     // German abbreviates with a period, which `Intl` leaves out of a weekday on its own ("Mo").
     return locale === 'de' ? `${weekday.replace(/\.$/, '')}.` : weekday;
   }
-  return new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' }).format(at);
-}
-
-/** Day and time in full: the tooltip of `when`. */
-export function whenExactly(at: number, locale: Locale): string {
-  const format = { dateStyle: 'full', timeStyle: 'short' } as const;
-  return new Intl.DateTimeFormat(locale === 'de' ? 'de-DE' : 'en-GB', format).format(at);
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(at);
 }
 
 /** The groups the notifications show in: today's, and the earlier ones. */

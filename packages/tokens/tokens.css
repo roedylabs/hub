@@ -49,8 +49,8 @@
   --z-sync: 70;
   --z-scrim: 90;
   --z-sheet: 91;
-  --z-toast: 95;
   --z-dialog: 98;
+  --z-toast: 99;
   --z-splash: 150;
   --z-tip: 200;
   --apricot: #f5a06e;
