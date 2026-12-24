@@ -68,6 +68,7 @@ describe('SettingsFormDialog', () => {
   it('has a toast above its only button on the phone, and beside the action where Cancel is under it', async () => {
     const leave = vi.fn();
     const add = vi.spyOn(toastLift, 'addSheet').mockReturnValue(leave);
+    const desktop = vi.spyOn(toastLift, 'addDialog');
     try {
       const view = invite({ isMobile: true });
       const foot = view.container.querySelector('.foot');
@@ -79,12 +80,16 @@ describe('SettingsFormDialog', () => {
       view.unmount();
       expect(leave).toHaveBeenCalledTimes(2);
 
-      // The desktop's dialog is in the middle of the window: the toast keeps its place.
+      expect(desktop).not.toHaveBeenCalled();
+
+      // The desktop's dialog is in the middle of the window: the toast moves only where it would touch the buttons.
       add.mockClear();
-      invite({ single: true, ok: 'Done' });
+      const { container } = invite({ single: true, ok: 'Done' });
       expect(add).not.toHaveBeenCalled();
+      expect(desktop.mock.calls).toEqual([[container.querySelector('.foot')]]);
     } finally {
       add.mockRestore();
+      desktop.mockRestore();
     }
   });
 
@@ -298,6 +303,7 @@ describe('SettingsFormDialog', () => {
         observe(el: Element) {
           sizes.set(el, this.#run);
         }
+        unobserve() {}
         disconnect() {
           sizes.clear();
         }

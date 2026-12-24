@@ -59,6 +59,7 @@ describe('confirmation', () => {
   it('has a toast above its buttons on the phone, where they are side by side, and above the word typed there', () => {
     const leave = vi.fn();
     const add = vi.spyOn(toastLift, 'addSheet').mockReturnValue(leave);
+    const desktop = vi.spyOn(toastLift, 'addDialog');
     try {
       const phone = render(ConfirmDialog, values({ isMobile: true }));
       expect(add.mock.calls).toEqual([[expect.any(HTMLElement), true]]);
@@ -77,10 +78,17 @@ describe('confirmation', () => {
       expect(both).toHaveTextContent('Type DELETE to continue.');
       expect(both).not.toHaveTextContent('This is final.');
 
-      render(ConfirmDialog, values());
+      word.unmount();
+      expect(desktop).not.toHaveBeenCalled();
+
+      // On the desktop above the same, but only where it would touch the buttons.
+      const { container } = render(ConfirmDialog, values({ cf }));
       expect(add).toHaveBeenCalledTimes(2);
+      expect(desktop.mock.calls).toEqual([[container.querySelector('.foot')]]);
+      expect(container.querySelector('.foot')).toHaveTextContent('Type DELETE to continue.');
     } finally {
       add.mockRestore();
+      desktop.mockRestore();
     }
   });
 

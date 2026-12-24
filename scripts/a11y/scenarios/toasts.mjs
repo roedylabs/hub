@@ -1,16 +1,17 @@
 // A toast over an open dialog: "Add app" that fails over its form, "App added" over the pairing code (on the phone a
-// sheet with one button), and "Backup deleted" with "Undo" over the question before a restore. The browser says what
-// lies on top at its place, since a covered text is on the page as well. The dialog's main button stays free, and
-// neither a press on the toast nor its "Undo" closes the dialog or takes the focus out of it; on the desktop Tab leads
-// from the dialog to "Undo", and Enter presses it: held, it does not go on to answer the question, whose word is typed.
-// Each on the desktop, the narrow desktop and two phones.
+// sheet with one button), and "Backup deleted" with "Undo" over the question before a restore, each on the desktop, the
+// narrow desktop and two phones; "Invite people" that fails on a laptop, whose window is so low that the toast goes above
+// the buttons. The browser says what lies on top at its place, since a covered text is on the page as well. The dialog's
+// main button stays free, on the desktop Cancel too, and neither a press on the toast nor its "Undo" closes the dialog or
+// takes the focus out of it; on the desktop Tab leads from the dialog to "Undo", and Enter presses it: held, it does not
+// go on to answer the question, whose word is typed.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
-export default ({ mock, button }) => {
+export default ({ mock, button, USER }) => {
   const views = ['desktop', 'narrow', 'mobile', 'small'];
   const inDialog = (page) => page.evaluate(() => !!document.activeElement?.closest('[aria-modal="true"]'));
 
-  /** The toast `text` lies over the dialog and takes the press; the dialog's button `main` is free. */
+  /** The toast `text` lies over the dialog and takes the press; the dialog's button `main` is free, or all on the desktop. */
   const over = async (page, dialog, main, text) => {
     await dialog.waitFor();
     const toast = page.locator('.toast').filter({ hasText: text });
@@ -19,15 +20,19 @@ export default ({ mock, button }) => {
     await page.waitForFunction(() => !!document.activeElement?.closest('[aria-modal="true"]'));
     const { x, y, problems } = await dialog.getByRole('button', { name: main, exact: true }).evaluate((ok) => {
       const toast = document.querySelector('.toast');
-      const [t, b] = [toast, ok].map((el) => el.getBoundingClientRect());
+      const t = toast.getBoundingClientRect();
       const [x, y] = [t.left + t.width / 2, t.top + t.height / 2];
       const covers = (el, px, py) => !el.contains(document.elementFromPoint(px, py));
       const problems = [t.left + 12, x, t.right - 12]
         .filter((px) => covers(toast, px, y))
         .map((px) => `the toast is covered at ${Math.round(px)}, ${Math.round(y)}`);
       if (t.bottom > innerHeight || t.top < 0) problems.push('the toast is outside the window');
-      if (t.left < b.right && b.left < t.right && t.top < b.bottom && b.top < t.bottom)
-        problems.push(`the toast lies on "${ok.textContent.trim()}"`);
+      // The phone's sheet has Cancel under the action, where the toast may lie.
+      for (const button of innerWidth < 640 ? [ok] : ok.closest('.foot').querySelectorAll('button')) {
+        const b = button.getBoundingClientRect();
+        if (t.left < b.right && b.left < t.right && t.top < b.bottom && b.top < t.bottom)
+          problems.push(`the toast lies on "${button.textContent.trim()}"`);
+      }
       return { x, y, problems };
     });
     if (problems.length) throw new Error(problems.join('; '));
@@ -92,7 +97,47 @@ export default ({ mock, button }) => {
     next_at: '2099-01-01T03:00:00Z',
   };
 
+  const inviting = {
+    id: 'toast over a high dialog in a low window',
+    path: '/hub/admin/users',
+    views: ['laptop'],
+    opts: mock({
+      signedIn: true,
+      routes: {
+        ...ICONS,
+        'GET users': {
+          body: {
+            users: [
+              {
+                id: USER.id,
+                status: 'active',
+                name: USER.name,
+                email: USER.email,
+                role: 'admin',
+                mfa: false,
+                created_at: '2026-11-07T18:00:00Z',
+                last_seen_at: '2026-11-28T18:00:00Z',
+              },
+            ],
+          },
+        },
+        'GET admin/system-mail': { body: { status: 'ok' } },
+        'GET admin/apps': { body: { apps: [mail] } },
+        'POST invites': { status: 500, body: { error: 'internal' } },
+      },
+    }),
+    prepare: async (page) => {
+      await page.getByText(USER.email).first().waitFor();
+      await button(page, 'Invite');
+      await page.getByLabel('Email addresses').first().fill('quinn@example.com');
+      await page.locator('#st-fm-ok').dispatchEvent('click');
+      const dialog = page.getByRole('dialog', { name: 'Invite people' });
+      await over(page, dialog, 'Send invitation', 'That didn’t work. Please try again.');
+    },
+  };
+
   return [
+    inviting,
     adding('a form', { status: 500, body: { error: 'internal' } }, (page) =>
       over(page, page.getByRole('dialog', { name: 'Add app' }), 'Add', 'That didn’t work. Please try again.'),
     ),

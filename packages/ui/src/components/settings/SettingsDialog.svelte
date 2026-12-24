@@ -31,7 +31,7 @@
   import { typedWord, type SettingsDialogTone } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
   import { closeSheet, dragSheet } from '../../swipe.ts';
-  import { sheetButtons } from '../../toast-lift.svelte.ts';
+  import { dialogButtons, sheetButtons } from '../../toast-lift.svelte.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', working: 'One moment …' },
@@ -143,53 +143,58 @@
     <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
     <h2 id="st-dlg-t">{title}</h2>
     <p id="st-dlg-d">{text}</p>
-    {#if word}
-      <div class="field">
-        <label for="st-dlg-f">{word.label}</label>
-        <input
-          bind:this={field}
-          id="st-dlg-f"
-          type="text"
-          bind:value={typed}
-          readonly={busy}
-          autocomplete="off"
-          autocapitalize="characters"
-          spellcheck="false"
-        />
-      </div>
-    {/if}
-    <!-- The sheet has the action on top: a toast at its usual place covers Cancel only. -->
-    <div class="btns" {@attach isMobile && sheetButtons(false)}>
-      {#snippet cancel()}
-        <span class="cwrap">
-          <SettingsButton
-            id="st-dlg-c"
-            label={t.cancel()}
-            tone="quiet"
-            grow={!isMobile}
-            height={isMobile ? 52 : 48}
-            fontSize={15}
-            {isMobile}
-            disabled={busy}
-            onclick={dismiss}
+    <!--
+      The sheet has the action on top: a toast at its usual place covers Cancel only. On the desktop it sits above all of
+      it, the field too, where it would touch one of the buttons.
+    -->
+    <div class="foot" class:typing={word} {@attach isMobile ? sheetButtons(false) : dialogButtons}>
+      {#if word}
+        <div class="field">
+          <label for="st-dlg-f">{word.label}</label>
+          <input
+            bind:this={field}
+            id="st-dlg-f"
+            type="text"
+            bind:value={typed}
+            readonly={busy}
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
           />
-        </span>
-      {/snippet}
-      {#if !isMobile}{@render cancel()}{/if}
-      <SettingsButton
-        label={ok}
-        tone={tone === 'accent' ? 'primary' : 'danger'}
-        {icon}
-        grow={!isMobile}
-        height={isMobile ? 52 : 48}
-        fontSize={15}
-        disabled={!ready}
-        {busy}
-        busyLabel={busyLabel ?? t.working()}
-        {isMobile}
-        onclick={onconfirm}
-      />
-      {#if isMobile}{@render cancel()}{/if}
+        </div>
+      {/if}
+      <div class="btns">
+        {#snippet cancel()}
+          <span class="cwrap">
+            <SettingsButton
+              id="st-dlg-c"
+              label={t.cancel()}
+              tone="quiet"
+              grow={!isMobile}
+              height={isMobile ? 52 : 48}
+              fontSize={15}
+              {isMobile}
+              disabled={busy}
+              onclick={dismiss}
+            />
+          </span>
+        {/snippet}
+        {#if !isMobile}{@render cancel()}{/if}
+        <SettingsButton
+          label={ok}
+          tone={tone === 'accent' ? 'primary' : 'danger'}
+          {icon}
+          grow={!isMobile}
+          height={isMobile ? 52 : 48}
+          fontSize={15}
+          disabled={!ready}
+          {busy}
+          busyLabel={busyLabel ?? t.working()}
+          {isMobile}
+          onclick={onconfirm}
+        />
+        {#if isMobile}{@render cancel()}{/if}
+      </div>
     </div>
   </div>
 </div>
@@ -299,8 +304,16 @@
     overflow-wrap: anywhere;
   }
 
-  .field {
+  .foot {
+    margin-top: 24px;
+  }
+
+  .foot.typing {
     margin-top: 18px;
+  }
+
+  .field {
+    margin-bottom: 24px;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -341,7 +354,6 @@
   }
 
   .btns {
-    margin-top: 24px;
     display: flex;
     gap: 10px;
   }

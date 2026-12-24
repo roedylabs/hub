@@ -11,7 +11,7 @@
   import type { ConfirmDialogValues } from '../shell.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
-  import { sheetButtons } from '../toast-lift.svelte.ts';
+  import { dialogButtons, sheetButtons } from '../toast-lift.svelte.ts';
 
   const t = texts({
     en: {
@@ -67,8 +67,11 @@
     <span class="tile" class:danger={cf.danger}><Icon name={cf.icon} /></span>
     <div id="{uid}-t" class="title">{cf.title}</div>
     <div id="{uid}-d" class="text">{cf.text}</div>
-    <!-- On the phone a toast sits above all of it: the buttons are side by side, the word is typed right above them. -->
-    <div class="foot" {@attach isMobile && sheetButtons(true)}>
+    <!--
+      On the phone a toast sits above all of it: the buttons are side by side, the word is typed right above them. On the
+      desktop only where it would touch one of the buttons.
+    -->
+    <div class="foot" {@attach isMobile ? sheetButtons(true) : dialogButtons}>
       {#if cf.hasWord}
         <label class="word">
           <span>{t.word({ word: cf.word })}</span>

@@ -13,6 +13,7 @@ import { ui } from '../state/ui.svelte.ts';
 import { contrast, hex, mixOklab, over, type Rgb } from '../testing/contrast.ts';
 import { violations } from '../testing/axe.ts';
 import { pointer } from '../testing/pointer.ts';
+import { TOAST_BOTTOM, toastLift } from '../toast-lift.svelte.ts';
 
 const SOURCE = readFileSync(join(import.meta.dirname, 'Toast.svelte'), 'utf8');
 
@@ -110,6 +111,21 @@ describe('toast', () => {
     // Without the bar back to the position from the stylesheet.
     expect(view.getByRole('status')).toHaveInlineStyle({ bottom: '' });
     expect(rule('.toast')).toMatch(/transition: bottom var\(--dur, 220ms\) ease;/);
+  });
+
+  it('has its size measured while it shows, to go out of the way of a dialog’s buttons', () => {
+    const leave = vi.fn();
+    const add = vi.spyOn(toastLift, 'addToast').mockReturnValue(leave);
+    try {
+      const view = render(Toast, { toast: notice, isMobile: false });
+      expect(add.mock.calls).toEqual([[view.getByRole('status')]]);
+      view.unmount();
+      expect(leave).toHaveBeenCalledOnce();
+    } finally {
+      add.mockRestore();
+    }
+    // It is measured at this place.
+    expect(rule('.toast')).toContain(` bottom: ${TOAST_BOTTOM}px;`);
   });
 
   describe('over an open dialog', () => {

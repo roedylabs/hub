@@ -21,7 +21,12 @@
  * A toast also lies above an open dialog. On the phone that is a sheet with
  * its buttons at the bottom, where the toast sits (`sheetButtons`): it moves
  * up only where it would cover the sheet's main action, and while a sheet is
- * open the bars of the page under it do not count.
+ * open the bars of the page under it do not count. On the desktop the dialog
+ * stands in the middle of the window, and its buttons come down to the toast
+ * only where the dialog is high or the window low (`dialogButtons`): if it
+ * would touch one of them, it sits 12 px above their row. For that it is
+ * measured itself (`Toast` registers it): a short one fits beside a single
+ * button.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.svelte.ts`).
  */
@@ -29,6 +34,9 @@ import type { Attachment } from 'svelte/attachments';
 
 /** Distance between bar and toast. */
 export const TOAST_GAP = 12;
+
+/** The toast's usual distance from the bottom edge on the desktop, as in `Toast.svelte`. */
+export const TOAST_BOTTOM = 32;
 
 /**
  * Largest distance of the bar from the bottom edge of the window at which it
@@ -45,33 +53,50 @@ export const BAR_STUCK_MAX = 120;
 type Place = Pick<DOMRect, 'top' | 'bottom' | 'height'>;
 
 /**
- * Distance of the toast from the bottom edge for a bar with this rectangle
- * (window coordinates); `null` if it is not fully visible or not stuck to the
- * bottom (then the toast stays at its place). Two pixels below the edge still
- * count as visible: `innerHeight` and `offsetTop` are whole numbers, heights on
- * some phones are not.
+ * Distance of the toast from the bottom edge for a place with this rectangle
+ * (window coordinates); `null` if it is not fully visible. Two pixels below the
+ * edge still count as visible: `innerHeight` and `offsetTop` are whole numbers,
+ * heights on some phones are not.
  */
-export function liftOf(rect: Place, viewport: number): number | null {
+function above(rect: Place, viewport: number): number | null {
   if (rect.height <= 0 || rect.top < 0 || rect.bottom > viewport + 2) return null;
-  if (viewport - rect.bottom > BAR_STUCK_MAX) return null;
   return Math.round(viewport - rect.top + TOAST_GAP);
 }
 
+/** The same for a bar; `null` also if it is not stuck to the bottom (then the toast stays at its place). */
+export function liftOf(rect: Place, viewport: number): number | null {
+  return viewport - rect.bottom > BAR_STUCK_MAX ? null : above(rect, viewport);
+}
+
+/** Distance of an element from the edge of the page as laid out, without any `transform`, in whole pixels. */
+function laidOut(el: Element | null, side: 'offsetLeft' | 'offsetTop'): number {
+  let sum = 0;
+  for (let at = el; at instanceof HTMLElement; at = at.offsetParent) sum += at[side];
+  return sum;
+}
+
 /**
- * Where a sheet's buttons stand once the sheet is in place: its layout alone,
- * without the `transform` and `translate` it glides in and follows the finger
- * with. A toast that comes together with the sheet is in place at once, and
- * dragging the sheet does not move it. Inside the sheet, which moves as one,
- * the rectangles tell the place: `offsetTop` is rounded, and rounding there as
- * well would put the toast a pixel off. So would the noise of rectangles in
- * motion (474.50003), hence the thousandths.
+ * Where a dialog's buttons stand once the dialog is in place: its layout alone,
+ * without the `transform` and `translate` it pops up or glides in and follows
+ * the finger with. A toast that comes together with the dialog is in place at
+ * once, and dragging the sheet does not move it. Inside the dialog, which moves
+ * as one, the rectangles tell the place, enlarged while it pops up from a
+ * little smaller: `offsetTop` is rounded, and rounding there as well would put
+ * the toast a pixel off. So would the noise of rectangles in motion
+ * (474.50003), hence the thousandths.
  */
-function placeOf(row: HTMLElement): Place {
-  const { top: shown, height } = row.getBoundingClientRect();
-  const sheet = row.offsetParent;
-  let top = sheet ? Math.round((shown - sheet.getBoundingClientRect().top) * 1000) / 1000 : shown;
-  for (let el = sheet; el instanceof HTMLElement; el = el.offsetParent) top += el.offsetTop;
-  return { top, bottom: top + height, height };
+function placeOf(el: HTMLElement): Place & Pick<DOMRect, 'left' | 'right'> {
+  const shown = el.getBoundingClientRect();
+  const dialog = el.offsetParent;
+  if (!dialog) return shown;
+  const around = dialog.getBoundingClientRect();
+  // `matrix(0.94, 0, 0, 0.94, 0, 10)`; without a transform, or one that only moves it, 1.
+  const scale = Number(/^matrix\(([^,]+)/.exec(getComputedStyle(dialog).transform)?.[1] ?? 1);
+  const inside = (distance: number) => Math.round((distance / scale) * 1000) / 1000;
+  const left = laidOut(dialog, 'offsetLeft') + inside(shown.left - around.left);
+  const top = laidOut(dialog, 'offsetTop') + inside(shown.top - around.top);
+  const [width, height] = [inside(shown.width), inside(shown.height)];
+  return { left, right: left + width, top, bottom: top + height, height };
 }
 
 /** How far the shell, and with it the toast's bottom edge, ends above the window's: the phone's navigation bar. */
@@ -89,6 +114,10 @@ class ToastLift {
   #bars = new Set<HTMLElement>();
   /** Buttons of the open sheets, each with whether the toast sits above them. */
   #sheets = new Map<HTMLElement, boolean>();
+  /** Buttons of the open dialogs on the desktop. */
+  #dialogs = new Set<HTMLElement>();
+  /** The toast on show; for a moment two, when one takes the place of another. */
+  #toasts = new Set<HTMLElement>();
   #queued = false;
   #observer: ResizeObserver | null = null;
   #schedule = (): void => {
@@ -100,17 +129,38 @@ class ToastLift {
     });
   };
 
-  /** Measures all registered bars, the highest one counts; while a sheet is open only its buttons. */
+  /**
+   * Measures all registered bars, the highest one counts; while a sheet is open only its buttons. Where the toast would
+   * then touch a dialog's button, the dialog's count.
+   */
   measure(): void {
     let best: number | null = null;
     const row = this.#front();
-    if (row) best = this.#sheets.get(row) ? liftOf(placeOf(row), window.innerHeight) : null;
-    else
+    if (row && this.#sheets.has(row)) best = this.#sheets.get(row) ? liftOf(placeOf(row), window.innerHeight) : null;
+    else {
       for (const bar of this.#bars) {
         const lift = liftOf(bar.getBoundingClientRect(), window.innerHeight);
         if (lift !== null && (best === null || lift > best)) best = lift;
       }
+      if (row && this.#touches(row, best ?? TOAST_BOTTOM + inset()))
+        best = above(placeOf(row), window.innerHeight) ?? best;
+    }
     this.bottom = best === null ? null : best - inset();
+  }
+
+  /** Whether the toast, `lift` px above the window's bottom edge, would touch a button of this row. */
+  #touches(row: HTMLElement, lift: number): boolean {
+    const toast = [...this.#toasts].at(-1);
+    if (!toast) return false;
+    const bottom = window.innerHeight - lift;
+    const top = bottom - toast.offsetHeight;
+    // It is laid out from the middle of the shell and moved to the left by half its width.
+    const left = laidOut(toast, 'offsetLeft') - toast.offsetWidth / 2;
+    const right = left + toast.offsetWidth;
+    return [...row.querySelectorAll('button')].some((button) => {
+      const at = placeOf(button);
+      return at.top < bottom && at.bottom > top && at.left < right && at.right > left;
+    });
   }
 
   /** Registers a bar; the return value unregisters it. */
@@ -125,10 +175,22 @@ class ToastLift {
     return this.#watch(row, () => this.#sheets.delete(row));
   }
 
-  /** The buttons of the sheet in front: the last one in the document, as for the focus (`focustrap`). */
+  /** Registers the buttons of an open dialog on the desktop (`dialogButtons`); the return value unregisters them. */
+  addDialog(row: HTMLElement): () => void {
+    this.#dialogs.add(row);
+    return this.#watch(row, () => this.#dialogs.delete(row));
+  }
+
+  /** Registers the toast on show (`Toast`); the return value unregisters it. */
+  addToast(toast: HTMLElement): () => void {
+    this.#toasts.add(toast);
+    return this.#watch(toast, () => this.#toasts.delete(toast));
+  }
+
+  /** The buttons of the dialog in front: the last one in the document, as for the focus (`focustrap`). */
   #front(): HTMLElement | undefined {
     let front: HTMLElement | undefined;
-    for (const row of this.#sheets.keys())
+    for (const row of [...this.#sheets.keys(), ...this.#dialogs])
       if (!front || front.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) front = row;
     return front;
   }
@@ -152,7 +214,7 @@ class ToastLift {
   }
 
   #watched(): HTMLElement[] {
-    return [...this.#bars, ...this.#sheets.keys()];
+    return [...this.#bars, ...this.#sheets.keys(), ...this.#dialogs, ...this.#toasts];
   }
 
   #listen(on: boolean): void {
@@ -192,3 +254,12 @@ export const sheetButtons =
   (above: boolean): Attachment<HTMLElement> =>
   (row) =>
     toastLift.addSheet(row, above);
+
+/**
+ * On the row of buttons at the bottom of a dialog on the desktop:
+ * `{@attach dialogButtons}`. Where a toast would touch one of them, Cancel as
+ * well, it sits 12 px above the row; everywhere else it stays at its place.
+ * With a field right above the buttons the attachment goes on the element
+ * around both, as for `sheetButtons`.
+ */
+export const dialogButtons: Attachment<HTMLElement> = (row) => toastLift.addDialog(row);

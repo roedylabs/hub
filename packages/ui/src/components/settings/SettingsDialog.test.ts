@@ -21,16 +21,25 @@ describe('SettingsDialog', () => {
 
   it('keeps a toast at its usual place on the phone, over Cancel: the action above it stays free', () => {
     const add = vi.spyOn(toastLift, 'addSheet');
+    const desktop = vi.spyOn(toastLift, 'addDialog');
     try {
       const phone = signOut(true);
-      const buttons = phone.container.querySelector('.btns');
-      expect(add.mock.calls).toEqual([[buttons, false]]);
-      expect([...buttons!.querySelectorAll('button')].map((b) => b.textContent.trim())).toEqual(['Sign out', 'Cancel']);
+      const foot = phone.container.querySelector('.foot');
+      expect(add.mock.calls).toEqual([[foot, false]]);
+      expect([...foot!.querySelectorAll('button')].map((b) => b.textContent.trim())).toEqual(['Sign out', 'Cancel']);
       phone.unmount();
-      signOut(false);
+      expect(desktop).not.toHaveBeenCalled();
+
+      // On the desktop it moves where it would touch the buttons, and then above the word's field too.
+      const { container } = signOut(false, { word: { word: 'DELETE', label: 'Type DELETE to continue.' } });
       expect(add).toHaveBeenCalledOnce();
+      const [[both]] = desktop.mock.calls as [[HTMLElement]];
+      expect(both).toBe(container.querySelector('.foot'));
+      expect(both).toContainElement(screen.getByLabelText('Type DELETE to continue.'));
+      expect(both).not.toHaveTextContent('Every other device is signed out.');
     } finally {
       add.mockRestore();
+      desktop.mockRestore();
     }
   });
 
