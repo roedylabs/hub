@@ -498,8 +498,8 @@ impl Example {
         serde_json::from_value(value).map_err(|error| HubError::local("unexpected_answer", error))
     }
 
-    /// Pairs with `code` (typed with or without spaces and hyphens) and
-    /// sends the manifest with it; stores the connection.
+    /// Pairs with `code`, however it was typed (contract § 9 › Pairing
+    /// code), and sends the manifest with it; stores the connection.
     pub async fn pair(&self, code: &str) -> Result<Paired, HubError> {
         self.pair_with(code, &manifest()).await
     }

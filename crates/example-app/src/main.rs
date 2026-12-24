@@ -6,8 +6,9 @@
 //! - `ROEDY_HUB_INTERNAL_URL`: the hub's internal listener, default
 //!   `http://roedy-hub:8081`.
 //! - `ROEDY_LISTEN`: default `0.0.0.0:8080`.
-//! - `ROEDY_PAIRING_CODE`: pairs at start with this code. The example keeps
-//!   its connection in memory only, so every start needs a new code.
+//! - `ROEDY_PAIRING_CODE`: pairs at start with this code, as the hub shows
+//!   it (`7K2M-Q9XA-4HT1-VB8N`). The example keeps its connection in memory
+//!   only, so every start needs a new code.
 //! - `ROEDY_EXAMPLE_ENTRIES=on`: pairs with the manifest with two entries,
 //!   Notes and Calendar (`manifest_with_entries`, contract § 8).
 

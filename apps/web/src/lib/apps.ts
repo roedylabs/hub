@@ -141,9 +141,8 @@ export interface AdminApp {
 
 /** A new pairing code (`POST admin/apps`, `POST admin/apps/:slug/pairing-code`): shown once. */
 export interface Pairing {
+  /** Four groups of four with hyphens, as shown and copied. */
   code: string;
-  /** In groups of four. */
-  display: string;
   expires_at: string;
 }
 
@@ -271,11 +270,17 @@ function contactOf(app: AdminApp, now: number): string {
   return Number.isFinite(at) ? m.apps_contacted({ ago: ago(at, now) }) : '';
 }
 
-/** How long the app's open pairing code is still valid ("14 min", at least one); `null` once it has expired. */
+/** How many minutes a new pairing code is valid (docs/app-contract.md › Pairing code). */
+const CODE_MINUTES = 15;
+
+/**
+ * How long the app's open pairing code is still valid ("14 min", at least one, never more than a new one is, even if the
+ * server's clock is ahead); `null` once it has expired.
+ */
 export function codeLeft(app: Pick<AdminApp, 'pairing'>, now = Date.now()): string | null {
   const exp = app.pairing ? Date.parse(app.pairing.expires_at) : NaN;
   if (!Number.isFinite(exp) || exp <= now) return null;
-  return m.apps_minutes({ n: Math.max(1, Math.ceil((exp - now) / 60_000)) });
+  return m.apps_minutes({ n: Math.min(CODE_MINUTES, Math.ceil((exp - now) / 60_000)) });
 }
 
 /** The same as a sentence of its own: "Pairing code valid for 14 min" or "Pairing code expired". */

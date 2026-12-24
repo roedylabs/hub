@@ -228,7 +228,7 @@ To pair it:
 
 1. In the hub: **Administration › Apps › Add app** with the app's slug (`example`) and its internal address, which is
    the name of its container and the port it listens on (`http://roedy-example:8080`). The hub shows a pairing code
-   (`rhp_…`), valid for 15 minutes.
+   (such as `7K2M-Q9XA-4HT1-VB8N`), valid for 15 minutes.
 2. In the app's directory: put `ROEDY_PAIRING_CODE=<code>` into `.env` and run `docker compose up -d`. The app pairs
    with the hub's internal listener and sends its manifest.
 3. Administration › Apps shows the app as connected once its health check answers. Remove the code from `.env`
