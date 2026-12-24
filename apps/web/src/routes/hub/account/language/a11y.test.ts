@@ -1,14 +1,16 @@
 /**
- * axe-core over Settings › Language & region (a language chosen, "System"
- * with the note on mails, German; a country with own formats, a chosen time
- * zone and an open pick list), desktop and mobile, in the light and the dark
- * theme. Colour contrast is left to the browser audit
+ * axe-core over Account › Language & region in every state – each language,
+ * a country with own formats and a chosen time zone, the zone locked while it
+ * is automatic, every menu open –, on the desktop and the phone, in the light
+ * and the dark theme; and the contrast of its pale text. All other colour
+ * contrast and the toast "Saved" (the layout's) are left to the browser audit
  * (`scripts/a11y/scenarios/language.mjs`).
  */
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MODES } from '@roedy/tokens';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
-import { violations } from '@roedy/ui/testing';
+import { contrast, hex, violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -16,32 +18,65 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 afterEach(() => {
   delete document.documentElement.dataset.mode;
+  delete document.documentElement.dataset.accent;
   resetSignedIn();
 });
 
-const LANGS: Settings['lang'][] = ['en', 'system', 'de'];
+interface State {
+  name: string;
+  values: Partial<Settings>[];
+  /** The menu that is open, by its row. */
+  open?: string;
+}
 
-describe('Language page accessibility', () => {
+const OWN: Partial<Settings>[] = [
+  { lang: 'en', region: 'CH' },
+  { date_format: 'iso', time_zone_auto: false, time_zone: 'Asia/Tokyo' },
+];
+
+const STATES: State[] = [
+  { name: 'English', values: [{ lang: 'en' }] },
+  { name: 'System', values: [{ lang: 'system' }] },
+  { name: 'German', values: [{ lang: 'de' }] },
+  { name: 'a country, own formats and a chosen zone', values: OWN },
+  ...['country', 'tz', 'date', 'time', 'week', 'num'].map((open) => ({
+    name: `the menu "${open}"`,
+    values: OWN,
+    open,
+  })),
+];
+
+describe('Language & region page accessibility', () => {
   for (const mobile of [false, true]) {
     for (const mode of ['light', 'dark'] as const) {
-      for (const lang of LANGS) {
-        it(`${lang} (${mobile ? 'mobile' : 'desktop'}, ${mode})`, async () => {
+      for (const state of STATES) {
+        it(`${state.name} (${mobile ? 'mobile' : 'desktop'}, ${mode})`, async () => {
           setPhone(mobile);
           document.documentElement.dataset.mode = mode;
-          prefs.set({ mode, lang });
+          // The colour of Account, as the layout sets it.
+          document.documentElement.dataset.accent = 'orchid';
+          for (const patch of state.values) prefs.set(patch);
           const view = renderSignedIn(Page, { role: 'user' });
-          expect(await violations(view)).toEqual([]);
+          if (state.open) {
+            await fireEvent.click(view.container.querySelector(`#st-pk-${state.open}-b`)!);
+            expect(view.getByRole('listbox')).toBeInTheDocument();
+          }
+          expect(await violations(document.body)).toEqual([]);
         });
       }
-      it(`a country, own formats, a chosen zone and an open list (${mobile ? 'mobile' : 'desktop'}, ${mode})`, async () => {
-        setPhone(mobile);
-        document.documentElement.dataset.mode = mode;
-        prefs.set({ mode, region: 'CH' });
-        prefs.set({ date_format: 'iso', time_zone_auto: false, time_zone: 'Asia/Tokyo' });
-        const view = renderSignedIn(Page, { role: 'user' });
-        await fireEvent.click(view.getByRole(mobile ? 'button' : 'combobox', { name: /^Number format / }));
-        expect(await violations(view)).toEqual([]);
-      });
     }
   }
+});
+
+// The descriptions, the second line of a language, the names of the tiles, the foot note and the value of the locked
+// time zone (flat, so on the card itself): `--mfg` on the card of the desktop, the phone's box, the page itself and
+// the sunken tile of a language not chosen. axe leaves the rows in the desktop's cards undecided and skips what is
+// disabled.
+describe('The language page’s pale text', () => {
+  it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
+    const text = hex(MODES[mode]['--mfg']);
+    for (const ground of ['--surface2', '--surface', '--cnv', '--sunken'] as const) {
+      expect(contrast(text, hex(MODES[mode][ground])), ground).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });

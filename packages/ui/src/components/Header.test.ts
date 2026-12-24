@@ -192,6 +192,47 @@ describe('header', () => {
     }
   });
 
+  it.each(['account', 'apps'] as const)('closes the open %s menu once the focus goes on from it', async (menu) => {
+    const accountPop = createRawSnippet(() => ({ render: () => '<div><button>Manage account</button></div>' }));
+    const toggles = { account: vi.fn(), apps: vi.fn() };
+    const { getByRole, rerender } = render(Header, {
+      ...values({ accountOpen: menu === 'account', apps: [], appsOpen: menu === 'apps' }),
+      accountPop,
+      toggleAccount: toggles.account,
+      toggleApps: toggles.apps,
+    });
+    const own = getByRole('button', { name: menu === 'account' ? 'Doe, Jane' : 'Apps' });
+    const other = getByRole('button', { name: menu === 'account' ? 'Apps' : 'Doe, Jane' });
+    const inside =
+      menu === 'account' ? getByRole('button', { name: 'Manage account' }) : getByRole('menuitem', { name: 'Admin' });
+    const over = document.body.appendChild(document.createElement('div'));
+    over.setAttribute('aria-modal', 'true');
+    const retry = over.appendChild(document.createElement('button'));
+    try {
+      // Around in the menu and its toggle; nowhere (another window); into a dialog laid over the page and back.
+      for (const el of [own, inside, own, inside]) el.focus();
+      inside.blur();
+      inside.focus();
+      retry.focus();
+      inside.focus();
+      expect(toggles[menu]).not.toHaveBeenCalled();
+      other.focus();
+      expect(toggles[menu]).toHaveBeenCalledOnce();
+      // From its toggle too (Shift+Tab).
+      own.focus();
+      other.focus();
+      expect(toggles[menu]).toHaveBeenCalledTimes(2);
+      // Closed there is nothing to close.
+      await rerender({ accountOpen: false, appsOpen: false });
+      own.focus();
+      other.focus();
+      expect(toggles[menu]).toHaveBeenCalledTimes(2);
+      expect(toggles[menu === 'account' ? 'apps' : 'account']).not.toHaveBeenCalled();
+    } finally {
+      over.remove();
+    }
+  });
+
   it('keeps the brand where the administration is not the user’s', () => {
     const { getByRole, queryByRole } = render(Header, values({ entry: 'admin', adminHref: null }));
     const logo = getByRole('button', { name: 'Roedy Hub' }).querySelector<HTMLElement>('.plate .app-icon')!;

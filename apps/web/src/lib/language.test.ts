@@ -1,14 +1,29 @@
-import { describe, expect, it, vi } from 'vitest';
-import { langChoices, languageValues, type LanguageContext, type LanguageInput } from '#lib/language.ts';
-import { RESET0 } from '#lib/state/prefs.svelte.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { REGIONS } from '@roedy/ui';
+import { AUTO, langChoices, languageValues, NO_REGION, type LanguageInput } from '#lib/language.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+
+const NBSP = '\u00a0';
+
+afterEach(() => prefs.reset());
 
 describe('langChoices', () => {
   it('offers "System" with the browser’s language first, then the languages by their own names', () => {
+    prefs.set({ lang: 'en' });
     const choices = langChoices('de', 'en', () => {});
     expect(choices.map((c) => [c.id, c.code, c.name, c.sub, c.label, c.on])).toEqual([
       ['system', '', 'System', 'Browser: English', 'System – Browser: English', false],
       ['de', 'DE', 'Deutsch', 'German', 'DE Deutsch', true],
-      ['en', 'EN', 'English', '', 'EN English', false],
+      ['en', 'EN', 'English', 'English', 'EN English', false],
+    ]);
+  });
+
+  it('names them in German in the second line', () => {
+    prefs.set({ lang: 'de' });
+    expect(langChoices('de', 'de', () => {}).map((c) => [c.name, c.sub])).toEqual([
+      ['System', 'Browser: Deutsch'],
+      ['Deutsch', 'Deutsch'],
+      ['English', 'Englisch'],
     ]);
   });
 
@@ -32,52 +47,26 @@ describe('langChoices', () => {
 });
 
 describe('languageValues', () => {
+  /** 1 November 2026, 10:00 UTC – 11:00 in Berlin. */
   const NOW = Date.UTC(2026, 10, 1, 10, 0);
 
-  function setup(values: Partial<LanguageInput['values']> = {}, input: Partial<LanguageInput> = {}) {
-    const ctx: LanguageContext = { set: vi.fn(), scrollTo: vi.fn(), show: vi.fn(), mark: vi.fn() };
-    const v = languageValues(
-      {
-        values: { ...RESET0, ...values },
-        uiLang: 'en',
-        browserLang: 'en',
-        appName: 'Roedy Hub',
-        now: NOW,
-        deviceTz: 'Europe/Berlin',
-        open: null,
-        hi: null,
-        isMobile: false,
-        ...input,
-      },
-      ctx,
-    );
-    return { v, ctx };
+  function setup(values: Partial<LanguageInput['values']> = {}, input: Partial<Omit<LanguageInput, 'values'>> = {}) {
+    prefs.set({ lang: input.lang ?? 'en' });
+    return languageValues({
+      values: { region: null, date_format: null, time_format: null, number_format: null, ...values },
+      lang: 'en',
+      tz: 'Europe/Berlin',
+      now: NOW,
+      ...input,
+    });
   }
+  const labels = (options: { label: string }[]) => options.map((o) => o.label);
+  const preview = (v: ReturnType<typeof languageValues>) => v.preview.map((p) => p.value);
 
-  it('returns the cards with a second line only where it differs', () => {
-    const { v } = setup({ lang: 'en' }, { browserLang: 'de' });
-    expect(v.langOpts.map((l) => [l.id, l.sub, l.hasSub, l.on])).toEqual([
-      ['system', 'Browser: Deutsch', true, false],
-      ['de', 'German', true, false],
-      ['en', '', false, true],
-    ]);
-    expect(v.systemNote).toBeNull();
-  });
-
-  it('notes under "System" that mails use the language of the last sign-in', () => {
-    expect(setup({ lang: 'system' }).v.systemNote).toBe('Emails from Roedy Hub use the language of your last sign-in.');
-  });
-
-  it('saves a choice through `set`', () => {
-    const { v, ctx } = setup();
-    v.langOpts[1]!.onClick();
-    expect(ctx.set).toHaveBeenCalledWith({ lang: 'de' });
-  });
-
-  it('offers "Not set" and the countries; a choice saves the region', () => {
-    const { v, ctx } = setup();
-    expect(v.selRegion.label).toBe('Not set');
-    expect(v.selRegion.opts.map((o) => o.label)).toEqual([
+  it('offers "Not set" and the nine countries', () => {
+    const { regions } = setup();
+    expect(regions.map((o) => o.value)).toEqual([NO_REGION, ...REGIONS]);
+    expect(labels(regions)).toEqual([
       'Not set',
       'Germany',
       'Austria',
@@ -89,54 +78,70 @@ describe('languageValues', () => {
       'United Kingdom',
       'United States',
     ]);
-    v.selRegion.opts[3]!.onClick();
-    v.selRegion.opts[0]!.onClick();
-    expect(vi.mocked(ctx.set).mock.calls).toEqual([[{ region: 'CH' }], [{ region: null }]]);
   });
 
-  it('resolves "Automatic" with the region, without one with the language', () => {
-    expect(setup({ region: 'FR' }).v.fmtPreview.map((p) => p.v)).toEqual(['01/11/2026', '11:00', '12\u00a0345,67']);
-    expect(setup({}, { uiLang: 'de' }).v.fmtPreview.map((p) => p.v)).toEqual(['01.11.2026', '11:00', '12.345,67']);
-    const own = setup({ region: 'US', date_format: 'iso', number_format: '1.234,56' }).v;
-    expect(own.fmtPreview.map((p) => p.v)).toEqual(['2026-11-01', '11:00 AM', '12.345,67']);
-    expect(own.selDate.label).toBe('2026-11-01');
-    expect(own.selTime.label).toBe('Automatic (12-hour · 11:00 AM)');
-    expect(own.selWeek.label).toBe('Automatic (Sunday)');
+  it('offers the time zones, one that is none of them first', () => {
+    expect(setup().zones[0]).toEqual({ value: 'Europe/Berlin', label: 'Berlin, Vienna, Zurich (CET)' });
+    expect(setup().zones).toHaveLength(7);
+    const { zones } = setup({}, { tz: 'Asia/Kolkata' });
+    expect(zones).toHaveLength(8);
+    expect(zones[0]).toEqual({ value: 'Asia/Kolkata', label: 'Kolkata (GMT+5:30)' });
+    expect(zones[1]?.value).toBe('Europe/Berlin');
   });
 
-  it('saves a format and `null` for "Automatic"', () => {
-    const { v, ctx } = setup({ date_format: 'us' });
-    v.selDate.opts[0]!.onClick();
-    v.selTime.opts[2]!.onClick();
-    v.selWeek.opts[2]!.onClick();
-    v.selNumber.opts[4]!.onClick();
-    expect(vi.mocked(ctx.set).mock.calls).toEqual([
-      [{ date_format: null }],
-      [{ time_format: '12h' }],
-      [{ week_start: 'sunday' }],
-      [{ number_format: '1\u2019234.56' }],
+  it('shows the current moment in every format, "Automatic" first', () => {
+    const v = setup();
+    expect(v.dates).toEqual([
+      { value: AUTO, label: 'Automatic (2026-11-01)' },
+      { value: 'iso', label: '2026-11-01', sub: 'ISO 8601' },
+      { value: 'de', label: '01.11.2026', sub: undefined },
+      { value: 'dmy', label: '01/11/2026', sub: 'Day/month/year' },
+      { value: 'us', label: '11/01/2026', sub: 'Month/day/year' },
     ]);
+    expect(labels(v.times)).toEqual(['Automatic (24-hour · 11:00)', '24-hour · 11:00', '12-hour · 11:00 AM']);
+    expect(labels(v.weeks)).toEqual(['Automatic (Monday)', 'Monday', 'Sunday', 'Saturday']);
+    expect(labels(v.numbers)).toEqual([
+      'Automatic (12,345.67)',
+      '12,345.67',
+      '12.345,67',
+      `12${NBSP}345,67`,
+      '12’345.67',
+    ]);
+    // In the zone that applies: the same moment in Tokyo.
+    expect(preview(setup({}, { tz: 'Asia/Tokyo' }))).toEqual(['2026-11-01', '19:00', '12,345.67']);
   });
 
-  it('offers Saturday as the first day of the week after Monday and Sunday', () => {
-    const { v, ctx } = setup();
-    expect(v.selWeek.opts.map((o) => o.label)).toEqual(['Automatic (Monday)', 'Monday', 'Sunday', 'Saturday']);
-    v.selWeek.opts[3]!.onClick();
-    expect(vi.mocked(ctx.set).mock.calls).toEqual([[{ week_start: 'saturday' }]]);
-    expect(setup({ week_start: 'saturday' }).v.selWeek.label).toBe('Saturday');
+  it('tells the two formats with slashes apart where day and month are equal', () => {
+    const { dates } = setup({}, { now: Date.UTC(2026, 11, 12, 10) });
+    const [dmy, us] = [dates[3]!, dates[4]!];
+    expect(dmy.label).toBe(us.label);
+    expect(dmy.sub).not.toBe(us.sub);
   });
 
-  it('locks the zone while automatic and reports the device zone with the switch', () => {
-    const auto = setup({ time_zone: 'Asia/Tokyo' }, { deviceTz: 'America/New_York' });
-    expect(auto.v.selTz.disabled).toBe(true);
-    // Automatic: the device's zone applies, not the last reported one.
-    expect(auto.v.selTz.label).toMatch(/^New York, Toronto/);
-    auto.v.tgTzAuto.onClick();
-    expect(auto.ctx.set).toHaveBeenCalledWith({ time_zone_auto: false, time_zone: 'America/New_York' });
-    const own = setup({ time_zone_auto: false, time_zone: 'Asia/Tokyo' });
-    expect(own.v.selTz.disabled).toBe(false);
-    expect(own.v.fmtPreview[1]!.v).toBe('19:00');
-    own.v.tgTzAuto.onClick();
-    expect(own.ctx.set).toHaveBeenCalledWith({ time_zone_auto: true, time_zone: 'Europe/Berlin' });
+  it.each([
+    ['DE', '01.11.2026', '11:00', 'Monday', '12.345,67'],
+    ['AT', '01.11.2026', '11:00', 'Monday', '12.345,67'],
+    ['CH', '01.11.2026', '11:00', 'Monday', '12’345.67'],
+    ['FR', '01/11/2026', '11:00', 'Monday', `12${NBSP}345,67`],
+    ['IT', '01/11/2026', '11:00', 'Monday', '12.345,67'],
+    ['NL', '01/11/2026', '11:00', 'Monday', '12.345,67'],
+    ['ES', '01/11/2026', '11:00', 'Monday', '12.345,67'],
+    ['GB', '01/11/2026', '11:00', 'Monday', '12,345.67'],
+    ['US', '11/01/2026', '11:00 AM', 'Sunday', '12,345.67'],
+  ] as const)('resolves "Automatic" with the country (%s)', (region, date, time, week, number) => {
+    const v = setup({ region });
+    expect(preview(v)).toEqual([date, time, number]);
+    expect(v.dates[0]?.label).toBe(`Automatic (${date})`);
+    expect(v.times[0]?.label).toContain(`· ${time})`);
+    expect(v.weeks[0]?.label).toBe(`Automatic (${week})`);
+    expect(v.numbers[0]?.label).toBe(`Automatic (${number})`);
+  });
+
+  it('resolves "Automatic" with the language without a country, and shows a chosen format instead', () => {
+    expect(preview(setup({}, { lang: 'de' }))).toEqual(['01.11.2026', '11:00', '12.345,67']);
+    const own = setup({ region: 'US', date_format: 'iso', number_format: '1.234,56' });
+    expect(preview(own)).toEqual(['2026-11-01', '11:00 AM', '12.345,67']);
+    // "Automatic" still says what the country's would be.
+    expect(own.dates[0]?.label).toBe('Automatic (11/01/2026)');
   });
 });

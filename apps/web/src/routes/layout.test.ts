@@ -873,6 +873,18 @@ describe('shell of settings and administration (desktop)', () => {
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
   });
 
+  it('closes the account menu once the focus goes on from it into the page', async () => {
+    const { view } = await shellAt('/hub/account/profile');
+    const avatar = view.getByRole('button', { name: 'Alex Example' });
+    await fireEvent.click(avatar);
+    view.getByRole('button', { name: 'Sign out' }).focus();
+    const next = within(view.getByRole('navigation', { name: 'Account' })).getByRole('link', { name: 'Profile' });
+    next.focus();
+    await vi.waitFor(() => expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull());
+    expect(avatar).toHaveAttribute('aria-expanded', 'false');
+    expect(next).toHaveFocus();
+  });
+
   it('asks above the page in the settings’ dialog; the focus starts on Cancel, Escape cancels, the action runs', async () => {
     const { view } = await shellAt('/hub/admin/users');
     const run = vi.fn();
@@ -1128,6 +1140,29 @@ describe('shell of settings and administration (desktop)', () => {
     const toast = await within(view.baseElement).findByRole('alert');
     expect(toast).toHaveTextContent('Änderung nicht gespeichert');
     expect(prefs.values.font_size).toBe('medium');
+  });
+
+  it('leaves the account menu open under "No connection", which gives the focus back to it', async () => {
+    const { view } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Alex Example' }));
+    const manage = view.getByRole('link', { name: 'Manage account' });
+    manage.focus();
+    window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    const retry = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(retry).toHaveFocus());
+    // With the mouse: first on the ground around the message, then on its button.
+    for (const target of [message.parentElement!, retry]) {
+      await fireEvent.mouseDown(target);
+      await fireEvent.mouseUp(target);
+      expect(manage).toBeInTheDocument();
+      await fireEvent.click(target);
+    }
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(manage).toBeInTheDocument();
+    expect(manage).toHaveFocus();
   });
 
   it('puts "No connection" in front of an open confirmation, which waits under it with its focus', async () => {

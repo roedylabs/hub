@@ -16,8 +16,11 @@ import type { Lang, ModeName } from './settings.svelte.ts';
 export const REGIONS = ['DE', 'AT', 'CH', 'FR', 'IT', 'NL', 'ES', 'GB', 'US'] as const;
 export type Region = (typeof REGIONS)[number];
 
-/** Dates in digits: `de` 25.10.2026, `dmy` 25/10/2026, `iso` 2026-10-25, `us` 10/25/2026. */
-export const DATE_FORMATS = ['de', 'dmy', 'iso', 'us'] as const;
+/**
+ * Dates in digits, in the order the settings offer them: `iso` 2026-10-25, `de` 25.10.2026, `dmy` 25/10/2026, `us`
+ * 10/25/2026.
+ */
+export const DATE_FORMATS = ['iso', 'de', 'dmy', 'us'] as const;
 export type DateFormat = (typeof DATE_FORMATS)[number];
 
 export const TIME_FORMATS = ['24h', '12h'] as const;
@@ -27,8 +30,8 @@ export type TimeFormat = (typeof TIME_FORMATS)[number];
 export const WEEK_STARTS = ['monday', 'sunday', 'saturday'] as const;
 export type WeekStart = (typeof WEEK_STARTS)[number];
 
-/** Numbers: the group and decimal separators, as an example. */
-export const NUMBER_FORMATS = ['1.234,56', '1,234.56', '1 234,56', '1’234.56'] as const;
+/** Numbers: the group and decimal separators, as an example, in the order the settings offer them. */
+export const NUMBER_FORMATS = ['1,234.56', '1.234,56', '1 234,56', '1’234.56'] as const;
 export type NumberFormat = (typeof NUMBER_FORMATS)[number];
 
 export const FONT_SIZES = ['small', 'medium', 'large'] as const;
