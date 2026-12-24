@@ -12,7 +12,8 @@
   It lies above every dialog (`--z-toast`): it often says what became of the
   dialog's action. A press on it then reaches neither the backdrop nor the
   sheet, and leaves the focus, and with it Escape and the phone's keyboard, in
-  the dialog.
+  the dialog. With the keyboard Tab leads from the dialog's last element to
+  "Undo" and back to its first (`focustrap`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Toast.svelte`)
   with the toast as one prop instead of Mail's `ToastValues` and without the

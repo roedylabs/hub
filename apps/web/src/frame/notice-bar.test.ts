@@ -368,6 +368,21 @@ describe('<roedy-notice-bar>', () => {
     localStorage.clear();
   });
 
+  it('announces only the banner that shows again when another tab clears the storage, not the other time format', async () => {
+    const end = new Date(new Date().getFullYear() + 1, 10, 28, 21, 30);
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
+    localStorage.setItem(CLOSED_KEY, String(BANNER.revision));
+    mockNotices({ body: { maintenance: { ...MAINTENANCE, until: end.toISOString() }, banner: BANNER } });
+    const element = await mount();
+    const texts = () => rows(element).map((row) => row.querySelector('.text')?.textContent);
+    expect(texts()).toEqual([expect.stringContaining('9:30 PM')]);
+    localStorage.clear();
+    // The event of `clear()` has no key.
+    dispatchEvent(new StorageEvent('storage'));
+    expect(texts()).toEqual([expect.stringContaining('21:30'), BANNER.text.en]);
+    expect(live(element).textContent).toBe(`${BANNER.title.en}. ${BANNER.text.en}`);
+  });
+
   it('keeps the focus in the bar after closing the banner', async () => {
     mockNotices({ body: { maintenance: { ...MAINTENANCE, manage: '/hub/admin/maintenance' }, banner: BANNER } });
     const element = await mount();

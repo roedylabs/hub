@@ -5,6 +5,7 @@ import en from '../../messages/en.json';
 import { BELL_CSS } from './bell-styles.ts';
 import { BELL_MESSAGES } from './messages.ts';
 import { icon } from './icons.ts';
+import { PREFS_EVENT, PREFS_KEY } from './time.ts';
 import { NOTIFICATIONS_PATH } from '#lib/routes.ts';
 
 // The live count: the test plays the stream.
@@ -226,6 +227,33 @@ describe('<roedy-notification-bell>', () => {
     key(bell, 'Escape');
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  it('writes the full times in the account’s time format while it is open, too, with the focus where it is', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    toggle(bell).click();
+    const [first] = rows(bell);
+    const open = first!.querySelector<HTMLElement>('.open')!;
+    open.focus();
+    const at = new Date(NOW - 5 * 60_000);
+    const minutes = String(at.getMinutes()).padStart(2, '0');
+    const full = (clock: string) => `Saturday, November 28, 2026, ${clock}`;
+    const title = () => first!.querySelector('time')!.title;
+    expect(title()).toBe(full(`${String(at.getHours()).padStart(2, '0')}:${minutes}`));
+    try {
+      // In another tab, and in this one.
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
+      dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+      expect(title()).toBe(full(`${at.getHours() % 12 || 12}:${minutes} ${at.getHours() < 12 ? 'AM' : 'PM'}`));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '24h' }));
+      dispatchEvent(new Event(PREFS_EVENT));
+      expect(title()).toBe(full(`${String(at.getHours()).padStart(2, '0')}:${minutes}`));
+      expect(rows(bell)[0]).toBe(first);
+      expect(focused(bell)).toBe(open);
+    } finally {
+      localStorage.clear();
+    }
   });
 
   it('opening a row marks it read and follows its link', async () => {

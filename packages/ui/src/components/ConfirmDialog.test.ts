@@ -56,17 +56,27 @@ describe('confirmation', () => {
     expect(confirmCancel).toHaveBeenCalled();
   });
 
-  it('has a toast above its buttons on the phone, where they are side by side, but not on the word being typed', () => {
+  it('has a toast above its buttons on the phone, where they are side by side, and above the word typed there', () => {
     const leave = vi.fn();
     const add = vi.spyOn(toastLift, 'addSheet').mockReturnValue(leave);
     try {
       const phone = render(ConfirmDialog, values({ isMobile: true }));
-      expect(add.mock.calls).toEqual([[phone.container.querySelector('.buttons'), true]]);
+      expect(add.mock.calls).toEqual([[expect.any(HTMLElement), true]]);
+      const [foot] = add.mock.calls[0]!;
+      expect([...foot.querySelectorAll('button')].map((b) => b.textContent.trim())).toEqual(['Cancel', 'Remove user']);
+      expect(foot).not.toHaveTextContent('Remove Jordan Hale?');
       phone.unmount();
       expect(leave).toHaveBeenCalledOnce();
+
       const cf = confirmValues({ title: 'Delete account?', text: 'This is final.', word: 'DELETE' }, false);
       const word = render(ConfirmDialog, values({ isMobile: true, cf }));
-      expect(add.mock.calls.slice(1)).toEqual([[word.container.querySelector('.buttons'), false]]);
+      expect(add.mock.calls.slice(1)).toEqual([[expect.any(HTMLElement), true]]);
+      const [both] = add.mock.calls[1]!;
+      expect(both).toContainElement(word.getByRole('textbox', { name: 'Confirmation word' }));
+      expect(both).toContainElement(word.getByRole('button', { name: 'Confirm' }));
+      expect(both).toHaveTextContent('Type DELETE to continue.');
+      expect(both).not.toHaveTextContent('This is final.');
+
       render(ConfirmDialog, values());
       expect(add).toHaveBeenCalledTimes(2);
     } finally {

@@ -66,7 +66,7 @@ import {
   type NotificationsNeed,
   type NotificationsView,
 } from './notifications.ts';
-import { dateTime } from './time.ts';
+import { dateTime, onTimeFormat } from './time.ts';
 
 export const TAG = 'roedy-notification-bell';
 export const SETTINGS_PATH = '/hub/account/notifications';
@@ -228,7 +228,9 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#applyTheme();
     const leave = notifications.connect(this.#need);
     const unlisten = notifications.listen(this.#onChange);
+    const unfollow = onTimeFormat(() => this.#times());
     this.#leave = () => {
+      unfollow();
       unlisten();
       leave();
     };
@@ -415,6 +417,16 @@ export class RoedyNotificationBell extends HTMLElement {
     }
   }
 
+  /** The rows' times in full, again: the time format may be another one. */
+  #times() {
+    for (const time of this.#body.querySelectorAll('time')) this.#fullTime(time);
+  }
+
+  /** Day and time of a row in full, on its short time. */
+  #fullTime(time: HTMLTimeElement) {
+    time.title = dateTime(Date.parse(time.dateTime), this.#locale(), 'full');
+  }
+
   /** Builds the panel; `keep` puts focus back on the same row if it is still there. */
   #render(focus: 'keep' | 'none') {
     const doc = this.ownerDocument;
@@ -583,7 +595,7 @@ export class RoedyNotificationBell extends HTMLElement {
     time.className = 'time';
     time.dateTime = new Date(item.createdAt).toISOString();
     time.textContent = when(item.createdAt, now, t, locale);
-    time.title = dateTime(item.createdAt, locale, 'full');
+    this.#fullTime(time);
     line.append(title, time);
     text.append(line);
     if (item.body) {

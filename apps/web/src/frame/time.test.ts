@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFS, formatTime, PREFS_KEY as SHARED_KEY } from '@roedy/ui';
-import { dateTime, endText, PREFS_KEY, timeFormat } from './time.ts';
+import { dateTime, endText, onTimeFormat, PREFS_EVENT, PREFS_KEY, timeFormat } from './time.ts';
 
 // In local time, so that the day does not depend on the time zone of the machine.
 const at = (day: number, hours: number, minutes: number, month = 11, year = 2026) =>
@@ -37,6 +37,25 @@ describe('the time format', () => {
       throw new DOMException('blocked', 'SecurityError');
     });
     expect(timeFormat()).toBe('24h');
+  });
+});
+
+describe('a change of the time format', () => {
+  it('is told whenever the settings are written, here or in another tab, or cleared, until it ends', () => {
+    const update = vi.fn();
+    const leave = onTimeFormat(update);
+    dispatchEvent(new Event(PREFS_EVENT));
+    expect(update).toHaveBeenCalledTimes(1);
+    dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    expect(update).toHaveBeenCalledTimes(2);
+    dispatchEvent(new StorageEvent('storage', { key: 'roedy.mail.view' }));
+    expect(update).toHaveBeenCalledTimes(2);
+    dispatchEvent(new StorageEvent('storage'));
+    expect(update).toHaveBeenCalledTimes(3);
+    leave();
+    dispatchEvent(new Event(PREFS_EVENT));
+    dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    expect(update).toHaveBeenCalledTimes(3);
   });
 });
 

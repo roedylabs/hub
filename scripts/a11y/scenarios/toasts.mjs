@@ -1,8 +1,8 @@
 // A toast over an open dialog: "Add app" that fails over its form, "App added" over the pairing code (on the phone a
 // sheet with one button), and "Backup deleted" with "Undo" over the question before a restore. The browser says what
 // lies on top at its place, since a covered text is on the page as well. The dialog's main button stays free, and
-// neither a press on the toast nor its "Undo" closes the dialog or takes the focus out of it. Each on the desktop, the
-// narrow desktop and two phones.
+// neither a press on the toast nor its "Undo" closes the dialog or takes the focus out of it; on the desktop Tab leads
+// from the dialog to "Undo", and Enter presses it. Each on the desktop, the narrow desktop and two phones.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button }) => {
@@ -14,6 +14,8 @@ export default ({ mock, button }) => {
     await dialog.waitFor();
     const toast = page.locator('.toast').filter({ hasText: text });
     await toast.waitFor();
+    // The dialog takes the focus a moment after it opens.
+    await page.waitForFunction(() => !!document.activeElement?.closest('[aria-modal="true"]'));
     const { x, y, problems } = await dialog.getByRole('button', { name: main, exact: true }).evaluate((ok) => {
       const toast = document.querySelector('.toast');
       const [t, b] = [toast, ok].map((el) => el.getBoundingClientRect());
@@ -32,6 +34,24 @@ export default ({ mock, button }) => {
     if (!(await dialog.isVisible())) throw new Error('a press on the toast closed the dialog');
     if (!(await inDialog(page))) throw new Error('a press on the toast took the focus out of the dialog');
     return toast;
+  };
+
+  /** Tab leads through the dialog to `undo` and round again, Shift+Tab the other way; Enter presses it. */
+  const byKeyboard = async (page, undo) => {
+    const onUndo = () => undo.evaluate((el) => el === document.activeElement);
+    const press = async (key, there, where) => {
+      await page.keyboard.press(key);
+      if (!(await there(page))) throw new Error(`${key} did not lead ${where}`);
+    };
+    let tabs = 0;
+    do await page.keyboard.press('Tab');
+    while (!(await onUndo()) && (await inDialog(page)) && ++tabs < 9);
+    if (!(await onUndo())) throw new Error('Tab did not lead from the dialog to "Undo"');
+    await press('Tab', inDialog, 'from "Undo" back into the dialog');
+    await press('Shift+Tab', onUndo, 'from the dialog\'s first element to "Undo"');
+    await press('Shift+Tab', inDialog, 'from "Undo" back into the dialog');
+    await press('Tab', onUndo, 'from the dialog\'s last element to "Undo"');
+    await page.keyboard.press('Enter');
   };
 
   const [mail, , calendar] = ADMIN_APPS;
@@ -102,10 +122,13 @@ export default ({ mock, button }) => {
         await rows.first().dispatchEvent('click');
         const dialog = page.getByRole('alertdialog', { name: 'Restore backup?' });
         const toast = await over(page, dialog, 'Restore', 'Backup deleted');
-        await toast.getByRole('button', { name: 'Undo' }).click();
+        const undo = toast.getByRole('button', { name: 'Undo' });
+        if (page.viewportSize().width < 640) await undo.click();
+        else await byKeyboard(page, undo);
         await toast.waitFor({ state: 'detached' });
         if ((await rows.count()) !== 2) throw new Error('"Undo" did not bring the backup back');
         if (!(await dialog.isVisible())) throw new Error('"Undo" closed the dialog');
+        if (!(await inDialog(page))) throw new Error('the focus was lost with "Undo"');
       },
     },
   ];

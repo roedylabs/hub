@@ -6,6 +6,7 @@
  */
 import { formatTime } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 
 /** Reasons of a time field like the server's `past` and `invalid`. */
@@ -61,17 +62,19 @@ const DATES = {
 
 /**
  * A date in words ("Dec 6, 2026", "6. Dez. 2026"), also with the month in full (`long`) or, for a day of the next
- * weeks, with its weekday (`weekday`): in the words and the order of the interface's language, and in the time zone
- * that applies (`prefs.timeZone`; while it is automatic, another one may still be stored).
+ * weeks, with its weekday (`weekday`): in the words and the order of the texts' language (`getLocale()`, also while a
+ * page is measured in the other one), and in the time zone that applies (`prefs.timeZone`; while it is automatic,
+ * another one may still be stored).
  */
 export function cardDate(at: string | number, form: keyof typeof DATES = 'short'): string {
   const t = new Date(at).getTime();
+  const lang = getLocale();
   const options = DATES[form];
   try {
-    return new Intl.DateTimeFormat(prefs.lang, { ...options, timeZone: prefs.timeZone || undefined }).format(t);
+    return new Intl.DateTimeFormat(lang, { ...options, timeZone: prefs.timeZone || undefined }).format(t);
   } catch {
     // An unknown time zone: the browser's, as `formatTime` does.
-    return new Intl.DateTimeFormat(prefs.lang, options).format(t);
+    return new Intl.DateTimeFormat(lang, options).format(t);
   }
 }
 

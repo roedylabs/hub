@@ -184,8 +184,9 @@ export const unsavedBar: Attachment<HTMLElement> = bottomBar;
  * side: it then sits 12 px above the row. Of two buttons one above the other
  * the lower one is Cancel; there the toast stays at its usual place, so that
  * it hides neither the action nor, above the row, the field being filled in.
- * It stays there, too, where the action waits for a word typed right above the
- * row (`ConfirmDialog`).
+ * Where such a field stands right above two side by side, the attachment goes
+ * on the element around field and buttons: the toast then sits above the
+ * field too (`ConfirmDialog`).
  */
 export const sheetButtons =
   (above: boolean): Attachment<HTMLElement> =>

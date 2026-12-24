@@ -6,6 +6,7 @@ import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { INBOX, INBOX_SESSION, inboxBody, mixed, sent, type Sent } from '#lib/test/inbox.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { PREFS_KEY } from '../../../../frame/time.ts';
 import Page from './+page.svelte';
 
 // The live count: the tests play the stream.
@@ -48,6 +49,8 @@ async function bellKnows(notifications: Sent[]) {
   await vi.waitFor(() => expect(inbox.view.kind).toBe('ready'));
 }
 
+/** The first row's day and time in full. */
+const fullTime = (root: Element) => root.querySelector<HTMLElement>('[data-row] time')?.title;
 const titles = (root: Element) => [...root.querySelectorAll('[data-row] .title')].map((title) => title.textContent);
 
 describe('notifications', () => {
@@ -89,6 +92,22 @@ describe('notifications', () => {
       'href',
       '/hub/account/notifications',
     );
+  });
+
+  test('writes the times in full in the time format another tab chose, as the bell does', async () => {
+    const view = await listed(mixed());
+    expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/);
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
+    dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    // Chosen here after that, this tab's counts again, also where the browser stores nothing.
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    onTestFinished(() => refuse.mockRestore());
+    prefs.set({ time_format: '24h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY)!)).toEqual({ time_format: '12h' });
   });
 
   test('asks the hub once for everything it keeps', async () => {

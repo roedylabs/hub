@@ -45,7 +45,7 @@
 import { BANNER_ICONS, icon, type BannerIcon } from './icons.ts';
 import { NOTICE_MESSAGES, localeOf, type Locale, type NoticeMessages } from './messages.ts';
 import { NOTICE_CSS, TONE_NAMES, type Tone } from './notice-styles.ts';
-import { endText, PREFS_EVENT, PREFS_KEY } from './time.ts';
+import { endText, onTimeFormat } from './time.ts';
 
 export const TAG = 'roedy-notice-bar';
 export const NOTICES_URL = '/api/v1/notices';
@@ -311,6 +311,7 @@ export class RoedyNoticeBar extends HTMLElement {
   #poll: ReturnType<typeof setInterval> | null = null;
   #end: ReturnType<typeof setTimeout> | null = null;
   #scheme: MediaQueryList | null = null;
+  #leave: (() => void) | null = null;
 
   constructor() {
     super();
@@ -333,10 +334,11 @@ export class RoedyNoticeBar extends HTMLElement {
     this.#scheme?.addEventListener('change', this.#applyTheme);
     this.#applyTheme();
     this.#closed = readClosed();
+    // Another time format is no news, so nothing is announced. Before the closed banner's listener: when the whole
+    // storage is cleared, only the banner that shows again is announced.
+    this.#leave = onTimeFormat(() => this.#render(false));
     addEventListener('storage', this.#onStorage);
     addEventListener(CLOSED_EVENT, this.#onStorage);
-    addEventListener('storage', this.#onPrefs);
-    addEventListener(PREFS_EVENT, this.#onPrefs);
     addEventListener('online', this.#onWake);
     this.ownerDocument.addEventListener('visibilitychange', this.#onWake);
     this.#poll = setInterval(() => {
@@ -348,10 +350,10 @@ export class RoedyNoticeBar extends HTMLElement {
 
   disconnectedCallback() {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
+    this.#leave?.();
+    this.#leave = null;
     removeEventListener('storage', this.#onStorage);
     removeEventListener(CLOSED_EVENT, this.#onStorage);
-    removeEventListener('storage', this.#onPrefs);
-    removeEventListener(PREFS_EVENT, this.#onPrefs);
     removeEventListener('online', this.#onWake);
     this.ownerDocument.removeEventListener('visibilitychange', this.#onWake);
     if (this.#poll) clearInterval(this.#poll);
@@ -404,12 +406,6 @@ export class RoedyNoticeBar extends HTMLElement {
     if (event instanceof StorageEvent && event.key !== null && event.key !== CLOSED_KEY) return;
     this.#closed = readClosed();
     this.#render();
-  };
-
-  /** Another time format, maybe: the notices stay the same, so none is announced again. */
-  readonly #onPrefs = (event: Event) => {
-    if (event instanceof StorageEvent && event.key !== null && event.key !== PREFS_KEY) return;
-    this.#render(false);
   };
 
   readonly #applyTheme = () => {

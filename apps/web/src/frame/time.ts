@@ -25,6 +25,22 @@ export function timeFormat(): TimeFormat {
   }
 }
 
+/**
+ * Runs `update` whenever the time format may be another one: the hub has written the settings, in this tab or in
+ * another one, or all of the storage was cleared (an event without a key). Returns the end of it.
+ */
+export function onTimeFormat(update: () => void): () => void {
+  const stored = (event: StorageEvent) => {
+    if (event.key === null || event.key === PREFS_KEY) update();
+  };
+  addEventListener(PREFS_EVENT, update);
+  addEventListener('storage', stored);
+  return () => {
+    removeEventListener(PREFS_EVENT, update);
+    removeEventListener('storage', stored);
+  };
+}
+
 /** "21:30", or "9:30 PM" in 12 hours, in either language. */
 function clock(at: number, format: TimeFormat): string {
   const date = new Date(at);

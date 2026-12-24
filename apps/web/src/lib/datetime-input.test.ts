@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { prefs } from '#lib/state/prefs.svelte.ts';
+import { fitLang, prefs } from '#lib/state/prefs.svelte.ts';
 import {
   cardDate,
   cardTime,
@@ -77,6 +77,19 @@ describe('datetime-input', () => {
       prefs.set({ lang: 'de', time_zone: 'Europe/Berlin' });
       expect([cardDate(at, 'long'), cardDate(at, 'weekday')]).toEqual(['1. Januar 2027', 'Fr., 1. Januar']);
     } finally {
+      prefs.reset();
+    }
+  });
+
+  it('writes a date in the language the texts around it are in while a page is measured in the other one', () => {
+    try {
+      prefs.set({ lang: 'en', time_zone: 'Europe/Berlin', time_zone_auto: false });
+      fitLang.value = 'de';
+      expect(cardDate('2026-12-31T23:30:00Z', 'weekday')).toBe('Fr., 1. Januar');
+      fitLang.value = null;
+      expect(cardDate('2026-12-31T23:30:00Z', 'weekday')).toBe('Fri, January 1');
+    } finally {
+      fitLang.value = null;
       prefs.reset();
     }
   });

@@ -40,9 +40,6 @@
   const uid = $props.id();
   let dialog: HTMLDivElement | undefined = $state();
 
-  /** On the phone the buttons are side by side, so a toast sits above both – but not on the word being typed there. */
-  const toastAbove = $derived(!cf.hasWord);
-
   // Focus into the word field or onto the button; on close back to where it was.
   $effect(() => {
     const before = document.activeElement;
@@ -70,32 +67,35 @@
     <span class="tile" class:danger={cf.danger}><Icon name={cf.icon} /></span>
     <div id="{uid}-t" class="title">{cf.title}</div>
     <div id="{uid}-d" class="text">{cf.text}</div>
-    {#if cf.hasWord}
-      <label class="word">
-        <span>{t.word({ word: cf.word })}</span>
-        <input
-          data-cf-focus="1"
-          value={confirmIn}
-          oninput={onConfirmIn}
-          onkeydown={confirmKey}
-          autocomplete="off"
-          spellcheck="false"
-          aria-label={t.word_label()}
-        />
-      </label>
-    {/if}
-    <div class="buttons" {@attach isMobile && sheetButtons(toastAbove)}>
-      {#if cf.hasCancel}<button class="cancel" onclick={confirmCancel}>{t.cancel()}</button>{/if}
-      <button
-        data-cf-ok="1"
-        class="ok"
-        class:danger={cf.danger}
-        class:disabled={cf.okDis}
-        aria-disabled={cf.okDis}
-        onclick={confirmOk}
-      >
-        {cf.ok}
-      </button>
+    <!-- On the phone a toast sits above all of it: the buttons are side by side, the word is typed right above them. -->
+    <div class="foot" {@attach isMobile && sheetButtons(true)}>
+      {#if cf.hasWord}
+        <label class="word">
+          <span>{t.word({ word: cf.word })}</span>
+          <input
+            data-cf-focus="1"
+            value={confirmIn}
+            oninput={onConfirmIn}
+            onkeydown={confirmKey}
+            autocomplete="off"
+            spellcheck="false"
+            aria-label={t.word_label()}
+          />
+        </label>
+      {/if}
+      <div class="buttons">
+        {#if cf.hasCancel}<button class="cancel" onclick={confirmCancel}>{t.cancel()}</button>{/if}
+        <button
+          data-cf-ok="1"
+          class="ok"
+          class:danger={cf.danger}
+          class:disabled={cf.okDis}
+          aria-disabled={cf.okDis}
+          onclick={confirmOk}
+        >
+          {cf.ok}
+        </button>
+      </div>
     </div>
   </div>
 </div>

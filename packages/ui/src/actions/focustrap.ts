@@ -8,9 +8,11 @@
  *   above the dialog) stays operable, as do live regions next to it (an
  *   already visible toast with "Undo", the SvelteKit announcer) and
  *   a backdrop with `data-scrim` that closes on click.
- * - Tab and Shift+Tab run from the last to the first element and back.
+ * - Tab and Shift+Tab run from the last to the first element and back, by way
+ *   of the buttons in those live regions: "Undo" works with the keyboard too.
  * - If the dialog loses focus because its content changes (mobile
- *   "More actions" → source), focus returns to the dialog.
+ *   "More actions" → source), or the toast that has it goes, focus returns to
+ *   the dialog.
  * - On close focus jumps to the element that had it before,
  *   unless someone has moved it elsewhere meanwhile.
  *
@@ -43,12 +45,14 @@ const TABBABLE = [
 
 /** Never inert: parts of the document without rendering. */
 const SKIP = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT']);
+/** Live regions: a toast, the announcements. */
+const LIVE = '[aria-live], [role="status"], [role="alert"]';
 /**
  * Never inert: live regions – a toast lies above the sheet and must stay
- * tappable, announcements should arrive – and a backdrop next to
+ * operable, announcements should arrive – and a backdrop next to
  * the dialog (`data-scrim`, with the sheet) that closes on click.
  */
-const KEEP = '[aria-live], [role="status"], [role="alert"], [data-scrim]';
+const KEEP = `${LIVE}, [data-scrim]`;
 
 const stack: Trap[] = [];
 /** What the focus trap made inert – never elements that already were (such as `behind` of the sheet). */
@@ -92,6 +96,16 @@ function reachable(el: HTMLElement, root: HTMLElement): boolean {
 /** Elements in the dialog reachable by Tab, in document order. */
 export function tabbables(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter((el) => reachable(el, root));
+}
+
+/** What Tab reaches next to the dialog: the buttons of live regions that are not inert ("Undo" of a toast). */
+function beside(node: HTMLElement): HTMLElement[] {
+  const found = new Set<HTMLElement>();
+  for (const region of document.querySelectorAll<HTMLElement>(LIVE)) {
+    if (isInert(region)) continue;
+    for (const el of tabbables(region)) if (!node.contains(el)) found.add(el);
+  }
+  return [...found];
 }
 
 function release(): void {
@@ -152,16 +166,24 @@ function onTab(event: KeyboardEvent): void {
   const candidates = [...node.querySelectorAll<HTMLElement>(TABBABLE)];
   const first = candidates.find((el) => reachable(el, node));
   const last = candidates.findLast((el) => reachable(el, node));
+  const others = beside(node);
   const active = document.activeElement;
+  const at = others.findIndex((el) => el === active);
   let next: HTMLElement | undefined;
-  if (!first || !last) next = node;
-  else if (!active || !node.contains(active)) next = event.shiftKey ? last : first;
+  if (at >= 0) next = event.shiftKey ? (others[at - 1] ?? last ?? node) : (others[at + 1] ?? first ?? node);
+  else if (!active || !node.contains(active)) next = (event.shiftKey ? last : first) ?? node;
   // Also from elements without a tab stop (`tabindex="-1"`, the dialog itself) before the first or after the last.
-  else if (event.shiftKey && (active === first || lies(active, first, Node.DOCUMENT_POSITION_PRECEDING))) next = last;
-  else if (!event.shiftKey && (active === last || lies(active, last, Node.DOCUMENT_POSITION_FOLLOWING))) next = first;
+  else if (event.shiftKey && (!first || active === first || lies(active, first, Node.DOCUMENT_POSITION_PRECEDING)))
+    next = others.at(-1) ?? last ?? node;
+  else if (!event.shiftKey && (!last || active === last || lies(active, last, Node.DOCUMENT_POSITION_FOLLOWING)))
+    next = others[0] ?? first ?? node;
   if (!next) return;
   event.preventDefault();
   next.focus();
+  if (node.contains(next)) return;
+  // The toast goes once "Undo" is pressed or its time is up: the observer then brings the focus back.
+  const home = next.closest(LIVE)?.parentNode;
+  if (home) current.observer.observe(home, { childList: true });
 }
 
 function restore(trap: Trap): void {
