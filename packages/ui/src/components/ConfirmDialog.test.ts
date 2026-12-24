@@ -81,7 +81,7 @@ describe('confirmation', () => {
       word.unmount();
       expect(desktop).not.toHaveBeenCalled();
 
-      // On the desktop above the same, but only where it would touch the buttons.
+      // On the desktop above the same, but only where it would touch the buttons or the field.
       const { container } = render(ConfirmDialog, values({ cf }));
       expect(add).toHaveBeenCalledTimes(2);
       expect(desktop.mock.calls).toEqual([[container.querySelector('.foot')]]);

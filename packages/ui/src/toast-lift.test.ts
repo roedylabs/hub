@@ -238,9 +238,10 @@ describe('toastLift', () => {
     /**
      * A form 640 px wide and `high` px high, less where the window has less room, in the middle of a window 1440 px wide
      * and `innerHeight` high: its foot is 76 px high, with the buttons 4 px under its upper and 26 px above its lower
-     * edge. On the screen it still pops up, `scale` as large and 10 px too low.
+     * edge. With a `word` to type it is 172 px high: the field ends 24 px above the buttons. On the screen the dialog
+     * still pops up, `scale` as large and 10 px too low.
      */
-    function dialog(high: number, buttons: Side[], scale = 1): HTMLElement {
+    function dialog(high: number, buttons: Side[], { scale = 1, word = false } = {}): HTMLElement {
       const height = Math.min(high, innerHeight - 48);
       const top = (innerHeight - height) / 2;
       const end = top + height;
@@ -262,7 +263,8 @@ describe('toastLift', () => {
       lay(box, layer, [400, 1040], top, end);
       Object.defineProperties(box, { offsetLeft: { value: 400 }, offsetTop: { value: Math.round(top) } });
       if (scale !== 1) box.style.transform = `matrix(${scale}, 0, 0, ${scale}, 0, 10)`;
-      lay(foot, box, [400, 1040], end - 76, end);
+      lay(foot, box, [400, 1040], end - (word ? 172 : 76), end);
+      if (word) lay(foot.appendChild(document.createElement('input')), box, [426, 1014], end - 146, end - 96);
       for (const side of buttons)
         lay(foot.appendChild(document.createElement('button')), box, side, end - 72, end - 26);
       return foot;
@@ -337,7 +339,7 @@ describe('toastLift', () => {
       vi.stubGlobal('innerHeight', 800);
       const gone = toast(ERROR);
       for (const scale of [0.94, 0.97, 1.01, 1]) {
-        const done = dialogButtons(dialog(799, INVITE, scale));
+        const done = dialogButtons(dialog(799, INVITE, { scale }));
         expect(toastLift.bottom, `shown ${scale} as large`).toBe(112);
         leave(done);
       }
@@ -372,6 +374,22 @@ describe('toastLift', () => {
       const high = dialogButtons(dialog(799, INVITE));
       expect(toastLift.bottom).toBe(188);
       leave(high);
+      expect(toastLift.bottom).toBe(96);
+      leave(unsaved);
+      gone();
+    });
+
+    it('counts the field of a word too, where a bar has brought it past the buttons', () => {
+      vi.stubGlobal('innerHeight', 470);
+      const gone = toast(ERROR);
+      const unsaved = unsavedBar(bar(470 - 28 - 56, 56));
+      // The buttons end 96 px above the edge, where the toast begins. The field is between 120 and 170 px.
+      const plain = dialogButtons(dialog(441, INVITE));
+      expect(toastLift.bottom).toBe(96);
+      leave(plain);
+      const typed = dialogButtons(dialog(441, INVITE, { word: true }));
+      expect(toastLift.bottom).toBe(24 + 172 + 12);
+      leave(typed);
       expect(toastLift.bottom).toBe(96);
       leave(unsaved);
       gone();

@@ -11,7 +11,10 @@ export default ({ mock, button, USER }) => {
   const views = ['desktop', 'narrow', 'mobile', 'small'];
   const inDialog = (page) => page.evaluate(() => !!document.activeElement?.closest('[aria-modal="true"]'));
 
-  /** The toast `text` lies over the dialog and takes the press; the dialog's button `main` is free, or all on the desktop. */
+  /**
+   * The toast `text` lies over the dialog and takes the press; the dialog's button `main` is free, on the desktop all of
+   * them and the field of a word to type.
+   */
   const over = async (page, dialog, main, text) => {
     await dialog.waitFor();
     const toast = page.locator('.toast').filter({ hasText: text });
@@ -28,10 +31,10 @@ export default ({ mock, button, USER }) => {
         .map((px) => `the toast is covered at ${Math.round(px)}, ${Math.round(y)}`);
       if (t.bottom > innerHeight || t.top < 0) problems.push('the toast is outside the window');
       // The phone's sheet has Cancel under the action, where the toast may lie.
-      for (const button of innerWidth < 640 ? [ok] : ok.closest('.foot').querySelectorAll('button')) {
-        const b = button.getBoundingClientRect();
-        if (t.left < b.right && b.left < t.right && t.top < b.bottom && b.top < t.bottom)
-          problems.push(`the toast lies on "${button.textContent.trim()}"`);
+      for (const control of innerWidth < 640 ? [ok] : ok.closest('.foot').querySelectorAll('button, input')) {
+        const c = control.getBoundingClientRect();
+        if (t.left < c.right && c.left < t.right && t.top < c.bottom && c.top < t.bottom)
+          problems.push(`the toast lies on "${control.textContent.trim() || 'the field'}"`);
       }
       return { x, y, problems };
     });

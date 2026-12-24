@@ -30,7 +30,7 @@ describe('SettingsDialog', () => {
       phone.unmount();
       expect(desktop).not.toHaveBeenCalled();
 
-      // On the desktop it moves where it would touch the buttons, and then above the word's field too.
+      // On the desktop it moves where it would touch the buttons or the word's field, and then above both.
       const { container } = signOut(false, { word: { word: 'DELETE', label: 'Type DELETE to continue.' } });
       expect(add).toHaveBeenCalledOnce();
       const [[both]] = desktop.mock.calls as [[HTMLElement]];

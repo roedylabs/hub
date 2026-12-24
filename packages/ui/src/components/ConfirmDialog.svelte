@@ -69,7 +69,7 @@
     <div id="{uid}-d" class="text">{cf.text}</div>
     <!--
       On the phone a toast sits above all of it: the buttons are side by side, the word is typed right above them. On the
-      desktop only where it would touch one of the buttons.
+      desktop only where it would touch one of the buttons or the field.
     -->
     <div class="foot" {@attach isMobile ? sheetButtons(true) : dialogButtons}>
       {#if cf.hasWord}

@@ -145,7 +145,7 @@
     <p id="st-dlg-d">{text}</p>
     <!--
       The sheet has the action on top: a toast at its usual place covers Cancel only. On the desktop it sits above all of
-      it, the field too, where it would touch one of the buttons.
+      it where it would touch one of the buttons or the field.
     -->
     <div class="foot" class:typing={word} {@attach isMobile ? sheetButtons(false) : dialogButtons}>
       {#if word}

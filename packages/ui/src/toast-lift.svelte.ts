@@ -24,9 +24,9 @@
  * open the bars of the page under it do not count. On the desktop the dialog
  * stands in the middle of the window, and its buttons come down to the toast
  * only where the dialog is high or the window low (`dialogButtons`): if it
- * would touch one of them, it sits 12 px above their row. For that it is
- * measured itself (`Toast` registers it): a short one fits beside a single
- * button.
+ * would touch one of them, or the field of a word to type above them, it sits
+ * 12 px above all of it. For that it is measured itself (`Toast` registers
+ * it): a short one fits beside a single button.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.svelte.ts`).
  */
@@ -131,7 +131,7 @@ class ToastLift {
 
   /**
    * Measures all registered bars, the highest one counts; while a sheet is open only its buttons. Where the toast would
-   * then touch a dialog's button, the dialog's count.
+   * then touch a button of a dialog, or the field above them, the dialog's count.
    */
   measure(): void {
     let best: number | null = null;
@@ -148,7 +148,10 @@ class ToastLift {
     this.bottom = best === null ? null : best - inset();
   }
 
-  /** Whether the toast, `lift` px above the window's bottom edge, would touch a button of this row. */
+  /**
+   * Whether the toast, `lift` px above the window's bottom edge, would touch a button of this row or the field above
+   * them: over a page's bar it can be past the buttons of a dialog that fills a low window.
+   */
   #touches(row: HTMLElement, lift: number): boolean {
     const toast = [...this.#toasts].at(-1);
     if (!toast) return false;
@@ -157,8 +160,8 @@ class ToastLift {
     // It is laid out from the middle of the shell and moved to the left by half its width.
     const left = laidOut(toast, 'offsetLeft') - toast.offsetWidth / 2;
     const right = left + toast.offsetWidth;
-    return [...row.querySelectorAll('button')].some((button) => {
-      const at = placeOf(button);
+    return [...row.querySelectorAll<HTMLElement>('button, input')].some((control) => {
+      const at = placeOf(control);
       return at.top < bottom && at.bottom > top && at.left < right && at.right > left;
     });
   }
@@ -260,6 +263,6 @@ export const sheetButtons =
  * `{@attach dialogButtons}`. Where a toast would touch one of them, Cancel as
  * well, it sits 12 px above the row; everywhere else it stays at its place.
  * With a field right above the buttons the attachment goes on the element
- * around both, as for `sheetButtons`.
+ * around both, as for `sheetButtons`, and the field counts like a button.
  */
 export const dialogButtons: Attachment<HTMLElement> = (row) => toastLift.addDialog(row);
