@@ -308,6 +308,8 @@ export class RoedyNoticeBar extends HTMLElement {
   #closed: number | null = null;
   /** Keys and texts shown last, for announcing what is new. */
   #shown = new Map<string, string>();
+  /** Language and rows as they were drawn last. */
+  #drawn = '';
   #poll: ReturnType<typeof setInterval> | null = null;
   #end: ReturnType<typeof setTimeout> | null = null;
   #scheme: MediaQueryList | null = null;
@@ -433,19 +435,24 @@ export class RoedyNoticeBar extends HTMLElement {
     const end = this.#notices.banner?.endsAt;
     if (end && end > now && end - now < 2 ** 31 - 1) this.#end = setTimeout(() => this.#render(), end - now + 50);
 
-    const focusKey = (() => {
-      const active = this.#shadow.activeElement;
-      return active instanceof HTMLElement ? active.dataset.key : undefined;
-    })();
+    // The same rows stay as they are: new ones fade in.
+    const drawing = JSON.stringify([locale, rows]);
+    if (drawing !== this.#drawn) {
+      this.#drawn = drawing;
+      const focusKey = (() => {
+        const active = this.#shadow.activeElement;
+        return active instanceof HTMLElement ? active.dataset.key : undefined;
+      })();
 
-    this.#region.lang = locale;
-    this.#region.setAttribute('aria-label', t.region);
-    this.#region.hidden = rows.length === 0;
-    const list = doc.createElement('ul');
-    list.className = 'list';
-    for (const row of rows) list.append(this.#row(row, t));
-    this.#region.replaceChildren(...(rows.length ? [list] : []));
-    if (focusKey) this.#shadow.querySelector<HTMLElement>(`[data-key="${focusKey}"]`)?.focus();
+      this.#region.lang = locale;
+      this.#region.setAttribute('aria-label', t.region);
+      this.#region.hidden = rows.length === 0;
+      const list = doc.createElement('ul');
+      list.className = 'list';
+      for (const row of rows) list.append(this.#row(row, t));
+      this.#region.replaceChildren(...(rows.length ? [list] : []));
+      if (focusKey) this.#shadow.querySelector<HTMLElement>(`[data-key="${focusKey}"]`)?.focus();
+    }
 
     // New after the first load: announce it (politely).
     const shown = new Map(rows.map((row) => [row.key, `${row.title}. ${row.text}`]));

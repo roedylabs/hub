@@ -376,6 +376,31 @@ describe('<roedy-notice-bar>', () => {
     setTimeFormat();
   });
 
+  it('leaves its rows alone while they stay the same: new ones fade in', async () => {
+    const until = new Date(new Date().getFullYear() + 1, 10, 28, 21, 30).toISOString();
+    const reply = { body: { maintenance: { ...MAINTENANCE, until }, banner: BANNER } };
+    mockNotices(reply);
+    const element = await mount();
+    const before = rows(element);
+    expect(before).toHaveLength(2);
+    const kept = () => rows(element).every((row, i) => row === before[i]);
+    // Another setting (written twice: chosen, and as the server has it), the theme, and the next fetch.
+    writeSharedPrefs({ ...DEFAULT_PREFS, theme: 'dark' });
+    writeSharedPrefs({ ...DEFAULT_PREFS, theme: 'dark' });
+    element.setAttribute('theme', 'dark');
+    await element.refresh();
+    expect(kept()).toBe(true);
+    // The end in another time format, and one row fewer.
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    expect(kept()).toBe(false);
+    expect(rows(element)[0]).toHaveTextContent('9:30 PM');
+    reply.body = { ...reply.body, maintenance: null as never };
+    await element.refresh();
+    expect(rows(element).map((row) => row.dataset.notice)).toEqual(['banner']);
+    localStorage.clear();
+    setTimeFormat();
+  });
+
   it('announces only the banner that shows again when another tab clears the storage, not the other time format', async () => {
     const end = new Date(new Date().getFullYear() + 1, 10, 28, 21, 30);
     localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
