@@ -1,11 +1,11 @@
 // Administration › Apps: the hub and the list with an app in every status (online with entries and a newer version,
 // offline with events waiting, waiting for pairing, switched off), "Add app" filled in and with field errors, the
-// pairing code after adding, the question before switching off, the empty list and the failed load. The page of an app:
-// paired with its entries, roles and who has access, offline with events waiting, switched off, waiting for pairing, a
-// new pairing code, the questions before switching off and removing, without a release so far, who has access still
-// loading, that and the versions not loaded, not found and the failed load; the hub's own page, also with who has access
-// still loading. Each on the desktop, the narrow desktop (one column beside the rail) and the phone; the list and an
-// app's page with the longest slug on the narrowest phone instead.
+// pairing code after adding and once it is copied, the question before switching off, the empty list and the failed
+// load. The page of an app: paired with its entries, roles and who has access, offline with events waiting, switched
+// off, waiting for pairing, a new pairing code, the questions before switching off and removing, without a release so
+// far, who has access still loading, that and the versions not loaded, not found and the failed load; the hub's own
+// page, also with who has access still loading. Each on the desktop, the narrow desktop (one column beside the rail)
+// and the phone; there the list and an app's page with the longest slug at 360 px instead, the copied code at 320 px.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button }) => {
@@ -159,6 +159,24 @@ export default ({ mock, button }) => {
     await page.getByLabel('Internal address').fill(internal);
   };
   const submitAdd = (page) => page.locator('#st-fm-ok').dispatchEvent('click');
+  const added = {
+    'POST admin/apps': { status: 201, body: { app: { ...calendar, slug: 'wiki', id: 'app-wiki' }, pairing: PAIRING } },
+  };
+  const addWiki = async (page) => {
+    await fillAdd(page, 'wiki', 'http://wiki.internal:3000');
+    await submitAdd(page);
+  };
+  /** The dialog with an app's new pairing code, which stands in one line and is not cut off. */
+  const newCode = async (page, app) => {
+    const dialog = page.getByRole('dialog', { name: `Pairing code for ${app}` });
+    await dialog.waitFor();
+    const fault = await dialog.getByRole('code').evaluate((code) => {
+      if (code.scrollWidth > code.clientWidth) return 'is cut off';
+      return code.clientHeight > 1.5 * parseFloat(getComputedStyle(code).lineHeight) ? 'takes several lines' : null;
+    });
+    if (fault) throw new Error(`the pairing code ${fault}`);
+    return dialog;
+  };
 
   return [
     { id: 'apps list', ...at(), prepare: loaded },
@@ -181,16 +199,25 @@ export default ({ mock, button }) => {
     },
     {
       id: 'apps pairing code',
-      ...at({
-        'POST admin/apps': {
-          status: 201,
-          body: { app: { ...calendar, slug: 'wiki', id: 'app-wiki' }, pairing: PAIRING },
-        },
-      }),
+      ...at(added),
       prepare: async (page) => {
-        await fillAdd(page, 'wiki', 'http://wiki.internal:3000');
-        await submitAdd(page);
-        await page.getByRole('dialog', { name: 'Pairing code for wiki' }).waitFor();
+        await addWiki(page);
+        await newCode(page, 'wiki');
+      },
+    },
+    {
+      id: 'apps pairing code copied',
+      ...at(added),
+      prepare: async (page) => {
+        // On the phone at 320 px: nowhere does the code have less room.
+        if (page.viewportSize().width < 640) await page.setViewportSize({ width: 320, height: 640 });
+        await addWiki(page);
+        const dialog = await newCode(page, 'wiki');
+        await page.evaluate(() =>
+          Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.resolve() } }),
+        );
+        await dialog.getByRole('button', { name: 'Copy' }).dispatchEvent('click');
+        await dialog.getByRole('button', { name: 'Copied' }).waitFor();
       },
     },
     {
@@ -233,7 +260,7 @@ export default ({ mock, button }) => {
       prepare: async (page) => {
         await shows(/Lost the code\?/)(page);
         await button(page, 'New pairing code');
-        await page.getByRole('dialog', { name: 'Pairing code for calendar' }).waitFor();
+        await newCode(page, 'calendar');
       },
     },
     {

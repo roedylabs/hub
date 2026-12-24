@@ -20,9 +20,12 @@ use std::{
     time::Duration,
 };
 
+use anyhow::Context as _;
 use roedy_hub_contract::{
     Manifest, Shown,
-    pairing::{APP_SECRET_PREFIX, CROCKFORD, PAIRING_CODE_PREFIX, is_reserved_slug, is_valid_slug},
+    pairing::{
+        APP_SECRET_PREFIX, CROCKFORD, is_reserved_slug, is_valid_slug, normalize_pairing_code,
+    },
 };
 use rusqlite::Connection;
 use sha2::{Digest as _, Sha256};
@@ -316,13 +319,12 @@ fn crockford(bytes: &[u8]) -> String {
     out
 }
 
-/// A new pairing code: `rhp_` and 32 characters (160 random bits), in the
-/// canonical form `normalize_pairing_code` gives.
+/// A new pairing code: 16 characters (80 random bits) in the one form
+/// `normalize_pairing_code` gives, `7K2M-Q9XA-4HT1-VB8N`. That is what the
+/// API returns, the administrator sees and [`hash`] gets.
 pub fn new_pairing_code() -> anyhow::Result<String> {
-    Ok(format!(
-        "{PAIRING_CODE_PREFIX}{}",
-        crockford(&random::bytes::<20>()?)
-    ))
+    normalize_pairing_code(&crockford(&random::bytes::<10>()?))
+        .context("a new pairing code does not have the form of one")
 }
 
 /// A new app secret: `rhs_<app ID>_` and 256 random bits.
@@ -377,8 +379,6 @@ pub async fn check_health(client: &reqwest::Client, app: &App) -> Health {
 
 #[cfg(test)]
 mod tests {
-    use roedy_hub_contract::pairing::normalize_pairing_code;
-
     use super::*;
     use crate::db::repo::{apps::tests::manifest, users::tests::conn};
 
@@ -506,7 +506,9 @@ mod tests {
     #[test]
     fn codes_and_secrets() {
         let code = new_pairing_code().unwrap();
-        assert_eq!(code.len(), 4 + 32);
+        let groups: Vec<&str> = code.split('-').collect();
+        assert_eq!(groups.len(), 4, "{code}");
+        assert!(groups.iter().all(|group| group.len() == 4), "{code}");
         assert_eq!(
             normalize_pairing_code(&code).as_deref(),
             Some(code.as_str())

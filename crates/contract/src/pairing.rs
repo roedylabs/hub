@@ -57,31 +57,24 @@ pub fn is_reserved_slug(slug: &str) -> bool {
     RESERVED_SLUGS.contains(&slug)
 }
 
-/// Prefix of a pairing code.
-pub const PAIRING_CODE_PREFIX: &str = "rhp_";
-/// Characters of a pairing code after the prefix (160 bits).
-pub const PAIRING_CODE_CHARS: usize = 32;
+/// Characters of a pairing code without its hyphens (80 bits).
+pub const PAIRING_CODE_CHARS: usize = 16;
+/// Characters between two hyphens of a pairing code.
+const PAIRING_CODE_GROUP: usize = 4;
 /// Prefix of an app secret.
 pub const APP_SECRET_PREFIX: &str = "rhs_";
 
 /// Crockford's Base32 alphabet.
 pub const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// A pairing code as typed: with or without spaces and hyphens, in any
-/// case, with Crockford's look-alikes (`I`, `L` → `1`, `O` → `0`). Returns
-/// the canonical form `rhp_` + 32 uppercase characters, or `None` if it
-/// cannot be a code.
+/// A pairing code as typed: with or without hyphens and white space,
+/// wherever they are, in any case, with Crockford's look-alikes (`I`, `L` →
+/// `1`, `O` → `0`). Returns the one form a code has, four groups of four
+/// with hyphens (`7K2M-Q9XA-4HT1-VB8N`), or `None` if it cannot be a code.
 pub fn normalize_pairing_code(input: &str) -> Option<String> {
-    let compact: String = input
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect();
-    let prefix = compact.get(..PAIRING_CODE_PREFIX.len())?;
-    if !prefix.eq_ignore_ascii_case(PAIRING_CODE_PREFIX) {
-        return None;
-    }
-    let mut code = String::from(PAIRING_CODE_PREFIX);
-    for c in compact[PAIRING_CODE_PREFIX.len()..].chars() {
+    let mut code = String::new();
+    let mut chars = 0;
+    for c in input.chars().filter(|c| !c.is_whitespace() && *c != '-') {
         let c = match c.to_ascii_uppercase() {
             'I' | 'L' => '1',
             'O' => '0',
@@ -90,22 +83,13 @@ pub fn normalize_pairing_code(input: &str) -> Option<String> {
         if !c.is_ascii() || !CROCKFORD.contains(&(c as u8)) {
             return None;
         }
+        if chars > 0 && chars % PAIRING_CODE_GROUP == 0 {
+            code.push('-');
+        }
         code.push(c);
+        chars += 1;
     }
-    (code.len() == PAIRING_CODE_PREFIX.len() + PAIRING_CODE_CHARS).then_some(code)
-}
-
-/// The code in groups of four for display: `rhp_7K2M 9QXR …`.
-pub fn display_pairing_code(code: &str) -> String {
-    let Some(rest) = code.strip_prefix(PAIRING_CODE_PREFIX) else {
-        return code.to_owned();
-    };
-    let groups: Vec<&str> = rest
-        .as_bytes()
-        .chunks(4)
-        .map(|chunk| std::str::from_utf8(chunk).unwrap_or_default())
-        .collect();
-    format!("{PAIRING_CODE_PREFIX}{}", groups.join(" "))
+    (chars == PAIRING_CODE_CHARS).then_some(code)
 }
 
 /// Body of `POST /internal/v1/pair` (contract § 9). The manifest stays raw
@@ -262,38 +246,53 @@ mod tests {
 
     #[test]
     fn pairing_codes_are_read_leniently() {
-        let code = "rhp_7K2M9QXR0ABCDEFGHJKMNPQRSTVWXYZ2";
-        assert_eq!(normalize_pairing_code(code).as_deref(), Some(code));
+        let code = "7K2M-Q9XA-4HT1-VB80";
         for typed in [
-            "RHP_7k2m 9qxr 0abc defg hjkm npqr stvw xyz2",
-            " rhp_7K2M-9QXR-OABC-DEFG-HJKM-NPQR-STVW-XYZ2 ",
-            "rhp_7K2M9QXR0ABCDEFGHJKMNPQRSTVWXYZ2\n",
+            code,
+            "7k2m-q9xa-4ht1-vb80",
+            "7K2MQ9XA4HT1VB80",
+            "7k2mq9xa4ht1vb80",
+            "7K2M Q9XA 4HT1 VB80",
+            " 7K2M - Q9XA - 4HT1 - VB80 ",
+            "7K-2MQ9 XA4H-T1V--B80-",
+            "7K2M-Q9XA-4HTI-VB8O",
+            "7k2m-q9xa-4htl-vb8o",
+            "7K2M-Q9XA-4HTL-VB80",
+            "7K2M-Q9XA-4HTi-VB80",
+            "7K2M-Q9XA-4HT1-VB80\n",
+            "7K2M-Q9XA\r\n4HT1-VB80\r\n",
+            "\t7K2M\u{a0}Q9XA\u{a0}4HT1\u{a0}VB80",
         ] {
             assert_eq!(
                 normalize_pairing_code(typed).as_deref(),
                 Some(code),
-                "{typed}"
+                "{typed:?}"
             );
         }
-        let look_alikes = format!("rhp_IL{}O", "0".repeat(29));
-        assert_eq!(
-            normalize_pairing_code(&look_alikes),
-            Some(format!("rhp_11{}", "0".repeat(30)))
-        );
+    }
+
+    #[test]
+    fn what_cannot_be_a_pairing_code() {
         for wrong in [
             "",
-            "rhp_",
-            "rhs_7K2M9QXR0ABCDEFGHJKMNPQRSTVWXYZ2",
-            "rhp_7K2M9QXR0ABCDEFGHJKMNPQRSTVWXYZ",
-            "rhp_7K2M9QXR0ABCDEFGHJKMNPQRSTVWXYZ22",
-            "rhp_7K2M9QXR0ABCDEFGHJKMNPQRSTVWXYZU",
-            "rhp_7K2M9QXR0ABCDEFGHJKMNPQRSTVWXYZÄ",
+            "-",
+            "---",
+            "7K2M",
+            "7K2M-Q9XA-4HT1-VB8",
+            "7K2M-Q9XA-4HT1-VB8NN",
+            "7K2M-Q9XA-4HT1-VB8N-C3RW",
+            "7K2M-Q9XA-4HT1-VB8U",
+            "7K2M-Q9XA-4HT1-VB8u",
+            "7K2M-Q9XA-4HT1-VB8Ä",
+            "7K2M-Q9XA-4HT1-VB8Ä7",
+            "7K2M_Q9XA_4HT1_VB8N",
+            "7K2M.Q9XA.4HT1.VB8N",
+            // A prefix is for app secrets, a code has none.
+            "rhp_7K2MQ9XA4HT1VB8N",
+            "rhp_7K2MQ9XA4HT1VB8NC3RWP6YD0EJF5GSZ",
+            "rhs_7K2MQ9XA4HT1VB8N",
         ] {
-            assert_eq!(normalize_pairing_code(wrong), None, "{wrong}");
+            assert_eq!(normalize_pairing_code(wrong), None, "{wrong:?}");
         }
-        assert_eq!(
-            display_pairing_code(code),
-            "rhp_7K2M 9QXR 0ABC DEFG HJKM NPQR STVW XYZ2"
-        );
     }
 }

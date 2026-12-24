@@ -242,7 +242,9 @@ const TEXTS = {
       m.apps_code_title({ name: 'wiki' }, german),
       m.apps_code_text({}, german),
       m.apps_code_copy({}, german),
-      new RegExp(`^${m.apps_code_until({ time: String.raw`\d{1,2}:15` }, german)}$`),
+      new RegExp(
+        `^${m.apps_code_until({ time: m.apps_code_time_24h({ time: String.raw`\d{1,2}:15` }, german) }, german)}$`,
+      ),
       m.sec_done({}, german),
     ],
     question: [
@@ -325,12 +327,12 @@ describe.each(['en', 'de'] as const)('Administration › Apps › an app in ever
     const [title, lead, copy, until, done] = t.code;
     const box = await view.findByRole('dialog', { name: title });
     expect(box).toHaveAccessibleDescription(lead);
-    expect(within(box).getByText(PAIRING.display)).toBeInTheDocument();
+    expect(within(box).getByRole('code').textContent).toBe(PAIRING.code);
     expect(within(box).getByRole('button', { name: copy })).toBeInTheDocument();
     expect(within(box).getByText(until)).toBeInTheDocument();
     await fireEvent.click(within(box).getByRole('button', { name: done }));
     expect(view.queryByRole('dialog')).toBeNull();
-    expect(document.body).not.toHaveTextContent(PAIRING.display);
+    expect(document.body).not.toHaveTextContent(PAIRING.code);
   });
 
   it('asks before it switches the app off', async () => {
@@ -521,7 +523,7 @@ describe('Administration › Apps › an app', () => {
     first.answer(made);
     const box = await view.findByRole('dialog', { name: 'Pairing code for Mail' });
     // Read when someone goes there, not announced to the room.
-    const code = within(box).getByText(PAIRING.display);
+    const code = within(box).getByRole('code');
     expect(code.closest('[aria-live], [role="alert"], [role="status"]')).toBeNull();
     const copy = within(box).getByRole('button', { name: 'Copy' });
     await vi.waitFor(() => expect(copy).toHaveFocus());
@@ -537,6 +539,27 @@ describe('Administration › Apps › an app', () => {
     await fireEvent.click(document.querySelector('[data-scrim]') as HTMLElement);
     expect(view.queryByRole('dialog')).toBeNull();
     expect(ui.pageDialog).toBeNull();
+  });
+
+  it.each([
+    ['2026-10-26T12:15:00Z', '14 min'],
+    // The server's clock is three seconds ahead: never more than a new code is valid.
+    ['2026-10-26T12:16:03Z', '15 min'],
+  ])('counts from when a new code is there, not from the last tick of its clock (%s: %s)', async (expires_at, left) => {
+    const view = open('wiki', {
+      'GET admin/apps/wiki': [{ body: { app: pendingApp() } }],
+      'POST admin/apps/wiki/pairing-code': [
+        { body: { app: pendingApp(expires_at), pairing: { ...PAIRING, expires_at } } },
+      ],
+    });
+    const button = await view.findByRole('button', { name: 'New pairing code' });
+    expect(facts(view).at(-1)).toBe('Pairing code valid for 10 min');
+    vi.setSystemTime(NOW + 60_000);
+    await fireEvent.click(button);
+    await view.findByRole('dialog', { name: 'Pairing code for wiki' });
+    await vi.waitFor(() => expect(facts(view).at(-1)).toBe(`Pairing code valid for ${left}`));
+    expect(rowsOf(view, 'Status')[1]?.at(-1)).toBe(`Pairing code valid for ${left}`);
+    expect(card(view, 'Pairing')).toHaveTextContent(`it’s valid for ${left} more.`);
   });
 
   it('says when the code has expired', async () => {

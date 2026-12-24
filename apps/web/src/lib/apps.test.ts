@@ -107,6 +107,10 @@ describe('apps', () => {
     expect(codeLeft(pendingApp('2026-10-26T12:09:30Z'), NOW)).toBe('10 min');
     expect(codeLeft(pendingApp('2026-10-26T12:00:01Z'), NOW)).toBe('1 min');
     expect(codeLeft(pendingApp('2026-10-26T12:00:00Z'), NOW)).toBeNull();
+    // A new one is valid for 15 minutes, also where the server's clock is a little ahead.
+    expect(codeLeft(pendingApp('2026-10-26T12:15:00Z'), NOW)).toBe('15 min');
+    expect(codeLeft(pendingApp('2026-10-26T12:15:08Z'), NOW)).toBe('15 min');
+    expect(codeLeft(pendingApp('2026-10-26T12:14:00Z'), NOW)).toBe('14 min');
     expect(codeLeft(pairedApp(), NOW)).toBeNull();
     // Switched off, the code still runs: the status no longer says how long.
     const off = pendingApp('2026-10-26T12:09:30Z', { enabled: false });

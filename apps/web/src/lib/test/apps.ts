@@ -254,7 +254,6 @@ export function homeEntriesApp(over: Partial<HomeApp> = {}): HomeApp {
 
 /** A pairing code as `POST admin/apps` returns it. */
 export const PAIRING = {
-  code: 'rhp_7K2MABCDEFGHJKMNPQRSTVWXYZ0123456',
-  display: 'rhp_ 7K2M ABCD EFGH JKMN PQRS TVWX YZ01 2345 6',
+  code: '7K2M-Q9XA-4HT1-VB8N',
   expires_at: '2026-10-26T12:15:00Z',
 } as const;

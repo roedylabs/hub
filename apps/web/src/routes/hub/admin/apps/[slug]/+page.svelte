@@ -51,7 +51,7 @@
   const slug = $derived(page.params.slug ?? '');
   let p = $state.raw<AppPage | null>(null);
   const isMobile = $derived(ui.isMobile);
-  /** Clock for the status details (pairing code validity, last contact), every 30 seconds. */
+  /** Clock for the status details (pairing code validity, last contact), every 30 seconds and with a new code. */
   let now = $state(Date.now());
 
   // One state per app: another slug (history) starts afresh.
@@ -80,6 +80,12 @@
       stopReturn();
     };
   });
+
+  /** "New pairing code": the page says how long it is valid from now, not from the clock's last tick. */
+  async function makeCode() {
+    await p?.newCode();
+    now = Date.now();
+  }
 
   const shown = $derived(!!p?.shown);
   $effect(() => {
@@ -287,7 +293,7 @@
     busy={p?.coding}
     busyLabel={m.apps_new_code_busy()}
     {isMobile}
-    onclick={() => void p?.newCode()}
+    onclick={() => void makeCode()}
   />
 {/snippet}
 

@@ -62,7 +62,6 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use roedy_hub_contract::pairing::display_pairing_code;
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -521,11 +520,10 @@ struct NewApp {
     internal_url: String,
 }
 
-/// The code for the response: canonical and in groups of four.
+/// The code for the response, as the page shows and copies it.
 fn pairing_json(code: &str, expires_at: &str) -> Value {
     json!({
         "code": code,
-        "display": display_pairing_code(code),
         "expires_at": expires_at,
     })
 }

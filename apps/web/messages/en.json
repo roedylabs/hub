@@ -29,6 +29,7 @@
   "apps_code_expired": "Pairing code expired",
   "apps_code_label": "Pairing code",
   "apps_code_text": "Enter this code in the app’s setup or pass it to the app as its pairing code. It works once and is shown only now.",
+  "apps_code_time_24h": "{time}",
   "apps_code_title": "Pairing code for {name}",
   "apps_code_until": "Valid until {time}",
   "apps_code_valid": "Pairing code valid for {left}",
