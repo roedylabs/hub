@@ -17,7 +17,7 @@
 # Every later Compose command needs these variables as well (exported above).
 # Pairing the example app: Administration › Apps › Add, slug `example`,
 # internal address http://roedy-hub-example:8080, then
-#   ROEDY_EXAMPLE_PAIRING_CODE=rhp_… docker compose -p roedy-test -f … -f … up -d roedy-hub-example
+#   ROEDY_EXAMPLE_PAIRING_CODE=7K2M-Q9XA-4HT1-VB8N docker compose -p roedy-test -f … -f … up -d roedy-hub-example
 # The example keeps its pairing in memory only: every restart needs a new code.
 #
 # Why files and not ACME: no CA is needed, so the test runs offline, starts at

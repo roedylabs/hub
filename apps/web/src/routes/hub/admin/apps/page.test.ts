@@ -162,7 +162,9 @@ const TEXTS = {
       m.apps_code_title({ name: 'chat' }, german),
       m.apps_code_text({}, german),
       m.apps_code_copy({}, german),
-      new RegExp(`^${m.apps_code_until({ time: String.raw`\d{1,2}:15` }, german)}$`),
+      new RegExp(
+        `^${m.apps_code_until({ time: m.apps_code_time_24h({ time: String.raw`\d{1,2}:15` }, german) }, german)}$`,
+      ),
       m.sec_done({}, german),
     ],
     off: [
@@ -212,7 +214,7 @@ describe.each(['en', 'de'] as const)('Administration › Apps in every state (%s
     const [title, lead, copy, until, done] = t.code;
     const code = await view.findByRole('dialog', { name: title });
     expect(code).toHaveAccessibleDescription(lead);
-    expect(within(code).getByText(PAIRING.display)).toBeInTheDocument();
+    expect(within(code).getByRole('code').textContent).toBe(PAIRING.code);
     expect(within(code).getByRole('button', { name: copy })).toBeInTheDocument();
     expect(within(code).getByText(until)).toBeInTheDocument();
     expect(within(code).getByRole('button', { name: done })).toBeInTheDocument();
@@ -397,12 +399,12 @@ describe('Administration › Apps', () => {
       () => fireEvent.click(document.querySelector('[data-scrim]') as HTMLElement),
     ]) {
       const box = await addChat(view);
-      const code = within(box).getByText(PAIRING.display);
+      const code = within(box).getByRole('code');
       expect(code.closest('[aria-live], [role="alert"], [role="status"]')).toBeNull();
       expect(within(box).getByRole('group', { name: 'Pairing code' })).toContainElement(code);
       await leave(box);
       expect(view.queryByRole('dialog')).toBeNull();
-      expect(document.body).not.toHaveTextContent(PAIRING.display);
+      expect(document.body).not.toHaveTextContent(PAIRING.code);
     }
     expect(ui.pageDialog).toBeNull();
   });
@@ -433,7 +435,7 @@ describe('Administration › Apps', () => {
     const box = await lateCode();
     await fireEvent.click(within(box).getByRole('button', { name: 'Done' }));
     expect(box).toHaveAccessibleName('Add app');
-    expect(document.body).not.toHaveTextContent(PAIRING.display);
+    expect(document.body).not.toHaveTextContent(PAIRING.code);
     const slug = within(box).getByLabelText('Address');
     expect(slug).toHaveValue('files');
     await vi.waitFor(() => expect(slug).toHaveFocus());
@@ -448,6 +450,21 @@ describe('Administration › Apps', () => {
     expect(await within(box).findByRole('button', { name: 'Copied' })).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith(PAIRING.code);
     expect(ui.toast?.text).toBe('Pairing code copied');
+  });
+
+  it('says how long a new code is valid from the moment it is there, not from the last tick of its clock', async () => {
+    const created = pendingApp('2026-10-26T12:16:03Z', { slug: 'chat' });
+    const view = renderPage({
+      'POST admin/apps': [{ status: 201, body: { app: created, pairing: PAIRING } }],
+      'GET admin/apps': [{ body: { apps: APPS } }, ...many([...APPS, created])],
+    });
+    await view.findByText('Webmail', { selector: '.name' });
+    expect(text(rowOf(view, 'Webmail'), '.detail > :last-child')).toBe('Last contact 2 min ago');
+    // A minute later, and the server's clock is three seconds ahead.
+    vi.setSystemTime(NOW + 60_000);
+    await addChat(view);
+    expect(text(rowOf(view, 'chat'), '.detail > :last-child')).toBe('Pairing code valid for 15 min');
+    expect(text(rowOf(view, 'Webmail'), '.detail > :last-child')).toBe('Last contact 3 min ago');
   });
 
   it('closes "Add app" with Escape and "Cancel", and starts empty the next time', async () => {

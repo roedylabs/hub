@@ -1305,16 +1305,23 @@ Administrator          Hub                                  App
 
 - Shown once to the administrator, valid for **15 minutes** and for a single
   successful use. Generating a new code invalidates the previous one.
-- Format: `rhp_` followed by 32 characters of Crockford Base32 (160 random
-  bits), displayed in groups of four; the app accepts it with or without
-  spaces and hyphens, in any case.
-- The hub stores only its SHA-256.
+- Format: 16 characters of Crockford Base32 (80 random bits) in four groups of
+  four with hyphens, for example `7K2M-Q9XA-4HT1-VB8N`. This is the only form:
+  the hub shows, copies and returns the code like this and stores only the
+  SHA-256 of it.
+- People type it in other ways. The hub reads `code` leniently: hyphens (`-`)
+  and white space (all of Unicode's, so no-break spaces and line breaks too)
+  count for nothing, wherever they are or are missing; upper and lower case are
+  the same; `I` and `L` are `1`, and `O` is `0`. Anything else, including `U`,
+  another kind of dash or another length, is `401 invalid_code`.
+- An app MAY therefore send the code the way it was entered. An app that checks
+  or reformats it first MUST accept everything the hub accepts.
 
 ### `POST /internal/v1/pair`
 
 ```json
 {
-  "code": "rhp_7K2M…",
+  "code": "7K2M-Q9XA-4HT1-VB8N",
   "public_url": "https://app.example.com/mail",
   "manifest": { "contract": 1, "id": "roedy.mail", … }
 }

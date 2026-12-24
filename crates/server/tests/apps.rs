@@ -16,13 +16,13 @@ use axum::{
 use common::{Env, Reply, env};
 use futures_util::FutureExt as _;
 use http_body_util::BodyExt as _;
-use roedy_hub_contract::{IDENTITY_HEADER, pairing::display_pairing_code};
+use roedy_hub_contract::{IDENTITY_HEADER, pairing::normalize_pairing_code};
 use roedy_hub_example::Example;
 use roedy_hub_server::{
     app::internal_router,
-    db,
+    apps, db,
     db::repo::{
-        apps::{Health, Status},
+        apps::{Health, Status, set_pairing_code},
         users::{self, Role},
     },
     identity::Subject,
@@ -272,15 +272,15 @@ async fn adding_an_app_checks_slug_and_address() {
     assert_eq!(app["health"], Value::Null);
     let pairing = &json["pairing"];
     let code = pairing["code"].as_str().unwrap();
-    assert!(code.starts_with("rhp_") && code.len() == 36, "{code}");
-    assert_eq!(pairing["display"], display_pairing_code(code));
+    // The code in its one form, and nothing else to show or copy.
+    assert_eq!(normalize_pairing_code(code).as_deref(), Some(code));
+    assert_eq!(pairing.as_object().unwrap().len(), 2, "{pairing}");
     assert_eq!(app["pairing"]["expires_at"], pairing["expires_at"]);
     // Only the hash is stored.
     let stored: Vec<u8> = env
         .sql(|c| c.query_row("SELECT code_hash FROM pairing_codes", [], |r| r.get(0)))
         .await;
-    assert_eq!(stored.len(), 32);
-    assert!(!String::from_utf8_lossy(&stored).contains(&code[4..]));
+    assert_eq!(stored, apps::hash(code));
 
     let reply = add("mail", "http://other.test").await;
     assert_eq!(reply.json()["fields"]["slug"]["code"], "taken");
@@ -308,13 +308,13 @@ async fn pairing_abuse_is_refused() {
     let (_, code) = add_app(&env, &admin, "mail").await;
 
     // Wrong, malformed and missing codes look the same.
-    let wrong = format!("rhp_{}", "0".repeat(32));
+    let wrong = "0000-0000-0000-0000";
     for body in [
-        pair_body(&wrong, "mail", &manifest()),
-        pair_body("rhp_short", "mail", &manifest()),
+        pair_body(wrong, "mail", &manifest()),
+        pair_body("0000-0000", "mail", &manifest()),
         json!({ "public_url": "https://app.example.com/mail", "manifest": manifest() }).to_string(),
         // A wrong code wins over a broken manifest.
-        pair_body(&wrong, "mail", &json!({ "contract": 1 })),
+        pair_body(wrong, "mail", &json!({ "contract": 1 })),
     ] {
         let reply = internal(&env, [10, 0, 0, 1], Method::POST, "/pair", None, Some(body)).await;
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
@@ -466,10 +466,34 @@ async fn pairing_abuse_is_refused() {
     assert_eq!(reply.error(), "invalid_code");
 }
 
+/// The hub reads the code itself as leniently as the contract says: an app
+/// may send it the way it was typed.
+#[tokio::test]
+async fn a_code_pairs_however_it_was_typed() {
+    let (env, admin) = setup().await;
+    let (app, _) = add_app(&env, &admin, "mail").await;
+    let id = app["id"].as_str().unwrap().to_owned();
+    for typed in [
+        "7K2M-Q9XA-4HT1-VB80",
+        "7k2mq9xa4ht1vb80",
+        " 7K2M Q9XA 4HT1 VB80 ",
+        "7K2M-Q9XA-4HTI-VB8O",
+        "7k2m-q9xa-4htl-vb8o",
+        "7K-2MQ9XA\u{a0}4HT-1VB80\r\n",
+    ] {
+        // A code with both digits that letters are taken for, not a random one.
+        let id = id.clone();
+        env.sql(move |c| set_pairing_code(c, &id, &apps::hash("7K2M-Q9XA-4HT1-VB80"), None))
+            .await;
+        let reply = pair(&env, typed, "mail", &manifest()).await;
+        assert_eq!(reply.status, StatusCode::OK, "{typed:?}: {}", reply.body);
+    }
+}
+
 #[tokio::test]
 async fn pairing_is_rate_limited() {
     let (env, _) = setup().await;
-    let wrong = pair_body(&format!("rhp_{}", "1".repeat(32)), "mail", &manifest());
+    let wrong = pair_body("1111-1111-1111-1111", "mail", &manifest());
     for _ in 0..10 {
         let reply = internal(
             &env,
@@ -525,8 +549,8 @@ async fn pairing_is_rate_limited() {
 async fn pairing_grants_access_and_a_secret() {
     let (env, admin) = setup().await;
     let (app, code) = add_app(&env, &admin, "notes").await;
-    // Typed with groups and in lower case.
-    let typed = display_pairing_code(&code).to_lowercase();
+    // Typed in lower case and without the hyphens.
+    let typed = code.replace('-', "").to_lowercase();
     let reply = pair(&env, &typed, "notes", &manifest()).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let paired = reply.json();
@@ -1170,19 +1194,13 @@ async fn pairs_with_the_example_app() {
         )
         .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    let display = reply.json()["pairing"]["display"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let code = reply.json()["pairing"]["code"].as_str().unwrap().to_owned();
 
     // A wrong code first, then the one the administrator reads out.
-    let error = example
-        .pair(&format!("rhp_{}", "2".repeat(32)))
-        .await
-        .unwrap_err();
+    let error = example.pair("2222-2222-2222-2222").await.unwrap_err();
     assert_eq!((error.status, error.code()), (401, Some("invalid_code")));
     assert!(example.connection().is_none());
-    let paired = example.pair(&display).await.unwrap();
+    let paired = example.pair(&code).await.unwrap();
     assert_eq!(paired.slug, "example");
     let connection = example.connection().unwrap();
     assert_eq!(connection.issuer, "https://app.example.com");

@@ -312,7 +312,7 @@ CREATE TABLE apps (
 -- The open pairing code of an app: at most one, a new one replaces it.
 CREATE TABLE pairing_codes (
     app_id     TEXT PRIMARY KEY REFERENCES apps (id) ON DELETE CASCADE,
-    -- SHA-256 of the canonical code (`rhp_` and 32 uppercase characters).
+    -- SHA-256 of the code as shown (`7K2M-Q9XA-4HT1-VB8N`, with hyphens).
     code_hash  BLOB NOT NULL UNIQUE CHECK (length(code_hash) = 32),
     expires_at TEXT NOT NULL,
     created_by TEXT REFERENCES users (id) ON DELETE SET NULL,

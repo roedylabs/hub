@@ -59,7 +59,7 @@
   const p = new AppsPage();
   const isMobile = $derived(ui.isMobile);
   const failed = $derived(p.status === 'failed');
-  /** Clock for the status details (pairing code validity, last contact), every 30 seconds. */
+  /** Clock for the status details (pairing code validity, last contact), every 30 seconds and with a new code. */
   let now = $state(Date.now());
 
   /** What a row says about an app, and about the hub. */
@@ -192,6 +192,8 @@
   /** "Add": the focus goes to the first field with an error, or to "Copy" once the dialog shows the code. */
   async function submit() {
     await p.submitAdd();
+    // The row of the new app says how long its code is valid: from now, not from the clock's last tick.
+    if (p.shown) now = Date.now();
     await tick();
     const id = p.shown ? 'ap-copy' : p.add?.slugErr ? 'ap-slug' : p.add?.urlErr ? 'ap-int' : null;
     if (id) document.getElementById(id)?.focus();

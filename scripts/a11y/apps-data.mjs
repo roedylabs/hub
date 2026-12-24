@@ -156,7 +156,6 @@ export const ADMIN_APPS = [
 ];
 
 export const PAIRING = {
-  code: 'rhp_7K2MABCDEFGHJKMNPQRSTVWXYZ0123456',
-  display: 'rhp_ 7K2M ABCD EFGH JKMN PQRS TVWX YZ01 2345 6',
+  code: '7K2M-Q9XA-4HT1-VB8N',
   expires_at: at(-0.25),
 };

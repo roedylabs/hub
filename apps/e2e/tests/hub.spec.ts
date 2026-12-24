@@ -251,8 +251,11 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   await expect(shown).toBeVisible();
   await focused(shown.getByRole('button', { name: 'Copy' }));
   await expectAccessible(page, 'pairing code');
-  const code = (await shown.getByRole('code').innerText()).replace(/\s/g, '');
-  expect(code).toMatch(/^rhp_[0-9A-Z]+$/);
+  const code = (await shown.getByRole('code').textContent()) ?? '';
+  expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
+  // A click selects it as a whole, exactly as it reads.
+  await shown.getByRole('code').click();
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe(code);
   await shown.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('code')).toHaveCount(0);
   await focused(button(page, 'Add app'));
