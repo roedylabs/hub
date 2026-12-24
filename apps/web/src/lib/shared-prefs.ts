@@ -7,12 +7,13 @@
  * other tabs (`storage` events, `connectHub()`); its own pages without
  * sign-in read colour scheme, language, font size and animations from it. On
  * sign-out only these four stay. Apps only read it. The frame takes the time
- * format from it, in this tab too (`PREFS_EVENT`).
+ * format from it; in this tab it is told (`setTimeFormat`), so that it has the
+ * same one as the pages also where the browser refuses to store it.
  */
 import { browserStorage, type HubPrefs, PREFS_KEY, readHubPrefs, resolveFormats } from '@roedy/ui';
 import type { Lang } from '#lib/locale.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
-import { PREFS_EVENT } from '../frame/time.ts';
+import { setTimeFormat } from '../frame/time.ts';
 
 export const SHARED_PREFS_KEY = PREFS_KEY;
 
@@ -50,34 +51,30 @@ export function sharedPrefsOf(values: Settings, lang: Lang): HubPrefs {
   };
 }
 
-function store(prefs: Partial<HubPrefs>, storage: Pick<Storage, 'setItem'> | undefined): void {
-  try {
-    storage?.setItem(SHARED_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // Without storage the defaults apply next time.
-  }
-  globalThis.dispatchEvent?.(new Event(PREFS_EVENT));
-}
-
 /** Stores `prefs` as the shared preferences (the whole object). */
 export function writeSharedPrefs(
   prefs: HubPrefs,
   storage: Pick<Storage, 'setItem'> | undefined = browserStorage(),
 ): void {
-  store(prefs, storage);
+  try {
+    storage?.setItem(SHARED_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Without storage the defaults apply next time.
+  }
+  setTimeFormat(prefs.time_format);
 }
 
 /** After sign-out: keeps only colour scheme, language, font size and animations for the pages without sign-in. */
 export function trimSharedPrefs(storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = browserStorage()): void {
   try {
-    if (storage?.getItem(SHARED_PREFS_KEY) == null) return;
+    if (storage?.getItem(SHARED_PREFS_KEY) != null) {
+      const current = readSharedPrefs(storage);
+      const kept = Object.fromEntries(GUEST_KEYS.filter((key) => key in current).map((key) => [key, current[key]]));
+      storage.setItem(SHARED_PREFS_KEY, JSON.stringify(kept));
+    }
   } catch {
-    return;
+    // Without storage there is nothing to trim.
   }
-  const current = readSharedPrefs(storage);
-  const kept: Partial<HubPrefs> = {};
-  for (const key of GUEST_KEYS) {
-    if (key in current) (kept as Record<string, unknown>)[key] = current[key];
-  }
-  store(kept, storage);
+  // Also with nothing stored: the frame in this tab still has the account's.
+  setTimeFormat();
 }

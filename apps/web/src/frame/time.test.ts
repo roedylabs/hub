@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFS, formatTime, PREFS_KEY as SHARED_KEY } from '@roedy/ui';
-import { dateTime, endText, onTimeFormat, PREFS_EVENT, PREFS_KEY, timeFormat } from './time.ts';
+import { dateTime, endText, onTimeFormat, PREFS_KEY, setTimeFormat, timeFormat } from './time.ts';
 
 // In local time, so that the day does not depend on the time zone of the machine.
 const at = (day: number, hours: number, minutes: number, month = 11, year = 2026) =>
@@ -13,6 +13,7 @@ const store = (prefs: unknown) => localStorage.setItem(PREFS_KEY, JSON.stringify
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  setTimeFormat();
 });
 
 describe('the time format', () => {
@@ -38,13 +39,41 @@ describe('the time format', () => {
     });
     expect(timeFormat()).toBe('24h');
   });
+
+  it('is the one the hub has set in this tab, also where storage refuses it', () => {
+    // Full: what was stored before is still there.
+    store({ ...DEFAULT_PREFS, time_format: '12h' });
+    setTimeFormat('24h');
+    expect(timeFormat()).toBe('24h');
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    setTimeFormat('12h');
+    expect(timeFormat()).toBe('12h');
+    // Signed out.
+    setTimeFormat();
+    expect(timeFormat()).toBe('24h');
+  });
+
+  it('is another tab’s once that has stored something else, or cleared it', () => {
+    store({ ...DEFAULT_PREFS, time_format: '24h' });
+    setTimeFormat('12h');
+    store({ ...DEFAULT_PREFS, theme: 'dark', time_format: '24h' });
+    expect(timeFormat()).toBe('24h');
+    // Also when that is what was there before.
+    store({ ...DEFAULT_PREFS, time_format: '24h' });
+    expect(timeFormat()).toBe('24h');
+    setTimeFormat('12h');
+    localStorage.clear();
+    expect(timeFormat()).toBe('24h');
+  });
 });
 
 describe('a change of the time format', () => {
   it('is told whenever the settings are written, here or in another tab, or cleared, until it ends', () => {
     const update = vi.fn();
     const leave = onTimeFormat(update);
-    dispatchEvent(new Event(PREFS_EVENT));
+    setTimeFormat('12h');
     expect(update).toHaveBeenCalledTimes(1);
     dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
     expect(update).toHaveBeenCalledTimes(2);
@@ -53,7 +82,7 @@ describe('a change of the time format', () => {
     dispatchEvent(new StorageEvent('storage'));
     expect(update).toHaveBeenCalledTimes(3);
     leave();
-    dispatchEvent(new Event(PREFS_EVENT));
+    setTimeFormat('24h');
     dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
     expect(update).toHaveBeenCalledTimes(3);
   });

@@ -6,7 +6,7 @@ import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { INBOX, INBOX_SESSION, inboxBody, mixed, sent, type Sent } from '#lib/test/inbox.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
-import { PREFS_KEY } from '../../../../frame/time.ts';
+import { dateTime, PREFS_KEY } from '../../../../frame/time.ts';
 import Page from './+page.svelte';
 
 // The live count: the tests play the stream.
@@ -49,8 +49,10 @@ async function bellKnows(notifications: Sent[]) {
   await vi.waitFor(() => expect(inbox.view.kind).toBe('ready'));
 }
 
-/** The first row's day and time in full. */
+/** The first row's day and time in full, and as the bell writes them now. */
 const fullTime = (root: Element) => root.querySelector<HTMLElement>('[data-row] time')?.title;
+const inBell = (root: Element) =>
+  dateTime(Date.parse(root.querySelector<HTMLTimeElement>('[data-row] time')!.dateTime), 'en', 'full');
 const titles = (root: Element) => [...root.querySelectorAll('[data-row] .title')].map((title) => title.textContent);
 
 describe('notifications', () => {
@@ -100,14 +102,38 @@ describe('notifications', () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
     dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
     await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
-    // Chosen here after that, this tab's counts again, also where the browser stores nothing.
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+    // Chosen here after that, this tab's counts again, also where the browser refuses to store it.
     const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
     onTestFinished(() => refuse.mockRestore());
     prefs.set({ time_format: '24h' });
     await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
     expect(JSON.parse(localStorage.getItem(PREFS_KEY)!)).toEqual({ time_format: '12h' });
+  });
+
+  test('writes them as the bell does also after another tab has cleared the storage', async () => {
+    const view = await listed(mixed());
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    localStorage.clear();
+    // The event of `clear()` has no key.
+    dispatchEvent(new StorageEvent('storage'));
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d\d:\d\d$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
+  });
+
+  test('writes them as the bell does also where the browser blocks the storage', async () => {
+    const refuse = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    onTestFinished(() => refuse.mockRestore());
+    const view = await listed(mixed());
+    prefs.set({ time_format: '12h' });
+    await vi.waitFor(() => expect(fullTime(view.container)).toMatch(/, \d{1,2}:\d\d [AP]M$/));
+    expect(fullTime(view.container)).toBe(inBell(view.container));
   });
 
   test('asks the hub once for everything it keeps', async () => {

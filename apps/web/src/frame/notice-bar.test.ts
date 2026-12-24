@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PREFS } from '@roedy/ui';
 import { violations } from '@roedy/ui/testing';
+import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import { RoedyNoticeBar as FromFrame } from './frame.ts';
@@ -20,7 +22,7 @@ import {
   type Notices,
 } from './notice-bar.ts';
 import { NOTICE_CSS } from './notice-styles.ts';
-import { endText, PREFS_EVENT, PREFS_KEY } from './time.ts';
+import { endText, PREFS_KEY, setTimeFormat } from './time.ts';
 
 const NOW = Date.parse('2026-11-28T18:00:00Z');
 
@@ -352,20 +354,26 @@ describe('<roedy-notice-bar>', () => {
     const announced = () => shadow(element).querySelector('[role="status"]')?.textContent;
     expect(text()).toBe(`${NOTICE_MESSAGES.en.maintText} Until about ${day}, 21:30.`);
     // Chosen in this tab, then another one in another tab.
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
-    dispatchEvent(new Event(PREFS_EVENT));
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
     expect(text()).toBe(`${NOTICE_MESSAGES.en.maintText} Until about ${day}, 9:30 PM.`);
     localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '24h' }));
     dispatchEvent(new StorageEvent('storage', { key: 'roedy.mail.view' }));
     expect(text()).toContain('9:30 PM');
     dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
     expect(text()).toContain('21:30');
+    // Again in this tab, but the browser refuses to store it.
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    refuse.mockRestore();
+    expect(text()).toContain('9:30 PM');
     expect(announced()).toBe('');
     element.remove();
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
-    dispatchEvent(new Event(PREFS_EVENT));
-    expect(text()).toContain('21:30');
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '24h' });
+    expect(text()).toContain('9:30 PM');
     localStorage.clear();
+    setTimeFormat();
   });
 
   it('announces only the banner that shows again when another tab clears the storage, not the other time format', async () => {

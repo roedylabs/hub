@@ -36,7 +36,7 @@
   } from '@roedy/ui';
   import { BELL_MESSAGES } from '../../../../frame/messages.ts';
   import { ALL, byDay, newest, sourceOf, when, type NotificationItem } from '../../../../frame/notifications.ts';
-  import { dateTime, PREFS_KEY, timeFormat } from '../../../../frame/time.ts';
+  import { dateTime, onTimeFormat, timeFormat } from '../../../../frame/time.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { keepPlace } from '#lib/keep-place.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -75,11 +75,9 @@
     items || !failure || failure.status === null ? null : new ApiError(failure.status, failure.body),
   );
 
-  /** The account's time format for a row's day and time in full. Changed in another tab, it follows as in the bell. */
-  let format = $derived(prefs.formats.time_format);
-  function onStorage(event: StorageEvent): void {
-    if (event.key === PREFS_KEY) format = timeFormat();
-  }
+  /** The account's time format for a row's day and time in full, from where the bell has it. */
+  let format = $state(timeFormat());
+  onMount(() => onTimeFormat(() => (format = timeFormat())));
 
   let now = $state(Date.now());
   onMount(() => {
@@ -190,7 +188,7 @@
   ]);
 </script>
 
-<svelte:window onoffline={() => net.show()} ononline={() => net.online()} onstorage={onStorage} />
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 <svelte:document onvisibilitychange={() => (now = Date.now())} />
 
 {#snippet filters()}
