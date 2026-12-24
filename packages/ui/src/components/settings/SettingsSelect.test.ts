@@ -116,19 +116,62 @@ describe('SettingsSelect closing from outside', () => {
     expect(other.view.container).toContainElement(lists()[0]!);
   });
 
+  it('closes with the context menu beside it, not on the press before it', async () => {
+    const { list } = await opened();
+    await fireEvent.contextMenu(list);
+    expect(list).toBeInTheDocument();
+    await fireEvent.mouseDown(next, { button: 2 });
+    next.focus();
+    await tick();
+    expect(list).toBeInTheDocument();
+    await fireEvent.contextMenu(next);
+    expect(list).not.toBeInTheDocument();
+  });
+
   it('closes when the focus goes on without a press, and stays when it goes nowhere', async () => {
     const { list, chosen } = await opened();
     // Another window.
     chosen.blur();
     await tick();
     expect(list).toBeInTheDocument();
-    // "/" after an earlier press without a click (a drag).
-    await fireEvent.mouseDown(list);
-    chosen.focus();
-    await fireEvent.keyDown(chosen, { key: '/' });
+    // "/": the search.
     next.focus();
     await tick();
     expect(list).not.toBeInTheDocument();
     expect(next).toHaveFocus();
+  });
+
+  it.each(['the list', 'beside it'])(
+    'closes when the focus goes on after a press on %s without a click',
+    async (where) => {
+      const { list, chosen } = await opened();
+      // The middle button, or a drag: neither its release nor a click comes.
+      const pressed = where === 'the list' ? chosen : next;
+      await fireEvent.mouseDown(pressed, { button: 1 });
+      pressed.focus();
+      await tick();
+      expect(list).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve));
+      const further = document.body.appendChild(document.createElement('button'));
+      further.focus();
+      await tick();
+      expect(list).not.toBeInTheDocument();
+      further.remove();
+    },
+  );
+
+  it('waits under a dialog laid over the page, which gives the focus back to its option', async () => {
+    const { list, chosen } = await opened();
+    const over = document.body.appendChild(document.createElement('div'));
+    over.setAttribute('aria-modal', 'true');
+    const retry = over.appendChild(document.createElement('button'));
+    retry.focus();
+    await fireEvent.click(retry);
+    expect(list).toBeInTheDocument();
+    over.remove();
+    chosen.focus();
+    await tick();
+    expect(list).toBeInTheDocument();
+    expect(chosen).toHaveFocus();
   });
 });

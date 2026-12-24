@@ -4,7 +4,8 @@
   (listbox) – or above it (`up`: the last menu of a dialog, which then does
   not grow). The chosen option takes the focus; arrows, Home and End move,
   Enter or a click picks, Escape closes back to the button, Tab closes, and so
-  does a click outside – on another menu too, so only one is open.
+  does a click or the focus beside it – on another menu too, so only one is
+  open. A dialog laid over the page leaves it open.
   Disabled (`disabled`) the button is flat, an outline without the selector
   icon, and `aria-disabled`: its value stays legible, since it still says what
   applies (the time zone while it is automatic); it keeps the focus but opens
@@ -14,6 +15,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { beside } from '../../beside.ts';
   import Icon from '../Icon.svelte';
 
   interface Option {
@@ -94,23 +96,23 @@
     button?.focus();
   }
 
-  const outside = (target: EventTarget | null) => target instanceof Node && !root?.contains(target);
+  /** A click, the context menu or the focus beside the menu closes its list. */
+  function leave(event: Event) {
+    if (beside(root, event.target)) open = false;
+  }
 
   /**
-   * From a press to its click. Outside, only the click closes the list: an open list at the end of the page makes it
-   * longer, so closing on the press would move the page under the pointer, and the click would miss its control or
-   * reach another one.
+   * While a press moves the focus: that alone does not close the list, only what the press comes to, its click or the
+   * context menu. An open list at the end of the page makes it longer, so closing sooner would move the page under the
+   * pointer, and the click would miss its control or reach another one.
    */
   let pressing = false;
 
-  function click(event: MouseEvent) {
-    pressing = false;
-    if (outside(event.target)) open = false;
-  }
-
-  /** The focus goes on to something outside without a press ("/": the search) – not to nowhere, as with another window. */
-  function leave(event: FocusEvent) {
-    if (!pressing && outside(event.relatedTarget)) open = false;
+  function press() {
+    pressing = true;
+    // The focus moves right with the press. Its release is nothing to wait for: the page may never hear of it (a drag,
+    // the context menu).
+    setTimeout(() => (pressing = false));
   }
 
   function keydown(event: KeyboardEvent) {
@@ -137,13 +139,16 @@
 </script>
 
 <svelte:document
-  onmousedowncapture={() => (pressing = true)}
-  onkeydowncapture={() => (pressing = false)}
-  onclickcapture={click}
+  onmousedowncapture={press}
+  onclickcapture={leave}
+  oncontextmenucapture={leave}
+  onfocusin={(event: FocusEvent) => {
+    if (!pressing) leave(event);
+  }}
 />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={root} class="pick" class:wide class:up onkeydown={keydown} onfocusout={leave}>
+<div bind:this={root} class="pick" class:wide class:up onkeydown={keydown}>
   <button
     bind:this={button}
     id="{id}-b"
