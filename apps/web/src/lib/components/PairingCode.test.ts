@@ -1,10 +1,10 @@
 import { render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PairingCode from '#lib/components/PairingCode.svelte';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { PAIRING } from '#lib/test/apps.ts';
 import { resetSignedIn } from '#lib/test/signed-in.ts';
-import PairingCode from './PairingCode.svelte';
 
 const german = { locale: 'de' } as const;
 
