@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/focustrap.test.ts`).
 import { fireEvent } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { focustrap, tabbables } from './focustrap.ts';
 
 type Inertable = HTMLElement & { inert?: boolean };
@@ -247,6 +247,157 @@ describe('use:focustrap', () => {
       $('last').focus();
       expect(await fireEvent.keyDown($('last'), { key: 'Tab' })).toBe(true);
       expect(document.activeElement).toBe($('last'));
+    });
+  });
+
+  describe('a toast next to the dialog', () => {
+    /** A toast with "Undo" in the shell, as the component draws it. */
+    function toast(): HTMLElement {
+      const el = document.createElement('div');
+      el.setAttribute('role', 'status');
+      el.innerHTML = '<span>Backup deleted</span><button id="undo">Undo</button>';
+      $('app').append(el);
+      return el;
+    }
+    /** Tab with the focus where it is; whether the browser moves it on its own. */
+    const tab = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey });
+
+    it('leads from the last element to "Undo" and on to the first, and back', async () => {
+      page();
+      toast();
+      trap($('dialog'));
+      $('last').focus();
+      expect(await tab()).toBe(false);
+      expect(document.activeElement).toBe($('undo'));
+      expect(await tab()).toBe(false);
+      expect(document.activeElement).toBe($('first'));
+      expect(await tab(true)).toBe(false);
+      expect(document.activeElement).toBe($('undo'));
+      expect(await tab(true)).toBe(false);
+      expect(document.activeElement).toBe($('last'));
+      // From nowhere it still goes into the dialog first.
+      $('last').blur();
+      await tab();
+      expect(document.activeElement).toBe($('first'));
+      $('first').blur();
+      await tab(true);
+      expect(document.activeElement).toBe($('last'));
+    });
+
+    it('leads to "Undo" also from a dialog with nothing to focus, and back to it', async () => {
+      page();
+      $('dialog').innerHTML = '<p>Text only</p>';
+      trap($('dialog'));
+      $('dialog').focus();
+      // The toast that comes while the dialog is open counts as well.
+      toast();
+      for (const back of [false, true]) {
+        await tab(back);
+        expect(document.activeElement).toBe($('undo'));
+        await tab(back);
+        expect(document.activeElement).toBe($('dialog'));
+      }
+    });
+
+    it('takes no other way out: not to what is inert, hidden or outside a live region', async () => {
+      page();
+      // A card behind the dialog that says loading failed, with "Try again".
+      $('main').innerHTML = '<div role="alert">Loading failed<button id="retry">Try again</button></div>';
+      const without = toast();
+      without.querySelector('button')!.hidden = true;
+      trap($('dialog'));
+      const tip = document.createElement('button');
+      document.body.append(tip);
+      $('last').focus();
+      await tab();
+      expect(document.activeElement).toBe($('first'));
+      await tab(true);
+      expect(document.activeElement).toBe($('last'));
+    });
+
+    it('does not take the buttons of a live region in the dialog for one next to it', async () => {
+      page();
+      $('dialog').insertAdjacentHTML('afterbegin', '<div role="alert"><button id="again">Try again</button></div>');
+      // Nor one around the dialog.
+      $('wrap').setAttribute('aria-live', 'polite');
+      trap($('dialog'));
+      $('again').focus();
+      expect(await tab()).toBe(true);
+      $('last').focus();
+      await tab();
+      expect(document.activeElement).toBe($('again'));
+    });
+
+    it('brings the focus back into the dialog when the toast goes, pressed or in time', async () => {
+      page();
+      const undo = toast();
+      trap($('dialog'));
+      $('last').focus();
+      await tab();
+      undo.remove();
+      expect(document.activeElement).toBe(document.body);
+      await settle();
+      expect(document.activeElement).toBe($('dialog'));
+
+      // The focus has gone on meanwhile: it stays there.
+      const next = toast();
+      $('last').focus();
+      await tab();
+      $('middle').focus();
+      next.remove();
+      await settle();
+      expect(document.activeElement).toBe($('middle'));
+    });
+
+    describe('Escape', () => {
+      const escape = () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      /** What closes the dialog for the page, on `window` like a layout: where the key came from. */
+      const from: (EventTarget | null)[] = [];
+      const layout = (event: KeyboardEvent) => {
+        from.push(event.target);
+        event.preventDefault();
+      };
+      beforeEach(() => {
+        from.length = 0;
+        addEventListener('keydown', layout);
+      });
+      afterEach(() => removeEventListener('keydown', layout));
+
+      it('counts on "Undo" as pressed in the dialog, which may refuse it, and leads back there', async () => {
+        page();
+        toast();
+        trap($('dialog'));
+        $('undo').focus();
+        expect(await escape()).toBe(false);
+        expect(from).toEqual([$('dialog')]);
+        expect(document.activeElement).toBe($('dialog'));
+        // The dialog takes the key itself, for example while its action runs: nothing behind it hears of it.
+        const refuse = vi.fn((event: KeyboardEvent) => event.stopPropagation());
+        $('dialog').addEventListener('keydown', refuse);
+        $('undo').focus();
+        expect(await escape()).toBe(true);
+        expect(refuse).toHaveBeenCalledOnce();
+        expect(from).toHaveLength(1);
+      });
+
+      it('stays where it was pressed otherwise: in the dialog, on the body, on what handles it, without a dialog', async () => {
+        page();
+        const status = toast();
+        const dialog = trap($('dialog'));
+        $('middle').focus();
+        await escape();
+        $('middle').blur();
+        await escape();
+        $('undo').focus();
+        const own = (event: KeyboardEvent) => event.preventDefault();
+        status.addEventListener('keydown', own);
+        await escape();
+        status.removeEventListener('keydown', own);
+        dialog.destroy();
+        $('undo').focus();
+        await escape();
+        expect(from).toEqual([$('middle'), document.body, $('undo'), $('undo')]);
+      });
     });
   });
 

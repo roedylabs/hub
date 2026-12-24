@@ -7,7 +7,15 @@
   immediately, a short drag springs back; only where the app passes `swipe`
   (in the shell on mobile and on tablets, `toastSwipe()`), not in the desktop
   layout. If the page shows the bar "Unsaved changes", it sits 12 px above it
-  (`lift`, `toast-lift.svelte.ts`); the change glides with `--dur`.
+  (`lift`, `toast-lift.svelte.ts`), and above the buttons of a dialog that it
+  would touch; the change glides with `--dur`.
+
+  It lies above every dialog (`--z-toast`): it often says what became of the
+  dialog's action. A press on it then reaches neither the backdrop nor the
+  sheet, and leaves the focus, and with it Escape and the phone's keyboard, in
+  the dialog. With the keyboard Tab leads from the dialog's last element to
+  "Undo" and back to its first; Escape there is the dialog's too
+  (`focustrap`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Toast.svelte`)
   with the toast as one prop instead of Mail's `ToastValues` and without the
@@ -18,6 +26,7 @@
   import { texts } from '../i18n.ts';
   import { ui } from '../state/ui.svelte.ts';
   import { swipeToast, type ToastSwipe } from '../swipe.ts';
+  import { toastLift } from '../toast-lift.svelte.ts';
   import type { ToastItem } from '../undo.ts';
 
   const t = texts({
@@ -28,7 +37,7 @@
   interface Props {
     toast: ToastItem;
     isMobile: boolean;
-    /** Distance from the bottom edge above the bar "Unsaved changes" in px; `null` at its usual place. */
+    /** Distance from the bottom edge in px above a bar or a dialog's buttons (`toastLift`); `null` at its usual place. */
     lift?: number | null;
     /** "Undo"; without it `ui.toasts.undo()`. */
     onundo?: () => void;
@@ -37,6 +46,24 @@
   }
 
   let { toast, isMobile, lift = null, onundo = () => ui.toasts.undo(), swipe = null }: Props = $props();
+
+  /**
+   * It appears where it belongs. The place above a dialog that opens along with it is known only once both are there:
+   * it is not to glide up to it, only what changes later glides.
+   */
+  function settle(el: HTMLElement) {
+    el.style.transition = 'none';
+    const frame = requestAnimationFrame(() => {
+      void el.offsetHeight;
+      el.style.transition = '';
+    });
+    return () => cancelAnimationFrame(frame);
+  }
+
+  /** A press moves the focus to what it hits, or to nothing: not out of an open dialog. */
+  function keepFocus(event: MouseEvent) {
+    if (document.activeElement?.closest('[aria-modal="true"]')) event.preventDefault();
+  }
 </script>
 
 <div
@@ -45,7 +72,10 @@
   role={toast.error ? 'alert' : 'status'}
   data-g="toast"
   style:bottom={lift === null ? undefined : `${lift}px`}
+  onmousedown={keepFocus}
   {@attach swipeToast(() => swipe)}
+  {@attach settle}
+  {@attach (el: HTMLElement) => toastLift.addToast(el)}
 >
   {#if toast.error}
     <span class="tile err"><Icon name="ti-alert-triangle" /></span>
@@ -63,7 +93,7 @@
     position: absolute;
     left: 50%;
     bottom: 32px;
-    z-index: 95;
+    z-index: var(--z-toast);
     /* above the bar "Unsaved changes" and back; without motion --dur is 0 */
     transition: bottom var(--dur, 220ms) ease;
     /* like the end of snToast, so that the toast is centered without animations too */

@@ -11,6 +11,7 @@
   import type { ConfirmDialogValues } from '../shell.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
+  import { dialogButtons, sheetButtons } from '../toast-lift.svelte.ts';
 
   const t = texts({
     en: {
@@ -66,32 +67,38 @@
     <span class="tile" class:danger={cf.danger}><Icon name={cf.icon} /></span>
     <div id="{uid}-t" class="title">{cf.title}</div>
     <div id="{uid}-d" class="text">{cf.text}</div>
-    {#if cf.hasWord}
-      <label class="word">
-        <span>{t.word({ word: cf.word })}</span>
-        <input
-          data-cf-focus="1"
-          value={confirmIn}
-          oninput={onConfirmIn}
-          onkeydown={confirmKey}
-          autocomplete="off"
-          spellcheck="false"
-          aria-label={t.word_label()}
-        />
-      </label>
-    {/if}
-    <div class="buttons">
-      {#if cf.hasCancel}<button class="cancel" onclick={confirmCancel}>{t.cancel()}</button>{/if}
-      <button
-        data-cf-ok="1"
-        class="ok"
-        class:danger={cf.danger}
-        class:disabled={cf.okDis}
-        aria-disabled={cf.okDis}
-        onclick={confirmOk}
-      >
-        {cf.ok}
-      </button>
+    <!--
+      On the phone a toast sits above all of it: the buttons are side by side, the word is typed right above them. On the
+      desktop only where it would touch one of the buttons or the field.
+    -->
+    <div class="foot" {@attach isMobile ? sheetButtons(true) : dialogButtons}>
+      {#if cf.hasWord}
+        <label class="word">
+          <span>{t.word({ word: cf.word })}</span>
+          <input
+            data-cf-focus="1"
+            value={confirmIn}
+            oninput={onConfirmIn}
+            onkeydown={confirmKey}
+            autocomplete="off"
+            spellcheck="false"
+            aria-label={t.word_label()}
+          />
+        </label>
+      {/if}
+      <div class="buttons">
+        {#if cf.hasCancel}<button class="cancel" onclick={confirmCancel}>{t.cancel()}</button>{/if}
+        <button
+          data-cf-ok="1"
+          class="ok"
+          class:danger={cf.danger}
+          class:disabled={cf.okDis}
+          aria-disabled={cf.okDis}
+          onclick={confirmOk}
+        >
+          {cf.ok}
+        </button>
+      </div>
     </div>
   </div>
 </div>
@@ -100,7 +107,7 @@
   .scrim {
     position: absolute;
     inset: 0;
-    z-index: 98;
+    z-index: var(--z-dialog);
     background: var(--scrim);
     backdrop-filter: blur(4px);
     display: grid;

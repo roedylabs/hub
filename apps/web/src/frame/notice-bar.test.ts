@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PREFS } from '@roedy/ui';
 import { violations } from '@roedy/ui/testing';
+import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import { RoedyNoticeBar as FromFrame } from './frame.ts';
@@ -17,10 +19,10 @@ import {
   readClosed,
   reopenBanner,
   rowsOf,
-  timeText,
   type Notices,
 } from './notice-bar.ts';
 import { NOTICE_CSS } from './notice-styles.ts';
+import { endText, PREFS_KEY, setTimeFormat } from './time.ts';
 
 const NOW = Date.parse('2026-11-28T18:00:00Z');
 
@@ -141,7 +143,7 @@ describe('rows', () => {
       { ...ctx, locale: 'de' },
       NOTICE_MESSAGES.de,
     );
-    expect(own?.text).toBe(`Update. Bis etwa ${timeText(until, NOW, 'de')}.`);
+    expect(own?.text).toBe(`Update. Bis etwa ${endText(until, NOW, 'de')}.`);
     // A past end is not shown.
     const [past] = rowsOf(notices({ maintenance: { ...MAINTENANCE, until: '2026-11-28T17:00:00Z' } }), ctx, t);
     expect(past?.text).toBe(t.maintText);
@@ -187,19 +189,6 @@ describe('rows', () => {
     expect(keys('banner')).toEqual(['maintenance']);
     expect(keys('maintenance', 'banner')).toEqual([]);
     expect(keys()).toEqual(['maintenance', 'banner']);
-  });
-
-  it('writes the time, with the date when it is not today', () => {
-    // In local time, so that the day does not depend on the time zone of the machine.
-    const morning = new Date(2026, 10, 28, 9, 0).getTime();
-    const evening = new Date(2026, 10, 28, 21, 30).getTime();
-    expect(timeText(evening, morning, 'en')).toBe(
-      new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(evening),
-    );
-    const tomorrow = new Date(2026, 10, 29, 21, 30).getTime();
-    expect(timeText(tomorrow, morning, 'de')).toBe(
-      new Intl.DateTimeFormat('de', { dateStyle: 'medium', timeStyle: 'short' }).format(tomorrow),
-    );
   });
 });
 
@@ -353,6 +342,78 @@ describe('<roedy-notice-bar>', () => {
     expect(readClosed()).toBe(2);
     expect(rows(element)).toHaveLength(1);
     localStorage.clear();
+  });
+
+  it('writes the end of maintenance mode in the account’s time format, and follows its change silently', async () => {
+    // Another day at any time of the day the test runs, in local time.
+    const end = new Date(new Date().getFullYear() + 1, 10, 28, 21, 30);
+    const day = `Nov 28, ${end.getFullYear()}`;
+    mockNotices({ body: { maintenance: { ...MAINTENANCE, until: end.toISOString() }, banner: null } });
+    const element = await mount();
+    const text = () => rows(element)[0]?.querySelector('.text')?.textContent;
+    const announced = () => shadow(element).querySelector('[role="status"]')?.textContent;
+    expect(text()).toBe(`${NOTICE_MESSAGES.en.maintText} Until about ${day}, 21:30.`);
+    // Chosen in this tab, then another one in another tab.
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    expect(text()).toBe(`${NOTICE_MESSAGES.en.maintText} Until about ${day}, 9:30 PM.`);
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '24h' }));
+    dispatchEvent(new StorageEvent('storage', { key: 'roedy.mail.view' }));
+    expect(text()).toContain('9:30 PM');
+    dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    expect(text()).toContain('21:30');
+    // Again in this tab, but the browser refuses to store it.
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    refuse.mockRestore();
+    expect(text()).toContain('9:30 PM');
+    expect(announced()).toBe('');
+    element.remove();
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '24h' });
+    expect(text()).toContain('9:30 PM');
+    localStorage.clear();
+    setTimeFormat();
+  });
+
+  it('leaves its rows alone while they stay the same: new ones fade in', async () => {
+    const until = new Date(new Date().getFullYear() + 1, 10, 28, 21, 30).toISOString();
+    const reply = { body: { maintenance: { ...MAINTENANCE, until }, banner: BANNER } };
+    mockNotices(reply);
+    const element = await mount();
+    const before = rows(element);
+    expect(before).toHaveLength(2);
+    const kept = () => rows(element).every((row, i) => row === before[i]);
+    // Another setting (written twice: chosen, and as the server has it), the theme, and the next fetch.
+    writeSharedPrefs({ ...DEFAULT_PREFS, theme: 'dark' });
+    writeSharedPrefs({ ...DEFAULT_PREFS, theme: 'dark' });
+    element.setAttribute('theme', 'dark');
+    await element.refresh();
+    expect(kept()).toBe(true);
+    // The end in another time format, and one row fewer.
+    writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+    expect(kept()).toBe(false);
+    expect(rows(element)[0]).toHaveTextContent('9:30 PM');
+    reply.body = { ...reply.body, maintenance: null as never };
+    await element.refresh();
+    expect(rows(element).map((row) => row.dataset.notice)).toEqual(['banner']);
+    localStorage.clear();
+    setTimeFormat();
+  });
+
+  it('announces only the banner that shows again when another tab clears the storage, not the other time format', async () => {
+    const end = new Date(new Date().getFullYear() + 1, 10, 28, 21, 30);
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '12h' }));
+    localStorage.setItem(CLOSED_KEY, String(BANNER.revision));
+    mockNotices({ body: { maintenance: { ...MAINTENANCE, until: end.toISOString() }, banner: BANNER } });
+    const element = await mount();
+    const texts = () => rows(element).map((row) => row.querySelector('.text')?.textContent);
+    expect(texts()).toEqual([expect.stringContaining('9:30 PM')]);
+    localStorage.clear();
+    // The event of `clear()` has no key.
+    dispatchEvent(new StorageEvent('storage'));
+    expect(texts()).toEqual([expect.stringContaining('21:30'), BANNER.text.en]);
+    expect(live(element).textContent).toBe(`${BANNER.title.en}. ${BANNER.text.en}`);
   });
 
   it('keeps the focus in the bar after closing the banner', async () => {

@@ -1189,6 +1189,45 @@ describe('shell of settings and administration (desktop)', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('does not let an Enter meant for "Try now" answer the confirmation under "No connection"', async () => {
+    const { view } = await shellAt('/hub/admin/users', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }, { body: CONFIG }, { body: CONFIG }],
+    });
+    const run = vi.fn();
+    /** The connection drops while `before` has the focus, and is back after "Try now". */
+    const drops = async (before: HTMLElement) => {
+      before.focus();
+      window.dispatchEvent(new Event('offline'));
+      const retry = await view.findByRole('button', { name: 'Try now' });
+      await vi.waitFor(() => expect(retry).toHaveFocus());
+      await fireEvent.click(retry);
+      await vi.waitFor(() => expect(view.queryByRole('alertdialog', { name: 'No connection' })).toBeNull());
+      await vi.waitFor(() => expect(document.body).not.toHaveFocus());
+      // Pressed once more, or held.
+      await fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    };
+
+    // The action had the focus: now Cancel has it.
+    ui.ask({ title: 'Suspend Jordan?', text: '', ok: 'Suspend', danger: true, run });
+    const suspend = await view.findByRole('alertdialog', { name: 'Suspend Jordan?' });
+    await drops(within(suspend).getByRole('button', { name: 'Suspend' }));
+    expect(within(suspend).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    ui.confirmCancel();
+
+    // The field with the word typed, where Enter confirms: now the dialog itself.
+    ui.ask({ title: 'Restore backup?', text: '', ok: 'Restore', word: 'RESTORE', danger: true, run });
+    const restore = await view.findByRole('alertdialog', { name: 'Restore backup?' });
+    const field = within(restore).getByRole('textbox');
+    await fireEvent.input(field, { target: { value: 'REST' } });
+    await drops(field);
+    expect(field).toHaveFocus();
+    await fireEvent.input(field, { target: { value: 'RESTORE' } });
+    await drops(field);
+    expect(restore).toHaveFocus();
+    expect(run).not.toHaveBeenCalled();
+    ui.confirmCancel();
+  });
+
   it('keeps the focus on "No connection" when the connection drops right after a confirmation opened', async () => {
     const { view } = await shellAt('/hub/admin/users', 'admin', false, {
       'GET public/config': [{ body: CONFIG }, { body: CONFIG }],

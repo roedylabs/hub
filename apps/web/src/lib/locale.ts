@@ -10,11 +10,13 @@
  * colour scheme, font size and animations for the pages without sign-in
  * (`guestPrefs()`).
  *
- * Date and number formats in words follow the language (`intlLocale()`):
- * English uses `en-GB` – day before month ("Tue 10 November") and time zone
- * names like "CET" instead of "GMT+1"; the texts themselves are written in
- * American English. Date format in digits, time and week start stay settings
- * (Roedy Mail’s `#lib/date.ts`).
+ * Dates in words follow the language as well, in its own order: "Nov 10, 2026",
+ * "10. Nov. 2026" (`cardDate` in `#lib/datetime-input.ts`; the logs' days and
+ * the hub's frame write them the same way). `intlLocale()` is for everything
+ * else that depends on the language: sorting, lists ("A, B and C"), sizes and
+ * the time zones' names, where English is `en-GB` for "CET" instead of
+ * "GMT+1". Date format in digits, time and week start stay settings (Roedy
+ * Mail’s `#lib/date.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/locale.ts`).
  */
@@ -49,7 +51,7 @@ export function guestPrefs(): Partial<Pick<Settings, 'mode' | 'font_size' | 'ani
   return out;
 }
 
-/** Language tag for `Intl` (date in words, numbers, time zone abbreviations). */
+/** Language tag for `Intl` (sorting, lists, sizes, time zone abbreviations); dates in words take the language itself. */
 export function intlLocale(lang: Lang = getLocale()): string {
   return lang === 'en' ? 'en-GB' : 'de-DE';
 }

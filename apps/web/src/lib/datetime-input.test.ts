@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { prefs } from '#lib/state/prefs.svelte.ts';
+import { fitLang, prefs } from '#lib/state/prefs.svelte.ts';
 import {
   cardDate,
   cardTime,
@@ -8,7 +8,6 @@ import {
   timeError,
   timeErrorText,
   toLocalInput,
-  whenText,
 } from '#lib/datetime-input.ts';
 
 describe('datetime-input', () => {
@@ -37,7 +36,6 @@ describe('datetime-input', () => {
     expect(timeError('noon', now)).toBe('invalid');
     expect(timeErrorText('past')).toBe('Choose a time in the future.');
     expect(timeErrorText('invalid')).toBe('Please enter a valid date and time.');
-    expect(whenText(now)).toMatch(/2026/);
   });
 
   it('writes a time as the cards do: the date in words, the clock and the zone of the account', () => {
@@ -60,6 +58,38 @@ describe('datetime-input', () => {
       prefs.set({ time_zone: 'America/Los_Angeles' });
       expect(cardDate('2026-12-12T23:30:00Z')).toBe('12. Dez. 2026');
     } finally {
+      prefs.reset();
+    }
+  });
+
+  it('writes the month in full or the weekday the same way: English month first, in the zone of the account', () => {
+    try {
+      prefs.set({ lang: 'en', time_zone: 'Europe/Berlin', time_zone_auto: false });
+      // New Year's Eve in UTC is New Year's Day in Berlin.
+      const at = '2026-12-31T23:30:00Z';
+      expect([cardDate(at), cardDate(at, 'long'), cardDate(at, 'weekday')]).toEqual([
+        'Jan 1, 2027',
+        'January 1, 2027',
+        'Fri, January 1',
+      ]);
+      prefs.set({ time_zone: 'America/Los_Angeles' });
+      expect(cardDate(at, 'long')).toBe('December 31, 2026');
+      prefs.set({ lang: 'de', time_zone: 'Europe/Berlin' });
+      expect([cardDate(at, 'long'), cardDate(at, 'weekday')]).toEqual(['1. Januar 2027', 'Fr., 1. Januar']);
+    } finally {
+      prefs.reset();
+    }
+  });
+
+  it('writes a date in the language the texts around it are in while a page is measured in the other one', () => {
+    try {
+      prefs.set({ lang: 'en', time_zone: 'Europe/Berlin', time_zone_auto: false });
+      fitLang.value = 'de';
+      expect(cardDate('2026-12-31T23:30:00Z', 'weekday')).toBe('Fr., 1. Januar');
+      fitLang.value = null;
+      expect(cardDate('2026-12-31T23:30:00Z', 'weekday')).toBe('Fri, January 1');
+    } finally {
+      fitLang.value = null;
       prefs.reset();
     }
   });

@@ -46,7 +46,6 @@ import type { LogEntry, LogResponse } from '#lib/own-log.svelte.ts';
 import { Passkeys, type PasskeyHost, type PasskeyList } from '#lib/passkeys.svelte.ts';
 import { CODE_LENGTH, needsReauth, reauthError, type ReauthError } from '#lib/reauth.ts';
 import { settingsFrame } from '#lib/settings-frame.svelte.ts';
-import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 export type ListStatus = 'loading' | 'ready' | 'failed';
@@ -121,16 +120,6 @@ export interface FieldErrors {
 
 /** Maximum length of an app's name as in the backend (`MAX_NAME` in `api::mfa`). */
 export const MAX_APP_NAME = 64;
-
-/** Date in the language of the interface, as on the profile ("Oct 1, 2026", "1. Okt. 2026"). */
-export function securityDate(t: number, timeZone?: string, lang: string = prefs.lang): string {
-  return new Intl.DateTimeFormat(lang, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    ...(timeZone ? { timeZone } : {}),
-  }).format(t);
-}
 
 export interface SecurityHooks {
   /**

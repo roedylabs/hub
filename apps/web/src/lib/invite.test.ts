@@ -101,7 +101,7 @@ describe('Loading', () => {
       'AE',
     ]);
     expect(flow.roleName).toBe('User');
-    expect(flow.untilLabel).toMatch(/3 December/);
+    expect(flow.untilLabel).toBe('Thu, December 3');
     // Step 1 stood there while it loaded: the heading gets the focus unless a link or button of it has it by now.
     expect(h.refocus).toHaveBeenCalledWith('heading');
     expect(h.entered).not.toHaveBeenCalled();

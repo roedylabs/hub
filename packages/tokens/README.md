@@ -39,7 +39,7 @@ every mode, density and font size:
 | `SIZES` | `--control-h` (44 px), `--control-h-l` (56 px), `--header-h` (76 px), `--header-h-mobile` (60 px), `--sidebar-w` (270 px), `--rail-w` (82 px), `--shell-gap` (16 px), `--panel-max` (1520 px), `--panel-col` (780 px) | Controls, the header, the sidebar, the main card, a settings page in two columns and in one |
 | `RADII` | `--radius-pill`, `--radius-shell` (32 px), `-sheet` (30), `-box` (26), `-pop` (24), `-row` (22), `-field` (18), `-item` (16), `-option` (14), `-tile` (12), `-check` (8), `-plate` (a third of the edge) | Corners, named after what they round |
 | `EASINGS` | `--ease-spring`, `--ease-pop`, `--ease-sheet`, `--ease-layout` | Transitions, together with `--dur` |
-| `LAYERS` | `--z-header` (40), `--z-pop` (60), `--z-sync` (70), `--z-scrim` (90), `--z-sheet` (91), `--z-toast` (95), `--z-dialog` (98), `--z-splash` (150), `--z-tip` (200) | `z-index`, from the bottom up |
+| `LAYERS` | `--z-header` (40), `--z-pop` (60), `--z-sync` (70), `--z-scrim` (90), `--z-sheet` (91), `--z-dialog` (98), `--z-toast` (99), `--z-splash` (150), `--z-tip` (200) | `z-index`, from the bottom up |
 
 The shadows under what sits on `--ink` (`INK_SHADOWS`: `--sh-ink`,
 `--sh-ink-soft`, `--sh-tip`, `--sh-toast`) are set per mode like every shadow,

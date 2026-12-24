@@ -60,7 +60,7 @@ describe('the page of an app', () => {
       ['Address', '/mail', false],
       ['Internal address', 'http://mail.internal:8080', true],
       ['App ID', 'roedy.mail', true],
-      ['Paired', '1 October 2026', false],
+      ['Paired', 'October 1, 2026', false],
     ]);
   });
 
@@ -163,6 +163,12 @@ describe('the page of an app', () => {
     expect(v.facts[2]?.label).toBe('1 user');
     const everyone = await values(pairedApp(), { users: [APP_USERS.users[0]!], invites: [] });
     expect(everyone.people?.without).toBeNull();
+  });
+
+  it('writes the day it was paired in the account’s time zone', async () => {
+    // Paired at 10:00 UTC: on the easternmost islands it is the next day by then.
+    prefs.set({ time_zone: 'Pacific/Kiritimati', time_zone_auto: false });
+    expect((await values(pairedApp())).connection.at(-1)?.value).toBe('October 2, 2026');
   });
 
   it('speaks the interface’s language', async () => {

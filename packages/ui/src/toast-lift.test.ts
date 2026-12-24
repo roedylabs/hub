@@ -1,6 +1,15 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BAR_STUCK_MAX, bottomBar, liftOf, TOAST_GAP, toastLift, unsavedBar } from './toast-lift.svelte.ts';
+import {
+  BAR_STUCK_MAX,
+  bottomBar,
+  dialogButtons,
+  liftOf,
+  sheetButtons,
+  TOAST_GAP,
+  toastLift,
+  unsavedBar,
+} from './toast-lift.svelte.ts';
 
 /** Bar with a fixed rectangle in window coordinates (jsdom computes no layout). */
 function bar(top: number | (() => number), height: number): HTMLElement {
@@ -13,8 +22,34 @@ function bar(top: number | (() => number), height: number): HTMLElement {
   return el;
 }
 
+/**
+ * The row of buttons of a sheet as laid out: `bottom` px above the lower edge of a window `viewport` px high, in a
+ * dialog that starts at `sheetTop` in its backdrop. On the screen the dialog is still under the window, as while the
+ * sheet glides in, and its rectangles are a little off.
+ */
+function row(viewport: number, bottom: number, height: number, sheetTop = 200): HTMLElement {
+  const layer = document.createElement('div');
+  const dialog = layer.appendChild(document.createElement('div'));
+  const el = dialog.appendChild(document.createElement('div'));
+  document.body.append(layer);
+  const lay = (node: HTMLElement, parent: HTMLElement | null, top: number, shown: number, height: number) => {
+    Object.defineProperties(node, { offsetParent: { value: parent }, offsetTop: { value: Math.round(top) } });
+    vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: shown, width: 360, height }));
+  };
+  const inside = viewport - sheetTop - bottom - height;
+  lay(layer, null, 0, 0, viewport);
+  lay(dialog, layer, sheetTop, viewport, viewport - sheetTop);
+  lay(el, dialog, inside, viewport + inside + 0.00003, height);
+  return el;
+}
+
+const leave = (cleanup: void | (() => void)) => {
+  if (typeof cleanup === 'function') cleanup();
+};
+
 afterEach(() => {
   document.body.replaceChildren();
+  document.documentElement.style.removeProperty('--sab');
   vi.unstubAllGlobals();
 });
 
@@ -40,6 +75,12 @@ describe('liftOf', () => {
 
   it('rounds to whole pixels', () => {
     expect(liftOf({ top: 793.4, bottom: 847.4, height: 54 }, 900)).toBe(119);
+  });
+
+  it('takes a bar up to two pixels below the edge as visible: `innerHeight` is rounded down', () => {
+    // A phone 779.8 px high: the sheet's foot ends at 780.3, `innerHeight` says 779.
+    expect(liftOf({ top: 686.3, bottom: 780.3, height: 94 }, 779)).toBe(105);
+    expect(liftOf({ top: 688, bottom: 782, height: 94 }, 779)).toBeNull();
   });
 
   it('no distance without a visible bar', () => {
@@ -99,23 +140,287 @@ describe('toastLift', () => {
 
   it('takes a second bar like the unsaved bar: the toast sits above the higher one and comes down when it goes', () => {
     vi.stubGlobal('innerHeight', 844);
-    const off = (cleanup: void | (() => void)) => {
-      if (typeof cleanup === 'function') cleanup();
-    };
     // Phone: the unsaved pill and, above it in height, the bar of a selection.
     const unsaved = unsavedBar(bar(844 - 12 - 60, 60));
     expect(toastLift.bottom).toBe(84);
     const selection = bottomBar(bar(844 - 20 - 128, 128));
     expect(toastLift.bottom).toBe(160);
-    off(selection);
+    leave(selection);
     expect(toastLift.bottom).toBe(84);
 
     // The other way round: the selection's bar stays when the unsaved bar goes.
     const again = bottomBar(bar(844 - 20 - 128, 128));
-    off(unsaved);
+    leave(unsaved);
     expect(toastLift.bottom).toBe(160);
-    off(again);
+    leave(again);
     expect(toastLift.bottom).toBeNull();
+  });
+
+  it('measures from the edge of the shell, which ends above the phone’s navigation bar', () => {
+    vi.stubGlobal('innerHeight', 844);
+    document.documentElement.style.setProperty('--sab', '34px');
+    // 12 px above the shell's edge, that is 46 px above the window's.
+    const unsaved = unsavedBar(bar(844 - 34 - 12 - 60, 60));
+    expect(toastLift.bottom).toBe(84);
+    leave(unsaved);
+  });
+
+  describe('over a sheet', () => {
+    it('sits 12 px above the buttons whose main action it would cover, from the start and wherever the sheet is', () => {
+      vi.stubGlobal('innerHeight', 780);
+      const done = sheetButtons(true)(row(780, 0, 94));
+      expect(toastLift.bottom).toBe(106);
+      leave(done);
+      expect(toastLift.bottom).toBeNull();
+      // Cancel and the action side by side, 22 px above the edge.
+      const both = sheetButtons(true)(row(780, 22, 50));
+      expect(toastLift.bottom).toBe(84);
+      leave(both);
+    });
+
+    it('is not a pixel off where the sheet starts between two pixels', () => {
+      vi.stubGlobal('innerHeight', 844);
+      for (const sheetTop of [275.3, 275.5, 275.7]) {
+        const done = sheetButtons(true)(row(844, 0, 94, sheetTop));
+        expect(toastLift.bottom, `the sheet starts at ${sheetTop}`).toBe(106);
+        leave(done);
+      }
+    });
+
+    it('stays at its usual place over Cancel, also with a bar on the page under the sheet', () => {
+      vi.stubGlobal('innerHeight', 780);
+      const unsaved = unsavedBar(bar(780 - 12 - 60, 60));
+      expect(toastLift.bottom).toBe(84);
+      const buttons = sheetButtons(false)(row(780, 0, 156));
+      // 84 px would be right on the action, the upper one of the two.
+      expect(toastLift.bottom).toBeNull();
+      leave(buttons);
+      expect(toastLift.bottom).toBe(84);
+      leave(unsaved);
+      expect(toastLift.bottom).toBeNull();
+    });
+
+    it('goes by the sheet in front: the last one in the document, whichever registered last', () => {
+      vi.stubGlobal('innerHeight', 780);
+      const under = row(780, 0, 94);
+      const over = row(780, 0, 156);
+      const question = sheetButtons(false)(over);
+      const result = sheetButtons(true)(under);
+      expect(toastLift.bottom).toBeNull();
+      leave(question);
+      expect(toastLift.bottom).toBe(106);
+      leave(result);
+      expect(toastLift.bottom).toBeNull();
+    });
+
+    it('measures again when the window changes, as with the phone’s keyboard', async () => {
+      vi.stubGlobal('innerHeight', 780);
+      const done = sheetButtons(true)(row(780, 0, 94));
+      expect(toastLift.bottom).toBe(106);
+      // The keyboard's bar takes 20 px of the window's height only.
+      vi.stubGlobal('innerHeight', 800);
+      window.dispatchEvent(new Event('resize'));
+      await vi.waitFor(() => expect(toastLift.bottom).toBe(126));
+      leave(done);
+    });
+  });
+
+  describe('over a dialog on the desktop', () => {
+    type Side = [left: number, right: number];
+    /** The error in German: from 500.5 to 939.5 px, in the middle of a window 1440 px wide. */
+    const ERROR = 439;
+    /** Cancel and the action of "Invite people". */
+    const INVITE: Side[] = [
+      [724, 838],
+      [848, 1034],
+    ];
+
+    /**
+     * A form 640 px wide and `high` px high, less where the window has less room, in the middle of a window 1440 px wide
+     * and `innerHeight` high: its foot is 76 px high, with the buttons 4 px under its upper and 26 px above its lower
+     * edge. With a `word` to type it is 172 px high: the field ends 24 px above the buttons. On the screen the dialog
+     * still pops up, `scale` as large and 10 px too low.
+     */
+    function dialog(high: number, buttons: Side[], { scale = 1, word = false } = {}): HTMLElement {
+      const height = Math.min(high, innerHeight - 48);
+      const top = (innerHeight - height) / 2;
+      const end = top + height;
+      const layer = document.body.appendChild(document.createElement('div'));
+      const box = layer.appendChild(document.createElement('div'));
+      const foot = box.appendChild(document.createElement('div'));
+      /** `el` as it shows, laid out from `from` to `to`: the middle of the dialog keeps its place. */
+      const lay = (el: HTMLElement, parent: HTMLElement, [left, right]: Side, from: number, to: number) => {
+        Object.defineProperty(el, 'offsetParent', { value: parent });
+        vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(
+          DOMRect.fromRect({
+            x: 720 + (left - 720) * scale,
+            y: innerHeight / 2 + (from - innerHeight / 2) * scale + (scale === 1 ? 0 : 10),
+            width: (right - left) * scale,
+            height: (to - from) * scale,
+          }),
+        );
+      };
+      lay(box, layer, [400, 1040], top, end);
+      Object.defineProperties(box, { offsetLeft: { value: 400 }, offsetTop: { value: Math.round(top) } });
+      if (scale !== 1) box.style.transform = `matrix(${scale}, 0, 0, ${scale}, 0, 10)`;
+      lay(foot, box, [400, 1040], end - (word ? 172 : 76), end);
+      if (word) lay(foot.appendChild(document.createElement('input')), box, [426, 1014], end - 146, end - 96);
+      for (const side of buttons)
+        lay(foot.appendChild(document.createElement('button')), box, side, end - 72, end - 26);
+      return foot;
+    }
+
+    /** A toast `width` px wide in the middle of the shell. */
+    function toast(width: number, height = 52): () => void {
+      const el = document.body.appendChild(document.createElement('div'));
+      Object.defineProperties(el, {
+        offsetLeft: { value: 720 },
+        offsetWidth: { value: width },
+        offsetHeight: { value: height },
+      });
+      return toastLift.addToast(el);
+    }
+
+    it('sits 12 px above the buttons it would touch at its usual place, 32 px above the edge', () => {
+      const gone = toast(ERROR);
+      const at = (window: number, high: number) => {
+        vi.stubGlobal('innerHeight', window);
+        const done = dialogButtons(dialog(high, INVITE));
+        const { bottom } = toastLift;
+        leave(done);
+        return bottom;
+      };
+      // With one app and with two; a window under 847 or 911 px gives the dialog all its height.
+      expect([700, 800, 911, 917, 950, 1010].map((window) => at(window, 799))).toEqual([
+        112,
+        112,
+        144,
+        null,
+        null,
+        null,
+      ]);
+      expect([700, 800, 911, 917, 975, 981].map((window) => at(window, 863))).toEqual([112, 112, 112, 115, 144, null]);
+      gone();
+      expect(at(700, 799)).toBeNull();
+    });
+
+    it('counts Cancel too, and leaves a short toast beside a single button', () => {
+      vi.stubGlobal('innerHeight', 700);
+      const short = toast(230);
+      // From 605 to 835 px: over Cancel only.
+      const both = dialogButtons(dialog(799, INVITE));
+      expect(toastLift.bottom).toBe(112);
+      leave(both);
+      const single = dialogButtons(dialog(799, [[924, 1014]]));
+      expect(toastLift.bottom).toBeNull();
+      // A longer one takes its place: over the button.
+      const long = toast(ERROR);
+      short();
+      expect(toastLift.bottom).toBe(112);
+      long();
+      expect(toastLift.bottom).toBeNull();
+      leave(single);
+    });
+
+    it('stays where it only comes close, also with "Undo", which makes it 2 px higher', () => {
+      vi.stubGlobal('innerHeight', 915);
+      // The buttons end at 831 px, 84 px above the edge.
+      const done = dialogButtons(dialog(799, INVITE));
+      const plain = toast(ERROR);
+      expect(toastLift.bottom).toBeNull();
+      plain();
+      const undo = toast(ERROR, 54);
+      expect(toastLift.bottom).toBe(146);
+      undo();
+      leave(done);
+    });
+
+    it('is in place while the dialog pops up from a little smaller', () => {
+      vi.stubGlobal('innerHeight', 800);
+      const gone = toast(ERROR);
+      for (const scale of [0.94, 0.97, 1.01, 1]) {
+        const done = dialogButtons(dialog(799, INVITE, { scale }));
+        expect(toastLift.bottom, `shown ${scale} as large`).toBe(112);
+        leave(done);
+      }
+      gone();
+    });
+
+    it('moves with the window’s height', async () => {
+      vi.stubGlobal('innerHeight', 1010);
+      const gone = toast(ERROR);
+      const done = dialogButtons(dialog(799, INVITE));
+      expect(toastLift.bottom).toBeNull();
+      // The dialog has kept its place in this test: 105.5 px from the upper edge, the foot from 828.5 px on.
+      vi.stubGlobal('innerHeight', 906);
+      window.dispatchEvent(new Event('resize'));
+      await vi.waitFor(() => expect(toastLift.bottom).toBe(89));
+      vi.stubGlobal('innerHeight', 1010);
+      window.dispatchEvent(new Event('resize'));
+      await vi.waitFor(() => expect(toastLift.bottom).toBeNull());
+      leave(done);
+      gone();
+    });
+
+    it('keeps its place above the bar of the page under the dialog, unless it touches the buttons there', () => {
+      vi.stubGlobal('innerHeight', 1000);
+      const gone = toast(ERROR);
+      const unsaved = unsavedBar(bar(1000 - 28 - 56, 56));
+      expect(toastLift.bottom).toBe(96);
+      // The buttons end 226 px above the edge, then 126.5 px: between the toast's edges at 96 and 148 px.
+      const small = dialogButtons(dialog(600, INVITE));
+      expect(toastLift.bottom).toBe(96);
+      leave(small);
+      const high = dialogButtons(dialog(799, INVITE));
+      expect(toastLift.bottom).toBe(188);
+      leave(high);
+      expect(toastLift.bottom).toBe(96);
+      leave(unsaved);
+      gone();
+    });
+
+    it('counts the field of a word too, where a bar has brought it past the buttons', () => {
+      vi.stubGlobal('innerHeight', 470);
+      const gone = toast(ERROR);
+      const unsaved = unsavedBar(bar(470 - 28 - 56, 56));
+      // The buttons end 96 px above the edge, where the toast begins. The field is between 120 and 170 px.
+      const plain = dialogButtons(dialog(441, INVITE));
+      expect(toastLift.bottom).toBe(96);
+      leave(plain);
+      const typed = dialogButtons(dialog(441, INVITE, { word: true }));
+      expect(toastLift.bottom).toBe(24 + 172 + 12);
+      leave(typed);
+      expect(toastLift.bottom).toBe(96);
+      leave(unsaved);
+      gone();
+    });
+
+    it('goes above buttons higher up than any bar counts, where a bar has brought it to them', () => {
+      vi.stubGlobal('innerHeight', 1000);
+      const gone = toast(ERROR);
+      // The bar of a selection, and a form whose foot ends 122 px above the edge, its buttons 26 px higher.
+      const selection = bottomBar(bar(1000 - 32 - 56, 56));
+      expect(toastLift.bottom).toBe(100);
+      expect((1000 - 756) / 2).toBeGreaterThan(BAR_STUCK_MAX);
+      const form = dialogButtons(dialog(756, INVITE));
+      expect(toastLift.bottom).toBe(122 + 76 + 12);
+      leave(form);
+      leave(selection);
+      gone();
+    });
+
+    it('goes by the dialog in front: the last one in the document', () => {
+      vi.stubGlobal('innerHeight', 800);
+      const gone = toast(ERROR);
+      const under = dialog(799, INVITE);
+      const question = dialogButtons(dialog(300, INVITE));
+      const form = dialogButtons(under);
+      expect(toastLift.bottom).toBeNull();
+      leave(question);
+      expect(toastLift.bottom).toBe(112);
+      leave(form);
+      gone();
+    });
   });
 
   it('stops listening to scrolling without bars', async () => {

@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PREFS } from '@roedy/ui';
 import { pointer, violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import { BELL_CSS } from './bell-styles.ts';
 import { BELL_MESSAGES } from './messages.ts';
 import { icon } from './icons.ts';
+import { PREFS_KEY, setTimeFormat } from './time.ts';
 import { NOTIFICATIONS_PATH } from '#lib/routes.ts';
+import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 
 // The live count: the test plays the stream.
 const live = vi.hoisted(() => ({ listeners: new Set<(unread: number) => void>() }));
@@ -226,6 +229,47 @@ describe('<roedy-notification-bell>', () => {
     key(bell, 'Escape');
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  it('writes the full times in the account’s time format while it is open, too, with the focus where it is', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    toggle(bell).click();
+    const [first] = rows(bell);
+    const open = first!.querySelector<HTMLElement>('.open')!;
+    open.focus();
+    const at = new Date(NOW - 5 * 60_000);
+    const minutes = String(at.getMinutes()).padStart(2, '0');
+    const day = 'Saturday, November 28, 2026';
+    const h24 = `${day}, ${String(at.getHours()).padStart(2, '0')}:${minutes}`;
+    const h12 = `${day}, ${at.getHours() % 12 || 12}:${minutes} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
+    const title = (row = first!) => row.querySelector('time')!.title;
+    expect(title()).toBe(h24);
+    try {
+      // In this tab, and in another one.
+      writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+      expect(title()).toBe(h12);
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ time_format: '24h' }));
+      dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+      expect(title()).toBe(h24);
+      // Again in this one, but the browser refuses to store it.
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('full', 'QuotaExceededError');
+      });
+      writeSharedPrefs({ ...DEFAULT_PREFS, time_format: '12h' });
+      refuse.mockRestore();
+      expect(title()).toBe(h12);
+      expect(rows(bell)[0]).toBe(first);
+      expect(focused(bell)).toBe(open);
+      // The rows of the next opening too.
+      toggle(bell).click();
+      toggle(bell).click();
+      expect(rows(bell)[0]).not.toBe(first);
+      expect(title(rows(bell)[0])).toBe(h12);
+    } finally {
+      localStorage.clear();
+      setTimeFormat();
+    }
   });
 
   it('opening a row marks it read and follows its link', async () => {

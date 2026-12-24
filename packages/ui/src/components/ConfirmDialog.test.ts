@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import ConfirmDialog from './ConfirmDialog.svelte';
 import { confirmValues, type ConfirmDialogValues } from '../shell.ts';
+import { toastLift } from '../toast-lift.svelte.ts';
 
 function values(patch: Partial<ConfirmDialogValues> = {}): ConfirmDialogValues {
   return {
@@ -53,6 +54,42 @@ describe('confirmation', () => {
     expect(confirmOk).toHaveBeenCalled();
     await fireEvent.click(getByRole('button', { name: 'Cancel' }));
     expect(confirmCancel).toHaveBeenCalled();
+  });
+
+  it('has a toast above its buttons on the phone, where they are side by side, and above the word typed there', () => {
+    const leave = vi.fn();
+    const add = vi.spyOn(toastLift, 'addSheet').mockReturnValue(leave);
+    const desktop = vi.spyOn(toastLift, 'addDialog');
+    try {
+      const phone = render(ConfirmDialog, values({ isMobile: true }));
+      expect(add.mock.calls).toEqual([[expect.any(HTMLElement), true]]);
+      const [foot] = add.mock.calls[0]!;
+      expect([...foot.querySelectorAll('button')].map((b) => b.textContent.trim())).toEqual(['Cancel', 'Remove user']);
+      expect(foot).not.toHaveTextContent('Remove Jordan Hale?');
+      phone.unmount();
+      expect(leave).toHaveBeenCalledOnce();
+
+      const cf = confirmValues({ title: 'Delete account?', text: 'This is final.', word: 'DELETE' }, false);
+      const word = render(ConfirmDialog, values({ isMobile: true, cf }));
+      expect(add.mock.calls.slice(1)).toEqual([[expect.any(HTMLElement), true]]);
+      const [both] = add.mock.calls[1]!;
+      expect(both).toContainElement(word.getByRole('textbox', { name: 'Confirmation word' }));
+      expect(both).toContainElement(word.getByRole('button', { name: 'Confirm' }));
+      expect(both).toHaveTextContent('Type DELETE to continue.');
+      expect(both).not.toHaveTextContent('This is final.');
+
+      word.unmount();
+      expect(desktop).not.toHaveBeenCalled();
+
+      // On the desktop above the same, but only where it would touch the buttons or the field.
+      const { container } = render(ConfirmDialog, values({ cf }));
+      expect(add).toHaveBeenCalledTimes(2);
+      expect(desktop.mock.calls).toEqual([[container.querySelector('.foot')]]);
+      expect(container.querySelector('.foot')).toHaveTextContent('Type DELETE to continue.');
+    } finally {
+      add.mockRestore();
+      desktop.mockRestore();
+    }
   });
 
   it('requires the confirmation word', async () => {

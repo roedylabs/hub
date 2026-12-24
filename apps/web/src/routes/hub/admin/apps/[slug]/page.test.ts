@@ -105,7 +105,7 @@ const TEXTS = {
       ['Address', '/webmail'],
       ['Internal address', 'http://webmail.internal:8080'],
       ['App ID', 'roedy.webmail'],
-      ['Paired', '1 October 2026'],
+      ['Paired', 'October 1, 2026'],
     ],
     pairing: [['Pair again', 'To pair the app again, e.g. after a reinstall.']],
     entries: [
@@ -138,7 +138,7 @@ const TEXTS = {
     waiting: ['Waiting for pairing', '/wiki', 'Pairing code valid for 10 min'],
     waitingCards: ['Status', 'Connection', 'Pairing', 'Remove'],
     pending: ['Status', 'Waiting for pairing', 'Pairing code valid for 10 min'],
-    added: ['Added', '1 October 2026'],
+    added: ['Added', 'October 1, 2026'],
     open: /it’s valid for 10 min more\. Lost the code\? A new one replaces the open one\.$/,
     newCode: 'New pairing code',
     code: [

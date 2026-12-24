@@ -16,6 +16,10 @@
   returns to the button that opened it (`focustrap`). Something in front of
   it that takes the focus first (the hub's "No connection") keeps it;
   focusing the dialog itself later puts the focus on its first target again.
+  Not into the field once the word is typed: Enter confirms there, and may
+  have been meant for what was in front (a toast's "Undo"). It then stays on
+  the dialog, and Tab leads into the field. An Enter still held from elsewhere
+  does not confirm either.
   The page renders it through `ui.pageDialog` (`bare`), above the header.
 -->
 <script lang="ts">
@@ -27,6 +31,7 @@
   import { typedWord, type SettingsDialogTone } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
   import { closeSheet, dragSheet } from '../../swipe.ts';
+  import { dialogButtons, sheetButtons } from '../../toast-lift.svelte.ts';
 
   const t = texts({
     en: { cancel: 'Cancel', working: 'One moment …' },
@@ -98,7 +103,7 @@
       event.preventDefault();
       event.stopPropagation();
       dismiss();
-    } else if (event.key === 'Enter' && event.target === field && ready && !busy) {
+    } else if (event.key === 'Enter' && !event.repeat && event.target === field && ready && !busy) {
       event.preventDefault();
       onconfirm();
     }
@@ -126,7 +131,7 @@
     aria-describedby="st-dlg-d"
     tabindex="-1"
     onfocus={(event) => {
-      if (event.target === box) first()?.focus({ preventScroll: true });
+      if (event.target === box && !(word && ready)) first()?.focus({ preventScroll: true });
     }}
     onkeydown={keydown}
     use:focustrap
@@ -138,52 +143,58 @@
     <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
     <h2 id="st-dlg-t">{title}</h2>
     <p id="st-dlg-d">{text}</p>
-    {#if word}
-      <div class="field">
-        <label for="st-dlg-f">{word.label}</label>
-        <input
-          bind:this={field}
-          id="st-dlg-f"
-          type="text"
-          bind:value={typed}
-          readonly={busy}
-          autocomplete="off"
-          autocapitalize="characters"
-          spellcheck="false"
-        />
-      </div>
-    {/if}
-    <div class="btns">
-      {#snippet cancel()}
-        <span class="cwrap">
-          <SettingsButton
-            id="st-dlg-c"
-            label={t.cancel()}
-            tone="quiet"
-            grow={!isMobile}
-            height={isMobile ? 52 : 48}
-            fontSize={15}
-            {isMobile}
-            disabled={busy}
-            onclick={dismiss}
+    <!--
+      The sheet has the action on top: a toast at its usual place covers Cancel only. On the desktop it sits above all of
+      it where it would touch one of the buttons or the field.
+    -->
+    <div class="foot" class:typing={word} {@attach isMobile ? sheetButtons(false) : dialogButtons}>
+      {#if word}
+        <div class="field">
+          <label for="st-dlg-f">{word.label}</label>
+          <input
+            bind:this={field}
+            id="st-dlg-f"
+            type="text"
+            bind:value={typed}
+            readonly={busy}
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
           />
-        </span>
-      {/snippet}
-      {#if !isMobile}{@render cancel()}{/if}
-      <SettingsButton
-        label={ok}
-        tone={tone === 'accent' ? 'primary' : 'danger'}
-        {icon}
-        grow={!isMobile}
-        height={isMobile ? 52 : 48}
-        fontSize={15}
-        disabled={!ready}
-        {busy}
-        busyLabel={busyLabel ?? t.working()}
-        {isMobile}
-        onclick={onconfirm}
-      />
-      {#if isMobile}{@render cancel()}{/if}
+        </div>
+      {/if}
+      <div class="btns">
+        {#snippet cancel()}
+          <span class="cwrap">
+            <SettingsButton
+              id="st-dlg-c"
+              label={t.cancel()}
+              tone="quiet"
+              grow={!isMobile}
+              height={isMobile ? 52 : 48}
+              fontSize={15}
+              {isMobile}
+              disabled={busy}
+              onclick={dismiss}
+            />
+          </span>
+        {/snippet}
+        {#if !isMobile}{@render cancel()}{/if}
+        <SettingsButton
+          label={ok}
+          tone={tone === 'accent' ? 'primary' : 'danger'}
+          {icon}
+          grow={!isMobile}
+          height={isMobile ? 52 : 48}
+          fontSize={15}
+          disabled={!ready}
+          {busy}
+          busyLabel={busyLabel ?? t.working()}
+          {isMobile}
+          onclick={onconfirm}
+        />
+        {#if isMobile}{@render cancel()}{/if}
+      </div>
     </div>
   </div>
 </div>
@@ -192,7 +203,7 @@
   .layer {
     position: fixed;
     inset: 0;
-    z-index: 98;
+    z-index: var(--z-dialog);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -219,6 +230,8 @@
     flex-direction: column;
     padding: 28px 28px 26px;
     border-radius: 30px;
+    /* It can have the focus itself. */
+    outline: none;
     background: var(--pop);
     color: var(--fg);
     box-shadow:
@@ -291,8 +304,16 @@
     overflow-wrap: anywhere;
   }
 
-  .field {
+  .foot {
+    margin-top: 24px;
+  }
+
+  .foot.typing {
     margin-top: 18px;
+  }
+
+  .field {
+    margin-bottom: 24px;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -333,7 +354,6 @@
   }
 
   .btns {
-    margin-top: 24px;
     display: flex;
     gap: 10px;
   }

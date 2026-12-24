@@ -6,6 +6,7 @@ import { connectSettings } from '../../settings.svelte.ts';
 import { ui } from '../../state/ui.svelte.ts';
 import { violations } from '../../testing/axe.ts';
 import { pointer } from '../../testing/pointer.ts';
+import { toastLift } from '../../toast-lift.svelte.ts';
 import SettingsFormDialog from './SettingsFormDialog.svelte';
 
 afterEach(() => connectSettings({}));
@@ -62,6 +63,34 @@ describe('SettingsFormDialog', () => {
     const view = invite({ single: true, ok: 'Done', okIcon: 'ti-check' });
     expect(view.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(view.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+  });
+
+  it('has a toast above its only button on the phone, and beside the action where Cancel is under it', async () => {
+    const leave = vi.fn();
+    const add = vi.spyOn(toastLift, 'addSheet').mockReturnValue(leave);
+    const desktop = vi.spyOn(toastLift, 'addDialog');
+    try {
+      const view = invite({ isMobile: true });
+      const foot = view.container.querySelector('.foot');
+      expect(add.mock.calls).toEqual([[foot, false]]);
+      // The same dialog goes on with its result ("Done").
+      await view.rerender({ single: true, ok: 'Done' });
+      expect(leave).toHaveBeenCalledOnce();
+      expect(add.mock.calls[1]).toEqual([foot, true]);
+      view.unmount();
+      expect(leave).toHaveBeenCalledTimes(2);
+
+      expect(desktop).not.toHaveBeenCalled();
+
+      // The desktop's dialog is in the middle of the window: the toast moves only where it would touch the buttons.
+      add.mockClear();
+      const { container } = invite({ single: true, ok: 'Done' });
+      expect(add).not.toHaveBeenCalled();
+      expect(desktop.mock.calls).toEqual([[container.querySelector('.foot')]]);
+    } finally {
+      add.mockRestore();
+      desktop.mockRestore();
+    }
   });
 
   it('starts with the focus on Cancel, on the only button, or on the field the page names', async () => {
@@ -274,6 +303,7 @@ describe('SettingsFormDialog', () => {
         observe(el: Element) {
           sizes.set(el, this.#run);
         }
+        unobserve() {}
         disconnect() {
           sizes.clear();
         }

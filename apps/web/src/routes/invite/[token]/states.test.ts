@@ -65,7 +65,7 @@ const german = { locale: 'de' } as const;
 const app = 'Roedy Hub';
 const from = 'Alex Example';
 const email = 'jordan@example.com';
-/** The invitation's last day as the browser writes it: "Thu 3 December". */
+/** The invitation's last day as the browser writes it: "Thu, December 3". */
 const until = (locale: string) =>
   new Date(inviteInfo().expires_at).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'long' });
 /** The document's title of a step, and of a page beside the steps. */
@@ -89,7 +89,7 @@ const TEXTS = {
     address: 'Email address',
     role: 'Role',
     until: 'Valid until',
-    day: until('en-GB'),
+    day: until('en'),
     user: 'User',
     admin: 'Administrator',
     loading: 'Loading the invitation …',
@@ -166,8 +166,8 @@ const TEXTS = {
     back: 'Back',
     expiredTitle: 'Invitation expired',
     expiredDoc: 'Invitation expired · Roedy Hub',
-    expiredText: `The invitation for jordan@example.com was valid until ${until('en-GB')}. Ask Alex Example for a new one.`,
-    expiredTextNobody: `The invitation for jordan@example.com was valid until ${until('en-GB')}. Ask your administrator for a new one.`,
+    expiredText: `The invitation for jordan@example.com was valid until ${until('en')}. Ask Alex Example for a new one.`,
+    expiredTextNobody: `The invitation for jordan@example.com was valid until ${until('en')}. Ask your administrator for a new one.`,
     request: 'Request a new invitation',
     sending: 'Sending …',
     failed: 'Something went wrong. Please try again.',
@@ -199,7 +199,7 @@ const TEXTS = {
     address: m.invite_email({}, german),
     role: m.invite_role({}, german),
     until: m.invite_until({}, german),
-    day: until('de-DE'),
+    day: until('de'),
     user: m.invite_role_user({}, german),
     admin: m.invite_role_admin({}, german),
     loading: m.invite_loading({}, german),
@@ -274,8 +274,8 @@ const TEXTS = {
     back: m.setup_back({}, german),
     expiredTitle: m.invite_expired_title({}, german),
     expiredDoc: pageDoc(m.invite_expired_title({}, german)),
-    expiredText: m.invite_expired_text({ email, until: until('de-DE'), from }, german),
-    expiredTextNobody: m.invite_expired_text_admin({ email, until: until('de-DE') }, german),
+    expiredText: m.invite_expired_text({ email, until: until('de'), from }, german),
+    expiredTextNobody: m.invite_expired_text_admin({ email, until: until('de') }, german),
     request: m.invite_request({}, german),
     sending: m.invite_requesting({}, german),
     failed: m.login_server_error({}, german),

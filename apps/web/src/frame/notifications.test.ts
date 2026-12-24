@@ -10,7 +10,7 @@ vi.mock('./live.ts', () => ({
   },
 }));
 
-const { ALL, byDay, localPath, newest, Notifications, PAGE, parseList, READ_URL, sourceOf, when, whenExactly } =
+const { ALL, byDay, localPath, newest, Notifications, PAGE, parseList, READ_URL, sourceOf, when } =
   await import('./notifications.ts');
 type Change = import('./notifications.ts').NotificationsChange;
 
@@ -149,13 +149,17 @@ describe('when', () => {
     expect(when(NOW - 24 * 3_600_000, NOW, t, 'en')).toBe('Yesterday');
     expect(when(NOW - 3 * 86_400_000, NOW, t, 'en')).toBe('Wed');
     expect(when(NOW - 3 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('Mi.');
+    expect(when(NOW - 20 * 86_400_000, NOW, t, 'en')).toBe('Nov 8');
     expect(when(NOW - 20 * 86_400_000, NOW, BELL_MESSAGES.de, 'de')).toBe('8. Nov.');
   });
 
-  it('names the day and the time in full', () => {
-    const noon = new Date(2026, 10, 28, 12, 5).getTime();
-    expect(whenExactly(noon, 'en')).toMatch(/Saturday.*28 November 2026.*12:05/);
-    expect(whenExactly(noon, 'de')).toMatch(/Samstag, 28\. November 2026.*12:05/);
+  it('counts the days across the turn of the year', () => {
+    const morning = new Date(2027, 0, 1, 9, 0).getTime();
+    const on = (...date: [number, number, number, number]) => when(new Date(...date).getTime(), morning, t, 'en');
+    expect(on(2027, 0, 1, 0)).toBe('9 h');
+    expect(on(2026, 11, 31, 23)).toBe('Yesterday');
+    expect(on(2026, 11, 28, 12)).toBe('Mon');
+    expect(on(2026, 11, 24, 12)).toBe('Dec 24');
   });
 });
 

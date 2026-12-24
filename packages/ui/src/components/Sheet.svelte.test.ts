@@ -1,11 +1,13 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Sheet.svelte.test.ts`).
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet, flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { ui } from '../state/ui.svelte.ts';
 import { pointer } from '../testing/pointer.ts';
 import PickerList from './PickerList.svelte';
+import SettingsFormDialog from './settings/SettingsFormDialog.svelte';
 import Sheet from './Sheet.svelte';
+import Toast from './Toast.svelte';
 
 const body = createRawSnippet(() => ({ render: () => '<p>Content</p>' }));
 
@@ -95,6 +97,42 @@ describe('Sheet', () => {
     } finally {
       window.removeEventListener('keydown', atWindow);
       ui.confirm = null;
+      ui.animations = true;
+    }
+  });
+
+  it('leaves Escape on a toast’s "Undo" to the dialog in front: this sheet, or a form above it', async () => {
+    ui.animations = false;
+    try {
+      const onclose = vi.fn();
+      const oncancel = vi.fn();
+      render(Sheet, { label: 'Menu', onclose, children: body });
+      /** Escape on "Undo" of a toast that comes now. */
+      const escape = async () => {
+        const toast = render(Toast, { toast: { id: 1, text: 'Deleted', undo: true, error: false }, isMobile: true });
+        toast.getByRole('button', { name: 'Undo' }).focus();
+        await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+        const { activeElement } = document;
+        toast.unmount();
+        return activeElement;
+      };
+      expect(await escape()).toBe(screen.getByRole('dialog', { name: 'Menu' }));
+      expect(onclose).toHaveBeenCalledOnce();
+
+      render(SettingsFormDialog, {
+        icon: 'ti-plus',
+        title: 'Add app',
+        text: 'The hub shows the app under its address.',
+        ok: 'Add',
+        onconfirm: vi.fn(),
+        oncancel,
+        isMobile: true,
+        children: body,
+      });
+      expect(await escape()).toBe(screen.getByRole('dialog', { name: 'Add app' }));
+      expect(oncancel).toHaveBeenCalledOnce();
+      expect(onclose).toHaveBeenCalledOnce();
+    } finally {
       ui.animations = true;
     }
   });
