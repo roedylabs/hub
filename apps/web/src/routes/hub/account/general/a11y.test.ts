@@ -1,7 +1,9 @@
 /**
- * axe-core over Settings › General (defaults, everything switched, German),
- * desktop and mobile, in the light and the dark theme. Colour contrast is
- * left to the browser audit.
+ * axe-core over Account › General in every state – the defaults, everything
+ * switched, German –, on the desktop and the phone, in the light and the dark
+ * theme. Colour contrast and the toast "Saved" (the layout's) are left to the
+ * browser audit (`scripts/a11y/scenarios/general.mjs`); the pale text has the
+ * colours of `../appearance/a11y.test.ts`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { violations } from '@roedy/ui/testing';
@@ -13,6 +15,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 afterEach(() => {
   delete document.documentElement.dataset.mode;
+  delete document.documentElement.dataset.accent;
   resetSignedIn();
 });
 
@@ -32,9 +35,11 @@ describe('General page accessibility', () => {
         it(`${state.name} (${mobile ? 'mobile' : 'desktop'}, ${mode})`, async () => {
           setPhone(mobile);
           document.documentElement.dataset.mode = mode;
+          // The colour of Account, as the layout sets it.
+          document.documentElement.dataset.accent = 'orchid';
           prefs.set({ mode, ...state.values });
-          const view = renderSignedIn(Page, { role: 'user' });
-          expect(await violations(view)).toEqual([]);
+          renderSignedIn(Page, { role: 'user' });
+          expect(await violations(document.body)).toEqual([]);
         });
       }
     }

@@ -38,8 +38,7 @@ shared Svelte components, actions and helpers with their own en/de texts). Toolc
 - Stay lightweight (image ≤ 25 MB, idle ≤ 40 MB); justify new dependencies.
 - Code may be taken from Roedy Mail (same project and licence) with a note of origin; never from other projects.
 - Design: the design canvas "Roedy Hub" is the specification for every page of the hub: sign-in, setup, invitation,
-  password reset, the hub's home, account, administration and the error pages. A page not yet rebuilt keeps its current
-  look inside the settings' frame. Ask before deviating from the canvas.
+  password reset, the hub's home, account, administration and the error pages. Ask before deviating from the canvas.
 - Plans and work notes stay outside the repository: do not add planning documents, and do not cite plan items or
   their numbers in code, docs, commits or PRs.
 

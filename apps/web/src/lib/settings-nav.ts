@@ -1,9 +1,7 @@
 /**
  * Navigation of the account and administration area: the pages in their
- * groups, which page and area an address belongs to, the page a sub-page
- * belongs to, and which pages still draw their own heading inside the
- * settings' frame (`legacy`). Pages take their heading and subtitle from here
- * (`pageOf(path)`); the frame's sidebar and list are built from it
+ * groups, which page and area an address belongs to, and the page a sub-page
+ * belongs to. The frame's sidebar and list are built from it
  * (`#lib/settings-frame.svelte.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/settings-nav.ts`), trimmed to
@@ -43,12 +41,6 @@ export interface PanelPage {
   icon: IconName;
   /** Subtitle of the page, below its heading; on the phone's list of the administration what the page is for. */
   desc: string;
-  /**
-   * The page is not rebuilt on the settings' cards yet (`SettingsPage`): it draws its own heading, and the frame
-   * gives it the old column of 780 px (on the phone its card). The page's own PR drops the flag. Every sub-page is
-   * rebuilt.
-   */
-  legacy?: boolean;
 }
 
 export interface PanelGroup {
@@ -59,17 +51,13 @@ export interface PanelGroup {
   pages: PanelPage[];
 }
 
-const page = (
-  id: string,
-  route: PanelRoute,
-  label: string,
-  icon: IconName,
-  desc: string,
-  flags: Pick<PanelPage, 'legacy'> = {},
-): PanelPage => ({ id, route, label, icon, desc, ...flags });
-
-/** A page that still draws its own heading (`PanelPage.legacy`). */
-const OLD = { legacy: true } as const;
+const page = (id: string, route: PanelRoute, label: string, icon: IconName, desc: string): PanelPage => ({
+  id,
+  route,
+  label,
+  icon,
+  desc,
+});
 
 /** Account (canvas "Account"): the personal settings, then how the hub looks and speaks. */
 function accountGroups(): PanelGroup[] {
@@ -94,14 +82,7 @@ function accountGroups(): PanelGroup[] {
       pages: [
         page('appearance', '/hub/account/appearance', m.nav_appearance(), 'ti-palette', m.nav_appearance_desc()),
         page('language', '/hub/account/language', m.nav_language(), 'ti-language', m.nav_language_desc()),
-        page(
-          'general',
-          '/hub/account/general',
-          m.nav_general(),
-          'ti-adjustments-horizontal',
-          m.nav_general_desc(),
-          OLD,
-        ),
+        page('general', '/hub/account/general', m.nav_general(), 'ti-adjustments-horizontal', m.nav_general_desc()),
       ],
     },
   ];
@@ -195,9 +176,4 @@ export function parentOf(path: string): PanelPage | null {
   const page = pageOf(path);
   const p = path.length > 1 ? path.replace(/\/$/, '') : path;
   return page && p !== page.route ? page : null;
-}
-
-/** The page at the address still draws its own heading (`PanelPage.legacy`); no sub-page does. */
-export function isLegacy(path: string): boolean {
-  return !parentOf(path) && !!pageOf(path)?.legacy;
 }

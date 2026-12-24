@@ -183,7 +183,7 @@
       const at = document.activeElement;
       if (at && at !== document.body && at.isConnected) return;
       const target = document.getElementById(back());
-      // A heading takes the focus from a script only (`tabindex="-1"`, as `openSection` gives it).
+      // A heading takes the focus from a script only (`tabindex="-1"`).
       if (target && !target.hasAttribute('tabindex') && target.tabIndex < 0) target.tabIndex = -1;
       target?.focus();
     });

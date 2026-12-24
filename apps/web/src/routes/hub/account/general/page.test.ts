@@ -1,100 +1,328 @@
-// Taken over from Roedy Mail (`apps/web/src/routes/settings/general/page.test.ts`) with the behaviour section and
-// developer mode, plus saving through `PUT settings`.
+// Account › General on the frame's cards: Behavior and Developer as rows, every choice saved through `PUT settings`,
+// "Saved" once the server saved it.
 import { fireEvent, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
-import { prefs, RESET0 } from '#lib/state/prefs.svelte.ts';
-import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
+import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes, type Role } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
-// The tabs scroll to the section; jsdom has no layout (`offsetParent`), hence only the call.
-const scrollToSection = vi.hoisted(() => vi.fn());
-vi.mock('#lib/sections.ts', () => ({ scrollToSection }));
+const german = { locale: 'de' } as const;
 
-const STORED = { version: 4, settings: { ...RESET0 } };
+const STORED: { version: number; settings: Partial<Settings> } = { version: 3, settings: { lang: 'en', mode: null } };
+const saved = (version: number, settings: Partial<Settings>) => ({
+  body: { version, settings: { ...STORED.settings, ...settings } },
+});
+const FAILS = { status: 500, body: { error: 'internal' } };
 
-function undo() {
-  return within(screen.getByRole('radiogroup', { name: 'Undo period' }));
+/** An answer that waits until `answer()`. */
+function waiting<T>(value: T) {
+  let resolve = (): void => {};
+  const route = () => new Promise<T>((done) => (resolve = () => done(value)));
+  return { route, answer: () => resolve() };
+}
+
+/** The page with the account's stored settings loaded, as after sign-in. */
+async function loaded(api: ApiRoutes = {}, settings: Partial<Settings> = {}, role: Role = 'user') {
+  const body = { ...STORED, settings: { ...STORED.settings, ...settings } };
+  const view = renderSignedIn(Page, { role, api: { 'GET settings': [{ body }], ...api } });
+  await prefs.load();
+  await tick();
+  return view;
+}
+
+const puts = (view: { calls: { method: string; body?: unknown }[] }) =>
+  view.calls.filter((c) => c.method === 'PUT').map((c) => c.body);
+
+const toggle = (name: string) => screen.getByRole('switch', { name });
+const on = (name: string) => toggle(name).getAttribute('aria-checked') === 'true';
+const periods = (name = 'Undo period') => within(screen.getByRole('radiogroup', { name })).getAllByRole('radio');
+const undo = (name: string) =>
+  within(screen.getByRole('radiogroup', { name: 'Undo period' })).getByRole('radio', { name });
+const chosen = () => periods().filter((r) => r.getAttribute('aria-checked') === 'true');
+
+/** What the page shows, from top to bottom. */
+const shown = () => ({
+  confirm: on('Ask before deleting'),
+  undo: chosen()
+    .map((r) => r.textContent.trim())
+    .join(),
+  keys: on('Keyboard shortcuts'),
+  developer: on('Developer mode'),
+});
+const DEFAULTS = { confirm: true, undo: '5 s', keys: true, developer: false };
+
+async function saysSaved() {
+  await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'Saved', error: false }));
+  // Without its own symbol: the toast's check.
+  expect(ui.toast?.icon).toBeUndefined();
+  ui.toasts.dismiss();
+}
+/** Everything is sent and answered, and the page has said what it had to say. */
+async function quiet() {
+  await prefs.settled();
+  await new Promise((resolve) => setTimeout(resolve));
 }
 
 afterEach(() => {
-  scrollToSection.mockClear();
   resetSignedIn();
 });
 
 describe('General page', () => {
-  it('shows header, tabs, the sections and the defaults', () => {
-    const view = renderSignedIn(Page, { role: 'user' });
+  it('shows its heading and two cards: behavior and developer', async () => {
+    const view = await loaded();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('General');
     expect(view.getByText('Behavior in the hub and all apps.')).toBeInTheDocument();
-    const tabs = ['Behavior', 'Developer'];
-    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(tabs);
-    for (const t of tabs) expect(view.getByRole('button', { name: t })).toBeInTheDocument();
-    expect(
-      view.getAllByRole('switch').map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-checked')]),
-    ).toEqual([
-      ['Ask before deleting', 'true'],
-      ['Keyboard shortcuts', 'true'],
-      ['Developer mode', 'false'],
+    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Behavior', 'Developer']);
+    const behavior = view.getByRole('region', { name: 'Behavior' });
+    expect(behavior).toHaveTextContent('Confirmations and notices while you work.');
+    expect(within(behavior).getAllByRole('switch')).toEqual([
+      toggle('Ask before deleting'),
+      toggle('Keyboard shortcuts'),
     ]);
-    expect(
-      undo()
-        .getAllByRole('radio')
-        .map((r) => r.textContent.trim()),
-    ).toEqual(['3 s', '5 s', '10 s']);
-    expect(undo().getByRole('radio', { checked: true })).toHaveTextContent('5 s');
+    expect(within(behavior).getByRole('radiogroup', { name: 'Undo period' })).toBeInTheDocument();
+    const developer = view.getByRole('region', { name: 'Developer' });
+    expect(developer).toHaveTextContent('Tools for finding faults.');
+    expect(within(developer).getAllByRole('switch')).toEqual([toggle('Developer mode')]);
+    // Nothing of the earlier page: no tabs to jump, no column of its own.
+    expect(view.queryByRole('button', { name: 'Developer' })).toBeNull();
+    expect(view.container.querySelector('[data-sec]')).toBeNull();
+  });
+
+  it.each(['user', 'admin'] as const)('starts with the defaults, the same for every role (%s)', async (role) => {
+    const view = await loaded({}, {}, role);
+    expect(shown()).toEqual(DEFAULTS);
+    expect(periods().map((r) => r.textContent.trim())).toEqual(['3 s', '5 s', '10 s']);
+    // One tab stop: the chosen period.
+    expect(periods().map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+    expect(view.getByText('How long you can undo an action')).toBeInTheDocument();
+    expect(toggle('Ask before deleting')).toHaveAccessibleDescription('Confirm before anything is deleted in the apps');
+    expect(toggle('Keyboard shortcuts')).toHaveAccessibleDescription(
+      'Keys like / or Ctrl K trigger commands in the apps',
+    );
+    expect(toggle('Developer mode')).toHaveAccessibleDescription(
+      'Shows the apps’ developer tools and technical details',
+    );
+    expect(puts(view)).toEqual([]);
+  });
+
+  it('shows the stored choices of the account', async () => {
+    await loaded({}, { confirm_delete: false, undo_delay: 10, shortcuts: false, developer: true });
+    expect(shown()).toEqual({ confirm: false, undo: '10 s', keys: false, developer: true });
   });
 
   it('switches the settings; `@roedy/ui` follows at once', async () => {
-    const view = renderSignedIn(Page);
-    await fireEvent.click(view.getByRole('switch', { name: 'Ask before deleting' }));
-    expect(prefs.values.confirm_delete).toBe(false);
+    renderSignedIn(Page);
+    expect([ui.confirmDelete, ui.undoMs, ui.shortcuts, ui.developer]).toEqual([true, 5_000, true, false]);
+    await fireEvent.click(toggle('Ask before deleting'));
     expect(ui.confirmDelete).toBe(false);
-    await fireEvent.click(undo().getByRole('radio', { name: '10 s' }));
-    expect(prefs.values.undo_delay).toBe(10);
+    await fireEvent.click(undo('10 s'));
     expect(ui.undoMs).toBe(10_000);
-    await fireEvent.click(view.getByRole('switch', { name: 'Keyboard shortcuts' }));
+    await fireEvent.click(toggle('Keyboard shortcuts'));
     expect(ui.shortcuts).toBe(false);
-    const dev = view.getByRole('switch', { name: 'Developer mode' });
-    await fireEvent.click(dev);
-    expect(prefs.values.developer).toBe(true);
+    await fireEvent.click(toggle('Developer mode'));
     expect(ui.developer).toBe(true);
-    expect(dev).toHaveAttribute('aria-checked', 'true');
-    expect(dev).toHaveClass('on');
+    expect(shown()).toEqual({ confirm: false, undo: '10 s', keys: false, developer: true });
+    // And back.
+    await fireEvent.click(toggle('Developer mode'));
+    expect(ui.developer).toBe(false);
   });
 
-  it('saves a change of a signed-in account with PUT settings', async () => {
-    const view = renderSignedIn(Page, {
-      api: {
-        'GET settings': [{ body: STORED }],
-        'PUT settings': [{ body: { version: 5, settings: { ...RESET0, undo_delay: 3 } } }],
-      },
+  it('saves every choice on its own and says "Saved" each time', async () => {
+    const view = await loaded({
+      'PUT settings': [
+        saved(4, { confirm_delete: false }),
+        saved(5, { confirm_delete: false, undo_delay: 10 }),
+        saved(6, { confirm_delete: false, undo_delay: 10, shortcuts: false }),
+        saved(7, { confirm_delete: false, undo_delay: 10, shortcuts: false, developer: true }),
+      ],
     });
-    await prefs.load();
-    await fireEvent.click(undo().getByRole('radio', { name: '3 s' }));
+    await fireEvent.click(toggle('Ask before deleting'));
+    await saysSaved();
+    await fireEvent.click(undo('10 s'));
+    await saysSaved();
+    await fireEvent.click(toggle('Keyboard shortcuts'));
+    await saysSaved();
+    await fireEvent.click(toggle('Developer mode'));
+    await saysSaved();
+    // The period as a number, as the server takes it.
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { confirm_delete: false } },
+      { version: 4, settings: { undo_delay: 10 } },
+      { version: 5, settings: { shortcuts: false } },
+      { version: 6, settings: { developer: true } },
+    ]);
+    expect(shown()).toEqual({ confirm: false, undo: '10 s', keys: false, developer: true });
+  });
+
+  it('sends nothing when the chosen undo period is clicked again', async () => {
+    const view = await loaded();
+    await fireEvent.click(undo('5 s'));
+    await quiet();
+    expect(puts(view)).toEqual([]);
+    expect(ui.toast).toBeNull();
+  });
+
+  it('says "Saved" only once the server answered', async () => {
+    const put = waiting(saved(4, { developer: true }));
+    await loaded({ 'PUT settings': [put.route] });
+    await fireEvent.click(toggle('Developer mode'));
+    expect(on('Developer mode')).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ui.toast).toBeNull();
+    put.answer();
+    await saysSaved();
+  });
+
+  it('keeps the last choice when it changes again while the first is being saved', async () => {
+    const put = waiting(saved(4, { undo_delay: 3 }));
+    const view = await loaded({ 'PUT settings': [put.route, saved(5, { undo_delay: 10 })] });
+    await fireEvent.click(undo('3 s'));
+    await fireEvent.click(undo('10 s'));
+    expect(shown().undo).toBe('10 s');
+    put.answer();
+    // The first answer does not bring the earlier choice back.
     await prefs.settled();
-    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { version: 4, settings: { undo_delay: 3 } },
+    expect(shown().undo).toBe('10 s');
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { undo_delay: 3 } },
+      { version: 4, settings: { undo_delay: 10 } },
     ]);
-    expect(prefs.version).toBe(5);
+    await saysSaved();
   });
 
-  it('scrolls to the sections via the tabs', async () => {
-    const view = renderSignedIn(Page);
-    await fireEvent.click(view.getByRole('button', { name: 'Developer' }));
-    expect(scrollToSection).toHaveBeenLastCalledWith(expect.any(HTMLElement), 'developer', false);
+  it('takes a newer state over on a version conflict and sends the own choice on top of it', async () => {
+    const view = await loaded({
+      'PUT settings': [
+        {
+          status: 409,
+          body: { error: 'version_conflict', version: 7, settings: { ...STORED.settings, developer: true } },
+        },
+        saved(8, { developer: true, undo_delay: 3 }),
+      ],
+    });
+    await fireEvent.click(undo('3 s'));
+    await prefs.settled();
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { undo_delay: 3 } },
+      { version: 7, settings: { undo_delay: 3 } },
+    ]);
+    await saysSaved();
+    // The other device's developer mode shows up too.
+    expect(shown()).toEqual({ ...DEFAULTS, undo: '3 s', developer: true });
   });
 
-  it('leaves out the keyboard shortcuts on mobile', () => {
+  it('goes back to the saved choices when saving fails, without "Saved"', async () => {
+    await loaded({ 'PUT settings': [FAILS, FAILS] }, { undo_delay: 10 });
+    await fireEvent.click(toggle('Ask before deleting'));
+    expect(on('Ask before deleting')).toBe(false);
+    await quiet();
+    // The layout shows the error for `prefs.error`.
+    expect(prefs.error).not.toBeNull();
+    expect(on('Ask before deleting')).toBe(true);
+    await fireEvent.click(undo('3 s'));
+    expect(shown().undo).toBe('3 s');
+    await quiet();
+    expect(shown().undo).toBe('10 s');
+    expect(ui.toast).toBeNull();
+  });
+
+  it('does not say "Saved" when a choice failed and one waiting behind it was saved', async () => {
+    const put = waiting(FAILS);
+    const view = await loaded({ 'PUT settings': [put.route, saved(4, { developer: true })] });
+    await fireEvent.click(toggle('Keyboard shortcuts'));
+    await fireEvent.click(toggle('Developer mode'));
+    put.answer();
+    await quiet();
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { shortcuts: false } },
+      { version: 3, settings: { developer: true } },
+    ]);
+    expect(shown()).toEqual({ ...DEFAULTS, developer: true });
+    // The saved one cleared the error; the shortcuts went back all the same.
+    expect(prefs.error).toBeNull();
+    expect(ui.toast).toBeNull();
+  });
+
+  it('keeps a choice made while the account’s settings still load, and says "Saved" once it is stored', async () => {
+    const get = waiting(saved(3, { confirm_delete: false }));
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      api: { 'GET settings': [get.route], 'PUT settings': [saved(4, { confirm_delete: false, undo_delay: 3 })] },
+    });
+    const loading = prefs.load();
+    // Usable meanwhile, with the defaults.
+    expect(shown()).toEqual(DEFAULTS);
+    await fireEvent.click(undo('3 s'));
+    expect(ui.toast).toBeNull();
+    get.answer();
+    await loading;
+    await saysSaved();
+    expect(shown()).toEqual({ ...DEFAULTS, confirm: false, undo: '3 s' });
+    expect(puts(view)).toEqual([{ version: 3, settings: { undo_delay: 3 } }]);
+  });
+
+  it('does not say "Saved" when the account’s settings did not load: the choice stays in this browser', async () => {
+    const view = renderSignedIn(Page, { role: 'user', api: { 'GET settings': [FAILS] } });
+    await expect(prefs.load()).rejects.toThrow();
+    expect(shown()).toEqual(DEFAULTS);
+    await fireEvent.click(toggle('Developer mode'));
+    expect(on('Developer mode')).toBe(true);
+    await quiet();
+    expect(puts(view)).toEqual([]);
+    expect(ui.toast).toBeNull();
+  });
+
+  it('does not say "Saved" after a sign-out while it was being saved', async () => {
+    const put = waiting(saved(4, { developer: true }));
+    await loaded({ 'PUT settings': [put.route] });
+    await fireEvent.click(toggle('Developer mode'));
+    prefs.reset();
+    put.answer();
+    await quiet();
+    expect(ui.toast).toBeNull();
+  });
+
+  it('has the same rows on the phone: the undo periods across theirs, the switches beside their words', async () => {
     setPhone(true);
-    const view = renderSignedIn(Page);
-    expect(view.container.querySelector('.page')).toHaveClass('mobile');
-    expect(view.getAllByRole('switch').map((s) => s.getAttribute('aria-label'))).toEqual([
-      'Ask before deleting',
-      'Developer mode',
+    const view = await loaded();
+    // The bar above names the page: the heading is for screen readers.
+    expect(view.getByRole('heading', { level: 1 })).toHaveClass('sr-only');
+    // With the keyboard shortcuts: a narrow window has a keyboard too.
+    expect(shown()).toEqual(DEFAULTS);
+    const group = view.getByRole('radiogroup', { name: 'Undo period' });
+    expect(group).toHaveClass('wide');
+    expect(group.closest('.row')).toHaveClass('stack');
+    for (const name of ['Ask before deleting', 'Keyboard shortcuts', 'Developer mode']) {
+      expect(toggle(name).closest('.row')).not.toHaveClass('stack');
+    }
+  });
+
+  it('says it in German', async () => {
+    const view = await loaded({ 'PUT settings': [saved(4, { lang: 'de', undo_delay: 3 })] }, { lang: 'de' });
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(m.nav_general({}, german));
+    expect(view.getByText(m.nav_general_desc({}, german))).toBeInTheDocument();
+    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      m.general_tab_behavior({}, german),
+      m.general_tab_developer({}, german),
     ]);
-    expect(view.getByText('Confirm before removing')).toBeInTheDocument();
+    expect(view.getByText(m.general_behavior_desc({}, german))).toBeInTheDocument();
+    expect(view.getByText(m.general_developer_desc({}, german))).toBeInTheDocument();
+    for (const [name, desc] of [
+      [m.general_confirm({}, german), m.general_confirm_desc({}, german)],
+      [m.general_keys({}, german), m.general_keys_desc({}, german)],
+      [m.general_developer({}, german), m.general_developer_row_desc({}, german)],
+    ] as const) {
+      expect(toggle(name)).toHaveAccessibleDescription(desc);
+    }
+    expect(view.getByText(m.general_undo_desc({}, german))).toBeInTheDocument();
+    const [three] = periods(m.general_undo({}, german));
+    expect(three).toHaveTextContent('3 s');
+    await fireEvent.click(three!);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe(m.general_saved({}, german)));
   });
 });
