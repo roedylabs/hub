@@ -20,8 +20,7 @@
   bar with Back, the title and the page's main action (`ui.pageAction`) over
   the area's list (on `/hub/account` and `/hub/admin`) or the page. A sub-page
   (`/hub/admin/apps/[slug]`) marks the page it belongs to, and the phone's Back
-  leads there. A page that is not rebuilt on the frame's cards yet keeps its
-  old column inside it (`isLegacy`, `#lib/settings-nav.ts`).
+  leads there.
 
   The hub's own pages – the dashboard (`/hub/start`; `/` and `/hub` lead
   there, `routes/+page.ts`) and Notifications (`/hub/start/notifications`) –
@@ -63,9 +62,9 @@
 
   Toasts, the confirmation (`ui.ask`: the settings' dialog in the danger tone
   or, for what is not dangerous, the accent; it stays open and busy while an
-  action that returns a promise runs), a page's dialog (`ui.pageDialog`) and
-  select list (`ui.pick`, mobile), the account menu and tooltips sit above
-  every page. A click outside a popover and Escape close it.
+  action that returns a promise runs), a page's dialog (`ui.pageDialog`), the
+  account menu and tooltips sit above every page. A click outside a popover
+  and Escape close it.
 
   Taken over from Roedy Mail (`apps/web/src/routes/+layout.svelte`) without
   the mailbox (sidebar, tab bar, search, notifications, apps, mail accounts),
@@ -97,7 +96,6 @@
     type HubEntryKey,
     network,
     NetworkError,
-    PickerList,
     Reconnect,
     avatarColors,
     scrollbar,
@@ -138,7 +136,6 @@
   import {
     FIRST_PAGE,
     SECTION_HOME,
-    isLegacy,
     isSectionHome,
     pageOf,
     parentOf,
@@ -392,7 +389,7 @@
     }
   });
 
-  // Another page closes the open menu (account menu, select list).
+  // Another page closes the open menu (account menu, apps menu).
   $effect(() => {
     void path;
     untrack(() => ui.closeMenu());
@@ -461,11 +458,6 @@
 
   /** The settings themselves (`/hub/account/…`): what is set and what needs a look, for the sidebar and the list. */
   const settingsArea = $derived(shell && section === 'account');
-  /**
-   * A page not rebuilt on the frame's cards yet: its content keeps its 780 px column (on the phone its card)
-   * inside the frame. The flag sits on the page's entry (`#lib/settings-nav.ts`).
-   */
-  const legacy = $derived(isLegacy(path));
   // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
   // page the reset doesn't discard what that loads.
   $effect(() => {
@@ -734,7 +726,7 @@
 
   /** Open dialog of the page (`ui.pageDialog`). */
   const pageDialog = $derived(ui.pageDialog?.() ?? null);
-  /** Mobile sheet of the shell: the account menu, the app switcher or a page's select list. */
+  /** Mobile sheet of the shell: the account menu or the app switcher. */
   const sheet = $derived(ui.isMobile && framed ? ui.menu : null);
 
   /**
@@ -912,7 +904,7 @@
         class={[
           'no-scrollbar',
           !ui.isMobile ? 'st-panel' : hubPage && !searching ? 'hub-panel' : 'st-m',
-          ui.isMobile && (legacy || forbidden) && 'm-panel',
+          ui.isMobile && forbidden && 'm-panel',
           !ui.isMobile && forbidden && 'wide',
         ]}
         bind:this={scroller}
@@ -942,9 +934,6 @@
             {groups}
             version={session.version ? m.settings_version({ app: session.appName, v: session.version }) : ''}
           />
-        {:else if legacy && !forbidden}
-          <!-- One place in both layouts, so that crossing the breakpoint keeps the page mounted. -->
-          <div class={['content', !ui.isMobile && 'panel']}>{@render content()}</div>
         {:else}
           {@render content()}
         {/if}
@@ -973,11 +962,6 @@
             close={() => ui.closeMenu()}
             dismiss={() => ui.closeMenu()}
           />
-        </Sheet>
-      {:else if sheet === 'pick' && ui.pick}
-        {@const pick = ui.pick()}
-        <Sheet label={pick.title} onclose={() => ui.closeMenu()}>
-          <PickerList {pick} closeSheet={() => ui.closeMenu()} />
         </Sheet>
       {/if}
       {#if pageDialog?.bare}
@@ -1077,17 +1061,6 @@
     flex-direction: column;
   }
 
-  /* Holds a page with its own heading in both layouts; without `.panel` (mobile) it takes no box of its own. */
-  .content:not(.panel) {
-    display: contents;
-  }
-
-  .panel {
-    max-width: 780px;
-    margin: 0 auto;
-    padding: 44px 40px 96px;
-  }
-
   /* The hub's own pages on the phone: the page on a panel between the header and the tabs, as Roedy Mail's list */
   .hub-panel {
     position: relative;
@@ -1110,6 +1083,7 @@
     flex-direction: column;
   }
 
+  /* "Access denied" on the phone: the message on a panel of its own */
   .m-panel {
     position: relative;
     flex: 1;

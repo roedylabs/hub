@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   FIRST_PAGE,
-  isLegacy,
   isSectionHome,
   pageOf,
   panelGroups,
@@ -129,28 +128,5 @@ describe('settings navigation', () => {
     expect(parentOf('/hub/admin')).toBeNull();
     expect(parentOf('/hub/account/profile')).toBeNull();
     expect(parentOf('/hub/start')).toBeNull();
-  });
-
-  it('flags the pages that still draw their own heading inside the frame', () => {
-    const flagged = (section: 'account' | 'admin') =>
-      panelGroups(section)
-        .flatMap((g) => g.pages)
-        .filter((p) => p.legacy)
-        .map((p) => p.id);
-    // Rebuilt on the frame's cards: every page of the account but General, and the whole administration.
-    expect(flagged('account')).toEqual(['general']);
-    expect(flagged('admin')).toEqual([]);
-    expect(isLegacy('/hub/account/profile')).toBe(false);
-    expect(isLegacy('/hub/account/appearance')).toBe(false);
-    expect(isLegacy('/hub/account/language')).toBe(false);
-    expect(isLegacy('/hub/account/general')).toBe(true);
-    expect(isLegacy('/hub/admin/users')).toBe(false);
-    expect(isLegacy('/hub/admin/apps')).toBe(false);
-    // Every sub-page is: an app's page, the hub's own and a person's.
-    expect(isLegacy('/hub/admin/apps/mail')).toBe(false);
-    expect(isLegacy('/hub/admin/apps/hub')).toBe(false);
-    expect(isLegacy('/hub/admin/users/01J')).toBe(false);
-    expect(isLegacy('/hub/admin')).toBe(false);
-    expect(isLegacy('/hub/start')).toBe(false);
   });
 });

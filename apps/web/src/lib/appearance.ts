@@ -1,16 +1,14 @@
 /**
  * Values of Account › Appearance: the colour scheme as three cards
  * (`modeCards`), each with a small picture of the hub in that scheme – System
- * half light, half dark –, and the choices of font size and density; plus the
- * segment and switch types the other settings pages use. Changes go through
- * `prefs.set()`; the layout applies theme, font size, density and animations
- * at once (`applyTheme()`, `applyDisplay()` of `@roedy/ui`), and the apps
- * follow through the shared settings. The accent is no setting: it is the
- * fixed colour of the area (`#lib/area.ts`).
+ * half light, half dark –, and the choices of font size and density. Changes
+ * go through `prefs.set()`; the layout applies theme, font size, density and
+ * animations at once (`applyTheme()`, `applyDisplay()` of `@roedy/ui`), and
+ * the apps follow through the shared settings. The accent is no setting: it is
+ * the fixed colour of the area (`#lib/area.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/appearance.ts`) without the
- * mailbox design and the sidebar, which stay with Mail. `Toggle` comes from
- * Mail's `banner.svelte.ts`.
+ * mailbox design and the sidebar, which stay with Mail.
  */
 import { MODE_PREV } from '@roedy/tokens';
 import {
@@ -25,20 +23,6 @@ import {
 } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
-
-/** Option of a segmented control. */
-export interface SegOption<T extends string> {
-  value: T;
-  label: string;
-  on: boolean;
-  onClick: () => void;
-}
-
-/** A switch (`role="switch"`). */
-export interface Toggle {
-  on: boolean;
-  onClick: () => void;
-}
 
 /** A choice of the page's segments (`SettingsSegments`). */
 export interface Choice<T extends string> {

@@ -643,12 +643,6 @@ describe('shell of settings and administration (desktop)', () => {
     expect(labels[0]!.nextElementSibling?.textContent).toMatch(/^\s*Users.*Apps/s);
     await fireEvent.click(within(side).getByRole('link', { name: 'Updates' }));
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin/updates');
-    expect(view.getByRole('main').querySelector('.content.panel')).toBeNull();
-  });
-
-  it('keeps the column of a page that still draws its own heading, inside the frame', async () => {
-    const { view } = await shellAt('/hub/account/general');
-    expect(view.getByRole('main').querySelector('.content.panel h1')).toHaveTextContent('Page heading');
   });
 
   it('names the administration’s groups in German as the canvas does', async () => {
@@ -1433,12 +1427,6 @@ describe('shell of settings and administration (mobile)', () => {
     expect(nav.goto).toHaveBeenLastCalledWith('/hub/admin');
   });
 
-  it('shows a page that still draws its own heading in its card', async () => {
-    const { view } = await shellAt('/hub/account/general', 'admin', true);
-    expect(view.getByRole('main')).toHaveClass('m-panel');
-    expect(within(view.getByRole('main')).getByText('Page heading')).toBeInTheDocument();
-  });
-
   it('leads back from a sub-page to the page it belongs to, and shows its name once the page gives it', async () => {
     const { view } = await shellAt('/hub/admin/apps/mail', 'admin', true);
     // Until the page knows its name the bar says where it belongs.
@@ -1489,6 +1477,7 @@ describe('shell of settings and administration (mobile)', () => {
     const { view } = await shellAt('/hub/admin', 'user', true);
     expect(await view.findByRole('heading', { level: 1, name: 'Access denied' })).toBeInTheDocument();
     expect(view.getAllByRole('main')).toHaveLength(1);
+    expect(view.getByRole('main')).toHaveClass('m-panel');
     // The frame has the bars: the main action stays in the panel.
     expect(within(view.getByRole('main')).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
     expect(view.getByRole('banner')).toHaveTextContent('Administration');
@@ -1512,23 +1501,15 @@ describe('shell of settings and administration (mobile)', () => {
     ).toEqual(['Suspend', 'Cancel']);
   });
 
-  it('shows the account menu and a page’s select list as sheets', async () => {
+  it('shows the account menu as a sheet, which Escape and another page close', async () => {
     const { view } = await shellAt('/hub/admin/users', 'admin', true);
     ui.menu = 'account';
     const sheet = await view.findByRole('dialog', { name: 'Alex Example' });
     expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(view.queryByRole('dialog')).toBeNull();
-    const choose = vi.fn();
-    ui.pick = () => ({
-      title: 'Role',
-      opts: [{ label: 'Administrator', sub: '', hasSub: false, on: false, fw: 600, onClick: choose }],
-    });
-    ui.menu = 'pick';
-    const pick = await view.findByRole('dialog', { name: 'Role' });
-    await fireEvent.click(within(pick).getByRole('option', { name: 'Administrator' }));
-    expect(choose).toHaveBeenCalled();
-    // Another page closes the sheet.
+    ui.menu = 'account';
+    await view.findByRole('dialog', { name: 'Alex Example' });
     page.url = new URL('http://localhost/hub/admin/banner');
     await vi.waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
   });
@@ -1553,24 +1534,20 @@ describe('shell across the breakpoint', () => {
     expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
   });
 
-  // A setting in the new design and one that keeps its column.
-  it.each(['/hub/account/profile', '/hub/account/general'])(
-    'keeps %s mounted when the window crosses between desktop and mobile',
-    async (path) => {
-      const { view } = await shellAt(path);
-      const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
-      expect(view.getByRole('navigation', { name: 'Account' })).toBeInTheDocument();
-      setPhone(true);
-      // Mobile: "Back" to the area's list instead of header and navigation.
-      await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
-      expect(view.getByRole('button', { name: 'Back: Account' })).toBeInTheDocument();
-      expect(view.getAllByRole('main')).toHaveLength(1);
-      expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
-      setPhone(false);
-      await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Account' })).toBeInTheDocument());
-      expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
-    },
-  );
+  it('keeps a page of the account mounted when the window crosses between desktop and mobile', async () => {
+    const { view } = await shellAt('/hub/account/general');
+    const pageHeading = view.getByRole('heading', { level: 1, name: 'Page heading' });
+    expect(view.getByRole('navigation', { name: 'Account' })).toBeInTheDocument();
+    setPhone(true);
+    // Mobile: "Back" to the area's list instead of header and navigation.
+    await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
+    expect(view.getByRole('button', { name: 'Back: Account' })).toBeInTheDocument();
+    expect(view.getAllByRole('main')).toHaveLength(1);
+    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+    setPhone(false);
+    await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Account' })).toBeInTheDocument());
+    expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+  });
 });
 
 describe('shell of settings and administration (narrow desktop)', () => {
@@ -2257,6 +2234,17 @@ describe('frame of the hub’s own pages', () => {
     expect(view.getByRole('main')).not.toHaveClass('hub-panel');
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     expect(await view.findByRole('button', { name: 'Notifications 3 unread' })).toBeInTheDocument();
+  });
+
+  it('leaves "/" alone on the phone too with the keyboard shortcuts turned off', async () => {
+    const { view } = await homeAt(true, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', mode: 'light', shortcuts: false } } }],
+    });
+    await started();
+    // Not taken from the page (`true`: nothing prevented the key), and the search screen stays closed.
+    expect(await fireEvent.keyDown(document.body, { key: '/' })).toBe(true);
+    expect(view.queryByRole('combobox', { name: 'Search' })).toBeNull();
+    expect(view.getByRole('main')).toHaveClass('hub-panel');
   });
 
   it('leads to Notifications from the phone’s bell, which opens no sheet there', async () => {
