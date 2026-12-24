@@ -179,20 +179,26 @@ describe('General page', () => {
   });
 
   it('keeps the last choice when it changes again while the first is being saved', async () => {
-    const put = waiting(saved(4, { undo_delay: 3 }));
-    const view = await loaded({ 'PUT settings': [put.route, saved(5, { undo_delay: 10 })] });
+    const first = waiting(saved(4, { undo_delay: 3 }));
+    const second = waiting(saved(5, { undo_delay: 10 }));
+    const view = await loaded({ 'PUT settings': [first.route, second.route] });
     await fireEvent.click(undo('3 s'));
     await fireEvent.click(undo('10 s'));
     expect(shown().undo).toBe('10 s');
-    put.answer();
-    // The first answer does not bring the earlier choice back.
-    await prefs.settled();
+    first.answer();
+    // The first answer is taken over once the second change goes out: it does not bring the earlier choice back, not
+    // even until the second answer, and nothing is "Saved" yet.
+    await vi.waitFor(() => expect(puts(view)).toHaveLength(2));
+    await tick();
+    expect(shown().undo).toBe('10 s');
+    expect(ui.toast).toBeNull();
+    second.answer();
+    await saysSaved();
     expect(shown().undo).toBe('10 s');
     expect(puts(view)).toEqual([
       { version: 3, settings: { undo_delay: 3 } },
       { version: 4, settings: { undo_delay: 10 } },
     ]);
-    await saysSaved();
   });
 
   it('takes a newer state over on a version conflict and sends the own choice on top of it', async () => {
@@ -246,6 +252,22 @@ describe('General page', () => {
     // The saved one cleared the error; the shortcuts went back all the same.
     expect(prefs.error).toBeNull();
     expect(ui.toast).toBeNull();
+  });
+
+  it('says "Saved" when a choice failed that had changed again and the newer one was saved', async () => {
+    const put = waiting(FAILS);
+    const view = await loaded({ 'PUT settings': [put.route, saved(4, { undo_delay: 10 })] });
+    await fireEvent.click(undo('3 s'));
+    await fireEvent.click(undo('10 s'));
+    put.answer();
+    await saysSaved();
+    expect(puts(view)).toEqual([
+      { version: 3, settings: { undo_delay: 3 } },
+      { version: 3, settings: { undo_delay: 10 } },
+    ]);
+    // Nothing went back: the server stores what the page shows.
+    expect(shown().undo).toBe('10 s');
+    expect(prefs.error).toBeNull();
   });
 
   it('keeps a choice made while the account’s settings still load, and says "Saved" once it is stored', async () => {

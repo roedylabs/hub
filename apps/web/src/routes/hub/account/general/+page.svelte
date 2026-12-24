@@ -32,7 +32,8 @@
 
   /**
    * "Saved" once the server saved it – after every change sent so far, so that two quick ones say it once they both
-   * are. If one of them fails, the layout says so instead and the value goes back.
+   * are. If one of them fails, the layout says so instead and the value goes back; if it changed again meanwhile, the
+   * newer choice counts.
    */
   async function set(patch: Partial<Settings>) {
     if (await prefs.save(patch)) ui.toasts.show(m.general_saved());
