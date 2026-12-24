@@ -792,7 +792,7 @@ describe('SettingsPage', () => {
     let listOpen = true;
     const select = createRawSnippet<[string]>((name) => ({
       render: () =>
-        `<section data-card="${name()}"><div class="pick" data-pop>` +
+        `<section data-card="${name()}"><div class="pick">` +
         `<button aria-haspopup="listbox" aria-expanded="${listOpen}">${name()} pick</button>` +
         (listOpen
           ? `<div role="listbox"><button role="option">${name()} x</button><button role="option">${name()} y</button></div>`
@@ -813,11 +813,11 @@ describe('SettingsPage', () => {
   });
 
   it('counts a card’s controls without the options of its open lists when it changes its stack', async () => {
-    // Two selects, then the card's next control. A click on the second button leaves the first list open: its options
-    // lie before the second button and before "after", and the card built anew has none.
+    // Two lists, then the card's next control. With both open, the options of the first lie before the second button
+    // and before "after", and the card built anew has none.
     let listsOpen = true;
     const pick = (name: string, n: number) =>
-      `<div class="pick" data-pop><button aria-haspopup="listbox" aria-expanded="${listsOpen}">${name} pick ${n}</button>` +
+      `<div class="pick"><button aria-haspopup="listbox" aria-expanded="${listsOpen}">${name} pick ${n}</button>` +
       (listsOpen
         ? `<div role="listbox"><button role="option">${name} ${n} x</button>` +
           `<button role="option">${name} ${n} y</button></div>`

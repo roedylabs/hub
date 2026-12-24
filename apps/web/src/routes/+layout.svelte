@@ -737,7 +737,10 @@
   /** Mobile sheet of the shell: the account menu, the app switcher or a page's select list. */
   const sheet = $derived(ui.isMobile && framed ? ui.menu : null);
 
-  /** A click outside a popover closes it (`[data-pop]` marks the popovers and their toggles). */
+  /**
+   * A click outside a popover closes it. `[data-pop]` marks the popovers and their toggles, and "No connection", which
+   * lies over them.
+   */
   function onDocDown(event: MouseEvent) {
     if (!ui.menu || ui.isMobile) return;
     if (event.target instanceof Element && event.target.closest('[data-pop]')) return;

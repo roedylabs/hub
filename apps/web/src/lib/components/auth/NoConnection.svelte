@@ -98,8 +98,11 @@
   }
 </script>
 
-<!-- The error tones (the rose plug chip) also outside the page's frame -->
-<div bind:this={layer} class="layer" style={errorTones(ui.dark)}>
+<!--
+  The error tones (the rose plug chip) also outside the page's frame. `data-pop`: a press here is not one beside the
+  shell's open menu, which waits behind it and gets the focus back.
+-->
+<div bind:this={layer} class="layer" data-pop="1" style={errorTones(ui.dark)}>
   <div
     bind:this={box}
     class="box"

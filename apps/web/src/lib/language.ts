@@ -1,26 +1,15 @@
 /**
- * Values of the Settings › Language & region page: language (`langOpts`,
- * "System" and the languages, also the segment of the account menu,
- * `langChoices`), country or region (`selRegion`, with "Not set"), time zone
- * (`tgTzAuto`, `selTz`) and formats (`selDate`, `selTime`, `selWeek`,
- * `selNumber` with the preview `fmtPreview`). Each format offers
- * "Automatic" first – the region's format, without a region the language's
- * (`resolveFormats` of `@roedy/ui`) – and a new region resets them to it
- * (`prefs.set`). Changes go through `prefs.set()` at once.
- *
- * With an automatic time zone the device's applies (`deviceTz`); `prefs`
- * reports it to the server so that the hub's mails and the apps' backends
- * use it. The settings apply in the hub and, through the shared settings, in
- * every app.
- *
- * The lists are select lists: on desktop a popover, on mobile a sheet
- * (`ui.pick`); both hang on the menu `pick`, the page remembers which one is
- * open (`open`).
+ * Values of Account › Language & region: the languages as cards ("System" and
+ * the languages, `langChoices`, also the segment of the account menu), and the
+ * menus of country, time zone and the four formats with the three tiles above
+ * them (`languageValues`). Each format offers "Automatic" first – the region's
+ * format, without a region the language's (`resolveFormats` of `@roedy/ui`) –,
+ * and a new region resets them to it (`prefs.set`). The examples show the
+ * current moment in the time zone that applies.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/language.ts`) with "Not set"
  * for the region, "Automatic" for the formats, the format `dmy` and the
- * number format with an apostrophe; formats are select lists instead of
- * segments.
+ * number format with an apostrophe.
  */
 import {
   DATE_FORMATS,
@@ -32,28 +21,24 @@ import {
   resolveFormats,
   TIME_FORMATS,
   WEEK_STARTS,
+  type DateFormat,
+  type IconName,
+  type NumberFormat,
   type Region,
+  type TimeFormat,
+  type WeekStart,
 } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import type { Locale } from '#lib/paraglide/runtime.js';
-import { selectValues as select, type SelectValues, type SelOption } from '#lib/select.ts';
 import type { Settings } from '#lib/state/prefs.svelte.ts';
-import { ZONES, zoneAbbr, zoneLabel } from '#lib/timezone.ts';
-
-/** Sections of the page (`data-sec`, `langTabs`). */
-export type LanguageSection = 'lang' | 'region' | 'formats';
-
-/** Select lists of the page. */
-export type SelectKey = 'region' | 'tz' | 'date' | 'time' | 'week' | 'number';
-
-export type { SelectValues };
+import { ZONES, zoneName } from '#lib/timezone.ts';
 
 interface Lang {
   id: Locale;
   code: string;
   /** Name in the language itself ("Deutsch", "English"). */
   name: () => string;
-  /** Name in the UI language; only shown if it differs from `name` ("German" under "Deutsch"). */
+  /** Name in the UI language ("German" under "Deutsch"). */
   sub: () => string;
 }
 
@@ -71,13 +56,10 @@ export function langName(lang: Locale): string {
 /** Language as a card (page) or segment (account menu, `langSeg`). */
 export interface LangChoice {
   id: Settings['lang'];
-  /** Code on the tile and in the segment ("DE"); empty for "System", which shows `ti-world`. */
+  /** Code on the tile and in the segment ("DE"); empty for "System", which shows `ti-device-desktop`. */
   code: string;
   name: string;
-  /**
-   * Second line: the name in the UI language if it differs ("Deutsch" – "German"), for "System" always the
-   * browser's language ("Browser: English"); otherwise empty.
-   */
+  /** Second line: the name in the UI language ("German"), for "System" the browser's language ("Browser: English"). */
   sub: string;
   /** Name in the account menu: code and name ("EN English"), for "System" with the browser's language. */
   label: string;
@@ -108,25 +90,16 @@ export function langChoices(
       on: lang === 'system',
       onClick: pick('system'),
     },
-    ...LANGS.map((l) => {
-      const name = l.name();
-      const sub = l.sub();
-      return {
-        id: l.id,
-        code: l.code,
-        name,
-        sub: sub === name ? '' : sub,
-        label: `${l.code} ${name}`,
-        on: l.id === lang,
-        onClick: pick(l.id),
-      };
-    }),
+    ...LANGS.map((l) => ({
+      id: l.id,
+      code: l.code,
+      name: l.name(),
+      sub: l.sub(),
+      label: `${l.code} ${l.name()}`,
+      on: l.id === lang,
+      onClick: pick(l.id),
+    })),
   ];
-}
-
-/** Language as a card of the page (`langOpts`), "System" with `ti-world` instead of a code. */
-export interface LangOption extends LangChoice {
-  hasSub: boolean;
 }
 
 const REGION_LABELS: Record<Region, () => string> = {
@@ -141,162 +114,98 @@ const REGION_LABELS: Record<Region, () => string> = {
   US: m.region_country_us,
 };
 
-/** Name of a country or region ("Germany"); unknown codes as they are. */
-export function regionLabel(region: string): string {
-  return Object.hasOwn(REGION_LABELS, region) ? REGION_LABELS[region as Region]() : region;
-}
+const TIME_LABELS: Record<TimeFormat, () => string> = { '24h': m.region_time_24, '12h': m.region_time_12 };
 
-const WORDS: Record<(typeof TIME_FORMATS)[number] | (typeof WEEK_STARTS)[number], () => string> = {
-  '24h': m.region_time_24,
-  '12h': m.region_time_12,
+const WEEK_LABELS: Record<WeekStart, () => string> = {
   monday: m.region_week_monday,
   sunday: m.region_week_sunday,
   saturday: m.region_week_saturday,
 };
 
-/** Example number of the number formats ("12.345,67"). */
+/**
+ * What a date format is under its example: the two with slashes look alike on the first twelve days of a month, and
+ * the same when day and month are equal.
+ */
+const DATE_SUBS: Partial<Record<DateFormat, () => string>> = {
+  iso: m.region_date_iso,
+  dmy: m.region_date_dmy,
+  us: m.region_date_us,
+};
+
+/** Example number of the number formats ("12,345.67"). */
 const EXAMPLE = 12_345.67;
 
-/** Value of "Automatic" in the select lists (the setting is `null`). */
+/** Value of "Automatic" in the menus of the formats (the setting is `null`). */
 export const AUTO = 'auto';
 
+/** Value of "Not set" in the menu of the country (the setting is `null`). */
+export const NO_REGION = '';
+
+/** A choice of a menu (`SettingsSelect`). */
+export interface MenuOption {
+  value: string;
+  label: string;
+  sub?: string | undefined;
+}
+
 export interface LanguageValues {
-  langTabs: { label: string; onClick: () => void }[];
-  langOpts: LangOption[];
-  /** Note below the cards while "System" is chosen: mails use the language of the last sign-in. */
-  systemNote: string | null;
-  selRegion: SelectValues;
-  tgTzAuto: { on: boolean; onClick: () => void };
-  selTz: SelectValues;
-  fmtPreview: { k: string; v: string }[];
-  selDate: SelectValues;
-  selTime: SelectValues;
-  selWeek: SelectValues;
-  selNumber: SelectValues;
+  regions: MenuOption[];
+  zones: MenuOption[];
+  dates: MenuOption[];
+  times: MenuOption[];
+  weeks: MenuOption[];
+  numbers: MenuOption[];
+  /** The tiles above the formats: how a date, a time and a number look now. */
+  preview: { icon: IconName; label: string; value: string }[];
 }
 
 export interface LanguageInput {
-  values: Pick<
-    Settings,
-    'lang' | 'region' | 'time_zone_auto' | 'time_zone' | 'date_format' | 'time_format' | 'week_start' | 'number_format'
-  >;
+  values: Pick<Settings, 'region' | 'date_format' | 'time_format' | 'number_format'>;
   /** Language of the interface (`prefs.lang`): "Automatic" without a region follows it. */
-  uiLang: Locale;
-  /** Language of the browser (`prefs.browserLang`), shown under "System". */
-  browserLang: Locale;
-  /** Name of the hub in the note under "System" (`session.appName`). */
-  appName: string;
+  lang: Locale;
+  /** The time zone that applies. */
+  tz: string;
   now: number;
-  /** Time zone of the device (`deviceZone()`); `undefined` if it reports no usable one. */
-  deviceTz: string | undefined;
-  /** Open select list (only while `ui.menu` is `pick`). */
-  open: SelectKey | null;
-  /** Marked row of the open list; `null` = the chosen one. */
-  hi: number | null;
-  isMobile: boolean;
 }
 
-export interface LanguageContext {
-  set: (patch: Partial<Settings>) => void;
-  scrollTo: (section: LanguageSection) => void;
-  /** Open or close (`null`) a select list; the marking starts anew. */
-  show: (key: SelectKey | null) => void;
-  /** Mark a row (`null` = none). */
-  mark: (i: number | null) => void;
-}
-
-/** Options of a format: "Automatic (example)" first, then the formats with their example. */
-function formatOpts<T extends string>(formats: readonly T[], auto: T, example: (format: T) => string): SelOption[] {
+/** Choices of a format: "Automatic (example)" first, then the formats with their example. */
+function formatOptions<T extends string>(
+  formats: readonly T[],
+  auto: T,
+  example: (format: T) => string,
+  sub: (format: T) => string | undefined = () => undefined,
+): MenuOption[] {
   return [
-    { v: AUTO, l: m.region_fmt_auto_sub({ value: example(auto) }) },
-    ...formats.map((f) => ({ v: f, l: example(f) })),
+    { value: AUTO, label: m.region_fmt_auto_sub({ value: example(auto) }) },
+    ...formats.map((value) => ({ value, label: example(value), sub: sub(value) })),
   ];
 }
 
-export function languageValues(input: LanguageInput, ctx: LanguageContext): LanguageValues {
-  const { values, now } = input;
-  const tz = values.time_zone_auto ? (input.deviceTz ?? values.time_zone) : values.time_zone;
+export function languageValues({ values, lang, tz, now }: LanguageInput): LanguageValues {
+  const auto = resolveFormats(values.region, lang);
+  const date = (format: DateFormat) => formatDate(now, format, tz);
+  const time = (format: TimeFormat) => formatTime(now, format, tz);
+  const number = (format: NumberFormat) => formatNumber(EXAMPLE, { minimumFractionDigits: 2 }, format);
   // The zone that applies comes first if it is not among the choices.
   const zones = ZONES.includes(tz) ? ZONES : [tz, ...ZONES];
-  const tzOpts = zones.map((v) => {
-    const l = zoneLabel(v);
-    const sub = zoneAbbr(v, now);
-    return { v, l, tl: sub ? `${l} (${sub})` : l, sub };
-  });
-  const auto = resolveFormats(values.region, input.uiLang);
-  const date = values.date_format ?? auto.date_format;
-  const time = values.time_format ?? auto.time_format;
-  const number = values.number_format ?? auto.number_format;
-  const state = { open: input.open, hi: input.hi, isMobile: input.isMobile };
-  const sel = (
-    key: SelectKey,
-    title: string,
-    opts: readonly SelOption[],
-    cur: string,
-    set: (v: string) => void,
-    disabled = false,
-  ) => select(key, title, opts, cur, set, disabled, state, ctx);
-  const fmt = <K extends 'date_format' | 'time_format' | 'week_start' | 'number_format'>(key: K) => ({
-    cur: values[key] ?? AUTO,
-    set: (v: string) => ctx.set({ [key]: v === AUTO ? null : v }),
-  });
-  const dateFmt = fmt('date_format');
-  const timeFmt = fmt('time_format');
-  const weekFmt = fmt('week_start');
-  const numberFmt = fmt('number_format');
   return {
-    langTabs: [
-      { label: m.region_tab_lang(), onClick: () => ctx.scrollTo('lang') },
-      { label: m.region_tab_region(), onClick: () => ctx.scrollTo('region') },
-      { label: m.region_tab_formats(), onClick: () => ctx.scrollTo('formats') },
+    regions: [
+      { value: NO_REGION, label: m.region_country_none() },
+      ...REGIONS.map((value) => ({ value, label: REGION_LABELS[value]() })),
     ],
-    langOpts: langChoices(values.lang, input.browserLang, ctx.set).map((l) => ({ ...l, hasSub: !!l.sub })),
-    systemNote: values.lang === 'system' ? m.region_lang_system_mail({ app: input.appName }) : null,
-    selRegion: sel(
-      'region',
-      m.region_country_title(),
-      [{ v: '', l: m.region_country_none() }, ...REGIONS.map((v) => ({ v, l: regionLabel(v) }))],
-      values.region ?? '',
-      (v) => ctx.set({ region: v === '' ? null : (v as Region) }),
-    ),
-    tgTzAuto: {
-      on: values.time_zone_auto,
-      // Switching off keeps the zone of the device chosen, switching on reports it.
-      onClick: () => ctx.set({ time_zone_auto: !values.time_zone_auto, time_zone: input.deviceTz ?? values.time_zone }),
-    },
-    selTz: sel('tz', m.region_tz_title(), tzOpts, tz, (v) => ctx.set({ time_zone: v }), values.time_zone_auto),
-    fmtPreview: [
-      { k: m.region_preview_date(), v: formatDate(now, date, tz) },
-      { k: m.region_preview_time(), v: formatTime(now, time, tz) },
-      { k: m.region_preview_number(), v: formatNumber(EXAMPLE, { minimumFractionDigits: 2 }, number) },
+    zones: zones.map((value) => ({ value, label: zoneName(value, now) })),
+    dates: formatOptions(DATE_FORMATS, auto.date_format, date, (format) => DATE_SUBS[format]?.()),
+    times: formatOptions(TIME_FORMATS, auto.time_format, (format) => `${TIME_LABELS[format]()} · ${time(format)}`),
+    weeks: formatOptions(WEEK_STARTS, auto.week_start, (format) => WEEK_LABELS[format]()),
+    numbers: formatOptions(NUMBER_FORMATS, auto.number_format, number),
+    preview: [
+      { icon: 'ti-calendar', label: m.region_preview_date(), value: date(values.date_format ?? auto.date_format) },
+      { icon: 'ti-clock', label: m.region_preview_time(), value: time(values.time_format ?? auto.time_format) },
+      {
+        icon: 'ti-list-details',
+        label: m.region_preview_number(),
+        value: number(values.number_format ?? auto.number_format),
+      },
     ],
-    selDate: sel(
-      'date',
-      m.region_date_fmt(),
-      formatOpts(DATE_FORMATS, auto.date_format, (f) => formatDate(now, f, tz)),
-      dateFmt.cur,
-      dateFmt.set,
-    ),
-    selTime: sel(
-      'time',
-      m.region_time_fmt(),
-      formatOpts(TIME_FORMATS, auto.time_format, (f) => `${WORDS[f]()} · ${formatTime(now, f, tz)}`),
-      timeFmt.cur,
-      timeFmt.set,
-    ),
-    selWeek: sel(
-      'week',
-      m.region_week_start(),
-      formatOpts(WEEK_STARTS, auto.week_start, (f) => WORDS[f]()),
-      weekFmt.cur,
-      weekFmt.set,
-    ),
-    selNumber: sel(
-      'number',
-      m.region_num_fmt(),
-      formatOpts(NUMBER_FORMATS, auto.number_format, (f) => formatNumber(EXAMPLE, { minimumFractionDigits: 2 }, f)),
-      numberFmt.cur,
-      numberFmt.set,
-    ),
   };
 }

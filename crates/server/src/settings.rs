@@ -867,6 +867,23 @@ mod tests {
     }
 
     #[test]
+    fn takes_every_time_zone_the_web_app_offers() {
+        // `ZONES` of the web app's `timezone.ts`, in the spelling it compares them in.
+        for zone in [
+            "Europe/Berlin",
+            "Europe/London",
+            "Europe/Athens",
+            "America/New_York",
+            "America/Los_Angeles",
+            "Asia/Tokyo",
+            "UTC",
+        ] {
+            let next = Settings::default().apply(&changes(json!({ "time_zone": zone })));
+            assert_eq!(next.unwrap().time_zone.as_str(), zone);
+        }
+    }
+
+    #[test]
     fn a_new_region_sets_the_formats_back_to_automatic() {
         let chosen = Settings::default()
             .apply(&changes(

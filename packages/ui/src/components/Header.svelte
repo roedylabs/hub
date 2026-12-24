@@ -19,7 +19,7 @@
   circle and the avatar, which opens the account menu as a sheet. Account and
   apps menu come as popovers and follow the disclosure and the menu button
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
-  the toggle before the layout closes it.
+  the toggle before the layout closes it; the focus going on from it closes it.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
   its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
@@ -30,6 +30,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { tooltip } from '../actions/tooltip.ts';
+  import { beside } from '../beside.ts';
   import AppIcon from './AppIcon.svelte';
   import AppsMenu from './AppsMenu.svelte';
   import Icon from './Icon.svelte';
@@ -90,6 +91,14 @@
     anchor.addEventListener('keydown', onkeydown);
     return () => anchor.removeEventListener('keydown', onkeydown);
   };
+
+  /**
+   * The focus goes on from an open popup and its toggle to something else on the page (Tab): the popup closes, else it
+   * would stay beside the next menu and over what has the focus. Not when it goes nowhere, as with another window.
+   */
+  function leave(event: FocusEvent & { currentTarget: HTMLElement }, toggle: (() => void) | undefined) {
+    if (beside(event.currentTarget, event.relatedTarget)) toggle?.();
+  }
 </script>
 
 <!-- Initials as decoration, name only for screen readers: it then contains what is visible (WCAG 2.5.3). The dot is decoration. -->
@@ -171,7 +180,13 @@
           </a>
         {/if}
         {#if props.apps}
-          <div class="anchor" {@attach escapeToTrigger}>
+          <div
+            class="anchor"
+            {@attach escapeToTrigger}
+            onfocusout={(event) => {
+              if (props.appsOpen) leave(event, props.toggleApps);
+            }}
+          >
             <button
               type="button"
               class="tool"
@@ -209,7 +224,13 @@
           </div>
         {/if}
       </div>
-      <div class="anchor" {@attach escapeToTrigger}>
+      <div
+        class="anchor"
+        {@attach escapeToTrigger}
+        onfocusout={(event) => {
+          if (props.accountOpen) leave(event, props.toggleAccount);
+        }}
+      >
         <button
           type="button"
           class="avatar"
