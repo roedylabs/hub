@@ -1,6 +1,6 @@
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { beside, closeBeside } from './beside.ts';
+import { beside, closeOnOutside } from './beside.ts';
 
 const find = (id: string) => document.getElementById(id)!;
 afterEach(() => (document.body.innerHTML = ''));
@@ -35,7 +35,7 @@ describe('beside', () => {
 });
 
 // What closes a popup with its toggle in one element: `SettingsSelect.test.ts`.
-describe('closeBeside', () => {
+describe('closeOnOutside', () => {
   const close = vi.fn();
   let off: (() => void) | void;
   beforeEach(() => {
@@ -43,7 +43,7 @@ describe('closeBeside', () => {
       <div id="popup"><button id="option"></button></div>
       <button id="toggle"><span id="label"></span></button><button id="next"></button>`;
     close.mockClear();
-    off = closeBeside(close, () => find('toggle'))(find('popup'));
+    off = closeOnOutside(close, () => find('toggle'))(find('popup'));
   });
   afterEach(() => off?.());
 

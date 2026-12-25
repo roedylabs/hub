@@ -57,12 +57,12 @@ export * from './actions/radiogroup.ts';
 export * from './actions/scrollbar.ts';
 export * from './actions/tablist.ts';
 export * from './actions/tooltip.ts';
+export { closeOnOutside } from './beside.ts';
 
 // State, texts and helpers
 export * from './ago.ts';
 export * from './api.ts';
 export * from './app-worker.ts';
-export * from './beside.ts';
 export * from './bytes.ts';
 export * from './color.ts';
 export * from './date.ts';

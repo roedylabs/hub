@@ -15,7 +15,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { closeBeside } from '../../beside.ts';
+  import { closeOnOutside } from '../../beside.ts';
   import Icon from '../Icon.svelte';
 
   interface Option {
@@ -119,7 +119,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="pick" class:wide class:up onkeydown={keydown} {@attach closeBeside(() => (open = false))}>
+<div class="pick" class:wide class:up onkeydown={keydown} {@attach closeOnOutside(() => (open = false))}>
   <button
     bind:this={button}
     id="{id}-b"

@@ -12,7 +12,7 @@
   apps could not be loaded (the server then checks it against every app).
 -->
 <script lang="ts">
-  import { closeBeside } from '../../beside.ts';
+  import { closeOnOutside } from '../../beside.ts';
   import Icon from '../Icon.svelte';
   import type { SettingsCodeApp as CodeApp } from '../../settings-frame.ts';
 
@@ -122,7 +122,7 @@
   <div class="field" class:mob={isMobile}>
     <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
     {#if many}
-      <div class="pick" {@attach closeBeside(() => (open = false))}>
+      <div class="pick" {@attach closeOnOutside(() => (open = false))}>
         <button
           bind:this={button}
           id="{id}-app"

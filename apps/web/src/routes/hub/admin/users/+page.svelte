@@ -29,7 +29,7 @@
   import { onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import {
-    closeBeside,
+    closeOnOutside,
     Icon,
     network,
     radiogroup,
@@ -692,7 +692,7 @@
       aria-label={sel.rolesTitle}
       tabindex="-1"
       onkeydown={rolesKey}
-      {@attach closeBeside(() => p.closeRoles(), roleButton)}
+      {@attach closeOnOutside(() => p.closeRoles(), roleButton)}
     >
       <span class="rtitle" aria-hidden="true">{sel.rolesTitle}</span>
       {#each sel.roles as o, i (o.role)}

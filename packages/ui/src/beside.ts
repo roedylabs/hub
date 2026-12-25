@@ -1,6 +1,6 @@
 /**
- * What closes an open popup from outside: a click, the context menu or the
- * focus beside it (`closeBeside`), and what counts as beside it (`beside`).
+ * An open popup closes once the user goes on elsewhere (`closeOnOutside`, the
+ * package's export), and what counts as elsewhere: beside it (`beside`).
  */
 import type { Attachment } from 'svelte/attachments';
 import { on } from 'svelte/events';
@@ -17,10 +17,16 @@ export function beside(root: Element | null | undefined, target: EventTarget | n
 }
 
 /**
- * `{@attach closeBeside(close)}` on the element around a popup and its toggle, or on the popup itself with its
- * `toggle` elsewhere in the page: a click, the context menu or the focus beside both calls `close`.
+ * Closes an open popup (a menu, a list) once the user goes on elsewhere in the page: with a click or the context menu
+ * outside it, which still do what they are for, or when the focus moves on (Tab, a shortcut). It stays open when the
+ * window loses the focus, when a finger scrolls the page, and under a modal dialog laid over the page
+ * (`aria-modal="true"`, "No connection").
+ *
+ * `{@attach closeOnOutside(close)}` goes on an element around the popup and the button that opens it; neither counts as
+ * outside. With the button elsewhere in the page it goes on the popup itself, and `toggle` returns that button: a click
+ * on it is left to it. `close` is also called while the popup is closed, if the element stays in the page.
  */
-export function closeBeside(
+export function closeOnOutside(
   close: () => void,
   toggle: () => Element | null | undefined = () => null,
 ): Attachment<HTMLElement> {
