@@ -1576,12 +1576,18 @@ describe('the account’s settings did not load', () => {
     const sent = (path: string, method = 'GET') => calls.filter((c) => c.path === path && c.method === method);
     return { view, main: within(view.getByRole('main')), sent, loads: () => sent('settings').length };
   }
+  type View = Awaited<ReturnType<typeof at>>['view'];
 
   /** An answer that comes when the test says so. */
   const later = () => {
     const { promise, resolve } = Promise.withResolvers<{ status?: number; body: unknown }>();
     return { reply: () => promise, answer: resolve };
   };
+  /** The device is in this time zone from now on. */
+  const moveTo = (timeZone: string) =>
+    vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone } as Intl.ResolvedDateTimeFormatOptions);
   const tryAgain = { name: 'Try again' };
   const pageHeading = { level: 1, name: 'Page heading' };
 
@@ -1764,6 +1770,30 @@ describe('the account’s settings did not load', () => {
     expect(loads()).toBe(2);
   });
 
+  /** The browser alone says "offline" and "online" again: no request without an answer, `network` hears nothing. */
+  async function browserOffline(view: View) {
+    window.dispatchEvent(new Event('offline'));
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  }
+
+  it.each<[string, Routes[string], string, number]>([
+    ['are missing', [FAILS, LOADS], 'Europe/Berlin', 0],
+    ['are there, but the device has another time zone by now', [LOADS, LOADS], 'Asia/Tokyo', 1],
+  ])('loads them after an offline phase that only the browser reports when they %s', async (_, answers, zone, puts) => {
+    const { view, main, sent, loads } = await at('/hub/account/general', answers, {
+      more: { 'GET public/config': [{ body: CONFIG }, { body: CONFIG }] },
+    });
+    await vi.waitFor(() => expect(prefs.loaded).toBe(true));
+    moveTo(zone);
+    await browserOffline(view);
+    await vi.waitFor(() => expect([loads(), prefs.loading, prefs.remote]).toEqual([2, false, true]));
+    await prefs.settled();
+    expect(sent('settings', 'PUT')).toHaveLength(puts);
+    expect(await main.findByRole('heading', pageHeading)).toBeInTheDocument();
+  });
+
   it('does not load them twice when their own answer is the one that brings the connection back', async () => {
     const second = later();
     const { view, main, loads } = await at('/hub/account/general', [FAILS, second.reply], {
@@ -1793,9 +1823,7 @@ describe('the account’s settings did not load', () => {
     };
     await lostAndBack();
     expect(loads()).toBe(1);
-    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
-      timeZone: 'Asia/Tokyo',
-    } as Intl.ResolvedDateTimeFormatOptions);
+    moveTo('Asia/Tokyo');
     await lostAndBack();
     await vi.waitFor(() => expect(sent('settings', 'PUT')).toHaveLength(1));
     expect(loads()).toBe(2);
@@ -1852,16 +1880,13 @@ describe('the account’s settings did not load', () => {
     await started();
     await vi.advanceTimersByTimeAsync(100);
     expect({ list, loads: loads() }).toEqual({ list: { asked: 1, shown: 1 }, loads: 1 });
-    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
-      timeZone: 'Asia/Tokyo',
-    } as Intl.ResolvedDateTimeFormatOptions);
+    moveTo('Asia/Tokyo');
     await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
     await api('GET', 'public/config');
     await vi.advanceTimersByTimeAsync(4_000);
     expect({ list, loads: loads() }).toEqual({ list: { asked: 3, shown: 3 }, loads: 2 });
   });
 
-  type View = Awaited<ReturnType<typeof at>>['view'];
   it.each<[string, (view: View) => unknown, number[]]>([
     ['loads them once it is over', () => {}, [2, 3, 3]],
     [
@@ -1899,6 +1924,70 @@ describe('the account’s settings did not load', () => {
     expect([before, loads(), await answered()]).toEqual(expected);
   });
 
+  it('waits five seconds between two of the browser’s offline phases too', async () => {
+    stopClock();
+    const { view, main, loads } = await at('/hub/account/general', [FAILS, FAILS, LOADS], {
+      more: { 'GET public/config': every({ body: CONFIG }) },
+    });
+    await main.findByRole('button', tryAgain);
+    await browserOffline(view);
+    expect(loads()).toBe(2);
+    await browserOffline(view);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(loads()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(loads()).toBe(3);
+  });
+
+  it('repeats a report of the time zone without an answer with the tab, not with each return that it brings about', async () => {
+    stopClock();
+    const { sent, loads } = await at('/hub/account/general', every(LOADS), {
+      more: { 'PUT settings': every(LOST), 'GET public/config': every({ body: CONFIG }), 'GET auth/passkeys': [LOST] },
+    });
+    await started();
+    moveTo('Asia/Tokyo');
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    const returns = async () => {
+      for (let i = 0; i < 3; i++) {
+        await api('GET', 'public/config');
+        await vi.advanceTimersByTimeAsync(6_000);
+      }
+      return [loads(), sent('settings', 'PUT').length];
+    };
+    expect(await returns()).toEqual([2, 1]);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await returns()).toEqual([3, 2]);
+  });
+
+  it('waits five seconds from the load, not from before a save that it let finish first', async () => {
+    stopClock();
+    const save = later();
+    const { loads } = await at('/hub/start', [LOADS, LOST, LOST], {
+      more: {
+        'PUT settings': [save.reply],
+        'GET public/config': every({ body: CONFIG }),
+        'GET auth/passkeys': [LOST],
+      },
+    });
+    await started();
+    prefs.set({ font_size: 'large' });
+    moveTo('Asia/Tokyo');
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    await api('GET', 'public/config');
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(loads()).toBe(1);
+    save.answer({ body: { version: 2, settings: { lang: 'en', mode: 'dark', font_size: 'large' } } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loads()).toBe(2);
+    // They got no answer, and the next one is another return.
+    await api('GET', 'public/config');
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(loads()).toBe(2);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(loads()).toBe(3);
+  });
+
   it.each<[string, Routes[string][number], () => void, number]>([
     ['once more when only they got no answer', LOST, forgetAccount, 3],
     ['not once more when the hub answered with an error', FAILS, forgetAccount, 2],
@@ -1916,6 +2005,22 @@ describe('the account’s settings did not load', () => {
     next.answer(LOADS);
     await vi.waitFor(() => expect(prefs.loading).toBe(false));
     expect(prefs.remote).toBe(expected === 3);
+  });
+
+  it('leads to the sign-in again when the session has ended by the time they load once more after it', async () => {
+    const gone = { status: 401, body: { error: 'unauthorized' } };
+    const { loads } = await at('/hub/account/general', [LOADS, LOST, gone], {
+      more: { 'GET session': [{ body: SESSION }, { body: SESSION }, gone] },
+    });
+    await started();
+    forgetAccount();
+    expect(await loadSession()).toBe('in');
+    nav.goto.mockClear();
+    await vi.waitFor(() => expect(loads()).toBe(3));
+    await vi.waitFor(() =>
+      expect(nav.goto).toHaveBeenCalledWith('/login?next=%2Fhub%2Faccount%2Fgeneral', { replace: true }),
+    );
+    expect(session.authed).toBe(false);
   });
 
   it('loads the next account’s although a request of the previous one hangs, whose late 401 changes nothing', async () => {
@@ -1936,20 +2041,29 @@ describe('the account’s settings did not load', () => {
     expect(nav.goto).not.toHaveBeenCalled();
   });
 
-  it('leaves the next sign-in alone when a request of the account before is answered with 401', async () => {
+  it.each([
+    ['at the start', false],
+    ['once more after its sign-in', true],
+  ])('leaves the next sign-in alone when what the account before asked for %s gets a 401', async (_, signedIn) => {
     const [old, user] = [later(), later()];
-    const { sent } = await at('/hub/account/general', [old.reply, FAILS], {
-      more: { 'GET session': [{ body: SESSION }, user.reply] },
+    const { sent } = await at('/hub/account/general', [...(signedIn ? [LOADS, LOST] : []), old.reply, FAILS], {
+      more: { 'GET session': [{ body: SESSION }, ...(signedIn ? [{ body: SESSION }] : []), user.reply] },
     });
+    if (signedIn) {
+      await started();
+      forgetAccount();
+      expect(await loadSession()).toBe('in');
+    }
+    const asked = sent('session').length;
     forgetAccount();
     const signingIn = loadSession();
     // Its settings did not load, the account is on its way.
-    await vi.waitFor(() => expect(sent('session')).toHaveLength(2));
+    await vi.waitFor(() => expect(sent('session')).toHaveLength(asked + 1));
     old.answer({ status: 401, body: { error: 'unauthorized' } });
     await new Promise((resolve) => setTimeout(resolve, 20));
     user.answer({ body: SESSION });
     expect(await signingIn).toBe('in');
-    expect(sent('session')).toHaveLength(2);
+    expect(sent('session')).toHaveLength(asked + 1);
   });
 
   it('says nothing of them on the phone’s list until they are there, and the rest as ever', async () => {

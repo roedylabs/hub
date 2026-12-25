@@ -166,6 +166,22 @@ describe('prefs', () => {
     expect(prefs.timeZone).toBe('Europe/Berlin');
   });
 
+  it.each<[string, Parameters<typeof prefs.save>[0]]>([
+    ['another change', { font_size: 'large' }],
+    ['"automatic" switched off', { time_zone_auto: false, time_zone: 'Asia/Tokyo' }],
+  ])('asks for nothing when the tab is shown again after %s was not saved', async (_, change) => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [{ body: stored({ time_zone: 'Asia/Tokyo' }, 2) }, { status: 500, body: { error: 'internal' } }],
+    });
+    // The device's time zone is stored.
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    expect(await prefs.save(change)).toBe(false);
+    await showTab();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'PUT']);
+  });
+
   it('asks for nothing when the tab is hidden', async () => {
     const { calls } = mockApi({ 'GET settings': [{ body: stored() }] });
     await prefs.load();
@@ -238,6 +254,264 @@ describe('prefs', () => {
     await showTab();
     expect(calls.map((c) => c.method)).toEqual(['GET', 'GET']);
     expect(prefs.timeZone).toBe('America/New_York');
+  });
+
+  const fails = { status: 500, body: { error: 'internal' } };
+  it('reports the time zone again when the tab is shown after saving it failed, also at the start', async () => {
+    const { calls } = mockApi({
+      'GET settings': Array.from({ length: 3 }, () => ({ body: stored() })),
+      'PUT settings': [fails, fails, { body: stored({ time_zone: 'Asia/Tokyo' }, 2) }],
+    });
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    await prefs.settled();
+    // It says so, as for every change that was not saved.
+    expect([prefs.error, prefs.values.time_zone]).toEqual([expect.any(Error), 'Europe/Berlin']);
+    await showTab();
+    await showTab();
+    // The server has it now: the next time asks for nothing.
+    await showTab();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET', 'PUT', 'GET', 'PUT']);
+    expect([prefs.error, prefs.values.time_zone]).toEqual([null, 'Asia/Tokyo']);
+  });
+
+  type Change = Parameters<typeof prefs.set>[0];
+  const large: Change = { font_size: 'large' };
+  const athens: Change = { time_zone_auto: false, time_zone: 'Europe/Athens' };
+  const cairo: Change = { time_zone: 'Africa/Cairo' };
+  /** Another device has chosen a time zone meanwhile: the answer to a save that does not know it yet. */
+  const chosen = { time_zone_auto: false, time_zone: 'America/New_York' };
+  const conflict = (json: Record<string, unknown>, version: number) => ({
+    status: 409,
+    body: { error: 'version_conflict', ...stored(json, version) },
+  });
+
+  it.each([
+    ['', 1],
+    [', also when the settings load once more meanwhile', 2],
+  ])('leaves a time zone alone that is chosen on another device while this one’s is on its way%s', async (_, loads) => {
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, { body: stored() }],
+      'PUT settings': [() => answered.then(() => conflict(chosen, 2))],
+    });
+    moveTo('Asia/Tokyo');
+    for (let i = 0; i < loads; i++) await prefs.load();
+    expect(prefs.values.time_zone).toBe('Asia/Tokyo');
+    answer();
+    await prefs.settled();
+    // It goes out no more, and that is no failure. The apps read the chosen one too.
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+    expect(prefs.values).toMatchObject(chosen);
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toMatchObject(chosen);
+    expect([prefs.timeZone, prefs.version, prefs.error]).toEqual(['America/New_York', 2, null]);
+  });
+
+  it.each([
+    ['together', false, { time_zone: 'Asia/Tokyo', font_size: 'large' }],
+    ['one after the other', true, { font_size: 'large' }],
+  ])('sends only a change again, not the time zone, when they go out %s', async (_, loaded, first) => {
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, { body: stored() }],
+      'PUT settings': [
+        () => answered.then(() => conflict(chosen, 2)),
+        { body: stored({ ...chosen, font_size: 'large' }, 3) },
+      ],
+    });
+    if (loaded) await prefs.load();
+    moveTo('Asia/Tokyo');
+    const loading = prefs.load();
+    // It waits for the account's settings only when they are not there yet.
+    prefs.set({ font_size: 'large' });
+    await loading;
+    answer();
+    await prefs.settled();
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      { version: 1, settings: first },
+      { version: 2, settings: { font_size: 'large' } },
+    ]);
+    expect(prefs.values).toMatchObject({ ...chosen, font_size: 'large' });
+  });
+
+  it.each<[string, Change, Record<string, unknown>]>([
+    ['the time zone chosen here', athens, chosen],
+    ['the time zone chosen here, also when something else changed there', athens, { font_size: 'small' }],
+    ['"automatic", switched off and on again', { time_zone_auto: true, time_zone: 'Africa/Cairo' }, chosen],
+  ])('sends only %s, not the device’s again that was on its way before', async (_, change, other) => {
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    let shown: Change = {};
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [
+        () => answered.then(() => conflict(other, 2)),
+        () => {
+          shown = { ...prefs.values };
+          return { body: stored({ ...other, ...change }, 3) };
+        },
+      ],
+    });
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    prefs.set(athens);
+    const saved = prefs.save(change);
+    answer();
+    expect(await saved).toBe(true);
+    // Neither the device's nor the other one appears in between.
+    expect(shown).toMatchObject(change);
+    expect(calls.slice(1).map((c) => c.body)).toEqual([
+      { version: 1, settings: { time_zone: 'Asia/Tokyo' } },
+      { version: 2, settings: change },
+    ]);
+    expect(prefs.values).toMatchObject(change);
+  });
+
+  const berlin: Change = { time_zone_auto: true, time_zone: 'Europe/Berlin' };
+  const tokyo: Change = { time_zone: 'Asia/Tokyo' };
+  it.each<[string, { status?: number; body: unknown }[], Change[], Change]>([
+    [
+      'follows "automatic", which goes out again with its own time zone',
+      [conflict(chosen, 2), { body: stored(berlin, 3) }, { body: stored({ ...berlin, ...tokyo }, 4) }],
+      [berlin, berlin, tokyo],
+      { time_zone_auto: true, ...tokyo },
+    ],
+    ['stays away when switching to "automatic" was not saved', [fails], [berlin], chosen],
+  ])('the device’s time zone %s', async (_, [first, ...answers], sent, expected) => {
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored(chosen) }, { body: stored(chosen) }],
+      'PUT settings': [() => answered.then(() => first!), ...answers],
+    });
+    await prefs.load();
+    const saved = prefs.save(berlin);
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    answer();
+    expect(await saved).toBe(sent.length > 1);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => (c.body as { settings: Change }).settings)).toEqual(sent);
+    expect(prefs.values).toMatchObject(expected);
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toMatchObject(expected);
+  });
+
+  interface Waiting {
+    /** What the settings are when they load, first with the time zone of before, then with another one. */
+    loads: Record<string, unknown>[];
+    /** Chosen here while the save runs, before or after they load again. */
+    before?: Change;
+    after?: Change;
+    /** To the save and to what follows it. */
+    answers: { status?: number; body: unknown }[];
+    sent: Change[];
+  }
+  it.each<[string, Waiting]>([
+    [
+      'the device’s, which gives way once it is sent',
+      {
+        loads: [{}, {}],
+        answers: [{ body: stored(large, 2) }, conflict({ ...large, ...chosen }, 3)],
+        sent: [large, tokyo],
+      },
+    ],
+    [
+      'the device’s, which gives way also after a third load',
+      {
+        loads: [{}, {}, {}],
+        answers: [conflict(chosen, 2), { body: stored({ ...chosen, ...large }, 3) }],
+        sent: [large, large],
+      },
+    ],
+    [
+      'one chosen here after that load, which stays',
+      {
+        loads: [{}, {}],
+        after: athens,
+        answers: [conflict(chosen, 2), { body: stored({ ...chosen, ...large }, 3) }, { body: stored(athens, 4) }],
+        sent: [large, large, athens],
+      },
+    ],
+    [
+      'one chosen here before that load, which stays although the zone is automatic by then',
+      {
+        loads: [chosen, {}],
+        before: cairo,
+        answers: [
+          conflict(chosen, 2),
+          { body: stored({ ...chosen, ...large }, 3) },
+          { body: stored({ ...chosen, ...cairo }, 4) },
+        ],
+        sent: [large, large, cairo],
+      },
+    ],
+  ])(
+    'takes a time zone that waits behind a save for what it is: %s',
+    async (_, { loads, before, after, answers, sent }) => {
+      const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+      const { calls } = mockApi({
+        'GET settings': loads.map((json) => ({ body: stored(json) })),
+        'PUT settings': [() => answered.then(() => answers[0]!), ...answers.slice(1)],
+      });
+      await prefs.load();
+      prefs.set(large);
+      if (before) prefs.set(before);
+      moveTo('Asia/Tokyo');
+      for (let i = 1; i < loads.length; i++) await prefs.load();
+      if (after) prefs.set(after);
+      answer();
+      await prefs.settled();
+      expect(calls.filter((c) => c.method === 'PUT').map((c) => (c.body as { settings: Change }).settings)).toEqual(
+        sent,
+      );
+      expect(prefs.values).toMatchObject({ ...chosen, ...before, ...after });
+      expect(prefs.error).toBeNull();
+    },
+  );
+
+  it('reports the time zone again when another device has only changed something else meanwhile', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [
+        conflict({ font_size: 'small' }, 2),
+        { body: stored({ font_size: 'small', time_zone: 'Asia/Tokyo' }, 3) },
+      ],
+    });
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    await prefs.settled();
+    expect(calls.slice(1).map((c) => c.body)).toEqual([
+      { version: 1, settings: { time_zone: 'Asia/Tokyo' } },
+      { version: 2, settings: { time_zone: 'Asia/Tokyo' } },
+    ]);
+    expect(prefs.values).toMatchObject({ font_size: 'small', time_zone: 'Asia/Tokyo' });
+  });
+
+  it('sends a time zone again that is chosen here, whatever was chosen on another device meanwhile', async () => {
+    const changes = [
+      { time_zone_auto: false, time_zone: 'Asia/Tokyo' },
+      { time_zone: 'Europe/Athens' },
+      { time_zone_auto: true, time_zone: 'Asia/Tokyo' },
+    ];
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [
+        { body: stored({ time_zone: 'Asia/Tokyo' }, 2) },
+        ...changes.flatMap((change, i) => [
+          conflict({ time_zone: 'Europe/London' }, 3 * i + 3),
+          conflict(chosen, 3 * i + 4),
+          { body: stored({ ...chosen, ...change }, 3 * i + 5) },
+        ]),
+      ],
+    });
+    // The device's was reported before.
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    await prefs.settled();
+    for (const change of changes) {
+      expect(await prefs.save(change)).toBe(true);
+      expect(prefs.values).toMatchObject(change);
+    }
+    expect(calls.slice(2).map((c) => c.body)).toEqual(
+      changes.flatMap((settings, i) => [2, 3, 4].map((version) => ({ version: 3 * i + version, settings }))),
+    );
   });
 
   it('waits for a save that runs before it loads the settings for the new time zone', async () => {

@@ -100,7 +100,6 @@
     Header,
     type HeaderValues,
     type HubEntryKey,
-    isApiError,
     network,
     NetworkError,
     Reconnect,
@@ -159,8 +158,8 @@
     settingsHints,
     settingsSubs,
   } from '#lib/settings-frame.svelte.ts';
-  // Registers what happens when the session ends in another tab or from outside.
-  import '#lib/state/account.ts';
+  // Also registers what happens when the session ends in another tab or from outside.
+  import { loadSettings } from '#lib/state/account.ts';
   import { push } from '#lib/push.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -176,19 +175,6 @@
 
   /** The account's settings did not load: what `prefs` has are the defaults, and what was changed on them since. */
   const settingsMissing = $derived(session.authed && prefs.loaded && !prefs.remote);
-
-  /**
-   * Loads the account's settings: at the start, with "Try again" and once the hub answers again. A failure stays silent
-   * here, what is missing says so itself. After 401 the session has ended, and the frame leads to the sign-in; but only
-   * while this attempt counts: one that another replaced, such as the previous account's, says nothing about it.
-   */
-  async function loadSettings(): Promise<void> {
-    try {
-      await prefs.load();
-    } catch (error) {
-      if (settingsMissing && !prefs.loading && isApiError(error, 401)) void session.refreshUser().catch(() => {});
-    }
-  }
 
   /**
    * Session, then the account's settings (theme, language); without them the defaults apply, and Account says so
@@ -600,7 +586,7 @@
       return !(error instanceof NetworkError);
     }
   }
-  const net = new Reconnect({ probe });
+  const net = new Reconnect({ probe, answered: connectionBack });
   /** Where the frame shows "No connection": the administration (for administrators) and Account, its list too. */
   const netArea = $derived(inAdmin ? 'admin' : settingsArea ? 'account' : null);
   // A request without an answer (`network`, which every request of `api()` reports to) opens the message; leaving
@@ -612,7 +598,8 @@
   // After a request without an answer any answer of the hub closes it, not only the one to the message's own attempt:
   // of the requests a page sends at once, one can fail and the next be answered. An offline phase can also end without
   // an answer (`reached` is empty then); the message stays until there is one. When only the browser said "offline",
-  // `network` knows nothing of it: the message's own attempts close it.
+  // `network` knows nothing of it: the message's own attempts close it and tell of the return (`answered`, which stays
+  // silent when this has closed it before).
   $effect(() =>
     network.onReturn(() => {
       if (network.reached.size) net.close();
@@ -629,7 +616,7 @@
    * one round right after the other would discard their lists before they are there.
    */
   const RETURN_PAUSE = 5000;
-  /** When the last of these loads began. */
+  /** When the last of these loads began; for a time zone, which lets a running save finish first, when it was over. */
   let returnedAt = -Infinity;
   /** The connection came back again within the pause: the next load waits for its end. */
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
@@ -640,27 +627,26 @@
    * meanwhile.
    */
   async function loadOnReturn(): Promise<void> {
-    const now = performance.now();
     if (prefs.remote) {
-      if (await prefs.followZone()) returnedAt = now;
+      if (await prefs.followZone()) returnedAt = performance.now();
     } else if (settingsMissing && !prefs.loading) {
-      returnedAt = now;
+      returnedAt = performance.now();
       await loadSettings();
     }
   }
-  $effect(() =>
-    network.onReturn(() => {
-      if (returnTimer !== undefined) return;
-      const rest = returnedAt + RETURN_PAUSE - performance.now();
-      if (rest <= 0) void loadOnReturn();
-      else
-        returnTimer = setTimeout(() => {
-          returnTimer = undefined;
-          // Lost once more by then: the next return starts it.
-          if (!network.offline) void loadOnReturn();
-        }, rest);
-    }),
-  );
+  /** The connection is back: `network` saw it, or an attempt of "No connection" after the browser's "offline". */
+  function connectionBack(): void {
+    if (returnTimer !== undefined) return;
+    const rest = returnedAt + RETURN_PAUSE - performance.now();
+    if (rest <= 0) void loadOnReturn();
+    else
+      returnTimer = setTimeout(() => {
+        returnTimer = undefined;
+        // Lost once more by then: the next return starts it.
+        if (!network.offline) void loadOnReturn();
+      }, rest);
+  }
+  $effect(() => network.onReturn(connectionBack));
   $effect(() => () => clearTimeout(returnTimer));
 
   /**

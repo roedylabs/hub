@@ -11,7 +11,9 @@
  * and sends only the changed fields with the version via `PUT settings`; at
  * most one request runs, further changes collect until then. On
  * 409 `version_conflict` the own change is applied to the supplied state and
- * goes out again. Guests (without `load()`) change only in the browser.
+ * goes out again; only the automatic time zone does not when another device
+ * has chosen one meanwhile. Guests (without `load()`) change only in the
+ * browser.
  *
  * `lang` is also the UI language: Paraglide reads it here
  * (`overwriteGetLocale`); guests start with the device language
@@ -19,11 +21,11 @@
  * with the region of the browser's language tag. While the time zone is
  * automatic, `load()` reports the device's zone when it differs, so that the
  * hub's mails and the apps' backends use it; when the device changes its zone
- * while the app is open, the settings load again as soon as the tab is shown
- * (`followZone()`). A new region resets the four formats to "Automatic"
- * (`null`), as the server does. Every change also goes to the shared
- * preferences (`#lib/shared-prefs.ts`) that the apps read, and to `@roedy/ui`
- * (`connectSettings`).
+ * while the app is open, or the report was not saved, the settings load again
+ * as soon as the tab is shown (`followZone()`). A new region resets the four
+ * formats to "Automatic" (`null`), as the server does. Every change also goes
+ * to the shared preferences (`#lib/shared-prefs.ts`) that the apps read, and
+ * to `@roedy/ui` (`connectSettings`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
@@ -275,7 +277,11 @@ export class Prefs {
       this.#browserLang = browserLang();
     });
     globalThis.document?.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.followZone();
+      if (document.visibilityState !== 'visible') return;
+      // Reported, but not saved: once more. Only here, not when the connection is back: a report that gets no answer
+      // would bring the next return about itself, over and over.
+      if (this.#zoneUnsaved) this.#loadedZone = undefined;
+      void this.followZone();
     });
   }
 
@@ -292,8 +298,14 @@ export class Prefs {
   #loads = 0;
   /** The `save()`s that wait for the newest load. */
   #waiting: (() => void)[] = [];
-  /** The device's time zone when the settings last loaded: while the zone is automatic, the server has it since then. */
+  /**
+   * The device's time zone when the settings last loaded: while the zone is automatic, the server has it since then,
+   * unless saving it failed (`#zoneUnsaved`).
+   */
   #loadedZone: string | undefined;
+  #zoneUnsaved = false;
+  /** The time zone in `#pending`, if there is one, is the device's, which `#load` reports, not one chosen here. */
+  #zoneReported = false;
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
   #reverts = 0;
 
@@ -343,10 +355,11 @@ export class Prefs {
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
     this.#loadedZone = zone;
+    this.#zoneUnsaved = false;
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
     // Also with nothing of its own: what was changed while this loaded goes out now. It stays on top: the browser's
-    // region resets the formats, but not one chosen meanwhile.
-    this.set({ ...patch, ...this.#pending });
+    // region resets the formats, but not one chosen meanwhile. Neither does the device's time zone replace a chosen one.
+    this.set({ ...patch, ...this.#pending }, !('time_zone' in this.#pending) || this.#zoneReported);
   }
 
   /**
@@ -391,14 +404,18 @@ export class Prefs {
     trimSharedPrefs();
   }
 
-  /** Changes settings; for signed-in accounts also on the server. A new region resets the formats to automatic. */
-  set(change: Partial<Settings>): void {
+  /**
+   * Changes settings; for signed-in accounts also on the server. A new region resets the formats to automatic.
+   * `reported` is for `#load`: a time zone among them is the device's.
+   */
+  set(change: Partial<Settings>, reported = false): void {
     const patch: Partial<Settings> =
       'region' in change && change.region !== this.values.region
         ? { ...Object.fromEntries(FORMAT_KEYS.map((key) => [key, null])), ...change }
         : change;
     Object.assign(this.values, patch);
     this.share();
+    if ('time_zone' in patch) this.#zoneReported = reported;
     if (!this.remote && !this.loading) return;
     this.#pending = { ...this.#pending, ...patch };
     // A running request then takes along what was added in the meantime, a running `load()` sends it at its end.
@@ -442,10 +459,19 @@ export class Prefs {
     if (this.#inflight || Object.keys(this.#pending).length === 0) return;
     const generation = this.#generation;
     const patch = this.#pending;
+    const reported = 'time_zone' in patch && this.#zoneReported;
     this.#inflight = patch;
     this.#pending = {};
     try {
       for (let attempt = 1; ; attempt++) {
+        // The device's time zone goes out, also again, only while the zone is automatic and no newer one waits: one that
+        // was chosen on another device meanwhile stays.
+        if (reported && (!this.#confirmed.time_zone_auto || 'time_zone' in this.#pending)) {
+          delete patch.time_zone;
+          this.#assign('time_zone', this.#pending.time_zone ?? this.#confirmed.time_zone);
+          this.share();
+        }
+        if (Object.keys(patch).length === 0) break;
         let stored: StoredSettings;
         try {
           stored = await api<StoredSettings>('PUT', 'settings', { version: this.version, settings: patch });
@@ -470,6 +496,7 @@ export class Prefs {
         this.#assign(key, this.#confirmed[key]);
         this.#reverts++;
       }
+      if (reported) this.#zoneUnsaved = true;
       // The apps and the pages without sign-in follow the rollback too.
       this.share();
       this.error = error instanceof Error ? error : new Error(String(error));

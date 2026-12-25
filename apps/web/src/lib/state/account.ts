@@ -18,6 +18,21 @@ import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 
 /**
+ * Loads the account's settings: at the start, with "Try again", once the hub answers again and once more after a
+ * sign-in. A failure stays silent here, what is missing says so itself. After 401 the session has ended, and the frame
+ * leads to the sign-in; but only while this attempt counts: one that another replaced, such as the previous account's,
+ * says nothing about it, and asking for the session again would discard the answer that a sign-in waits for.
+ */
+export async function loadSettings(): Promise<void> {
+  try {
+    await prefs.load();
+  } catch (error) {
+    const missing = session.authed && prefs.loaded && !prefs.remote && !prefs.loading;
+    if (missing && error instanceof ApiError && error.status === 401) void session.refreshUser().catch(() => {});
+  }
+}
+
+/**
  * After a new session (sign-in, invitation accepted, setup): first the settings (the account's theme), then the
  * account. `false` if the account is not signed in afterwards (cookie rejected, session ended in the meantime).
  */
@@ -46,7 +61,7 @@ export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
   session.announce();
   if (session.user) push.resume(session.user.id).catch(() => {});
   // The hub answers again. The frame, which loads missing settings then, heard of it before the account was there.
-  if (unanswered && !prefs.remote && !prefs.loading) void prefs.load().catch(() => {});
+  if (unanswered && !prefs.remote && !prefs.loading) void loadSettings();
   return 'in';
 }
 
