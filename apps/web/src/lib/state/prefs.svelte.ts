@@ -262,7 +262,10 @@ export class Prefs {
       number_format: this.values.number_format ?? auto.number_format,
     };
   });
-  /** Counts `followZone()`: the browser reports no change of its time zone, so each call has `timeZone` ask it again. */
+  /**
+   * The browser reports no change of its time zone. Counting up has `timeZone` ask it again: with each `followZone()` and
+   * at the end of every load and save, also of one that failed (only an answer taken over replaces `values`).
+   */
   #zoneChecks = $state(0);
   /** The time zone that applies: while automatic the device's. */
   readonly timeZone: string = $derived.by(() => {
@@ -311,6 +314,7 @@ export class Prefs {
     try {
       await this.#load(run, signal);
     } finally {
+      this.#zoneChecks++;
       if (run === this.#loads) {
         this.loaded = true;
         // Without the account's settings such a change stays in this browser; a later load does not send it.
@@ -495,6 +499,7 @@ export class Prefs {
       this.share();
       this.error = error instanceof Error ? error : new Error(String(error));
     } finally {
+      this.#zoneChecks++;
       if (generation === this.#generation) this.#inflight = null;
     }
     if (generation === this.#generation && Object.keys(this.#pending).length > 0) await this.#flush();

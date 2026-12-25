@@ -309,6 +309,44 @@ describe('prefs', () => {
     expect(prefs.timeZone).toBe('Europe/Berlin');
   });
 
+  interface Late {
+    /** Only answered once the device is back, by default with an error. */
+    late: 'GET settings' | 'PUT settings';
+    reply?: { body: unknown };
+    /** On its way before the device moves. */
+    running?: Change;
+    /** Saved while the settings load. */
+    meanwhile?: Change;
+  }
+  it.each<[string, Late]>([
+    ['a save failed', { late: 'PUT settings', running: large }],
+    ['the settings did not load', { late: 'GET settings' }],
+    ['a save came before the settings', { late: 'GET settings', reply: { body: stored() }, meanwhile: large }],
+    ['the one in between was not saved', { late: 'PUT settings' }],
+  ])(
+    'shows the device’s time zone once it is back in it, also when %s',
+    async (_, { late, reply = fails, running, meanwhile }) => {
+      const { promise: back, resolve: answer } = Promise.withResolvers<void>();
+      const waits = vi.fn(() => back.then(() => reply));
+      mockApi({
+        'GET settings': [{ body: stored() }, late === 'GET settings' ? waits : { body: stored() }],
+        'PUT settings': [late === 'PUT settings' ? waits : { body: stored(large, 2) }],
+      });
+      await prefs.load();
+      if (running) prefs.set(running);
+      moveTo('Asia/Tokyo');
+      const following = prefs.followZone();
+      await vi.waitFor(() => expect(waits).toHaveBeenCalled());
+      if (meanwhile) await prefs.save(meanwhile);
+      expect(prefs.timeZone).toBe('Asia/Tokyo');
+      moveTo('Europe/Berlin');
+      answer();
+      await following;
+      await prefs.settled();
+      expect(prefs.timeZone).toBe('Europe/Berlin');
+    },
+  );
+
   interface Unsaved {
     /** Changed before the settings load in the new time zone, and on its way meanwhile. */
     running?: Change;
