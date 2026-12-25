@@ -1027,7 +1027,7 @@ mod tests {
         assert!(mail.contains("File: roedy-hub-max-example.zip"), "{mail}");
         assert!(mail.contains("Size: 2.4 MB"), "{mail}");
         assert!(
-            mail.contains("Available until: 21 December 2026 at 00:30"),
+            mail.contains("Available until: December 21, 2026 at 00:30"),
             "{mail}"
         );
         assert!(
@@ -1044,7 +1044,7 @@ mod tests {
             serde_json::from_str(bell[0].body.as_deref().unwrap()).unwrap();
         assert_eq!(title["en"], "A copy of your data is ready");
         assert_eq!(title["de"], "Eine Kopie Ihrer Daten ist fertig");
-        assert_eq!(body["en"], "Available until 21 December 2026.");
+        assert_eq!(body["en"], "Available until December 21, 2026.");
         assert_eq!(body["de"], "Verfügbar bis 21. Dezember 2026.");
     }
 

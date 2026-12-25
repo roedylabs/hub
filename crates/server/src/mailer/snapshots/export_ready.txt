@@ -4,7 +4,7 @@ The copy of your data you requested for your account max@example.net is ready to
 
 File: roedy-hub-max-example.zip
 Size: 2.4 MB
-Available until: 31 October 2026 at 14:57
+Available until: October 31, 2026 at 14:57
 
 After that, it’s deleted automatically. Didn’t request it? Change your password right away and sign out all other devices under Account > Security.
 
