@@ -63,7 +63,7 @@ impl Format {
         self.lang
     }
 
-    /// Date: `de` spelled out with the month's name ("30 October 2026", in
+    /// Date: `de` spelled out with the month's name ("October 30, 2026", in
     /// German "30. Oktober 2026"), `dmy` "30/10/2026", `iso` "2026-10-30",
     /// `us` "10/30/2026".
     pub fn date(&self, at: Timestamp) -> String {
@@ -107,7 +107,7 @@ impl Format {
         }
     }
 
-    /// Point in time: "Today, 15:57", on another day "23 October 2026,
+    /// Point in time: "Today, 15:57", on another day "October 23, 2026,
     /// 14:28" (day in the recipient's time zone, compared with `now`).
     pub fn when(&self, at: Timestamp, now: Timestamp) -> String {
         let today = at.to_zoned_datetime(self.tz.clone()).date()
@@ -231,15 +231,18 @@ mod tests {
     fn dates_in_the_recipients_zone() {
         let format = Format::default();
         // 30.10. 23:30 UTC is already the 31st in Berlin.
-        assert_eq!(format.date(at("2026-10-30T23:30:00Z")), "31 October 2026");
-        assert_eq!(format.date(at("2026-03-01T12:00:00Z")), "1 March 2026");
+        assert_eq!(format.date(at("2026-10-30T23:30:00Z")), "October 31, 2026");
+        assert_eq!(format.date(at("2026-03-01T12:00:00Z")), "March 1, 2026");
         let new_york = Format::new(
             "America/New_York",
             DateFormat::De,
             TimeFormat::H24,
             Language::English,
         );
-        assert_eq!(new_york.date(at("2026-10-31T02:00:00Z")), "30 October 2026");
+        assert_eq!(
+            new_york.date(at("2026-10-31T02:00:00Z")),
+            "October 30, 2026"
+        );
     }
 
     #[test]
@@ -257,12 +260,12 @@ mod tests {
         assert_eq!(format.when(at("2026-10-24T13:57:00Z"), now), "Today, 15:57");
         assert_eq!(
             format.when(at("2026-10-23T12:28:00Z"), now),
-            "23 October 2026, 14:28"
+            "October 23, 2026, 14:28"
         );
         // 22:30 UTC is already the next day in Berlin.
         assert_eq!(
             format.when(at("2026-10-24T22:30:00Z"), now),
-            "25 October 2026, 00:30"
+            "October 25, 2026, 00:30"
         );
     }
 
