@@ -354,14 +354,17 @@ export class Prefs {
    * The times follow at once (`timeZone`). While the zone is automatic the settings load again, and `#load` reports the
    * new one as at the start – not when "automatic" was switched off on another device meanwhile, which the fresh
    * settings tell. What is being saved comes first: the report would wait behind it and could be out of date by then.
-   * If they do not load, nothing says so and the next call tries again.
+   * If they do not load, nothing says so and the next call tries again. Returns whether this call had them load, also
+   * when that failed.
    */
-  async followZone(): Promise<void> {
+  async followZone(): Promise<boolean> {
     const generation = this.#generation;
     this.#deviceZone = deviceZone();
     await this.settled();
-    if (generation !== this.#generation || !this.remote || this.loading) return;
-    if (this.values.time_zone_auto && this.#deviceZone !== this.#loadedZone) await this.load().catch(() => {});
+    if (generation !== this.#generation || !this.remote || this.loading) return false;
+    if (!this.values.time_zone_auto || this.#deviceZone === this.#loadedZone) return false;
+    await this.load().catch(() => {});
+    return true;
   }
 
   /** The newest load is over, or a sign-out ended it. */

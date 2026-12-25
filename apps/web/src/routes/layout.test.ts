@@ -1565,10 +1565,14 @@ describe('the account’s settings did not load', () => {
   }));
 
   /** The frame at `path` with these answers to `GET settings`, one after the other. */
-  async function at(path: string, answers: Routes[string], opts: { phone?: boolean; more?: Routes } = {}) {
+  async function at(
+    path: string,
+    answers: Routes[string],
+    opts: { phone?: boolean; more?: Routes; children?: Snippet } = {},
+  ) {
     const role = path.startsWith('/hub/admin') ? 'admin' : 'user';
     const more = { 'GET settings': answers, ...opts.more };
-    const { view, calls } = await shellAt(path, role, opts.phone, more, settingsPage);
+    const { view, calls } = await shellAt(path, role, opts.phone, more, opts.children ?? settingsPage);
     const sent = (path: string, method = 'GET') => calls.filter((c) => c.path === path && c.method === method);
     return { view, main: within(view.getByRole('main')), sent, loads: () => sent('settings').length };
   }
@@ -1644,6 +1648,26 @@ describe('the account’s settings did not load', () => {
     await vi.waitFor(() => expect(main.getByRole('heading', pageHeading)).toHaveFocus());
     expect(main.queryByRole('alert')).toBeNull();
     expect(prefs.values.mode).toBe('dark');
+  });
+
+  it('gives the focus to the heading too when it was in a sheet of the page, which hangs on the body', async () => {
+    const first = later();
+    // As "Open the bell" does it on the phone: the sheet goes with its page.
+    const sheet = document.createElement('div');
+    const children = createRawSnippet(() => ({
+      render: () => '<div><h1 id="st-h1" tabindex="-1">Page heading</h1></div>',
+      setup: () => {
+        sheet.innerHTML = '<button type="button">In the sheet</button>';
+        document.body.append(sheet);
+        return () => sheet.remove();
+      },
+    }));
+    const { main } = await at('/hub/account/notifications', [first.reply], { phone: true, children });
+    sheet.querySelector('button')!.focus();
+    first.answer(FAILS);
+    await main.findByRole('alert');
+    expect(sheet.isConnected).toBe(false);
+    await vi.waitFor(() => expect(main.getByRole('heading', { level: 1, name: 'Notifications' })).toHaveFocus());
   });
 
   it('leaves a focus alone that is outside the page', async () => {
@@ -1776,6 +1800,122 @@ describe('the account’s settings did not load', () => {
     await vi.waitFor(() => expect(sent('settings', 'PUT')).toHaveLength(1));
     expect(loads()).toBe(2);
     expect(sent('settings', 'PUT')[0]!.body).toEqual({ version: 1, settings: { time_zone: 'Asia/Tokyo' } });
+  });
+
+  /** From here on time passes only as the test says. */
+  function stopClock() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    onTestFinished(() => {
+      // A frame that jsdom still owes: left on this clock, no other would ever come.
+      vi.runAllTimers();
+      vi.useRealTimers();
+    });
+  }
+  const every = (answer: Routes[string][number]) => Array.from({ length: 200 }, () => answer);
+
+  /** A page as the administration's: its list loads again with the connection, and only the newest request counts. */
+  function listPage() {
+    const list = { asked: 0, shown: 0 };
+    const load = async () => {
+      const own = ++list.asked;
+      await api('GET', 'users');
+      if (own === list.asked) list.shown = own;
+    };
+    const children = createRawSnippet(() => ({
+      render: () => '<h1 id="st-h1" tabindex="-1">Page heading</h1>',
+      setup: () => {
+        void load();
+        return network.onReturn(() => void load());
+      },
+    }));
+    // It takes longer than a request that the browser itself stops.
+    const answer = () => new Promise<{ body: unknown }>((ok) => setTimeout(() => ok({ body: { users: [] } }), 20));
+    return { list, children, more: { 'GET users': every(answer) } };
+  }
+
+  it('lets a page finish that loads again with the connection too when only the settings get no answer', async () => {
+    stopClock();
+    const { list, children, more } = listPage();
+    const { loads } = await at('/hub/admin/users', every(LOST), { children, more });
+    await vi.advanceTimersByTimeAsync(4_000);
+    // At the start, and at once with the connection; then the next answer brings it back again.
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 3, shown: 3 }, loads: 2 });
+  });
+
+  it('does so too when they are there and the device has another time zone by now', async () => {
+    stopClock();
+    const { list, children, more } = listPage();
+    const { loads } = await at('/hub/admin/users', [LOADS, ...every(LOST)], {
+      children,
+      more: { ...more, 'GET public/config': [{ body: CONFIG }, { body: CONFIG }], 'GET auth/passkeys': [LOST] },
+    });
+    await started();
+    await vi.advanceTimersByTimeAsync(100);
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 1, shown: 1 }, loads: 1 });
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      timeZone: 'Asia/Tokyo',
+    } as Intl.ResolvedDateTimeFormatOptions);
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    await api('GET', 'public/config');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 3, shown: 3 }, loads: 2 });
+  });
+
+  type View = Awaited<ReturnType<typeof at>>['view'];
+  it.each<[string, (view: View) => unknown, number[]]>([
+    ['loads them once it is over', () => {}, [2, 3, 3]],
+    [
+      'not after "Try again", which does not wait',
+      (view) => fireEvent.click(view.getByRole('button', tryAgain)),
+      [3, 3, 3],
+    ],
+    [
+      'not without a connection by then, but with its return',
+      () => api('GET', 'auth/passkeys').catch(() => {}),
+      [2, 2, 3],
+    ],
+    ['not after a sign-out', () => forgetAccount(), [2, 2, 2]],
+    ['not once the layout is gone', (view) => view.unmount(), [2, 2, 2]],
+  ])('waits five seconds when the connection comes back again at once: %s', async (_, meanwhile, expected) => {
+    stopClock();
+    const { view, main, loads } = await at('/hub/account/general', [LOST, LOST, LOADS, LOADS], {
+      more: { 'GET public/config': every({ body: CONFIG }), 'GET auth/passkeys': [LOST, LOST] },
+    });
+    await main.findByRole('button', tryAgain);
+    const answered = async () => {
+      await api('GET', 'public/config');
+      await vi.advanceTimersByTimeAsync(0);
+      return loads();
+    };
+    // The first return has them load at once; they get no answer again, and the next answer is another return.
+    expect([await answered(), await answered()]).toEqual([2, 2]);
+    // A third one changes nothing.
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    expect(await answered()).toBe(2);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await meanwhile(view);
+    const before = loads();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect([before, loads(), await answered()]).toEqual(expected);
+  });
+
+  it.each<[string, Routes[string][number], () => void, number]>([
+    ['once more when only they got no answer', LOST, forgetAccount, 3],
+    ['not once more when the hub answered with an error', FAILS, forgetAccount, 2],
+    ['not twice when the frame, which knows the account, does it', LOST, () => prefs.reset(), 3],
+  ])('loads them after a sign-in: %s', async (_, answer, forget, expected) => {
+    const next = later();
+    const { loads } = await at('/hub/account/general', [LOADS, answer, next.reply], {
+      more: { 'GET session': [{ body: SESSION }, { body: SESSION }] },
+    });
+    await started();
+    forget();
+    // The first answer after theirs is the account's: the connection is back before the frame knows it.
+    expect(await loadSession()).toBe('in');
+    expect(loads()).toBe(expected);
+    next.answer(LOADS);
+    await vi.waitFor(() => expect(prefs.loading).toBe(false));
+    expect(prefs.remote).toBe(expected === 3);
   });
 
   it('loads the next account’s although a request of the previous one hangs, whose late 401 changes nothing', async () => {

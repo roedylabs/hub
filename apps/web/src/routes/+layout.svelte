@@ -53,7 +53,7 @@
   them would have only the defaults, as if they were set. The frame says so in
   their place, with "Try again" (`SettingsMissing`), and the phone's list
   leaves their lines out. On every page they load again by themselves once the
-  hub answers after a lost connection.
+  hub answers after a lost connection, at most every five seconds.
 
   The frame's notice bar (`<roedy-notice-bar>`: maintenance mode, banner) sits
   at the top of every page, the error pages included. In maintenance mode a
@@ -613,18 +613,55 @@
   // of the requests a page sends at once, one can fail and the next be answered. An offline phase can also end without
   // an answer (`reached` is empty then); the message stays until there is one. When only the browser said "offline",
   // `network` knows nothing of it: the message's own attempts close it.
-  // On every page the account's settings load again when they are missing. Not while they load: often it is their own
-  // answer that ends the offline phase, and a new attempt would discard it. When they are there, the device may have
-  // moved to another time zone meanwhile.
   $effect(() =>
     network.onReturn(() => {
       if (network.reached.size) net.close();
-      if (prefs.remote) void prefs.followZone();
-      else if (settingsMissing && !prefs.loading) void loadSettings();
     }),
   );
   // Only when the layout goes.
   $effect(() => () => net.close());
+
+  // ---- The account's settings once the connection is back, on every page ----
+
+  /**
+   * Shortest time between two loads that this starts. When only the settings' own request gets no answer, the next
+   * answer to any other one counts as the connection's return. The administration's pages load again with it too, and
+   * one round right after the other would discard their lists before they are there.
+   */
+  const RETURN_PAUSE = 5000;
+  /** When the last of these loads began. */
+  let returnedAt = -Infinity;
+  /** The connection came back again within the pause: the next load waits for its end. */
+  let returnTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * They load again when they are missing. Not while they load: often it is their own answer that ends the offline
+   * phase, and a new attempt would discard it. When they are there, the device may have moved to another time zone
+   * meanwhile.
+   */
+  async function loadOnReturn(): Promise<void> {
+    const now = performance.now();
+    if (prefs.remote) {
+      if (await prefs.followZone()) returnedAt = now;
+    } else if (settingsMissing && !prefs.loading) {
+      returnedAt = now;
+      await loadSettings();
+    }
+  }
+  $effect(() =>
+    network.onReturn(() => {
+      if (returnTimer !== undefined) return;
+      const rest = returnedAt + RETURN_PAUSE - performance.now();
+      if (rest <= 0) void loadOnReturn();
+      else
+        returnTimer = setTimeout(() => {
+          returnTimer = undefined;
+          // Lost once more by then: the next return starts it.
+          if (!network.offline) void loadOnReturn();
+        }, rest);
+    }),
+  );
+  $effect(() => () => clearTimeout(returnTimer));
 
   /**
    * The hub's entry that is open, the header's plate: Start on the hub's own pages ("Roedy Start", to the home page),
@@ -811,18 +848,19 @@
   });
 
   // The page and "Couldn't load your settings" take each other's place, at the same address: the control that had the
-  // focus goes, and the focus would fall back on the document. The heading, which both have, takes it. "No connection"
-  // can lie over them meanwhile and gives the focus back when it closes; when that control is gone, the same applies.
-  let contentFocus: { path: string; covered: boolean; within: boolean } | null = null;
+  // focus goes, also one in a sheet that the page put on the body, and the focus would fall back on the document. The
+  // heading, which both have, takes it; a control that stays keeps it. "No connection" can lie over them meanwhile and
+  // gives the focus back when it closes; when that control is gone, the same applies.
+  let contentFocus: { path: string; covered: boolean; focused: boolean } | null = null;
   $effect.pre(() => {
     void missingPage;
     const covered = net.open;
     const at = path;
     const before = contentFocus?.path === at ? contentFocus : null;
     // Under the message it is where it was when that opened.
-    const within = before?.covered ? before.within : !!untrack(() => scroller)?.contains(document.activeElement);
-    contentFocus = { path: at, covered, within };
-    if (!before || !within) return;
+    const focused = before?.covered ? before.focused : (document.activeElement ?? document.body) !== document.body;
+    contentFocus = { path: at, covered, focused };
+    if (!before || !focused) return;
     void tick().then(() => {
       const now = document.activeElement;
       if (at !== path || (now && now !== document.body && now.isConnected)) return;
